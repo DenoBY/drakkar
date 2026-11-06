@@ -329,13 +329,24 @@ struct SettingsConnectionsPage: View {
             model.openMenu = nil
             state.dragEscape.start { [weak state] in state?.cancelDrag() }
         }
-        state.drag = ConnectionDrag(item: item, point: point, target: dropTarget(of: item, at: point))
+        let target = dropTarget(of: item, at: point)
+        let refusal = refusal(of: item, at: target)
+        state.drag = ConnectionDrag(item: item, point: point, target: refusal == nil ? target : nil, refusal: refusal)
+    }
+
+    /// Why a drop at `target` can't move `item`: a connection that changes folder can't take a name taken there.
+    private func refusal(of item: ConnectionListItem, at target: ConnectionDropTarget?) -> String? {
+        guard case .connection(let name) = item, let target, target.place.folder != ConnectionName.folder(of: name)
+        else { return nil }
+        return model.moveRefusal(of: name, to: target.place.folder)
     }
 
     private func endDrag(_ item: ConnectionListItem, at point: CGPoint) {
         let wasDragging = state.drag != nil
         state.endDrag()
-        guard wasDragging, let target = dropTarget(of: item, at: point) else { return }
+        guard wasDragging, let target = dropTarget(of: item, at: point), refusal(of: item, at: target) == nil else {
+            return
+        }
         model.moveInList(item, to: target.place)
     }
 
@@ -344,28 +355,30 @@ struct SettingsConnectionsPage: View {
             // Both from the page's top left: a bare overlay would centre the thinner of the two in the other.
             ZStack(alignment: .topLeading) {
                 dragMarker(drag)
-                ConnectionDragGhost(hint: hint(of: drag)) { ghostLabel(of: drag.item) }
-                    .offset(
-                        x: drag.point.x + PaneDragMetrics.ghostOffset.x,
-                        y: drag.point.y + PaneDragMetrics.ghostOffset.y
-                    )
+                ConnectionDragGhost(hint: drag.refusal ?? hint(of: drag), isRefusal: drag.refusal != nil) {
+                    ghostLabel(of: drag.item)
+                }
+                .offset(
+                    x: drag.point.x + PaneDragMetrics.ghostOffset.x,
+                    y: drag.point.y + PaneDragMetrics.ghostOffset.y
+                )
             }
         }
     }
 
     @ViewBuilder private func dragMarker(_ drag: ConnectionDrag) -> some View {
         if case .gap(let gap) = drag.target {
-                let left = rowLeft + (gap.level == 0 ? 0 : SidebarGridMetrics.levelStep)
-                let right = state.listFrame.maxX - ConnectionsMetrics.listInsets.trailing
-                ConnectionDropMarker(
-                    frame: CGRect(
-                        x: left,
-                        y: gap.y - ConnectionDragMetrics.markerWidth / 2,
-                        width: right - left,
-                        height: ConnectionDragMetrics.markerWidth
-                    )
+            let left = rowLeft + (gap.level == 0 ? 0 : SidebarGridMetrics.levelStep)
+            let right = state.listFrame.maxX - ConnectionsMetrics.listInsets.trailing
+            ConnectionDropMarker(
+                frame: CGRect(
+                    x: left,
+                    y: gap.y - ConnectionDragMetrics.markerWidth / 2,
+                    width: right - left,
+                    height: ConnectionDragMetrics.markerWidth
                 )
-            }
+            )
+        }
     }
 
     private func hint(of drag: ConnectionDrag) -> String {
@@ -380,7 +393,8 @@ struct SettingsConnectionsPage: View {
             if let entry = store.entry(named: name) {
                 ConnectionDot(standing: model.standing(of: entry))
             }
-            Text(name).font(fonts.small).foregroundStyle(Theme.Color.textBody.color).lineLimit(1)
+            Text(ConnectionName.short(of: name)).font(fonts.small).foregroundStyle(Theme.Color.textBody.color)
+                .lineLimit(1)
         case .folder(let name):
             let chevron = state.collapsedFolders.contains(name) ? Icon.chevronRight : Icon.chevronDown
             SettingsIcon(data: chevron.pathData)
@@ -563,7 +577,7 @@ private struct ConnectionRow: View {
         HStack(spacing: ConnectionsMetrics.rowGap) {
             ConnectionDot(standing: standing)
             VStack(alignment: .leading, spacing: ConnectionsMetrics.rowLineGap) {
-                Text(entry.name)
+                Text(ConnectionName.short(of: entry.name))
                     .font(fonts.body)
                     .foregroundStyle(Theme.Color.textPrimary.color)
                     .lineLimit(1)

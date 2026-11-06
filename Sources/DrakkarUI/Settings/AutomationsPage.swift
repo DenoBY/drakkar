@@ -461,15 +461,17 @@ package enum AutomationsPage {
     /// to show it, so that nothing the agent gets is out of sight.
     ///
     /// - Parameters:
-    ///   - connections: The connections by name.
+    ///   - connections: The connections, each group named by its full name.
     ///   - statuses: How talking to their servers went.
     ///   - turnedOn: The tools turned on, except Drakkar's own; the agent's own, which Built-in shows, are left
     ///     out.
+    ///   - folders: The folders of the connections, which the name of a tool turned on may start with.
     /// - Returns: The groups, those with no tools left out.
     static func toolGroups(
         connections: [Connection],
         statuses: [String: MCPServerStatus],
-        turnedOn: [String]
+        turnedOn: [String],
+        folders: Set<String> = []
     ) -> [AutomationToolGroup] {
         var left = turnedOn.filter { !isBuiltIn($0) }
         var groups: [AutomationToolGroup] = []
@@ -486,7 +488,8 @@ package enum AutomationsPage {
             groups.append(AutomationToolGroup(name: connection.name, tools: tools, failed: isFailed))
         }
         let others = Dictionary(grouping: left) { name in
-            name.firstIndex(of: ".").map { String(name[..<$0]) } ?? name
+            guard case .server(let server, _)? = AutomationToolName(name, folders: folders) else { return name }
+            return server
         }
         for name in others.keys.sorted(by: natural) {
             let tools = (others[name] ?? []).map { AutomationToolGroup.Tool(name: $0, about: "") }

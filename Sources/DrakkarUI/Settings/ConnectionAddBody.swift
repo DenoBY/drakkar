@@ -30,7 +30,7 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
 
     private(set) var mode: ConnectionAddMode
     private let isChangingKey: Bool
-    private let taken: () -> Set<String>
+    private let naming: () -> ConnectionNaming
     private var keys: [SSHKeyFile] = []
     private var key: ConnectionKeyChoice?
 
@@ -83,11 +83,15 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
     /// - Parameters:
     ///   - draft: What it opens with.
     ///   - connection: The connection whose key Change key changes, `nil` for Add connection.
-    ///   - taken: The names that are connections already.
-    init(draft: ConnectionAddDraft, changesKeyOf connection: String? = nil, taken: @escaping () -> Set<String>) {
+    ///   - naming: What a new connection's name is checked against.
+    init(
+        draft: ConnectionAddDraft,
+        changesKeyOf connection: String? = nil,
+        naming: @escaping () -> ConnectionNaming
+    ) {
         mode = draft.mode
         isChangingKey = connection != nil
-        self.taken = taken
+        self.naming = naming
         key = draft.key
         segments = SegmentedControl(
             ConnectionAddMode.allCases.map { Segment($0.title) },
@@ -262,7 +266,7 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
     }
 
     private var reading: ConnectionForm.Reading {
-        ConnectionForm.read(config.text, taken: taken())
+        ConnectionForm.read(config.text, naming: naming())
     }
 
     private func secretValue(of secret: String) -> String {
@@ -271,8 +275,8 @@ final class ConnectionAddBody: FlippedView, DialogBody, NSTextFieldDelegate {
 
     private var nameProblem: ConnectionConfigError? {
         switch mode {
-        case .ssh: ConnectionForm.serverNameProblem(serverName.field.stringValue, taken: taken())
-        case .secret: ConnectionForm.secretNameProblem(secretName.field.stringValue, taken: taken())
+        case .ssh: ConnectionForm.serverNameProblem(serverName.field.stringValue, naming: naming())
+        case .secret: ConnectionForm.secretNameProblem(secretName.field.stringValue, naming: naming())
         case .mcp: nil
         }
     }

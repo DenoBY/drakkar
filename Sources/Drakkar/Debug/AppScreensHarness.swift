@@ -33,7 +33,8 @@ import os
 /// a Trash inside the harness's folder.
 /// settings-automations (Morning logs, General; the page's sample automations in
 /// `AutomationsHarnessFixture`), -skill, -skill-file, -file-menu, -data, -run-first, -run-after, -folder, -rename,
-/// -new-file, -new-file-error, -auto-menu, -skill-menu, -new, -tools, -tools-start, -tools-start-no-project, -warn,
+/// -new-file, -new-file-error, -auto-menu, -skill-menu, -new, -tools, -tools-folders, -tools-start,
+/// -tools-start-no-project, -warn,
 /// -no-connections, -runs, -runs-tasks, -run-open, -waiting, -waiting-outside, -waiting-file, -allowed, -notice,
 /// -mode-menu, -open, -off, -empty, -login-items.
 /// settings-installing (Languages after Install in terminal on Java, with a `lsp.json` that changes

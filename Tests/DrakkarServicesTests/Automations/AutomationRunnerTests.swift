@@ -940,6 +940,30 @@ struct AutomationRunnerTests {
         #expect(!output.contains("the-deploy-value"))
     }
 
+    @Test("A plain secret in a folder reaches a script under its env name, the folder in capitals in front")
+    func folderSecretEnv() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let entry = try await fixture.make()
+        try await fixture.keychain.store("the-folder-value", for: "drakkar-site.API_KEY/API_KEY")
+        _ = try await fixture.connections.saveFromForm(
+            try Connection.secret(name: "drakkar-site.API_KEY"),
+            replacing: nil
+        )
+        try await fixture.addScript("#!/bin/sh\nenv > \"$DRAKKAR_DATA/env\"\necho data\n", as: "first.sh", to: entry)
+        try await fixture.editSettings(entry) {
+            $0.runFirst = "first.sh"
+            $0.secretFrom = "drakkar-site.API_KEY"
+        }
+        let runner = fixture.runner()
+        await fixture.tickUntilFiring(runner)
+        await runner.waitForRuns()
+
+        let data = fixture.folder(of: entry).appending(path: "data", directoryHint: .isDirectory)
+        let env = try String(contentsOf: data.appending(path: "env"), encoding: .utf8)
+        #expect(env.contains("DRAKKAR_SITE_API_KEY=the-folder-value"))
+        #expect(!env.contains("\nAPI_KEY="))
+    }
+
     @Test("Run first with no secret_from sees no secret; one with no value fails and the agent doesn't start")
     func runFirstNoSecret() async throws {
         let fixture = try AutomationRunnerFixture()

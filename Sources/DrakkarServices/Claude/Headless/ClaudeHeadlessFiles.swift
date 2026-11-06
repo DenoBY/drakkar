@@ -62,13 +62,18 @@ struct ClaudeHeadlessFiles: Sendable, Hashable {
         plugin = try Self.buildPlugin(from: skills, in: folder)
     }
 
-    /// Returns `servers` in the format `--mcp-config` reads.
+    /// Returns `servers` in the format `--mcp-config` reads, each named as its tools' names spell it.
     ///
-    /// - Throws: `EncodingError` from `JSONEncoder`.
+    /// - Throws: ``MCPServerNameClash`` for two servers spelled alike, which one entry can't hold; `EncodingError`
+    ///   from `JSONEncoder`.
     static func mcpConfigJSON(for servers: [AgentMCPServer]) throws -> Data {
         var block: [String: JSONValue] = [:]
+        var names: [String: String] = [:]
         for server in servers {
-            block[server.name] = entry(of: server.transport)
+            let key = ClaudeHeadlessCommand.mcpNamePart(server.name)
+            if let other = names[key] { throw MCPServerNameClash(names: [other, server.name], spelled: key) }
+            names[key] = server.name
+            block[key] = entry(of: server.transport)
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -150,5 +155,15 @@ struct ClaudeHeadlessFiles: Sendable, Hashable {
                 "author": .object(["name": .string("Drakkar")]),
             ])
         )
+    }
+}
+
+/// Two servers `claude` would know by one name: one entry of `--mcp-config` can't hold both.
+struct MCPServerNameClash: LocalizedError {
+    var names: [String]
+    var spelled: String
+
+    var errorDescription: String? {
+        "\(names.joined(separator: " and ")) are both \(spelled) for claude: rename one of them."
     }
 }

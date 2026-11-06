@@ -10,8 +10,11 @@ import Foundation
 /// waits for the value of each `${NAME}`, which goes to Keychain and never to the file; a change from outside waits for Allow
 /// with the editor read-only; JSON typed in the panel that doesn't parse stays there and the last valid config works;
 /// Secret and SSH forms; deleting a connection in use asks, and Undo brings it back; Import copies what the agent has;
-/// a folder made from Add takes a connection from its row's menu and collapses, a taken name stays with the reason;
-/// a drag onto a folder's header files a row at its end, Esc cancels a drag, a folder dragged to the top stays there.
+/// a folder made from Add takes a kebab-case name, a connection from its row's menu into its name and collapses, a
+/// taken or Drakkar's own name stays with the reason; a drag onto a folder's header files a row at its end, Esc cancels
+/// a drag, a folder dragged to the top stays there; a connection in a folder shows the folder before its name and in
+/// its tools; a move, a drag or a folder's delete that would clash names is refused; a plain secret that an automation
+/// takes asks before a move gives it another env name, which its panel shows.
 ///
 /// The scenario's Keychain is in memory, and every server address here refuses at once.
 enum ConnectionsSettingsScenario {
@@ -54,13 +57,15 @@ enum ConnectionsSettingsScenario {
             "Sources/DrakkarServices/Connections/",
             "Sources/DrakkarCore/Automations/Connection.swift",
             "Sources/DrakkarCore/Automations/Connection+Config.swift",
-            "Sources/DrakkarCore/Automations/ConnectionViews.swift"
+            "Sources/DrakkarCore/Automations/ConnectionViews.swift",
+            "Sources/DrakkarCore/Automations/ConnectionName.swift",
+            "Sources/DrakkarState/Automations/AutomationNotice.swift"
         ),
         summary:
             "Settings › Connections: only the row shown is checked; JSON with ${NAME} waits for its value; invalid "
             + "JSON gives the reason; a change "
-            + "from outside waits for Allow, read-only; Secret, SSH, delete in use with Undo, Import; folders and "
-            + "dragging rows and folders"
+            + "from outside waits for Allow, read-only; Secret, SSH, delete in use with Undo, Import; folders in "
+            + "names, dragging rows and folders, clashes refused, a secret's env name"
     ) { s in
         let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
         let live = support.appending(path: "connections.json", directoryHint: .notDirectory)
@@ -665,8 +670,9 @@ enum ConnectionsSettingsScenario {
 
     // MARK: - Folders
 
-    /// New Folder from Add: the name typed in the list, a taken one refused with the reason; a row's menu moves a
-    /// connection in, and a click on the folder hides it.
+    /// New Folder from Add: the name typed in the list, kept kebab-case, a taken one or Drakkar's own refused with the
+    /// reason; a row's menu moves a connection in, its tools and the automations that use them taking the folder,
+    /// and a click on the folder hides it.
     private static func folders(
         _ s: ScenarioContext,
         settings: NSWindow,
@@ -678,13 +684,13 @@ enum ConnectionsSettingsScenario {
             s.user.type("Prod\n", in: settings)
         } expect: {
             try s.check(
-                connections.snapshot.folders == [ConnectionFolder(name: "Prod")],
-                "an empty folder Prod",
+                connections.snapshot.folders == [ConnectionFolder(name: "prod")],
+                "an empty folder prod",
                 got: "\(connections.snapshot.folders)"
             )
             let file = try String(contentsOf: live, encoding: .utf8)
             try s.check(file.contains("\"folders\""), "the folder in connections.json", got: file)
-            _ = try folderRow("Prod", s, in: settings)
+            _ = try folderRow("prod", s, in: settings)
         }
 
         try await startFolder(s, settings: settings)
@@ -700,12 +706,27 @@ enum ConnectionsSettingsScenario {
             )
         }
         await s.shot("folder-taken", of: settings)
+        for (typed, reason) in [
+            ("tracker", "there is already a connection tracker"), ("drakkar", "drakkar is Drakkar’s own name"),
+        ] {
+            try await s.step("Type \(typed) over it and press ↵") {
+                s.user.type(String(repeating: "\u{7f}", count: 8) + "\(typed)\n", in: settings)
+            } expect: {
+                try s.check(s.ui.showsText(reason, in: settings), "“\(reason)”", got: "no reason")
+                try s.check(
+                    connections.snapshot.folders.count == 1,
+                    "no second folder",
+                    got: "\(connections.snapshot.folders)"
+                )
+            }
+        }
+        await s.shot("folder-reserved", of: settings)
         try await s.step("Type Empty over it and press ↵") {
-            s.user.type(String(repeating: "\u{7f}", count: 4) + "Empty\n", in: settings)
+            s.user.type(String(repeating: "\u{7f}", count: 8) + "Empty\n", in: settings)
         } expect: {
             let names = connections.snapshot.folders.map(\.name)
-            try s.check(names == ["Prod", "Empty"], "Prod and an empty folder", got: "\(names)")
-            _ = try folderRow("Empty", s, in: settings)
+            try s.check(names == ["prod", "empty"], "prod and an empty folder", got: "\(names)")
+            _ = try folderRow("empty", s, in: settings)
         }
 
         try await s.step("Right-click edge-logs") {
@@ -720,36 +741,183 @@ enum ConnectionsSettingsScenario {
             )
         }
         await s.shot("move-menu", of: settings)
-        try await s.step("Choose Prod") {
-            // The folder's own row reads Prod too, and the menu lies over the page after it.
-            let item = try s.found(s.ui.accessibleButtons("Prod", in: settings).last, "Prod in the menu")
+        try await s.step("Choose prod") {
+            // The folder's own row reads prod too, and the menu lies over the page after it.
+            let item = try s.found(s.ui.accessibleButtons("prod", in: settings).last, "prod in the menu")
             try s.user.press(item)
         } expect: {
-            let folder = connections.snapshot.folder(of: "edge-logs")
-            try s.check(folder == "Prod", "edge-logs in Prod", got: "\(folder ?? "no folder")")
-            let row = try folderRow("Prod", s, in: settings)
-            try s.check(row.value == "expanded, 1", "Prod open with one connection", got: "\(row.value ?? "")")
-            _ = try rowMenu("edge-logs", s, in: settings)
+            let folder = connections.snapshot.folder(of: "prod.edge-logs")
+            try s.check(folder == "prod", "prod.edge-logs in prod", got: "\(folder ?? "no folder")")
+            let row = try folderRow("prod", s, in: settings)
+            try s.check(row.value == "expanded, 1", "prod open with one connection", got: "\(row.value ?? "")")
+            _ = try rowMenu("prod.edge-logs", s, in: settings)
+            let tools = s.app.store.automations.entries.first { $0.automation?.name == "Server logs" }?.automation?
+                .tools
+            try s.check(tools == ["prod.edge-logs.exec"], "the automation's tool in the folder", got: "\(tools ?? [])")
+            let hasValue = try await connections.hasValue("SSH_PRIVATE_KEY", in: "prod.edge-logs")
+            try s.check(hasValue, "the pasted key moved along", got: "not moved")
+            try s.check(
+                s.ui.showsText("prod / ", in: settings),
+                "the folder before the name in the panel",
+                got: "not shown"
+            )
         }
         await s.shot("folder", of: settings)
         try await dragInList(s, settings: settings, connections: connections, live: live)
+        try await clashes(s, settings: settings, connections: connections)
+        try await secretInFolder(s, settings: settings, connections: connections)
 
-        try await s.step("Click Prod") {
-            try s.user.press(try folderRow("Prod", s, in: settings))
+        try await s.step("Click prod") {
+            try s.user.press(try folderRow("prod", s, in: settings))
         } expect: {
-            let row = try folderRow("Prod", s, in: settings)
-            try s.check(row.value == "collapsed, 2", "Prod collapsed", got: "\(row.value ?? "")")
+            let row = try folderRow("prod", s, in: settings)
+            try s.check(row.value == "collapsed, 4", "prod collapsed", got: "\(row.value ?? "")")
             try s.check(
-                (try? rowMenu("edge-logs", s, in: settings)) == nil,
-                "edge-logs hidden",
+                (try? rowMenu("prod.edge-logs", s, in: settings)) == nil,
+                "prod.edge-logs hidden",
                 got: "still in the list"
             )
-            try s.check(connections.entry(named: "tracker") != nil, "the rest stays", got: "gone")
+            try s.check(connections.entry(named: "prod.tracker") != nil, "the rest stays", got: "gone")
         }
         await s.shot("folder-collapsed", of: settings)
     }
 
-    /// Drags in the list: onto Prod's header a row goes to the end of Prod, Esc cancels first; Prod's header dragged
+    /// A connection an agent adds to a folder shows the folder before its name and in the tool Allow names; one that
+    /// would take a name the folder has, by the menu, a drag or the folder's delete, stays where it is with the reason.
+    private static func clashes(_ s: ScenarioContext, settings: NSWindow, connections: ConnectionsStore) async throws {
+        let host = SSHServer(host: "127.0.0.1", port: 1, user: "deploy", key: .file("~/.ssh/id_ed25519"))
+        try await s.prepare("An agent adds landing to prod, and landing outside folders is there from before") {
+            try await connectionsFiles(s).propose(Connection(name: "prod.landing", kind: .ssh(host)))
+            try await writePastTheStore([Connection(name: "landing", kind: .ssh(host))], s: s)
+        }
+        try await s.step("Look at the list") {
+        } expect: {
+            _ = try s.ui.accessibleButton("prod.landing", in: settings)
+            _ = try rowMenu("landing", s, in: settings)
+        }
+        try await s.step("Click landing in prod") {
+            try s.user.press(try s.ui.accessibleButton("prod.landing", in: settings))
+        } expect: {
+            try s.check(s.ui.showsText("prod / ", in: settings), "the folder before the name", got: "not shown")
+            _ = try nameField("landing", s, in: settings)
+            try s.check(
+                s.ui.showsText("tool prod.landing.exec", in: settings),
+                "the tool with its folder",
+                got: "not shown"
+            )
+        }
+        await s.shot("folder-allow", of: settings)
+
+        let refusal = "Couldn’t move: prod already has landing. Rename one of them first."
+        try await s.step("Right-click landing outside folders") {
+            try s.user.showMenu(of: try rowMenu("landing", s, in: settings))
+        } expect: {
+            try s.check(s.ui.showsText("MOVE TO", in: settings), "the Move to heading", got: "not shown")
+        }
+        try await s.step("Choose prod") {
+            try s.user.press(try s.found(s.ui.accessibleButtons("prod", in: settings).last, "prod in the menu"))
+        } expect: {
+            try s.check(s.ui.showsText(refusal, in: settings), "“\(refusal)”", got: "not shown")
+            try s.check(connections.entry(named: "landing") != nil, "landing where it was", got: "moved")
+        }
+        await s.shot("move-refused", of: settings)
+
+        var held: NSView?
+        try await s.step("Drag landing onto the middle of prod") {
+            held = try s.user.hold(
+                at: try middle(of: rowMenu("landing", s, in: settings)),
+                movingTo: try middle(of: rowMenu("prod", s, in: settings)),
+                in: settings
+            )
+        } expect: {
+            try s.check(
+                s.ui.showsText("prod already has landing", in: settings),
+                "the reason on the copy",
+                got: "not shown"
+            )
+            try s.check(!s.ui.showsText("Move to prod", in: settings), "no Move to prod", got: "shown")
+        }
+        await s.shot("drag-refused", of: settings)
+        try await s.step("Let go") {
+            try s.user.release(
+                try s.found(held, "the view of the drag"),
+                at: try middle(of: rowMenu("prod", s, in: settings)),
+                in: settings
+            )
+        } expect: {
+            try s.check(connections.entry(named: "landing") != nil, "landing where it was", got: "moved")
+        }
+
+        try await s.step("Right-click the folder prod") {
+            try s.user.showMenu(of: try rowMenu("prod", s, in: settings))
+        } expect: {
+            _ = try s.ui.accessibleButton("Rename", in: settings)
+        }
+        try await s.step("Choose Delete") {
+            // The panel's Delete reads the same; the menu's lies over the list, left of it.
+            let item = s.ui.accessibleButtons("Delete", in: settings).min { left, right in
+                (left.object.accessibilityFrame?().minX ?? 0) < (right.object.accessibilityFrame?().minX ?? 0)
+            }
+            try s.user.press(try s.found(item, "Delete in the menu"))
+        } expect: {
+            _ = try s.notice(
+                "Couldn’t delete prod",
+                saying: "Its landing would move up next to landing. Rename one of them first.",
+                in: settings
+            )
+            try s.check(connections.snapshot.folder(of: "prod.landing") == "prod", "the folder kept", got: "gone")
+        }
+        await s.shot("folder-delete-refused", of: settings)
+    }
+
+    /// A plain secret an automation takes asks before a move into a folder, and its panel then shows its env name.
+    private static func secretInFolder(
+        _ s: ScenarioContext,
+        settings: NSWindow,
+        connections: ConnectionsStore
+    ) async throws {
+        try await s.prepare("Make an automation that takes DEPLOY_TOKEN") {
+            let automation = Automation(id: UUID(), name: "Deploy", secretFrom: "DEPLOY_TOKEN")
+            try await s.app.store.automations.create(automation)
+        }
+        try await s.step("Right-click DEPLOY_TOKEN") {
+            try s.user.showMenu(of: try rowMenu("DEPLOY_TOKEN", s, in: settings))
+        } expect: {
+            try s.check(s.ui.showsText("MOVE TO", in: settings), "the Move to heading", got: "not shown")
+        }
+        try await s.step("Choose prod") {
+            try s.user.press(try s.found(s.ui.accessibleButtons("prod", in: settings).last, "prod in the menu"))
+        } expect: {
+            _ = try s.ui.requireDialog("Move DEPLOY_TOKEN to prod?", in: settings)
+            try s.check(!s.ui.labels("Deploy", in: settings).isEmpty, "the automation named", got: "not named")
+            try s.check(connections.entry(named: "DEPLOY_TOKEN") != nil, "nothing moved yet", got: "moved")
+        }
+        await s.shot("move-secret", of: settings)
+        try await s.step("Click Move") {
+            try s.user.press(try s.ui.button("Move", in: settings))
+        } expect: {
+            try s.check(
+                s.ui.dialog("Move DEPLOY_TOKEN to prod?", in: settings) == nil,
+                "the dialog closed",
+                got: "still up"
+            )
+            try s.check(connections.entry(named: "prod.DEPLOY_TOKEN") != nil, "the secret in prod", got: "not there")
+            let hasValue = try await connections.hasValue("DEPLOY_TOKEN", in: "prod.DEPLOY_TOKEN")
+            try s.check(hasValue, "its value moved along", got: "not moved")
+            let taken = s.app.store.automations.entries.first { $0.automation?.name == "Deploy" }?.automation?
+                .secretFrom
+            try s.check(taken == "prod.DEPLOY_TOKEN", "the automation takes it from prod", got: "\(taken ?? "nothing")")
+            try s.check(
+                s.ui.showsText("PROD_DEPLOY_TOKEN", in: settings),
+                "the env name in the panel",
+                got: "not shown"
+            )
+            try s.check(s.ui.showsText(ConnectionsPage.secretInFolderHint, in: settings), "the hint", got: "not shown")
+        }
+        await s.shot("secret-env", of: settings)
+    }
+
+    /// Drags in the list: onto prod's header a row goes to the end of prod, Esc cancels first; prod's header dragged
     /// above the first row puts the folder first.
     private static func dragInList(
         _ s: ScenarioContext,
@@ -758,23 +926,31 @@ enum ConnectionsSettingsScenario {
         live: URL
     ) async throws {
         var held: NSView?
-        try await s.step("Drag tracker onto the middle of Prod") {
+        try await s.step("Drag tracker onto the middle of prod") {
             held = try s.user.hold(
                 at: try middle(of: rowMenu("tracker", s, in: settings)),
-                movingTo: try middle(of: rowMenu("Prod", s, in: settings)),
+                movingTo: try middle(of: rowMenu("prod", s, in: settings)),
                 in: settings
             )
         } expect: {
-            try s.check(s.ui.showsText("Move to Prod", in: settings), "“Move to Prod” on the copy", got: "not shown")
+            try s.check(s.ui.showsText("Move to prod", in: settings), "“Move to prod” on the copy", got: "not shown")
         }
         await s.shot("drag-into-folder", of: settings)
         try await s.step("Press Esc") {
             s.user.postKey("\u{1b}", [], in: settings)
         } expect: {
-            try s.check(!s.ui.showsText("Move to Prod", in: settings), "the drag cancelled", got: "the copy still there")
+            try s.check(
+                !s.ui.showsText("Move to prod", in: settings),
+                "the drag cancelled",
+                got: "the copy still there"
+            )
         }
         try await s.step("Let go") {
-            try s.user.release(try s.found(held, "the view of the drag"), at: try middle(of: rowMenu("Prod", s, in: settings)), in: settings)
+            try s.user.release(
+                try s.found(held, "the view of the drag"),
+                at: try middle(of: rowMenu("prod", s, in: settings)),
+                in: settings
+            )
         } expect: {
             try s.check(connections.snapshot.folder(of: "tracker") == nil, "tracker where it was", got: "moved")
         }
@@ -787,10 +963,10 @@ enum ConnectionsSettingsScenario {
             "a connection first in the list"
         )
         var top = NSPoint.zero
-        try await s.step("Drag Prod above \(first)") {
+        try await s.step("Drag prod above \(first)") {
             let row = try rowMenu(first, s, in: settings)
             top = row.convert(NSPoint(x: row.bounds.midX, y: 2), to: nil)
-            held = try s.user.hold(at: try middle(of: rowMenu("Prod", s, in: settings)), movingTo: top, in: settings)
+            held = try s.user.hold(at: try middle(of: rowMenu("prod", s, in: settings)), movingTo: top, in: settings)
         } expect: {
             try s.check(s.ui.showsText("Move here", in: settings), "“Move here” on the copy", got: "not shown")
         }
@@ -799,22 +975,29 @@ enum ConnectionsSettingsScenario {
             try s.user.release(try s.found(held, "the view of the drag"), at: top, in: settings)
         } expect: {
             let order = connections.snapshot.order
-            try s.check(order.first == .folder("Prod"), "Prod first", got: "\(order)")
-            try s.check(connections.snapshot.folder(of: "tracker") == nil, "tracker still outside folders", got: "in one")
+            try s.check(order.first == .folder("prod"), "prod first", got: "\(order)")
+            try s.check(
+                connections.snapshot.folder(of: "tracker") == nil,
+                "tracker still outside folders",
+                got: "in one"
+            )
         }
 
-        try await s.step("Drag tracker onto the middle of Prod and let go") {
+        try await s.step("Drag tracker onto the middle of prod and let go") {
             try s.user.drag(
                 at: try middle(of: rowMenu("tracker", s, in: settings)),
-                to: try middle(of: rowMenu("Prod", s, in: settings)),
+                to: try middle(of: rowMenu("prod", s, in: settings)),
                 in: settings
             )
         } expect: {
-            let inside = connections.snapshot.folders.first { $0.name == "Prod" }?.connections
-            try s.check(inside == ["edge-logs", "tracker"], "tracker last in Prod", got: "\(inside ?? [])")
+            let inside = connections.snapshot.folders.first { $0.name == "prod" }?.connections
+            try s.check(inside == ["prod.edge-logs", "prod.tracker"], "tracker last in prod", got: "\(inside ?? [])")
+            let tools = s.app.store.automations.entries.first { $0.automation?.name == automationName }?.automation?
+                .tools
+            try s.check(tools == ["prod.tracker.create"], "the automation's tool in the folder", got: "\(tools ?? [])")
             let file = try String(contentsOf: live, encoding: .utf8)
             let compact = file.filter { !$0.isWhitespace }
-            try s.check(compact.contains(#""order":[{"folder":"Prod"}"#), "the order in connections.json", got: file)
+            try s.check(compact.contains(#""order":[{"folder":"prod"}"#), "the order in connections.json", got: file)
         }
         await s.shot("dropped-into-folder", of: settings)
     }

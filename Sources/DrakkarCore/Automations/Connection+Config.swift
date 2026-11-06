@@ -128,11 +128,11 @@ extension Connection {
 
     /// Makes a plain secret for scripts.
     ///
-    /// - Parameter name: The secret's name, which is its env name.
+    /// - Parameter name: The secret's full name; outside folders it is its env name.
     /// - Returns: The connection.
     /// - Throws: `ConnectionConfigError` when it cannot be an env name.
     package static func secret(name: String) throws(ConnectionConfigError) -> Connection {
-        guard SecretReference.isValidName(name) else {
+        guard ConnectionName.isValid(name, kind: .secret) else {
             throw ConnectionConfigError(
                 message: "Couldn't add: this name cannot be an env name.",
                 fix: "Use letters, digits and _."

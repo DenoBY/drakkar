@@ -7,7 +7,9 @@ import Foundation
 /// Settings › Connections for its screenshots: `DRAKKAR_HARNESS_STATE=settings-connections` with the panel of chats
 /// open, and `-add`, `-addjson`, `-addbad`, `-addsecret`, `-plain`, `-signin`, `-failed`, `-editfail`, `-jsonbad`,
 /// `-changesecret`, `-allow`, `-allowout`, `-addssh`, `-addsshpaste`, `-trust`, `-ssh`, `-sshchanged`, `-rowmenu`,
-/// `-rename`, `-renamedup`, `-delused`, `-import`, `-empty`.
+/// `-rename`, `-renamedup`, `-delused`, `-import`, `-empty`; with the folder primrose, `-folder` (its landing waits
+/// for Allow), `-folderenv` (its secret's env name), `-foldermove` (a move refused), `-foldername` (Drakkar's own
+/// name typed for a folder), `-movesecret`, `-renamefolder` and `-foldersrenamed` (the notice of folders renamed once).
 ///
 /// Files stay in the harness's folder, values in memory, launchd untouched, and no server is asked: what a check
 /// would say is set directly.
@@ -98,6 +100,18 @@ final class ConnectionsHarnessFixture {
         await store.automations.refresh()
         showStatuses(of: store.connections)
         applyState(to: store.connections, page: page)
+        guard variant == "foldersrenamed" else { return }
+        // The app tells it in the main window; here its card shows over Settings.
+        let renames = [
+            ConnectionRename(from: "My servers", to: "my-servers"),
+            ConnectionRename(from: "Edge boxes", to: "edge-boxes"),
+        ]
+        store.noticeCenter.post(
+            .automation(.foldersRenamed(renames, example: "my-servers.landing.exec", automationsFollowed: true)),
+            category: nil,
+            in: .settings
+        )
+        store.noticeCenter.hold(.settings)
     }
 
     private struct Seed {
@@ -185,6 +199,25 @@ final class ConnectionsHarnessFixture {
             }
         }
         await proposeChange()
+        if isFolderState { await seedFolder() }
+    }
+
+    private var isFolderState: Bool {
+        variant.hasPrefix("folder") || ["movesecret", "renamefolder"].contains(variant)
+    }
+
+    /// The folder primrose, its own prod beside the one outside folders, its secret, and its landing an agent added.
+    private func seedFolder() async {
+        let key = SSHServer.Key.file("~/.ssh/id_ed25519")
+        _ = try? await config.addFolder("primrose")
+        for (name, host) in [("primrose.prod", "10.0.4.12"), ("prod", "prod.drakkar.dev")] {
+            let connection = Connection(name: name, kind: .ssh(SSHServer(host: host, user: "deploy", key: key)))
+            _ = try? await config.saveFromForm(connection, replacing: nil)
+        }
+        _ = try? await config.saveFromForm(Connection(name: "primrose.API_KEY", kind: .secret), replacing: nil)
+        try? await config.secrets.set("example", for: "API_KEY", in: "primrose.API_KEY")
+        let landing = SSHServer(host: "landing.primrose.example", user: "deploy", key: key)
+        try? await config.propose(Connection(name: "primrose.landing", kind: .ssh(landing)))
     }
 
     /// The change from outside that the Allow states show.
@@ -224,8 +257,14 @@ final class ConnectionsHarnessFixture {
             Automation(id: UUID(), name: "Chat requests", tools: ["chats.read"]),
             Automation(id: UUID(), name: "Weekly news", secretFrom: "TELEGRAM_TOKEN", tools: ["browser.open"]),
         ]
+        let folderAutomations =
+            isFolderState
+            ? [
+                Automation(id: UUID(), name: "Landing deploy", secretFrom: "primrose.API_KEY"),
+                Automation(id: UUID(), name: "Weekly report", secretFrom: "primrose.API_KEY", tools: ["prod.exec"]),
+            ] : []
         await store.automations.refresh()
-        for automation in automations {
+        for automation in automations + folderAutomations {
             _ = try? await store.automations.create(automation)
         }
     }
@@ -248,7 +287,9 @@ final class ConnectionsHarnessFixture {
     private static let selections = [
         "failed": "tracker", "changesecret": "tracker", "editfail": "metrics", "jsonbad": "metrics",
         "plain": "TELEGRAM_TOKEN", "ssh": "prod-logs", "sshchanged": "prod-logs", "allow": "logs", "import": "logs",
-        "delused": "browser",
+        "delused": "browser", "folder": "primrose.landing", "folderenv": "primrose.API_KEY", "foldermove": "prod",
+        "movesecret": "primrose.API_KEY", "renamefolder": "primrose.API_KEY", "foldername": "prod",
+        "foldersrenamed": "prod",
     ]
 
     private func applyState(to store: ConnectionsStore, page: ConnectionsPageState) {
@@ -256,6 +297,10 @@ final class ConnectionsHarnessFixture {
         let key = SSHHostKey(line: "example.com ssh-ed25519 AAAAexample", fingerprint: Self.fingerprint)
         let server = SSHServer(host: "example.com", user: "deploy", key: .file("~/.ssh/id_ed25519"))
         switch variant {
+        case "foldermove":
+            page.changeProblems["prod"] = "Couldn’t move: primrose already has prod. Rename one of them first."
+        case "foldername":
+            page.folderNaming = ConnectionFolderNaming(name: "drakkar", problem: "drakkar is Drakkar’s own name")
         case "rename":
             page.renameRequest = "chats"
         case "renamedup":
@@ -300,6 +345,7 @@ final class ConnectionsHarnessFixture {
         switch variant {
         case "rowmenu": model.openConnectionMenu(of: "chats")
         case "import": model.openConnectionsImport()
+
         default: model.connectionsPage.dialog = Self.dialogs[variant]
         }
     }
@@ -322,6 +368,14 @@ final class ConnectionsHarnessFixture {
         ),
         "changesecret": .secret(connection: "tracker", name: "TRACKER_KEY", isSet: false),
         "delused": .delete(connection: "browser", used: ["Weekly prices", "Weekly news"]),
+        "movesecret": .moveSecret(
+            ConnectionSecretMove(
+                connection: "primrose.API_KEY",
+                folder: nil,
+                used: ["Landing deploy", "Weekly report"]
+            )
+        ),
+        "renamefolder": .renameFolder(folder: "primrose", to: "acme", used: ["Landing deploy", "Weekly report"]),
     ]
 
     // MARK: - Files

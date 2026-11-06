@@ -61,7 +61,8 @@ package enum ConnectionKind: Sendable, Hashable {
 /// Settings can hold secrets when pasted as they are, even in a URL or a command's arguments, so
 /// neither this type nor its parts print or reflect anything but the name and the kind.
 package struct Connection: Sendable, Hashable {
-    /// The unique name: kebab-case, a tool's prefix as in `prod-logs.exec`; a secret's is its env name.
+    /// The full name (``ConnectionName``), a tool's prefix as in `primrose.prod-logs.exec`; a plain secret's name in
+    /// its folder is its env name there.
     package var name: String
     package var kind: ConnectionKind
 
@@ -70,7 +71,14 @@ package struct Connection: Sendable, Hashable {
         self.kind = kind
     }
 
-    /// The secrets its settings refer to as `${NAME}`, each once; a plain secret names itself.
+    /// The folder it is in, `nil` for the top level.
+    package var folder: String? { ConnectionName.folder(of: name) }
+
+    /// The name within its folder.
+    package var shortName: String { ConnectionName.short(of: name) }
+
+    /// The secrets its settings refer to as `${NAME}`, each once; a plain secret names itself by its name within its
+    /// folder.
     package var secretNames: [String] {
         let names: [String]
         switch kind {
@@ -81,7 +89,7 @@ package struct Connection: Sendable, Hashable {
         case .ssh:
             names = []
         case .secret:
-            names = [name]
+            names = [shortName]
         }
         var seen = Set<String>()
         return names.filter { seen.insert($0).inserted }

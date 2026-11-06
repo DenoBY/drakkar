@@ -10,6 +10,8 @@ package enum ConnectionRefusal: Error, Sendable, Hashable, CustomStringConvertib
     case keychain(connection: String, KeychainError)
     /// A plain secret: there is nothing to connect to.
     case notAServer(String)
+    /// Two connections an agent would know by one name.
+    case sameForAgents(String, String)
 
     package var description: String {
         switch self {
@@ -23,6 +25,9 @@ package enum ConnectionRefusal: Error, Sendable, Hashable, CustomStringConvertib
             "\(connection): \(error)"
         case .notAServer(let name):
             "\(name) is a plain secret, not a server."
+        case .sameForAgents(let one, let other):
+            "\(one) and \(other) can't run together: agents see both as \(ConnectionName.flat(one)). Rename one of "
+                + "them in Settings > Connections."
         }
     }
 }
@@ -52,7 +57,7 @@ extension Connection {
     }
 }
 
-/// The secret values of connections in Keychain, one item per connection and secret name.
+/// The secret values of connections in Keychain, one item per connection, by full name, and secret name.
 ///
 /// The same name in two connections is two items, so a config never gets another connection's value by naming it.
 /// Values come only from the user; nothing here logs them.
@@ -150,22 +155,35 @@ package struct ConnectionSecrets: Sendable {
         return removed
     }
 
-    /// Moves every value of a connection to its new name.
+    /// Moves every value of a connection to its new full name.
     ///
-    /// A plain secret is named after its connection, so its own item takes the new name twice.
+    /// A plain secret's item is named after the connection's name within its folder, so it takes the new one of that.
     ///
     /// - Parameters:
-    ///   - name: The current name.
-    ///   - newName: The new name.
+    ///   - name: The current full name.
+    ///   - newName: The new full name.
     ///   - isPlainSecret: Whether the connection is a plain secret.
+    ///   - keepingNewer: Whether a value already under the new name stays, the moved one going: a value the user
+    ///     set since is newer than one a failed rename left behind.
     /// - Throws: `ConnectionSecretError`.
-    func move(from name: String, to newName: String, isPlainSecret: Bool) async throws(ConnectionSecretError) {
+    func move(
+        from name: String,
+        to newName: String,
+        isPlainSecret: Bool,
+        keepingNewer: Bool = false
+    ) async throws(ConnectionSecretError) {
+        let short = ConnectionName.short(of: name)
         do throws(KeychainError) {
             for account in try await accounts(of: name) {
-                guard let value = try await keychain.value(of: account) else { continue }
                 let secret = String(account.dropFirst(name.count + 1))
-                let newSecret = isPlainSecret && secret == name ? newName : secret
-                try await keychain.store(value, for: Self.account(connection: newName, secret: newSecret))
+                let newSecret = isPlainSecret && secret == short ? ConnectionName.short(of: newName) : secret
+                let target = Self.account(connection: newName, secret: newSecret)
+                if keepingNewer, try await keychain.contains(target) {
+                    try await keychain.remove(account)
+                    continue
+                }
+                guard let value = try await keychain.value(of: account) else { continue }
+                try await keychain.store(value, for: target)
                 try await keychain.remove(account)
             }
         } catch {

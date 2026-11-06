@@ -16,6 +16,10 @@ package enum AutomationNotice: Sendable, Hashable {
     case filesDeleted(AutomationFilesDeletion)
     /// A connection was deleted; `Undo` brings it back, and the automations it stopped go on.
     case connectionDeleted(name: String, stopped: [String])
+    /// Folders of connections took kebab-case names, once, as their connections took them into theirs; `example` is a
+    /// tool's new name, and `automationsFollowed` whether every automation took the new names. `Open Connections`
+    /// shows them.
+    case foldersRenamed([ConnectionRename], example: String?, automationsFollowed: Bool)
 
     /// The notice's two lines.
     package var words: (title: String, detail: String?) {
@@ -27,6 +31,13 @@ package enum AutomationNotice: Sendable, Hashable {
         case .filesDeleted(let deletion): ("Deleted \(deletion.name)", deletion.detail)
         case .connectionDeleted(let name, let stopped):
             ("Deleted \(name)", stopped.isEmpty ? nil : "\(stopped.joined(separator: ", ")) stopped.")
+        case .foldersRenamed(let renames, let example, let automationsFollowed):
+            (
+                "\(renames.count) folder\(renames.count == 1 ? "" : "s") renamed",
+                renames.map { "\($0.from) → \($0.to)" }.joined(separator: ", ") + ". "
+                    + "Their tools now start with the folder\(example.map { ", like \($0)" } ?? "")"
+                    + (automationsFollowed ? "; automations were updated." : ".")
+            )
         }
     }
 
@@ -34,7 +45,7 @@ package enum AutomationNotice: Sendable, Hashable {
     var awaitsReaction: Bool {
         switch self {
         case .changed, .inboxItem: true
-        case .archived, .deleted, .filesDeleted, .connectionDeleted: false
+        case .archived, .deleted, .filesDeleted, .connectionDeleted, .foldersRenamed: false
         }
     }
 }

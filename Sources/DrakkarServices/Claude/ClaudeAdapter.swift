@@ -76,8 +76,8 @@ package struct ClaudeAdapter: AgentAdapter {
         )
     }
 
-    package func readableHeadlessLines(of line: Data) -> [String] {
-        ClaudeStreamParser.readableLines(of: line)
+    package func readableHeadlessLines(of line: Data, servers: Set<String>) -> [String] {
+        ClaudeStreamParser.readableLines(of: line, servers: servers)
     }
 
     package func connectionsFile(environment: [String: String], home: URL) -> URL? {

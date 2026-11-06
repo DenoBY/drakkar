@@ -506,7 +506,7 @@ final class AutomationToolBroker {
         } catch {
             throw Refusal(error.message)
         }
-        let name = arguments["name"]?.stringValue ?? ""
+        var name = arguments["name"]?.stringValue ?? ""
         if let from = renamed.from { try await rename(from, to: name) }
         let waits: Bool
         if let connection {
@@ -524,7 +524,7 @@ final class AutomationToolBroker {
         } else {
             waits = app.connections.entry(named: name)?.change != nil
         }
-        if let folder { try await file(name, in: folder) }
+        if let folder { name = try await file(name, in: folder) }
         let saved = connection ?? app.connections.entry(named: name).flatMap { $0.current ?? $0.allowed }
         var missing: [String] = []
         if let saved { missing = await missingSecrets(of: saved) }
@@ -610,22 +610,26 @@ final class AutomationToolBroker {
     }
 
     /// Files a connection as `connection_save` asked: a folder of that name in any case takes it, else a new one.
-    private func file(_ connection: String, in folder: String) async throws(Refusal) {
+    ///
+    /// - Returns: The connection's full name in the folder.
+    private func file(_ connection: String, in folder: String) async throws(Refusal) -> String {
         guard let store = app?.connections else { throw Refusal(Self.gone) }
         let current = store.snapshot.folder(of: connection)
+        let renames: [ConnectionRename]
         do throws(AutomationActionError) {
             if folder.isEmpty {
-                if current != nil { try await store.move(connection, to: nil) }
+                renames = current == nil ? [] : try await store.move(connection, to: nil)
             } else if let existing = store.snapshot.folders.first(where: {
                 $0.name.caseInsensitiveCompare(folder) == .orderedSame
             }) {
-                if existing.name != current { try await store.move(connection, to: existing.name) }
+                renames = existing.name == current ? [] : try await store.move(connection, to: existing.name)
             } else {
-                try await store.addFolder(folder, moving: connection)
+                renames = try await store.addFolder(folder, moving: connection)
             }
         } catch {
             throw Refusal("The connection is saved, but not filed: \(error.description)")
         }
+        return renames.first { $0.from == connection }?.to ?? connection
     }
 
     private func missingSecrets(of connection: Connection) async -> [String] {

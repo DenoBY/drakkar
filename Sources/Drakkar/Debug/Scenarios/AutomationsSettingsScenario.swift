@@ -828,7 +828,7 @@ enum AutomationsSettingsScenario {
     }
 
     /// Connections from an earlier launch stay unasked until the first entry into Tools, which asks the MCP servers
-    /// and leaves SSH alone.
+    /// and leaves SSH alone; one in a folder is a group of its own by its full name.
     private static func connectionTools(_ s: ScenarioContext, settings: NSWindow, support: URL) async throws {
         let connections = s.app.store.connections
         try await s.prepare("An earlier launch left two MCP servers and an SSH host in the files") {
@@ -844,6 +844,9 @@ enum AutomationsSettingsScenario {
                     Connection(name: "logs", kind: .mcpStdio(server(path, logs))),
                     Connection(name: "metrics", kind: .mcpStdio(server(path, metrics))),
                     Connection(name: "prod-logs", kind: .ssh(host)),
+                    Connection(name: "primrose.landing", kind: .ssh(host)),
+                    Connection(name: "primrose.prod", kind: .ssh(host)),
+                    Connection(name: "prod", kind: .ssh(host)),
                 ],
                 s: s
             )
@@ -854,9 +857,18 @@ enum AutomationsSettingsScenario {
         try await s.step("Click Tools") {
             try s.user.press(try s.found(s.ui.accessibleButtons("Tools", in: settings).last, "the section Tools"))
         } expect: {
-            for tool in ["logs.search", "logs.tail", "metrics.query", "prod-logs.exec"] {
+            for tool in ["logs.search", "logs.tail", "metrics.query", "prod-logs.exec", "primrose.landing.exec"] {
                 try s.check(s.ui.showsText(tool, in: settings), "the tool \(tool)", got: "not there")
             }
+            // A connection in a folder is its group by its full name, in the order of Settings › Connections.
+            for group in ["primrose.landing", "primrose.prod", "prod"] {
+                try s.check(s.ui.showsText(group, in: settings), "the group \(group)", got: "not there")
+            }
+            try s.check(
+                s.ui.showsText("primrose.prod.exec", in: settings),
+                "the tool primrose.prod.exec",
+                got: "not there"
+            )
             try s.check(connections.statuses["prod-logs"] == nil, "SSH not asked", got: "\(connections.statuses)")
         }
         await s.shot("tools", of: settings)

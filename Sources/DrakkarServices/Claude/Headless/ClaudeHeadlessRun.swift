@@ -53,7 +53,7 @@ struct ClaudeHeadlessRun: Sendable {
         // The stdio servers go with it, whatever stops the run.
         process.stopsProcessGroup = true
 
-        var parser = ClaudeStreamParser()
+        var parser = ClaudeStreamParser(servers: request.mcpServers.map(\.name))
         var errorOutput = Data()
         for try await event in runner.stream(process) {
             switch event {

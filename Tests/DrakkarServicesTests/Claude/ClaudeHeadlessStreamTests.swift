@@ -159,27 +159,69 @@ struct ClaudeHeadlessStreamTests {
 
     @Test("Tool names read from an automation's settings")
     func toolNames() {
-        #expect(AgentHeadlessTool(name: "bash") == .shell)
-        #expect(AgentHeadlessTool(name: "logs.search") == .mcp(server: "logs", tool: "search"))
-        #expect(AgentHeadlessTool(name: "a.b.c") == .mcp(server: "a", tool: "b.c"))
-        #expect(AgentHeadlessTool(name: "logs") == nil)
-        #expect(AgentHeadlessTool(name: ".x") == nil)
-        #expect(AgentHeadlessTool(name: "x.") == nil)
-        #expect(AgentHeadlessTool(name: "bash(git log)") == .command("git log"))
-        #expect(AgentHeadlessTool(name: "bash(git.log)") == .command("git.log"))
-        #expect(AgentHeadlessTool(name: "web-search") == .webSearch)
-        #expect(AgentHeadlessTool(name: "web-fetch") == .webFetch)
-        #expect(AgentHeadlessTool(name: "subagents") == .subagents)
-        #expect(AgentHeadlessTool(name: "web.search") == .mcp(server: "web", tool: "search"))
+        #expect(AgentHeadlessTool(name: "bash", folders: []) == .shell)
+        #expect(AgentHeadlessTool(name: "logs.search", folders: []) == .mcp(server: "logs", tool: "search"))
+        #expect(AgentHeadlessTool(name: "a.b.c", folders: []) == .mcp(server: "a", tool: "b.c"))
+        #expect(AgentHeadlessTool(name: "logs", folders: []) == nil)
+        #expect(AgentHeadlessTool(name: ".x", folders: []) == nil)
+        #expect(AgentHeadlessTool(name: "x.", folders: []) == nil)
+        #expect(AgentHeadlessTool(name: "bash(git log)", folders: []) == .command("git log"))
+        #expect(AgentHeadlessTool(name: "bash(git.log)", folders: []) == .command("git.log"))
+        #expect(AgentHeadlessTool(name: "web-search", folders: []) == .webSearch)
+        #expect(AgentHeadlessTool(name: "web-fetch", folders: []) == .webFetch)
+        #expect(AgentHeadlessTool(name: "subagents", folders: []) == .subagents)
+        #expect(AgentHeadlessTool(name: "web.search", folders: []) == .mcp(server: "web", tool: "search"))
         for name in ["bash()", "bash( git log)", "bash(git log; rm x)", "bash(git log\ntouch x)", "bash(git *)"] {
-            #expect(AgentHeadlessTool(name: name) == nil, "\(name)")
+            #expect(AgentHeadlessTool(name: name, folders: []) == nil, "\(name)")
         }
-        #expect(AgentHeadlessTool(name: "websearch") == nil)
+        #expect(AgentHeadlessTool(name: "websearch", folders: []) == nil)
         let tools: [AgentHeadlessTool] = [
             .shell, .command("git log"), .webSearch, .webFetch, .subagents, .mcp(server: "a", tool: "b.c"),
         ]
         for tool in tools {
-            #expect(AgentHeadlessTool(name: tool.name) == tool)
+            #expect(AgentHeadlessTool(name: tool.name, folders: []) == tool)
+        }
+    }
+
+    @Test(
+        "A tool of a connection in a folder reads with the folder, whose dot claude spells as _ and Drakkar reads back"
+    )
+    func folderNames() throws {
+        #expect(
+            AgentHeadlessTool(name: "primrose.landing.exec", folders: ["primrose"])
+                == .mcp(server: "primrose.landing", tool: "exec")
+        )
+        #expect(
+            AgentHeadlessTool(name: "primrose.landing.exec", folders: [])
+                == .mcp(server: "primrose", tool: "landing.exec")
+        )
+        #expect(
+            AgentHeadlessTool(name: "primrose.landing", folders: ["primrose"])
+                == .mcp(server: "primrose", tool: "landing")
+        )
+
+        let servers = ClaudeHeadlessCommand.serverNames(of: ["primrose.landing", "logs"])
+        #expect(
+            ClaudeHeadlessCommand.neutralToolName("mcp__primrose_landing__exec", servers: servers)
+                == "primrose.landing.exec"
+        )
+        #expect(ClaudeHeadlessCommand.neutralToolName("mcp__logs__search", servers: servers) == "logs.search")
+        #expect(ClaudeHeadlessCommand.neutralToolName("mcp__other_x__y", servers: servers) == "other_x.y")
+
+        let refused = #"{"type":"system","subtype":"permission_denied","tool_name":"mcp__primrose_landing__exec"}"#
+        var parser = ClaudeStreamParser(servers: ["primrose.landing"])
+        #expect(parser.consume(Data((refused + "\n").utf8)) == [.toolRefused(name: "primrose.landing.exec")])
+
+        let config = try ClaudeHeadlessFiles.mcpConfigJSON(for: [
+            AgentMCPServer(name: "primrose.landing", transport: .http(MCPHTTPServer(url: "https://x")))
+        ])
+        let block = try JSONDecoder().decode(JSONValue.self, from: config)["mcpServers"]
+        #expect(block?["primrose_landing"] != nil && block?["primrose.landing"] == nil)
+        #expect(throws: MCPServerNameClash.self) {
+            try ClaudeHeadlessFiles.mcpConfigJSON(for: [
+                AgentMCPServer(name: "primrose.landing", transport: .http(MCPHTTPServer(url: "https://x"))),
+                AgentMCPServer(name: "primrose_landing", transport: .http(MCPHTTPServer(url: "https://y"))),
+            ])
         }
     }
 

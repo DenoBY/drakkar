@@ -27,6 +27,9 @@ struct ConnectionDrag: Equatable {
     /// The pointer, in the page.
     var point: CGPoint
     var target: ConnectionDropTarget?
+    /// Why a drop where the pointer is can't move the connection, such as a folder with one of its name; the target
+    /// is `nil` then.
+    var refusal: String?
 }
 
 /// A row of the list as a drag sees it: what it is and where it lies in the page.
@@ -108,7 +111,13 @@ enum ConnectionsDrop {
             )
         }
         gaps.append(
-            ConnectionDropGap(place: ConnectionListPlace(), y: last.frame.maxY + 0.5, level: 0, index: top.count, isEnd: true)
+            ConnectionDropGap(
+                place: ConnectionListPlace(),
+                y: last.frame.maxY + 0.5,
+                level: 0,
+                index: top.count,
+                isEnd: true
+            )
         )
         guard case .connection = item else { return gaps.filter { !isBeside(own, $0) } }
         for (head, header) in rows.enumerated() {
@@ -341,6 +350,8 @@ struct ConnectionDropMarker: View {
 /// The copy of a dragged row or folder under the pointer, with what a drop would do, as a pane header's copy.
 struct ConnectionDragGhost<Label: View>: View {
     var hint: String
+    /// True when the hint says why the drop can't be made.
+    var isRefusal = false
     @ViewBuilder var label: Label
     @Environment(\.settingsFonts) private var fonts
 
@@ -352,7 +363,7 @@ struct ConnectionDragGhost<Label: View>: View {
                 .frame(width: 1, height: PaneDragMetrics.ruleHeight)
             Text(hint)
                 .font(fonts.small)
-                .foregroundStyle(Theme.Color.statusWaiting.color)
+                .foregroundStyle((isRefusal ? Theme.Color.statusError : Theme.Color.statusWaiting).color)
                 .lineLimit(1)
         }
         .padding(.horizontal, PaneDragMetrics.ghostPadding)

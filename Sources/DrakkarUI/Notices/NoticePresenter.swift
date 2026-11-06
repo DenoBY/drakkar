@@ -104,6 +104,8 @@ package final class NoticePresenter {
         switch told {
         case .changed, .inboxItem:
             action = open("Show", of: notice) { [store] in store.show(told) }
+        case .foldersRenamed:
+            action = open("Open Connections", of: notice) { [store] in store.show(told) }
         case .archived(let item, _, let clearsAnswer):
             action = self.action("Undo", .undo, of: notice, undone: true) { [store] in
                 store.inbox.undoArchive(item, clearsAnswer: clearsAnswer)
@@ -129,7 +131,7 @@ package final class NoticePresenter {
         switch told {
         case .changed: .waiting
         case .inboxItem(_, _, _, let tone): tone
-        case .archived, .deleted, .filesDeleted, .connectionDeleted: .done
+        case .archived, .deleted, .filesDeleted, .connectionDeleted, .foldersRenamed: .done
         }
     }
 

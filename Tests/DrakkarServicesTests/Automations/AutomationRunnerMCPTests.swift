@@ -65,7 +65,7 @@ struct AutomationRunnerMCPTests {
 
     @Test("Its name makes drakkar.start_task its tool, as an automation names it")
     func serverName() async throws {
-        let tool = try #require(AgentHeadlessTool(name: AutomationInboxTools.startTaskName))
+        let tool = try #require(AgentHeadlessTool(name: AutomationInboxTools.startTaskName, folders: []))
         #expect(tool == .mcp(server: AutomationInboxTools.serverName, tool: AutomationInboxTools.startTask))
         let server = try await Server(fixture: try AutomationRunnerFixture())
         let answer = try await server.send("initialize", ["protocolVersion": "2025-06-18"])

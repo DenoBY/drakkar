@@ -165,6 +165,8 @@ extension AppStore {
             automations.show(automation, page: .general)
         case .inboxItem(let item, _, _, _), .archived(let item, _, _):
             inbox.show(item)
+        case .foldersRenamed:
+            connections.showPage()
         case .deleted, .filesDeleted, .connectionDeleted:
             break
         }

@@ -83,12 +83,22 @@ package struct ConnectionsSnapshot: Sendable, Hashable {
     package func folder(of name: String) -> String? {
         folders.first { $0.connections.contains(name) }?.name
     }
+
+    /// The names of the folders, for reading a tool's name (``AutomationToolName/init(_:folders:)``).
+    package var folderNames: Set<String> {
+        Set(folders.map(\.name))
+    }
+
+    /// The connections the page shows, each once.
+    package var shownConnections: [Connection] {
+        entries.compactMap(\.shown)
+    }
 }
 
-/// A folder of Settings › Connections: a name and the connections filed in it, by name.
+/// A folder of Settings › Connections: a name and the connections filed in it, by full name.
 ///
-/// Only the page files connections, and what runs never depends on it: a folder is kept in `connections.json` beside
-/// the connections, not in them, so filing one is no change to allow.
+/// The folder is part of the name of each connection in it (``ConnectionName``); `connections.json` keeps the folders
+/// beside the connections for the order inside each and for the empty ones.
 package struct ConnectionFolder: Sendable, Hashable, Codable {
     package var name: String
     package var connections: [String]
@@ -98,10 +108,9 @@ package struct ConnectionFolder: Sendable, Hashable, Codable {
         self.connections = connections
     }
 
-    /// Returns the name as a folder keeps it, `nil` for one that is blank.
+    /// Returns the name a folder takes for what was typed, `nil` for one that is blank.
     package static func cleanName(_ name: String) -> String? {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
+        ConnectionName.folderName(from: name)
     }
 
     /// Whether `name` is the name of a folder in `folders` other than `renaming`, whatever its case.
@@ -120,11 +129,43 @@ package struct ConnectionFolder: Sendable, Hashable, Codable {
         var kept: [ConnectionFolder] = []
         var filed = Set<String>()
         for folder in folders {
-            guard let name = cleanName(folder.name), !isTaken(name, in: kept) else { continue }
+            let name = folder.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty, !isTaken(name, in: kept) else { continue }
             let connections = folder.connections.filter { filed.insert($0).inserted }
             kept.append(ConnectionFolder(name: name, connections: connections))
         }
         return kept
+    }
+
+    /// Returns the folders as the connections' names have them: each connection in the folder its name starts with.
+    ///
+    /// A connection the folders kept goes where they keep it, one they don't keep goes to the end of its folder, and
+    /// a folder that only a name names comes last; a connection kept in a folder its name doesn't start with goes, and
+    /// so does a folder named like a connection outside folders.
+    ///
+    /// - Parameters:
+    ///   - folders: The folders as kept.
+    ///   - connections: The connections.
+    /// - Returns: The folders.
+    package static func derived(_ folders: [ConnectionFolder], connections: [Connection]) -> [ConnectionFolder] {
+        // A folder named like a connection outside folders would take that connection's tools.
+        let top = Set(connections.filter { $0.folder == nil }.map { $0.name.lowercased() })
+        var result = normalized(folders).filter { !top.contains($0.name.lowercased()) }.map { folder in
+            ConnectionFolder(
+                name: folder.name,
+                connections: folder.connections.filter { ConnectionName.folder(of: $0) == folder.name }
+            )
+        }
+        var filed = Set(result.flatMap(\.connections))
+        for connection in connections {
+            guard let folder = connection.folder, filed.insert(connection.name).inserted else { continue }
+            if let index = result.firstIndex(where: { $0.name == folder }) {
+                result[index].connections.append(connection.name)
+            } else {
+                result.append(ConnectionFolder(name: folder, connections: [connection.name]))
+            }
+        }
+        return result
     }
 }
 

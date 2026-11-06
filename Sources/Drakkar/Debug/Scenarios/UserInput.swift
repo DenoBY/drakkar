@@ -225,8 +225,9 @@ struct UserInput {
         try drag(at: point, by: NSSize(width: end.x - point.x, height: point.y - end.y), in: window)
     }
 
-    /// Presses `point` of `window` and moves to `end` with the button still down, as a drag does before it lets
-    /// go; ``release(_:at:in:)`` ends it. Delivered as ``drag(at:by:in:)`` delivers its press.
+    /// Presses `point` of `window` and moves to `end` with the button still down, as a drag does before it lets go.
+    ///
+    /// ``release(_:at:in:)`` ends it. Delivered as ``drag(at:by:in:)`` delivers its press.
     ///
     /// - Returns: The view that took the press, which takes the rest of the drag.
     /// - Throws: ``ScenarioCheckFailure`` when nothing in the window is at `point`.

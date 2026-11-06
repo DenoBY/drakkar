@@ -398,8 +398,11 @@ package final class AppStore {
         scheduleSave()
         // After the windows and settings: a task an automation asked for opens in them.
         inboxPanes.removeLeftovers()
-        await automations.start()
+        // The connections first take their folders into their names and the automations follow: what was missed runs
+        // after that, by the new names.
+        await automations.start(startsProgram: false)
         await connections.start()
+        await automations.startProgram()
         await inbox.start()
     }
 

@@ -75,7 +75,7 @@ enum AutomationsHarnessFixture {
         if state == "settings-automations-open" { try AutomationModeStore(folder: folder).write(.whileOpen) }
         if state == "settings-automations-off" { try AutomationModeStore(folder: folder).write(.off) }
         guard state != "settings-automations-empty" else { return }
-        if state != "settings-automations-no-connections" { try await writeConnections(services) }
+        if state != "settings-automations-no-connections" { try await writeConnections(services, state: state) }
         let store = services.store
         try await add(morning(state, folder: folder), files: morningFiles, store: store)
         try await add(prices(folder: folder), files: priceFiles, store: store)
@@ -324,7 +324,7 @@ enum AutomationsHarnessFixture {
         return MCPStdioServer(command: "/bin/sh", args: [path, #"{"tools":[\#(items.joined(separator: ","))]}"#])
     }
 
-    private static func writeConnections(_ services: AutomationServices) async throws {
+    private static func writeConnections(_ services: AutomationServices, state: String) async throws {
         let script = services.folder.url.appending(path: "fake-server.sh")
         try serverScript.write(to: script, atomically: true, encoding: .utf8)
         let path = script.path(percentEncoded: false)
@@ -351,6 +351,19 @@ enum AutomationsHarnessFixture {
             Connection(name: "TELEGRAM_TOKEN", kind: .secret),
             replacing: nil
         )
+        guard state == "settings-automations-tools-folders" else { return }
+        try await services.connections.addFolder("primrose")
+        for (name, host) in [
+            ("primrose.landing", "landing.primrose.example"), ("primrose.prod", "10.0.4.12"), ("prod", "prod.drakkar.dev"),
+        ] {
+            _ = try await services.connections.saveFromForm(
+                Connection(
+                    name: name,
+                    kind: .ssh(SSHServer(host: host, user: "deploy", key: .file("~/.ssh/id_ed25519")))
+                ),
+                replacing: nil
+            )
+        }
     }
 
     // MARK: - Runs
@@ -530,6 +543,7 @@ enum AutomationsHarnessFixture {
             $0.expanded.insert(AutomationsPageState.skillKey(morning, "read-logs"))
         },
         "settings-automations-tools": { $0.section = .tools },
+        "settings-automations-tools-folders": { $0.section = .tools },
         "settings-automations-tools-start": { $0.section = .tools },
         "settings-automations-no-connections": { $0.section = .tools },
         "settings-automations-warn": {

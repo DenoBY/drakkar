@@ -408,7 +408,7 @@ struct AutomationRunnerConnectionTests {
         let responder = Self.responder(of: runner)
         #expect(try #require(await responder.tools().first).name == "exec")
         #expect(await responder.tools().count == 1)
-        let tool = try #require(AgentHeadlessTool(name: "prod.exec"))
+        let tool = try #require(AgentHeadlessTool(name: "prod.exec", folders: []))
         #expect(tool == .mcp(server: "prod", tool: "exec"))
 
         let result = await responder.call("exec", ["command": "uptime"])

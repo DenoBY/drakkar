@@ -39,15 +39,18 @@ package enum ConnectionsPage {
     static let secretHint =
         "The agent never sees this secret. A script you pick in an automation, like Run after, gets it as env under "
         + "this name."
+    package static let secretInFolderHint =
+        "The agent never sees this secret. A script you pick in an automation, like Run after, gets it as env under "
+        + "the name above."
     static let sshHint =
         "Drakkar runs the command with its key, so the agent never sees the key. What the agent may do is limited by "
         + "that server user, for example no sudo and access to logs only."
+    package static let renamedTaken = "Couldn’t save: there is already a connection named "
     static let signInReason = "The server asks you to sign in."
     static let signInFix =
         "Drakkar cannot sign in yet. Set a key instead: put it in the config as ${NAME}, for example "
         + "\"headers\": { \"Authorization\": \"Bearer ${CHATS_KEY}\" }. Drakkar then asks for the value and keeps it "
         + "in Keychain."
-    package static let renamedTaken = "Couldn’t save: there is already a connection named "
 
     /// The rows of the list in the user's order, connections and folders mixed, each folder with what it holds
     /// unless it is collapsed; the name field of a new folder last.
@@ -84,12 +87,25 @@ package enum ConnectionsPage {
     /// Why a folder can't take the name typed, `nil` when it can.
     ///
     /// - Parameters:
-    ///   - name: The name, trimmed.
+    ///   - name: The name as it is kept (``ConnectionFolder/cleanName(_:)``).
     ///   - renaming: The folder renamed, `nil` for a new one.
-    ///   - folders: The folders there are.
+    ///   - snapshot: The connections and folders there are.
     /// - Returns: The reason under the field.
-    static func folderNameProblem(_ name: String, renaming: String?, folders: [ConnectionFolder]) -> String? {
-        ConnectionFolder.isTaken(name, in: folders, renaming: renaming) ? "there is already a folder \(name)" : nil
+    static func folderNameProblem(_ name: String, renaming: String?, snapshot: ConnectionsSnapshot) -> String? {
+        ConnectionName.folderProblem(
+            name,
+            renaming: renaming,
+            connections: snapshot.shownConnections,
+            folders: snapshot.folders.map(\.name)
+        )?.description
+    }
+
+    /// Why a folder stays when it is deleted: one of its connections can't move up.
+    static func removalRefusal(_ connection: String, _ problem: ConnectionNameProblem) -> String {
+        if case .connectionExists(let other) = problem {
+            return "Its \(connection) would move up next to \(other). Rename one of them first."
+        }
+        return "Its \(connection) can't move up: \(problem). Rename one of them first."
     }
 
     /// The version the page shows: what the file holds, or what was allowed when an edit took it out.
@@ -286,9 +302,9 @@ enum ConnectionForm {
     ///
     /// - Parameters:
     ///   - text: The JSON.
-    ///   - taken: The names that are connections already.
+    ///   - naming: What a new connection's name is checked against.
     /// - Returns: The servers or why not.
-    static func read(_ text: String, taken: Set<String>) -> Reading {
+    static func read(_ text: String, naming: ConnectionNaming) -> Reading {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .empty }
         let servers: [Connection]
         do throws(ConnectionConfigError) {
@@ -296,11 +312,15 @@ enum ConnectionForm {
         } catch {
             return .problem(error)
         }
-        if let used = servers.first(where: { taken.contains($0.name) }) {
+        for server in servers {
+            guard let problem = naming.problem(server.name, kind: server.kind) else { continue }
+            let isTaken = if case .connectionExists = problem { true } else { false }
             return .problem(
                 ConnectionConfigError(
-                    message: "Couldn’t add: there is already a connection named \(used.name)",
-                    fix: "Use another name in the JSON, or change that connection in its panel."
+                    message: "Couldn’t add: \(problem)",
+                    fix: isTaken
+                        ? "Use another name in the JSON, or change that connection in its panel."
+                        : "Use another name in the JSON."
                 )
             )
         }
@@ -310,13 +330,14 @@ enum ConnectionForm {
     }
 
     /// Why the name typed for an SSH connection can't be used, `nil` when it can or is empty.
-    static func serverNameProblem(_ name: String, taken: Set<String>) -> ConnectionConfigError? {
+    static func serverNameProblem(_ name: String, naming: ConnectionNaming) -> ConnectionConfigError? {
         guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
-        return takenProblem(FlowSlug.make(from: name, fallback: "server", reserved: []), taken: taken)
+        let slug = FlowSlug.make(from: name, fallback: "server", reserved: [])
+        return takenProblem(naming.problem(slug, kind: .ssh(SSHServer(host: "", user: "", key: .stored))))
     }
 
     /// Why the name typed for a plain secret can't be used, `nil` when it can or is empty.
-    static func secretNameProblem(_ name: String, taken: Set<String>) -> ConnectionConfigError? {
+    static func secretNameProblem(_ name: String, naming: ConnectionNaming) -> ConnectionConfigError? {
         let name = name.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { return nil }
         guard SecretReference.isValidName(name) else {
@@ -325,14 +346,33 @@ enum ConnectionForm {
                 fix: "Use letters, digits and _."
             )
         }
-        return takenProblem(name, taken: taken)
+        return takenProblem(naming.problem(name, kind: .secret))
     }
 
-    private static func takenProblem(_ name: String, taken: Set<String>) -> ConnectionConfigError? {
-        guard taken.contains(name) else { return nil }
-        return ConnectionConfigError(
-            message: "Couldn’t add: there is already a connection named \(name)",
-            fix: "Use another name."
-        )
+    private static func takenProblem(_ problem: ConnectionNameProblem?) -> ConnectionConfigError? {
+        guard let problem else { return nil }
+        return ConnectionConfigError(message: "Couldn’t add: \(problem)", fix: "Use another name.")
+    }
+}
+
+/// What a new or renamed connection's name is checked against: the other connections and the folders.
+struct ConnectionNaming {
+    var connections: [Connection] = []
+    var folders: [String] = []
+
+    /// The connections and folders `snapshot` shows, the connection `renaming` left out.
+    init(snapshot: ConnectionsSnapshot, renaming: String? = nil) {
+        connections = snapshot.shownConnections.filter { $0.name != renaming }
+        folders = snapshot.folders.map(\.name)
+    }
+
+    init(connections: [Connection] = [], folders: [String] = []) {
+        self.connections = connections
+        self.folders = folders
+    }
+
+    /// Why `name`, a full name, can't be taken by a connection of `kind`.
+    func problem(_ name: String, kind: ConnectionKind) -> ConnectionNameProblem? {
+        ConnectionName.problem(naming: name, kind: kind, among: connections, folders: folders)
     }
 }

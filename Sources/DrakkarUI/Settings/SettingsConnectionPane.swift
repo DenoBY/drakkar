@@ -50,18 +50,19 @@ struct ConnectionPane: View {
     private var paneHead: some View {
         VStack(alignment: .leading, spacing: ConnectionsMetrics.paneHeadGap) {
             VStack(alignment: .leading, spacing: FlowsSettingsMetrics.renameHintGap) {
-                FlowInlineField(
-                    value: entry.name,
-                    placeholder: "Name",
-                    font: fonts.title,
-                    color: Theme.Color.textPrimary,
-                    focusRequest: state.renameRequest == entry.name,
-                    keyHints: FlowsSettingsMetrics.renameHints,
-                    typed: renameProblem?.typed,
-                    cancelled: { state.renameProblem = nil },
-                    commit: rename
-                )
-                .accessibilityLabel("Name")
+                HStack(alignment: .fieldCenter, spacing: 0) {
+                    // Two `prod` panels are told apart only by their folders.
+                    if let folder = ConnectionName.folder(of: entry.name) {
+                        Text("\(folder) / ")
+                            .font(fonts.title)
+                            .fontWeight(.regular)
+                            .foregroundStyle(Theme.Color.textMuted.color)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .alignmentGuide(.fieldCenter) { $0[VerticalAlignment.center] }
+                    }
+                    nameField
+                }
                 if let renameProblem {
                     Text(renameProblem.text)
                         .font(fonts.small)
@@ -80,6 +81,21 @@ struct ConnectionPane: View {
         }
         .padding(ConnectionsMetrics.paneHeadInsets)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var nameField: some View {
+        FlowInlineField(
+            value: ConnectionName.short(of: entry.name),
+            placeholder: "Name",
+            font: fonts.title,
+            color: Theme.Color.textPrimary,
+            focusRequest: state.renameRequest == entry.name,
+            keyHints: FlowsSettingsMetrics.renameHints,
+            typed: renameProblem?.typed,
+            cancelled: { state.renameProblem = nil },
+            commit: rename
+        )
+        .accessibilityLabel("Name")
     }
 
     private var renameProblem: ConnectionRenameProblem? {
@@ -138,12 +154,13 @@ struct ConnectionPane: View {
         guard store.entry(named: entry.name) != nil else { return }
         let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         let isSecret = connection?.kind == .secret
-        let newName = isSecret ? trimmed : FlowSlug.make(from: trimmed, fallback: "", reserved: [])
-        guard !newName.isEmpty, newName != entry.name else {
+        let short = isSecret ? trimmed : FlowSlug.make(from: trimmed, fallback: "", reserved: [])
+        let newName = ConnectionName.full(short, in: ConnectionName.folder(of: entry.name))
+        guard !short.isEmpty, newName != entry.name, let kind = connection?.kind else {
             state.renameProblem = nil
             return
         }
-        if isSecret, !SecretReference.isValidName(newName) {
+        if isSecret, !ConnectionName.isValid(newName, kind: .secret) {
             state.renameProblem = ConnectionRenameProblem(
                 connection: entry.name,
                 typed: typed,
@@ -151,11 +168,11 @@ struct ConnectionPane: View {
             )
             return
         }
-        if store.entry(named: newName) != nil {
+        if let problem = ConnectionNaming(snapshot: store.snapshot, renaming: entry.name).problem(newName, kind: kind) {
             state.renameProblem = ConnectionRenameProblem(
                 connection: entry.name,
                 typed: typed,
-                text: ConnectionsPage.renamedTaken + newName
+                text: "Couldn’t save: \(problem)"
             )
             return
         }
@@ -165,13 +182,15 @@ struct ConnectionPane: View {
                 // At once: while the automations follow, the old name's selection would show and check the first row.
                 try await store.rename(name, to: newName) {
                     state.renameProblem = nil
+                    state.follow([ConnectionRename(from: name, to: newName)])
                     state.select(newName)
                 }
             } catch {
+                let reason = error.description
                 state.renameProblem = ConnectionRenameProblem(
                     connection: name,
                     typed: typed,
-                    text: "Couldn’t save: \(error.description)"
+                    text: reason.hasPrefix("Couldn’t") ? reason : "Couldn’t save: \(reason)"
                 )
             }
         }
@@ -414,8 +433,11 @@ private struct ConnectionSecretBody: View {
     @Environment(\.settingsFonts) private var fonts
 
     private var hasValue: Bool {
-        model.connectionsPage.values[entry.name].map { $0.contains(entry.name) } ?? true
+        model.connectionsPage.values[entry.name].map { $0.contains(ConnectionName.short(of: entry.name)) } ?? true
     }
+
+    /// The env name differs from the name in the list only in a folder.
+    private var isInFolder: Bool { ConnectionName.folder(of: entry.name) != nil }
 
     var body: some View {
         ConnectionRowBox {
@@ -430,9 +452,18 @@ private struct ConnectionSecretBody: View {
             SettingsLink(title: hasValue ? "Change" : "Set", font: fonts.field) {
                 model.connectionsPage.dialog = .secret(
                     connection: entry.name,
-                    name: entry.name,
+                    name: ConnectionName.short(of: entry.name),
                     isSet: !hasValue
                 )
+            }
+        }
+        if isInFolder {
+            ConnectionRowBox {
+                valueLabel("Env")
+                Text(ConnectionName.envName(of: entry.name))
+                    .font(fonts.mono)
+                    .foregroundStyle(Theme.Color.textPrimary.color)
+                    .textSelection(.enabled)
             }
         }
         ConnectionRowBox {
@@ -442,7 +473,7 @@ private struct ConnectionSecretBody: View {
                 .font(fonts.field)
                 .foregroundStyle(Theme.Color.textBody.color)
         }
-        ConnectionHintLine(text: ConnectionsPage.secretHint)
+        ConnectionHintLine(text: isInFolder ? ConnectionsPage.secretInFolderHint : ConnectionsPage.secretHint)
     }
 
     private func valueLabel(_ text: String) -> some View {

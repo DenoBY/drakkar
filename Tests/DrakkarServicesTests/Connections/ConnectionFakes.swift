@@ -11,6 +11,8 @@ final class FakeKeychain: KeychainStore, Sendable {
         var items: [String: String] = [:]
         var reads: [String] = []
         var readFailure: KeychainError?
+        /// Accounts whose reads fail, the rest reading as usual.
+        var failingAccounts: Set<String> = []
     }
 
     private let state = Mutex(State())
@@ -27,10 +29,21 @@ final class FakeKeychain: KeychainStore, Sendable {
         state.withLock { $0.readFailure = error }
     }
 
+    /// Makes reads of `account` alone fail, as a Deny on one item does; `nil` stops it.
+    func failReads(of account: String?) {
+        failReads(of: account.map { [$0] } ?? [])
+    }
+
+    /// Makes reads of `accounts` fail, the rest reading as usual.
+    func failReads(of accounts: Set<String>) {
+        state.withLock { $0.failingAccounts = accounts }
+    }
+
     func value(of account: String) async throws(KeychainError) -> String? {
         let (failure, value) = state.withLock { state in
             state.reads.append(account)
-            return (state.readFailure, state.items[account])
+            let failure = state.failingAccounts.contains(account) ? KeychainError.refusedByUser : state.readFailure
+            return (failure, state.items[account])
         }
         if let failure { throw failure }
         return value

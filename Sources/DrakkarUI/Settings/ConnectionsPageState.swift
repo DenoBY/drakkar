@@ -70,6 +70,38 @@ package enum ConnectionsDialog: Sendable, Hashable {
     case delete(connection: String, used: [String])
     /// Import, with what the agent's settings offer or why they can't be read.
     case importing(ConnectionImport, problem: ConnectionConfigError?)
+    /// The question before a move gives a plain secret that automations take another env name.
+    case moveSecret(ConnectionSecretMove)
+    /// The question before a rename of a folder gives its plain secrets that automations take other env names.
+    case renameFolder(folder: String, to: String, used: [String])
+}
+
+/// A move of a plain secret that automations take, waiting for the user's yes.
+package struct ConnectionSecretMove: Sendable, Hashable {
+    /// The secret's full name.
+    package var connection: String
+    /// The folder it goes to, `nil` for the top level.
+    package var folder: String?
+    /// Where a drop puts it; `nil` for the end of the folder, or under its folder.
+    package var place: ConnectionListPlace?
+    /// True when New Folder… makes the folder it goes to.
+    package var makesFolder = false
+    /// The automations that take it, by name.
+    package var used: [String]
+
+    package init(
+        connection: String,
+        folder: String?,
+        place: ConnectionListPlace? = nil,
+        makesFolder: Bool = false,
+        used: [String]
+    ) {
+        self.connection = connection
+        self.folder = folder
+        self.place = place
+        self.makesFolder = makesFolder
+        self.used = used
+    }
 }
 
 /// The menu of a row, at the pointer.
@@ -202,6 +234,19 @@ package final class ConnectionsPageState {
             if hasValue { known.insert(secret) }
         }
         values[name] = known
+    }
+
+    /// Makes what the page keeps of connections follow their new names; the panel shown goes with its connection.
+    func follow(_ renames: [ConnectionRename]) {
+        for rename in renames {
+            if selected == rename.from { selected = rename.to }
+            if renameRequest == rename.from { renameRequest = rename.to }
+            if renameProblem?.connection == rename.from { renameProblem = nil }
+            changeProblems[rename.to] = changeProblems.removeValue(forKey: rename.from)
+            configDrafts[rename.to] = configDrafts.removeValue(forKey: rename.from)
+            configProblems[rename.to] = configProblems.removeValue(forKey: rename.from)
+            values[rename.to] = values.removeValue(forKey: rename.from)
+        }
     }
 
     /// Notes that `secret` of `name` has a value now.

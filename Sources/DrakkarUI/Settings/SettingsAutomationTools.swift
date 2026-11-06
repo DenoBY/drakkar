@@ -93,10 +93,12 @@ struct AutomationToolsTab: View {
     private var connections: ConnectionsStore { model.app.connections }
 
     private var groups: [AutomationToolGroup] {
+        // In the order of the list in Settings › Connections, where the folders are.
         AutomationsPage.toolGroups(
-            connections: connections.snapshot.entries.compactMap { $0.allowed ?? $0.current },
+            connections: connections.snapshot.listed.compactMap { $0.allowed ?? $0.current },
             statuses: connections.statuses,
-            turnedOn: automation.tools.filter { $0 != Self.startTask }
+            turnedOn: automation.tools.filter { $0 != Self.startTask },
+            folders: connections.snapshot.folderNames
         )
     }
 

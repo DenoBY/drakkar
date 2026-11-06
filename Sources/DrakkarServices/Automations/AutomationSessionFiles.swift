@@ -4,8 +4,13 @@ import Foundation
 /// What an agent of an automation works with, in a run or in a session that goes on from one.
 package enum AutomationAgentServers {
     /// The tools an agent of `automation` has.
-    package static func tools(of automation: Automation) -> [AgentHeadlessTool] {
-        AutomationInboxTools.always + automation.tools.compactMap(AgentHeadlessTool.init(name:))
+    ///
+    /// - Parameters:
+    ///   - automation: The automation.
+    ///   - folders: The folders of the connections.
+    /// - Returns: The tools.
+    package static func tools(of automation: Automation, folders: Set<String>) -> [AgentHeadlessTool] {
+        AutomationInboxTools.always + automation.tools.compactMap { AgentHeadlessTool(name: $0, folders: folders) }
     }
 
     /// Returns the servers the agent gets: Drakkar's own for this run, and the connections it has tools of.
@@ -26,7 +31,8 @@ package enum AutomationAgentServers {
         program: String
     ) async throws(ConnectionRefusal) -> [AgentMCPServer] {
         var names: [String] = []
-        for tool in automation.tools.compactMap(AgentHeadlessTool.init(name:)) {
+        let folders = await connections.snapshot().folderNames
+        for tool in automation.tools.compactMap({ AgentHeadlessTool(name: $0, folders: folders) }) {
             if case .mcp(let server, _) = tool, server != AutomationInboxTools.serverName, !names.contains(server) {
                 names.append(server)
             }

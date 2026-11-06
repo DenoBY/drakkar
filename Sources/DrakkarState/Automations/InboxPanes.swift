@@ -134,7 +134,7 @@ package final class InboxPanes: InboxSessions {
             additionalDirectories: automation.projectPath.map { [URL(filePath: $0, directoryHint: .isDirectory)] }
                 ?? [],
             profile: .automationSession(
-                tools: AutomationAgentServers.tools(of: automation),
+                tools: AutomationAgentServers.tools(of: automation, folders: app.connections.snapshot.folderNames),
                 files: written,
                 model: automation.model
             )

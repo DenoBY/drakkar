@@ -12,7 +12,8 @@ package enum AutomationToolName: Sendable, Hashable {
     case webSearch
     case webFetch
     case subagents
-    /// One tool of one server, `<connection>.<tool>`; Drakkar's own server is named like a connection.
+    /// One tool of one server, `<connection>.<tool>` with the connection's full name, such as `primrose.landing.exec`;
+    /// Drakkar's own server is named like a connection.
     case server(name: String, tool: String)
 
     /// The name of ``anyCommand``.
@@ -24,8 +25,23 @@ package enum AutomationToolName: Sendable, Hashable {
     /// Characters a command may not hold: they would end it, start another one, or read as part of a rule.
     private static let commandStoppers = CharacterSet(charactersIn: "()*;&|`$,<>")
 
-    /// Reads `name`; `nil` for a name of nothing, and for a command ``commandProblem(_:)`` refuses.
+    /// Reads `name` for its form alone; `nil` for a name of nothing, and for a command ``commandProblem(_:)`` refuses.
+    ///
+    /// A server's tool splits at the first dot here, so it names the right connection only outside folders: what
+    /// needs the connection reads with ``init(_:folders:)``.
     package init?(_ name: String) {
+        self.init(name, folders: [])
+    }
+
+    /// Reads `name`; `nil` for a name of nothing, and for a command ``commandProblem(_:)`` refuses.
+    ///
+    /// A tool's own name may hold dots, a connection's and a folder's never do, and no connection outside folders is
+    /// named like a folder: a first part that is a folder's name takes the next one with it.
+    ///
+    /// - Parameters:
+    ///   - name: The name, such as `primrose.landing.exec`.
+    ///   - folders: The folders of the connections.
+    package init?(_ name: String, folders: Set<String>) {
         switch name {
         case Self.anyCommandName: self = .anyCommand
         case Self.webSearchName: self = .webSearch
@@ -37,7 +53,13 @@ package enum AutomationToolName: Sendable, Hashable {
                 self = .command(command)
                 return
             }
-            guard let dot = name.firstIndex(of: "."), dot != name.startIndex else { return nil }
+            guard var dot = name.firstIndex(of: "."), dot != name.startIndex else { return nil }
+            if folders.contains(String(name[..<dot])),
+                let next = name[name.index(after: dot)...].firstIndex(of: "."),
+                next != name.index(after: dot)
+            {
+                dot = next
+            }
             let tool = name[name.index(after: dot)...]
             guard !tool.isEmpty else { return nil }
             self = .server(name: String(name[..<dot]), tool: String(tool))

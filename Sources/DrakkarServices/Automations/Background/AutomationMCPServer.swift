@@ -192,13 +192,16 @@ package struct AutomationMCPServer: Sendable {
     /// Names the connections this automation has turned off, only the names, so the agent can say what it missed.
     private func instructions() async -> String? {
         guard let automation = await allowedAutomation()?.entry.automation else { return nil }
+        let snapshot = await connections.snapshot()
         let turnedOn = Set(
             automation.tools.compactMap { name -> String? in
-                guard case .mcp(let server, _)? = AgentHeadlessTool(name: name) else { return nil }
+                guard case .mcp(let server, _)? = AgentHeadlessTool(name: name, folders: snapshot.folderNames) else {
+                    return nil
+                }
                 return server
             }
         )
-        let turnedOff = await connections.snapshot().entries.compactMap { entry -> String? in
+        let turnedOff = snapshot.entries.compactMap { entry -> String? in
             guard let connection = entry.allowed, connection.kind != .secret, !turnedOn.contains(entry.name) else {
                 return nil
             }

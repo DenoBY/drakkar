@@ -34,7 +34,11 @@ struct ConnectionLayoutTests {
             folders: folders,
             connections: [secret("secret-b"), http("alpha"), http("bravo"), http("charlie"), secret("ZED")]
         )
-        #expect(layout.order == [.connection("alpha"), .connection("ZED"), .folder("Empty"), .folder("Prod"), .folder("stage")])
+        #expect(
+            layout.order == [
+                .connection("alpha"), .connection("ZED"), .folder("Empty"), .folder("Prod"), .folder("stage"),
+            ]
+        )
         #expect(layout.folders.map(\.connections) == [["charlie"], ["bravo", "secret-b"], []])
         #expect(layout.connectionNames == ["alpha", "ZED", "bravo", "secret-b", "charlie"])
     }
@@ -57,7 +61,9 @@ struct ConnectionLayoutTests {
             folders: [ConnectionFolder(name: "Primrose", connections: ["prod", "landing"])]
         )
         layout.move(.connection("landing"), to: ConnectionListPlace(before: .connection("token")))
-        #expect(layout.order == [.connection("tracker"), .connection("landing"), .connection("token"), .folder("Primrose")])
+        #expect(
+            layout.order == [.connection("tracker"), .connection("landing"), .connection("token"), .folder("Primrose")]
+        )
         #expect(layout.folders[0].connections == ["prod"])
 
         layout.move(.connection("tracker"), to: ConnectionListPlace(folder: "Primrose", before: .connection("prod")))

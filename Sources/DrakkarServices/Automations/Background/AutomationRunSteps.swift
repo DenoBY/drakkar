@@ -281,6 +281,10 @@ struct AutomationRunSteps: Sendable {
             let connection = try await services.connections.allowedConnection(named: name)
             let secrets = try await services.connections.secrets.select(for: connection)
             if case .ssh = connection.kind, !sshNames.contains(name) { sshNames.append(name) }
+            // A plain secret in a folder reaches scripts under its folder's env name, not its own.
+            if connection.kind == .secret, let value = secrets.values[connection.shortName] {
+                return ConnectionSecretSet(values: [ConnectionName.envName(of: connection.name): value])
+            }
             return secrets
         } catch {
             throw StepEnd.failed("\(step): \(error)")
@@ -295,7 +299,8 @@ struct AutomationRunSteps: Sendable {
     /// The SSH connections turned on for the automation, which its scripts can reach through `ssh`.
     private func sshNames(of automation: Automation) async -> [String] {
         var names: [String] = []
-        for tool in automation.tools.compactMap(AgentHeadlessTool.init(name:)) {
+        let folders = await services.connections.snapshot().folderNames
+        for tool in automation.tools.compactMap({ AgentHeadlessTool(name: $0, folders: folders) }) {
             guard case .mcp(let server, _) = tool, server != AutomationInboxTools.serverName,
                 !names.contains(server)
             else { continue }
@@ -418,6 +423,7 @@ struct AutomationRunSteps: Sendable {
         -> AgentHeadlessRequest
     {
         let run = place.context.run
+        let folders = await services.connections.snapshot().folderNames
         return AgentHeadlessRequest(
             folder: places.automation(place.context.slug),
             dataFolder: place.data,
@@ -425,7 +431,7 @@ struct AutomationRunSteps: Sendable {
             prompt: turn.prompt,
             resumeSessionID: turn.resumeSessionID,
             mcpServers: try await servers(of: automation, run: run),
-            tools: AutomationAgentServers.tools(of: automation),
+            tools: AutomationAgentServers.tools(of: automation, folders: folders),
             project: automation.projectPath.map { URL(filePath: $0, directoryHint: .isDirectory) },
             model: automation.model,
             configuredProgram: await services.settings().agentPaths[automation.agent],

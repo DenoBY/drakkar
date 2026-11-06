@@ -704,47 +704,78 @@ struct AutomationToolBrokerTests {
         #expect(store.author(of: connection) == nil)
     }
 
-    @Test(
-        "connection_save files a connection in a folder, made when missing; an empty folder takes it out, none keeps it"
-    )
+    @Test("connection_save moves a connection into a folder, which takes it into its name; an empty one takes it out")
     func savesFolder() async throws {
         let setup = try await setup()
         let store = setup.fixture.connections
-        func save(_ extra: [String: JSONValue]) async -> MCPToolResult {
+        func save(_ name: String, _ extra: [String: JSONValue] = [:]) async -> MCPToolResult {
             await setup.call(
                 AutomationMCPTools.connectionSave,
-                ["name": "API_KEY", "kind": "secret"].merging(extra) { $1 },
+                ["name": .string(name), "kind": "secret"].merging(extra) { $1 },
                 agent: setup.mainAgent
             )
         }
 
-        let filed = await save(["folder": "Prod"])
+        let filed = await save("API_KEY", ["folder": "Prod"])
         #expect(!filed.isError, "\(filed.text)")
-        #expect(try json(filed)["folder"]?.stringValue == "Prod")
-        #expect(store.snapshot.folders == [ConnectionFolder(name: "Prod", connections: ["API_KEY"])])
+        #expect(try json(filed)["connection"]?.stringValue == "prod.API_KEY")
+        #expect(try json(filed)["folder"]?.stringValue == "prod")
+        #expect(store.snapshot.folders == [ConnectionFolder(name: "prod", connections: ["prod.API_KEY"])])
 
         // Without `folder` it stays; a name in another case is the same folder.
-        _ = await save([:])
-        #expect(store.snapshot.folder(of: "API_KEY") == "Prod")
-        try await store.addFolder("Stage")
-        _ = await save(["folder": "stage"])
-        #expect(store.snapshot.folder(of: "API_KEY") == "Stage")
+        _ = await save("prod.API_KEY")
+        #expect(store.snapshot.folder(of: "prod.API_KEY") == "prod")
+        try await store.addFolder("stage")
+        let moved = await save("prod.API_KEY", ["folder": "STAGE"])
+        #expect(try json(moved)["connection"]?.stringValue == "stage.API_KEY")
+        #expect(store.snapshot.folder(of: "stage.API_KEY") == "stage")
 
         let listed = await setup.call(AutomationMCPTools.connectionList, agent: setup.mainAgent)
         let first = try #require(try json(listed)["connections"]?.arrayValue?.first)
-        #expect(first["folder"]?.stringValue == "Stage")
+        #expect(first["connection"]?.stringValue == "stage.API_KEY")
+        #expect(first["folder"]?.stringValue == "stage")
 
-        let out = await save(["folder": ""])
+        let out = await save("stage.API_KEY", ["folder": ""])
+        #expect(try json(out)["connection"]?.stringValue == "API_KEY")
         #expect(try json(out)["folder"] == nil)
         #expect(store.snapshot.folder(of: "API_KEY") == nil)
-        #expect(store.snapshot.folders.map(\.name) == ["Prod", "Stage"])
+        #expect(store.snapshot.folders.map(\.name) == ["prod", "stage"])
         let unfiled = await setup.call(AutomationMCPTools.connectionList, agent: setup.mainAgent)
         #expect(try json(unfiled)["connections"]?.arrayValue?.first?["folder"] == nil)
 
-        let blank = await save(["folder": "   "])
+        let blank = await save("API_KEY", ["folder": "   "])
         #expect(blank.isError && blank.text.contains("A folder needs a name"), "\(blank.text)")
-        let notText = await save(["folder": 3])
+        let notText = await save("API_KEY", ["folder": 3])
         #expect(notText.isError, "\(notText.text)")
+    }
+
+    @Test("connection_save addresses a connection by its full name: a name in a folder is not one outside it")
+    func savesByFullName() async throws {
+        let setup = try await setup()
+        let store = setup.fixture.connections
+        func save(_ arguments: [String: JSONValue]) async -> MCPToolResult {
+            await setup.call(AutomationMCPTools.connectionSave, arguments, agent: setup.mainAgent)
+        }
+        let ssh: [String: JSONValue] = ["kind": "ssh", "host": "h", "user": "u"]
+        #expect(!(await save(ssh.merging(["name": "prod"]) { $1 })).isError)
+        #expect(!(await save(ssh.merging(["name": "primrose.prod"]) { $1 })).isError)
+        #expect(Set(store.snapshot.entries.map(\.name)) == ["prod", "primrose.prod"])
+        #expect(store.snapshot.folder(of: "primrose.prod") == "primrose")
+
+        let clash = await save(ssh.merging(["name": "prod", "folder": "primrose"]) { $1 })
+        #expect(clash.isError && clash.text.contains("primrose already has prod"), "\(clash.text)")
+        let reserved = await save(ssh.merging(["name": "drakkar"]) { $1 })
+        #expect(reserved.isError && reserved.text.contains("drakkar is Drakkar’s own name"), "\(reserved.text)")
+
+        let renamed = await save(["name": "primrose.prod", "new_name": "acme.prod"])
+        #expect(!renamed.isError, "\(renamed.text)")
+        #expect(store.snapshot.folder(of: "acme.prod") == "acme")
+        let deleted = await setup.call(
+            AutomationMCPTools.connectionDelete,
+            ["name": "acme.prod"],
+            agent: setup.mainAgent
+        )
+        #expect(!deleted.isError, "\(deleted.text)")
     }
 
     @Test("connection_list names connections in the order of the user's list, not by name")
@@ -765,10 +796,10 @@ struct AutomationToolBrokerTests {
         }
         #expect(try await listed() == ["ZED", "ALPHA"])
 
-        try await store.addFolder("F", moving: "ZED")
-        #expect(try await listed() == ["ALPHA", "ZED"])
-        try await store.move(.folder("F"), to: ConnectionListPlace(before: .connection("ALPHA")))
-        #expect(try await listed() == ["ZED", "ALPHA"])
+        try await store.addFolder("f", moving: "ZED")
+        #expect(try await listed() == ["ALPHA", "f.ZED"])
+        try await store.move(.folder("f"), to: ConnectionListPlace(before: .connection("ALPHA")))
+        #expect(try await listed() == ["f.ZED", "ALPHA"])
     }
 
     @Test("connection_save renames by new_name with no Allow: values, Allow and automations follow; more waits")
@@ -812,14 +843,15 @@ struct AutomationToolBrokerTests {
         ])
         #expect(!changed.isError, "\(changed.text)")
         #expect(try json(changed)["waits_for_allow"]?.boolValue == true)
-        #expect(try json(changed)["folder"]?.stringValue == "Prod")
-        #expect(store.entry(named: "logs")?.change == .changed)
-        #expect(try await config.allowedConnection(named: "logs").kind == allowed.kind)
+        #expect(try json(changed)["connection"]?.stringValue == "prod.logs")
+        #expect(try json(changed)["folder"]?.stringValue == "prod")
+        #expect(store.entry(named: "prod.logs")?.change == .changed)
+        #expect(try await config.allowedConnection(named: "prod.logs").kind == allowed.kind)
 
         _ = await save(["name": "API_KEY", "kind": "secret"])
-        let taken = await save(["name": "logs", "new_name": "API_KEY"])
+        let taken = await save(["name": "prod.logs", "new_name": "API_KEY"])
         #expect(taken.isError && taken.text.contains("already a connection API_KEY"), "\(taken.text)")
-        #expect(store.entry(named: "logs") != nil)
+        #expect(store.entry(named: "prod.logs") != nil)
 
         let unknown = await save(["name": "NOPE", "new_name": "fresh", "kind": "secret"])
         #expect(unknown.isError && unknown.text.contains("no connection NOPE"), "\(unknown.text)")
@@ -848,6 +880,12 @@ struct AutomationToolBrokerTests {
         let byPage = try #require(store.entry(named: "logs"))
         #expect(byPage.change == .added)
         #expect(store.author(of: byPage)?.place == ScratchStore.name)
+
+        try await store.addFolder("prod", moving: "logs")
+        try await store.renameFolder("prod", to: "stage")
+        let moved = try #require(store.entry(named: "stage.logs"))
+        #expect(moved.change == .added)
+        #expect(store.author(of: moved)?.place == ScratchStore.name)
     }
 }
 

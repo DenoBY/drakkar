@@ -20,7 +20,8 @@ final class ConnectionsDialogs {
         var actionWord: String
     }
 
-    /// A question over the page: ⌘Return answers yes, as what it does can't be taken back by a stray Return.
+    /// A question over the page: ⌘Return answers yes, as what it does can't be taken back by a stray Return; one
+    /// whose yes can be taken back takes a plain Return.
     private struct Question {
         var title: String
         var parts: [NSView]
@@ -28,6 +29,7 @@ final class ConnectionsDialogs {
         var action: ChromeButton
         var run: () -> Void
         var onCancel: () -> Void = {}
+        var requiresCommand = true
     }
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "connections")
@@ -75,17 +77,19 @@ final class ConnectionsDialogs {
         case .trust(let connection): showTrust(connection, dialog)
         case .delete(let connection, let used): showDelete(connection, used: used, dialog)
         case .importing(let offer, let problem): showImport(offer, problem: problem, dialog)
+        case .moveSecret(let move): showMoveSecret(move, dialog)
+        case .renameFolder(let folder, let name, let used): showRenameFolder(folder, to: name, used: used, dialog)
         }
     }
 
     // MARK: - Add connection
 
-    private var takenNames: () -> Set<String> {
-        { [store] in Set(store.snapshot.entries.map(\.name)) }
+    private var naming: () -> ConnectionNaming {
+        { [store] in ConnectionNaming(snapshot: store.snapshot) }
     }
 
     private func showAdd(_ draft: ConnectionAddDraft, _ dialog: ConnectionsDialog) {
-        let body = ConnectionAddBody(draft: draft, taken: takenNames)
+        let body = ConnectionAddBody(draft: draft, naming: naming)
         presentForm(
             dialog,
             FormLook(title: "Add connection", width: ConnectionDialogMetrics.addWidth, actionWord: "add"),
@@ -106,7 +110,7 @@ final class ConnectionsDialogs {
         case .file(let path): draft.key = .file(path)
         case .stored: draft.key = .pasted
         }
-        let body = ConnectionAddBody(draft: draft, changesKeyOf: connection, taken: takenNames)
+        let body = ConnectionAddBody(draft: draft, changesKeyOf: connection, naming: naming)
         presentForm(
             dialog,
             FormLook(title: "Change key", width: ConnectionDialogMetrics.formWidth, actionWord: "save"),
@@ -377,6 +381,98 @@ final class ConnectionsDialogs {
         )
     }
 
+    // MARK: - Env names that change
+
+    private func showMoveSecret(_ move: ConnectionSecretMove, _ dialog: ConnectionsDialog) {
+        let short = ConnectionName.short(of: move.connection)
+        let was = ConnectionName.envName(of: move.connection)
+        let will = ConnectionName.envName(of: ConnectionName.full(short, in: move.folder))
+        let title =
+            if let folder = move.folder {
+                "Move \(short) to \(folder)?"
+            } else {
+                "Move \(short) out of \(ConnectionName.folder(of: move.connection) ?? "")?"
+            }
+        let words = Self.rich()
+            .add("Scripts will get it as ", Typography.row, Theme.Color.textMuted)
+            .add(will, Self.monoRow, Theme.Color.textPrimary)
+            .add(", not ", Typography.row, Theme.Color.textMuted)
+            .add(was, Self.monoRow, Theme.Color.textPrimary)
+            .add(". Scripts that read ", Typography.row, Theme.Color.textMuted)
+            .add("$\(was)", Self.monoRow, Theme.Color.textPrimary)
+            .add(" stay as they are. These automations take it:", Typography.row, Theme.Color.textMuted)
+        present(
+            Question(
+                title: title,
+                parts: [Self.note(words), ConnectionNamesList(names: move.used)],
+                actionWord: "move",
+                action: ChromeButton("Move", style: .primary),
+                run: { [model] in model.performMove(move) },
+                requiresCommand: false
+            ),
+            as: dialog
+        )
+    }
+
+    private func showRenameFolder(_ folder: String, to name: String, used: [String], _ dialog: ConnectionsDialog) {
+        let secrets = store.snapshot.shownConnections.filter { $0.kind == .secret && $0.folder == folder }
+        let words = Self.rich().add(
+            "Its secrets reach scripts under new names: ",
+            Typography.row,
+            Theme.Color.textMuted
+        )
+        for (index, secret) in secrets.enumerated() {
+            if index > 0 { words.add(", ", Typography.row, Theme.Color.textMuted) }
+            words.add(ConnectionName.envName(of: secret.name), Self.monoRow, Theme.Color.textPrimary)
+                .add(" → ", Typography.row, Theme.Color.textMuted)
+                .add(
+                    ConnectionName.envName(of: ConnectionName.full(secret.shortName, in: name)),
+                    Self.monoRow,
+                    Theme.Color.textPrimary
+                )
+        }
+        words.add(
+            ". Scripts that read the old names stay as they are. These automations take them:",
+            Typography.row,
+            Theme.Color.textMuted
+        )
+        present(
+            Question(
+                title: "Rename \(folder) to \(name)?",
+                parts: [Self.note(words), ConnectionNamesList(names: used)],
+                actionWord: "rename",
+                action: ChromeButton("Rename", style: .primary),
+                run: { [model, state] in
+                    Task {
+                        do throws(AutomationActionError) {
+                            try await model.renameFolder(folder, to: name)
+                        } catch {
+                            state.folderNaming = ConnectionFolderNaming(
+                                folder: folder,
+                                name: name,
+                                problem: error.description
+                            )
+                        }
+                    }
+                },
+                requiresCommand: false
+            ),
+            as: dialog
+        )
+    }
+
+    private static let monoRow = DesignTokens.Text.monoSmall.resized(to: Typography.row.pointSize)
+
+    private static func rich() -> RichText {
+        RichText()
+    }
+
+    private static func note(_ text: RichText) -> TextLabel {
+        let label = note("")
+        label.attributedStringValue = text.value
+        return label
+    }
+
     private func present(_ question: Question, as dialog: ConnectionsDialog) {
         guard let window else { return }
         let cancel = ChromeButton("Cancel", style: .plain)
@@ -387,7 +483,7 @@ final class ConnectionsDialogs {
             hint: [.confirm(question.actionWord), .cancel],
             buttons: [cancel, question.action]
         )
-        view.requiresCommandForDefault = true
+        view.requiresCommandForDefault = question.requiresCommand
         // The answer goes first: taking the dialog down looks for what is asked next, and this must not be it.
         let dismiss: () -> Void = { [weak self] in
             question.onCancel()

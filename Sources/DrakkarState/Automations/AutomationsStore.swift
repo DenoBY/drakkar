@@ -212,7 +212,9 @@ package final class AutomationsStore {
     ///   - agent: The agent of the run.
     /// - Returns: The lines to show, none for what only the program reads.
     package func readableLines(of line: Data, agent: AgentKind) -> [String] {
-        app?.services.adapters[agent]?.readableHeadlessLines(of: line) ?? [String(bytes: line, encoding: .utf8) ?? ""]
+        let servers = Set(app?.connections.snapshot.entries.map(\.name) ?? [])
+        return app?.services.adapters[agent]?.readableHeadlessLines(of: line, servers: servers)
+            ?? [String(bytes: line, encoding: .utf8) ?? ""]
     }
 
     /// Lists the files of an automation's folder for the tree, `automation.json` left out.
@@ -242,7 +244,10 @@ package final class AutomationsStore {
     // MARK: - Start and stop
 
     /// Reads the folders and the program's files, puts the job in order, and starts following them.
-    func start() async {
+    ///
+    /// - Parameter startsProgram: False when the caller starts the background program itself, with
+    ///   ``startProgram()``, after it has made the connections ready for runs.
+    func start(startsProgram: Bool = true) async {
         guard let services, watching.isEmpty else { return }
         let folder = services.folder
         mode = await readingFiles { AutomationModeStore(folder: folder).read() }
@@ -250,6 +255,11 @@ package final class AutomationsStore {
         await refreshRuns()
         startWatching(services)
         // What was missed while Drakkar was closed runs now.
+        if startsProgram { await startProgramIfOpen() }
+    }
+
+    /// Starts the background program when automations run while the app is open, as ``start(startsProgram:)`` does.
+    func startProgram() async {
         await startProgramIfOpen()
     }
 

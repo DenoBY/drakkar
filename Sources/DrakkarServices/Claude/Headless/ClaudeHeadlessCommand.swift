@@ -157,16 +157,30 @@ enum ClaudeHeadlessCommand {
     }
 
     /// `name` as `claude` spells it in a tool's name: every character but letters, digits, `_` and `-` is `_`.
-    private static func mcpNamePart(_ name: String) -> String {
+    ///
+    /// A server's name goes in the `--mcp-config` this way too, so `primrose.landing` is `primrose_landing` there.
+    static func mcpNamePart(_ name: String) -> String {
         let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-")
         return String(String.UnicodeScalarView(name.unicodeScalars.map { allowed.contains($0) ? $0 : "_" }))
     }
 
+    /// Returns the servers' names as general code knows them, by how `claude` spells them.
+    static func serverNames(of servers: some Sequence<String>) -> [String: String] {
+        // Sorted, so that names a run refuses to hold together still read back the same way each time.
+        Dictionary(servers.sorted().map { (mcpNamePart($0), $0) }) { first, _ in first }
+    }
+
     /// Returns the name general code knows `name` by: `Bash` as `bash`, `Agent` as `subagents`,
-    /// `mcp__logs__search` as `logs.search`.
+    /// `mcp__logs__search` as `logs.search`, `mcp__primrose_landing__exec` as `primrose.landing.exec`.
     ///
     /// A refused command is `bash` whatever commands are turned on: the rule it missed can't be told.
-    static func neutralToolName(_ name: String) -> String {
+    ///
+    /// - Parameters:
+    ///   - name: The name `claude` gives.
+    ///   - servers: The servers' names by how `claude` spells them (``serverNames(of:)``); one it doesn't hold stays
+    ///     as spelled.
+    /// - Returns: The name.
+    static func neutralToolName(_ name: String, servers: [String: String] = [:]) -> String {
         switch name {
         case shellTool: return AgentHeadlessTool.shell.name
         case webSearchTool: return AgentHeadlessTool.webSearch.name
@@ -178,7 +192,8 @@ enum ClaudeHeadlessCommand {
         guard name.hasPrefix(prefix) else { return name }
         let rest = name.dropFirst(prefix.count)
         guard let separator = rest.range(of: "__") else { return name }
-        return "\(rest[..<separator.lowerBound]).\(rest[separator.upperBound...])"
+        let server = String(rest[..<separator.lowerBound])
+        return "\(servers[server] ?? server).\(rest[separator.upperBound...])"
     }
 
     /// Returns the name of a model unless it would read as an option of the program.

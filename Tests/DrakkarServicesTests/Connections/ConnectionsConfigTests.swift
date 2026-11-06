@@ -200,7 +200,9 @@ struct ConnectionsConfigTests {
         #"{"version":1,"connections":[{"name":"-x","kind":"mcp","server":{"command":"c"}}]}"#,
         #"{"version":1,"connections":[{"name":"a","kind":"mcp","server":{"command":"c"}},{"name":"a","kind":"mcp","server":{"command":"d"}}]}"#,
         #"{"version":1,"connections":[{"name":"a","kind":"mcp","server":{"type":"sse","url":"http://x"}}]}"#,
-        #"{"version":2,"connections":[]}"#,
+        #"{"version":3,"connections":[]}"#,
+        #"{"version":2,"connections":[{"name":"a.b.c","kind":"mcp","server":{"command":"c"}}]}"#,
+        #"{"version":2,"connections":[{"name":"1x.API_KEY","kind":"secret"}]}"#,
         #"{"connections":[]}"#,
     ])
     func aFileThatCannotBeUsedIsAProblem(text: String) async throws {
@@ -232,7 +234,7 @@ struct ConnectionsConfigTests {
 
     @Test func aNewerAllowedCopyStaysUntouched() async throws {
         let fixture = try Fixture()
-        let newer = #"{"version":2,"connections":[]}"#
+        let newer = #"{"version":3,"connections":[]}"#
         try newer.write(to: fixture.allowedFile, atomically: true, encoding: .utf8)
         await #expect(throws: ConnectionsConfigError.self) {
             _ = try await fixture.config.saveFromForm(stdio("logs"), replacing: nil)

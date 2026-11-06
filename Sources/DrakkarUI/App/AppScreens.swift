@@ -60,7 +60,19 @@ package final class AppScreens {
         loops = [
             ObservationLoop { [weak self] in self?.applySettings() },
             ObservationLoop { [weak self] in self?.showAutomationIfAsked() },
+            ObservationLoop { [weak self] in self?.showConnectionsIfAsked() },
         ]
+    }
+
+    /// Opens Settings › Connections when another part of the app asks to.
+    private func showConnectionsIfAsked() {
+        guard store.connections.isPageToShow else { return }
+        // Not during the pass that reads it: opening the window reads and changes more.
+        Task { [weak self] in
+            guard let self, store.connections.isPageToShow else { return }
+            store.connections.pageShown()
+            openSettings(page: SettingsPage.connections.rawValue)
+        }
     }
 
     /// Opens Settings › Automations on what another part of the app asks to show.

@@ -143,20 +143,20 @@ struct ConnectionsPageTests {
 
     @Test("Add connection reads the JSON: reason, taken name, servers and their secrets")
     func reading() {
-        #expect(ConnectionForm.read("  ", taken: []) == .empty)
-        guard case .problem(let bad) = ConnectionForm.read("{", taken: []) else {
+        #expect(ConnectionForm.read("  ", naming: ConnectionNaming()) == .empty)
+        guard case .problem(let bad) = ConnectionForm.read("{", naming: ConnectionNaming()) else {
             Issue.record("no reason")
             return
         }
         #expect(bad.message.hasPrefix("Not valid JSON"))
         let text = #"{"mcpServers": {"chats": {"url": "https://c/mcp", "headers": {"A": "${K}"}}}}"#
-        guard case .servers(let servers, let secrets) = ConnectionForm.read(text, taken: []) else {
+        guard case .servers(let servers, let secrets) = ConnectionForm.read(text, naming: ConnectionNaming()) else {
             Issue.record("no servers")
             return
         }
         #expect(servers.map(\.name) == ["chats"])
         #expect(secrets == ["K"])
-        guard case .problem(let taken) = ConnectionForm.read(text, taken: ["chats"]) else {
+        guard case .problem(let taken) = ConnectionForm.read(text, naming: Self.naming(["chats"])) else {
             Issue.record("the taken name passed")
             return
         }
@@ -165,9 +165,45 @@ struct ConnectionsPageTests {
 
     @Test("A plain secret's name must be an env name")
     func secretName() {
-        #expect(ConnectionForm.secretNameProblem("TOKEN", taken: []) == nil)
-        #expect(ConnectionForm.secretNameProblem("two words", taken: [])?.fix == "Use letters, digits and _.")
-        #expect(ConnectionForm.secretNameProblem("TOKEN", taken: ["TOKEN"]) != nil)
+        #expect(ConnectionForm.secretNameProblem("TOKEN", naming: ConnectionNaming()) == nil)
+        #expect(
+            ConnectionForm.secretNameProblem("two words", naming: ConnectionNaming())?.fix
+                == "Use letters, digits and _."
+        )
+        #expect(ConnectionForm.secretNameProblem("TOKEN", naming: Self.naming(["TOKEN"])) != nil)
+    }
+
+    @Test("A new connection outside folders takes no folder's name, nor Drakkar's, nor one agents or scripts mix up")
+    func newNameInScope() {
+        let naming = ConnectionNaming(
+            connections: [
+                Connection(name: "primrose.landing", kind: .ssh(SSHServer(host: "h", user: "u", key: .stored))),
+                Connection(name: "primrose.API_KEY", kind: .secret),
+            ],
+            folders: ["primrose"]
+        )
+        #expect(ConnectionForm.serverNameProblem("landing", naming: naming) == nil)
+        #expect(
+            ConnectionForm.serverNameProblem("primrose", naming: naming)?.message
+                == "Couldn’t add: there is already a folder named primrose"
+        )
+        #expect(
+            ConnectionForm.serverNameProblem("drakkar", naming: naming)?.message
+                == "Couldn’t add: drakkar is Drakkar’s own name"
+        )
+        #expect(
+            naming.problem("primrose_landing", kind: .mcpHTTP(MCPHTTPServer(url: "https://x")))
+                == .sameForAgents(other: "primrose.landing", as: "primrose_landing")
+        )
+        #expect(
+            ConnectionForm.secretNameProblem("PRIMROSE_API_KEY", naming: naming)?.message
+                == "Couldn’t add: primrose/API_KEY already reaches scripts as PRIMROSE_API_KEY"
+        )
+        #expect(ConnectionForm.secretNameProblem("API_KEY", naming: naming) == nil)
+    }
+
+    private static func naming(_ names: [String]) -> ConnectionNaming {
+        ConnectionNaming(connections: names.map { Connection(name: $0, kind: .secret) })
     }
 
     @Test("A long key path keeps its start and its file name")
@@ -227,14 +263,27 @@ struct ConnectionFoldersListTests {
 
     @Test("A folder's name another folder has in any case is refused, its own name in another case is not")
     func nameProblem() {
-        let folders = [ConnectionFolder(name: "Prod"), ConnectionFolder(name: "Stage")]
+        let snapshot = ConnectionsSnapshot(
+            entries: [
+                ConnectionEntry(name: "tracker", current: Connection(name: "tracker", kind: .secret), allowed: nil)
+            ],
+            folders: [ConnectionFolder(name: "prod"), ConnectionFolder(name: "stage")]
+        )
         #expect(
-            ConnectionsPage.folderNameProblem("prod", renaming: nil, folders: folders)
+            ConnectionsPage.folderNameProblem("prod", renaming: nil, snapshot: snapshot)
                 == "there is already a folder prod"
         )
-        #expect(ConnectionsPage.folderNameProblem("stage", renaming: "Prod", folders: folders) != nil)
-        #expect(ConnectionsPage.folderNameProblem("PROD", renaming: "Prod", folders: folders) == nil)
-        #expect(ConnectionsPage.folderNameProblem("Dev", renaming: nil, folders: folders) == nil)
+        #expect(ConnectionsPage.folderNameProblem("stage", renaming: "prod", snapshot: snapshot) != nil)
+        #expect(ConnectionsPage.folderNameProblem("PROD", renaming: "prod", snapshot: snapshot) == nil)
+        #expect(ConnectionsPage.folderNameProblem("dev", renaming: nil, snapshot: snapshot) == nil)
+        #expect(
+            ConnectionsPage.folderNameProblem("tracker", renaming: nil, snapshot: snapshot)
+                == "there is already a connection tracker"
+        )
+        #expect(
+            ConnectionsPage.folderNameProblem("drakkar", renaming: nil, snapshot: snapshot)
+                == "drakkar is Drakkar’s own name"
+        )
     }
 
     @Test("A row's menu moves it: the folders with its own ticked, New Folder…, and Remove from Folder when in one")
@@ -284,7 +333,13 @@ struct ConnectionsDropTests {
     private static let nameX: CGFloat = 8 + 26
 
     private func target(_ item: ConnectionListItem, x: CGFloat = 100, y: CGFloat) -> ConnectionDropTarget? {
-        ConnectionsDrop.target(at: CGPoint(x: x, y: y), dragging: item, rows: Self.rows, list: Self.list, nameX: Self.nameX)
+        ConnectionsDrop.target(
+            at: CGPoint(x: x, y: y),
+            dragging: item,
+            rows: Self.rows,
+            list: Self.list,
+            nameX: Self.nameX
+        )
     }
 
     private func place(_ target: ConnectionDropTarget?) -> ConnectionListPlace? {

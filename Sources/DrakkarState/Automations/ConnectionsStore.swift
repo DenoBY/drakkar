@@ -23,6 +23,8 @@ package final class ConnectionsStore {
     package private(set) var hostQuestions: [String: SSHHostQuestion] = [:]
     /// The agent that saved what the file holds, by connection, for those that saved it through Drakkar's tools.
     private(set) var authors: [String: AgentChangeAuthor] = [:]
+    /// True while another part of the app asks to show Settings › Connections.
+    package private(set) var isPageToShow = false
 
     @ObservationIgnored weak var app: AppStore?
     @ObservationIgnored private let services: AutomationServices?
@@ -127,7 +129,10 @@ package final class ConnectionsStore {
     /// Reads the files and starts following them; a server is only talked to when asked (``check(_:)``).
     func start() async {
         guard let services, watching == nil else { return }
+        await services.connections.recoverMoves()
+        let migration = await moveFoldersIntoNames(services.connections)
         await refresh()
+        await follow(migration, in: services.folder)
         // A test's or a harness's folder shares the service in Keychain with the user's connections, and names none.
         if services.usesStandardFolder { leftValues = removeLeftValues(services.connections) }
         // The data folder holds much else: only the one file an agent or an editor changes counts.
@@ -138,6 +143,67 @@ package final class ConnectionsStore {
                 await self?.refresh()
             }
         }
+    }
+
+    /// Takes folders into the connections' names once, for the files of a Drakkar from before that.
+    private func moveFoldersIntoNames(_ config: ConnectionsConfig) async -> ConnectionsMigration? {
+        do throws(ConnectionsConfigError) {
+            return try await config.moveFoldersIntoNames()
+        } catch {
+            Self.log.error("Folders stayed out of connections' names: \(String(describing: error), privacy: .private)")
+            return nil
+        }
+    }
+
+    /// Makes what goes by a connection's name follow the names the move of folders into them gave, and tells of
+    /// folders it renamed.
+    ///
+    /// Automations follow on every start until all of them did, so a crash or a refused edit only delays it.
+    private func follow(_ migration: ConnectionsMigration?, in folder: AppSupportFolder) async {
+        for rename in migration?.connections ?? [] {
+            guard let entry = entry(named: rename.to), entry.change != nil, let current = entry.current else {
+                continue
+            }
+            await noteRename(of: Connection(name: rename.from, kind: current.kind), to: rename.to, in: folder)
+        }
+        if migration?.connections.isEmpty == false { await refresh() }
+        guard let config = services?.connections else { return }
+        let toFollow = await config.renamesToFollow()
+        let isFollowed = await followRenames(toFollow)
+        if isFollowed, !toFollow.isEmpty { await config.followed() }
+        guard let migration, !migration.folders.isEmpty else { return }
+        let renamedFolders = Set(migration.folders.map(\.to))
+        let moved = migration.connections.compactMap { entry(named: $0.to)?.shown }
+            .filter { $0.folder.map(renamedFolders.contains) == true }
+        app?.noticeCenter.post(
+            .automation(
+                .foldersRenamed(
+                    migration.folders,
+                    example: Self.exampleTool(of: moved),
+                    automationsFollowed: isFollowed
+                )
+            ),
+            category: nil,
+            in: app?.appNoticeWindow
+        )
+    }
+
+    /// A tool to show what the new names look like: an SSH connection's, which needs no server's answer.
+    private static func exampleTool(of connections: [Connection]) -> String? {
+        if let ssh = connections.first(where: { if case .ssh = $0.kind { true } else { false } }) {
+            return "\(ssh.name).exec"
+        }
+        return connections.first { $0.kind != .secret }.map(\.name)
+    }
+
+    /// Asks the app to show Settings › Connections, as a notice's link does.
+    package func showPage() {
+        isPageToShow = true
+    }
+
+    /// The UI opened Settings › Connections as ``isPageToShow`` asked.
+    package func pageShown() {
+        isPageToShow = false
     }
 
     private func removeLeftValues(_ config: ConnectionsConfig) -> Task<Void, Never> {
@@ -437,7 +503,7 @@ package final class ConnectionsStore {
     ///
     /// - Parameters:
     ///   - name: The connection.
-    ///   - newName: Its new name.
+    ///   - newName: Its new full name; one in another folder moves it there.
     ///   - whenRenamed: Runs as the list first holds the new name, before the automations that use it follow.
     /// - Throws: `AutomationActionError`, such as a name that's taken.
     package func rename(
@@ -446,27 +512,49 @@ package final class ConnectionsStore {
         whenRenamed: () -> Void = {}
     ) async throws(AutomationActionError) {
         guard let services else { throw .noSuchAutomation }
-        let waiting = entry(named: name).flatMap { $0.change == nil ? nil : $0.current }
+        let before = snapshot
         do throws(ConnectionsConfigError) {
             try await services.connections.rename(name, to: newName)
         } catch {
             throw .refused(reason: error.description)
         }
-        if let waiting { await noteRename(of: waiting, to: newName, in: services.folder) }
-        keepValues(of: newName)
-        checks[name]?.cancel()
-        checks[name] = nil
-        checked.remove(name)
-        // A check that ended carries over. One stopped here will never report, so the new name is still to be checked.
-        if let status = statuses.removeValue(forKey: name), status != .connecting {
-            statuses[newName] = status
-            checked.insert(newName)
+        await apply([ConnectionRename(from: name, to: newName)], from: before, whenRenamed: whenRenamed)
+    }
+
+    /// Makes what goes by a connection's name follow the new names a change gave.
+    ///
+    /// - Parameters:
+    ///   - renames: The new names.
+    ///   - before: What was shown before the change.
+    ///   - whenRenamed: Runs as the list first holds the new names, before the automations that use them follow.
+    private func apply(
+        _ renames: [ConnectionRename],
+        from before: ConnectionsSnapshot,
+        whenRenamed: () -> Void = {}
+    ) async {
+        guard let services else { return }
+        for rename in renames {
+            let name = rename.from
+            let newName = rename.to
+            if let waiting = before.entry(named: name).flatMap({ $0.change == nil ? nil : $0.current }) {
+                await noteRename(of: waiting, to: newName, in: services.folder)
+            }
+            keepValues(of: newName)
+            checks[name]?.cancel()
+            checks[name] = nil
+            checked.remove(name)
+            // A check that ended carries over. One stopped here will never report, so the new name is still to be
+            // checked.
+            if let status = statuses.removeValue(forKey: name), status != .connecting {
+                statuses[newName] = status
+                checked.insert(newName)
+            }
+            if let listed = tools.removeValue(forKey: name) { tools[newName] = listed }
+            hostQuestions[newName] = hostQuestions.removeValue(forKey: name)
         }
-        if let listed = tools.removeValue(forKey: name) { tools[newName] = listed }
-        hostQuestions[newName] = hostQuestions.removeValue(forKey: name)
         await refresh()
         whenRenamed()
-        await followRename(of: name, to: newName)
+        await followRenames(renames)
     }
 
     /// Keeps the agent named on a renamed connection's waiting change: the note goes by the connection's name.
@@ -485,24 +573,32 @@ package final class ConnectionsStore {
         }
     }
 
-    /// Keeps the automations that use a renamed connection working: their tools and secret go by its name.
-    private func followRename(of name: String, to newName: String) async {
-        guard let automations = app?.automations else { return }
-        let prefix = "\(name)."
+    /// Keeps the automations that use renamed connections working: their tools and secret go by the full names.
+    ///
+    /// - Returns: Whether every automation that used an old name follows it now.
+    @discardableResult
+    private func followRenames(_ renames: [ConnectionRename]) async -> Bool {
+        guard let automations = app?.automations, !renames.isEmpty else { return true }
+        var isFollowed = true
         for entry in automations.entries {
-            guard var automation = entry.automation,
-                automation.secretFrom == name || automation.tools.contains(where: { $0.hasPrefix(prefix) })
-            else { continue }
+            guard var automation = entry.automation else { continue }
+            let was = automation
             automation.tools = automation.tools.map { tool in
-                tool.hasPrefix(prefix) ? "\(newName).\(tool.dropFirst(prefix.count))" : tool
+                guard let rename = renames.first(where: { tool.hasPrefix("\($0.from).") }) else { return tool }
+                return "\(rename.to)\(tool.dropFirst(rename.from.count))"
             }
-            if automation.secretFrom == name { automation.secretFrom = newName }
+            if let secret = automation.secretFrom, let rename = renames.first(where: { $0.from == secret }) {
+                automation.secretFrom = rename.to
+            }
+            guard automation != was else { continue }
             do throws(AutomationActionError) {
                 try await automations.edit(entry.slug, shown: entry.hash, edits: [.settings(automation)])
             } catch {
+                isFollowed = false
                 Self.log.error("An automation kept a renamed connection's old name: \(error, privacy: .private)")
             }
         }
+        return isFollowed
     }
 
     /// Drops the pending removal of a deleted connection's values: `name` is in use again, with values of its own.
@@ -516,32 +612,56 @@ package final class ConnectionsStore {
     /// Adds a folder, empty or with a connection moved into it.
     ///
     /// - Parameters:
-    ///   - name: The folder's name.
-    ///   - connection: A connection that moves into it.
+    ///   - name: The folder's name as typed; it is kept kebab-case.
+    ///   - connection: A connection that moves into it, taking the folder into its name.
+    ///   - whenRenamed: Runs as the list first holds the new names, before the automations that use them follow.
+    /// - Returns: The new names.
     /// - Throws: `AutomationActionError.refused`, such as a name another folder has.
-    package func addFolder(_ name: String, moving connection: String? = nil) async throws(AutomationActionError) {
-        try await changeFolders { config throws(ConnectionsConfigError) in
+    @discardableResult
+    package func addFolder(
+        _ name: String,
+        moving connection: String? = nil,
+        whenRenamed: ([ConnectionRename]) -> Void = { _ in }
+    ) async throws(AutomationActionError) -> [ConnectionRename] {
+        try await changeFolders(whenRenamed: whenRenamed) { config throws(ConnectionsConfigError) in
             try await config.addFolder(name, moving: connection)
         }
     }
 
-    /// Renames a folder.
+    /// Renames a folder; its connections take the new name.
     ///
     /// - Parameters:
     ///   - name: The folder.
-    ///   - newName: Its new name.
+    ///   - newName: Its new name as typed; it is kept kebab-case.
+    ///   - whenRenamed: Runs as the list first holds the new names, before the automations that use them follow.
+    /// - Returns: The connections' new names.
     /// - Throws: `AutomationActionError.refused`, such as a name another folder has.
-    package func renameFolder(_ name: String, to newName: String) async throws(AutomationActionError) {
-        try await changeFolders { config throws(ConnectionsConfigError) in
+    @discardableResult
+    package func renameFolder(
+        _ name: String,
+        to newName: String,
+        whenRenamed: ([ConnectionRename]) -> Void = { _ in }
+    ) async throws(AutomationActionError) -> [ConnectionRename] {
+        try await changeFolders(whenRenamed: whenRenamed) { config throws(ConnectionsConfigError) in
             try await config.renameFolder(name, to: newName)
         }
     }
 
-    /// Deletes a folder; its connections stay, outside folders.
+    /// Deletes a folder; its connections stay, outside folders, under the names they have in it.
     ///
-    /// - Throws: `AutomationActionError.refused`.
-    package func deleteFolder(_ name: String) async throws(AutomationActionError) {
-        try await changeFolders { config throws(ConnectionsConfigError) in try await config.removeFolder(name) }
+    /// - Parameters:
+    ///   - name: The folder.
+    ///   - whenRenamed: Runs as the list first holds the new names, before the automations that use them follow.
+    /// - Returns: The connections' new names.
+    /// - Throws: `AutomationActionError.refused`, such as when one of them would clash with another.
+    @discardableResult
+    package func deleteFolder(
+        _ name: String,
+        whenRenamed: ([ConnectionRename]) -> Void = { _ in }
+    ) async throws(AutomationActionError) -> [ConnectionRename] {
+        try await changeFolders(whenRenamed: whenRenamed) { config throws(ConnectionsConfigError) in
+            try await config.removeFolder(name)
+        }
     }
 
     /// Moves a connection to the end of a folder, or with `nil` out of folders, right under the one it was in.
@@ -549,9 +669,16 @@ package final class ConnectionsStore {
     /// - Parameters:
     ///   - connection: The connection.
     ///   - folder: The folder, `nil` for none.
-    /// - Throws: `AutomationActionError.refused`.
-    package func move(_ connection: String, to folder: String?) async throws(AutomationActionError) {
-        try await changeFolders { config throws(ConnectionsConfigError) in
+    ///   - whenRenamed: Runs as the list first holds the new name, before the automations that use it follow.
+    /// - Returns: Its new name.
+    /// - Throws: `AutomationActionError.refused`, such as when the folder has a connection of its name.
+    @discardableResult
+    package func move(
+        _ connection: String,
+        to folder: String?,
+        whenRenamed: ([ConnectionRename]) -> Void = { _ in }
+    ) async throws(AutomationActionError) -> [ConnectionRename] {
+        try await changeFolders(whenRenamed: whenRenamed) { config throws(ConnectionsConfigError) in
             try await config.file(connection, in: folder)
         }
     }
@@ -561,23 +688,34 @@ package final class ConnectionsStore {
     /// - Parameters:
     ///   - item: The connection or the folder.
     ///   - place: Where it goes; a folder only goes to the top level.
+    ///   - whenRenamed: Runs as the list first holds a new name, before the automations that use it follow.
+    /// - Returns: The connection's new name when it changed folder.
     /// - Throws: `AutomationActionError.refused`.
-    package func move(_ item: ConnectionListItem, to place: ConnectionListPlace) async throws(AutomationActionError) {
-        try await changeFolders { config throws(ConnectionsConfigError) in
+    @discardableResult
+    package func move(
+        _ item: ConnectionListItem,
+        to place: ConnectionListPlace,
+        whenRenamed: ([ConnectionRename]) -> Void = { _ in }
+    ) async throws(AutomationActionError) -> [ConnectionRename] {
+        try await changeFolders(whenRenamed: whenRenamed) { config throws(ConnectionsConfigError) in
             try await config.move(item, to: place)
         }
     }
 
     private func changeFolders(
-        _ change: (ConnectionsConfig) async throws(ConnectionsConfigError) -> Void
-    ) async throws(AutomationActionError) {
+        whenRenamed: ([ConnectionRename]) -> Void,
+        _ change: (ConnectionsConfig) async throws(ConnectionsConfigError) -> [ConnectionRename]
+    ) async throws(AutomationActionError) -> [ConnectionRename] {
         guard let config = services?.connections else { throw .noSuchAutomation }
+        let before = snapshot
+        let renames: [ConnectionRename]
         do throws(ConnectionsConfigError) {
-            try await change(config)
+            renames = try await change(config)
         } catch {
             throw .refused(reason: error.description)
         }
-        await refresh()
+        await apply(renames, from: before) { whenRenamed(renames) }
+        return renames
     }
 
     // MARK: - Secrets
@@ -652,7 +790,10 @@ package final class ConnectionsStore {
         else {
             return ConnectionImport()
         }
-        let taken = Set(snapshot.entries.map(\.name))
+        // What comes in comes outside folders, where a folder's name and Drakkar's own are taken too.
+        let names = snapshot.entries.map(\.name)
+        let taken = Set(names.filter { ConnectionName.folder(of: $0) == nil })
+            .union(snapshot.folderNames).union(names.map(ConnectionName.flat)).union([ConnectionName.reserved])
         return try await ConnectionImporter.read(file: file, taken: taken)
     }
 

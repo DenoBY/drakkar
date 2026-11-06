@@ -48,9 +48,11 @@ package protocol AgentAdapter: Sendable {
 
     /// Returns what a whole line of a run's output says for a person; scripts print into the same output.
     ///
-    /// - Parameter line: The line, without its line break.
+    /// - Parameters:
+    ///   - line: The line, without its line break.
+    ///   - servers: The connections there are, by full name, for telling the agent's own name of a tool back.
     /// - Returns: The lines to show, none for what only the program reads.
-    func readableHeadlessLines(of line: Data) -> [String]
+    func readableHeadlessLines(of line: Data, servers: Set<String>) -> [String]
 
     /// Removes what the agent keeps of one session of a run without a terminal, when its record goes.
     ///
@@ -84,7 +86,7 @@ extension AgentAdapter {
     package func ownStatusLine() async -> String? { nil }
 
     /// An agent with no format of its own prints for people.
-    package func readableHeadlessLines(of line: Data) -> [String] {
+    package func readableHeadlessLines(of line: Data, servers: Set<String>) -> [String] {
         [line.lossyUTF8]
     }
 

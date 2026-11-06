@@ -25,19 +25,31 @@ struct ClaudeStreamParser: Sendable {
         var errors: [String] = []
     }
 
+    /// The servers' names as general code knows them, by how `claude` spells them in tools' names.
+    private let servers: [String: String]
     private var pending = Data()
     private var sessionID: String?
     private var lastText: String?
     private var refusals: [String] = []
     private var ending: Ending?
 
+    /// Reads the output of a run with `servers`, the connections' full names.
+    init(servers: some Sequence<String> = []) {
+        self.servers = ClaudeHeadlessCommand.serverNames(of: servers)
+    }
+
     /// Returns what a line of a run's output says for a person: what the agent said and called, or a line of a
     /// script as it is.
-    static func readableLines(of line: Data) -> [String] {
+    ///
+    /// - Parameters:
+    ///   - line: The line.
+    ///   - servers: The connections there are, by full name.
+    /// - Returns: The lines.
+    static func readableLines(of line: Data, servers: Set<String> = []) -> [String] {
         guard let object = try? JSONDecoder().decode(JSONValue.self, from: line), object["type"] != nil else {
             return [line.lossyUTF8]
         }
-        var parser = ClaudeStreamParser()
+        var parser = ClaudeStreamParser(servers: servers)
         return parser.read(line: line).flatMap { event -> [String] in
             switch event {
             case .text(let text): text.components(separatedBy: "\n")
@@ -143,7 +155,7 @@ struct ClaudeStreamParser: Sendable {
             return [.started(sessionID: id)]
         case "permission_denied":
             guard let tool = object["tool_name"]?.stringValue else { return [] }
-            let name = ClaudeHeadlessCommand.neutralToolName(tool)
+            let name = ClaudeHeadlessCommand.neutralToolName(tool, servers: servers)
             refusals.append(name)
             return [.toolRefused(name: name)]
         default:
@@ -163,7 +175,9 @@ struct ClaudeStreamParser: Sendable {
                 guard let tool = part["name"]?.stringValue else { continue }
                 let input = part["input"]
                 let detail = (input?["file_path"] ?? input?["command"] ?? input?["skill"])?.stringValue
-                events.append(.toolUse(name: ClaudeHeadlessCommand.neutralToolName(tool), detail: detail))
+                events.append(
+                    .toolUse(name: ClaudeHeadlessCommand.neutralToolName(tool, servers: servers), detail: detail)
+                )
             default:
                 continue
             }
@@ -182,7 +196,7 @@ struct ClaudeStreamParser: Sendable {
             text: text,
             denials: (object["permission_denials"]?.arrayValue ?? [])
                 .compactMap { $0["tool_name"]?.stringValue }
-                .map(ClaudeHeadlessCommand.neutralToolName),
+                .map { ClaudeHeadlessCommand.neutralToolName($0, servers: servers) },
             tokens: Self.tokens(in: object["usage"]),
             terminalReason: object["terminal_reason"]?.stringValue,
             startupFailure: object["startup_failure_reason"]?.stringValue,

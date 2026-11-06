@@ -37,11 +37,13 @@ package enum AgentHeadlessTool: Sendable, Hashable {
     /// The name of the agent's own way to run commands among an automation's tools.
     package static let shellName = AutomationToolName.anyCommandName
 
-    /// Reads a tool's name from an automation's settings, such as `bash`, `bash(git log)` or `logs.search`.
+    /// Reads a tool's name from an automation's settings, such as `bash`, `bash(git log)` or `primrose.logs.search`.
     ///
-    /// - Parameter name: The name; one ``AutomationToolName`` can't read gives `nil`.
-    package init?(name: String) {
-        switch AutomationToolName(name) {
+    /// - Parameters:
+    ///   - name: The name; one ``AutomationToolName`` can't read gives `nil`.
+    ///   - folders: The folders of the connections, which a server's full name may start with.
+    package init?(name: String, folders: Set<String>) {
+        switch AutomationToolName(name, folders: folders) {
         case .anyCommand: self = .shell
         case .command(let command): self = .command(command)
         case .webSearch: self = .webSearch

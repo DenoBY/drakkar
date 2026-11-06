@@ -142,9 +142,10 @@ package enum AutomationMCPTools {
                     + "`headers`, and what reads as a secret in `args` or `server.url`, is refused. A secret belongs "
                     + "to its connection, so a ${NAME} here does not read a separate secret of that name. To rename "
                     + "one, keep `name` and give `new_name`: its values, its Allow and the automations that use it "
-                    + "follow, and neither it nor `folder`, which files it in a folder of the page, needs Allow; "
-                    + "another `name` makes a second connection. Use only when the user asks you to connect or "
-                    + "rename something.",
+                    + "follow, and neither it nor `folder`, which moves it into a folder of the page, needs Allow; "
+                    + "another `name` makes a second connection. A connection in a folder is named <folder>.<name>, "
+                    + "as connection_list shows it, and so are its tools. Use only when the user asks you to connect "
+                    + "or rename something.",
                 inputSchema: connectionSchema
             ),
             MCPTool(
@@ -152,10 +153,11 @@ package enum AutomationMCPTools {
                 description: "List the connections automations can use, in the order of the user's list in Settings › "
                     + "Connections: name, kind, where it points, whether it waits "
                     + "for the user's Allow, the names of its secrets and whether each has a value; `folder` is the "
-                    + "folder the user filed it in, if any. `tools` lists what "
+                    + "folder it is in, if any, and then its name is <folder>.<name>. `tools` lists what "
                     + "it last offered and is there only for a connection checked since Drakkar started; this call "
                     + "starts no check, so without `tools` ask the user to open the connection in Settings › "
-                    + "Connections. An automation turns a tool on as `<connection>.<tool>`. It shows no value, and "
+                    + "Connections. An automation turns a tool on as `<connection>.<tool>`, such as "
+                    + "primrose.landing.exec for landing in the folder primrose. It shows no value, and "
                     + "neither arguments nor headers, which can hold one.",
                 inputSchema: ["type": "object", "properties": [:], "additionalProperties": false]
             ),
@@ -166,7 +168,12 @@ package enum AutomationMCPTools {
                     + "the user deletes it in Settings › Connections. Use only when the user asks you to.",
                 inputSchema: [
                     "type": "object",
-                    "properties": ["name": ["type": "string", "description": "The connection's name."]],
+                    "properties": [
+                        "name": [
+                            "type": "string",
+                            "description": "The connection's name, <folder>.<name> for one in a folder.",
+                        ]
+                    ],
                     "required": ["name"],
                     "additionalProperties": false,
                 ]
@@ -220,8 +227,10 @@ package enum AutomationMCPTools {
             "secret_from": [
                 "type": ["string", "null"],
                 "description": .string(
-                    "The connection whose secrets run_first and run_after get as env, by name. Print only the data "
-                        + "you need: Drakkar hides a value printed exactly, not an encoded one or one written to data/."
+                    "The connection whose secrets run_first and run_after get as env, by name. A plain secret in a "
+                        + "folder comes with the folder in front, PRIMROSE_API_KEY for primrose.API_KEY. Print only "
+                        + "the data you need: Drakkar hides a value printed exactly, not an encoded one or one written "
+                        + "to data/."
                 ),
             ],
             "show_in_inbox": [
@@ -236,7 +245,8 @@ package enum AutomationMCPTools {
                     "The whole list of tools it gets besides reading files and writing its data folder: bash for "
                         + "any command on this Mac, bash(<command>) for one command with any arguments, such as "
                         + "bash(git log), each one a name of its own and never with bash; web-search; web-fetch; "
-                        + "subagents, which get the same tools; <connection>.<tool>, such as logs.search. "
+                        + "subagents, which get the same tools; <connection>.<tool>, such as logs.search, or "
+                        + "primrose.logs.search for a connection in the folder primrose. "
                         + "Commands write only in data/ and temporary folders, and plain ssh, scp, rsync or git over "
                         + "ssh fail in them: reach a host through an SSH connection's tool, <connection>.exec. "
                         + "connection_list shows what connections offer, once they were checked."
@@ -276,15 +286,17 @@ package enum AutomationMCPTools {
             "name": [
                 "type": "string",
                 "description": .string(
-                    "Its name: letters, digits, - and _, the prefix of its tools. A plain secret's name is its env "
-                        + "name. An existing name proposes a change to that connection."
+                    "Its name: letters, digits, - and _, the prefix of its tools; <folder>.<name> for one in a "
+                        + "folder, unique within it. A plain secret's name is its env name, outside folders. An "
+                        + "existing name proposes a change to that connection."
                 ),
             ],
             newNameKey: [
                 "type": "string",
                 "description": .string(
-                    "Renames the existing connection `name` to this. Other fields along with it propose a change "
-                        + "to the renamed connection, which waits for Allow."
+                    "Renames the existing connection `name` to this whole name: another folder in it moves the "
+                        + "connection there. Other fields along with it propose a change to the renamed connection, "
+                        + "which waits for Allow."
                 ),
             ],
             "kind": [
@@ -312,8 +324,9 @@ package enum AutomationMCPTools {
             folderKey: [
                 "type": "string",
                 "description": .string(
-                    "The folder of Settings › Connections to file it in, made when there is none of that name; an "
-                        + "empty string takes it out of its folder. Without it the connection stays where it is."
+                    "The folder of Settings › Connections to move it into, made when there is none of that name, "
+                        + "which it takes into its name; an empty string takes it out of its folder. Without it the "
+                        + "connection stays where it is."
                 ),
             ],
         ],

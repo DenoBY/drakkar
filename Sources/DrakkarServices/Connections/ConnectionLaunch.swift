@@ -71,6 +71,11 @@ extension ConnectionsConfig {
         named names: [String],
         program: String
     ) async throws(ConnectionRefusal) -> [AgentMCPServer] {
+        var spelled: [String: String] = [:]
+        for name in names {
+            if let other = spelled[ConnectionName.flat(name)], other != name { throw .sameForAgents(other, name) }
+            spelled[ConnectionName.flat(name)] = name
+        }
         var servers: [AgentMCPServer] = []
         for name in names {
             let transport: AgentMCPServer.Transport
