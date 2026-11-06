@@ -677,8 +677,8 @@ enum AutomationsSettingsScenario {
         }
 
         for mode in [MarkdownViewMode.split, .preview] {
-            try await s.step("Click \(mode.rawValue.capitalized) on the switch", within: .seconds(30)) {
-                try s.clickMarkdownMode(mode, in: settings)
+            try await s.step("Press \(mode.rawValue.capitalized) on the switch as VoiceOver does", within: .seconds(30)) {
+                try s.pressMarkdownMode(mode, in: settings)
             } expect: {
                 try s.requireMarkdownMode(mode, in: settings)
                 try await s.requireMarkdownPage("#md-root h1", holds: changedTitle, in: settings)
@@ -686,8 +686,8 @@ enum AutomationsSettingsScenario {
             await s.shot("prompt-\(mode.rawValue)", of: settings)
         }
 
-        try await s.step("Click Editor on the switch") {
-            try s.clickMarkdownMode(.editor, in: settings)
+        try await s.step("Press Editor on the switch as VoiceOver does") {
+            try s.pressMarkdownMode(.editor, in: settings)
         } expect: {
             try s.requireMarkdownMode(.editor, in: settings)
             let editor = try s.ui.editorText(in: settings)
