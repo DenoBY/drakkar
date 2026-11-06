@@ -18,6 +18,7 @@ import Foundation
 package struct ClaudeLauncher: AgentLauncher {
     /// Hosts that must not go through a proxy: the hook server listens on loopback.
     static let loopbackHosts = ["127.0.0.1", "localhost"]
+    private static let noProxyNames = ["NO_PROXY", "no_proxy"]
     /// The option that gives `claude` access to one more folder.
     static let addDirOption = "--add-dir"
 
@@ -37,7 +38,8 @@ package struct ClaudeLauncher: AgentLauncher {
     private let settingsFile: URL
     private let cleanSettingsFile: URL?
     private let mcpConfigFile: URL?
-    private let noProxy: String
+    /// The proxy exceptions panes inherit, by spelling.
+    private let paneNoProxy: [String: String]
     /// What the environment panes inherit holds under names that read as secrets.
     private let secretVariables: [String]
 
@@ -62,7 +64,7 @@ package struct ClaudeLauncher: AgentLauncher {
         self.settingsFile = settingsFile
         self.mcpConfigFile = mcpConfigFile
         self.cleanSettingsFile = cleanSettingsFile
-        noProxy = Self.noProxy(adding: Self.loopbackHosts, to: [environment["NO_PROXY"], environment["no_proxy"]])
+        paneNoProxy = environment.filter { Self.noProxyNames.contains($0.key) }
         // Drakkar's own the launch sets again: unset after that, the session's hooks would lose their token.
         secretVariables = environment.keys
             .filter { !$0.hasPrefix("DRAKKAR_") && ClaudeHeadlessEnvironment.holdsSecret($0) }
@@ -128,11 +130,11 @@ package struct ClaudeLauncher: AgentLauncher {
         let toolArguments = toolArguments(for: place)
         var settingsVariables: [String: String] = [:]
         if case .automationSession(_, let files, _) = place.profile { settingsVariables = files.environment }
-        // `claude` puts its settings' `env` over its own, so a list there replaces the pane's.
-        let settingsNoProxy = [settingsVariables["NO_PROXY"], settingsVariables["no_proxy"]]
-        let noProxy =
-            settingsNoProxy.contains { $0 != nil }
-            ? Self.noProxy(adding: Self.loopbackHosts, to: settingsNoProxy) : self.noProxy
+        // `claude` puts its settings' `env` over its own: a spelling there replaces the pane's.
+        let noProxy = Self.noProxy(
+            adding: Self.loopbackHosts,
+            to: Self.noProxyNames.map { settingsVariables[$0] ?? paneNoProxy[$0] }
+        )
         var environment = settingsVariables.merging([
             DrakkarEnvironment.agentID: agentID,
             DrakkarEnvironment.token: endpoint.token,

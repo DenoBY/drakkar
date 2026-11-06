@@ -120,12 +120,13 @@ struct ClaudeLauncherTests {
             endpoint: HookEndpoint(url: url, token: "t0k"),
             settingsFile: settingsFile,
             cleanSettingsFile: URL(filePath: "/Users/dev/claude-hooks-clean.json"),
-            environment: ["NO_PROXY": "pane.example"]
+            environment: ["NO_PROXY": "pane.example", "no_proxy": "lower.example"]
         )
         let launch = try launcher.launch(.resume(sessionID: "abc"), program: claude, agentID: "p", in: place)
         #expect(launch.environment["HTTPS_PROXY"] == "http://settings:1")
-        #expect(launch.environment["NO_PROXY"] == "corp.example,127.0.0.1,localhost")
-        #expect(launch.environment["no_proxy"] == "corp.example,127.0.0.1,localhost")
+        // Only the spelling the settings name is replaced, as in claude.
+        #expect(launch.environment["NO_PROXY"] == "corp.example,lower.example,127.0.0.1,localhost")
+        #expect(launch.environment["no_proxy"] == "corp.example,lower.example,127.0.0.1,localhost")
         #expect(launch.environment[DrakkarEnvironment.token] == "t0k")
 
         let regular = try launcher.launch(
@@ -135,7 +136,7 @@ struct ClaudeLauncherTests {
             in: AgentLaunchPlace(directory: directory)
         )
         #expect(regular.environment["HTTPS_PROXY"] == nil)
-        #expect(regular.environment["NO_PROXY"] == "pane.example,127.0.0.1,localhost")
+        #expect(regular.environment["NO_PROXY"] == "pane.example,lower.example,127.0.0.1,localhost")
     }
 
     @Test("A session of an automation has the run's own tools: Bash once for its commands, and no rule for them")

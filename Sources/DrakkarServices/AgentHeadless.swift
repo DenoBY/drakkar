@@ -85,7 +85,8 @@ package struct AgentSessionRequest: Sendable, Hashable {
     }
 }
 
-/// The files ``AgentAdapter/writeSessionFiles(_:)`` wrote.
+/// What ``AgentAdapter/writeSessionFiles(_:)`` prepared: the files it wrote and the variables the session starts
+/// with.
 package struct AgentSessionFiles: Sendable, Hashable {
     /// The agent's config of ``AgentSessionRequest/mcpServers``, owner-only.
     package var mcpConfig: URL
