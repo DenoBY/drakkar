@@ -7,13 +7,6 @@ import Testing
 @MainActor
 @Suite("Controls over the Markdown preview")
 struct MarkdownPreviewControlsTests {
-    private func eventually(_ condition: () async -> Bool) async -> Bool {
-        for _ in 0..<500 {
-            if await condition() { return true }
-            try? await Task.sleep(for: .milliseconds(20))
-        }
-        return await condition()
-    }
 
     /// The page's cursor at a point of the preview, in its pixels from the top left.
     private func cursor(at point: NSPoint, in preview: MarkdownPreviewView) async -> String? {

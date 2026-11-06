@@ -121,18 +121,6 @@ struct SessionListViewTests {
         withExtendedLifetime(window) {}
     }
 
-    /// Tells whether `condition` comes to hold within `looks` looks, 5 ms apart.
-    ///
-    /// The limit counts looks, not time: in a parallel run other tests hold the main actor for
-    /// seconds at a time, and a deadline runs out while this test does not get to look at all.
-    private func eventually(looks: Int = 6000, _ condition: () -> Bool) async -> Bool {
-        for _ in 0..<looks {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(5))
-        }
-        return condition()
-    }
-
     private func findScroll(in view: NSView) -> NSScrollView? {
         for subview in view.subviews {
             if let scroll = subview as? NSScrollView { return scroll }

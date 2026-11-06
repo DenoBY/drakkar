@@ -257,7 +257,7 @@ struct NoticePresenterTests {
         if case .dot(.waiting) = face.mark {} else { Issue.record("expected the yellow dot, got \(face.mark)") }
         #expect(face.actions.map(\.title) == ["Retry on origin"])
         try #require(face.actions.first).run()
-        #expect(await Self.eventually { retried == [result.retry] })
+        #expect(await eventually { retried == [result.retry] })
         let row = try #require(fixture.post(.branchRenamed(result), inStack: false))
         let links = presenter.face(of: row, inHistory: true).links.compactMap { item -> String? in
             guard case .link(let action, let left) = item else { return nil }
@@ -293,15 +293,10 @@ struct NoticePresenterTests {
         #expect(links(true) == ["(Retrying…)"])
         let row = try #require(fixture.center.notice(notice.id))
         #expect(presenter.face(of: row, inHistory: true).actions.isEmpty)
-        #expect(await Self.eventually { gate.isWaiting })
+        #expect(await eventually { gate.isWaiting })
         gate.finish(wentThrough)
-        #expect(await Self.eventually { fixture.center.notice(notice.id)?.actionWork != .running })
+        #expect(await eventually { fixture.center.notice(notice.id)?.actionWork != .running })
         #expect(links(true) == (wentThrough ? [] : ["Retry on origin"]))
-    }
-
-    private static func eventually(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<100 where !condition() { await Task.yield() }
-        return condition()
     }
 
     private static func renamed(_ origin: BranchRenameOrigin) -> BranchRenameResult {

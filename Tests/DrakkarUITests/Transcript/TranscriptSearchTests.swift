@@ -20,14 +20,6 @@ struct TranscriptSearchTests {
         func transcriptViewDidUpdateMatches(_ view: TranscriptView) {}
     }
 
-    private func eventually(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<500 {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return condition()
-    }
-
     @Test("A live update searches again before the delegate hears of it, so dropped matches are not none")
     func liveUpdateSearchesFirst() async {
         let view = TranscriptView()

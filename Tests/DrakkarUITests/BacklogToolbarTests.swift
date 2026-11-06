@@ -518,15 +518,6 @@ struct BacklogToolbarTests {
         }
         await folder.store.refreshRepository()
     }
-
-    /// Waits until `condition` holds: an observation loop renders again on a later turn.
-    private func eventually(_ condition: () throws -> Bool) async -> Bool {
-        for _ in 0..<500 {
-            if (try? condition()) == true { return true }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return (try? condition()) == true
-    }
 }
 
 /// `view` and every view under it.

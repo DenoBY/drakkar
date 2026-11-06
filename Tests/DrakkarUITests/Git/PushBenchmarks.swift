@@ -57,7 +57,9 @@ struct PushBenchmarks {
             store.step(by: 1)
             await Bench.drain()
             Bench.settle(window)
-            _ = await Self.eventually { store.selectedCommits.allSatisfy { store.files[$0.hash] != nil } }
+            _ = await eventually(looks: 30_000, every: .milliseconds(1)) {
+                store.selectedCommits.allSatisfy { store.files[$0.hash] != nil }
+            }
             await Bench.drain()
             Bench.settle(window)
         }
@@ -128,15 +130,6 @@ struct PushBenchmarks {
         try project.run(["remote", "add", "origin", "https://example.invalid/shop.git"])
         try project.run(["config", "branch.main.remote", "origin"])
         try project.run(["config", "branch.main.merge", "refs/heads/main"])
-    }
-
-    private static func eventually(_ condition: () -> Bool) async -> Bool {
-        let deadline = ContinuousClock.now + .seconds(30)
-        while !condition() {
-            if ContinuousClock.now > deadline { return false }
-            try? await Task.sleep(for: .milliseconds(1))
-        }
-        return true
     }
 
     private static func count(_ view: NSView) -> Int {

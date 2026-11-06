@@ -209,6 +209,22 @@ struct BenchProject {
     }
 }
 
+/// Tells whether `condition` comes to hold within `looks` looks, `pause` apart; a look that throws is a no.
+///
+/// The limit counts looks, not time: in a parallel run other tests hold the main actor for
+/// seconds at a time, and a deadline runs out while a test does not get to look at all.
+func eventually(
+    looks: Int = 6000,
+    every pause: Duration = .milliseconds(5),
+    _ condition: () async throws -> Bool
+) async -> Bool {
+    for _ in 0..<looks {
+        if (try? await condition()) == true { return true }
+        try? await Task.sleep(for: pause)
+    }
+    return (try? await condition()) == true
+}
+
 /// Drops notifications: the system's needs an app bundle, which a test process has not.
 struct SilentNotifier: Notifier {
     var activations: AsyncStream<BannerNotification.Activation> { AsyncStream { _ in } }

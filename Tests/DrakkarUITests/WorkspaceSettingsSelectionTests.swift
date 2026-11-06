@@ -117,14 +117,6 @@ struct WorkspaceSettingsSelectionTests {
         #expect(selection.selected == 2)
     }
 
-    private func eventually(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<1000 {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return condition()
-    }
-
     @Test("Outside a folder of several repositories the card has no list and Ask claude names no project")
     func noList() throws {
         let fixture = try fixture()

@@ -121,14 +121,6 @@ final class FlowCodeEditorRig {
         let page = try #require(page)
         return await page.evaluate("return document.getElementById('md-root').innerHTML", [:]) as? String ?? ""
     }
-
-    func eventually(_ condition: () async -> Bool) async -> Bool {
-        for _ in 0..<500 {
-            if await condition() { return true }
-            try? await Task.sleep(for: .milliseconds(20))
-        }
-        return await condition()
-    }
 }
 
 @MainActor
@@ -210,7 +202,7 @@ struct FlowCodeEditorPreviewTests {
         rig.text.insertText("Typed word.\n", replacementRange: NSRange(location: end, length: 0))
         let typed = rig.text.string
         try rig.pick(.split)
-        #expect(await rig.eventually { (try? await rig.pageText())?.contains("Typed word.") == true })
+        #expect(await eventually { (try? await rig.pageText())?.contains("Typed word.") == true })
         #expect(rig.saved.isEmpty)
         try rig.pick(.preview)
         #expect(rig.saved == [typed])
@@ -221,7 +213,7 @@ struct FlowCodeEditorPreviewTests {
         try rig.pick(.split)
         let more = (rig.text.string as NSString).length
         rig.text.insertText("Later word.", replacementRange: NSRange(location: more, length: 0))
-        #expect(await rig.eventually { (try? await rig.pageText())?.contains("Later word.") == true })
+        #expect(await eventually { (try? await rig.pageText())?.contains("Later word.") == true })
     }
 
     @Test("Split gives the code and the page their sides, with the divider between them")
@@ -249,14 +241,14 @@ struct FlowCodeEditorPreviewTests {
         try rig.pick(.preview)
         // Before the page is there, the line asked of it comes back as it was.
         try rig.pick(.editor)
-        #expect(await rig.eventually { rig.scroll.contentView.bounds.minY == top })
+        #expect(await eventually { rig.scroll.contentView.bounds.minY == top })
         try rig.pick(.preview)
         let page = try await rig.pageReady()
         page.scroll(toLine: 81)
-        #expect(await rig.eventually { abs((await page.topLine() ?? 0) - 81) < 0.5 })
+        #expect(await eventually { abs((await page.topLine() ?? 0) - 81) < 0.5 })
         rig.scrollCode(toLine: 20)
         try rig.pick(.editor)
-        #expect(await rig.eventually { abs(rig.editor.codeTopLine - 81) < 0.5 })
+        #expect(await eventually { abs(rig.editor.codeTopLine - 81) < 0.5 })
         #expect(rig.startsLeftOfGutter)
         #expect(!rig.scroll.isHidden)
         #expect(rig.text.frame.height > rig.scroll.contentView.bounds.height)
@@ -283,7 +275,7 @@ struct FlowCodeEditorPreviewTests {
         try rig.pick(.split)
         let page = try await rig.pageReady()
         rig.scrollCode(toLine: 60)
-        #expect(await rig.eventually { abs((await page.topLine() ?? 0) - 61) < 0.5 })
+        #expect(await eventually { abs((await page.topLine() ?? 0) - 61) < 0.5 })
         page.owner?.previewScrolled(toLine: 101)
         rig.settle()
         #expect(try rig.topLogicalLine == 100)
@@ -391,7 +383,7 @@ struct FlowCodeEditorLinkTests {
         defer { rig.window.close() }
         try rig.pick(.preview)
         _ = try await rig.pageReady()
-        #expect(await rig.eventually { (try? await rig.pageText())?.contains("file and web") == true })
+        #expect(await eventually { (try? await rig.pageText())?.contains("file and web") == true })
         let html = try await rig.pageHTML()
         #expect(!html.contains("href=\"a.md\""))
         #expect(html.contains("href=\"https://example.com\""))
@@ -410,7 +402,7 @@ struct FlowCodeEditorLinkTests {
         defer { rig.window.close() }
         try rig.pick(.preview)
         _ = try await rig.pageReady()
-        #expect(await rig.eventually { (try? await rig.pageHTML())?.contains("href=\"a.md\"") == true })
+        #expect(await eventually { (try? await rig.pageHTML())?.contains("href=\"a.md\"") == true })
         let html = try await rig.pageHTML()
         #expect(!html.contains("other/SKILL.md"))
         #expect(!html.contains("gone.md"))
@@ -448,7 +440,7 @@ struct FlowCodeEditorLinkTests {
         defer { rig.window.close() }
         try rig.pick(.preview)
         _ = try await rig.pageReady()
-        #expect(await rig.eventually { asked == ["docs/my pic.png"] })
+        #expect(await eventually { asked == ["docs/my pic.png"] })
     }
 
     private func settingsWindow() throws -> (SettingsWindowController, BenchProject) {
@@ -713,7 +705,7 @@ struct FlowCodeEditorPageTests {
         defer { rig.window.close() }
         #expect(rig.modeSwitch?.mode == .preview)
         _ = try await rig.pageReady()
-        #expect(await rig.eventually { (try? await rig.pageText())?.contains("Tips") == true })
+        #expect(await eventually { (try? await rig.pageText())?.contains("Tips") == true })
         let text = try await rig.pageText()
         #expect(!text.contains("name: tips"))
         let html = try await rig.pageHTML()

@@ -213,7 +213,7 @@ struct TitleBarLiveButtonsTests {
         func historyShown() -> Bool { host.subviews.contains { $0 is NoticeHistoryMenu } }
 
         try fixture.click(on: branch)
-        #expect(await Self.eventually { branchMenuShown() })
+        #expect(await eventually { branchMenuShown() })
         #expect(branch.isOn)
         #expect(try fixture.hit(on: bell) === bell)
         let catcher = try #require(host.subviews.compactMap { $0 as? ClickCatcher }.last)
@@ -228,7 +228,7 @@ struct TitleBarLiveButtonsTests {
 
         #expect(try fixture.hit(on: branch) === branch)
         try fixture.click(on: branch)
-        #expect(await Self.eventually { branchMenuShown() })
+        #expect(await eventually { branchMenuShown() })
         #expect(!historyShown())
         #expect(!bell.isOn)
         #expect(branch.isOn)
@@ -263,11 +263,6 @@ struct TitleBarLiveButtonsTests {
         try fixture.click(on: bell)
         #expect(!bell.isOn)
         #expect(dialog.superview === host)
-    }
-
-    private static func eventually(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<300 where !condition() { try? await Task.sleep(for: .milliseconds(10)) }
-        return condition()
     }
 }
 

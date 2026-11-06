@@ -112,11 +112,6 @@ private struct PageRig {
     func hasRow(_ path: String) -> Bool {
         state.files[slug]?.contains { $0.path == path } == true
     }
-
-    func eventually(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<1000 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
-        return condition()
-    }
 }
 
 @MainActor
@@ -128,19 +123,19 @@ struct AutomationsPageActionsTests {
         defer { rig.bench.remove() }
 
         try rig.give("notes.md") { rig.state.startNaming(in: rig.slug, skill: nil) }
-        #expect(await rig.eventually { rig.state.openFile == "notes.md" })
+        #expect(await eventually { rig.state.openFile == "notes.md" })
         #expect(rig.state.selection == .automation(slug: rig.slug))
 
         try rig.give("later.md") { rig.state.startNaming(in: rig.slug, skill: nil) }
         rig.state.select(slug: "other")
-        #expect(await rig.eventually { rig.hasRow("later.md") })
+        #expect(await eventually { rig.hasRow("later.md") })
         #expect(rig.state.selection == .automation(slug: "other"))
         #expect(rig.state.openFile == nil)
 
         rig.state.select(slug: rig.slug)
         try rig.give("third.md") { rig.state.startNaming(in: rig.slug, skill: nil) }
         rig.state.open(file: "notes.md", in: rig.slug)
-        #expect(await rig.eventually { rig.hasRow("third.md") })
+        #expect(await eventually { rig.hasRow("third.md") })
         #expect(rig.state.openFile == "notes.md")
     }
 
@@ -152,11 +147,11 @@ struct AutomationsPageActionsTests {
 
         rig.state.open(file: "notes.md", in: rig.slug)
         try rig.give("renamed.md") { rig.state.startNaming(in: rig.slug, skill: nil, path: "notes.md") }
-        #expect(await rig.eventually { rig.state.openFile == "renamed.md" })
+        #expect(await eventually { rig.state.openFile == "renamed.md" })
 
         try rig.give("again.md") { rig.state.startNaming(in: rig.slug, skill: nil, path: "renamed.md") }
         rig.state.open(file: AutomationsPage.promptFile, in: rig.slug)
-        #expect(await rig.eventually { rig.hasRow("again.md") })
+        #expect(await eventually { rig.hasRow("again.md") })
         #expect(rig.state.openFile == AutomationsPage.promptFile)
     }
 
@@ -169,18 +164,18 @@ struct AutomationsPageActionsTests {
 
         rig.state.open(file: "notes.md", ofSkill: "one", in: rig.slug)
         rig.ui.renameSkill("one", to: "two", in: rig.slug)
-        #expect(await rig.eventually { rig.state.selection == .skill(slug: rig.slug, name: "two") })
+        #expect(await eventually { rig.state.selection == .skill(slug: rig.slug, name: "two") })
         #expect(rig.state.openFile == "notes.md")
 
         rig.state.select(skill: "two", in: rig.slug)
         rig.ui.renameSkill("two", to: "three", in: rig.slug)
-        #expect(await rig.eventually { rig.state.selection == .skill(slug: rig.slug, name: "three") })
+        #expect(await eventually { rig.state.selection == .skill(slug: rig.slug, name: "three") })
         #expect(rig.state.openFile == nil)
 
         rig.state.open(file: "notes.md", ofSkill: "three", in: rig.slug)
         rig.ui.renameSkill("three", to: "four", in: rig.slug)
         rig.state.select(slug: "other")
-        #expect(await rig.eventually { rig.hasRow("skills/four/notes.md") })
+        #expect(await eventually { rig.hasRow("skills/four/notes.md") })
         #expect(rig.state.selection == .automation(slug: "other"))
         #expect(rig.state.openFile == nil)
     }
@@ -192,14 +187,14 @@ struct AutomationsPageActionsTests {
         let key = { (name: String) in AutomationsPageState.skillKey(rig.slug, name) }
 
         rig.ui.newSkill(in: rig.slug)
-        #expect(await rig.eventually { rig.state.selection == .skill(slug: rig.slug, name: "new-skill") })
+        #expect(await eventually { rig.state.selection == .skill(slug: rig.slug, name: "new-skill") })
         #expect(rig.state.expanded.isSuperset(of: [rig.slug, key("new-skill")]))
         #expect(rig.state.openFile == nil)
         #expect(rig.hasRow("skills/new-skill/\(AutomationSkillFile.fileName)"))
 
         rig.state.toggle(key("new-skill"))
         rig.ui.duplicateSkill("new-skill", in: rig.slug)
-        #expect(await rig.eventually { rig.state.selection == .skill(slug: rig.slug, name: "new-skill-copy") })
+        #expect(await eventually { rig.state.selection == .skill(slug: rig.slug, name: "new-skill-copy") })
         #expect(rig.state.expanded.contains(key("new-skill-copy")))
         #expect(!rig.state.expanded.contains(key("new-skill")))
         #expect(rig.state.openFile == nil)
@@ -213,7 +208,7 @@ struct AutomationsPageActionsTests {
 
         rig.ui.saveText("typed", path: "notes.md", in: rig.slug)
         rig.ui.deleteFile("notes.md", in: rig.slug)
-        #expect(await rig.eventually { !rig.hasRow("notes.md") })
+        #expect(await eventually { !rig.hasRow("notes.md") })
 
         rig.ui.saveText("late", path: "notes.md", in: rig.slug)
         // The queue runs in turn: once this one is written, a write queued before it would have been too.

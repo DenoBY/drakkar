@@ -219,14 +219,6 @@ struct FilterPopoverTests {
         return shown
     }
 
-    private func eventually(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<500 {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(10))
-        }
-        return condition()
-    }
-
     @Test("Group labels read as text and dividers not at all; each branch is a button reading its note")
     func spoken() throws {
         let shown = try show("Branch", content: Self.branchContent)
