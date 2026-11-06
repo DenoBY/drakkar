@@ -188,9 +188,10 @@ package final class InboxStore {
     package var rerunning: Set<UUID> {
         Set(rerunAsked.keys)
     }
-    /// When each `Run again` was asked for; a run of it seen under way goes in ``rerunSeen``.
+    /// When each `Run again` was asked for; a run of it seen under way goes in ``rerunRuns``.
     private var rerunAsked: [UUID: Date] = [:]
-    @ObservationIgnored private var rerunSeen: Set<UUID> = []
+    /// The run each `Run again` started, by the failed item: the first item of that run takes the failure's place.
+    @ObservationIgnored private var rerunRuns: [UUID: UUID] = [:]
 
     /// The sessions of `Continue in terminal`; `nil` counts as none.
     @ObservationIgnored package weak var sessions: (any InboxSessions)?
@@ -323,6 +324,7 @@ package final class InboxStore {
         known = Set(read.map(\.id))
         if read != items { items = read }
         isLoaded = true
+        replaceRerunFailures()
         if isFirst { applyWaitingEvents() }
         noteAutomationsChanged()
         if !isFirst { newItems.forEach(tellOf) }
@@ -490,8 +492,10 @@ package final class InboxStore {
             if case .started(let task) = item.kind { return task.status == .working }
             return false
         }
-        // A run alone leaves no mark: it has no record here yet, so the Inbox would show nothing of it.
-        if states.contains(.busy) || startedWork {
+        // A run alone leaves no mark: it has no record here yet, so the Inbox would show nothing of it. A failure
+        // run again has one, and its card says it runs.
+        let rerunsLive = live.contains { rerunning.contains($0.id) }
+        if states.contains(.busy) || startedWork || rerunsLive {
             return InboxRailDot(status: .working, isUnseen: false)
         }
         // A result read asks nothing more of the user, so only an unread one marks the button.
@@ -936,12 +940,32 @@ package final class InboxStore {
         let now = services?.now() ?? Date()
         for (id, asked) in rerunAsked {
             let runs = item(id).flatMap { app?.automations.runningRuns(of: $0.automationID) } ?? []
-            if !runs.isEmpty {
-                rerunSeen.insert(id)
-            } else if rerunSeen.contains(id) || now.timeIntervalSince(asked) > Self.showRequestLifetime {
+            if let run = runs.first {
+                if rerunRuns[id] == nil { rerunRuns[id] = run.id }
+            } else if rerunRuns[id] != nil || now.timeIntervalSince(asked) > Self.showRequestLifetime {
                 rerunAsked[id] = nil
-                rerunSeen.remove(id)
             }
+        }
+        replaceRerunFailures()
+    }
+
+    /// Moves each failure a `Run again` answered to Archive, quietly, once its run's item is here: one card per
+    /// failing automation, not one per try.
+    ///
+    /// The program writes the run's record before its items, so the item may come after the run is seen over.
+    private func replaceRerunFailures() {
+        for (failed, run) in rerunRuns {
+            guard let old = item(failed), old.archivedAt == nil else {
+                rerunRuns[failed] = nil
+                continue
+            }
+            guard let fresh = items.first(where: { $0.runID == run && $0.archivedAt == nil }) else { continue }
+            rerunRuns[failed] = nil
+            rerunAsked[failed] = nil
+            let moment = services?.now() ?? Date()
+            change(failed) { $0.archivedAt = moment }
+            if selectedID == failed { selectedID = fresh.id }
+            pickVisible()
         }
     }
 

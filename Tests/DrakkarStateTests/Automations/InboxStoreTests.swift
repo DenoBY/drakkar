@@ -319,7 +319,7 @@ struct InboxStoreTests {
         #expect(answerRequests(fixture).isEmpty)
     }
 
-    @Test("Run again of a failed run goes as Run now, and refuses while the automation waits")
+    @Test("Run again of a failure goes as Run now, refuses while the automation waits; its item replaces the failure")
     func runAgainOfRun() async throws {
         let fixture = try AutomationsFixture()
         await opened(fixture)
@@ -343,7 +343,7 @@ struct InboxStoreTests {
         #expect(await fixture.inbox.runAgain(failed.id) == .sent)
         #expect(fixture.requests.pending().contains { $0.action == .runNow(automationID: id) })
         #expect(fixture.inbox.rerunning.contains(failed.id))
-        #expect(fixture.inbox.railDot?.status != .error)
+        #expect(fixture.inbox.railDot?.status == .working)
 
         // Its run comes and goes: the card stops saying it runs.
         await fixture.automations.refreshRuns()
@@ -357,6 +357,13 @@ struct InboxStoreTests {
         try fixture.runs.write(finished)
         await fixture.automations.refreshRuns()
         #expect(fixture.inbox.rerunning.isEmpty)
+        #expect(fixture.inbox.item(failed.id)?.archivedAt == nil)
+
+        // Its item comes after its record and takes the failure's place.
+        let again = try fixture.item(.failure(reason: "No result", lastOutput: nil), automation: id, run: run.id)
+        await fixture.inbox.reload()
+        #expect(fixture.inbox.item(failed.id)?.archivedAt != nil)
+        #expect(fixture.inbox.item(again.id)?.archivedAt == nil)
     }
 
     // MARK: - Digest and Archive
