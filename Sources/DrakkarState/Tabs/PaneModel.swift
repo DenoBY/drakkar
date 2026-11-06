@@ -298,6 +298,8 @@ package final class PaneModel: Identifiable {
         lastActivity = exit?.date
         isStarting = false
         reportWakeOpen = false
+        // A gone agent has no idle to settle: a pending settle would keep it busy until the grace ends.
+        idleSettle = nil
         // The dot shows code 0 as idle (``ownDisplayStatus``). The code may be the one of the `login` wrapper,
         // so a crash that the wrapper reports as 0 looks the same.
         status = .exited(code: code)

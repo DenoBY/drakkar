@@ -107,6 +107,15 @@ struct PaneStatusTests {
         #expect(pane.exit?.code == 0)
     }
 
+    @Test("An Inbox task whose agent exited needs the user even at code 0, though the dot is idle")
+    func cleanExitTaskNeedsYou() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let pane = try #require(await agent(harness, in: project))
+        project.paneExited(pane, code: 0)
+        #expect(InboxStore.status(of: project.main, in: project, was: .working) == .needsYou)
+    }
+
     @Test("An agent that exits with another code stays red and counts in the status bar")
     func failedExitIsRed() async throws {
         let harness = Harness()
