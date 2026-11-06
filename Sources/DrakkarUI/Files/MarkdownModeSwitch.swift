@@ -6,18 +6,19 @@ import DrakkarState
 /// editor; Markdown preview's shortcut cycles them.
 final class MarkdownModeSwitch: Surface {
     var mode: MarkdownViewMode = .editor {
-        didSet { segments.forEach { $0.isSelected = $0.mode == mode } }
+        didSet { for (each, segment) in zip(MarkdownViewMode.allCases, segments) { segment.isLit = each == mode } }
     }
     /// The shortcut that cycles the modes, which the segments' tooltips name; `nil` for none.
     var cycleKeys: String? {
         didSet {
             guard cycleKeys != oldValue else { return }
-            segments.forEach { $0.cycleKeys = cycleKeys }
+            updateHints()
         }
     }
     /// Runs when the user picks another mode.
     var onPick: ((MarkdownViewMode) -> Void)?
-    private var segments: [ModeSegment] = []
+    /// One per mode, in `MarkdownViewMode.allCases` order.
+    private var segments: [ChromeSegment] = []
 
     init() {
         super.init(
@@ -26,7 +27,8 @@ final class MarkdownModeSwitch: Surface {
             cornerRadius: DesignTokens.Radius.md
         )
         for mode in MarkdownViewMode.allCases {
-            let segment = ModeSegment(mode: mode)
+            let segment = ChromeSegment(icon: Self.icon(of: mode), role: .radioButton)
+            segment.setAccessibilityLabel(mode.rawValue.capitalized)
             segment.onPress = { [weak self] in
                 guard let self, self.mode != mode else { return }
                 self.onPick?(mode)
@@ -35,6 +37,7 @@ final class MarkdownModeSwitch: Surface {
             addSubview(segment)
         }
         mode = .editor
+        updateHints()
     }
 
     @available(*, unavailable)
@@ -63,87 +66,28 @@ final class MarkdownModeSwitch: Surface {
         }
     }
 
-    /// One segment: the mode's icon, raised when chosen, lit under the mouse.
-    private final class ModeSegment: Surface {
-        let mode: MarkdownViewMode
-        var onPress: (() -> Void)?
-        var isSelected = false {
-            didSet { restyle() }
+    private func updateHints() {
+        for (mode, segment) in zip(MarkdownViewMode.allCases, segments) {
+            let hint = Self.hint(of: mode)
+            segment.toolTip = cycleKeys.map { "\(hint) · cycle (\($0))" } ?? hint
         }
-        var cycleKeys: String? {
-            didSet { toolTip = cycleKeys.map { "\(hint) · cycle (\($0))" } ?? hint }
-        }
-        private let hint: String
-        private let icon: IconView
-        private var isHovered = false
+    }
 
-        init(mode: MarkdownViewMode) {
-            self.mode = mode
-            let symbol: Icon =
-                switch mode {
-                case .editor: .markdownEditor
-                case .split: .splitRight
-                case .preview: .preview
-                }
-            icon = IconView(symbol, size: FilesMetrics.markdownSegmentIcon)
-            hint =
-                switch mode {
-                case .editor: "Editor only"
-                case .split: "Editor and preview"
-                case .preview: "Preview only"
-                }
-            super.init(cornerRadius: DesignTokens.Radius.sm)
-            showsPointingHand = true
-            addSubview(icon)
-            toolTip = hint
-            setAccessibilityRole(.radioButton)
-            setAccessibilityLabel(mode.rawValue.capitalized)
-            restyle()
+    /// The segment's icon.
+    private static func icon(of mode: MarkdownViewMode) -> Icon {
+        switch mode {
+        case .editor: .markdownEditor
+        case .split: .splitRight
+        case .preview: .preview
         }
+    }
 
-        @available(*, unavailable)
-        required init?(coder: NSCoder) {
-            fatalError("init(coder:) is not supported")
-        }
-
-        override func layout() {
-            super.layout()
-            let size = FilesMetrics.markdownSegmentIcon
-            icon.frame = NSRect(
-                x: ((bounds.width - size) / 2).rounded(),
-                y: ((bounds.height - size) / 2).rounded(),
-                width: size,
-                height: size
-            )
-        }
-
-        override func updateTrackingAreas() {
-            resetTrackingArea()
-            super.updateTrackingAreas()
-        }
-
-        override func mouseEntered(with event: NSEvent) {
-            isHovered = true
-            restyle()
-        }
-
-        override func mouseExited(with event: NSEvent) {
-            isHovered = false
-            restyle()
-        }
-
-        override func mouseDown(with event: NSEvent) {
-            onPress?()
-        }
-
-        private func restyle() {
-            if isSelected {
-                background = Theme.Color.surfacePressed
-            } else {
-                background = isHovered ? Theme.Color.surfaceSelected : nil
-            }
-            icon.color = isSelected || isHovered ? Theme.Color.textPrimary : Theme.Color.textMuted
-            setAccessibilityValue(isSelected)
+    /// What the segment's tooltip says it shows.
+    private static func hint(of mode: MarkdownViewMode) -> String {
+        switch mode {
+        case .editor: "Editor only"
+        case .split: "Editor and preview"
+        case .preview: "Preview only"
         }
     }
 }

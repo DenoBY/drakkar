@@ -13,7 +13,7 @@ final class BacklogListScreen: Panel, NSTextFieldDelegate {
         radius: DesignTokens.Radius.sm
     )
     private let queryIcon = IconView(.search, size: BacklogMetrics.filterIcon, color: Theme.Color.textMuted)
-    private let query = BareField(font: Typography.row, placeholder: "Filter by title or #number")
+    private let query = PlainField(font: Typography.row, placeholder: "Filter by title or #number")
     private let queryKey = TextLabel("⌘F", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let filters: BacklogFilterChips
     private let shown = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)

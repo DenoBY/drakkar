@@ -20,10 +20,10 @@ final class ZoomControl: Surface {
         case actualSize
     }
 
-    private let zoomOut = Segment(icon: .minus)
-    private let zoomIn = Segment(icon: .plus)
-    private let fit = Segment(title: "Fit")
-    private let actualSize = Segment(title: "1:1")
+    private let zoomOut = ChromeSegment(icon: .minus)
+    private let zoomIn = ChromeSegment(icon: .plus)
+    private let fit = ChromeSegment(title: "Fit")
+    private let actualSize = ChromeSegment(title: "1:1")
     private let percent = TextLabel("100%", style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody)
     private let divider = Surface(background: Theme.Color.borderDivider)
 
@@ -134,121 +134,6 @@ final class ZoomControl: Surface {
                 view.frame = NSRect(x: x, y: edge, width: width, height: height)
                 x += width + Dims.markdownSwitchInset
             }
-        }
-    }
-
-    /// One button of the group: an icon or a word; lit, lit under the mouse, or grey when it cannot act.
-    private final class Segment: Surface {
-        var onPress: (() -> Void)?
-        var isLit = false {
-            didSet { if isLit != oldValue { restyle() } }
-        }
-        var isEnabled = true {
-            didSet {
-                if isEnabled != oldValue {
-                    showsPointingHand = isEnabled
-                    restyle()
-                }
-            }
-        }
-        private let icon: IconView?
-        private let label: TextLabel?
-        private var isHovered = false
-
-        init(icon symbol: Icon) {
-            icon = IconView(symbol, size: FilesMetrics.markdownSegmentIcon)
-            label = nil
-            super.init(cornerRadius: DesignTokens.Radius.sm)
-            setUp()
-        }
-
-        init(title: String) {
-            icon = nil
-            label = TextLabel(
-                title,
-                font: DesignTokens.Text.body.resized(to: Scale.font(FilesMetrics.zoomTextFont)),
-                color: Theme.Color.textMuted
-            )
-            label?.alignment = .center
-            super.init(cornerRadius: DesignTokens.Radius.sm)
-            setUp()
-        }
-
-        @available(*, unavailable)
-        required init?(coder: NSCoder) {
-            fatalError("init(coder:) is not supported")
-        }
-
-        private func setUp() {
-            showsPointingHand = true
-            setAccessibilityElement(true)
-            setAccessibilityRole(.button)
-            if let icon { addSubview(icon) }
-            if let label { addSubview(label) }
-            restyle()
-        }
-
-        /// The width a word needs with its padding; an icon segment's own is fixed.
-        var fittingWidth: CGFloat {
-            guard let label else { return FilesMetrics.markdownSegmentWidth }
-            return ceil(label.fittingWidth) + FilesMetrics.zoomTextPadding * 2
-        }
-
-        override func layout() {
-            super.layout()
-            if let icon {
-                let size = FilesMetrics.markdownSegmentIcon
-                icon.frame = NSRect(
-                    x: ((bounds.width - size) / 2).rounded(),
-                    y: ((bounds.height - size) / 2).rounded(),
-                    width: size,
-                    height: size
-                )
-            }
-            if let label { place(label, x: 0, height: bounds.height, width: bounds.width) }
-        }
-
-        override func updateTrackingAreas() {
-            resetTrackingArea()
-            super.updateTrackingAreas()
-        }
-
-        override func mouseEntered(with event: NSEvent) {
-            isHovered = true
-            restyle()
-        }
-
-        override func mouseExited(with event: NSEvent) {
-            isHovered = false
-            restyle()
-        }
-
-        override func mouseDown(with event: NSEvent) {
-            if isEnabled { onPress?() }
-        }
-
-        override func accessibilityPerformPress() -> Bool {
-            guard isEnabled else { return false }
-            onPress?()
-            return true
-        }
-
-        private func restyle() {
-            let color: RGBA
-            if !isEnabled {
-                background = nil
-                color = Theme.Color.textDisabled
-            } else if isLit {
-                background = Theme.Color.surfacePressed
-                color = Theme.Color.textPrimary
-            } else {
-                background = isHovered ? Theme.Color.surfaceSelected : nil
-                color = isHovered ? Theme.Color.textPrimary : Theme.Color.textMuted
-            }
-            icon?.color = color
-            label?.color = color
-            setAccessibilityEnabled(isEnabled)
-            setAccessibilityValue(isLit)
         }
     }
 }

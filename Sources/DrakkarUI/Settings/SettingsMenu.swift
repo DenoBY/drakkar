@@ -54,26 +54,11 @@ struct SettingsMenu: View {
                 row(item)
             }
             if let footnote {
-                Text(footnote)
-                    .font(fonts.small)
-                    .foregroundStyle(Theme.Color.textMuted.color)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(
-                        EdgeInsets(
-                            top: DesignTokens.Space.s6,
-                            leading: SettingsMetrics.menuNoteIndent,
-                            bottom: DesignTokens.Space.s2,
-                            trailing: DesignTokens.Space.s8
-                        )
-                    )
+                SettingsMenuFootnote(text: footnote)
             }
         }
         .padding(DesignTokens.Space.s6)
-        .frame(width: width, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
-        .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).fill(Theme.Color.surfaceChrome.color))
-        .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).strokeBorder(Theme.Color.borderControl.color))
-        .settingsMenuShadow()
+        .settingsMenuChrome(width: width)
     }
 
     @ViewBuilder private func row(_ item: SettingsMenuItem) -> some View {

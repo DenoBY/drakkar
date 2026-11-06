@@ -67,6 +67,17 @@ enum ReviewRollbackScenario {
         }
         await s.shot("review", of: window)
 
+        for (title, mode) in [("Whole file", DiffMode.wholeFile), ("Changes", .changes)] {
+            try await s.step("Press \(title) in the header as VoiceOver does") {
+                try s.user.press(try modeSegment(title, in: window, s: s))
+            } expect: {
+                let diff = try s.ui.diffView(in: window)
+                try ScenarioCheckFailure.requireEqual(diff.mode, mode, "the diff mode")
+                let selected = try modeSegment(title, in: window, s: s).accessibilityValue() as? Bool
+                try s.check(selected == true, "\(title) selected", got: "\(String(describing: selected))")
+            }
+        }
+
         try await s.step("Press Return to go into the diff") {
             s.user.type("\n", in: window)
         } expect: {
@@ -96,5 +107,16 @@ enum ReviewRollbackScenario {
             _ = try s.ui.label("+2 −1", in: window)
         }
         await s.shot("rolled-back", of: window)
+    }
+
+    /// The segment `title` of Whole file / Changes / Final in the review header.
+    @MainActor
+    private static func modeSegment(_ title: String, in window: NSWindow, s: ScenarioContext) throws -> NSView {
+        try s.found(
+            s.ui.views(in: window).first {
+                $0.accessibilityRole() == .radioButton && $0.accessibilityLabel() == title && UIProbe.isOnScreen($0)
+            },
+            "the \(title) segment in the review header"
+        )
     }
 }

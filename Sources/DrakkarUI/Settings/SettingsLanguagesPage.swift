@@ -49,17 +49,9 @@ struct LanguagesPage: View {
 
     private var list: some View {
         let groups = store.groups
-        return VStack(alignment: .leading, spacing: 0) {
+        return SettingsListCard(note: groups.isEmpty && !store.listings.isEmpty ? "No language matches." : nil) {
             ForEach(groups, id: \.group) { group, rows in
-                HStack(spacing: DesignTokens.Space.s8) {
-                    Text(group.title)
-                        .font(fonts.caps)
-                        .tracking(DesignTokens.Text.labelCaps.kern)
-                    Text("\(rows.count)").font(fonts.monoSmall)
-                }
-                .foregroundStyle(Theme.Color.textMuted.color)
-                .padding(.horizontal, DesignTokens.Space.s10)
-                .frame(height: SettingsMetrics.keyGroupHeight)
+                SettingsListGroupHeader(title: group.title, count: rows.count)
                 ForEach(rows) { listing in
                     row(listing)
                     if store.installing?.language == listing.language, let note = store.installing {
@@ -67,17 +59,7 @@ struct LanguagesPage: View {
                     }
                 }
             }
-            if groups.isEmpty, !store.listings.isEmpty {
-                Text("No language matches.")
-                    .font(fonts.small)
-                    .foregroundStyle(Theme.Color.textMuted.color)
-                    .padding(DesignTokens.Space.s10)
-            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(DesignTokens.Space.s4)
-        .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).fill(Theme.Color.surfaceTerminal.color))
-        .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).strokeBorder(Theme.Color.borderDivider.color))
     }
 
     private func row(_ listing: LanguageServerListing) -> some View {

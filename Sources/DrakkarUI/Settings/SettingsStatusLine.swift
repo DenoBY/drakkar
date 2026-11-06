@@ -43,14 +43,7 @@ struct StatusLineModeControl: View {
                 if let mode = StatusLineMode(rawValue: id) { model.useStatusLine(mode, for: agent) }
             }
             if model.statusLineMode(of: agent) == .mine, let command = model.ownStatusLines[agent] {
-                Text(command)
-                    .font(fonts.mono)
-                    .foregroundStyle(Theme.Color.textPrimary.color)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .padding(.horizontal, DesignTokens.Space.s10)
-                    .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.control, alignment: .leading)
-                    .modifier(SettingsFieldBackground())
+                SettingsMonoLine(text: command)
                     .frame(maxWidth: SettingsMetrics.pathWidth, alignment: .leading)
             }
             Text(hint)

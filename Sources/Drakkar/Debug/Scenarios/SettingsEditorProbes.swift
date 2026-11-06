@@ -42,15 +42,13 @@ extension ScenarioContext {
         }
     }
 
-    /// Clicks the segment of `mode` in the window: a segment answers a click, not an accessibility press.
-    func clickMarkdownMode(_ mode: MarkdownViewMode, in window: NSWindow) throws(ScenarioCheckFailure) {
+    /// Presses the segment of `mode` in the window as VoiceOver does.
+    func pressMarkdownMode(_ mode: MarkdownViewMode, in window: NSWindow) throws(ScenarioCheckFailure) {
         let segment = try found(
             markdownSegments(in: window).first { $0.accessibilityLabel() == mode.segmentName },
             "the segment \(mode.segmentName)"
         )
-        try UIProbe.requireWhole(segment, "the segment \(mode.segmentName)")
-        let middle = NSPoint(x: segment.bounds.midX, y: segment.bounds.midY)
-        try user.click(at: segment.convert(middle, to: nil), in: window)
+        try user.press(segment)
     }
 
     /// Fails unless the switch lights `mode` alone and the editor really shows it: the code alone, the code

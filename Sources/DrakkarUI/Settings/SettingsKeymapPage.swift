@@ -166,29 +166,14 @@ struct KeymapPage: View {
         let commands = model.keymapCommands
         let shortcuts = model.keyShortcuts
         let groups = commands.reduce(into: [String]()) { if !$0.contains($1.group) { $0.append($1.group) } }
-        return VStack(alignment: .leading, spacing: 0) {
+        return SettingsListCard(note: model.keySearchNote ?? (commands.isEmpty ? "No shortcut matches." : nil)) {
             ForEach(groups, id: \.self) { group in
-                Text(group)
-                    .font(fonts.caps)
-                    .tracking(DesignTokens.Text.labelCaps.kern)
-                    .foregroundStyle(Theme.Color.textMuted.color)
-                    .padding(.horizontal, DesignTokens.Space.s10)
-                    .frame(height: SettingsMetrics.keyGroupHeight)
+                SettingsListGroupHeader(title: group)
                 ForEach(commands.filter { $0.group == group }) { command in
                     row(command, shortcut: shortcuts[command.id])
                 }
             }
-            if let note = model.keySearchNote ?? (commands.isEmpty ? "No shortcut matches." : nil) {
-                Text(note)
-                    .font(fonts.small)
-                    .foregroundStyle(Theme.Color.textMuted.color)
-                    .padding(DesignTokens.Space.s10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
         }
-        .padding(DesignTokens.Space.s4)
-        .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).fill(Theme.Color.surfaceTerminal.color))
-        .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).strokeBorder(Theme.Color.borderDivider.color))
     }
 
     /// A command's row: its shortcut, or while recording what to press; a taken shortcut names its

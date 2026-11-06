@@ -23,7 +23,7 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         radius: DesignTokens.Radius.sm
     )
     private let queryIcon = GlyphView(SessionGlyph.search, color: Theme.Color.textMuted)
-    private let query = BareField(font: Typography.row, placeholder: "Filter by title or branch")
+    private let query = PlainField(font: Typography.row, placeholder: "Filter by title or branch")
     private let clear = SessionButton(look: .icon, glyph: SessionGlyph.close, glyphSize: SessionListMetrics.clearIcon)
     private let queryKey = TextLabel("⌘F", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let branch = FilterChip(name: "Branch")

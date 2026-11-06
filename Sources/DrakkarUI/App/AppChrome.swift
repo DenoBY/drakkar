@@ -138,7 +138,15 @@ package final class AppStatusBar: Surface {
 
 /// An icon drawn from SVG path data on the 24-point grid, for icons only the app screens use.
 package final class PathIconView: NSView {
+    /// The warning triangle of LOST WITH IT.
+    static let warning = "M12 4 2.5 20h19zM12 10v4M12 17v.5"
+    /// The fork of an agent's copy in the Delete plan.
+    static let fork =
+        "M8 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0M20 5a2 2 0 1 1-4 0 2 2 0 0 1 4 0M14 19a2 2 0 1 1-4 0 2 2 0 0 1 4 0"
+        + "M6 7v1a4 4 0 0 0 4 4h4a4 4 0 0 0 4-4V7M12 12v5"
+
     private let path: CGPath
+    private let size: CGFloat
     private let lineWidth: CGFloat
     /// Stroke colour.
     package var color: RGBA {
@@ -149,6 +157,7 @@ package final class PathIconView: NSView {
     package init(_ data: String, size: CGFloat, color: RGBA, lineWidth: CGFloat = Metrics.iconStroke) {
         path = SVGPath.path(data)
         self.color = color
+        self.size = size
         self.lineWidth = lineWidth
         super.init(frame: NSRect(x: 0, y: 0, width: size, height: size))
     }
@@ -160,12 +169,18 @@ package final class PathIconView: NSView {
 
     override package var isFlipped: Bool { true }
 
+    override package var intrinsicContentSize: NSSize {
+        NSSize(width: size, height: size)
+    }
+
+    override package var fittingSize: NSSize { intrinsicContentSize }
+
     override package func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override package func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
+        // From the top-left corner, not centred: a dialog row gives the icon a column wider than it is.
         let scale = min(bounds.width, bounds.height) / 24
-        context.translateBy(x: (bounds.width - 24 * scale) / 2, y: (bounds.height - 24 * scale) / 2)
         context.scaleBy(x: scale, y: scale)
         context.addPath(path)
         context.setStrokeColor(color.nsColor.cgColor)

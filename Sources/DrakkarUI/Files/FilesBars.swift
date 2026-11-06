@@ -391,7 +391,12 @@ package final class ConflictBanner: Surface {
 /// Autosave makes saving invisible, so a failure must not be: the text exists only in the tab.
 package final class SaveFailedBanner: Surface {
     var onTryAgain: (() -> Void)?
-    private let icon = AlertIcon()
+    private let icon = PathIconView(
+        FilesIcon.alert,
+        size: FilesMetrics.bannerIcon,
+        color: Theme.Color.statusError,
+        lineWidth: 2
+    )
     private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
     private let keys = KeyHintLine([KeyHint("⌘S", "try again")])
     private let tryAgain = ChromeButton("Try again", style: .secondary)
@@ -451,7 +456,7 @@ package final class SaveFailedBanner: Surface {
 final class ServerPermissionBar: Surface {
     var onStart: (() -> Void)?
     var onNotNow: (() -> Void)?
-    private let icon = PathIcon(PathIcon.warning, size: FilesMetrics.bannerIcon, color: Theme.Color.statusWaiting)
+    private let icon = PathIconView(PathIconView.warning, size: FilesMetrics.bannerIcon, color: Theme.Color.statusWaiting)
     private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary).wraps(lines: 2)
     private let start = ChromeButton("Start", style: .secondary)
     private let notNow = ChromeButton("Not now", style: .secondary)
@@ -519,25 +524,6 @@ extension Surface {
         )
         right -= width + Dims.barGap
     }
-}
-
-/// The circled `!` of the failed-save banner, stroked in the error colour.
-private final class AlertIcon: FlippedView {
-    override func draw(_ dirtyRect: NSRect) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let size = min(bounds.width, bounds.height)
-        context.saveGState()
-        context.translateBy(x: (bounds.width - size) / 2, y: (bounds.height - size) / 2)
-        context.scaleBy(x: size / 24, y: size / 24)
-        context.addPath(SVGPath.path(FilesIcon.alert))
-        context.setStrokeColor(Theme.Color.statusError.nsColor.cgColor)
-        context.setLineWidth(2)
-        context.setLineCap(.round)
-        context.strokePath()
-        context.restoreGState()
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 // MARK: - Delete
