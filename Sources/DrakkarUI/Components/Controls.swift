@@ -77,7 +77,6 @@ package final class FieldBox: Surface {
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.lineBreakMode = .byTruncatingTail
         field.cell?.isScrollable = true
         field.placeholderAttributedString = NSAttributedString(
             string: placeholder,
