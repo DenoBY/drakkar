@@ -266,7 +266,7 @@ enum ScratchHistoryMenu {
 
 /// When a session of the Scratch history was last written, as its menu row shows it.
 enum ScratchHistoryTime {
-    /// `now`, `5m`, `2h` today, `Yesterday`, then `Oct 28`, with the year when it is not this year; `now` for a
+    /// `now`, `5m`, `2h` today, `Yesterday`, then the date as Sessions writes it: `28 Oct`, `28 Oct 2025`; `now` for a
     /// session without a transcript yet.
     static func when(_ date: Date?, now: Date, calendar: Calendar) -> String {
         guard let date else { return "now" }
@@ -278,11 +278,7 @@ enum ScratchHistoryTime {
         case .yesterday:
             return "Yesterday"
         case .thisWeek, .earlier:
-            let parts = calendar.dateComponents([.day, .month, .year], from: date)
-            let text = "\(months[((parts.month ?? 1) - 1) % 12]) \(parts.day ?? 1)"
-            return parts.year == calendar.component(.year, from: now) ? text : "\(text) \(parts.year ?? 0)"
+            return SessionDates.date(date, now: now, calendar: calendar)
         }
     }
-
-    private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 }
