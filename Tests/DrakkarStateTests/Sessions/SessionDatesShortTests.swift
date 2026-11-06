@@ -15,7 +15,8 @@ struct SessionDatesShortTests {
     private var now: Date { at(2026, 11, 6, 10, 5) }
 
     private func at(_ year: Int, _ month: Int, _ day: Int, _ hour: Int, _ minute: Int) -> Date {
-        calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute)) ?? .distantPast
+        calendar.date(from: DateComponents(year: year, month: month, day: day, hour: hour, minute: minute))
+            ?? .distantPast
     }
 
     private func when(_ date: Date?) -> String {

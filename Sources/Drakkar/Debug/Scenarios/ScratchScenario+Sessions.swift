@@ -138,7 +138,7 @@ extension ScratchScenario {
         let agent = try run.agent()
         let old = try s.found(earlier.first, "a session left behind")
         try await s.prepare("The earliest session has a transcript, as Claude Code writes it") {
-            try writeTranscript(session: old, in: agent.directory, s: s)
+            try writeTranscript(session: old, in: agent.directory, age: .seconds(9_000), s: s)
         }
         try await s.step("Click the list of sessions") {
             try s.user.press(try run.historyButton())
@@ -179,7 +179,7 @@ extension ScratchScenario {
         let resumed = try run.agent()
         try await s.prepare("The resumed agent gets a task; the other session has a transcript too") {
             run.send(.userPromptSubmit, from: resumed)
-            try writeTranscript(session: earlier.last ?? "", in: agent.directory, s: s)
+            try writeTranscript(session: earlier.last ?? "", in: agent.directory, age: .seconds(9 * 86_400), s: s)
         }
         try await s.step("Click the list of sessions") {
             try s.user.press(try run.historyButton())
@@ -187,6 +187,8 @@ extension ScratchScenario {
             _ = try s.ui.menuItem(oldTitle, in: window)
             try ScenarioCheckFailure.requireEqual(s.ui.menuItems(in: window).count, 2, "the rows")
         }
+        // The time of each row as everywhere: 2h for today, the day and month for 9 days ago.
+        await s.shot("history-dates", of: window)
         try await s.step("Click the other session while the agent works: it asks") {
             let rows = s.ui.menuItems(in: window)
             try s.user.press(try s.found(rows.last, "the other session's row"))
@@ -226,8 +228,13 @@ extension ScratchScenario {
     }
 
     /// Writes a transcript of `session` as Claude Code does: one compact JSON record a line, in the folder it keeps
-    /// the sessions of `folder` in.
-    static func writeTranscript(session: String, in folder: URL, s: ScenarioContext) throws {
+    /// the sessions of `folder` in, last written `age` ago.
+    static func writeTranscript(
+        session: String,
+        in folder: URL,
+        age: Duration = .seconds(3_600),
+        s: ScenarioContext
+    ) throws {
         // As given: resolving symlinks would drop the /private of a path as git prints it.
         var path = folder.path(percentEncoded: false)
         if path.count > 1, path.hasSuffix("/") { path.removeLast() }
@@ -236,7 +243,7 @@ extension ScratchScenario {
             directoryHint: .isDirectory
         )
         try FileManager.default.createDirectory(at: transcripts, withIntermediateDirectories: true)
-        let time = Date.now.addingTimeInterval(-3600).ISO8601Format()
+        let time = Date.now.addingTimeInterval(-Double(age.components.seconds)).ISO8601Format()
         let records: [[String: Any]] = [
             [
                 "type": "user", "uuid": "u-\(session)", "parentUuid": NSNull(), "sessionId": session,

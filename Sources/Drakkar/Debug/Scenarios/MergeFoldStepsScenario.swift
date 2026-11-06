@@ -94,7 +94,10 @@ enum MergeFoldStepsScenario {
         try await s.step("Click the words of the long strip") {
             let editor = try s.ui.requireDialog("Merge \(file)", in: window)
             let strip = try strips(hiding: hidden - step, in: editor)[1]
-            try s.user.click(at: strip.convert(NSPoint(x: strip.bounds.midX, y: strip.bounds.midY), to: nil), in: window)
+            try s.user.click(
+                at: strip.convert(NSPoint(x: strip.bounds.midX, y: strip.bounds.midY), to: nil),
+                in: window
+            )
         } expect: {
             let editor = try s.ui.requireDialog("Merge \(file)", in: window)
             try s.check(
