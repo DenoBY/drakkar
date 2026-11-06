@@ -1,8 +1,9 @@
 import DrakkarCore
 import SwiftUI
 
-/// The name of a new or renamed file, typed in its row of a Settings tree: Return gives it, Esc drops it, leaving the
-/// field gives it too; a name that can't be taken stays here with the reason, over the keys on a second line.
+/// The name of a new or renamed file or folder, typed in its row of a Settings list: Return gives it, Esc drops it,
+/// leaving the field gives it too; a name that can't be taken stays here with the reason, over the keys on a second
+/// line.
 struct SettingsTreeNameRow: View {
     var name: Binding<String>
     var isNew: Bool
@@ -10,12 +11,14 @@ struct SettingsTreeNameRow: View {
     var problem: String?
     /// Where the chevron's place of the row stands.
     var leading: CGFloat
+    /// The name is a folder's, with the folder's outline before it, not a file's.
+    var isFolder = false
     var give: () -> Void
     var cancel: () -> Void
     @FocusState private var isFocused: Bool
     @Environment(\.settingsFonts) private var fonts
 
-    private static let placeholder = "name.md"
+    private var placeholder: String { isFolder ? "name" : "name.md" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -23,11 +26,7 @@ struct SettingsTreeNameRow: View {
                 Color.clear
                     .frame(width: FlowsSettingsMetrics.chevron, height: FlowsSettingsMetrics.rowHeight)
                     .padding(.trailing, FlowsSettingsMetrics.chevronGap)
-                FlowFileIcon(
-                    path: name.wrappedValue.isEmpty ? Self.placeholder : name.wrappedValue,
-                    lineIcon: FilesMetrics.treeIcon
-                )
-                .padding(.trailing, FileIcon.nameGap)
+                icon.padding(.trailing, FileIcon.nameGap)
                 field
             }
             VStack(alignment: .leading, spacing: 0) {
@@ -49,11 +48,23 @@ struct SettingsTreeNameRow: View {
         .padding(.top, FilesMetrics.treeRowSpacing)
     }
 
+    @ViewBuilder private var icon: some View {
+        if isFolder {
+            SettingsIcon(data: Icon.folder.pathData)
+                .icon(size: FilesMetrics.treeIcon, color: Theme.Color.textMuted.color)
+        } else {
+            FlowFileIcon(
+                path: name.wrappedValue.isEmpty ? placeholder : name.wrappedValue,
+                lineIcon: FilesMetrics.treeIcon
+            )
+        }
+    }
+
     private var field: some View {
         TextField(
             "",
             text: name,
-            prompt: Text(Self.placeholder).foregroundStyle(Theme.Color.textFaint.color)
+            prompt: Text(placeholder).foregroundStyle(Theme.Color.textFaint.color)
         )
         .textFieldStyle(.plain)
         .font(fonts.mono)
@@ -70,6 +81,15 @@ struct SettingsTreeNameRow: View {
         .onChange(of: isFocused) { _, focused in
             if !focused { give() }
         }
-        .accessibilityLabel(isNew ? "New file name" : "File name")
+        .accessibilityLabel(accessibilityName)
+    }
+
+    private var accessibilityName: String {
+        switch (isNew, isFolder) {
+        case (true, true): "New folder name"
+        case (false, true): "Folder name"
+        case (true, false): "New file name"
+        case (false, false): "File name"
+        }
     }
 }

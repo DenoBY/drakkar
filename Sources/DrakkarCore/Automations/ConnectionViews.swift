@@ -39,20 +39,72 @@ package struct ConnectionsSnapshot: Sendable, Hashable {
     package var fileProblem: ConnectionConfigError?
     /// When `connections.json` last changed, for saying so beside what waits for Allow.
     package var fileChanged: Date?
+    /// The folders the user files connections in, empty ones too, in the order they were made.
+    package var folders: [ConnectionFolder]
 
     package init(
         entries: [ConnectionEntry] = [],
         fileProblem: ConnectionConfigError? = nil,
-        fileChanged: Date? = nil
+        fileChanged: Date? = nil,
+        folders: [ConnectionFolder] = []
     ) {
         self.entries = entries
         self.fileProblem = fileProblem
         self.fileChanged = fileChanged
+        self.folders = folders
     }
 
     /// The entry named `name`.
     package func entry(named name: String) -> ConnectionEntry? {
         entries.first { $0.name == name }
+    }
+
+    /// The name of the folder that holds the connection `name`, `nil` for one outside folders.
+    package func folder(of name: String) -> String? {
+        folders.first { $0.connections.contains(name) }?.name
+    }
+}
+
+/// A folder of Settings › Connections: a name and the connections filed in it, by name.
+///
+/// Only the page files connections, and what runs never depends on it: a folder is kept in `connections.json` beside
+/// the connections, not in them, so filing one is no change to allow.
+package struct ConnectionFolder: Sendable, Hashable, Codable {
+    package var name: String
+    package var connections: [String]
+
+    package init(name: String, connections: [String] = []) {
+        self.name = name
+        self.connections = connections
+    }
+
+    /// Returns the name as a folder keeps it, `nil` for one that is blank.
+    package static func cleanName(_ name: String) -> String? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
+    /// Whether `name` is the name of a folder in `folders` other than `renaming`, whatever its case.
+    package static func isTaken(_ name: String, in folders: [ConnectionFolder], renaming: String? = nil) -> Bool {
+        folders.contains { $0.name != renaming && $0.name.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
+    /// Returns the folders as a hand-edited file may give them, made consistent.
+    ///
+    /// Blank names go, a name taken earlier goes with its connections, and a connection filed twice stays in the
+    /// first folder only.
+    ///
+    /// - Parameter folders: The folders as read.
+    /// - Returns: The folders to show and keep.
+    package static func normalized(_ folders: [ConnectionFolder]) -> [ConnectionFolder] {
+        var kept: [ConnectionFolder] = []
+        var filed = Set<String>()
+        for folder in folders {
+            guard let name = cleanName(folder.name), !isTaken(name, in: kept) else { continue }
+            let connections = folder.connections.filter { filed.insert($0).inserted }
+            kept.append(ConnectionFolder(name: name, connections: connections))
+        }
+        return kept
     }
 }
 

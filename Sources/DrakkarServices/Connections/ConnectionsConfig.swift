@@ -13,6 +13,9 @@ package enum ConnectionsConfigError: Error, Sendable, Hashable, CustomStringConv
     case fileUnreadable(ConnectionConfigError)
     case notSaved(PersistenceError)
     case secrets(ConnectionSecretError)
+    case invalidFolderName
+    case folderTaken(String)
+    case noSuchFolder(String)
 
     package var description: String {
         switch self {
@@ -30,6 +33,12 @@ package enum ConnectionsConfigError: Error, Sendable, Hashable, CustomStringConv
             "Couldn't save: \(error)"
         case .secrets(let error):
             error.description
+        case .invalidFolderName:
+            "A folder needs a name."
+        case .folderTaken(let name):
+            "There is already a folder \(name). Choose another name."
+        case .noSuchFolder(let name):
+            "There is no folder \(name) any more."
         }
     }
 }
@@ -72,13 +81,16 @@ package actor ConnectionsConfig {
         let allowed = readableAllowed()
         let current: [Connection]
         let problem: ConnectionConfigError?
+        let folders: [ConnectionFolder]
         switch readLive() {
         case .success(let connections):
             current = connections
             problem = nil
+            folders = liveFolders()
         case .failure(let error):
             current = allowed
             problem = error
+            folders = []
         }
         let names = Set(current.map(\.name)).union(allowed.map(\.name)).sorted()
         return ConnectionsSnapshot(
@@ -86,7 +98,8 @@ package actor ConnectionsConfig {
                 ConnectionEntry(name: name, current: current.named(name), allowed: allowed.named(name))
             },
             fileProblem: problem,
-            fileChanged: fileChanged()
+            fileChanged: fileChanged(),
+            folders: folders
         )
     }
 
@@ -173,21 +186,28 @@ package actor ConnectionsConfig {
         var live = try liveReplacingBroken(with: allowed)
         live.removeAll { $0.name == name }
         allowed.removeAll { $0.name == name }
-        try write(live, to: liveFile)
+        let folders = liveFolders().map { folder in
+            ConnectionFolder(name: folder.name, connections: folder.connections.filter { $0 != name })
+        }
+        try write(live, to: liveFile, folders: folders)
         try write(allowed, to: allowedFile)
     }
 
     /// Puts back a deleted connection as it stood: what was allowed runs again, what waited for Allow goes on waiting.
     ///
-    /// - Parameter entry: The connection as it was before ``remove(_:)``.
+    /// - Parameters:
+    ///   - entry: The connection as it was before ``remove(_:)``.
+    ///   - folder: The folder it was in, which takes it back while it is still there.
     /// - Throws: `ConnectionsConfigError`; a name taken in the meantime changes nothing.
-    package func restore(_ entry: ConnectionEntry) throws(ConnectionsConfigError) {
+    package func restore(_ entry: ConnectionEntry, into folder: String? = nil) throws(ConnectionsConfigError) {
         var allowed = try allowedForWriting()
         var live = try liveReplacingBroken(with: allowed)
         guard live.named(entry.name) == nil, allowed.named(entry.name) == nil else { throw .nameTaken(entry.name) }
         if let current = entry.current { live.put(current) }
         if let version = entry.allowed { allowed.put(version) }
-        try write(live, to: liveFile)
+        var folders = liveFolders()
+        folders.file(entry.name, in: folder)
+        try write(live, to: liveFile, folders: folders)
         try write(allowed, to: allowedFile)
     }
 
@@ -218,7 +238,10 @@ package actor ConnectionsConfig {
         live = try readableLive()
         live = live.map { $0.name == name ? Connection(name: newName, kind: $0.kind) : $0 }
         allowed = allowed.map { $0.name == name ? Connection(name: newName, kind: $0.kind) : $0 }
-        try write(live, to: liveFile)
+        let folders = liveFolders().map { folder in
+            ConnectionFolder(name: folder.name, connections: folder.connections.map { $0 == name ? newName : $0 })
+        }
+        try write(live, to: liveFile, folders: folders)
         try write(allowed, to: allowedFile)
     }
 
@@ -261,6 +284,83 @@ package actor ConnectionsConfig {
         } catch {
             throw .secrets(error)
         }
+    }
+
+    // MARK: - Folders
+
+    /// Adds an empty folder, or one that takes a connection out of where it was.
+    ///
+    /// - Parameters:
+    ///   - name: The folder's name, which no other folder has in any case.
+    ///   - connection: A connection that moves into it.
+    /// - Throws: `ConnectionsConfigError`; an unreadable file is left for the user to fix.
+    package func addFolder(_ name: String, moving connection: String? = nil) throws(ConnectionsConfigError) {
+        let live = try readableLive()
+        var folders = liveFolders()
+        guard let name = ConnectionFolder.cleanName(name) else { throw .invalidFolderName }
+        guard !ConnectionFolder.isTaken(name, in: folders) else { throw .folderTaken(name) }
+        if let connection { try checkFiled(connection, live: live) }
+        folders.append(ConnectionFolder(name: name))
+        if let connection { folders.file(connection, in: name) }
+        try write(live, to: liveFile, folders: folders)
+    }
+
+    /// Renames a folder, keeping what it holds.
+    ///
+    /// - Parameters:
+    ///   - name: The current name.
+    ///   - newName: The new name, which no other folder has in any case.
+    /// - Throws: `ConnectionsConfigError`.
+    package func renameFolder(_ name: String, to newName: String) throws(ConnectionsConfigError) {
+        let live = try readableLive()
+        var folders = liveFolders()
+        guard let index = folders.firstIndex(where: { $0.name == name }) else { throw .noSuchFolder(name) }
+        guard let newName = ConnectionFolder.cleanName(newName) else { throw .invalidFolderName }
+        guard !ConnectionFolder.isTaken(newName, in: folders, renaming: name) else { throw .folderTaken(newName) }
+        folders[index].name = newName
+        try write(live, to: liveFile, folders: folders)
+    }
+
+    /// Removes a folder; what it held stays, outside folders.
+    ///
+    /// - Parameter name: The folder.
+    /// - Throws: `ConnectionsConfigError`.
+    package func removeFolder(_ name: String) throws(ConnectionsConfigError) {
+        let live = try readableLive()
+        var folders = liveFolders()
+        guard folders.contains(where: { $0.name == name }) else { throw .noSuchFolder(name) }
+        folders.removeAll { $0.name == name }
+        try write(live, to: liveFile, folders: folders)
+    }
+
+    /// Files a connection in a folder, or takes it out of folders with `nil`.
+    ///
+    /// - Parameters:
+    ///   - connection: The connection, from either file.
+    ///   - folder: The folder, `nil` for none.
+    /// - Throws: `ConnectionsConfigError`.
+    package func file(_ connection: String, in folder: String?) throws(ConnectionsConfigError) {
+        let live = try readableLive()
+        var folders = liveFolders()
+        try checkFiled(connection, live: live)
+        if let folder, !folders.contains(where: { $0.name == folder }) { throw .noSuchFolder(folder) }
+        folders.file(connection, in: folder)
+        try write(live, to: liveFile, folders: folders)
+    }
+
+    /// Fails unless the page shows `connection`: either file may hold it, as when an edit took it out of one.
+    private func checkFiled(_ connection: String, live: [Connection]) throws(ConnectionsConfigError) {
+        guard live.named(connection) != nil || readableAllowed().named(connection) != nil else {
+            throw .noSuchConnection(connection)
+        }
+    }
+
+    /// The folders of `connections.json`; none while it can't be read, as they only sort what it holds.
+    private func liveFolders() -> [ConnectionFolder] {
+        guard let data = try? JSONFile.read(liveFile),
+            let stored = try? JSONDecoder().decode(StoredConnections.self, from: data)
+        else { return [] }
+        return ConnectionFolder.normalized(stored.folders)
     }
 
     // MARK: - Files
@@ -352,9 +452,16 @@ package actor ConnectionsConfig {
         return stored.connections
     }
 
-    private func write(_ connections: [Connection], to file: URL) throws(ConnectionsConfigError) {
+    /// Writes a file; `connections.json` keeps its folders unless `folders` gives new ones, the copy has none.
+    private func write(
+        _ connections: [Connection],
+        to file: URL,
+        folders: [ConnectionFolder]? = nil
+    ) throws(ConnectionsConfigError) {
+        // Folders only sort the page, so a change to a connection, an agent's too, leaves them as they were.
+        let kept = file == liveFile ? folders ?? liveFolders() : []
         do throws(PersistenceError) {
-            let stored = StoredConnections(version: Self.formatVersion, connections: connections)
+            let stored = StoredConnections(version: Self.formatVersion, connections: connections, folders: kept)
             // Owner only: a value pasted as it is instead of `${NAME}` would otherwise be readable by anyone.
             try JSONFile.write(JSONFile.encode(stored, for: file), to: file, permissions: 0o600)
         } catch {
@@ -388,10 +495,46 @@ package actor ConnectionsConfig {
     }
 }
 
-/// Both files' format.
+/// Both files' format; only `connections.json` has `folders`, and only when there is one.
 private struct StoredConnections: Codable {
     var version: Int
     var connections: [Connection]
+    var folders: [ConnectionFolder]
+
+    private enum CodingKeys: String, CodingKey {
+        case version, connections, folders
+    }
+
+    init(version: Int, connections: [Connection], folders: [ConnectionFolder] = []) {
+        self.version = version
+        self.connections = connections
+        self.folders = folders
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decode(Int.self, forKey: .version)
+        connections = try container.decode([Connection].self, forKey: .connections)
+        // Folders only sort the page: a broken block is dropped rather than stop the connections from working.
+        folders = (try? container.decodeIfPresent([ConnectionFolder].self, forKey: .folders)) ?? []
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(version, forKey: .version)
+        try container.encode(connections, forKey: .connections)
+        if !folders.isEmpty { try container.encode(folders, forKey: .folders) }
+    }
+}
+
+extension [ConnectionFolder] {
+    /// Takes `connection` out of every folder and puts it at the end of `folder`, if there is one of that name.
+    fileprivate mutating func file(_ connection: String, in folder: String?) {
+        for index in indices {
+            self[index].connections.removeAll { $0 == connection }
+            if self[index].name == folder { self[index].connections.append(connection) }
+        }
+    }
 }
 
 extension [Connection] {

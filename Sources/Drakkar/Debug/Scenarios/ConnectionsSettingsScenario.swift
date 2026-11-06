@@ -9,7 +9,8 @@ import Foundation
 /// the page opens, then the one chosen; Add connection takes a pasted JSON, gives the reason when it doesn't parse and
 /// waits for the value of each `${NAME}`, which goes to Keychain and never to the file; a change from outside waits for Allow
 /// with the editor read-only; JSON typed in the panel that doesn't parse stays there and the last valid config works;
-/// Secret and SSH forms; deleting a connection in use asks, and Undo brings it back; Import copies what the agent has.
+/// Secret and SSH forms; deleting a connection in use asks, and Undo brings it back; Import copies what the agent has;
+/// a folder made from Add takes a connection from its row's menu and collapses, a taken name stays with the reason.
 ///
 /// The scenario's Keychain is in memory, and every server address here refuses at once.
 enum ConnectionsSettingsScenario {
@@ -42,6 +43,7 @@ enum ConnectionsSettingsScenario {
             "Sources/DrakkarUI/Settings/ConnectionAddBody.swift",
             "Sources/DrakkarUI/Settings/ConnectionDialogParts.swift",
             "Sources/DrakkarUI/Settings/SettingsConnectionsPage.swift",
+            "Sources/DrakkarUI/Settings/SettingsConnectionFolders.swift",
             "Sources/DrakkarUI/Settings/SettingsConnectionPane.swift",
             "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",
             "Sources/DrakkarState/App/AllowRow.swift",
@@ -55,7 +57,7 @@ enum ConnectionsSettingsScenario {
         summary:
             "Settings › Connections: only the row shown is checked; JSON with ${NAME} waits for its value; invalid "
             + "JSON gives the reason; a change "
-            + "from outside waits for Allow, read-only; Secret, SSH, delete in use with Undo, Import"
+            + "from outside waits for Allow, read-only; Secret, SSH, delete in use with Undo, Import; folders"
     ) { s in
         let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
         let live = support.appending(path: "connections.json", directoryHint: .notDirectory)
@@ -73,6 +75,7 @@ enum ConnectionsSettingsScenario {
         try await trustHost(s, settings: settings, connections: connections)
         try await deleteUsed(s, settings: settings, connections: connections, live: live)
         try await importFromAgent(s, settings: settings, connections: connections, live: live)
+        try await folders(s, settings: settings, connections: connections, live: live)
     }
 
     private static func openPage(_ s: ScenarioContext) async throws -> NSWindow {
@@ -335,8 +338,8 @@ enum ConnectionsSettingsScenario {
         connections: ConnectionsStore,
         live: URL
     ) async throws {
-        try await s.step("Click Add connection") {
-            try s.user.press(try s.ui.accessibleButton("Add connection", in: settings))
+        try await chooseAdd("Add connection", s, settings: settings)
+        try await s.step("Look at Add connection") {
         } expect: {
             _ = try s.ui.requireDialog("Add connection", in: settings)
         }
@@ -386,8 +389,8 @@ enum ConnectionsSettingsScenario {
         settings: NSWindow,
         connections: ConnectionsStore
     ) async throws {
-        try await s.step("Click Add connection") {
-            try s.user.press(try s.ui.accessibleButton("Add connection", in: settings))
+        try await chooseAdd("Add connection", s, settings: settings)
+        try await s.step("Look at Add connection") {
         } expect: {
             _ = try s.ui.requireDialog("Add connection", in: settings)
         }
@@ -655,6 +658,142 @@ enum ConnectionsSettingsScenario {
             let settingsFile = try String(contentsOf: source, encoding: .utf8)
             try s.check(settingsFile == original, "the agent's own settings as they were", got: settingsFile)
         }
+    }
+
+    // MARK: - Folders
+
+    /// New Folder from Add: the name typed in the list, a taken one refused with the reason; a row's menu moves a
+    /// connection in, and a click on the folder hides it.
+    private static func folders(
+        _ s: ScenarioContext,
+        settings: NSWindow,
+        connections: ConnectionsStore,
+        live: URL
+    ) async throws {
+        try await startFolder(s, settings: settings)
+        try await s.step("Type Prod and press ↵") {
+            s.user.type("Prod\n", in: settings)
+        } expect: {
+            try s.check(
+                connections.snapshot.folders == [ConnectionFolder(name: "Prod")],
+                "an empty folder Prod",
+                got: "\(connections.snapshot.folders)"
+            )
+            let file = try String(contentsOf: live, encoding: .utf8)
+            try s.check(file.contains("\"folders\""), "the folder in connections.json", got: file)
+            _ = try folderRow("Prod", s, in: settings)
+        }
+
+        try await startFolder(s, settings: settings)
+        try await s.step("Type prod and press ↵") {
+            s.user.type("prod\n", in: settings)
+        } expect: {
+            let reason = "there is already a folder prod"
+            try s.check(s.ui.showsText(reason, in: settings), "“\(reason)”", got: "no reason")
+            try s.check(
+                connections.snapshot.folders.count == 1,
+                "no second folder",
+                got: "\(connections.snapshot.folders)"
+            )
+        }
+        await s.shot("folder-taken", of: settings)
+        try await s.step("Type Empty over it and press ↵") {
+            s.user.type(String(repeating: "\u{7f}", count: 4) + "Empty\n", in: settings)
+        } expect: {
+            let names = connections.snapshot.folders.map(\.name)
+            try s.check(names == ["Prod", "Empty"], "Prod and an empty folder", got: "\(names)")
+            _ = try folderRow("Empty", s, in: settings)
+        }
+
+        try await s.step("Right-click edge-logs") {
+            try s.user.showMenu(of: try rowMenu("edge-logs", s, in: settings))
+        } expect: {
+            try s.check(s.ui.showsText("MOVE TO", in: settings), "the Move to heading", got: "not shown")
+            _ = try s.ui.accessibleButton("New Folder…", in: settings)
+            try s.check(
+                s.ui.accessibleButtons("Remove from Folder", in: settings).isEmpty,
+                "nothing to remove from",
+                got: "shown"
+            )
+        }
+        await s.shot("move-menu", of: settings)
+        try await s.step("Choose Prod") {
+            // The folder's own row reads Prod too, and the menu lies over the page after it.
+            let item = try s.found(s.ui.accessibleButtons("Prod", in: settings).last, "Prod in the menu")
+            try s.user.press(item)
+        } expect: {
+            let folder = connections.snapshot.folder(of: "edge-logs")
+            try s.check(folder == "Prod", "edge-logs in Prod", got: "\(folder ?? "no folder")")
+            let row = try folderRow("Prod", s, in: settings)
+            try s.check(row.value == "expanded, 1", "Prod open with one connection", got: "\(row.value ?? "")")
+            _ = try rowMenu("edge-logs", s, in: settings)
+        }
+        await s.shot("folder", of: settings)
+
+        try await s.step("Click Prod") {
+            try s.user.press(try folderRow("Prod", s, in: settings))
+        } expect: {
+            let row = try folderRow("Prod", s, in: settings)
+            try s.check(row.value == "collapsed, 1", "Prod collapsed", got: "\(row.value ?? "")")
+            try s.check(
+                (try? rowMenu("edge-logs", s, in: settings)) == nil,
+                "edge-logs hidden",
+                got: "still in the list"
+            )
+            try s.check(connections.entry(named: "tracker") != nil, "the rest stays", got: "gone")
+        }
+        await s.shot("folder-collapsed", of: settings)
+    }
+
+    /// New Folder in the menu of Add, the name's field taking the focus in the list.
+    private static func startFolder(_ s: ScenarioContext, settings: NSWindow) async throws {
+        try await chooseAdd("New Folder", s, settings: settings)
+        try await s.step("Look at the name's field") {
+        } expect: {
+            try s.check(s.ui.showsText("New folder name", in: settings), "the name's field", got: "not there")
+            try s.check(s.ui.showsText("↵ create · Esc cancel", in: settings), "the key hint", got: "no hint")
+        }
+        try await s.step("Click the name") {
+            try s.user.focus(try folderNameField(s, in: settings))
+        } expect: {
+            let field = try folderNameField(s, in: settings)
+            try s.check(field.currentEditor() != nil, "the name focused", got: s.ui.focus(in: settings))
+        }
+    }
+
+    /// Opens Add under the list and chooses `item` in its menu.
+    private static func chooseAdd(_ item: String, _ s: ScenarioContext, settings: NSWindow) async throws {
+        try await s.step("Click Add") {
+            try s.user.press(try s.ui.accessibleButton("Add", in: settings))
+        } expect: {
+            _ = try s.ui.accessibleButton(item, in: settings)
+        }
+        try await s.step("Choose \(item)") {
+            try s.user.press(try s.ui.accessibleButton(item, in: settings))
+        } expect: {
+            try s.check(
+                s.ui.accessibleButtons("New Folder", in: settings).isEmpty,
+                "the menu closed",
+                got: "still open"
+            )
+        }
+    }
+
+    /// The row of a folder, which reads whether it is open and how many it holds.
+    private static func folderRow(_ name: String, _ s: ScenarioContext, in window: NSWindow) throws -> AccessibleElement
+    {
+        try s.found(
+            s.ui.accessibleButtons(name, in: window).first {
+                $0.value?.contains("expanded") == true || $0.value?.contains("collapsed") == true
+            },
+            "the folder row \(name)"
+        )
+    }
+
+    private static func folderNameField(_ s: ScenarioContext, in window: NSWindow) throws -> NSTextField {
+        let fields = s.ui.views(in: window).compactMap { $0 as? NSTextField }
+        let field = fields.first { ($0.placeholderAttributedString?.string ?? $0.placeholderString) == "name" }
+        return try s.found(field, "the field of the folder's name")
     }
 
     // MARK: - Parts

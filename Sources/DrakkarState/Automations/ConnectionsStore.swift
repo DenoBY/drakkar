@@ -44,6 +44,8 @@ package final class ConnectionsStore {
 
     private struct PendingDeletion {
         var entry: ConnectionEntry
+        /// The folder it was in, which Undo puts it back in.
+        var folder: String?
         var forget: Task<Void, Never>
         /// The failures it left in the Inbox, which Undo takes back.
         var records: [UUID]
@@ -338,6 +340,7 @@ package final class ConnectionsStore {
         guard let config = services?.connections, let entry = entry(named: name) else { throw .noSuchAutomation }
         let users = users(of: name)
         let stopped = users.map(\.name)
+        let folder = snapshot.folder(of: name)
         do throws(ConnectionsConfigError) {
             try await config.remove(name)
         } catch {
@@ -348,6 +351,7 @@ package final class ConnectionsStore {
         deleted[name]?.forget.cancel()
         deleted[name] = PendingDeletion(
             entry: entry,
+            folder: folder,
             forget: forgetValues(of: name, config: config),
             records: records.map(\.id)
         )
@@ -420,7 +424,7 @@ package final class ConnectionsStore {
         pending.forget.cancel()
         deleted[name] = nil
         do throws(ConnectionsConfigError) {
-            try await config.restore(pending.entry)
+            try await config.restore(pending.entry, into: pending.folder)
         } catch {
             throw .refused(reason: error.description)
         }
@@ -487,6 +491,63 @@ package final class ConnectionsStore {
     private func keepValues(of name: String) {
         deleted[name]?.forget.cancel()
         deleted[name] = nil
+    }
+
+    // MARK: - Folders
+
+    /// Adds a folder, empty or with a connection moved into it.
+    ///
+    /// - Parameters:
+    ///   - name: The folder's name.
+    ///   - connection: A connection that moves into it.
+    /// - Throws: `AutomationActionError.refused`, such as a name another folder has.
+    package func addFolder(_ name: String, moving connection: String? = nil) async throws(AutomationActionError) {
+        try await changeFolders { config throws(ConnectionsConfigError) in
+            try await config.addFolder(name, moving: connection)
+        }
+    }
+
+    /// Renames a folder.
+    ///
+    /// - Parameters:
+    ///   - name: The folder.
+    ///   - newName: Its new name.
+    /// - Throws: `AutomationActionError.refused`, such as a name another folder has.
+    package func renameFolder(_ name: String, to newName: String) async throws(AutomationActionError) {
+        try await changeFolders { config throws(ConnectionsConfigError) in
+            try await config.renameFolder(name, to: newName)
+        }
+    }
+
+    /// Deletes a folder; its connections stay, outside folders.
+    ///
+    /// - Throws: `AutomationActionError.refused`.
+    package func deleteFolder(_ name: String) async throws(AutomationActionError) {
+        try await changeFolders { config throws(ConnectionsConfigError) in try await config.removeFolder(name) }
+    }
+
+    /// Moves a connection into a folder, or out of folders with `nil`.
+    ///
+    /// - Parameters:
+    ///   - connection: The connection.
+    ///   - folder: The folder, `nil` for none.
+    /// - Throws: `AutomationActionError.refused`.
+    package func move(_ connection: String, to folder: String?) async throws(AutomationActionError) {
+        try await changeFolders { config throws(ConnectionsConfigError) in
+            try await config.file(connection, in: folder)
+        }
+    }
+
+    private func changeFolders(
+        _ change: (ConnectionsConfig) async throws(ConnectionsConfigError) -> Void
+    ) async throws(AutomationActionError) {
+        guard let config = services?.connections else { throw .noSuchAutomation }
+        do throws(ConnectionsConfigError) {
+            try await change(config)
+        } catch {
+            throw .refused(reason: error.description)
+        }
+        await refresh()
     }
 
     // MARK: - Secrets

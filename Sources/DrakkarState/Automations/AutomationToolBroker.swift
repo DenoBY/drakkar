@@ -496,6 +496,8 @@ final class AutomationToolBroker {
         for caller: Caller
     ) async throws(Refusal) -> MCPToolResult {
         guard let app else { throw Refusal(Self.gone) }
+        var arguments = arguments
+        let folder = try Self.folder(in: arguments.removeValue(forKey: AutomationMCPTools.folderKey))
         let connection: Connection
         do throws(ConnectionProposalError) {
             connection = try ConnectionProposal.parse(arguments)
@@ -513,6 +515,7 @@ final class AutomationToolBroker {
         } catch {
             throw Refusal(error.description)
         }
+        if let folder { try await file(connection.name, in: folder) }
         let missing = await missingSecrets(of: connection)
         let waits = entry?.change != nil
         var note =
@@ -523,13 +526,44 @@ final class AutomationToolBroker {
         if !missing.isEmpty {
             note += " Ask the user to set \(missing.joined(separator: ", ")) there: you, the agent, never see a value."
         }
-        let json: JSONValue = [
+        var json: [String: JSONValue] = [
             "connection": .string(connection.name),
             "waits_for_allow": .bool(waits),
             "secrets_not_set": .array(missing.map(JSONValue.string)),
             "note": .string(note),
         ]
-        return MCPToolResult(text: AgentWorkspaceBroker.text(of: json))
+        if let filed = app.connections.snapshot.folder(of: connection.name) { json["folder"] = .string(filed) }
+        return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(json)))
+    }
+
+    /// The folder `connection_save` asks for: `""` for none, `nil` to leave the connection where it is.
+    private static func folder(in value: JSONValue?) throws(Refusal) -> String? {
+        guard let value, value != .null else { return nil }
+        guard let text = value.stringValue else { throw Refusal("`folder` must be text.") }
+        if text.isEmpty { return "" }
+        guard let name = ConnectionFolder.cleanName(text) else {
+            throw Refusal("A folder needs a name; an empty `folder` takes the connection out of its folder.")
+        }
+        return name
+    }
+
+    /// Files a connection as `connection_save` asked: a folder of that name in any case takes it, else a new one.
+    private func file(_ connection: String, in folder: String) async throws(Refusal) {
+        guard let store = app?.connections else { throw Refusal(Self.gone) }
+        let current = store.snapshot.folder(of: connection)
+        do throws(AutomationActionError) {
+            if folder.isEmpty {
+                if current != nil { try await store.move(connection, to: nil) }
+            } else if let existing = store.snapshot.folders.first(where: {
+                $0.name.caseInsensitiveCompare(folder) == .orderedSame
+            }) {
+                if existing.name != current { try await store.move(connection, to: existing.name) }
+            } else {
+                try await store.addFolder(folder, moving: connection)
+            }
+        } catch {
+            throw Refusal("The connection is saved, but not filed: \(error.description)")
+        }
     }
 
     private func missingSecrets(of connection: Connection) async -> [String] {
@@ -562,6 +596,7 @@ final class AutomationToolBroker {
             "connection": .string(entry.name),
             "waits_for_allow": .bool(entry.change != nil),
         ]
+        if let folder = store.snapshot.folder(of: entry.name) { object["folder"] = .string(folder) }
         guard let connection = entry.current ?? entry.allowed else { return .object(object) }
         switch connection.kind {
         case .mcpStdio(let server):

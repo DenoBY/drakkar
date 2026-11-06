@@ -28,6 +28,9 @@ package enum AutomationMCPTools {
     /// The most runs `automation_runs` lists: as many as Drakkar keeps of an automation.
     package static let mostRunsListed = 100
 
+    /// The argument of `connection_save` that files the connection in a folder; it is no part of the connection.
+    package static let folderKey = "folder"
+
     /// The argument of `automation_save` that only the agent of Scratch has: an agent of a project works in its own.
     package static let projectKey = "project"
 
@@ -135,14 +138,15 @@ package enum AutomationMCPTools {
                     + "${NAME} in its place and ask the user to set the value there; anything else in `env` or "
                     + "`headers`, and what reads as a secret in `args` or `server.url`, is refused. A secret belongs "
                     + "to its connection, so a ${NAME} here does not read a separate secret of that name. Another "
-                    + "name makes a second connection: connection_delete removes the old one. Use only when the user "
-                    + "asks you to connect something.",
+                    + "name makes a second connection: connection_delete removes the old one. `folder` files it in "
+                    + "a folder of the page and needs no Allow. Use only when the user asks you to connect something.",
                 inputSchema: connectionSchema
             ),
             MCPTool(
                 name: connectionList,
                 description: "List the connections automations can use: name, kind, where it points, whether it waits "
-                    + "for the user's Allow, the names of its secrets and whether each has a value. `tools` lists what "
+                    + "for the user's Allow, the names of its secrets and whether each has a value; `folder` is the "
+                    + "folder the user filed it in, if any. `tools` lists what "
                     + "it last offered and is there only for a connection checked since Drakkar started; this call "
                     + "starts no check, so without `tools` ask the user to open the connection in Settings › "
                     + "Connections. An automation turns a tool on as `<connection>.<tool>`. It shows no value, and "
@@ -286,6 +290,13 @@ package enum AutomationMCPTools {
                 "description": .string(
                     "For ssh: the private key's path on this Mac, such as ~/.ssh/deploy_ed25519. Without it the user "
                         + "pastes a key in Settings › Connections. You, the agent, never read the key."
+                ),
+            ],
+            folderKey: [
+                "type": "string",
+                "description": .string(
+                    "The folder of Settings › Connections to file it in, made when there is none of that name; an "
+                        + "empty string takes it out of its folder. Without it the connection stays where it is."
                 ),
             ],
         ],

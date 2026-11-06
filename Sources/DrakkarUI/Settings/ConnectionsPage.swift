@@ -58,6 +58,54 @@ package enum ConnectionsPage {
         }
     }
 
+    /// The rows of the list: connections outside folders, then the folders by name, each with what it holds unless
+    /// it is collapsed; the name field of a new folder last.
+    ///
+    /// - Parameters:
+    ///   - entries: The connections.
+    ///   - folders: The folders, which name connections that may be gone.
+    ///   - collapsed: The folders whose connections are hidden.
+    ///   - isNamingNew: Whether a new folder's name is being typed.
+    /// - Returns: The rows top to bottom.
+    static func listRows(
+        of entries: [ConnectionEntry],
+        folders: [ConnectionFolder],
+        collapsed: Set<String> = [],
+        isNamingNew: Bool = false
+    ) -> [ConnectionListRow] {
+        let all = ordered(entries)
+        let filed = Set(folders.flatMap(\.connections))
+        var rows = all.filter { !filed.contains($0.name) }.map { ConnectionListRow.connection($0, folder: nil) }
+        let sorted = folders.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        for folder in sorted {
+            let inside = all.filter { folder.connections.contains($0.name) }
+            let isExpanded = !collapsed.contains(folder.name)
+            rows.append(.folder(name: folder.name, count: inside.count, isExpanded: isExpanded))
+            if isExpanded { rows += inside.map { .connection($0, folder: folder.name) } }
+        }
+        if isNamingNew { rows.append(.newFolder) }
+        return rows
+    }
+
+    /// The connections in the list's order with every folder open: the first of them shows while none is picked.
+    static func listOrder(of entries: [ConnectionEntry], folders: [ConnectionFolder]) -> [ConnectionEntry] {
+        listRows(of: entries, folders: folders).compactMap { row in
+            if case .connection(let entry, _) = row { return entry }
+            return nil
+        }
+    }
+
+    /// Why a folder can't take the name typed, `nil` when it can.
+    ///
+    /// - Parameters:
+    ///   - name: The name, trimmed.
+    ///   - renaming: The folder renamed, `nil` for a new one.
+    ///   - folders: The folders there are.
+    /// - Returns: The reason under the field.
+    static func folderNameProblem(_ name: String, renaming: String?, folders: [ConnectionFolder]) -> String? {
+        ConnectionFolder.isTaken(name, in: folders, renaming: renaming) ? "there is already a folder \(name)" : nil
+    }
+
     private static func rank(of entry: ConnectionEntry) -> Int {
         switch version(of: entry)?.kind {
         case .mcpStdio, .mcpHTTP, nil: 0
@@ -216,6 +264,24 @@ package enum ConnectionsPage {
         guard path.count > length else { return path }
         let room = Double(length - 1)
         return "\(path.prefix(Int((room * 0.35).rounded(.up))))…\(path.suffix(Int(room * 0.65)))"
+    }
+}
+
+/// A row of the list on the left of Settings › Connections.
+enum ConnectionListRow: Equatable, Identifiable {
+    /// A connection; one in a folder stands a level in.
+    case connection(ConnectionEntry, folder: String?)
+    /// A folder, with how many connections it holds and whether they show.
+    case folder(name: String, count: Int, isExpanded: Bool)
+    /// The name field of a new folder.
+    case newFolder
+
+    var id: String {
+        switch self {
+        case .connection(let entry, _): "connection \(entry.name)"
+        case .folder(let name, _, _): "folder \(name)"
+        case .newFolder: "new folder"
+        }
     }
 }
 

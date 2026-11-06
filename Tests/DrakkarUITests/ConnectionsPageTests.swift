@@ -193,3 +193,89 @@ struct ConnectionsPageTests {
         #expect(names == ["chats", "open", "logs", "TOKEN"])
     }
 }
+
+@MainActor
+@Suite("The folders of the list in Settings › Connections")
+struct ConnectionFoldersListTests {
+    private func entry(_ name: String, kind: ConnectionKind = .mcpHTTP(MCPHTTPServer(url: "https://x/mcp")))
+        -> ConnectionEntry
+    {
+        let connection = Connection(name: name, kind: kind)
+        return ConnectionEntry(name: name, current: connection, allowed: connection)
+    }
+
+    private func names(_ rows: [ConnectionListRow]) -> [String] {
+        rows.map { row in
+            switch row {
+            case .connection(let entry, let folder): folder.map { "  \(entry.name) in \($0)" } ?? entry.name
+            case .folder(let name, let count, let isExpanded): "\(isExpanded ? "▾" : "▸") \(name) \(count)"
+            case .newFolder: "new folder"
+            }
+        }
+    }
+
+    @Test("Connections outside folders come first, then the folders by name with what they hold, empty ones too")
+    func rows() {
+        let entries = [entry("secret-b", kind: .secret), entry("alpha"), entry("bravo"), entry("charlie")]
+        let folders = [
+            ConnectionFolder(name: "stage", connections: ["charlie", "gone"]),
+            ConnectionFolder(name: "Prod", connections: ["secret-b", "bravo"]),
+            ConnectionFolder(name: "Empty"),
+        ]
+        let rows = ConnectionsPage.listRows(of: entries, folders: folders)
+        #expect(
+            names(rows) == [
+                "alpha", "▾ Empty 0", "▾ Prod 2", "  bravo in Prod", "  secret-b in Prod", "▾ stage 1",
+                "  charlie in stage",
+            ]
+        )
+
+        let collapsed = ConnectionsPage.listRows(
+            of: entries,
+            folders: folders,
+            collapsed: ["Prod"],
+            isNamingNew: true
+        )
+        #expect(
+            names(collapsed) == ["alpha", "▾ Empty 0", "▸ Prod 2", "▾ stage 1", "  charlie in stage", "new folder"]
+        )
+        #expect(
+            ConnectionsPage.listOrder(of: entries, folders: folders).map(\.name)
+                == ["alpha", "bravo", "secret-b", "charlie"]
+        )
+    }
+
+    @Test("A folder's name another folder has in any case is refused, its own name in another case is not")
+    func nameProblem() {
+        let folders = [ConnectionFolder(name: "Prod"), ConnectionFolder(name: "Stage")]
+        #expect(
+            ConnectionsPage.folderNameProblem("prod", renaming: nil, folders: folders)
+                == "there is already a folder prod"
+        )
+        #expect(ConnectionsPage.folderNameProblem("stage", renaming: "Prod", folders: folders) != nil)
+        #expect(ConnectionsPage.folderNameProblem("PROD", renaming: "Prod", folders: folders) == nil)
+        #expect(ConnectionsPage.folderNameProblem("Dev", renaming: nil, folders: folders) == nil)
+    }
+
+    @Test("A row's menu moves it: the folders with its own ticked, New Folder…, and Remove from Folder when in one")
+    func moveItems() {
+        let folders = [ConnectionFolder(name: "stage"), ConnectionFolder(name: "Prod", connections: ["alpha"])]
+        let items = SettingsConnectionsPage.menuItems(
+            of: entry("alpha"),
+            isUsed: false,
+            folders: folders,
+            folder: "Prod"
+        )
+        #expect(
+            items.map(\.label) == [
+                "Rename", "Test connection", "Move to", "Prod", "stage", "New Folder…", "Remove from Folder", "Delete",
+            ]
+        )
+        #expect(items.filter(\.isCurrent).map(\.label) == ["Prod"])
+        #expect(items.first { $0.label == "Move to" }?.isHeader == true)
+
+        let outside = SettingsConnectionsPage.menuItems(of: entry("alpha"), isUsed: false, folders: folders)
+        #expect(!outside.contains { $0.label == "Remove from Folder" })
+        #expect(outside.filter(\.isCurrent).isEmpty)
+    }
+}

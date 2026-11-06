@@ -703,6 +703,49 @@ struct AutomationToolBrokerTests {
         #expect(connection.change != nil)
         #expect(store.author(of: connection) == nil)
     }
+
+    @Test(
+        "connection_save files a connection in a folder, made when missing; an empty folder takes it out, none keeps it"
+    )
+    func savesFolder() async throws {
+        let setup = try await setup()
+        let store = setup.fixture.connections
+        func save(_ extra: [String: JSONValue]) async -> MCPToolResult {
+            await setup.call(
+                AutomationMCPTools.connectionSave,
+                ["name": "API_KEY", "kind": "secret"].merging(extra) { $1 },
+                agent: setup.mainAgent
+            )
+        }
+
+        let filed = await save(["folder": "Prod"])
+        #expect(!filed.isError, "\(filed.text)")
+        #expect(try json(filed)["folder"]?.stringValue == "Prod")
+        #expect(store.snapshot.folders == [ConnectionFolder(name: "Prod", connections: ["API_KEY"])])
+
+        // Without `folder` it stays; a name in another case is the same folder.
+        _ = await save([:])
+        #expect(store.snapshot.folder(of: "API_KEY") == "Prod")
+        try await store.addFolder("Stage")
+        _ = await save(["folder": "stage"])
+        #expect(store.snapshot.folder(of: "API_KEY") == "Stage")
+
+        let listed = await setup.call(AutomationMCPTools.connectionList, agent: setup.mainAgent)
+        let first = try #require(try json(listed)["connections"]?.arrayValue?.first)
+        #expect(first["folder"]?.stringValue == "Stage")
+
+        let out = await save(["folder": ""])
+        #expect(try json(out)["folder"] == nil)
+        #expect(store.snapshot.folder(of: "API_KEY") == nil)
+        #expect(store.snapshot.folders.map(\.name) == ["Prod", "Stage"])
+        let unfiled = await setup.call(AutomationMCPTools.connectionList, agent: setup.mainAgent)
+        #expect(try json(unfiled)["connections"]?.arrayValue?.first?["folder"] == nil)
+
+        let blank = await save(["folder": "   "])
+        #expect(blank.isError && blank.text.contains("A folder needs a name"), "\(blank.text)")
+        let notText = await save(["folder": 3])
+        #expect(notText.isError, "\(notText.text)")
+    }
 }
 
 extension String {

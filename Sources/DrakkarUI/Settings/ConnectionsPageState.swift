@@ -1,6 +1,7 @@
 import CoreGraphics
 import DrakkarCore
 import DrakkarState
+import Foundation
 import Observation
 
 /// A kind of connection in Add connection, by its segment.
@@ -73,8 +74,41 @@ package enum ConnectionsDialog: Sendable, Hashable {
 
 /// The menu of a row, at the pointer.
 struct ConnectionContextMenu: Equatable {
-    var connection: String
+    /// The row it is the menu of.
+    enum Target: Equatable {
+        case connection(String)
+        case folder(String)
+    }
+
+    var target: Target
     var point: CGPoint
+}
+
+/// The name of a folder, typed in its row of the list.
+package struct ConnectionFolderNaming: Equatable, Identifiable {
+    package let id = UUID()
+    /// The folder renamed, `nil` for a new one.
+    package var folder: String?
+    /// The connection a new folder takes, as New Folder… of a row's menu does.
+    package var moving: String?
+    /// The name as typed.
+    package var name: String
+    /// Why the name given last can't be taken; it goes as the name changes.
+    package var problem: String?
+
+    package init(folder: String? = nil, moving: String? = nil, name: String = "", problem: String? = nil) {
+        self.folder = folder
+        self.moving = moving
+        self.name = name
+        self.problem = problem
+    }
+}
+
+/// Where a connection dragged over the list would go.
+enum ConnectionDropTarget: Equatable {
+    /// Out of folders.
+    case topLevel
+    case folder(String)
 }
 
 /// What Settings › Connections shows besides the connections themselves.
@@ -98,6 +132,13 @@ package final class ConnectionsPageState {
     package var dialog: ConnectionsDialog?
     /// The row whose menu is open.
     var contextMenu: ConnectionContextMenu?
+    /// The name of a folder being typed in the list.
+    package var folderNaming: ConnectionFolderNaming?
+    /// The folders whose connections are hidden, by name; the page forgets them when it goes.
+    package var collapsedFolders: Set<String> = []
+    /// Where a drag over the list is, by the drop zone that says so: one zone may say it is left after the next one
+    /// says it is entered.
+    private var dropsOver: [String: ConnectionDropTarget] = [:]
     /// False for a screen that sets the statuses itself: the page then asks no server about the row it shows.
     package var checksShownRow = true
 
@@ -108,6 +149,34 @@ package final class ConnectionsPageState {
         guard name != selected else { return }
         selected = name
         renameProblem = nil
+    }
+
+    /// Shows or hides the connections of a folder.
+    package func toggle(folder name: String) {
+        if collapsedFolders.remove(name) == nil { collapsedFolders.insert(name) }
+    }
+
+    /// Takes what was typed in a folder's name field; the reason it was refused goes.
+    func typeFolderName(_ name: String) {
+        guard folderNaming?.name != name else { return }
+        folderNaming?.name = name
+        folderNaming?.problem = nil
+    }
+
+    /// Where a connection dragged over the list would go: a folder lies inside the list, so it wins over it.
+    var dropTarget: ConnectionDropTarget? {
+        let targets = dropsOver.values
+        return targets.first { $0 != .topLevel } ?? (targets.contains(.topLevel) ? .topLevel : nil)
+    }
+
+    /// Notes a drag coming over or leaving the drop zone `key`, which takes it to `target`.
+    func noteDrop(over target: ConnectionDropTarget, key: String, isOver: Bool) {
+        dropsOver[key] = isOver ? target : nil
+    }
+
+    /// Forgets every drop zone the drag was over, as it ends.
+    func endDrop() {
+        dropsOver = [:]
     }
 
     /// Keeps JSON that doesn't parse in the panel's editor, with why.

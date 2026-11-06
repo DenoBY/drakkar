@@ -88,8 +88,9 @@ enum ConnectionsMetrics {
     static let actionButtonPadding = Scale.length(10)
 }
 
-private enum ConnectionMenu {
+enum ConnectionMenu {
     static let row = "connections.row"
+    static let add = "connections.add"
 }
 
 /// Settings › Connections: the list of what automations can reach on the left, the connection picked on the right.
@@ -103,7 +104,16 @@ struct SettingsConnectionsPage: View {
 
     private var store: ConnectionsStore { model.app.connections }
     private var state: ConnectionsPageState { model.connectionsPage }
-    private var entries: [ConnectionEntry] { ConnectionsPage.ordered(store.snapshot.entries) }
+    private var entries: [ConnectionEntry] { store.snapshot.entries }
+    private var folders: [ConnectionFolder] { store.snapshot.folders }
+    private var rows: [ConnectionListRow] {
+        ConnectionsPage.listRows(
+            of: entries,
+            folders: folders,
+            collapsed: state.collapsedFolders,
+            isNamingNew: state.folderNaming.map { $0.folder == nil } ?? false
+        )
+    }
 
     /// The page's coordinate space, for the menu opened at the pointer.
     static let space = "connections.page"
@@ -133,10 +143,9 @@ struct SettingsConnectionsPage: View {
         }
     }
 
-    /// The entry selected, or the first one while none is.
+    /// The entry selected, or the first one of the list while none is.
     private var shownEntry: ConnectionEntry? {
-        let shown = entries
-        return shown.first { $0.name == state.selected } ?? shown.first
+        store.entry(named: state.selected ?? "") ?? ConnectionsPage.listOrder(of: entries, folders: folders).first
     }
 
     private var head: some View {
@@ -178,14 +187,24 @@ struct SettingsConnectionsPage: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 1) {
-                    ForEach(entries, id: \.name) { entry in
-                        ConnectionRow(model: model, entry: entry, isSelected: entry.name == shownEntry?.name)
+                    ForEach(rows) { row in
+                        rowView(row)
                     }
                 }
                 .padding(ConnectionsMetrics.listInsets)
                 .chromeScrollers()
             }
-            if !entries.isEmpty {
+            // Anywhere in the list but a folder and what it holds takes a connection out of folders.
+            .connectionDrop(model: model, target: .topLevel, key: "list")
+            .overlay {
+                if state.dropTarget == .topLevel {
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                        .strokeBorder(Theme.Color.accent.color)
+                        .padding(DesignTokens.Space.s2)
+                        .allowsHitTesting(false)
+                }
+            }
+            if !entries.isEmpty || !folders.isEmpty {
                 FlowFooter {
                     addButton
                     Spacer(minLength: 0)
@@ -198,9 +217,27 @@ struct SettingsConnectionsPage: View {
         .background(Theme.Color.surfaceSidebar.color)
     }
 
+    @ViewBuilder private func rowView(_ row: ConnectionListRow) -> some View {
+        switch row {
+        case .connection(let entry, let folder):
+            ConnectionRow(model: model, entry: entry, folder: folder, isSelected: entry.name == shownEntry?.name)
+        case .folder(let name, let count, let isExpanded):
+            if let naming = state.folderNaming, naming.folder == name {
+                ConnectionFolderNameRow(model: model, naming: naming)
+            } else {
+                ConnectionFolderRow(model: model, name: name, count: count, isExpanded: isExpanded)
+            }
+        case .newFolder:
+            if let naming = state.folderNaming { ConnectionFolderNameRow(model: model, naming: naming) }
+        }
+    }
+
     private var addButton: some View {
-        FlowBorderedButton(highlighted: model.isHighlighted(.connectionList)) {
-            model.openAddConnection()
+        FlowBorderedButton(
+            isOpen: model.openMenu == ConnectionMenu.add,
+            highlighted: model.isHighlighted(.connectionList)
+        ) {
+            model.openMenu = model.openMenu == ConnectionMenu.add ? nil : ConnectionMenu.add
         } label: {
             HStack(spacing: DesignTokens.Space.s6) {
                 SettingsIcon(data: Icon.plus.pathData)
@@ -209,25 +246,41 @@ struct SettingsConnectionsPage: View {
                         color: Theme.Color.textBody.color,
                         lineWidth: Icon.plus.strokeWidth
                     )
-                Text("Add connection").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+                Text("Add").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+                FlowChevronDown()
             }
         }
-        .accessibilityLabel("Add connection")
+        .accessibilityLabel("Add")
+        .settingsMenu(
+            isOpen: model.openMenu == ConnectionMenu.add,
+            alignment: .bottomLeading,
+            below: DesignTokens.Size.control,
+            opensUp: true
+        ) {
+            SettingsMenu(items: Self.addItems, width: ConnectionsMetrics.rowMenuWidth, leadingSlot: true) { id in
+                model.openMenu = nil
+                switch id {
+                case Self.newFolderItem: model.newConnectionFolder()
+                default: model.openAddConnection()
+                }
+            }
+        }
     }
+
+    private static let newFolderItem = "newFolder"
+
+    private static let addItems = [
+        SettingsMenuItem(id: "connection", label: "Add connection", icon: Icon.link.pathData),
+        SettingsMenuItem(id: newFolderItem, label: "New Folder", icon: Icon.folder.pathData),
+    ]
 
     // MARK: - Menu at the pointer
 
     @ViewBuilder private var contextMenu: some View {
-        if let menu = state.contextMenu, model.openMenu == ConnectionMenu.row,
-            let entry = store.entry(named: menu.connection)
-        {
+        if let menu = state.contextMenu, model.openMenu == ConnectionMenu.row, let items = menuItems(of: menu.target) {
             GeometryReader { page in
-                SettingsMenu(
-                    items: Self.menuItems(of: entry, isUsed: !store.automations(using: entry.name).isEmpty),
-                    width: ConnectionsMetrics.rowMenuWidth,
-                    leadingSlot: true
-                ) { id in
-                    pick(id, on: entry)
+                SettingsMenu(items: items, width: ConnectionsMetrics.rowMenuWidth, leadingSlot: true) { id in
+                    pick(id, on: menu.target)
                 }
                 .fixedSize()
                 .onGeometryChange(for: CGFloat.self) {
@@ -247,11 +300,53 @@ struct SettingsConnectionsPage: View {
         }
     }
 
-    /// The items of a row's menu: a plain secret has nothing to test, and a connection in use asks before it goes.
-    static func menuItems(of entry: ConnectionEntry, isUsed: Bool) -> [SettingsMenuItem] {
+    private func menuItems(of target: ConnectionContextMenu.Target) -> [SettingsMenuItem]? {
+        switch target {
+        case .connection(let name):
+            guard let entry = store.entry(named: name) else { return nil }
+            return Self.menuItems(
+                of: entry,
+                isUsed: !store.automations(using: name).isEmpty,
+                folders: folders,
+                folder: store.snapshot.folder(of: name)
+            )
+        case .folder(let name):
+            return folders.contains { $0.name == name } ? Self.folderMenuItems : nil
+        }
+    }
+
+    /// The items of a row's menu: a plain secret has nothing to test, the folders it can move to, and a connection in
+    /// use asks before it goes.
+    ///
+    /// - Parameters:
+    ///   - entry: The connection.
+    ///   - isUsed: Whether an automation uses it.
+    ///   - folders: The folders there are.
+    ///   - folder: The folder it is in, ticked, `nil` for none.
+    /// - Returns: The items.
+    static func menuItems(
+        of entry: ConnectionEntry,
+        isUsed: Bool,
+        folders: [ConnectionFolder] = [],
+        folder: String? = nil
+    ) -> [SettingsMenuItem] {
         var items = [SettingsMenuItem(id: "rename", label: "Rename", icon: Icon.pencil.pathData)]
         if ConnectionsPage.version(of: entry)?.kind != .secret {
             items.append(SettingsMenuItem(id: "test", label: "Test connection", icon: FlowIcon.hook))
+        }
+        items.append(SettingsMenuItem(id: "head", label: "Move to", startsSection: true, isHeader: true))
+        let sorted = folders.map(\.name).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+        items += sorted.map { name in
+            SettingsMenuItem(
+                id: Self.moveItemPrefix + name,
+                label: name,
+                icon: Icon.folder.pathData,
+                isCurrent: name == folder
+            )
+        }
+        items.append(SettingsMenuItem(id: Self.newFolderItem, label: "New Folder…", icon: Icon.plus.pathData))
+        if folder != nil {
+            items.append(SettingsMenuItem(id: Self.unfileItem, label: "Remove from Folder", icon: Icon.close.pathData))
         }
         items.append(
             SettingsMenuItem(
@@ -265,10 +360,47 @@ struct SettingsConnectionsPage: View {
         return items
     }
 
-    private func pick(_ id: String, on entry: ConnectionEntry) {
+    private static let moveItemPrefix = "move:"
+    private static let unfileItem = "unfile"
+
+    /// The items of a folder's menu: what it holds stays when it goes, so it goes without asking.
+    static let folderMenuItems = [
+        SettingsMenuItem(id: "renameFolder", label: "Rename", icon: Icon.pencil.pathData),
+        SettingsMenuItem(
+            id: "deleteFolder",
+            label: "Delete",
+            isDanger: true,
+            startsSection: true,
+            icon: Icon.trash.pathData
+        ),
+    ]
+
+    private func pick(_ id: String, on target: ConnectionContextMenu.Target) {
         model.openMenu = nil
         state.contextMenu = nil
+        switch target {
+        case .connection(let name):
+            guard let entry = store.entry(named: name) else { return }
+            pick(id, on: entry)
+        case .folder(let name):
+            switch id {
+            case "renameFolder": state.folderNaming = ConnectionFolderNaming(folder: name, name: name)
+            case "deleteFolder": model.deleteConnectionFolder(name)
+            default: break
+            }
+        }
+    }
+
+    private func pick(_ id: String, on entry: ConnectionEntry) {
+        if id.hasPrefix(Self.moveItemPrefix) {
+            model.moveConnection(entry.name, to: String(id.dropFirst(Self.moveItemPrefix.count)))
+            return
+        }
         switch id {
+        case Self.newFolderItem:
+            model.newConnectionFolder(moving: entry.name)
+        case Self.unfileItem:
+            model.moveConnection(entry.name, to: nil)
         case "rename":
             state.renameRequest = nil
             Task { state.renameRequest = entry.name }
@@ -286,6 +418,8 @@ struct SettingsConnectionsPage: View {
 private struct ConnectionRow: View {
     var model: SettingsModel
     var entry: ConnectionEntry
+    /// The folder it is in, which puts it a level in; `nil` for none.
+    var folder: String?
     var isSelected: Bool
     @State private var isHovered = false
     @Environment(\.settingsFonts) private var fonts
@@ -309,12 +443,14 @@ private struct ConnectionRow: View {
             Spacer(minLength: 0)
         }
         .padding(ConnectionsMetrics.rowInsets)
+        .padding(.leading, folder == nil ? 0 : FlowsSettingsMetrics.levelStep)
         .frame(maxWidth: .infinity, minHeight: ConnectionsMetrics.rowHeight, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(fill))
         .contentShape(Rectangle())
         .pointerStyle(.link)
         .onHover { isHovered = $0 }
         .onTapGesture(perform: select)
+        .draggable(entry.name)
         .overlay {
             GeometryReader { geometry in
                 FlowRowMenuArea(label: "Menu for \(entry.name)") { point in
@@ -327,6 +463,8 @@ private struct ConnectionRow: View {
         .accessibilityLabel(entry.name)
         .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : .isButton)
         .accessibilityAction { select() }
+        // What a folder holds takes a drop into that folder; outside folders the list's own drop applies.
+        .modifier(FolderRowDrop(model: model, folder: folder, key: "connection \(entry.name)"))
     }
 
     private var fill: Color {
@@ -359,7 +497,7 @@ private struct ConnectionRow: View {
 
     private func openMenu(at point: CGPoint) {
         model.connectionsPage.select(entry.name)
-        model.connectionsPage.contextMenu = ConnectionContextMenu(connection: entry.name, point: point)
+        model.connectionsPage.contextMenu = ConnectionContextMenu(target: .connection(entry.name), point: point)
         model.openMenu = ConnectionMenu.row
     }
 }
@@ -487,7 +625,7 @@ extension SettingsModel {
     package func openConnectionMenu(of name: String) {
         connectionsPage.select(name)
         connectionsPage.contextMenu = ConnectionContextMenu(
-            connection: name,
+            target: .connection(name),
             point: CGPoint(x: ConnectionsMetrics.listWidth / 2, y: ConnectionsMetrics.rowHeight * 4)
         )
         openMenu = ConnectionMenu.row
