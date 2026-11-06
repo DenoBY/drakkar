@@ -230,6 +230,52 @@ struct SettingsMonoLine: View {
     }
 }
 
+/// A list in a terminal-surface card, such as the shortcuts of Keymap, with an optional note under its
+/// rows when nothing matches the search.
+struct SettingsListCard<Content: View>: View {
+    var note: String?
+    @ViewBuilder var content: Content
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            content
+            if let note {
+                Text(note)
+                    .font(fonts.small)
+                    .foregroundStyle(Theme.Color.textMuted.color)
+                    .padding(DesignTokens.Space.s10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(DesignTokens.Space.s4)
+        .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).fill(Theme.Color.surfaceTerminal.color))
+        .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.md).strokeBorder(Theme.Color.borderDivider.color))
+    }
+}
+
+/// The caps heading of a group in a ``SettingsListCard``, with the number of its rows when given.
+struct SettingsListGroupHeader: View {
+    var title: String
+    var count: Int?
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        HStack(spacing: DesignTokens.Space.s8) {
+            Text(title)
+                .font(fonts.caps)
+                .tracking(DesignTokens.Text.labelCaps.kern)
+            if let count {
+                Text("\(count)").font(fonts.monoSmall)
+            }
+        }
+        .foregroundStyle(Theme.Color.textMuted.color)
+        .padding(.horizontal, DesignTokens.Space.s10)
+        .frame(height: SettingsMetrics.keyGroupHeight)
+    }
+}
+
 /// A search field: magnifier, placeholder, an optional `⌘F` on the right; Esc clears it, and once empty
 /// leaves it.
 struct SettingsSearchField: View {
