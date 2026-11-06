@@ -258,18 +258,98 @@ package struct Segment: Sendable {
     /// Glyph before the title, such as `✻`.
     package var glyph: String?
     package var glyphColor: RGBA
+    /// Key label in mono after the title, such as `w`.
+    package var key: String?
     package var hint: String?
 
-    package init(_ title: String, glyph: String? = nil, glyphColor: RGBA = Theme.Color.textMuted, hint: String? = nil) {
+    package init(
+        _ title: String,
+        glyph: String? = nil,
+        glyphColor: RGBA = Theme.Color.textMuted,
+        key: String? = nil,
+        hint: String? = nil
+    ) {
         self.title = title
         self.glyph = glyph
         self.glyphColor = glyphColor
+        self.key = key
         self.hint = hint
     }
 }
 
 /// A segmented control: a sunken track with the chosen segment raised.
 package final class SegmentedControl: Surface {
+    /// How large the control is and what it is for.
+    package enum Size: Sendable {
+        /// 34 points tall, for forms.
+        case form
+        /// 26 points tall, for panels (`All | Changes`).
+        case compact
+        /// 32 points tall with a border inset, for Review's header (`Whole file w | Changes c | Final f`).
+        case review
+
+        /// Space between the track's border and the segments.
+        fileprivate var inset: CGFloat {
+            switch self {
+            case .form: DesignTokens.Space.s2
+            case .compact: ControlMetrics.compactInset
+            case .review: ReviewMetrics.modePadding
+            }
+        }
+
+        fileprivate var gap: CGFloat {
+            switch self {
+            case .form, .review: DesignTokens.Space.s2
+            case .compact: ControlMetrics.compactInset
+            }
+        }
+
+        fileprivate var height: CGFloat {
+            switch self {
+            case .form: DesignTokens.Size.field
+            case .compact: ControlMetrics.compactHeight
+            case .review: ReviewMetrics.modeHeight + (ReviewMetrics.modePadding + ControlMetrics.border) * 2
+            }
+        }
+
+        fileprivate var border: RGBA {
+            self == .form ? Theme.Color.borderControl : Theme.Color.borderDivider
+        }
+
+        fileprivate var radius: CGFloat {
+            self == .compact ? DesignTokens.Radius.sm : DesignTokens.Radius.md
+        }
+
+        fileprivate var segmentRadius: CGFloat {
+            self == .compact ? ControlMetrics.compactRadius : DesignTokens.Radius.sm
+        }
+
+        fileprivate var segmentPadding: CGFloat {
+            switch self {
+            case .form: DesignTokens.Space.s12
+            case .compact: ControlMetrics.compactPadding
+            case .review: ReviewMetrics.modeSegmentPadding
+            }
+        }
+
+        /// How far labels sit left of the padding, and how much the gaps after them give back.
+        fileprivate var pull: CGFloat { self == .review ? 0 : ControlMetrics.segmentPull }
+        fileprivate var trim: CGFloat { self == .review ? 0 : ControlMetrics.segmentTrim }
+
+        fileprivate func titleLabel(_ text: String) -> TextLabel {
+            switch self {
+            case .form: TextLabel(text, font: Typography.row, color: Theme.Color.textBody)
+            case .compact:
+                TextLabel(
+                    text,
+                    font: DesignTokens.Text.caption.resized(to: ControlMetrics.compactFont),
+                    color: Theme.Color.textBody
+                )
+            case .review: TextLabel(text, style: DesignTokens.Text.small, color: Theme.Color.textBody)
+            }
+        }
+    }
+
     /// The chosen segment.
     package var selectedIndex: Int {
         didSet { updateSegments() }
@@ -278,25 +358,21 @@ package final class SegmentedControl: Surface {
     package var onChange: ((Int) -> Void)?
     private var buttons: [SegmentButton] = []
     private let hints: [String?]
-    private let compact: Bool
+    private let size: Size
 
     /// Creates a control.
     ///
     /// - Parameters:
     ///   - segments: Choices left to right.
     ///   - selectedIndex: The chosen one.
-    ///   - compact: The 22-point variant for panels (`All | Changes`); the default is 34 points for forms.
-    package init(_ segments: [Segment], selectedIndex: Int, compact: Bool = false) {
+    ///   - size: How large it is; the default is 34 points for forms.
+    package init(_ segments: [Segment], selectedIndex: Int, size: Size = .form) {
         self.selectedIndex = selectedIndex
-        self.compact = compact
+        self.size = size
         hints = segments.map(\.hint)
-        super.init(
-            background: Theme.Color.surfaceTerminal,
-            border: compact ? Theme.Color.borderDivider : Theme.Color.borderControl,
-            cornerRadius: compact ? DesignTokens.Radius.sm : DesignTokens.Radius.md
-        )
+        super.init(background: Theme.Color.surfaceTerminal, border: size.border, cornerRadius: size.radius)
         for (index, segment) in segments.enumerated() {
-            let button = SegmentButton(segment: segment, compact: compact)
+            let button = SegmentButton(segment: segment, size: size)
             button.toolTip = segment.hint
             button.onPress = { [weak self] in
                 guard let self, self.selectedIndex != index else { return }
@@ -314,24 +390,20 @@ package final class SegmentedControl: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    private var inset: CGFloat { compact ? ControlMetrics.compactInset : DesignTokens.Space.s2 }
-
     override package var fittingSize: NSSize {
         let widths = buttons.map(\.fittingWidth).reduce(0, +)
-        let gaps = CGFloat(max(0, buttons.count - 1)) * (compact ? 1 : DesignTokens.Space.s2)
-        let height = compact ? ControlMetrics.compactHeight : DesignTokens.Size.field
-        return NSSize(width: widths + gaps + (inset + ControlMetrics.border) * 2, height: height)
+        let gaps = CGFloat(max(0, buttons.count - 1)) * size.gap
+        return NSSize(width: widths + gaps + (size.inset + ControlMetrics.border) * 2, height: size.height)
     }
 
     override package func layout() {
         super.layout()
-        let edge = inset + ControlMetrics.border
+        let edge = size.inset + ControlMetrics.border
         var x = edge
-        let gap = compact ? ControlMetrics.compactInset : DesignTokens.Space.s2
         for button in buttons {
             let width = button.fittingWidth
             button.frame = NSRect(x: x, y: edge, width: width, height: bounds.height - edge * 2)
-            x += width + gap
+            x += width + size.gap
         }
     }
 
@@ -373,17 +445,19 @@ package final class SegmentedControl: Surface {
         private let title: TextLabel
         private let glyph: TextLabel?
         private let glyphColor: RGBA
-        private let compact: Bool
+        private let key: TextLabel?
+        private let size: Size
 
-        init(segment: Segment, compact: Bool) {
-            self.compact = compact
+        init(segment: Segment, size: Size) {
+            self.size = size
             glyphColor = segment.glyphColor
-            let font = compact ? DesignTokens.Text.caption.resized(to: ControlMetrics.compactFont) : Typography.row
-            title = TextLabel(segment.title, font: font, color: Theme.Color.textBody)
-            glyph = segment.glyph.map { TextLabel($0, font: font, color: segment.glyphColor) }
-            super.init(cornerRadius: compact ? ControlMetrics.compactRadius : DesignTokens.Radius.sm)
+            title = size.titleLabel(segment.title)
+            glyph = segment.glyph.map(size.titleLabel)
+            key = segment.key.map { TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted) }
+            super.init(cornerRadius: size.segmentRadius)
             showsPointingHand = true
             addSubview(title)
+            if let key { addSubview(key) }
             if let glyph { addSubview(glyph) }
         }
 
@@ -391,8 +465,6 @@ package final class SegmentedControl: Surface {
         required init?(coder: NSCoder) {
             fatalError("init(coder:) is not supported")
         }
-
-        var padding: CGFloat { compact ? ControlMetrics.compactPadding : DesignTokens.Space.s12 }
 
         func setTitle(_ text: String) {
             if title.stringValue != text { title.stringValue = text }
@@ -403,27 +475,35 @@ package final class SegmentedControl: Surface {
             guard isEnabled else {
                 title.color = Theme.Color.textDisabled
                 glyph?.color = Theme.Color.textDisabled
+                key?.color = Theme.Color.textDisabled
                 return
             }
             title.color = isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
             glyph?.color = glyphColor
+            key?.color = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
         }
 
         var fittingWidth: CGFloat {
-            let trim = ControlMetrics.segmentTrim
-            let glyphWidth = glyph.map { $0.fittingWidth + DesignTokens.Space.s6 - trim } ?? 0
-            return padding * 2 + glyphWidth + title.fittingWidth - trim
+            let glyphWidth = glyph.map { $0.fittingWidth + DesignTokens.Space.s6 - size.trim } ?? 0
+            let keyWidth = key.map { DesignTokens.Space.s6 + $0.fittingWidth } ?? 0
+            return size.segmentPadding * 2 + glyphWidth + title.fittingWidth - size.trim + keyWidth
         }
 
         override func layout() {
             super.layout()
-            var x = padding - ControlMetrics.segmentPull
+            var x = size.segmentPadding - size.pull
             if let glyph {
                 let width = glyph.fittingWidth
                 place(glyph, x: x, height: bounds.height, width: width)
-                x += width + DesignTokens.Space.s6 - ControlMetrics.segmentTrim
+                x += width + DesignTokens.Space.s6 - size.trim
             }
-            place(title, x: x, height: bounds.height, width: bounds.width - x)
+            guard let key else {
+                place(title, x: x, height: bounds.height, width: bounds.width - x)
+                return
+            }
+            place(title, x: x, height: bounds.height, width: title.fittingWidth)
+            x += title.fittingWidth + DesignTokens.Space.s6
+            place(key, x: x, height: bounds.height, width: key.fittingWidth)
         }
 
         override func mouseDown(with event: NSEvent) {
@@ -435,6 +515,8 @@ package final class SegmentedControl: Surface {
         override func accessibilityRole() -> NSAccessibility.Role? { .radioButton }
 
         override func accessibilityLabel() -> String? { title.stringValue }
+
+        override func accessibilityValue() -> Any? { isSelected }
 
         override func accessibilityPerformPress() -> Bool {
             guard isEnabled, let onPress else { return false }

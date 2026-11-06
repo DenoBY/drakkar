@@ -23,7 +23,7 @@ package final class FindInFilesPanel: Surface, NSTextFieldDelegate, NSOpenSavePa
             Segment("Directory"),
         ],
         selectedIndex: 0,
-        compact: true
+        size: .compact
     )
     private let folderBox = Surface(
         background: Theme.Color.surfaceTerminal,

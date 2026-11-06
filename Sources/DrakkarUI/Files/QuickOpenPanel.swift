@@ -22,7 +22,7 @@ package final class QuickOpenPanel: Surface, NSTextFieldDelegate, OverlayMenu {
             Segment("All copies", hint: "Also your branch and the other workspaces, where a file differs"),
         ],
         selectedIndex: 1,
-        compact: true
+        size: .compact
     )
     private let list = QuickList()
     private let listScroll = ChromeScrollView()

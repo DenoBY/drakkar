@@ -940,11 +940,15 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 /// `● fix-reattach [ Uncommitted | vs main ▾ ]  PR #12 · open  +56 −8 · 3 files  2 commits ahead of main
 /// needs you` and the view switch.
 private final class ReviewHeader: Surface {
-    let modes = ReviewModeSwitch([
-        .init(title: "Whole file", key: "w"),
-        .init(title: "Changes", key: "c"),
-        .init(title: "Final", key: "f", hint: "The code as it will be: no +/−, markers in the margin"),
-    ])
+    let modes = SegmentedControl(
+        [
+            Segment("Whole file", key: "w"),
+            Segment("Changes", key: "c"),
+            Segment("Final", key: "f", hint: "The code as it will be: no +/−, markers in the margin"),
+        ],
+        selectedIndex: 0,
+        size: .review
+    )
     let compare = ReviewCompareSwitch()
     let status = DottedLink(font: DesignTokens.Text.small.nsFont, color: Theme.Color.textBody)
     /// `2 commits ahead of main`: opens the Git log.
