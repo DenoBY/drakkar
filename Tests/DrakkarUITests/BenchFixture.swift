@@ -109,8 +109,14 @@ struct BenchProject {
     ///   - name: The folder of a new repository.
     ///   - existing: A repository to use instead of a new one.
     ///   - runner: Runs the project's processes.
+    ///   - sessions: The agent's sessions; `nil` reads the transcripts in the sandbox's Claude folder.
     /// - Throws: An error of the file system when the folders cannot be made.
-    init(name: String, existing: URL? = nil, runner: any ProcessRunner = SystemProcessRunner()) throws {
+    init(
+        name: String,
+        existing: URL? = nil,
+        runner: any ProcessRunner = SystemProcessRunner(),
+        sessions: (any SessionStore)? = nil
+    ) throws {
         base = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-bench-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
             .resolvingSymlinksInPath()
@@ -131,7 +137,7 @@ struct BenchProject {
                 )
             ]),
             hookServer: LocalHookServer(),
-            sessions: ClaudeSessionStore(home: homes.claude, watcher: watcher),
+            sessions: sessions ?? ClaudeSessionStore(home: homes.claude, watcher: watcher),
             settings: FileSettingsStore(folder: support),
             appState: FileAppStateStore(folder: support),
             notifier: SilentNotifier(),

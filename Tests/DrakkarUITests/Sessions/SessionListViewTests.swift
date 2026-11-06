@@ -1,5 +1,7 @@
 import AppKit
 import DrakkarCore
+import DrakkarServices
+import Synchronization
 import Testing
 
 @testable import DrakkarState
@@ -68,10 +70,27 @@ struct SessionListViewTests {
 
     @Test("A session asked for comes into view, and again after the reader scrolled away from it")
     func askedSessionComesIntoView() async throws {
-        let project = try BenchProject(name: "shop")
+        // Sessions held in memory: transcripts on disk take a hop through the shared executors for
+        // each file, which a parallel run under load makes slow; the list needs only enough rows.
+        let sessions = HeldSessions()
+        let project = try BenchProject(name: "shop", sessions: sessions)
         defer { project.remove() }
         try project.fill(commits: 1, local: 0, remote: 0, tags: 0)
-        try SessionsBenchmarks.write(200, of: project)
+        sessions.held = (0..<60).map { index in
+            SessionSummary(
+                id: "s\(index)",
+                agent: .claude,
+                cwd: project.root,
+                title: "Session \(index)",
+                titleSource: .generated,
+                branch: "main",
+                messageCount: 2,
+                startedAt: nil,
+                updatedAt: .now.addingTimeInterval(-Double(index) * 1800),
+                isHeadless: false,
+                transcript: URL(filePath: "/t/s\(index).jsonl")
+            )
+        }
         let host = FlippedView()
         let window = Bench.window(with: host, size: NSSize(width: 1000, height: 600))
         let store = SessionsStore(project: project.store)
@@ -80,8 +99,9 @@ struct SessionListViewTests {
         screen.frame = host.bounds
         store.resume()
         defer { store.pause() }
-        #expect(await eventually { store.listed?.total == 200 })
-        let id = try #require(store.listed?.rows[150].id)
+        #expect(await eventually { store.listed?.total == 60 })
+        // Far below the 600-point window.
+        let id = try #require(store.listed?.rows[40].id)
         let scroll = try #require(findScroll(in: screen))
         func offset() -> CGFloat {
             Bench.settle(window)
@@ -101,10 +121,12 @@ struct SessionListViewTests {
         withExtendedLifetime(window) {}
     }
 
-    private func eventually(_ condition: () -> Bool) async -> Bool {
-        let clock = ContinuousClock()
-        let deadline = clock.now + .seconds(30)
-        while clock.now < deadline {
+    /// Tells whether `condition` comes to hold within `looks` looks, 5 ms apart.
+    ///
+    /// The limit counts looks, not time: in a parallel run other tests hold the main actor for
+    /// seconds at a time, and a deadline runs out while this test does not get to look at all.
+    private func eventually(looks: Int = 6000, _ condition: () -> Bool) async -> Bool {
+        for _ in 0..<looks {
             if condition() { return true }
             try? await Task.sleep(for: .milliseconds(5))
         }
@@ -117,5 +139,44 @@ struct SessionListViewTests {
             if let scroll = findScroll(in: subview) { return scroll }
         }
         return nil
+    }
+}
+
+/// The sessions of a project as one list held in memory, with no transcripts, registry or watching.
+private final class HeldSessions: SessionStore, Sendable {
+    private let list = Mutex<[SessionSummary]>([])
+
+    let renameNote = ""
+
+    var held: [SessionSummary] {
+        get { list.withLock { $0 } }
+        set { list.withLock { $0 = newValue } }
+    }
+
+    func copyFolders(inProject root: URL) -> [URL] { [] }
+
+    func sessions(in scope: SessionScope) async -> [SessionSummary] { held }
+
+    func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> {
+        let current = held
+        return AsyncStream { $0.yield(current) }
+    }
+
+    func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] { [] }
+
+    func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
+        AsyncThrowingStream { $0.yield([]) }
+    }
+
+    func liveSessions() async -> [AgentPresence] { [] }
+
+    func liveSessionUpdates() -> AsyncStream<[AgentPresence]> {
+        AsyncStream { $0.yield([]) }
+    }
+
+    func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {}
+
+    func hasTranscript(ofSession sessionID: String) async -> Bool {
+        held.contains { $0.id == sessionID }
     }
 }
