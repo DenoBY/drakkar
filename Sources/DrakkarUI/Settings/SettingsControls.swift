@@ -186,6 +186,23 @@ struct SettingsFieldBackground: ViewModifier {
     }
 }
 
+/// A read-only line of mono text in the field box, cut in the middle; the caller sets its width.
+struct SettingsMonoLine: View {
+    var text: String
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        Text(text)
+            .font(fonts.mono)
+            .foregroundStyle(Theme.Color.textPrimary.color)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .padding(.horizontal, DesignTokens.Space.s10)
+            .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.control, alignment: .leading)
+            .modifier(SettingsFieldBackground())
+    }
+}
+
 /// A search field: magnifier, placeholder, an optional `⌘F` on the right; Esc clears it, and once empty
 /// leaves it.
 struct SettingsSearchField: View {

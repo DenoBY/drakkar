@@ -727,19 +727,11 @@ private struct UpdateStatus: View {
 private struct AgentPathField: View {
     var model: SettingsModel
     var agent: AgentKind
-    @Environment(\.settingsFonts) private var fonts
 
     var body: some View {
         VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
             HStack(spacing: DesignTokens.Space.s8) {
-                Text(shownPath)
-                    .font(fonts.mono)
-                    .foregroundStyle(Theme.Color.textPrimary.color)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .padding(.horizontal, DesignTokens.Space.s10)
-                    .frame(maxWidth: .infinity, minHeight: DesignTokens.Size.control, alignment: .leading)
-                    .modifier(SettingsFieldBackground())
+                SettingsMonoLine(text: shownPath)
                 SettingsButton(title: "Choose…") { choose() }
             }
             .frame(maxWidth: SettingsMetrics.pathWidth)
