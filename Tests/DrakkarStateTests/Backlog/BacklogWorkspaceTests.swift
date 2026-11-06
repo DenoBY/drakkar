@@ -526,7 +526,9 @@ struct BacklogWorkspaceTests {
         let project = await disk.open(disk.repo())
         let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "count")
         let id = try await report(takenIn: workspace.path, root: disk.repo(), disk: disk)
-        workspace.markMerged(tip: "abc")
+        // At the branch's own head: a count that ends after it forgets a merge at any other tip.
+        workspace.markMerged(tip: try await disk.git("rev-parse", "HEAD", in: workspace.path))
+        await project.refreshCounts()
         _ = try await delete(workspace, in: disk.center.store(for: project))
         #expect(try point(id, disk).taken?.isMerged == true)
         #expect(try point(id, disk).released == nil)
