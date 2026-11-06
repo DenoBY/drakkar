@@ -35,7 +35,7 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         radius: DesignTokens.Radius.sm
     )
     private let findIcon = GlyphView(SessionGlyph.search, color: Theme.Color.textMuted)
-    private let findField = BareField(font: Typography.monoRow, placeholder: "Find")
+    private let findField = PlainField(font: Typography.monoRow, placeholder: "Find")
     private let matchLabel = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody)
     private let previousMatch = SessionButton(
         look: .icon,

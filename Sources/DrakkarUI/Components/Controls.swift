@@ -112,6 +112,29 @@ package final class FieldBox: Surface {
     }
 }
 
+/// A one-line text field without its own chrome, for the query rows of panels and bars.
+class PlainField: NSTextField {
+    init(font: NSFont, placeholder: String) {
+        super.init(frame: .zero)
+        isBordered = false
+        drawsBackground = false
+        focusRingType = .none
+        self.font = font
+        textColor = Theme.Color.textPrimary.nsColor
+        cell?.isScrollable = true
+        cell?.wraps = false
+        placeholderAttributedString = NSAttributedString(
+            string: placeholder,
+            attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
+        )
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+}
+
 /// A 14-point checkbox with a label: accent fill and a dark tick when on.
 package final class Checkbox: FlippedView {
     /// Whether the box is checked.

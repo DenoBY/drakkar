@@ -215,29 +215,6 @@ final class SessionButton: NSControl {
     }
 }
 
-/// A plain text field in the look of the Sessions bars: no border or background of its own.
-final class BareField: NSTextField {
-    init(font: NSFont, placeholder: String) {
-        super.init(frame: .zero)
-        self.font = font
-        textColor = Theme.Color.textPrimary.nsColor
-        isBordered = false
-        drawsBackground = false
-        focusRingType = .none
-        lineBreakMode = .byTruncatingTail
-        cell?.isScrollable = true
-        placeholderAttributedString = NSAttributedString(
-            string: placeholder,
-            attributes: [.foregroundColor: Theme.Color.textMuted.nsColor, .font: font]
-        )
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-}
-
 /// One line of the status bars of the Sessions mode: mono 11, muted, with coloured marks.
 enum StatusText {
     /// `text` in the status bar style, with `mark` before it in `markColor`.

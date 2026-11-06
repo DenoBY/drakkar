@@ -89,7 +89,7 @@ package final class TerminalFindCard: Surface, NSTextFieldDelegate {
         cornerRadius: DesignTokens.Radius.sm
     )
     private let searchIcon = IconView(.search, size: FilesMetrics.tabIcon, color: Theme.Color.textMuted)
-    private let field = BareField(font: FilesFonts.findField, placeholder: "Find")
+    private let field = PlainField(font: FilesFonts.findField, placeholder: "Find")
     private let count = TextLabel(
         "",
         font: DesignTokens.Text.monoSmall.resized(to: FilesMetrics.findBarOptionFont),
