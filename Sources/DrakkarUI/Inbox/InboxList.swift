@@ -12,7 +12,7 @@ final class InboxListColumn: Surface {
     /// Esc.
     var onClose: (() -> Void)?
     private let head = Surface()
-    private let segments = SegmentedControl([Segment("Inbox"), Segment("Archive")], selectedIndex: 0, compact: true)
+    private let segments = SegmentedControl([Segment("Inbox"), Segment("Archive")], selectedIndex: 0, size: .compact)
     private let shown = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let chip = FilterChip(name: "Project")
     private var filterMenu: PopupMenu?

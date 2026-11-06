@@ -258,6 +258,7 @@ struct WelcomeStoreTests {
             project: project.project.name,
             name: project.mainName,
             kind: .yourFolder,
+            agent: .claude,
             agents: 1,
             status: .working
         )

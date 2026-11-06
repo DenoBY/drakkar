@@ -58,9 +58,9 @@ package final class PaneView: Surface {
     private let path = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let status = StatusWordView(diameter: Metrics.dotSmall)
     private let content = FlippedView()
-    private let exitStrip = ExitStrip()
-    private let retiredStrip = RetiredStrip()
-    private let startStrip = StartFailedStrip()
+    private let exitStrip = ExitStrip(.paneExited)
+    private let retiredStrip = ExitStrip(.retired)
+    private let startStrip = ExitStrip(.startFailed)
     private let setupStrip = SetupStrip()
     private var notFound: EmptyStateView?
     private weak var terminal: TerminalView?
@@ -101,24 +101,24 @@ package final class PaneView: Surface {
             self.focusTerminal()
             self.delegate?.showMenu(for: self.pane, at: point)
         }
-        exitStrip.onRestart = { [weak self] in
+        exitStrip.onPrimary = { [weak self] in
             guard let self else { return }
             self.project?.restart(self.pane)
         }
-        exitStrip.onShell = { [weak self] in
+        exitStrip.onSecondary = { [weak self] in
             guard let self else { return }
             self.project?.openShell(in: self.pane)
         }
-        retiredStrip.onClose = { [weak self] in
+        retiredStrip.onSecondary = { [weak self] in
             guard let self, let tab = self.tab else { return }
             self.project?.requestClose(tab, foregrounds: self.pool.foregrounds(in: [tab]))
         }
-        retiredStrip.onResume = { [weak self] in
+        retiredStrip.onPrimary = { [weak self] in
             guard let self, let project = self.project else { return }
             let pane = self.pane
             Task { await project.resumeRetired(pane) }
         }
-        startStrip.onRetry = { [weak self] in self?.terminal?.retryStart() }
+        startStrip.onPrimary = { [weak self] in self?.terminal?.retryStart() }
         setUpFind()
         loop = ObservationLoop { [weak self] in self?.render() }
     }
@@ -187,11 +187,11 @@ package final class PaneView: Surface {
         updateFrameMark()
         // A retired agent's strip stands in for the exit strip: its folder is gone, so it resumes elsewhere.
         exitStrip.isHidden = pane.exit == nil || pane.retirement != nil
-        if let exit = pane.exit { exitStrip.show(exit, of: pane.kind) }
+        if let exit = pane.exit { exitStrip.show(.exited(exit, of: pane.kind)) }
         retiredStrip.isHidden = pane.retirement == nil
-        if let retirement = pane.retirement { retiredStrip.show(retirement) }
+        if let retirement = pane.retirement { retiredStrip.show(.retired(retirement)) }
         startStrip.isHidden = pane.startFailure == nil
-        if let failure = pane.startFailure { startStrip.show(failure) }
+        if let failure = pane.startFailure { startStrip.show(.startFailed(at: failure)) }
         let setup = tab.flatMap { project.setupStrip(in: $0) }.flatMap { $0.pane === pane ? $0.status : nil }
         setupStrip.isHidden = setup == nil
         if let setup { setupStrip.show(setup) }
@@ -488,180 +488,4 @@ private final class PaneHeader: Surface {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? { nil }
-}
-
-/// The strip under an exited agent's last screen: Restart and Open shell here.
-private final class ExitStrip: Surface {
-    var onRestart: (() -> Void)?
-    var onShell: (() -> Void)?
-    private let glyph = TextLabel("", font: Typography.glyph, color: Theme.Color.accent)
-    private let title = TextLabel("", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
-    private let detail = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let note = TextLabel(
-        "Its last output is above.",
-        style: DesignTokens.Text.small,
-        color: Theme.Color.textMuted
-    )
-    private let key = KeyHintLine([KeyHint("↵", "restart")])
-    private let shell = ChromeButton("Open shell here", style: .secondary)
-    private let restart = ChromeButton("Restart", style: .primary)
-
-    init() {
-        super.init(background: Theme.Color.surfaceChrome)
-        dividers = [.top]
-        shell.onPress = { [weak self] in self?.onShell?() }
-        restart.onPress = { [weak self] in self?.onRestart?() }
-        [glyph, title, detail, note, key, shell, restart].forEach(addSubview)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    func show(_ exit: PaneExit, of agent: AgentKind) {
-        glyph.stringValue = agent.mark
-        glyph.color = agent.markColor
-        title.stringValue = "\(agent.name) exited"
-        let time = exit.date.formatted(date: .omitted, time: .shortened)
-        detail.stringValue = "(code \(exit.code)) · \(time)"
-        needsLayout = true
-    }
-
-    override func layout() {
-        super.layout()
-        let height = bounds.height
-        var x = DesignTokens.Space.s16
-        for label in [glyph, title, detail, note] {
-            let width = label.fittingWidth
-            place(label, x: x, height: height, width: width)
-            x += width + DesignTokens.Space.s10 - PaneMetrics.stripSlack
-        }
-        var right = bounds.width - DesignTokens.Space.s12
-        for button in [restart, shell] {
-            let width = button.intrinsicContentSize.width
-            let buttonHeight = PaneMetrics.buttonHeight
-            button.frame = NSRect(x: right - width, y: (height - buttonHeight) / 2, width: width, height: buttonHeight)
-            right -= width + DesignTokens.Space.s10
-        }
-        let keyWidth = key.fittingWidth
-        place(key, x: right - keyWidth, height: height, width: keyWidth)
-        note.isHidden = x > right - keyWidth
-    }
-}
-
-/// The strip under the last answer of an agent whose workspace was deleted, merged first or not: Resume
-/// carries the conversation on in another folder, Close tab closes the tab.
-private final class RetiredStrip: Surface {
-    var onClose: (() -> Void)?
-    var onResume: (() -> Void)?
-    private let dot = StatusDotView(.done, diameter: Metrics.dotLarge)
-    private let title = TextLabel("", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
-    private let time = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let note = TextLabel(
-        "Its last answer is above.",
-        style: DesignTokens.Text.small,
-        color: Theme.Color.textMuted
-    )
-    private let key = KeyHintLine([KeyHint("↵", "resume")])
-    private let close = ChromeButton("Close tab", style: .secondary)
-    private let resume = ChromeButton("Resume", style: .primary)
-
-    init() {
-        super.init(background: Theme.Color.surfaceChrome)
-        dividers = [.top]
-        close.onPress = { [weak self] in self?.onClose?() }
-        resume.onPress = { [weak self] in self?.onResume?() }
-        [dot, title, time, note, key, close, resume].forEach(addSubview)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    func show(_ retirement: PaneRetirement) {
-        // Green after a merge, the idle ring after a Delete without one.
-        dot.style = retirement.mergedInto == nil ? .idle : .done
-        title.stringValue = retirement.title
-        time.stringValue = retirement.date.formatted(date: .omitted, time: .shortened)
-        needsLayout = true
-    }
-
-    override func layout() {
-        super.layout()
-        let height = bounds.height
-        var x = DesignTokens.Space.s16
-        let side = Metrics.dotLarge
-        dot.frame = NSRect(x: x, y: (height - side) / 2, width: side, height: side)
-        x += side + DesignTokens.Space.s10
-        var right = bounds.width - DesignTokens.Space.s12
-        for button in [resume, close] {
-            let width = button.intrinsicContentSize.width
-            let buttonHeight = PaneMetrics.buttonHeight
-            button.frame = NSRect(x: right - width, y: (height - buttonHeight) / 2, width: width, height: buttonHeight)
-            right -= width + DesignTokens.Space.s10
-        }
-        let keyWidth = key.fittingWidth
-        place(key, x: right - keyWidth, height: height, width: keyWidth)
-        for label in [title, time, note] {
-            let labelWidth = label.fittingWidth
-            place(label, x: x, height: height, width: labelWidth)
-            x += labelWidth + DesignTokens.Space.s10 - PaneMetrics.stripSlack
-        }
-        note.isHidden = x > right - keyWidth
-    }
-}
-
-/// The strip under a pane whose terminal libghostty refused: Retry tries again in place.
-private final class StartFailedStrip: Surface {
-    var onRetry: (() -> Void)?
-    private let dot = StatusDotView(.error, diameter: Metrics.dotLarge)
-    private let title = TextLabel(
-        "Terminal didn’t start",
-        style: DesignTokens.Text.bodyStrong,
-        color: Theme.Color.textPrimary
-    )
-    private let time = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
-    private let key = KeyHintLine([KeyHint("↵", "retry")])
-    private let retry = ChromeButton("Retry", style: .primary)
-
-    init() {
-        super.init(background: Theme.Color.surfaceChrome)
-        dividers = [.top]
-        retry.onPress = { [weak self] in self?.onRetry?() }
-        [dot, title, time, key, retry].forEach(addSubview)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    /// Shows when the last attempt failed.
-    func show(_ failure: Date) {
-        time.stringValue = failure.formatted(date: .omitted, time: .shortened)
-        needsLayout = true
-    }
-
-    override func layout() {
-        super.layout()
-        let height = bounds.height
-        var x = DesignTokens.Space.s16
-        let side = Metrics.dotLarge
-        dot.frame = NSRect(x: x, y: (height - side) / 2, width: side, height: side)
-        x += side + DesignTokens.Space.s10
-        for label in [title, time] {
-            let width = label.fittingWidth
-            place(label, x: x, height: height, width: width)
-            x += width + DesignTokens.Space.s10 - PaneMetrics.stripSlack
-        }
-        let width = retry.intrinsicContentSize.width
-        let buttonHeight = PaneMetrics.buttonHeight
-        let right = bounds.width - DesignTokens.Space.s12 - width
-        retry.frame = NSRect(x: right, y: (height - buttonHeight) / 2, width: width, height: buttonHeight)
-        let keyWidth = key.fittingWidth
-        place(key, x: right - DesignTokens.Space.s10 - keyWidth, height: height, width: keyWidth)
-        key.isHidden = x > right - DesignTokens.Space.s10 - keyWidth
-    }
 }

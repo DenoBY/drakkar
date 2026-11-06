@@ -270,6 +270,8 @@ extension InboxStore {
     ) -> InboxStartedTask.Status {
         if project.agentStage(of: workspace) != .agentStarted { return .needsYou }
         guard let pane = project.tab(for: workspace)?.agentPane else { return was }
+        // A gone agent waits for the user whatever its code: the `login` wrapper often reports 0 for a crash too.
+        if pane.exit != nil { return .needsYou }
         switch pane.displayStatus {
         case .working, .waiting: return .working
         case .needsYou, .error, .exited, .notFound: return .needsYou

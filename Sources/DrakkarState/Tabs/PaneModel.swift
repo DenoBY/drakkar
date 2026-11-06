@@ -229,6 +229,8 @@ package final class PaneModel: Identifiable {
         if retirement != nil { return .idle }
         if agentMissing != nil { return .notFound }
         if isRefusedAgent { return .error }
+        // A code of 0 is the usual `/exit`: nothing went wrong, and nothing waits for the user.
+        if exit?.code == 0 { return .idle }
         return isStarting ? .working : status
     }
 
@@ -252,6 +254,8 @@ package final class PaneModel: Identifiable {
         if let retirement { return StatusWordParts(word: retirement.word) }
         if agentMissing != nil { return displayStatus.wordParts }
         if isRefusedAgent { return StatusWordParts(word: "not started") }
+        // "exited" whatever the code: the dot tells a clean exit from a failed one.
+        if exit != nil { return status.wordParts }
         return isStarting ? StatusWordParts(word: "starting") : displayStatus.wordParts
     }
 
@@ -294,7 +298,10 @@ package final class PaneModel: Identifiable {
         lastActivity = exit?.date
         isStarting = false
         reportWakeOpen = false
-        // The code is often the one of the `login` wrapper, not of the agent, so 0 does not mean a clean exit.
+        // A gone agent has no idle to settle: a pending settle would keep it busy until the grace ends.
+        idleSettle = nil
+        // The dot shows code 0 as idle (``ownDisplayStatus``). The code may be the one of the `login` wrapper,
+        // so a crash that the wrapper reports as 0 looks the same.
         status = .exited(code: code)
     }
 

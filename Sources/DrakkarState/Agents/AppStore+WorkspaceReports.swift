@@ -146,7 +146,8 @@ extension AppStore {
         }
         // The end of this work only, not reported yet: an agent that quit without ending its turn has an older one.
         let end = busy.newTurnEnd(of: child.agents)
-        let failed = child.failed || child.agents.contains { $0.ownDisplayStatus.isFailure }
+        // An exit during the work ends it unfinished, though code 0 shows an idle dot.
+        let failed = child.failed || child.agents.contains { $0.ownDisplayStatus.isFailure || $0.exit != nil }
         // Esc: idle mid-work with no turn's end. Continued, it holds its agent again and reports anew.
         if end == nil, !failed, busy.worked, child.agents.allSatisfy({ $0.ownDisplayStatus == .idle }) {
             return WorkspaceReport(workspace: child.name, outcome: .interrupted, text: nil)

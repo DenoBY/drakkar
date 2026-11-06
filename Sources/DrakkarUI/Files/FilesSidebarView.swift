@@ -14,7 +14,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
             Segment("Changes"),
         ],
         selectedIndex: 0,
-        compact: true
+        size: .compact
     )
     private let controls = TreeControls(locates: true, togglesExcluded: true)
     private let scroll = ChromeScrollView()

@@ -182,42 +182,6 @@ package final class ScratchHistoryButton: ChromeButton {
     }
 }
 
-/// The agent's row in a confirmation that it stops: its mark, its session and its status.
-final class ScratchAgentRow: FlippedView {
-    private let mark: TextLabel
-    private let name: TextLabel
-    private let status = StatusWordView()
-
-    init(kind: AgentKind, title: String, status: AgentStatus, word: String) {
-        mark = TextLabel(kind.mark, style: DesignTokens.Text.body, color: kind.markColor)
-        name = TextLabel(title, style: DesignTokens.Text.body, color: Theme.Color.textPrimary)
-        self.status.show(status, word: word)
-        super.init(frame: .zero)
-        [mark, name, self.status].forEach(addSubview)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override var fittingSize: NSSize {
-        NSSize(width: 0, height: ScratchWindowMetrics.agentRowHeight)
-    }
-
-    override func layout() {
-        super.layout()
-        let height = bounds.height
-        let gap = DesignTokens.Space.s8
-        let markWidth = mark.fittingWidth
-        place(mark, x: 0, height: height, width: markWidth)
-        let statusWidth = status.intrinsicContentSize.width
-        status.frame = NSRect(x: bounds.width - statusWidth, y: 0, width: statusWidth, height: height)
-        let nameX = markWidth + gap - PaneMetrics.headerSlack
-        place(name, x: nameX, height: height, width: max(0, status.frame.minX - gap - nameX))
-    }
-}
-
 /// The menu of the sessions of the Scratch window.
 enum ScratchHistoryMenu {
     /// Makes the menu: the current session ticked, the others with room for the tick, then a line when there is
@@ -241,14 +205,14 @@ enum ScratchHistoryMenu {
             var item = MenuItem(row.isCurrent ? currentTitle : row.title) { pick(row) }
             item.tick = row.isCurrent
             item.isCurrent = row.isCurrent
-            item.note = ScratchHistoryTime.when(row.date, now: now, calendar: calendar)
+            item.note = SessionDates.short(row.date, now: now, calendar: calendar)
             item.titleColor = Theme.Color.textBody
             return item
         }.map(MenuEntry.item)
         if rows.isEmpty {
             var item = MenuItem(currentTitle)
             item.tick = true
-            item.note = ScratchHistoryTime.when(nil, now: now, calendar: calendar)
+            item.note = SessionDates.short(nil, now: now, calendar: calendar)
             item.isCurrent = true
             item.titleColor = Theme.Color.textBody
             entries.append(.item(item))
@@ -262,27 +226,4 @@ enum ScratchHistoryMenu {
         }
         return PopupMenu(entries, width: ScratchWindowMetrics.menuWidth)
     }
-}
-
-/// When a session of the Scratch history was last written, as its menu row shows it.
-enum ScratchHistoryTime {
-    /// `now`, `5m`, `2h` today, `Yesterday`, then `Oct 28`, with the year when it is not this year; `now` for a
-    /// session without a transcript yet.
-    static func when(_ date: Date?, now: Date, calendar: Calendar) -> String {
-        guard let date else { return "now" }
-        let seconds = Int(now.timeIntervalSince(date))
-        switch SessionDates.day(of: date, now: now, calendar: calendar) {
-        case .today:
-            if seconds < 60 { return "now" }
-            return seconds < 3600 ? "\(seconds / 60)m" : "\(seconds / 3600)h"
-        case .yesterday:
-            return "Yesterday"
-        case .thisWeek, .earlier:
-            let parts = calendar.dateComponents([.day, .month, .year], from: date)
-            let text = "\(months[((parts.month ?? 1) - 1) % 12]) \(parts.day ?? 1)"
-            return parts.year == calendar.component(.year, from: now) ? text : "\(text) \(parts.year ?? 0)"
-        }
-    }
-
-    private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 }

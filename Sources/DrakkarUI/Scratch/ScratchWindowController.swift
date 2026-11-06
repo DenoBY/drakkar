@@ -46,8 +46,8 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         OverlayHost.of(window)?.dialogSizes = store
         content.header.onNew = { [weak self] in self?.askForNew() }
         content.header.onHistory = { [weak self] in self?.showHistory() }
-        content.body.exitStrip.onNew = { [weak store] in store?.scratch.new() }
-        content.body.exitStrip.onResume = { [weak self] in self?.resumeEnded() }
+        content.body.exitStrip.onPrimary = { [weak store] in store?.scratch.new() }
+        content.body.exitStrip.onSecondary = { [weak self] in self?.resumeEnded() }
         window.takesKey = { [weak self] event in self?.takeKeyAfterExit(event) ?? false }
         store.scratch.holdsWindow = { [weak window] in
             guard let window else { return false }
@@ -356,9 +356,10 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
             places: [],
             action: action,
             extra: [
-                ScratchAgentRow(
-                    kind: scratch.pane?.kind ?? .defaultAgent,
-                    title: currentTitle,
+                PlaceLine(
+                    agent: scratch.pane?.kind ?? .defaultAgent,
+                    name: currentTitle,
+                    kind: .scratch,
                     status: scratch.status,
                     word: scratch.statusWord
                 )

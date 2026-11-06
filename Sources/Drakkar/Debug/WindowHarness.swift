@@ -14,8 +14,9 @@ import Synchronization
 /// close, closepane (Close the pane? over a shell
 /// running `npm run dev`), closepane-live (⌘W on real shells, see `closeLivePanes`), closetab, closetab-two,
 /// closeothers (see `askToCloseTabs`), ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken,
-/// nwname, created, exited, notfound, wserror, nogit, nogit-init, firstcommit, multi, multi-nw, multi-add, multi-added,
-/// multi-branch, multi-log, multi-runsetup, multi-setupfailed (a folder of several repositories, see `multiRepo(in:)`),
+/// nwname, created, exited (ring-buffer's claude exited with 1), exited-clean (the same with 0), notfound, wserror,
+/// nogit, nogit-init, firstcommit, multi, multi-nw, multi-add, multi-added, multi-branch, multi-log, multi-runsetup,
+/// multi-setupfailed (a folder of several repositories, see `multiRepo(in:)`),
 /// gitlog, gitlog-sessions, gitlog-files, gitlog-nosidebar, resized, resized-files, picker, picker-search,
 /// picker-empty, picker-long, notices, notices-history (the history open under the bell: missed rows with rings, a
 /// joined ×2, an Undo with its time left, the lost hook server pinned on top), tabdrag (the main checkout's claude tab
@@ -124,13 +125,6 @@ final class WindowHarness {
             "backend", "familiar", "notes",
         ] {
             try? FileManager.default.createDirectory(at: path(folder), withIntermediateDirectories: true)
-        }
-        // The fake claude in ring-buffer exits with code 1 when this file is there.
-        let exitMarker = path("drakkar/.worktrees/ring-buffer/.exit")
-        if state == "exited" {
-            FileManager.default.createFile(atPath: exitMarker.path(percentEncoded: false), contents: nil)
-        } else {
-            try? FileManager.default.removeItem(at: exitMarker)
         }
         await store.start(launchDirectory: nil)
         let drakkar = await store.open(path("drakkar"))
@@ -645,8 +639,12 @@ final class WindowHarness {
             if let tab = fix.flatMap(project.tab(for:)) { project.requestClose(tab) }
         case "rename":
             if let fix { project.beginRename(.workspace(fix.path)) }
-        case "exited":
-            if let tab = ring.flatMap(project.tab(for:)) { project.activate(tab) }
+        case "exited", "exited-clean":
+            guard let tab = ring.flatMap(project.tab(for:)) else { break }
+            project.activate(tab)
+            // The terminal hears the `login` wrapper around the stand-in, which ends with 0 whatever the stand-in
+            // ended with: the code is given here.
+            if let pane = tab.agentPane { project.paneExited(pane, code: state == "exited" ? 1 : 0) }
         default:
             return false
         }

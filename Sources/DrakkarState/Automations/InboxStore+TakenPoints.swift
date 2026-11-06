@@ -123,11 +123,12 @@ extension PaneModel {
     fileprivate func pointStatus(after last: InboxPlanPoint.Taken.Status) -> InboxPlanPoint.Taken.Status {
         // A resumed session starts as working, then idles, and reports old news: none of it says what the agent did.
         if isQuietAfterRestore || (isStarting && !startsWithPrompt) { return last.stopped }
+        // Its process ended: a crash and `/exit` look the same, and neither finishes what was under way.
+        if exit != nil { return last.stopped }
         switch displayStatus {
         case .working, .waiting: return .working
         case .needsYou, .error, .notFound: return .needsYou
         case .done: return .finished
-        // Its process ended: a crash and `/exit` look the same, and neither finishes what was under way.
         case .exited, .stopped: return last.stopped
         // Esc ends no turn, so idle is all it says. The end of a turn may still be on its way (``idleSettle``).
         case .idle: return last == .working && sessionID != nil && idleSettle == nil ? .needsYou : last

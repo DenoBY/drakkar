@@ -26,6 +26,7 @@ enum InboxScenario {
             "Sources/DrakkarState/Automations/InboxStore.swift",
             "Sources/DrakkarState/Automations/InboxStore+Plan.swift",
             "Sources/DrakkarState/Automations/InboxStore+TakenPoints.swift",
+            "Sources/DrakkarState/Automations/InboxStore+Tasks.swift",
             "Sources/DrakkarUI/Sidebar/ModeRail.swift",
             "Sources/DrakkarUI/Window/ProjectView.swift",
             "Sources/DrakkarUI/Window/WindowCoordinator.swift",
@@ -912,7 +913,9 @@ enum InboxScenario {
         try await s.step("Click Archive") {
             try s.user.press(try s.ui.button("Archive", in: window))
         } expect: {
-            _ = try s.ui.requireDialog("Archive and stop the agent?", in: window)
+            let dialog = try s.ui.requireDialog("Archive and stop the agent?", in: window)
+            _ = try s.ui.label(InboxSample.Title.report, in: window, inside: dialog)
+            _ = try s.ui.label("inbox", in: window, inside: dialog)
         }
         await s.shot("inbox-archive-busy", of: window)
         try await s.step("Click Cancel: nothing changed") {

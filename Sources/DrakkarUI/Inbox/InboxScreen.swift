@@ -224,9 +224,10 @@ final class InboxScreen: FlippedView, InboxCardActions {
             places: [],
             action: "Archive",
             extra: [
-                ScratchAgentRow(
-                    kind: session.kind,
-                    title: item.title,
+                PlaceLine(
+                    agent: session.kind,
+                    name: item.title,
+                    kind: .inbox,
                     status: session.displayStatus,
                     word: session.statusWord
                 )

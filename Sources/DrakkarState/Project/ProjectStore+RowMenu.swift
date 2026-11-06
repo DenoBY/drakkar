@@ -91,7 +91,7 @@ extension ProjectStore {
         return RowMenu(
             workspacePath: workspace.path,
             sessions: picked.map { session in
-                let ago = SessionDates.shortAgo(session.updatedAt, now: now, calendar: calendar)
+                let ago = SessionDates.short(session.updatedAt, now: now, calendar: calendar)
                 return RowMenuSession(summary: session, note: "\(ago) · \(session.messageCount) msg")
             },
             total: total,

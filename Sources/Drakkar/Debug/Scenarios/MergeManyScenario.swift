@@ -323,17 +323,19 @@ enum MergeManyScenario {
     /// Fails unless Review's header shows Whole file / Changes / Final and Uncommitted | vs main whole, and
     /// each of its parts ends before the next, the view switch last; returns the compare switch.
     private static func requireHeaderFits(in window: NSWindow, s: ScenarioContext) throws -> ReviewCompareSwitch {
-        let modes = try s.found(
-            s.ui.views(in: window).compactMap { $0 as? ReviewModeSwitch }.first(where: UIProbe.isOnScreen),
-            "Whole file / Changes / Final in the header"
-        )
-        try UIProbe.requireWhole(modes, "Whole file / Changes / Final")
-        let header = try s.found(modes.superview, "the review header")
+        // Other segmented controls live in the window too (Project | Changes): the view switch is the one
+        // beside the compare switch.
         let compare = try s.found(
-            header.subviews.compactMap { $0 as? ReviewCompareSwitch }.first,
+            s.ui.views(in: window).compactMap { $0 as? ReviewCompareSwitch }.first(where: UIProbe.isOnScreen),
             "Uncommitted | vs main in the header"
         )
         try UIProbe.requireWhole(compare, "Uncommitted | vs main")
+        let header = try s.found(compare.superview, "the review header")
+        let modes = try s.found(
+            header.subviews.compactMap { $0 as? SegmentedControl }.first,
+            "Whole file / Changes / Final in the header"
+        )
+        try UIProbe.requireWhole(modes, "Whole file / Changes / Final")
         for view in header.subviews where !view.isHidden {
             try s.check(
                 UIProbe.isOnScreen(view),

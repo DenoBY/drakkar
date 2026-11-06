@@ -274,6 +274,7 @@ package final class InboxPanes: InboxSessions {
                 project: "Inbox",
                 name: app?.inbox.item(id)?.title ?? "Inbox",
                 kind: .inbox,
+                agent: pane.kind,
                 agents: 1,
                 status: pane.displayStatus
             )

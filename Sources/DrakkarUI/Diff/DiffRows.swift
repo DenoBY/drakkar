@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarState
 
 /// Which change a row belongs to, for its colour on the change map and the Final margin.
 package nonisolated enum DiffChange: Sendable, Hashable {
@@ -113,12 +114,21 @@ package nonisolated struct DiffFold: Sendable, Hashable {
     package var canExpand: Bool
     /// Sides lines can open on: the gaps at the ends of the file have code on one side only.
     package var sides: [DiffFoldSide]
+    /// False where Return does not open the fold (Merge…): the label leaves out `↵ expands`.
+    package var opensWithReturn: Bool
 
-    package init(gap: Int, hiddenCount: Int, canExpand: Bool, sides: [DiffFoldSide] = [.above, .below]) {
+    package init(
+        gap: Int,
+        hiddenCount: Int,
+        canExpand: Bool,
+        sides: [DiffFoldSide] = [.above, .below],
+        opensWithReturn: Bool = true
+    ) {
         self.gap = gap
         self.hiddenCount = hiddenCount
         self.canExpand = canExpand
         self.sides = sides
+        self.opensWithReturn = opensWithReturn
     }
 
     /// Sides a step can open on; none when one step would open the whole fold anyway.
@@ -133,8 +143,8 @@ package nonisolated struct DiffFold: Sendable, Hashable {
 
     /// The fold's text.
     package var label: String {
-        let hidden = hiddenCount == 1 ? "1 line hidden" : "\(hiddenCount) lines hidden"
-        return canExpand && steps.isEmpty ? "\(hidden) · ↵ expands" : hidden
+        let hidden = hiddenCount == 1 ? "1 unchanged line" : "\(hiddenCount) unchanged lines"
+        return canExpand && steps.isEmpty && opensWithReturn ? "\(hidden) · ↵ expands" : hidden
     }
 }
 
@@ -154,7 +164,7 @@ package nonisolated enum DiffRow: Sendable, Hashable {
 /// Builds the rows of a ``DiffDocument`` for a mode and the folds the user opened.
 package nonisolated enum DiffRowBuilder {
     /// Lines one Enter or click on a fold reveals.
-    package static let expansionStep = 40
+    package static let expansionStep = UnchangedFold.step
 
     /// Returns the rows to draw.
     ///

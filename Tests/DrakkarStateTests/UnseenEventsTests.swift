@@ -245,6 +245,17 @@ struct UnseenRingTests {
         #expect(project.unseenEvent(of: agents.first) == .error)
     }
 
+    @Test("An agent that exits with code 0 out of sight rings nothing")
+    func cleanExitRingsNothing() async throws {
+        let harness = Harness()
+        let agents = try await agents(harness)
+        let project = agents.project
+        let pane = try agents.pane(agents.first)
+        #expect(await eventually { pane.command != nil })
+        project.paneExited(pane, code: 0)
+        #expect(project.unseenEvent(of: agents.first) == nil)
+    }
+
     @Test("A copy's row shows the ring of its only tab; with several tabs their rows do")
     func rowOfOneTab() async throws {
         let harness = Harness()

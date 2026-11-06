@@ -1,6 +1,7 @@
 import AppKit
 
-/// Review's strip over folded unchanged lines: its label between two runs of dashes on a band.
+/// Review's strip over folded unchanged lines: its label between two runs of dashes on a band, a step on each side
+/// of a long fold.
 ///
 /// Shared by the diff and the transcript's edits.
 struct DiffFoldStrip {
@@ -13,19 +14,30 @@ struct DiffFoldStrip {
     /// Draws the strip into a flipped view.
     ///
     /// - Parameters:
-    ///   - label: What the strip says, such as `40 lines hidden`.
-    ///   - steps: Sides with a step to show around the label.
+    ///   - fold: What the strip says and the steps around its label.
+    ///   - lit: The part under the mouse, drawn bright: what a press there opens. A fold that cannot open stays dim.
     ///   - rect: The band.
     ///   - visible: The part of the band in view; the dashes and label are centred in it, so they stay
     ///     in view when a long line scrolls the rows sideways.
     ///   - fill: Colour of the band.
-    func draw(_ label: String, steps: [DiffFoldSide] = [], in rect: NSRect, visible: NSRect, fill: NSColor) {
+    func draw(_ fold: DiffFold, lit: DiffFoldOpening? = nil, in rect: NSRect, visible: NSRect, fill: NSColor) {
         fill.setFill()
         rect.fill()
-        let color = Theme.Color.textMuted.nsColor
-        let dashes = NSAttributedString(string: Self.dashes, attributes: [.font: dashFont, .foregroundColor: color])
-        let tick = NSAttributedString(string: Self.tick, attributes: [.font: dashFont, .foregroundColor: color])
-        let text = NSAttributedString(string: label, attributes: [.font: labelFont, .foregroundColor: color])
+        let label = fold.label
+        let steps = fold.steps
+        let lit = fold.canExpand ? lit : nil
+        // A fold without steps opens whole from anywhere, so all of it lights; otherwise the label or one side.
+        func color(of part: DiffFoldOpening?) -> NSColor {
+            let isLit = lit != nil && (steps.isEmpty || part == lit)
+            return (isLit ? Theme.Color.textPrimary : Theme.Color.textMuted).nsColor
+        }
+        func dashes(_ string: String, _ part: DiffFoldOpening?) -> NSAttributedString {
+            NSAttributedString(string: string, attributes: [.font: dashFont, .foregroundColor: color(of: part)])
+        }
+        func words(_ string: String, _ part: DiffFoldOpening?) -> NSAttributedString {
+            NSAttributedString(string: string, attributes: [.font: labelFont, .foregroundColor: color(of: part)])
+        }
+        let text = words(label, .whole)
         let labelX = labelX(label, steps: steps, visible: visible)
         // Centre by the glyphs, not by the line box: the dashes sit mid-way between ascender and
         // descender, the label's capitals around half the cap height above the baseline.
@@ -35,31 +47,30 @@ struct DiffFoldStrip {
         let gap = Theme.Space.Base.s10
 
         var leftEdge = labelX - gap
-        if steps.contains(.above) {
-            let step = NSAttributedString(
-                string: DiffFoldSide.above.stepLabel,
-                attributes: [.font: labelFont, .foregroundColor: color]
-            )
+        let abovePart: DiffFoldOpening? = steps.contains(.above) ? .step(.above) : nil
+        if abovePart != nil {
+            let tick = dashes(Self.tick, abovePart)
+            let step = words(DiffFoldSide.above.stepLabel, abovePart)
             leftEdge -= tick.size().width
             tick.draw(at: NSPoint(x: leftEdge, y: dashesY))
             leftEdge -= gap + step.size().width
             step.draw(at: NSPoint(x: leftEdge, y: textY))
             leftEdge -= gap
         }
-        dashes.draw(at: NSPoint(x: leftEdge - dashes.size().width, y: dashesY))
+        let leftDashes = dashes(Self.dashes, abovePart)
+        leftDashes.draw(at: NSPoint(x: leftEdge - leftDashes.size().width, y: dashesY))
 
         var rightEdge = labelX + text.size().width + gap
-        if steps.contains(.below) {
-            let step = NSAttributedString(
-                string: DiffFoldSide.below.stepLabel,
-                attributes: [.font: labelFont, .foregroundColor: color]
-            )
+        let belowPart: DiffFoldOpening? = steps.contains(.below) ? .step(.below) : nil
+        if belowPart != nil {
+            let tick = dashes(Self.tick, belowPart)
+            let step = words(DiffFoldSide.below.stepLabel, belowPart)
             tick.draw(at: NSPoint(x: rightEdge, y: dashesY))
             rightEdge += tick.size().width + gap
             step.draw(at: NSPoint(x: rightEdge, y: textY))
             rightEdge += step.size().width + gap
         }
-        dashes.draw(at: NSPoint(x: rightEdge, y: dashesY))
+        dashes(Self.dashes, belowPart).draw(at: NSPoint(x: rightEdge, y: dashesY))
     }
 
     /// Returns what a press at `x` opens: the label opens the whole fold, each side of it a step there.

@@ -69,7 +69,14 @@ struct AppScreensTests {
     func quitQuestionFitsScratch() throws {
         let window = OffscreenWindow(size: ScratchWindowFrame.minimumSize)
         let dontAsk = Checkbox("Don't ask again", isOn: false)
-        let place = BusyPlace(project: "Scratch", name: "Scratch", kind: .scratch, agents: 1, status: .working)
+        let place = BusyPlace(
+            project: "Scratch",
+            name: "Scratch",
+            kind: .scratch,
+            agent: .claude,
+            agents: 1,
+            status: .working
+        )
         let confirmation = BusyAgentsDialog(
             title: "Quit Drakkar?",
             consequence: "Quitting stops them; their sessions can be resumed later.",
@@ -88,6 +95,26 @@ struct AppScreensTests {
         // The body is taller than the card leaves it: it scrolls, and scrolled to its end the box is whole.
         dialog.reveal(dontAsk)
         #expect(dontAsk.visibleRect.contains(dontAsk.bounds))
+    }
+
+    @Test("An agent's line under a stop question is one small control high, as in the list of places")
+    func placeLineHeight() throws {
+        let window = OffscreenWindow(size: ScratchWindowFrame.defaultSize)
+        let line = PlaceLine(agent: .claude, name: "Flush DNS cache", kind: .scratch, status: .idle, word: "starting")
+        #expect(line.fittingSize.height == CGFloat(DesignTokens.Size.controlSm))
+        let confirmation = BusyAgentsDialog(
+            title: "Start a new session?",
+            consequence: "This agent stops. Its session stays in the history, and you can resume it.",
+            places: [],
+            action: "Start new",
+            extra: [line]
+        )
+        let dialog = confirmation.dialog
+        dialog.show(in: window)
+        defer { dialog.close() }
+        let host = try #require(OverlayHost.of(window))
+        host.layoutSubtreeIfNeeded()
+        #expect(line.frame.height == CGFloat(DesignTokens.Size.controlSm))
     }
 
     @Test("⇧⌘O opens Open file")

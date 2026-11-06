@@ -281,6 +281,12 @@ package struct MergeEditorModel: Sendable, Hashable {
         package let replacement: [String]
     }
 
+    /// Where the lines a step on a strip opens appear, seen from the strip.
+    package enum FoldSide: Sendable, Hashable {
+        case above
+        case below
+    }
+
     /// A run of unchanged lines folded into a strip, its lines in each column.
     package struct Fold: Sendable, Hashable {
         /// The run: 0 before the first change, `changes.count` after the last.
@@ -288,9 +294,14 @@ package struct MergeEditorModel: Sendable, Hashable {
         package let left: Range<Int>
         package let result: Range<Int>
         package let right: Range<Int>
+        /// Sides lines can open on: the runs at the ends of the file have a change on one side only.
+        package let sides: [FoldSide]
 
         /// The number of lines the strip hides.
         package var count: Int { left.count }
+
+        /// Sides a step can open on; none when one step would open the whole strip anyway.
+        package var steps: [FoldSide] { count > UnchangedFold.step ? sides : [] }
     }
 
     /// Unchanged lines kept next to each change when the rest of a run is folded.
@@ -307,10 +318,15 @@ package struct MergeEditorModel: Sendable, Hashable {
     package private(set) var currentConflict: Int?
     /// Whether runs of unchanged lines fold into strips; switching it unfolds every strip opened.
     package var isCollapsed = true {
-        didSet { expandedGaps = [] }
+        didSet {
+            expandedGaps = []
+            stepsOpened = [:]
+        }
     }
-    /// Runs opened by a click on their strip while collapsed.
+    /// Runs opened whole by a click on their strip while collapsed.
     package private(set) var expandedGaps: Set<Int> = []
+    /// Lines steps opened from each end of a run, by the run.
+    private var stepsOpened: [Int: OpenedLines] = [:]
 
     /// Starts the result as the base, every change untouched.
     package init(base: [String], left: [String], right: [String]) {
@@ -612,7 +628,8 @@ package struct MergeEditorModel: Sendable, Hashable {
 
     /// The runs of unchanged lines folded into strips; none while not collapsed.
     ///
-    /// ``foldContext`` lines next to each change stay; a run edited in the result does not fold.
+    /// ``foldContext`` lines next to each change stay, and the lines steps opened; a run edited in the result
+    /// does not fold.
     package var folds: [Fold] {
         guard isCollapsed else { return [] }
         return (0...changes.count).compactMap { gap in
@@ -622,14 +639,45 @@ package struct MergeEditorModel: Sendable, Hashable {
             let top = gap == 0 ? 0 : Self.foldContext
             let end = gap == changes.count ? 0 : Self.foldContext
             guard lines.base.count - top - end >= Self.fewestFolded else { return nil }
-            func inner(_ run: Range<Int>) -> Range<Int> { (run.lowerBound + top)..<(run.upperBound - end) }
-            return Fold(gap: gap, left: inner(lines.left), result: inner(lines.result), right: inner(lines.right))
+            // What steps leave folds even when it is fewer lines than a strip is worth, as in Review.
+            let opened = stepsOpened[gap] ?? OpenedLines()
+            let above = top + opened.above
+            let below = end + opened.below
+            guard lines.base.count - above - below > 0 else { return nil }
+            func inner(_ run: Range<Int>) -> Range<Int> { (run.lowerBound + above)..<(run.upperBound - below) }
+            let sides: [FoldSide] = gap == changes.count ? [.above] : gap == 0 ? [.below] : [.above, .below]
+            return Fold(
+                gap: gap,
+                left: inner(lines.left),
+                result: inner(lines.result),
+                right: inner(lines.right),
+                sides: sides
+            )
         }
     }
 
-    /// Opens one strip (a click on it).
+    /// Opens one strip whole (a click on its words).
     package mutating func expand(gap: Int) {
         expandedGaps.insert(gap)
+    }
+
+    /// Opens a step of a strip's lines (a click beside its words), or the whole strip when it has no steps.
+    ///
+    /// - Parameters:
+    ///   - gap: ``Fold/gap`` of the strip.
+    ///   - side: Where the lines open; a side the strip has no lines for gives way to the side it has.
+    package mutating func expand(gap: Int, side: FoldSide) {
+        guard let fold = folds.first(where: { $0.gap == gap }) else { return }
+        guard !fold.steps.isEmpty else {
+            expand(gap: gap)
+            return
+        }
+        var opened = stepsOpened[gap] ?? OpenedLines()
+        switch fold.sides.contains(side) ? side : fold.sides.first ?? side {
+        case .above: opened.above += UnchangedFold.step
+        case .below: opened.below += UnchangedFold.step
+        }
+        stepsOpened[gap] = opened
     }
 
     // MARK: - Private
@@ -668,6 +716,12 @@ package struct MergeEditorModel: Sendable, Hashable {
             return
         }
         currentConflict = open.first { $0 > current } ?? open.first
+    }
+
+    /// Lines opened from each end of a run.
+    private struct OpenedLines: Hashable {
+        var above = 0
+        var below = 0
     }
 
     /// The lines of an unchanged run in each column.

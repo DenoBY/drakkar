@@ -67,7 +67,8 @@ struct RowMenuTests {
         let menu = try #require(await project.clickRow(workspace, now: now))
         #expect(project.tabs.count == tabs)
         #expect(menu.sessions.map(\.id) == ["s1", "s2", "s3", "s4", "s5"])
-        #expect(menu.sessions.first?.note == "2h · 14 msg")
+        // The time part depends on the time zone; the next test pins it.
+        #expect(menu.sessions.first?.note.hasSuffix(" · 14 msg") == true)
         #expect(menu.sessionsFilter == .branch("worktree-ws-1"))
         // Every interactive session on the branch, wherever it ran, as the filtered list shows them.
         #expect(menu.total == 9)
@@ -85,6 +86,19 @@ struct RowMenuTests {
         workspace.lastSessionID = "s7"
         let menu = try #require(await project.clickRow(workspace, now: now))
         #expect(menu.sessions.map(\.id) == ["s1", "s2", "s3", "s4", "s7"])
+    }
+
+    @Test("A session's note writes its time as the Scratch history does: 2h today, Yesterday, then the date")
+    func noteTime() async throws {
+        let harness = SessionsHarness(workspaces: ["ws-1"])
+        let folder = harness.folder(".worktrees/ws-1")
+        let project = await harness.open()
+        let workspace = try #require(project.workspaces.first)
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = .gmt
+        let sessions = [2, 30, 24 * 10].map { session("s\($0)", in: folder, hoursAgo: Double($0)) }
+        let menu = project.rowMenu(for: workspace, sessions: sessions, live: [], now: now, calendar: utc)
+        #expect(menu.sessions.map(\.note) == ["2h · 14 msg", "Yesterday · 14 msg", "3 Oct · 14 msg"])
     }
 
     @Test("The main row without tabs and without sessions offers only new tabs")

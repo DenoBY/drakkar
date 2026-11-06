@@ -1,0 +1,103 @@
+import AppKit
+import DrakkarCore
+import Testing
+
+@testable import DrakkarState
+@testable import DrakkarUI
+
+@MainActor
+@Suite("Which quieter parts of the exit strip fit")
+struct ExitStripFitTests {
+    private func fit(room: CGFloat) -> ExitStrip.Fit {
+        ExitStrip.Fit(room: room, note: 150, detail: 110, key: 80)
+    }
+
+    @Test("Everything shows while it fits")
+    func wide() {
+        let all = fit(room: 340)
+        #expect(all.showsNote && all.showsDetail && all.showsKey)
+    }
+
+    @Test("As it narrows, the note goes first, then the code and time, then the key's hint")
+    func narrowing() {
+        let noNote = fit(room: 339)
+        #expect(!noNote.showsNote && noNote.showsDetail && noNote.showsKey)
+        let noDetail = fit(room: 189)
+        #expect(!noDetail.showsNote && !noDetail.showsDetail && noDetail.showsKey)
+        let nothing = fit(room: 79)
+        #expect(!nothing.showsNote && !nothing.showsDetail && !nothing.showsKey)
+    }
+
+    @Test("A quiet exit has no code and time to give way")
+    func noDetail() {
+        let quiet = ExitStrip.Fit(room: 230, note: 150, detail: 0, key: 80)
+        #expect(quiet.showsNote && quiet.showsKey)
+    }
+}
+
+@MainActor
+@Suite("What the exit strip says")
+struct ExitStripShownTests {
+    private let date = Date(timeIntervalSince1970: 1_800_000_000)
+    private var time: String { date.formatted(date: .omitted, time: .shortened) }
+
+    @Test("An agent that exited with code 0 shows no code and no time")
+    func quietExit() {
+        let shown = ExitStrip.Shown.exited(PaneExit(code: 0, date: date), of: .claude)
+        #expect(shown == ExitStrip.Shown(lead: .mark(.claude), title: "claude exited", detail: ""))
+    }
+
+    @Test("An agent that exited with another code shows the code and the time")
+    func failedExit() {
+        let shown = ExitStrip.Shown.exited(PaneExit(code: 1, date: date), of: .claude)
+        #expect(shown.detail == "(code 1) · \(time)")
+    }
+
+    @Test("A deleted workspace's agent: green after a merge, the idle ring without one, and the time")
+    func retired() {
+        let main = MergeTarget(branch: "main", folder: URL(filePath: "/repo"), isParent: false)
+        let merged = ExitStrip.Shown.retired(
+            PaneRetirement(workspace: "ring-buffer", mergedInto: main, date: date, batch: UUID())
+        )
+        #expect(
+            merged
+                == ExitStrip.Shown(lead: .dot(.done), title: "ring-buffer merged into main and deleted", detail: time)
+        )
+        let deleted = ExitStrip.Shown.retired(
+            PaneRetirement(workspace: "docs-update", mergedInto: nil, date: date, batch: UUID())
+        )
+        #expect(deleted == ExitStrip.Shown(lead: .dot(.idle), title: "docs-update deleted", detail: time))
+    }
+
+    @Test("A terminal that did not start shows the time of the failure")
+    func startFailed() {
+        let shown = ExitStrip.Shown.startFailed(at: date)
+        #expect(shown == ExitStrip.Shown(lead: .dot(.error), title: "Terminal didn’t start", detail: time))
+    }
+
+    @Test(
+        "However narrow the strip, the note, the code and time, and the key's hint stay clear of the buttons",
+        arguments: [ExitStrip.Kind.paneExited, .retired, .startFailed, .scratchExited]
+    )
+    func clearOfButtons(kind: ExitStrip.Kind) {
+        let strip = ExitStrip(kind)
+        let shown: ExitStrip.Shown =
+            switch kind {
+            case .retired: .retired(PaneRetirement(workspace: "docs", mergedInto: nil, date: date, batch: UUID()))
+            case .startFailed: .startFailed(at: date)
+            case .paneExited, .scratchExited: .exited(PaneExit(code: 1, date: date), of: .claude)
+            }
+        strip.show(shown)
+        for width in stride(from: CGFloat(960), through: 380, by: -20) {
+            strip.frame = NSRect(x: 0, y: 0, width: width, height: PaneMetrics.exitStripHeight)
+            strip.needsLayout = true
+            strip.layoutSubtreeIfNeeded()
+            let buttons = strip.subviews.filter { $0 is ChromeButton }.map(\.frame.minX)
+            let quiet = strip.subviews.filter {
+                !$0.isHidden && !($0 is ChromeButton) && ($0 as? TextLabel)?.stringValue != shown.title
+            }
+            let reach = quiet.map(\.frame.maxX).max() ?? 0
+            #expect(reach > 0 && reach <= (buttons.min() ?? 0), "\(kind) at \(width)")
+        }
+    }
+}
