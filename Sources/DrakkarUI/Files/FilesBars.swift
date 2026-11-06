@@ -456,7 +456,11 @@ package final class SaveFailedBanner: Surface {
 final class ServerPermissionBar: Surface {
     var onStart: (() -> Void)?
     var onNotNow: (() -> Void)?
-    private let icon = PathIconView(PathIconView.warning, size: FilesMetrics.bannerIcon, color: Theme.Color.statusWaiting)
+    private let icon = PathIconView(
+        PathIconView.warning,
+        size: FilesMetrics.bannerIcon,
+        color: Theme.Color.statusWaiting
+    )
     private let message = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textPrimary).wraps(lines: 2)
     private let start = ChromeButton("Start", style: .secondary)
     private let notNow = ChromeButton("Not now", style: .secondary)

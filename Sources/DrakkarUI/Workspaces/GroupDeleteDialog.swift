@@ -298,7 +298,11 @@ final class GroupDeleteDialog {
         func row(_ text: String) -> NSView {
             BoxRow([
                 .init(
-                    view: PathIconView(PathIconView.warning, size: ReviewMetrics.dialogIcon, color: Theme.Color.statusWaiting),
+                    view: PathIconView(
+                        PathIconView.warning,
+                        size: ReviewMetrics.dialogIcon,
+                        color: Theme.Color.statusWaiting
+                    ),
                     width: ReviewMetrics.iconColumn
                 ),
                 .init(view: RichText().add(text, font, Theme.Color.textBody).label(), stretches: true),

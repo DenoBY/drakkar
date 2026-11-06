@@ -86,7 +86,9 @@ extension View {
         return frame(width: width, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
             .background(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).fill(Theme.Color.surfaceChrome.color))
-            .overlay(RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).strokeBorder(Theme.Color.borderControl.color))
+            .overlay(
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.lg).strokeBorder(Theme.Color.borderControl.color)
+            )
             // One shadow for the whole list: without the group each row's fill and text cast their own.
             .compositingGroup()
             .shadow(color: shadow.color.color, radius: shadow.radius, y: shadow.y)

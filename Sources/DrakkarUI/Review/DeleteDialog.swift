@@ -465,7 +465,11 @@ final class DeleteDialog {
         func row(_ text: RichText, review path: URL? = nil) -> NSView {
             var parts: [BoxRow.Part] = [
                 .init(
-                    view: PathIconView(PathIconView.warning, size: ReviewMetrics.dialogIcon, color: Theme.Color.statusWaiting),
+                    view: PathIconView(
+                        PathIconView.warning,
+                        size: ReviewMetrics.dialogIcon,
+                        color: Theme.Color.statusWaiting
+                    ),
                     width: ReviewMetrics.iconColumn
                 ),
                 .init(view: text.label(), stretches: true),
@@ -652,7 +656,11 @@ final class DeleteDialog {
 
 /// The yellow box over the plan when a worktree of the removal is in use.
 private final class BusyBanner: FlippedView, DialogBody {
-    private let icon = PathIconView(PathIconView.warning, size: ReviewMetrics.dialogIcon, color: Theme.Color.statusWaiting)
+    private let icon = PathIconView(
+        PathIconView.warning,
+        size: ReviewMetrics.dialogIcon,
+        color: Theme.Color.statusWaiting
+    )
     private let label: TextLabel
 
     init(text: NSAttributedString) {
