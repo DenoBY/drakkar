@@ -142,8 +142,6 @@ package final class ScratchStore {
     package var status: AgentStatus {
         switch screen {
         case .agentMissing, .didNotStart: .error
-        // A code of 0 is the usual `/exit`: nothing went wrong, and nothing waits for the user.
-        case .ended: pane?.exit?.code == 0 ? .idle : pane?.displayStatus ?? .idle
         default: pane?.displayStatus ?? .idle
         }
     }

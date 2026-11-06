@@ -90,6 +90,38 @@ struct PaneStatusTests {
         #expect(pane.status == .exited(code: 0))
     }
 
+    @Test("An agent that exits with code 0 shows the idle dot everywhere, as an `/exit` does; Restart stays")
+    func cleanExitIsIdle() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let pane = try #require(await agent(harness, in: project, after: .stop))
+        let tab = try #require(project.tab(of: pane))
+        project.paneExited(pane, code: 0)
+        #expect(pane.status == .exited(code: 0))
+        #expect(pane.displayStatus == .idle)
+        #expect(pane.statusWord == "exited")
+        #expect(tab.status == .idle)
+        #expect(project.status == .idle)
+        #expect(project.status(of: project.main) == .idle)
+        #expect(project.counts.failures.isEmpty)
+        #expect(pane.exit?.code == 0)
+    }
+
+    @Test("An agent that exits with another code stays red and counts in the status bar")
+    func failedExitIsRed() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let pane = try #require(await agent(harness, in: project, after: .stop))
+        let tab = try #require(project.tab(of: pane))
+        project.paneExited(pane, code: 1)
+        #expect(pane.displayStatus == .exited(code: 1))
+        #expect(pane.displayStatus.isFailure)
+        #expect(pane.statusWord == "exited")
+        #expect(tab.status == .exited(code: 1))
+        #expect(project.status == .exited(code: 1))
+        #expect(project.counts.failures == ["exited"])
+    }
+
     @Test("Restart of a session that runs in another pane forks it instead of resuming it twice")
     func restartForksRunningSession() async throws {
         let harness = Harness()
