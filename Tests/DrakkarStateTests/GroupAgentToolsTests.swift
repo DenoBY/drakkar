@@ -260,7 +260,8 @@ struct GroupAgentToolsTests {
         try setUp(["api", "web"], fixture)
         let api = try #require(fixture.root.members.first { $0.project.name == "api" })
         let web = try #require(fixture.root.members.first { $0.project.name == "web" })
-        api.updatePreferences { $0.fullSetupCommand = "sleep 20" }
+        // The sleep outlasts the hang guard: only a stop that ends it lets the test finish.
+        api.updatePreferences { $0.fullSetupCommand = "sleep 3600" }
         web.updatePreferences { $0.fullSetupCommand = "echo full > full.txt" }
         let (model, group) = try await group(fixture, "form", projects: ["api", "web"])
         let tools = DrakkarTools(app: fixture.disk.app)
@@ -282,10 +283,7 @@ struct GroupAgentToolsTests {
         )
         #expect(again.text == "form's full setup is already running; call workspace_settings once it ends.")
 
-        let clock = ContinuousClock()
-        let stopped = clock.now
         await fixture.root.stopSetup(at: model.path)
-        #expect(clock.now - stopped < .seconds(10))
         #expect(!fixture.root.runsFullSetup(at: model.path))
         #expect(!fixture.root.runsCommand(at: model.path))
         let apiWorktree = try #require(group.member(of: fixture.disk.repo("ivroshe/api"))).worktree

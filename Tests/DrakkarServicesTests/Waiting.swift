@@ -1,3 +1,4 @@
+import Foundation
 import Synchronization
 import Testing
 
@@ -42,6 +43,26 @@ nonisolated(nonsending) func eventually<S: AsyncSequence & Sendable, T: Sendable
 /// What a reader of a sequence found, for the looks to see.
 private final class Found<T: Sendable>: Sendable {
     let value = Mutex<T?>(nil)
+}
+
+/// Runs `process` to its end and returns what it wrote to a `Pipe` set as its standard output, read
+/// alongside the wait.
+///
+/// The end is awaited, not waited for in `waitUntilExit()`: a thread held there is one the other tests of a
+/// parallel run lack, the main actor itself for a test on it.
+@discardableResult
+nonisolated(nonsending) func runToEnd(_ process: Process) async throws -> Data {
+    let (ended, ending) = AsyncStream<Void>.makeStream()
+    process.terminationHandler = { _ in ending.finish() }
+    try process.run()
+    var output = Data()
+    if let pipe = process.standardOutput as? Pipe {
+        for try await byte in pipe.fileHandleForReading.bytes {
+            output.append(byte)
+        }
+    }
+    for await _ in ended {}
+    return output
 }
 
 /// Fails a test that does not end within `looks` looks, `pause` apart, as `.timeLimit` does by time.

@@ -22,7 +22,7 @@ struct WorktreeEndToEndTests {
         let head = try await disk.commitAll("ws", in: workspace.path)
         let copy = try await disk.addClaudeCopy("agent-a1", base: head, in: repo)
         try disk.write("draft.txt", "draft\n", in: copy)
-        let claude = try disk.startProcess(in: disk.base)
+        let claude = try await disk.startProcess(in: disk.base)
         defer { disk.stopProcess(claude) }
         let start = try await disk.startTime(of: claude)
         try await disk.lockAsClaude(copy, pid: claude, start: start, in: repo)
@@ -67,19 +67,19 @@ struct WorktreeEndToEndTests {
         let project = await disk.open(repo)
         let head = try await disk.git("rev-parse", "HEAD", in: repo)
         let busy = try await disk.addClaudeCopy("agent-busy", base: head, in: repo)
-        let inside = try disk.startProcess(in: busy)
+        let inside = try await disk.startProcess(in: busy)
         defer { disk.stopProcess(inside) }
 
         let gone = try await disk.addClaudeCopy("agent-gone", base: head, in: repo)
         try disk.write("left.txt", "left\n", in: gone)
-        let dead = try disk.startProcess(in: disk.base)
+        let dead = try await disk.startProcess(in: disk.base)
         let deadStart = try await disk.startTime(of: dead)
         disk.stopProcess(dead)
         try await disk.lockAsClaude(gone, pid: dead, start: deadStart, in: repo)
 
         let reused = try await disk.addClaudeCopy("agent-reused", base: head, in: repo)
         try disk.write("left.txt", "left\n", in: reused)
-        let other = try disk.startProcess(in: disk.base)
+        let other = try await disk.startProcess(in: disk.base)
         defer { disk.stopProcess(other) }
         try await disk.lockAsClaude(reused, pid: other, start: "Thu Jan  1 00:00:00 2026", in: repo)
 

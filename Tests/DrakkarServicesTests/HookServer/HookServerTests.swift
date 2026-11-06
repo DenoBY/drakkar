@@ -251,19 +251,17 @@ struct HookServerTests {
         let server = LocalHookServer(token: "t0k", timing: HookServerTiming(copyDeadline: .milliseconds(300)))
         let endpoint = try await server.start()
         let stopped = Mutex(false)
+        // The copy outlasts the hang guard: only the server's own deadline answers the request.
         await server.provideAgentCopyFiles { _ in
             do {
-                try await Task.sleep(for: .seconds(60))
+                try await Task.sleep(for: .seconds(3600))
             } catch {
                 stopped.withLock { $0 = true }
             }
             return true
         }
         let body = Data(#"{"copy":"/tmp/agent-a1"}"#.utf8)
-        let clock = ContinuousClock()
-        let start = clock.now
         #expect(try await post(body, to: endpoint, token: "t0k", route: .copy).0 == 202)
-        #expect(clock.now - start < .seconds(10))
         #expect(await eventually { stopped.withLock { $0 } })
         await server.stop()
     }

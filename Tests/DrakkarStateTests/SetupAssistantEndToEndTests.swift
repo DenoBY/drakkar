@@ -55,7 +55,7 @@ struct SetupAssistantEndToEndTests {
         #expect(project.tab(for: workspace) === workspaceTab)
         #expect(workspaceTab.isOpen)
 
-        let words = try Self.shellWords(of: try #require(pane.command?.command))
+        let words = try await Self.shellWords(of: try #require(pane.command?.command))
         #expect(words.first == "/bin/claude")
         #expect(words.last == Self.hostilePrompt)
         #expect(words.dropLast().last == "--")
@@ -78,7 +78,7 @@ struct SetupAssistantEndToEndTests {
         #expect(first.sessionID != second.sessionID)
         #expect(project.activeTab === project.tab(of: second))
         #expect(project.tabs.filter { $0.customTitle == "workspace setup" }.count == 2)
-        #expect(try Self.shellWords(of: try #require(second.command?.command)).last == "second")
+        #expect(try await Self.shellWords(of: try #require(second.command?.command)).last == "second")
     }
 
     // MARK: From Welcome
@@ -104,7 +104,7 @@ struct SetupAssistantEndToEndTests {
         #expect(tab.workspacePath == project.main.path)
         #expect(tab.customTitle == "workspace setup")
         #expect(await eventually { pane.command != nil })
-        #expect(try Self.shellWords(of: try #require(pane.command?.command)).last == Self.hostilePrompt)
+        #expect(try await Self.shellWords(of: try #require(pane.command?.command)).last == Self.hostilePrompt)
     }
 
     @Test("A project in a folder whose name is shell code starts the request without running it")
@@ -121,7 +121,7 @@ struct SetupAssistantEndToEndTests {
         #expect(await eventually { pane.command != nil })
         #expect(pane.command?.directory == project.main.path)
         #expect(project.tab(of: pane)?.workspacePath == project.main.path)
-        let words = try Self.shellWords(of: try #require(pane.command?.command))
+        let words = try await Self.shellWords(of: try #require(pane.command?.command))
         #expect(words.last == Self.hostilePrompt)
         #expect(words.dropLast().last == "--")
         #expect(Self.injected(in: disk.base).isEmpty)
@@ -152,7 +152,7 @@ struct SetupAssistantEndToEndTests {
         #expect(disk.app.projects.count == 1)
         #expect(await eventually { pane.command != nil })
         #expect(pane.command?.directory == folder.main.path)
-        let words = try Self.shellWords(of: try #require(pane.command?.command))
+        let words = try await Self.shellWords(of: try #require(pane.command?.command))
         #expect(words.last == request)
         #expect(words.dropLast().last == "--")
 
@@ -162,7 +162,7 @@ struct SetupAssistantEndToEndTests {
             + "current settings:\n0 auth: not read yet\n1 xyz-backend: not read yet"
         let second = folder.startSetupAssistant(prompt: all)
         #expect(await eventually { second.command != nil })
-        #expect(try Self.shellWords(of: try #require(second.command?.command)).last == all)
+        #expect(try await Self.shellWords(of: try #require(second.command?.command)).last == all)
         #expect(folder.tabs.filter { $0.customTitle == "workspace setup" }.count == 2)
         #expect(Self.injected(in: disk.base).isEmpty)
         #expect(Self.injected(in: root).isEmpty)
@@ -228,7 +228,7 @@ struct SetupAssistantEndToEndTests {
         await disk.app.useAgent(.claude, at: "/bin/claude")
 
         #expect(await eventually { pane.command != nil })
-        let words = try Self.shellWords(of: try #require(pane.command?.command))
+        let words = try await Self.shellWords(of: try #require(pane.command?.command))
         #expect(words.last == Self.hostilePrompt)
         #expect(words.dropLast().last == "--")
         #expect(words[try #require(words.firstIndex(of: "--session-id")) + 1] == pane.sessionID)
@@ -247,7 +247,7 @@ struct SetupAssistantEndToEndTests {
         project.restart(pane)
 
         #expect(await eventually { pane.command != nil })
-        #expect(try Self.shellWords(of: try #require(pane.command?.command)).last == "set up")
+        #expect(try await Self.shellWords(of: try #require(pane.command?.command)).last == "set up")
     }
 
     @Test("Once the request started, Restart of an exited setup tab does not send it again")
@@ -261,7 +261,7 @@ struct SetupAssistantEndToEndTests {
         project.restart(pane)
 
         #expect(await eventually { pane.generation > generation })
-        let words = try Self.shellWords(of: try #require(pane.command?.command))
+        let words = try await Self.shellWords(of: try #require(pane.command?.command))
         #expect(!words.contains("set up"))
         #expect(!words.contains("--"))
     }
@@ -293,14 +293,14 @@ struct SetupAssistantEndToEndTests {
 
     /// The words `/bin/sh` makes of a pane's command line, by running it with `printf` in place of
     /// `claude`.
-    static func shellWords(of commandLine: String) throws -> [String] {
-        let words = try split(commandLine, shell: "/bin/sh")
+    static func shellWords(of commandLine: String) async throws -> [String] {
+        let words = try await split(commandLine, shell: "/bin/sh")
         // Ghostty may run the command through the login shell; bash must read it the same way.
-        #expect(try split(commandLine, shell: "/bin/bash") == words)
+        #expect(try await split(commandLine, shell: "/bin/bash") == words)
         return words
     }
 
-    private static func split(_ commandLine: String, shell: String) throws -> [String] {
+    private static func split(_ commandLine: String, shell: String) async throws -> [String] {
         let process = Process()
         process.executableURL = URL(filePath: shell)
         let script = "set -- " + commandLine + "\nprintf '%s\\0' \"$@\"\n"
@@ -310,11 +310,8 @@ struct SetupAssistantEndToEndTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         process.currentDirectoryURL = folder
         process.arguments = ["-c", script]
-        let output = Pipe()
-        process.standardOutput = output
-        try process.run()
-        let data = output.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        process.standardOutput = Pipe()
+        let data = try await runToEnd(process)
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false)).isEmpty)
         var words = try #require(String(bytes: data, encoding: .utf8)).components(separatedBy: "\0")
         if words.last == "" { words.removeLast() }

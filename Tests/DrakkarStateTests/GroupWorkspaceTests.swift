@@ -349,7 +349,8 @@ struct GroupWorkspaceTests {
         let (disk, root) = try await plainRoot()
         let api = try #require(root.members.first { $0.project.name == "api" })
         let web = try #require(root.members.first { $0.project.name == "web" })
-        api.updatePreferences { $0.setupCommand = "echo started; sleep 20" }
+        // The sleep outlasts the hang guard: only a stop that ends it lets the test finish.
+        api.updatePreferences { $0.setupCommand = "echo started; sleep 3600" }
         web.updatePreferences { $0.setupCommand = "echo ran > ran.txt" }
         var asked = request(disk, ["api", "web"], in: "ivroshe")
         asked.agent = .claude
@@ -363,13 +364,10 @@ struct GroupWorkspaceTests {
         #expect(await eventually { api.runningSetup(at: apiWorktree) != nil })
         let model = try groupModel(in: root)
         // The row offers Stop setup: its × and the menu item.
-        #expect(root.runningSetup(at: model.path) == "echo started; sleep 20")
+        #expect(root.runningSetup(at: model.path) == "echo started; sleep 3600")
 
-        let clock = ContinuousClock()
-        let stopped = clock.now
         await root.stopSetup(at: model.path)
         await creation.value
-        #expect(clock.now - stopped < .seconds(10))
 
         #expect(!disk.exists(webWorktree.appending(path: "ran.txt")))
         #expect(root.runningSetup(at: model.path) == nil)

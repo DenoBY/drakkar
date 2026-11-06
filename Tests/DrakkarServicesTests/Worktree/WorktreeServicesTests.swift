@@ -85,11 +85,8 @@ struct WorktreeServicesTests {
             "-c", #"cd "$1" || exit 1; /bin/sleep 30 </dev/null >/dev/null 2>&1 & echo $!"#, "sh",
             fixture.workspace.path(percentEncoded: false),
         ]
-        let output = Pipe()
-        shell.standardOutput = output
-        try shell.run()
-        shell.waitUntilExit()
-        let text = String(bytes: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        shell.standardOutput = Pipe()
+        let text = String(bytes: try await runToEnd(shell), encoding: .utf8) ?? ""
         let outside = try #require(Int32(text.trimmingCharacters(in: .whitespacesAndNewlines)))
         defer { kill(outside, SIGTERM) }
 
@@ -151,11 +148,8 @@ struct WorktreeServicesTests {
             "-c", #"cd "$1" || exit 1; /bin/sleep 30 </dev/null >/dev/null 2>&1 & echo $!"#, "sh",
             fixture.workspace.path(percentEncoded: false),
         ]
-        let leftOutput = Pipe()
-        leaving.standardOutput = leftOutput
-        try leaving.run()
-        leaving.waitUntilExit()
-        let left = String(bytes: leftOutput.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        leaving.standardOutput = Pipe()
+        let left = String(bytes: try await runToEnd(leaving), encoding: .utf8) ?? ""
         let outside = try #require(Int32(left.trimmingCharacters(in: .whitespacesAndNewlines)))
         defer { kill(outside, SIGTERM) }
         // The claude that locked the copy, a descendant of this test as a pane's claude is of Drakkar.
@@ -297,7 +291,7 @@ struct WorktreeServicesTests {
         #expect(await occupancy.runningProcesses(among: [pid, Int32.max]) == [pid])
 
         sleeper.terminate()
-        sleeper.waitUntilExit()
+        #expect(await eventually { !sleeper.isRunning })
         #expect(await occupancy.runningProcesses(among: [pid]).isEmpty)
     }
 

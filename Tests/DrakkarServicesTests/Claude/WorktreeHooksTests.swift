@@ -809,22 +809,25 @@ struct WorktreeHooksTests {
         #expect(WorktreeHooks.copyTimeout >= HookServerTiming().copyDeadline.components.seconds + 2)
         let setup = try await Setup()
         try await Self.ignoreClaudeFiles(in: setup)
+        // curl and the copy wait past the hang guard: only Drakkar's own deadline lets the hook end.
+        let script = setup.scripts.create.path(percentEncoded: false)
+        let text = try String(contentsOfFile: script, encoding: .utf8)
+        let deadline = "-m \(WorktreeHooks.copyTimeout) "
+        #expect(text.contains(deadline))
+        try text.replacingOccurrences(of: deadline, with: "-m 3600 ").write(toFile: script, atomically: true, encoding: .utf8)
         let server = LocalHookServer(token: "t0k", timing: HookServerTiming(copyDeadline: .seconds(1)))
         let endpoint = try await server.start()
         let stopped = Mutex(false)
         await server.provideAgentCopyFiles { _ in
             do {
-                try await Task.sleep(for: .seconds(60))
+                try await Task.sleep(for: .seconds(3600))
             } catch {
                 stopped.withLock { $0 = true }
             }
             return true
         }
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
-        let clock = ContinuousClock()
-        let start = clock.now
         let made = try await setup.create(name: "agent-d1", agentWorktrees: folder, pane: "pane-1", hook: endpoint)
-        #expect(clock.now - start < .seconds(20))
         #expect(made.succeeded, "\(made.stderrText)")
         let path = Self.lastLine(made)
         #expect(made.stdoutText == path + "\n")

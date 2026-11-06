@@ -461,9 +461,8 @@ struct LanguageServerLifecycleTests {
         // Several times a pipe buffer, so writes to the server block.
         try await session.synchronize(path: file, text: String(repeating: "x", count: 300_000) + "\n")
         try await session.synchronize(path: file, text: String(repeating: "y", count: 300_000) + "\n")
-        let elapsed = await ContinuousClock().measure { await pool.stopAll() }
-        // Waiting on the blocked writes would never return; the bound only allows for a loaded machine.
-        #expect(elapsed < .seconds(10))
+        // Waiting on the blocked writes would never return: the hang guard fails such a stop.
+        await pool.stopAll()
         #expect(await session.isAlive() == false)
     }
 

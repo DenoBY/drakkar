@@ -323,7 +323,7 @@ extension SubagentCopiesTests {
         fixture.disk.app.busyProcessCheckInterval = .milliseconds(50)
         let path = try await stoppedCopyWithCommit(fixture, id: "k2")
         // Started after the copy's last busy check: only the removal check finds it.
-        let stray = try startStray(in: path)
+        let stray = try await startStray(in: path)
         defer { kill(stray, SIGKILL) }
 
         try await fixture.disk.git("merge", "--ff-only", "--quiet", "drakkar/agent-k2", in: fixture.disk.repo())

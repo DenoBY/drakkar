@@ -34,8 +34,6 @@ extension FilesStore {
     static let autosaveDelay = Duration.milliseconds(1200)
     /// Pause that folds a burst of keystrokes into one diff of the buffer.
     static let changesDelay = Duration.milliseconds(30)
-    /// How long a write runs before the status bar says Saving…; a quick write would only flicker.
-    static let savingIndicatorDelay = Duration.milliseconds(500)
 
     // MARK: - One disk operation at a time
 
@@ -320,8 +318,9 @@ extension FilesStore {
     /// Says Saving… once a write has run for ``savingIndicatorDelay``; the caller cancels the
     /// task when the write ends.
     private func showSavingIfSlow(_ document: EditorDocument) -> Task<Void, Never> {
-        Task { [weak document] in
-            try? await Task.sleep(for: Self.savingIndicatorDelay)
+        let delay = savingIndicatorDelay
+        return Task { [weak document] in
+            try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let document else { return }
             document.saveState = .saving
         }

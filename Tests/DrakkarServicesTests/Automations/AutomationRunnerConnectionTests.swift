@@ -223,19 +223,18 @@ struct AutomationRunnerConnectionTests {
     }
 
     /// What ran in the environment of `request`, by `program` and `arguments`.
-    private static func output(of program: URL, arguments: [String] = [], for request: ProcessRequest) throws -> String
-    {
+    private static func output(
+        of program: URL,
+        arguments: [String] = [],
+        for request: ProcessRequest
+    ) async throws -> String {
         let process = Process()
         process.executableURL = program
         process.arguments = arguments
         process.environment = request.environment
-        let pipe = Pipe()
-        process.standardOutput = pipe
+        process.standardOutput = Pipe()
         process.standardError = FileHandle.nullDevice
-        try process.run()
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        return String(bytes: data, encoding: .utf8) ?? ""
+        return String(bytes: try await runToEnd(process), encoding: .utf8) ?? ""
     }
 
     private static func modes(in folder: URL) throws -> [String: Int] {
@@ -275,7 +274,7 @@ struct AutomationRunnerConnectionTests {
         let keys = keysFolder(of: fixture)
         let calls = Mutex<[AskpassCall]>([])
         let processes = FakeProcessRunner { request in
-            let answer = (try? Self.output(of: fake, for: request)) ?? ""
+            let answer = (try? await Self.output(of: fake, for: request)) ?? ""
             let modes = (try? Self.modes(in: keys)) ?? [:]
             calls.withLock { $0.append(AskpassCall(answer: answer, request: request, modes: modes)) }
             return ProcessResult(status: 0)
@@ -354,15 +353,14 @@ struct AutomationRunnerConnectionTests {
     }
 
     @Test("A real encrypted key opens through the askpass, with OpenSSH's own program and no host")
-    func realKeyOpens() throws {
+    func realKeyOpens() async throws {
         let temp = try TempFolder()
         let key = temp.url.appending(path: "id_ed25519", directoryHint: .notDirectory)
         let keygen = URL(filePath: "/usr/bin/ssh-keygen")
         let made = Process()
         made.executableURL = keygen
         made.arguments = ["-q", "-t", "ed25519", "-a", "1", "-N", Self.phrase, "-f", key.path(percentEncoded: false)]
-        try made.run()
-        made.waitUntilExit()
+        try await runToEnd(made)
         #expect(made.terminationStatus == 0)
         let askpass = try SSHAskpass(passphrase: Self.phrase, in: temp.url)
         defer { askpass.remove() }
@@ -375,7 +373,7 @@ struct AutomationRunnerConnectionTests {
             askpass: askpass.script
         )
 
-        let opened = try Self.output(
+        let opened = try await Self.output(
             of: keygen,
             arguments: ["-y", "-f", key.path(percentEncoded: false)],
             for: request

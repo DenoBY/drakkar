@@ -1031,9 +1031,10 @@ struct WorktreeManagerTests {
     func setupCancelled() async throws {
         var project = try await project()
         // The child in the background stands for a dev server the shell started. It acts only once told to,
-        // so however long a loaded machine takes to cancel, only a child still alive can write `late`.
+        // so however long a loaded machine takes to cancel, only a child still alive can write `late`. The
+        // sleep outlasts the hang guard: only a cancel that stops the command lets the test finish.
         project.preferences.setupCommand =
-            "(while [ ! -e go ]; do sleep 0.1; done; touch late) & touch started; sleep 60"
+            "(while [ ! -e go ]; do sleep 0.1; done; touch late) & touch started; sleep 3600"
         let (url, layout, preferences) = (project.url, project.layout, project.preferences)
         let reported = Mutex<String?>(nil)
         let report: @Sendable (String) -> Void = { command in reported.withLock { $0 = command } }
@@ -1050,7 +1051,6 @@ struct WorktreeManagerTests {
         let marker = folder.appending(path: "started")
         // Cancelled before the setup runs, the creation itself is cancelled: wait until the command started.
         try #require(await eventually { FileManager.default.fileExists(atPath: marker.path()) })
-        let cancelled = ContinuousClock.now
         task.cancel()
         let created = try await task.value
         guard case .cancelled = created.setup else {
@@ -1058,7 +1058,6 @@ struct WorktreeManagerTests {
             return
         }
         #expect(created.workspace.name == "ws-1")
-        #expect(ContinuousClock.now - cancelled < .seconds(30))
         #expect(reported.withLock { $0 } == project.preferences.setupCommand)
         #expect(FileManager.default.createFile(atPath: folder.appending(path: "go").path(), contents: nil))
         try await Task.sleep(for: .seconds(3))

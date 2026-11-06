@@ -91,7 +91,9 @@ struct ClaudeHeadlessRunTests {
             locator: LoginShellClaudeLocator(runner: FakeProcessRunner()),
             writeHookFiles: { _ in throw PersistenceError.writeFailed(path: "", reason: "not used") },
             statusLineCommand: { nil },
-            runner: SystemProcessRunner(environment: inherited)
+            runner: SystemProcessRunner(environment: inherited),
+            // The fake `claude` is a script, slower to start under a loaded parallel run than the real one.
+            versionTimeout: .seconds(600)
         )
     }
 

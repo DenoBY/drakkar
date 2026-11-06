@@ -327,7 +327,7 @@ struct WorktreeEdgeCaseTests {
         let project = await disk.open(repo)
         let workspace = try await disk.newWorkspace(in: project)
         for tab in project.tabs(for: workspace) { project.removeTab(tab) }
-        let sleeper = try disk.startProcess(in: workspace.path)
+        let sleeper = try await disk.startProcess(in: workspace.path)
         defer { disk.stopProcess(sleeper) }
         let review = disk.center.store(for: project)
         await review.beginDelete(workspace)
@@ -374,7 +374,7 @@ struct WorktreeEdgeCaseTests {
         let project = await disk.open(disk.repo())
         let workspace = try await disk.newWorkspace(in: project)
         #expect(!project.tabs(for: workspace).isEmpty)
-        let server = try disk.startProcess(in: workspace.path)
+        let server = try await disk.startProcess(in: workspace.path)
         defer { disk.stopProcess(server) }
         let review = disk.center.store(for: project)
         await review.beginDelete(workspace)
@@ -523,7 +523,7 @@ struct WorktreeEdgeCaseTests {
         await project.refreshGit()
         #expect(project.agentWorktrees(of: project.main).map(\.folderName).sorted() == ["agent-p0", "agent-p1"])
 
-        let claude = try disk.startProcess(in: disk.base)
+        let claude = try await disk.startProcess(in: disk.base)
         let start = try await disk.startTime(of: claude)
         try await disk.lockAsClaude(copy, pid: claude, start: start, in: repo)
         try disk.writeSession(pid: claude, cwd: second.path.appending(path: "src"), start: start)

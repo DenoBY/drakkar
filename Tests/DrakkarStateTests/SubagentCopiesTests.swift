@@ -1036,7 +1036,7 @@ struct SubagentCopiesTests {
         fixture.disk.app.busyProcessCheckInterval = .milliseconds(50)
         send(fixture, .subagentStart, subagent: "a67")
         let path = try await makeCopy(fixture, name: "agent-a67")
-        let stray = try startStray(in: path)
+        let stray = try await startStray(in: path)
         defer { kill(stray, SIGKILL) }
         await fixture.project.refreshGit()
         send(fixture, .subagentStop, subagent: "a67")
@@ -1050,15 +1050,12 @@ struct SubagentCopiesTests {
     }
 
     /// Starts `sleep` in `folder` as a process left behind: launchd's child, not the test's.
-    func startStray(in folder: String) throws -> pid_t {
+    func startStray(in folder: String) async throws -> pid_t {
         let shell = Process()
         shell.executableURL = URL(filePath: "/bin/sh")
         shell.arguments = ["-c", #"cd "$1" && (/bin/sleep 600 </dev/null >/dev/null 2>&1 & echo $!)"#, "sh", folder]
-        let output = Pipe()
-        shell.standardOutput = output
-        try shell.run()
-        shell.waitUntilExit()
-        let text = String(bytes: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        shell.standardOutput = Pipe()
+        let text = String(bytes: try await runToEnd(shell), encoding: .utf8) ?? ""
         return try #require(pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)))
     }
 
