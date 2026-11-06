@@ -50,7 +50,9 @@ enum ClaudeHeadlessSettings {
     /// next step waits for Allow.
     private static func sandbox(of place: ClaudeHeadlessPlace) throws(AgentHeadlessRefusal) -> Sandbox {
         guard (place.data as NSString).deletingLastPathComponent == place.folder else {
-            throw refusal("The agent's commands can't be limited to its data folder: it is not right inside the folder.")
+            throw refusal(
+                "The agent's commands can't be limited to its data folder: it is not right inside the folder."
+            )
         }
         let dataName = (place.data as NSString).lastPathComponent
         let reserved = [Automation.fileName, Automation.promptFileName, AgentHeadlessRequest.skillsFolderName]
@@ -83,7 +85,7 @@ enum ClaudeHeadlessSettings {
         var sandbox: Sandbox?
     }
 
-    /// Reading and writing outside the run's folders, for `claude`'s own tools and inside the sandbox.
+    /// Reading and writing outside the run's folders, blocked for the tools of `claude` and inside the sandbox.
     private struct Permissions: Encodable {
         var blockReadsOutsideWorkingDirectories = true
         var blockWritesOutsideWorkingDirectories = true

@@ -95,7 +95,7 @@ struct AutomationsPageTests {
         )
         #expect(
             rows == [
-                .init("Commands: only git log, git show", in: .added),
+                .init("Commands: only git log, git show, writing only to data/", in: .added),
                 .init("Web search", in: .added),
                 .init("tool prod.exec", in: .added),
                 .init("automation.json", in: .changed),
@@ -115,7 +115,9 @@ struct AutomationsPageTests {
                 ]
             )
         )
-        #expect(more.first == .init("Commands: only git log, git show, git diff", in: .added))
+        #expect(
+            more.first == .init("Commands: only git log, git show, git diff, writing only to data/", in: .added)
+        )
         let fewer = AutomationsPage.allowRows(
             request(
                 changes: [json],
@@ -123,7 +125,12 @@ struct AutomationsPageTests {
                 removed: [.init(kind: .tool, value: "bash(git show)")]
             )
         )
-        #expect(fewer == [.init("Commands: only git log", in: .added), .init("automation.json", in: .changed)])
+        #expect(
+            fewer == [
+                .init("Commands: only git log, writing only to data/", in: .added),
+                .init("automation.json", in: .changed),
+            ]
+        )
         let any = AutomationsPage.allowRows(
             request(
                 changes: [json],
@@ -132,7 +139,10 @@ struct AutomationsPageTests {
             )
         )
         #expect(
-            any == [.init("Commands: any command on this Mac", in: .added), .init("automation.json", in: .changed)]
+            any == [
+                .init("Commands: any command, writing only to data/", in: .added),
+                .init("automation.json", in: .changed),
+            ]
         )
         let off = AutomationsPage.allowRows(
             request(
@@ -143,7 +153,7 @@ struct AutomationsPageTests {
         )
         #expect(
             off == [
-                .init("Commands: only git log", in: .removed),
+                .init("Commands: only git log, writing only to data/", in: .removed),
                 .init("Web fetch", in: .removed),
                 .init("automation.json", in: .changed),
             ]
@@ -164,7 +174,8 @@ struct AutomationsPageTests {
         )
         #expect(
             rows == [
-                .init("tool logs.search", in: .added), .init("Commands: only git log", in: .added),
+                .init("tool logs.search", in: .added),
+                .init("Commands: only git log, writing only to data/", in: .added),
                 .init("Subagents", in: .added), .init("script scripts/a.py", in: .added),
             ]
         )
@@ -179,7 +190,7 @@ struct AutomationsPageTests {
         )
         #expect(
             AutomationsPage.allowRows(request(runs: runs))
-                == [.init("tool logs.search"), .init("Commands: any command on this Mac")]
+                == [.init("tool logs.search"), .init("Commands: any command, writing only to data/")]
         )
     }
 

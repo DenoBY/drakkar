@@ -199,7 +199,7 @@ struct AutomationToolsTab: View {
             .accessibilityValue(commands == .off ? "off" : "on")
             switch commands {
             case .off:
-                commandsWords("Run commands on this Mac", color: Theme.Color.textMuted)
+                commandsWords("Run commands on this Mac; they write only to data/", color: Theme.Color.textMuted)
             case .any:
                 commandsWords("Any command on this Mac", color: Theme.Color.textBody)
             case .only(let list):

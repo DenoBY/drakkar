@@ -60,7 +60,6 @@ enum ClaudeHeadlessCommand {
     /// The `claude` name of the tool that starts subagents.
     static let subagentsTool = "Agent"
 
-
     /// Returns the arguments of a run.
     ///
     /// - Parameters:

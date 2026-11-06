@@ -105,8 +105,9 @@ struct ClaudeStreamParser: Sendable {
         return ending == nil ? "The agent ended without telling how its run went." : nil
     }
 
-    /// The failure of a run whose commands need the sandbox, with `claude`'s reason but not its advice to run
-    /// without one.
+    /// The failure of a run whose commands need the sandbox.
+    ///
+    /// It keeps the reason `claude` gives, not its advice to run without the sandbox.
     private static func sandboxFailure(detail: String) -> String {
         var reason = ""
         if let start = detail.range(of: "\(sandboxUnavailableText): ") {

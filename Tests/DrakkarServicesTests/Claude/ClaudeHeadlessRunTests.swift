@@ -176,7 +176,9 @@ struct ClaudeHeadlessRunTests {
         request.tools = [.subagents, .webFetch, .webSearch]
         _ = try await run(request)
         #expect(
-            try fixture.values(after: "--tools") == ["Read,Edit,Write,Skill,Glob,Grep,ToolSearch,Agent,WebFetch,WebSearch"]
+            try fixture.values(after: "--tools") == [
+                "Read,Edit,Write,Skill,Glob,Grep,ToolSearch,Agent,WebFetch,WebSearch"
+            ]
         )
         #expect(try fixture.values(after: "--allowedTools").prefix(3) == ["Agent", "WebFetch", "WebSearch"])
     }
@@ -199,7 +201,9 @@ struct ClaudeHeadlessRunTests {
             "allowUnsandboxedCommands": false,
             "autoAllowBashIfSandboxed": false,
             "filesystem": [
-                "denyWrite": .array((denied.map { "\(folder)/\($0)" } + [FilePaths.realPath(of: project)]).map(JSONValue.string)),
+                "denyWrite": .array(
+                    (denied.map { "\(folder)/\($0)" } + [FilePaths.realPath(of: project)]).map(JSONValue.string)
+                ),
                 "allowWrite": .array([.string("\(folder)/data")]),
             ],
             "network": ["allowedDomains": ["*"]],
@@ -243,7 +247,8 @@ struct ClaudeHeadlessRunTests {
     )
     func sandboxUnavailable(asResult: Bool) async throws {
         let fixture = try Fixture()
-        let message = "Sandbox required but unavailable: sandbox is enabled but unavailable in this session. "
+        let message =
+            "Sandbox required but unavailable: sandbox is enabled but unavailable in this session. "
             + "Set sandbox.failIfUnavailable=false to allow unsandboxed execution."
         let line =
             #"{"type":"result","subtype":"error_during_execution","is_error":true,"errors":[""#

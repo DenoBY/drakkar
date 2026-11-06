@@ -612,7 +612,8 @@ enum AutomationsSettingsScenario {
             try s.check(!run.isEnabled, "Run now inactive", got: "active")
             _ = try s.ui.accessibleButton("Allow", in: settings)
             try requireAllowRows([
-                "Added", "Commands: only git log, git show", "Web search", "Changed", "PROMPT.md", Automation.fileName,
+                "Added", "Commands: only git log, git show, writing only to data/", "Web search", "Changed",
+                "PROMPT.md", Automation.fileName,
             ])
         }
         await s.shot("waiting", of: settings)
@@ -918,7 +919,11 @@ enum AutomationsSettingsScenario {
             try s.user.press(try s.ui.accessibleSwitch("Commands", in: settings))
         } expect: {
             try requireCommands([])
-            try s.check(s.ui.showsText("Run commands on this Mac", in: settings), "Commands off", got: "not there")
+            try s.check(
+                s.ui.showsText("Run commands on this Mac; they write only to data/", in: settings),
+                "Commands off",
+                got: "not there"
+            )
         }
 
         try await s.step("Click the box of Commands again") {

@@ -610,12 +610,12 @@ package enum AutomationsPage {
         return left == right
     }
 
-    /// `Commands: only git log, git show`; `nil` for commands off.
+    /// `Commands: only git log, git show, writing only to data/`; `nil` for commands off.
     private static func commandsText(_ commands: AutomationCommands) -> String? {
         switch commands {
         case .off: nil
-        case .any: "Commands: any command on this Mac"
-        case .only(let list): "Commands: only \(list.joined(separator: ", "))"
+        case .any: "Commands: any command, writing only to data/"
+        case .only(let list): "Commands: only \(list.joined(separator: ", ")), writing only to data/"
         }
     }
 
