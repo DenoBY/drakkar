@@ -92,9 +92,9 @@ enum NotificationsScenario {
         try await s.step("Click the bell") {
             try s.user.press(try bell(in: window, s: s))
         } expect: {
-            // A row of the history names the tab, its group the project.
+            // A row of the history names the project and the tab, as the notice did.
             let row = try historyRow("Task deleted", in: window, s: s)
-            _ = try s.ui.label("Backlog · \(taskTitle)", in: window, inside: row)
+            _ = try s.ui.label("shop · Backlog · \(taskTitle)", in: window, inside: row)
             _ = try s.ui.button("Undo", in: window, inside: row)
             try ScenarioCheckFailure.requireEqual(try bell(in: window, s: s).title, "", "the bell's count")
         }

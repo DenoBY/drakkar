@@ -136,7 +136,7 @@ package final class NoticeView: Surface {
         count.stringValue = face.count > 1 ? "×\(face.count)" : ""
         closeButton.isHidden = isRow
         time.isHidden = !isRow
-        text = Self.textLabel(of: face, inRow: isRow)
+        text = Self.textLabel(of: face)
         alert = face.alert.map { Self.wrapping([Run($0, color: Theme.Color.statusError)], lines: 0) }
         links = face.links.map { item in
             switch item {
@@ -363,9 +363,9 @@ package final class NoticeView: Surface {
     // MARK: - Text
 
     /// `project · tab · text`: the place in the body colour, the text muted, or a command in the monospaced
-    /// font; a history row names only the tab.
-    private static func textLabel(of face: NoticeFace, inRow: Bool) -> TextLabel? {
-        let place = (inRow ? [face.tab] : [face.project, face.tab]).compactMap(\.self).filter { !$0.isEmpty }
+    /// font.
+    private static func textLabel(of face: NoticeFace) -> TextLabel? {
+        let place = [face.project, face.tab].compactMap(\.self).filter { !$0.isEmpty }
         let told = face.text.flatMap { $0.isEmpty ? nil : $0 }
         guard !place.isEmpty || told != nil else { return nil }
         var runs: [Run] = []

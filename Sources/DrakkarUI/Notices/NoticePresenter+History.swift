@@ -13,7 +13,7 @@ struct NoticeHistoryRow {
 
 /// The rows of the history: what it shows of the notices it keeps, which stay as they are.
 extension NoticePresenter {
-    /// Returns the rows of `notices` of one group, newest first: a removal of a merged workspace takes in the merge
+    /// Returns the rows of `notices`, newest first as they come: a removal of a merged workspace takes in the merge
     /// it follows, and rows that say the same one after another show as one with ×N.
     func historyRows(of notices: [Notice]) -> [NoticeHistoryRow] {
         var rows: [NoticeHistoryRow] = []

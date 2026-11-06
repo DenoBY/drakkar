@@ -2,15 +2,12 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// Sizes of the history popover: as wide as a notice, `padding: 6px`, at most 470 tall; a group header 28 tall
-/// and 4 below what is above it; 2 under a pinned problem; a 1-point line between the rows of a group, in line
-/// with their text; the empty state `padding: 28px 16px; gap: 4px`.
+/// Sizes of the history popover: as wide as a notice, `padding: 6px`, at most 470 tall; 2 under a pinned problem;
+/// a 1-point line between the rows, in line with their text; the empty state `padding: 28px 16px; gap: 4px`.
 private enum HistoryMetrics {
     static let width = Metrics.noticeWidth
     static let maxHeight = Scale.length(470)
     static let padding = DesignTokens.Space.s6
-    static let headerHeight = Scale.length(28)
-    static let headerGap = DesignTokens.Space.s4
     static let pinnedGap = DesignTokens.Space.s2
     static let lineHeight: CGFloat = 1
     static let lineInset = DesignTokens.Space.s8
@@ -29,9 +26,8 @@ private enum HistoryKey {
 
 /// The history behind the bell in the title bar.
 ///
-/// The unsolved problems are pinned on top, then what Drakkar told, a group per project with the latest event's
-/// group first and the newest row first in each; Drakkar's own notices are the group APP. Rows that say the same
-/// one after another show as one with ×N, and a merge shows as one row with the removal of its workspace that
+/// The unsolved problems are pinned on top, then what Drakkar told, newest first; a row names its project as the
+/// notice did. Rows that say the same one after another show as one with ×N, and a merge shows as one row with the removal of its workspace that
 /// followed (``NoticePresenter/historyRows(of:)``).
 ///
 /// Opening it zeroes the bell's count; closing it takes the rings off the missed rows. A link that leads
@@ -45,7 +41,6 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
     private var items: [Item] = []
     /// The rows on show, by notice or problem, kept while they look the same.
     private var rows: [String: NoticeView] = [:]
-    private var headers: [String: MenuHeaderView] = [:]
     /// The lines between rows, by the row under them.
     private var lines: [String: Surface] = [:]
     private var empty: EmptyHistoryView?
@@ -57,14 +52,12 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
     /// One line of the popover.
     private enum Item {
         case row(key: String, view: NoticeView, isPinned: Bool)
-        case header(String, view: MenuHeaderView)
         case line(Surface)
         case empty(EmptyHistoryView)
 
         var view: NSView {
             switch self {
             case .row(_, let view, _): view
-            case .header(_, let view): view
             case .line(let view): view
             case .empty(let view): view
             }
@@ -145,7 +138,6 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
     private struct Pass {
         var items: [Item] = []
         var rows: [String: NoticeView] = [:]
-        var headers: [String: MenuHeaderView] = [:]
         var lines: [String: Surface] = [:]
         var changed = false
     }
@@ -160,7 +152,6 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
         for view in content.subviews where !kept.contains(ObjectIdentifier(view)) { view.removeFromSuperview() }
         for view in order where view.superview !== content { content.addSubview(view) }
         rows = pass.rows
-        headers = pass.headers
         lines = pass.lines
         items = pass.items
         if pass.changed { layoutContent() }
@@ -169,19 +160,17 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
     /// The unsolved problems, pinned on top with the links that solve them.
     private func addProblems(to pass: inout Pass) {
         for problem in store.noticeCenter.problems {
-            var face = presenter.face(of: problem)
-            // A row names no project, which a problem of the app needs on its second line.
-            if face.tab == nil { face.tab = face.project }
+            let face = presenter.face(of: problem)
             let style = NoticeView.Style.historyRow(time: nil, isMissed: false, isPinned: true)
             addRow("problem:\(problem.id)", face, style: style, isPinned: true, to: &pass)
         }
     }
 
-    /// The rows of the history under their projects' headers, or the empty state.
+    /// The rows of the history, newest first, or the empty state.
     private func addHistory(to pass: inout Pass) {
         let center = store.noticeCenter
-        let groups = Self.groups(of: center.history)
-        guard !groups.isEmpty else {
+        let history = center.history.sorted { $0.updatedAt > $1.updatedAt }
+        guard !history.isEmpty else {
             if empty == nil { pass.changed = true }
             let view = empty ?? EmptyHistoryView()
             empty = view
@@ -191,16 +180,11 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
         if empty != nil { pass.changed = true }
         empty = nil
         let now = center.now
-        for group in groups {
-            let header = headers[group.name] ?? Self.header(group.name)
-            pass.headers[group.name] = header
-            pass.items.append(.header(group.name, view: header))
-            for (index, row) in presenter.historyRows(of: group.notices).enumerated() {
-                if index > 0 { addLine(above: row.key, to: &pass) }
-                let age = ShortAge.text(since: Date(timeIntervalSinceNow: -Self.seconds(now - row.updatedAt)))
-                let style = NoticeView.Style.historyRow(time: age, isMissed: row.isMissed, isPinned: false)
-                addRow(row.key, row.face, style: style, isPinned: false, to: &pass)
-            }
+        for (index, row) in presenter.historyRows(of: history).enumerated() {
+            if index > 0 { addLine(above: row.key, to: &pass) }
+            let age = ShortAge.text(since: Date(timeIntervalSinceNow: -Self.seconds(now - row.updatedAt)))
+            let style = NoticeView.Style.historyRow(time: age, isMissed: row.isMissed, isPinned: false)
+            addRow(row.key, row.face, style: style, isPinned: false, to: &pass)
         }
     }
 
@@ -235,27 +219,6 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
         pass.items.append(.row(key: key, view: view, isPinned: isPinned))
     }
 
-    private static func header(_ name: String) -> MenuHeaderView {
-        MenuHeaderView(title: name, glyph: nil, glyphColor: Theme.Color.textMuted, icon: nil, trailing: nil)
-    }
-
-    /// The history's rows by project, the group with the latest event first, the newest row first in each.
-    private static func groups(of history: [Notice]) -> [(name: String, notices: [Notice])] {
-        var order: [URL?] = []
-        var byProject: [URL?: [Notice]] = [:]
-        for notice in history {
-            let project = notice.source.project
-            if byProject[project] == nil { order.append(project) }
-            byProject[project, default: []].append(notice)
-        }
-        let groups: [(name: String, notices: [Notice])] = order.map { project in
-            let notices = (byProject[project] ?? []).sorted { $0.updatedAt > $1.updatedAt }
-            let name = project.map { notices.first?.source.projectName ?? $0.lastPathComponent } ?? "APP"
-            return (name: name.uppercased(), notices: notices)
-        }
-        return groups.sorted { ($0.notices.first?.updatedAt ?? .now) > ($1.notices.first?.updatedAt ?? .now) }
-    }
-
     private static func seconds(_ duration: Duration) -> TimeInterval {
         let (seconds, attoseconds) = duration.components
         return TimeInterval(seconds) + TimeInterval(attoseconds) / 1e18
@@ -271,10 +234,6 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
                 let height = view.fittingHeight(width: width)
                 view.frame = NSRect(x: 0, y: y, width: width, height: height)
                 y += height + (isPinned ? HistoryMetrics.pinnedGap : 0)
-            case .header(_, let view):
-                y += HistoryMetrics.headerGap
-                view.frame = NSRect(x: 0, y: y, width: width, height: HistoryMetrics.headerHeight)
-                y += HistoryMetrics.headerHeight
             case .line(let view):
                 let inset = HistoryMetrics.lineInset
                 view.frame = NSRect(x: inset, y: y, width: width - inset * 2, height: HistoryMetrics.lineHeight)

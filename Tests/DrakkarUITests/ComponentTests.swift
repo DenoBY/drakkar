@@ -472,7 +472,7 @@ struct NoticeViewTests {
         #expect(laidOut(face(text: "Install it with brew install gopls", links: ["Copy command"])).frame.height > 64)
     }
 
-    @Test("The place leads the text: the project and the tab, then what it tells")
+    @Test("The place leads the text: the project and the tab, then what it tells, in the stack and the history")
     func placeLeadsText() throws {
         var face = face(text: "swift test --filter Notice")
         face.project = "drakkar"
@@ -480,7 +480,7 @@ struct NoticeViewTests {
         let notice = laidOut(face)
         _ = try label("drakkar · fix-reattach · swift test --filter Notice", in: notice)
         let row = laidOut(face, style: .historyRow(time: "3m", isMissed: false, isPinned: false))
-        _ = try label("fix-reattach · swift test --filter Notice", in: row)
+        _ = try label("drakkar · fix-reattach · swift test --filter Notice", in: row)
     }
 
     @Test("A text of a line per project starts under the title and the card holds every line")

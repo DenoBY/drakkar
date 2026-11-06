@@ -19,7 +19,7 @@ enum NoticeHistoryScenario {
         summary:
             "claude's child workspace form merges into its parent and Drakkar removes it after its claude stops; a "
             + "long history behind it: the bell is orange with the count, the history opens at its top with a line "
-            + "between the rows of a group; claude finished twice shows once with ×2; the merge and the removal "
+            + "between the rows; claude finished twice shows once with ×2; the merge and the removal "
             + "show as one row with Undo and View in Git log; Undo brings form back for good and the row says Undone"
     ) { s in
         let repo = try await s.prepare("Make shop that keeps .claude out of git, with the skill its children take") {
@@ -109,7 +109,7 @@ enum NoticeHistoryScenario {
         try ScenarioCheckFailure.requireEqual(scroll.contentView.bounds.minY, 0, "the scroll position")
 
         let lines = content.subviews.filter { $0 is Surface && !($0 is NoticeView) }
-        // One group: a line between each two rows.
+        // A line between each two rows.
         try ScenarioCheckFailure.requireEqual(lines.count, rows.count - 1, "the lines between the rows")
 
         // form's claude finished too, in a tab of its own.

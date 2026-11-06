@@ -131,7 +131,7 @@ struct NotificationsBellTests {
         #expect(bell.toolTip == "Notifications")
     }
 
-    @Test("The history opens under the bell, pinned problem first, then groups by project, and closes on Esc")
+    @Test("The history opens under the bell, pinned problem first, then the newest first, and closes on Esc")
     func historyPopover() async throws {
         let fixture = try await BellFixture()
         defer { fixture.remove() }
@@ -154,11 +154,14 @@ struct NotificationsBellTests {
 
         let shown = Self.texts(in: menu)
         let pinned = try #require(shown.firstIndex { $0.contains("lost touch") })
-        let app = try #require(shown.firstIndex(of: "APP"))
-        let project = try #require(shown.firstIndex(of: "DRAKKAR"))
-        #expect(pinned < min(app, project))
-        // The welcome came last: its group is first.
-        #expect(app < project)
+        let welcome = try #require(shown.firstIndex(of: "Welcome back"))
+        let build = try #require(shown.firstIndex(of: "Build finished"))
+        #expect(pinned < welcome)
+        // The welcome came last: it is first, though of no project.
+        #expect(welcome < build)
+        // No headers: the row names its project, as the notice did.
+        #expect(!shown.contains("APP") && !shown.contains("DRAKKAR"))
+        #expect(shown.contains { $0.hasPrefix("drakkar · ") })
 
         menu.cancelOperation(nil)
         await fixture.settle()
@@ -269,7 +272,7 @@ struct TitleBarLiveButtonsTests {
 @MainActor
 @Suite("The rows of the history behind the bell")
 struct NoticeHistoryRowsTests {
-    @Test("A long history opens at its top, with a line between the rows of a group and none under a header")
+    @Test("A long history opens at its top, with a line between each two rows")
     func longHistoryOpensAtTheTop() async throws {
         let fixture = try await BellFixture()
         defer { fixture.remove() }
