@@ -801,6 +801,30 @@ struct AutomationToolBrokerTests {
         #expect(unknown.isError && unknown.text.contains("no connection NOPE"), "\(unknown.text)")
         #expect(store.entry(named: "fresh") == nil)
     }
+
+    @Test("A renamed connection's waiting change still names the agent that proposed it, by new_name or by the page")
+    func renameKeepsAuthor() async throws {
+        let setup = try await setup()
+        let store = setup.fixture.connections
+        _ = await setup.call(
+            AutomationMCPTools.connectionSave,
+            ["name": "tracker", "kind": "mcp", "server": ["url": "https://tracker.example/mcp"]],
+            agent: setup.scratchAgent
+        )
+        let renamed = await setup.call(
+            AutomationMCPTools.connectionSave,
+            ["name": "tracker", "new_name": "issues"],
+            agent: setup.mainAgent
+        )
+        #expect(try json(renamed)["waits_for_allow"]?.boolValue == true, "\(renamed.text)")
+        let byTool = try #require(store.entry(named: "issues"))
+        #expect(store.author(of: byTool)?.place == ScratchStore.name)
+
+        try await store.rename("issues", to: "logs")
+        let byPage = try #require(store.entry(named: "logs"))
+        #expect(byPage.change == .added)
+        #expect(store.author(of: byPage)?.place == ScratchStore.name)
+    }
 }
 
 extension String {

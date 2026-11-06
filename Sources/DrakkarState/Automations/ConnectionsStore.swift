@@ -445,12 +445,14 @@ package final class ConnectionsStore {
         to newName: String,
         whenRenamed: () -> Void = {}
     ) async throws(AutomationActionError) {
-        guard let config = services?.connections else { throw .noSuchAutomation }
+        guard let services else { throw .noSuchAutomation }
+        let waiting = entry(named: name).flatMap { $0.change == nil ? nil : $0.current }
         do throws(ConnectionsConfigError) {
-            try await config.rename(name, to: newName)
+            try await services.connections.rename(name, to: newName)
         } catch {
             throw .refused(reason: error.description)
         }
+        if let waiting { await noteRename(of: waiting, to: newName, in: services.folder) }
         keepValues(of: newName)
         checks[name]?.cancel()
         checks[name] = nil
@@ -465,6 +467,22 @@ package final class ConnectionsStore {
         await refresh()
         whenRenamed()
         await followRename(of: name, to: newName)
+    }
+
+    /// Keeps the agent named on a renamed connection's waiting change: the note goes by the connection's name.
+    private func noteRename(of connection: Connection, to newName: String, in folder: AppSupportFolder) async {
+        let log = AgentChangeLog(folder: folder)
+        let failure: PersistenceError? = await readingFiles {
+            do throws(PersistenceError) {
+                try log.noteRename(of: connection, to: newName)
+                return nil
+            } catch {
+                return error
+            }
+        }
+        if let failure {
+            Self.log.error("A renamed change lost who saved it: \(String(describing: failure), privacy: .private)")
+        }
     }
 
     /// Keeps the automations that use a renamed connection working: their tools and secret go by its name.

@@ -68,6 +68,24 @@ package struct AgentChangeLog: Sendable {
         }
     }
 
+    /// Moves the note on a renamed connection to its new name, if the agent's version is what was renamed.
+    ///
+    /// - Parameters:
+    ///   - connection: The settings under the old name, as they were renamed.
+    ///   - newName: The new name.
+    /// - Throws: `PersistenceError.writeFailed`.
+    package func noteRename(of connection: Connection, to newName: String) throws(PersistenceError) {
+        try file.update { changes in
+            // A note left under the new name was for another connection.
+            changes.connections[newName] = nil
+            guard let note = changes.connections.removeValue(forKey: connection.name),
+                note.version == Self.digest(of: connection)
+            else { return }
+            let renamed = Connection(name: newName, kind: connection.kind)
+            changes.connections[newName] = .init(version: Self.digest(of: renamed), author: note.author)
+        }
+    }
+
     /// Returns who saved each of the versions, for those an agent saved as they are.
     ///
     /// - Parameter versions: The hash of each automation.
