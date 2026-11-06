@@ -203,6 +203,8 @@ final class FakeGit: GitClient, Sendable {
         .merged(head: "", uncommitted: .nothingToRestore)
     }
 
+    func mergeStashReason(_ branch: String, in repository: URL) async throws -> MergeStashReason? { nil }
+
     func mergeWithoutCheckout(
         _ branch: String,
         into target: String,

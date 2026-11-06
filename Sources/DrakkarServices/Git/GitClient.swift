@@ -303,6 +303,13 @@ package protocol GitClient: Sendable {
         in repository: URL
     ) async throws -> MergeOutcome
 
+    /// Returns why a merge of `branch` into the branch checked out in `repository` puts the folder's
+    /// uncommitted changes into the stash, as ``merge(_:named:strategy:uncommitted:in:)`` with `stashed` does.
+    ///
+    /// - Returns: The reason; `nil` when the merge leaves them where they are, there are none, or it stops on
+    ///   a conflict before anything changes.
+    func mergeStashReason(_ branch: String, in repository: URL) async throws -> MergeStashReason?
+
     /// Merges `branch` into the local branch `target`, checked out nowhere, without a working copy.
     ///
     /// git's trial merge writes the merged tree (`merge-tree --write-tree`), `commit-tree` makes the merge

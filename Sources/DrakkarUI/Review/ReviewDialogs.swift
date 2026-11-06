@@ -206,9 +206,9 @@ private final class MergeDialog {
             "Checked for conflicts first, \(facts.target) is not touched until it is clean. \(facts.target) is "
                 + "not checked out anywhere, so the merge is written without a folder."
         } else if facts.uncommittedInTarget > 0 {
-            "Checked for conflicts first, \(facts.target) is not touched until it is clean. Your "
-                + ReviewNaming.plural(facts.uncommittedInTarget, "uncommitted change", "uncommitted changes")
-                + " in \(facts.target) are put aside and come back after the merge."
+            "Checked for conflicts first, \(facts.target) is not touched until it is clean. Your uncommitted "
+                + "changes in \(facts.target) stay in place. If the merge changes a file among them, or some are "
+                + "staged, all of them are put aside and come back after it."
         } else {
             "Checked for conflicts first, \(facts.target) is not touched until it is clean."
         }

@@ -404,6 +404,37 @@ struct GroupFinishTests {
         #expect(report.projects.first?.state == .putBack)
     }
 
+    @Test("A merge whose main checkout has uncommitted changes is refused while main's agent works; nothing goes in")
+    func refusedWhileMainAgentWorks() async throws {
+        let setup = try await setup()
+        let disk = setup.disk
+        try disk.write("notes.txt", "agent's draft\n", in: setup.api)
+        let main = try #require(setup.root.newTab(.claude).agentPane)
+        let apiBefore = try await head(setup.api, disk)
+        let webBefore = try await head(setup.web, disk)
+        await refresh(setup.root)
+        disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "main", agentID: main.agentID))
+        #expect(main.displayStatus.isBusy, "\(main.displayStatus)")
+
+        let result = await setup.review.mergeGroupForAgent(setup.model, deleteAfter: false, caller: "pane-1")
+
+        #expect(!result.isMerged)
+        #expect(
+            result.refusal
+                == "main in api has uncommitted changes and an agent working there — the merge would put them aside "
+                + "under it until every project is in. Try again when it stops"
+        )
+        #expect(try await head(setup.api, disk) == apiBefore)
+        #expect(try await head(setup.web, disk) == webBefore)
+        #expect(try String(contentsOf: setup.api.appending(path: "notes.txt"), encoding: .utf8) == "agent's draft\n")
+        #expect(try await disk.git("stash", "list", in: setup.api).isEmpty)
+
+        // The agent's own merge goes in: its working is the call itself.
+        let own = await setup.review.mergeGroupForAgent(setup.model, deleteAfter: false, caller: main.agentID)
+        #expect(own.isMerged, "\(String(describing: own.refusal)) \(own.projects)")
+        #expect(try String(contentsOf: setup.api.appending(path: "notes.txt"), encoding: .utf8) == "agent's draft\n")
+    }
+
     @Test("An agent's merge overtaken by another run of Review while it reads refuses and leaves that run's own")
     func agentMergeRechecksAfterReading() async throws {
         let runner = SteppingInRunner(environment: DiskWorkspaces.environment)

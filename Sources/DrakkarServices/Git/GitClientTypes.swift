@@ -171,12 +171,22 @@ package enum UncommittedRestore: Sendable, Hashable {
 package enum MergeUncommitted: Sendable, Hashable {
     /// They stay where they are and git's own checks guard them, for a folder where an agent works.
     case leftInPlace
-    /// They go into the stash for the merge and come back right after it.
+    /// They go into the stash for the merge and come back right after it, when the merge needs that
+    /// (``MergeStashReason``); otherwise they stay where they are.
     case stashed
-    /// They go into the stash for the merge and stay there, ``UncommittedRestore/setAside(commit:)``, until
-    /// `restoreUncommitted` puts them back: for one of several merges that all go in, or are all undone,
-    /// before any folder gets its changes back.
+    /// They go into the stash for the merge whatever it changes and stay there,
+    /// ``UncommittedRestore/setAside(commit:)``, until `restoreUncommitted` puts them back: for one of several
+    /// merges that all go in, or are all undone, before any folder gets its changes back. Undoing a merge
+    /// needs a folder without uncommitted changes.
     case stashedUntilRestored
+}
+
+/// Why a merge into a checked-out branch puts every uncommitted change of its folder into the stash.
+package enum MergeStashReason: Sendable, Hashable {
+    /// The merge changes these uncommitted paths, untracked ones included.
+    case changes(paths: [String])
+    /// These paths are staged: git merges only over an index that matches HEAD.
+    case staged(paths: [String])
 }
 
 /// Result of `undoMerge`.

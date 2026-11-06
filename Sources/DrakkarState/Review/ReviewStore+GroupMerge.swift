@@ -16,6 +16,12 @@ enum GroupAsker {
     case dialog(generation: Int)
     /// An agent through `merge_workspace`; `caller` is its pane.
     case agent(caller: String)
+
+    /// The pane of the agent that asked, whose own working is the call itself; `nil` for the dialog.
+    var caller: String? {
+        guard case .agent(let caller) = self else { return nil }
+        return caller
+    }
 }
 
 /// One project merged in the second phase: what undoes it should a later project fail.
@@ -293,7 +299,7 @@ extension ReviewStore {
         if case .dialog(let generation) = asker { closeDialog(ifStill: generation) }
         var merged: [GroupMerged] = []
         for (index, project) in facts.projects.enumerated() {
-            switch await mergeOne(project, of: facts) {
+            switch await mergeOne(project, of: facts, caller: asker.caller) {
             case .merged(let done):
                 merged.append(done)
             case .failed(let failed):
@@ -381,7 +387,7 @@ extension ReviewStore {
         let target = inFolder ? try await git.status(in: member.into.folder) : nil
         var operation: GitOperation?
         if let target { operation = try await git.operationInProgress(in: member.into.folder, status: target) }
-        let uncommitted = member.into.isParent ? try await uncommittedInTarget(member.into) : 0
+        let uncommitted = inFolder ? try await uncommittedInTarget(member.into) : 0
         let link = try await agentLinkRefusal(
             merging: member.tip ?? member.branch,
             into: member.into.branch,
@@ -401,11 +407,26 @@ extension ReviewStore {
             let what = operation.isMerge ? "merge" : "rebase"
             return "\(member.into.branch) in \(member.name) is in the middle of a \(what) — finish or abort it first"
         }
-        if uncommitted > 0 {
+        if member.into.isParent, uncommitted > 0 {
             return "The parent workspace has uncommitted changes in \(member.name) — commit them first"
         }
+        if let busy = mainAgentRefusal(member, uncommitted: uncommitted, caller: asker.caller) { return busy }
         if let link { return "\(member.name): \(link.reason)" }
         return nil
+    }
+
+    /// Why a project's merge into the main checkout may not put that folder's `uncommitted` changes into the
+    /// stash now, naming the project; `nil` when it may.
+    ///
+    /// The stash holds them until every project is in, gone from the folder all that while: an agent other
+    /// than `caller` working there would write over them. Unlike a merge of one project, the changes go aside
+    /// even when the merge meets none of them, as undoing a merge needs a folder without uncommitted changes.
+    private func mainAgentRefusal(_ member: GroupFinishProject, uncommitted: Int, caller: String?) -> String? {
+        guard let project, member.into.isMainCheckout, uncommitted > 0,
+            hasWorkingAgent(in: project.main, besides: caller)
+        else { return nil }
+        return "\(member.into.branch) in \(member.name) has uncommitted changes and an agent working there — "
+            + "the merge would put them aside under it until every project is in. Try again when it stops"
     }
 
     /// Merges one project of `facts` in the second phase, by a merge commit or a squash as `facts` says.
@@ -413,8 +434,9 @@ extension ReviewStore {
     /// Git merges with the target's uncommitted changes held in the stash; a parent workspace's stay where
     /// they are. A base checked out nowhere is merged without a folder. What undoes the merge is the first
     /// parent of the commit it made, read after it: a commit the target took between a read before and the
-    /// merge would go with the undo.
-    private func mergeOne(_ member: GroupFinishProject, of facts: GroupMergeFacts) async -> GroupStep {
+    /// merge would go with the undo. An agent other than `caller` that started working in the main checkout since
+    /// the first phase stops it, and the projects before it go back.
+    private func mergeOne(_ member: GroupFinishProject, of facts: GroupMergeFacts, caller: String?) async -> GroupStep {
         guard let project else {
             return .failed(member, .failed("The project closed."))
         }
@@ -439,6 +461,11 @@ extension ReviewStore {
             } else {
                 guard let head = try await git.status(in: into.folder).head else { throw GitError.noCommits }
                 before = head
+                // Re-read right before git: the earlier projects took a while.
+                let uncommitted = into.isMainCheckout ? try await uncommittedInTarget(into) : 0
+                if let busy = mainAgentRefusal(member, uncommitted: uncommitted, caller: caller) {
+                    return .failed(member, .failed(busy))
+                }
                 outcome = try await git.merge(
                     member.tip ?? member.branch,
                     named: member.branch,

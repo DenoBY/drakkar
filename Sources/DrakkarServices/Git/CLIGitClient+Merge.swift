@@ -1,9 +1,17 @@
 import DrakkarCore
 import Foundation
 
+/// How a merge into the checked-out branch would go, as git's trial merge finds it before anything changes.
+private enum MergePlan {
+    /// It stops on these paths; `withUncommittedChanges` when only the folder's uncommitted changes are in the way.
+    case conflicted(paths: [String], withUncommittedChanges: Bool)
+    /// It goes in cleanly; `stash` says why it puts the uncommitted changes aside, `nil` when it need not.
+    case clean(stash: MergeStashReason?)
+}
+
 extension GitClient {
     /// Merges `branch` into the branch checked out in `repository`, its uncommitted changes put aside
-    /// in the stash meanwhile.
+    /// in the stash meanwhile when the merge meets them (``MergeStashReason``).
     package func merge(_ branch: String, strategy: MergeStrategy, in repository: URL) async throws -> MergeOutcome {
         try await merge(branch, named: branch, strategy: strategy, uncommitted: .stashed, in: repository)
     }
@@ -92,21 +100,17 @@ extension CLIGitClient {
         guard status.head != nil else { throw GitError.noCommits }
         guard let target = status.branch else { throw GitError.detachedHead }
 
-        let check = try await checkMerge(branch, into: "HEAD", in: repository)
-        guard check.isClean else {
-            return .conflicted(paths: check.conflictedPaths, withUncommittedChanges: false)
-        }
-        guard let tree = check.tree else {
-            throw GitError.commandFailed(command: "merge-tree", status: 0, message: "git printed no merged tree")
-        }
-        if let clash = try await uncommittedClash(with: branch, mergedTree: tree, status: status, in: repository) {
-            return .conflicted(paths: clash, withUncommittedChanges: true)
+        let stashesAll = uncommitted == .stashedUntilRestored
+        let stashes: Bool
+        switch try await plan(branch, status: status, stashesAll: stashesAll, in: repository) {
+        case .conflicted(let paths, let withUncommitted):
+            return .conflicted(paths: paths, withUncommittedChanges: withUncommitted)
+        case .clean(let reason):
+            stashes = Self.stashes(uncommitted, reason: reason, hasChanges: !status.changes.isEmpty)
         }
 
         // Without the stash, git itself refuses a merge that would overwrite an uncommitted file.
-        let stash =
-            status.changes.isEmpty || uncommitted == .leftInPlace
-            ? nil : try await stashUncommitted(before: name, in: repository)
+        let stash = stashes ? try await stashUncommitted(before: name, in: repository) : nil
         let stopped: [String]?
         do {
             stopped = try await apply(branch, strategy: strategy, onto: target, in: repository)
@@ -122,6 +126,92 @@ extension CLIGitClient {
         guard let stash else { return .merged(head: head, uncommitted: .nothingToRestore) }
         if uncommitted == .stashedUntilRestored { return .merged(head: head, uncommitted: .setAside(commit: stash)) }
         return .merged(head: head, uncommitted: try await restore(stash, in: repository))
+    }
+
+    /// True when a merge puts the folder's uncommitted changes into the stash, as `uncommitted` asks.
+    private static func stashes(_ uncommitted: MergeUncommitted, reason: MergeStashReason?, hasChanges: Bool) -> Bool {
+        switch uncommitted {
+        case .leftInPlace: false
+        case .stashed: reason != nil
+        case .stashedUntilRestored: hasChanges
+        }
+    }
+
+    package func mergeStashReason(_ branch: String, in repository: URL) async throws -> MergeStashReason? {
+        let status = try await status(in: repository)
+        guard status.head != nil, status.branch != nil else { return nil }
+        guard case .clean(let reason) = try await plan(branch, status: status, stashesAll: false, in: repository)
+        else { return nil }
+        return reason
+    }
+
+    /// Asks git's trial merge how a merge of `branch` into HEAD would go, before anything changes.
+    ///
+    /// - Parameters:
+    ///   - branch: What goes in.
+    ///   - status: The folder's status, read before.
+    ///   - stashesAll: Every uncommitted change goes into the stash, whatever the merge changes, so each one must
+    ///     come back cleanly after it.
+    ///   - repository: The folder where the target is checked out.
+    /// - Returns: The conflict that stops it, or why it puts the uncommitted changes aside.
+    /// - Throws: Git's error.
+    private func plan(
+        _ branch: String,
+        status: StatusSnapshot,
+        stashesAll: Bool,
+        in repository: URL
+    ) async throws -> MergePlan {
+        let check = try await checkMerge(branch, into: "HEAD", in: repository)
+        guard check.isClean else { return .conflicted(paths: check.conflictedPaths, withUncommittedChanges: false) }
+        guard let tree = check.tree else {
+            throw GitError.commandFailed(command: "merge-tree", status: 0, message: "git printed no merged tree")
+        }
+        let reason = try await stashReason(mergedTree: tree, status: status, in: repository)
+        // Changes the merge does not meet come back over it cleanly: only the others can clash.
+        if reason != nil || stashesAll,
+            let clash = try await uncommittedClash(with: branch, mergedTree: tree, status: status, in: repository)
+        {
+            return .conflicted(paths: clash, withUncommittedChanges: true)
+        }
+        return .clean(stash: reason)
+    }
+
+    /// Returns why a merge that makes HEAD's tree `mergedTree` puts the uncommitted changes of `status` into the
+    /// stash; `nil` when it leaves them where they are.
+    private func stashReason(
+        mergedTree: String,
+        status: StatusSnapshot,
+        in repository: URL
+    ) async throws -> MergeStashReason? {
+        guard !status.changes.isEmpty else { return nil }
+        var seen = Set<String>()
+        let staged = status.changes.filter { $0.isStaged || $0.kind == .conflicted }.map(\.path)
+            .filter { seen.insert($0).inserted }
+        if !staged.isEmpty { return .staged(paths: staged) }
+        // Without rename detection a file the merge moves counts at both of its paths.
+        let changed = try await git(
+            ["diff", "--name-only", "-z", "--no-renames", "HEAD", mergedTree, "--"],
+            in: repository
+        )
+        let incoming = Set(changed.stdoutText.split(separator: "\0").map(String.init))
+        // A folder meets the merge where a file the merge writes is in it, and a file where the merge writes
+        // a folder in its place.
+        let folders = Set(incoming.flatMap { Self.parentFolders(of: $0) })
+        seen = []
+        let met = status.changes.flatMap { [$0.path] + ($0.oldPath.map { [$0] } ?? []) }
+            .map { $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
+            .filter { path in
+                incoming.contains(path) || folders.contains(path)
+                    || Self.parentFolders(of: path).contains(where: incoming.contains)
+            }
+            .filter { seen.insert($0).inserted }
+        return met.isEmpty ? nil : .changes(paths: met)
+    }
+
+    /// `a` and `a/b` for `a/b/c.txt`.
+    private static func parentFolders(of path: String) -> [String] {
+        let parts = path.split(separator: "/")
+        return (1..<max(parts.count, 1)).map { parts.prefix($0).joined(separator: "/") }
     }
 
     package func mergeWithoutCheckout(

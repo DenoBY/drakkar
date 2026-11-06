@@ -36,23 +36,92 @@ struct GitMergeTests {
         #expect(repo.read("shared.txt") == "ours\n")
     }
 
-    @Test("Merge commit keeps uncommitted changes of main")
-    func mergeCommit() async throws {
-        let (repo, _) = try await workspace()
-        try repo.write("shared.txt", "uncommitted\n")
+    /// The strategies that merge in main's own folder; a rebase replays the branch in `worktree`.
+    private static func strategies(worktree: URL) -> [MergeStrategy] {
+        [.mergeCommit(message: nil), .squash(message: "Feature in one"), .rebase(branchWorktree: worktree)]
+    }
+
+    @Test("Changes of main the merge does not meet stay where they are, outside the commit, with no stash")
+    func unmetChangesStayInPlace() async throws {
+        for index in Self.strategies(worktree: URL(filePath: "/")).indices {
+            let (repo, worktree) = try await workspace()
+            let previous = try await repo.git("rev-parse", "HEAD")
+            try repo.write("shared.txt", "uncommitted\n")
+            try repo.write("notes.txt", "untracked\n")
+            let strategy = Self.strategies(worktree: worktree)[index]
+            #expect(try await git.mergeStashReason("worktree-ws-1", in: repo.url) == nil)
+            let outcome = try await git.merge("worktree-ws-1", strategy: strategy, in: repo.url)
+            guard case .merged(let head, let uncommitted) = outcome else {
+                Issue.record("Expected a merge by \(strategy), got \(outcome)")
+                continue
+            }
+            #expect(uncommitted == .nothingToRestore, "\(strategy)")
+            #expect(try await repo.git("rev-parse", "HEAD") == head)
+            #expect(try await repo.git("diff", "--name-only", previous, head) == "feature.txt", "\(strategy)")
+            #expect(try await repo.git("show", "\(head):shared.txt") == "line")
+            #expect(repo.read("feature.txt") == "feature\n")
+            #expect(repo.read("shared.txt") == "uncommitted\n")
+            #expect(repo.read("notes.txt") == "untracked\n")
+            #expect(try await repo.git("diff", "--cached", "--name-only").isEmpty)
+            #expect(try await repo.git("stash", "list").isEmpty)
+        }
+    }
+
+    @Test("Changes of main the merge meets go into the stash for it and come back with the merged lines")
+    func metChangesStashed() async throws {
+        let (repo, _) = try await workspace(changing: "shared.txt", to: "line\nfeature\n")
+        try repo.write("shared.txt", "top\nline\n")
         try repo.write("notes.txt", "untracked\n")
+        #expect(try await git.mergeStashReason("worktree-ws-1", in: repo.url) == .changes(paths: ["shared.txt"]))
         let outcome = try await git.merge("worktree-ws-1", strategy: .mergeCommit(message: nil), in: repo.url)
         guard case .merged(let head, let uncommitted) = outcome else {
             Issue.record("Expected a merge, got \(outcome)")
             return
         }
         #expect(uncommitted == .restored)
-        #expect(try await repo.git("rev-parse", "HEAD") == head)
         #expect(try await repo.git("log", "-1", "--format=%P").split(separator: " ").count == 2)
-        #expect(repo.read("feature.txt") == "feature\n")
-        #expect(repo.read("shared.txt") == "uncommitted\n")
+        #expect(try await repo.git("show", "\(head):shared.txt") == "line\nfeature")
+        #expect(repo.read("shared.txt") == "top\nline\nfeature\n")
         #expect(repo.read("notes.txt") == "untracked\n")
         #expect(try await repo.git("stash", "list").isEmpty)
+    }
+
+    @Test("A file the branch renames meets main's changes at its old path")
+    func renameMeetsOldPath() async throws {
+        let (repo, worktree) = try await workspace()
+        try await repo.git("mv", "shared.txt", "moved.txt", in: worktree)
+        try await repo.commitAll("move shared", in: worktree)
+        try repo.write("shared.txt", "line\nmain's edit\n")
+        #expect(try await git.mergeStashReason("worktree-ws-1", in: repo.url) == .changes(paths: ["shared.txt"]))
+    }
+
+    @Test("A staged change of main puts everything into the stash: it stays staged and out of the merge commit")
+    func stagedStashed() async throws {
+        let (repo, _) = try await workspace()
+        try repo.write("other.txt", "someone's\n")
+        try await repo.git("add", "other.txt")
+        try repo.write("notes.txt", "untracked\n")
+        #expect(try await git.mergeStashReason("worktree-ws-1", in: repo.url) == .staged(paths: ["other.txt"]))
+        let outcome = try await git.merge("worktree-ws-1", strategy: .mergeCommit(message: nil), in: repo.url)
+        guard case .merged(let head, let uncommitted) = outcome else {
+            Issue.record("Expected a merge, got \(outcome)")
+            return
+        }
+        #expect(uncommitted == .restored)
+        let committed = try await repo.git("ls-tree", "--name-only", head)
+        #expect(committed.split(separator: "\n") == ["feature.txt", "shared.txt"])
+        #expect(try await repo.git("diff", "--cached", "--name-only") == "other.txt")
+        #expect(repo.read("notes.txt") == "untracked\n")
+        #expect(try await repo.git("stash", "list").isEmpty)
+    }
+
+    @Test("A merge that stops on a conflict names no stash: it changes nothing")
+    func conflictNamesNoStash() async throws {
+        let (repo, _) = try await workspace(changing: "shared.txt", to: "theirs\n")
+        try repo.write("shared.txt", "ours\n")
+        try await repo.commitAll("ours")
+        try repo.write("shared.txt", "uncommitted\n")
+        #expect(try await git.mergeStashReason("worktree-ws-1", in: repo.url) == nil)
     }
 
     @Test("Squash makes one commit with the given message")
@@ -129,7 +198,14 @@ struct GitMergeTests {
         let userStash = try await repo.git("rev-parse", "refs/stash")
         try repo.write("lib/lib.txt", "dirty submodule\n")
 
-        let outcome = try await git.merge("worktree-ws-1", strategy: .mergeCommit(message: nil), in: repo.url)
+        // Set aside whatever the merge changes, so that `stash push` runs.
+        let outcome = try await git.merge(
+            "worktree-ws-1",
+            named: "worktree-ws-1",
+            strategy: .mergeCommit(message: nil),
+            uncommitted: .stashedUntilRestored,
+            in: repo.url
+        )
         guard case .merged(_, let uncommitted) = outcome else {
             Issue.record("Expected a merge, got \(outcome)")
             return

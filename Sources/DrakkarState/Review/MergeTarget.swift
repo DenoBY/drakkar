@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarServices
 import Foundation
 
 /// Where a workspace's Merge goes: its parent workspace's branch while that workspace is there, else
@@ -20,7 +21,8 @@ package nonisolated struct MergeTarget: Sendable, Hashable {
         isParent ? BranchName.withoutType(branch) : branch
     }
 
-    /// True for the branch checked out in the main checkout, which merges there with its changes put aside.
+    /// True for the branch checked out in the main checkout, which merges there with its changes put aside
+    /// when the merge meets them.
     package var isMainCheckout: Bool {
         !isParent && checkout == .inFolder
     }
@@ -65,6 +67,9 @@ package nonisolated enum MergeRefusal: Sendable, Hashable {
     /// The branch the workspace was made from is checked out in `place`, another workspace or folder: moving
     /// it would leave that folder's files behind, and merging there would go under its agent.
     case checkedOutElsewhere(branch: String, place: String)
+    /// An agent works in the main checkout, named `name`, and the merge would put its files into the stash for
+    /// `stash`: gone from the folder meanwhile, they would not come back over what it writes there.
+    case targetAgentWorking(name: String, stash: MergeStashReason)
 
     /// The reason shown in the Merge dialog and its notice.
     package var reason: String {
@@ -76,7 +81,19 @@ package nonisolated enum MergeRefusal: Sendable, Hashable {
         case .parentStopped(let parent, let isMerge):
             "\(parent) is in the middle of a \(isMerge ? "merge" : "rebase") — finish or abort it first"
         case .checkedOutElsewhere(let branch, let place): "\(branch) is checked out in \(place)"
+        case .targetAgentWorking(let name, .changes(let paths)):
+            "\(name)'s agent is working on \(Self.listed(paths)), which this merge changes — try again "
+                + "when it stops"
+        case .targetAgentWorking(let name, .staged(let paths)):
+            "\(name)'s agent is working, and the merge would put \(name)'s staged changes "
+                + "(\(Self.listed(paths))) aside under it — try again when it stops"
         }
+    }
+
+    /// Up to three paths, then how many more.
+    private static func listed(_ paths: [String]) -> String {
+        let shown = paths.prefix(3).joined(separator: ", ")
+        return paths.count > 3 ? "\(shown) and \(paths.count - 3) more" : shown
     }
 
     /// The short reason on the right of the Merge row of Review's menu.
@@ -86,6 +103,7 @@ package nonisolated enum MergeRefusal: Sendable, Hashable {
         case .addsAgentFileLink: "Remove the link first"
         case .parentStopped(_, let isMerge): isMerge ? "Parent is merging" : "Parent is rebasing"
         case .checkedOutElsewhere(_, let place): "Checked out in \(place)"
+        case .targetAgentWorking: "Agent is working"
         }
     }
 }

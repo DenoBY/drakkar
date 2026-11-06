@@ -94,6 +94,97 @@ struct MergeSafetyTests {
         #expect(read("work.txt", in: fixture.repo) == "work\n", "\(String(describing: fixture.review.dialog))")
     }
 
+    // MARK: - Main's agent
+
+    /// A repository opened with `shared.txt` and one workspace whose commit adds a line to it, and a claude in
+    /// main's tabs that works.
+    private func mainAgentWorking() async throws -> (Fixture, main: PaneModel) {
+        let disk = try await DiskWorkspaces()
+        await disk.app.start(launchDirectory: nil)
+        try disk.write("shared.txt", "line\n", in: disk.repo())
+        try await disk.commitAll("shared", in: disk.repo())
+        let project = await disk.open(disk.repo())
+        let workspace = try await disk.newWorkspace(in: project)
+        try disk.write("shared.txt", "line\nfeature\n", in: workspace.path)
+        try await disk.commitAll("feature", in: workspace.path)
+        await project.refreshGit()
+        let agent = try #require(project.tabs(for: workspace).first?.orderedPanes.first)
+        let main = try #require(project.newTab(.claude).agentPane)
+        #expect(await eventually { main.command != nil })
+        disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "main", agentID: main.agentID))
+        #expect(main.displayStatus.isBusy)
+        return (Fixture(disk: disk, project: project, workspace: workspace, agent: agent.agentID), main)
+    }
+
+    private func head(of fixture: Fixture) async throws -> String {
+        try await fixture.disk.git("rev-parse", "HEAD", in: fixture.repo)
+    }
+
+    @Test("Merge is refused while main's agent works on a file the merge changes: main's files stay on disk")
+    func refusedWhileMainAgentWorksOnMergedFile() async throws {
+        let (fixture, _) = try await mainAgentWorking()
+        try fixture.disk.write("shared.txt", "top\nline\n", in: fixture.repo)
+        let before = try await head(of: fixture)
+        await fixture.review.beginMerge(fixture.workspace)
+        await fixture.review.runMerge(.mergeCommit, deleteAfter: false)
+        let refusal = MergeRefusal.targetAgentWorking(name: "main", stash: .changes(paths: ["shared.txt"]))
+        #expect(refusal.reason.hasPrefix("main's agent is working on shared.txt, which this merge changes"))
+        #expect(fixture.review.notice == .failure(title: "Nothing merged", detail: refusal.reason))
+        guard case .merge(let facts) = fixture.review.dialog else {
+            Issue.record("The Merge dialog closed: \(String(describing: fixture.review.dialog))")
+            return
+        }
+        #expect(facts.refusal == refusal)
+        #expect(try await head(of: fixture) == before)
+        #expect(read("shared.txt", in: fixture.repo) == "top\nline\n")
+        #expect(try await fixture.disk.git("stash", "list", in: fixture.repo).isEmpty)
+    }
+
+    @Test("An agent's merge is refused while main's agent works on a file the merge changes")
+    func agentMergeRefusedWhileMainAgentWorks() async throws {
+        let (fixture, _) = try await mainAgentWorking()
+        try fixture.disk.write("shared.txt", "top\nline\n", in: fixture.repo)
+        let before = try await head(of: fixture)
+        let merge = await fixture.review.mergeForAgent(
+            fixture.workspace,
+            deleteAfter: false,
+            title: nil,
+            caller: fixture.agent
+        )
+        let reason = MergeRefusal.targetAgentWorking(name: "main", stash: .changes(paths: ["shared.txt"])).reason
+        #expect(merge.outcome == .refused(reason))
+        #expect(try await head(of: fixture) == before)
+        #expect(read("shared.txt", in: fixture.repo) == "top\nline\n")
+    }
+
+    @Test("A merge that meets none of main's changes goes in under main's working agent and leaves them in place")
+    func mergesBesideMainAgentsFiles() async throws {
+        let (fixture, _) = try await mainAgentWorking()
+        try fixture.disk.write("notes.txt", "agent's draft\n", in: fixture.repo)
+        await fixture.review.beginMerge(fixture.workspace)
+        await fixture.review.runMerge(.mergeCommit, deleteAfter: false)
+        let notice = String(describing: fixture.review.notice)
+        #expect(read("shared.txt", in: fixture.repo) == "line\nfeature\n", "\(notice)")
+        #expect(read("notes.txt", in: fixture.repo) == "agent's draft\n")
+        #expect(try await fixture.disk.git("stash", "list", in: fixture.repo).isEmpty)
+        #expect(try await fixture.disk.git("diff", "--name-only", "HEAD^1", "HEAD", in: fixture.repo) == "shared.txt")
+    }
+
+    @Test("Main's own agent merging puts main's changes aside and back: the call itself is its work")
+    func mainAgentMergesItself() async throws {
+        let (fixture, main) = try await mainAgentWorking()
+        try fixture.disk.write("shared.txt", "top\nline\n", in: fixture.repo)
+        let merge = await fixture.review.mergeForAgent(
+            fixture.workspace,
+            deleteAfter: false,
+            title: nil,
+            caller: main.agentID
+        )
+        #expect(merge.outcome.isMerged, "\(merge.outcome)")
+        #expect(read("shared.txt", in: fixture.repo) == "top\nline\nfeature\n")
+        #expect(try await fixture.disk.git("stash", "list", in: fixture.repo).isEmpty)
+    }
+
     // MARK: - Stash left by a merge
 
     @Test("Main's changes a merge left in the stash are told when the project opens")

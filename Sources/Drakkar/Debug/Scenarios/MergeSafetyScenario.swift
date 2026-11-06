@@ -10,7 +10,8 @@ import Foundation
 /// Main's changes an earlier merge set aside in the stash and never put back are told once the project
 /// opens, with the command that brings them back. Rebase and merge of a workspace merges nothing while its
 /// claude works and while it holds uncommitted changes: Merge into stays open, a notice says why, main and
-/// the workspace stay as they were and nothing goes to the stash.
+/// the workspace stay as they were and nothing goes to the stash. Merge into main merges nothing while a claude
+/// in main works on a file the merge changes: the dialog and a notice say why, and main's edit stays on disk.
 enum MergeSafetyScenario {
     static let file = "work.txt"
     static let draft = "agent's draft\n"
@@ -19,6 +20,7 @@ enum MergeSafetyScenario {
         block: .review,
         covers: ScenarioPaths(
             "Sources/DrakkarState/Review/ReviewStore+Finish.swift",
+            "Sources/DrakkarState/Review/ReviewStore+AgentMerge.swift",
             "Sources/DrakkarState/Review/MergeTarget.swift",
             "Sources/DrakkarState/Review/ReviewStore.swift",
             "Sources/DrakkarServices/Git/CLIGitClient+Merge.swift",
@@ -31,7 +33,8 @@ enum MergeSafetyScenario {
         summary:
             "A stash a merge left in shop is told on open: Uncommitted changes kept in stash, git stash pop "
             + "--index; Rebase and merge while the workspace's claude works and while it has uncommitted changes: "
-            + "Nothing merged with why, Merge into still open, main untouched, the edit kept, the stash empty"
+            + "Nothing merged with why, Merge into still open, main untouched, the edit kept, the stash empty; "
+            + "Merge while main's claude works on a file the merge changes: refused in the dialog, main's edit on disk"
     ) { s in
         let (repo, stash) = try await s.prepare("Make shop whose main has changes a merge left in the stash") {
             let repo = try await s.disk.makeGitRepository("shop")
@@ -51,6 +54,7 @@ enum MergeSafetyScenario {
             _ = try await s.disk.git(["stash", "pop", "--index", "--quiet", "stash@{0}"], in: repo)
             _ = try await s.disk.git(["commit", "-q", "-m", "Add notes"], in: repo)
         }
+        let mainClaude = try await claudeInMain(window: window, project: project, s: s)
         let (workspace, pane) = try await MergeToolScenario.claudeInNewWorkspace(
             window: window,
             project: project,
@@ -93,6 +97,91 @@ enum MergeSafetyScenario {
         } expect: {
             try ScenarioCheckFailure.requireEqual(try s.disk.read(file, in: workspace.path), draft, "the edit")
             try ScenarioCheckFailure.requireEqual(try await s.disk.git(["stash", "list"], in: repo), "", "the stash")
+        }
+        try await mergeRefusedForMainClaude(
+            repo: repo,
+            workspace: workspace,
+            mainClaude: mainClaude,
+            window: window,
+            s: s
+        )
+    }
+
+    /// File › New Claude Tab in main: its claude, in front.
+    private static func claudeInMain(window: NSWindow, project: ProjectStore, s: ScenarioContext) async throws
+        -> PaneModel
+    {
+        let newAgentTab = "New \(AgentKind.defaultAgent.name.capitalized) Tab"
+        var agent: PaneModel?
+        try await s.step("Choose File › \(newAgentTab) (claude in main)", within: .seconds(30)) {
+            try s.user.choose("File", newAgentTab, in: window)
+        } expect: {
+            let pane = try s.runningClaude(in: project)
+            let tab = try s.found(project.activeTab, "an active tab")
+            try s.check(project.workspace(of: tab).isMain, "the tab in main", got: tab.workspacePath.path())
+            agent = pane
+        }
+        return try s.found(agent, "main's claude")
+    }
+
+    /// The workspace commits an edit of `notes.txt` while main's claude, working, edits it too: Merge commit
+    /// merges nothing, the dialog and a notice say why, main's edit stays on disk and the stash stays empty.
+    private static func mergeRefusedForMainClaude(
+        repo: URL,
+        workspace: WorkspaceModel,
+        mainClaude: PaneModel,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let edit = "main's claude\nmain's draft\n"
+        let main = try await s.prepare("The workspace commits an edit of notes.txt; main's claude works on it too") {
+            try await s.disk.commit(
+                "Extend the notes",
+                writing: ["notes.txt": "main's draft\nfrom the workspace\n"],
+                in: workspace.path
+            )
+            try s.disk.write(edit, to: "notes.txt", in: repo)
+            s.app.store.handle(
+                ClaudeHookEvent(
+                    name: .userPromptSubmit,
+                    sessionID: mainClaude.sessionID ?? "main",
+                    agentID: mainClaude.agentID
+                )
+            )
+            return try await s.disk.hash(in: repo)
+        }
+        try await s.step("Click Merge into main…", within: .seconds(30)) {
+            try s.user.press(try s.ui.button("Merge into main…", in: window))
+        } expect: {
+            let dialog = try s.ui.requireDialog("Merge into", in: window)
+            let run = try s.ui.button("Merge", in: window, inside: dialog)
+            try s.check(run.isEnabled, "Merge enabled", got: "disabled")
+        }
+        let reason = MergeRefusal.targetAgentWorking(name: "main", stash: .changes(paths: ["notes.txt"])).reason
+        var seen: (title: Bool, detail: Bool) = (false, false)
+        try await s.step("Click Merge: nothing merged", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog("Merge into", in: window)
+            try s.user.press(try s.ui.button("Merge", in: window, inside: dialog))
+        } expect: {
+            // A notice goes after a while: what was seen counts.
+            if !s.ui.labels("Nothing merged", in: window).isEmpty { seen.title = true }
+            if s.noticeTells(reason, in: window) { seen.detail = true }
+            try s.check(seen.title, "the notice “Nothing merged”", got: s.ui.summary(of: window))
+            try s.check(seen.detail, "its detail “\(reason)”", got: s.ui.summary(of: window))
+            let dialog = try s.ui.requireDialog("Merge into", in: window)
+            _ = try s.ui.label(reason + ".", in: window, inside: dialog)
+            let run = try s.ui.button("Merge", in: window, inside: dialog)
+            try s.check(!run.isEnabled, "Merge disabled", got: "enabled")
+            try ScenarioCheckFailure.requireEqual(try await s.disk.hash(in: repo), main, "main's HEAD")
+            try ScenarioCheckFailure.requireEqual(try s.disk.read("notes.txt", in: repo), edit, "main's edit")
+            try ScenarioCheckFailure.requireEqual(try await s.disk.git(["stash", "list"], in: repo), "", "the stash")
+        }
+        await s.shot("main-claude-refused", of: window)
+        try await s.step("Click Cancel") {
+            let dialog = try s.ui.requireDialog("Merge into", in: window)
+            try s.user.press(try s.ui.button("Cancel", in: window, inside: dialog))
+        } expect: {
+            try s.check(s.ui.dialog("Merge into", in: window) == nil, "Merge into closed", got: "still open")
         }
     }
 

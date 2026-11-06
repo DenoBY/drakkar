@@ -346,7 +346,7 @@ extension ReviewStore {
         }
         let outcome: MergeOutcome
         do {
-            outcome = try await runGit(facts, way: way)
+            outcome = try await runGit(facts, way: way, caller: asker.caller)
         } catch {
             dismiss(asker)
             let detail = ProjectStore.message(of: error)
@@ -384,18 +384,24 @@ extension ReviewStore {
 
     /// Asks git to merge as `facts` and `way` say: in the target's folder, or without one when it is checked
     /// out nowhere, from the commit it is on right now.
-    private func runGit(_ facts: MergeFacts, way: MergeWay) async throws -> MergeOutcome {
+    ///
+    /// The main checkout's uncommitted changes go into the stash only when the merge needs it, and never while
+    /// an agent other than `caller` works there.
+    private func runGit(_ facts: MergeFacts, way: MergeWay, caller: String?) async throws -> MergeOutcome {
         guard let project else { throw CancellationError() }
         let git = project.services.git
         let revision = mergedRevision(way, facts: facts)
         let strategy = strategy(way, facts: facts)
         let into = facts.into
         guard into.checkout == .nowhere else {
+            // A working agent passed the last check only because the merge meets none of its files: should it
+            // write one since, git refuses rather than the stash take it.
+            let leftInPlace = into.isParent || hasWorkingAgent(in: project.main, besides: caller)
             return try await git.merge(
                 revision,
                 named: facts.branch,
                 strategy: strategy,
-                uncommitted: into.isParent ? .leftInPlace : .stashed,
+                uncommitted: leftInPlace ? .leftInPlace : .stashed,
                 in: into.folder
             )
         }
@@ -468,6 +474,9 @@ extension ReviewStore {
         }
         // Last before git: an agent that started working meanwhile would see its branch rewritten.
         if way == .rebase, let stopped = await workspaceRebasesSafely(facts, asker: asker) { return stopped }
+        if facts.into.isMainCheckout, let stopped = await mainAgentKeepsItsFiles(facts, way: way, asker: asker) {
+            return stopped
+        }
         return nil
     }
 
@@ -721,6 +730,40 @@ extension ReviewStore {
         if case .dialog = asker {
             var refused = facts
             refused.uncommittedInTarget = uncommitted
+            refused.refusal = refusal
+            dialog = .merge(refused)
+        }
+        notice = .failure(title: "Nothing merged", detail: refusal.reason)
+        return .stopped(refusal.reason)
+    }
+
+    /// Asks git right before a merge into the main checkout whether it would put that folder's uncommitted
+    /// changes into the stash while an agent other than the asker works there; returns a stop, with the refusal in
+    /// the dialog and a notice, when it would.
+    ///
+    /// The stashed files are gone from the folder until the merge ends, and what the agent writes over them
+    /// meanwhile keeps them in the stash. A merge that meets none of them leaves them in place under the agent.
+    private func mainAgentKeepsItsFiles(_ facts: MergeFacts, way: MergeWay, asker: MergeAsker) async -> MergeEnd? {
+        guard let project, hasWorkingAgent(in: project.main, besides: asker.caller) else { return nil }
+        let stash: MergeStashReason?
+        do {
+            stash = try await project.services.git.mergeStashReason(
+                mergedRevision(way, facts: facts),
+                in: facts.into.folder
+            )
+        } catch {
+            let detail = ProjectStore.message(of: error)
+            notice = .failure(title: "Nothing merged", detail: detail)
+            return .stopped(detail)
+        }
+        // Re-check after await: the dialog may have been closed, the workspace deleted or the agent stopped.
+        guard isStillAsked(asker), isCurrent(facts.workspace) else { return .stopped(nil) }
+        guard let stash, hasWorkingAgent(in: project.main, besides: asker.caller) else { return nil }
+        let name: String
+        if case .dialog = asker { name = facts.target } else { name = project.toolName(of: project.main) }
+        let refusal = MergeRefusal.targetAgentWorking(name: name, stash: stash)
+        if case .dialog = asker {
+            var refused = facts
             refused.refusal = refusal
             dialog = .merge(refused)
         }

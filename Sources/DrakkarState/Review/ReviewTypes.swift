@@ -534,8 +534,8 @@ package struct MergeFacts {
     package var fileCount: Int
     package var additions: Int
     package var deletions: Int
-    /// Uncommitted changes of the target's folder: put aside during a merge into main, a refusal for a
-    /// parent workspace.
+    /// Uncommitted changes of the target's folder: put aside during a merge into main when the merge meets
+    /// them (`MergeStashReason`), a refusal for a parent workspace.
     package var uncommittedInTarget: Int
     /// Why Merge does not run, `nil` when it can.
     package var refusal: MergeRefusal?
