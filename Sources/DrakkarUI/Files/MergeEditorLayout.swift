@@ -64,9 +64,8 @@ enum MergeEditorMetrics {
     static let dotStep: CGFloat = 3
     /// `×` of a joined conflict: 6 from the right edge of the result's column.
     static let undoInset: CGFloat = 6
-    /// A strip of folded unchanged lines: 24 high, the dashes 10 from the words.
+    /// A strip of folded unchanged lines: 24 high.
     static let foldStrip: CGFloat = 24
-    static let foldGap: CGFloat = 10
     /// Characters of room left beside the caret that the code scrolls to.
     static let revealColumns: CGFloat = 4
     /// Where the columns' rows line up while they scroll, and where a conflict brought into sight stands: a quarter
@@ -84,8 +83,6 @@ enum MergeEditorFonts {
     static var number: NSFont { DesignTokens.Text.code.resized(to: 11.5) }
     /// `»`, `»«` and `«` of the toolbar's buttons: the code font.
     static var glyph: NSFont { FilesFonts.code }
-    /// The dashes of a fold strip: mono 12.
-    static var smallGlyph: NSFont { FilesFonts.codeCaption }
 }
 
 /// One column's rows: its lines one under another from the top, a strip where its unchanged lines fold.

@@ -148,6 +148,7 @@ func foldSides() {
     #expect(DiffFoldSide.below.stepLabel == "↑ 40")
     #expect(long.label == "78 unchanged lines")
     #expect(DiffFold(gap: 1, hiddenCount: 1, canExpand: false).label == "1 unchanged line")
+    #expect(DiffFold(gap: 1, hiddenCount: 7, canExpand: true, opensWithReturn: false).label == "7 unchanged lines")
 }
 
 @Test("Whole file shows every line of the file and the removed ones, without folds or @@ lines")

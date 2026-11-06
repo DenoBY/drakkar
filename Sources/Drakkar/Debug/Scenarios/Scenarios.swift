@@ -24,6 +24,7 @@ enum Scenarios {
         ("review-wide-line", ReviewWideLineScenario.scenario),
         ("merge-wide-line", MergeWideLineScenario.scenario),
         ("merge-resolve-simple", MergeResolveSimpleScenario.scenario),
+        ("merge-fold-steps", MergeFoldStepsScenario.scenario),
         ("merge-insertion-scroll", MergeInsertionScrollScenario.scenario),
         ("review-notes-kept", ReviewNotesKeptScenario.scenario),
         ("agent-files", AgentFilesScenario.scenario),

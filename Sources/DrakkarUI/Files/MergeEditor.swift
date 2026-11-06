@@ -327,9 +327,12 @@ private final class MergeEditorBody: FlippedView, DialogBody, NSTextViewDelegate
         canvas.onUndoMerge = { [weak self] index in self?.perform { $0.undoMerge(at: index) } }
         canvas.onOffset = { [weak self] in self?.placeOffsetKnobs() }
         canvas.onWheelOffset = { [weak self] in self?.offsetScrollers.forEach { $0.noteUserScrolled() } }
-        canvas.onExpand = { [weak self] gap in
+        canvas.onExpand = { [weak self] gap, opening in
             guard let self else { return }
-            model.expand(gap: gap)
+            switch opening {
+            case .whole: model.expand(gap: gap)
+            case .step(let side): model.expand(gap: gap, side: side == .above ? .above : .below)
+            }
             render()
         }
         textView.delegate = self
@@ -630,7 +633,8 @@ private final class MergeEditorCanvas: FlippedView {
     var onIgnore: ((MergeEditorModel.Side, Int) -> Void)?
     /// `×` on a conflict Resolve simple joined.
     var onUndoMerge: ((Int) -> Void)?
-    var onExpand: ((Int) -> Void)?
+    /// Runs on a click on a strip: its run and what the click opens.
+    var onExpand: ((Int, DiffFoldOpening) -> Void)?
     /// Runs when the code moves sideways.
     var onOffset: (() -> Void)?
     /// Runs when the wheel moves the code sideways, not when it moves by itself to follow the caret.
@@ -1119,11 +1123,21 @@ private final class MergeEditorCanvas: FlippedView {
             controls[.result]?.addSubview(undo)
             undoButtons.append((undo, result[place].lowerBound))
         }
+        let sides = Dictionary(model.folds.map { ($0.gap, $0.sides) }) { first, _ in first }
         for column in MergeEditorLayout.Column.allCases {
             for fold in rows.column(column).strips {
-                // The three strips of a run open the same lines: VoiceOver gets one.
-                let strip = FoldStrip(count: fold.lines.count, isAccessible: column == .result)
-                strip.onPress = { [weak self] in self?.onExpand?(fold.gap) }
+                let strip = FoldStrip(
+                    fold: DiffFold(
+                        gap: fold.gap,
+                        hiddenCount: fold.lines.count,
+                        canExpand: true,
+                        sides: (sides[fold.gap] ?? [.above, .below]).map { $0 == .above ? .above : .below },
+                        opensWithReturn: false
+                    ),
+                    // The three strips of a run open the same lines: VoiceOver gets one.
+                    isAccessible: column == .result
+                )
+                strip.onOpen = { [weak self] opening in self?.onExpand?(fold.gap, opening) }
                 controls[column]?.addSubview(strip)
                 strips.append(PlacedStrip(strip: strip, column: column, top: fold.top))
             }
@@ -1994,13 +2008,19 @@ private final class ToolButton: NSControl {
     }
 }
 
-/// `┈┈┈┈ ⋯ 8 unchanged lines ┈┈┈┈` across a column where its unchanged lines are folded; a click opens it.
+/// Review's strip across a column where its unchanged lines are folded: a click on the words opens all of them, beside
+/// them a step there; the part a click would open lights under the mouse.
 private final class FoldStrip: PressControl {
-    private let count: Int
+    /// Runs on a click with what it opens.
+    var onOpen: ((DiffFoldOpening) -> Void)?
+    private let fold: DiffFold
     private let isAccessible: Bool
+    private var lit: DiffFoldOpening? {
+        didSet { if lit != oldValue { needsDisplay = true } }
+    }
 
-    init(count: Int, isAccessible: Bool) {
-        self.count = count
+    init(fold: DiffFold, isAccessible: Bool) {
+        self.fold = fold
         self.isAccessible = isAccessible
         super.init(frame: .zero)
         // A narrow column cuts the words rather than letting them run over the gutters.
@@ -2012,30 +2032,53 @@ private final class FoldStrip: PressControl {
         fatalError("init(coder:) is not supported")
     }
 
+    /// The dashes in the column's code font, the words and steps as in Review.
+    private var strip: DiffFoldStrip {
+        DiffFoldStrip(
+            dashFont: FilesFonts.code,
+            labelFont: Theme.Text.Base.small.nsFont,
+            inset: MergeEditorMetrics.codePadding
+        )
+    }
+
+    private func opening(at event: NSEvent) -> DiffFoldOpening {
+        strip.opening(of: fold, atX: convert(event.locationInWindow, from: nil).x, visible: bounds)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
-        typealias Dims = MergeEditorMetrics
-        Theme.Color.surfaceSidebar.nsColor.setFill()
-        bounds.fill()
-        let color = (hovering ? Theme.Color.textPrimary : Theme.Color.textMuted).nsColor
-        let dashes = NSAttributedString(
-            string: "┈┈┈┈",
-            attributes: [.font: MergeEditorFonts.smallGlyph, .foregroundColor: color]
-        )
-        let words = NSAttributedString(
-            string: "⋯ \(count) unchanged lines",
-            attributes: [.font: DesignTokens.Text.Base.small.nsFont, .foregroundColor: color]
-        )
-        let dashWidth = dashes.size().width
-        let wordsSize = words.size()
-        var x = ((bounds.width - dashWidth * 2 - wordsSize.width - Dims.foldGap * 2) / 2).rounded()
-        for part in [dashes, words, dashes] {
-            let size = part.size()
-            part.draw(at: NSPoint(x: x, y: ((bounds.height - size.height) / 2).rounded()))
-            x += size.width + Dims.foldGap
-        }
+        strip.draw(fold, lit: lit, in: bounds, visible: bounds, fill: Theme.Color.surfaceSidebar.nsColor)
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        resetTrackingArea([.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect])
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        lit = opening(at: event)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        lit = opening(at: event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        lit = nil
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+        onOpen?(opening(at: event))
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        onOpen?(.whole)
+        return true
     }
 
     override func isAccessibilityElement() -> Bool { isAccessible }
 
-    override func accessibilityLabel() -> String? { "Show \(count) unchanged lines" }
+    override func accessibilityLabel() -> String? { "Show \(fold.hiddenCount) unchanged lines" }
 }

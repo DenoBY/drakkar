@@ -26,6 +26,8 @@ private struct Versions {
 
 @Suite("Merge editor")
 struct MergeEditorModelTests {
+    private typealias Fold = MergeEditorModel.Fold
+
     /// Five changes, two of them conflicts: left, right, conflict, left, conflict.
     fileprivate static var sample: Versions {
         var versions = Versions()
@@ -276,8 +278,9 @@ struct MergeEditorModelTests {
         #expect(model.isCollapsed)
         let folds = model.folds
         #expect(folds.map(\.gap) == [0, 2, 4])
-        #expect(folds[0] == MergeEditorModel.Fold(gap: 0, left: 0..<8, result: 0..<8, right: 0..<8))
-        #expect(folds[1] == MergeEditorModel.Fold(gap: 2, left: 18..<25, result: 17..<24, right: 18..<25))
+        #expect(folds[0] == Fold(gap: 0, left: 0..<8, result: 0..<8, right: 0..<8, sides: [.below]))
+        #expect(folds[1] == Fold(gap: 2, left: 18..<25, result: 17..<24, right: 18..<25, sides: [.above, .below]))
+        #expect(folds[2].sides == [.above, .below])
         #expect(folds[2].count == 4)
         model.expand(gap: 2)
         #expect(model.folds.map(\.gap) == [0, 4])
@@ -289,6 +292,55 @@ struct MergeEditorModelTests {
         #expect(model.folds[1].result == 18..<25)
         model.editResult(lines: 20..<21, with: ["edited"])
         #expect(model.folds.map(\.gap) == [0, 4])
+    }
+
+    /// Runs of 120, 89 and 11 unchanged lines around a conflict and a change of the left side.
+    private static var longRuns: Versions {
+        var versions = Versions()
+        versions.same("a", 120)
+        versions.change(base: ["c"], left: ["c left"], right: ["c right"])
+        versions.same("b", 89)
+        versions.change(base: ["m"], left: ["m left"])
+        versions.same("e", 11)
+        return versions
+    }
+
+    @Test("A strip that hides more than a step has steps on the sides with a change; the strips at the ends have one")
+    func foldStepSides() {
+        let folds = Self.longRuns.model.folds
+        #expect(folds.map(\.count) == [116, 81, 7])
+        #expect(folds.map(\.sides) == [[.below], [.above, .below], [.above]])
+        #expect(folds.map(\.steps) == [[.below], [.above, .below], []])
+        #expect(UnchangedFold.step == 40)
+    }
+
+    @Test("A step opens forty lines on its side in every column; what is left stays a strip, however short")
+    func foldSteps() {
+        var model = Self.longRuns.model
+        model.expand(gap: 1, side: .above)
+        let opened = 165..<206
+        #expect(model.folds[1] == Fold(gap: 1, left: opened, result: opened, right: opened, sides: [.above, .below]))
+        model.expand(gap: 1, side: .below)
+        let left = 165..<166
+        #expect(model.folds[1] == Fold(gap: 1, left: left, result: left, right: left, sides: [.above, .below]))
+        #expect(model.folds[1].steps.isEmpty)
+        model.expand(gap: 1, side: .above)
+        #expect(model.folds.map(\.gap) == [0, 2])
+        model.expand(gap: 0, side: .above)
+        #expect(model.folds[0].left == 0..<76)
+        model.expand(gap: 2, side: .above)
+        #expect(model.folds.map(\.gap) == [0])
+        model.isCollapsed = false
+        model.isCollapsed = true
+        #expect(model.folds.map(\.count) == [116, 81, 7])
+    }
+
+    @Test("A click on the words opens a long strip whole")
+    func foldOpensWhole() {
+        var model = Self.longRuns.model
+        model.expand(gap: 1, side: .below)
+        model.expand(gap: 1)
+        #expect(model.folds.map(\.gap) == [0, 2])
     }
 
     @Test("The same edit on both sides is a change with its base; either side takes it")
