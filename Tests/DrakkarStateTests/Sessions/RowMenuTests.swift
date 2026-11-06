@@ -95,7 +95,7 @@ struct RowMenuTests {
         let project = await harness.open()
         let workspace = try #require(project.workspaces.first)
         var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = TimeZone(identifier: "UTC")!
+        utc.timeZone = .gmt
         let sessions = [2, 30, 24 * 10].map { session("s\($0)", in: folder, hoursAgo: Double($0)) }
         let menu = project.rowMenu(for: workspace, sessions: sessions, live: [], now: now, calendar: utc)
         #expect(menu.sessions.map(\.note) == ["2h · 14 msg", "Yesterday · 14 msg", "3 Oct · 14 msg"])
