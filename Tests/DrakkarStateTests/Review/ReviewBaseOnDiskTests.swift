@@ -22,7 +22,7 @@ struct ReviewBaseOnDiskTests {
         let project = await disk.open(repo)
         let review = disk.center.store(for: project)
         review.review(project.main)
-        #expect(await eventuallyOnDisk { review.foundBase != nil && !review.isLoading })
+        #expect(await eventually { review.foundBase != nil && !review.isLoading })
         #expect(review.foundBase == ReviewBase(name: "main", source: .defaultBranch))
         #expect(review.compareBase == "main")
     }

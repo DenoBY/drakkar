@@ -7,7 +7,7 @@ import Testing
 @testable import DrakkarUI
 
 @MainActor
-@Suite("Rename branch: the keys that rename, the Rename button and Use name-2", .timeLimit(.minutes(2)))
+@Suite("Rename branch: the keys that rename, the Rename button and Use name-2", .hangGuard)
 struct RenameBranchDialogTests {
     private static let returnKey: UInt16 = 36
 
@@ -46,8 +46,8 @@ struct RenameBranchDialogTests {
 
     private func form(_ branch: String) async throws -> Form {
         let bench = try BenchProject(name: "shop")
-        try bench.fill(commits: 3, local: 2, remote: 1, tags: 0)
-        try bench.run(["branch", "--track", "feature/cart-0-total", "origin/feature/cart-0-total"])
+        try await bench.fill(commits: 3, local: 2, remote: 1, tags: 0)
+        try await bench.run(["branch", "--track", "feature/cart-0-total", "origin/feature/cart-0-total"])
         return try await form(in: bench, branch)
     }
 
@@ -185,8 +185,8 @@ struct RenameBranchDialogTests {
         defer { form.close() }
         #expect(form.note == "Tracks origin/feature/cart-0-total.")
 
-        try form.bench.run(["update-ref", "refs/remotes/origin/main", "main"])
-        try form.bench.run(["branch", "--track", "fix", "origin/main"])
+        try await form.bench.run(["update-ref", "refs/remotes/origin/main", "main"])
+        try await form.bench.run(["branch", "--track", "fix", "origin/main"])
         let main = try await self.form(in: form.bench, "fix")
         defer {
             main.dialog.close()

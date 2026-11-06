@@ -1094,10 +1094,7 @@ extension FlowsPageTests {
         var edited = try #require(flows.flow("default"))
         edited.lines.removeAll { $0.id == "split-work" }
         store.replace([edited])
-        for _ in 0..<200 where flows.flow("default")?.line("split-work") != nil {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(flows.flow("default")?.line("split-work") == nil)
+        #expect(await eventually { flows.flow("default")?.line("split-work") == nil })
         let split = FlowEditorAddress(flow: "default", line: "split-work")
         try await page.saveText("Back again?", at: split, shown: Self.defaultFlow.lines[1], flows: flows)
         #expect(flows.flow("default")?.line("split-work") == nil)

@@ -36,7 +36,7 @@ struct NewBranchFromListTests {
     func rows() async throws {
         let project = try BenchProject(name: "shop")
         defer { project.remove() }
-        try project.fill(commits: 3, local: 2, remote: 1, tags: 1)
+        try await project.fill(commits: 3, local: 2, remote: 1, tags: 1)
         let store = NewBranchStore(project: project.store)
         await store.load()
         let names = store.bases.map(\.name)

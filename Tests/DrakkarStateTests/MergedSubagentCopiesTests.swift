@@ -49,8 +49,8 @@ extension SubagentCopiesTests {
 
         try await fixture.disk.git("merge", way, "--quiet", "--no-edit", "drakkar/agent-m1", in: fixture.disk.repo())
         try await refreshAfterMove(of: "main", fixture)
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
-        #expect(await eventuallyOnDisk { copy(fixture, at: path) == nil })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await eventually { copy(fixture, at: path) == nil })
         #expect(await settled(fixture))
         #expect(try await !branchExists(fixture, "drakkar/agent-m1"))
     }
@@ -66,7 +66,7 @@ extension SubagentCopiesTests {
 
         try await fixture.disk.git("cherry-pick", "drakkar/agent-m2", in: repo)
         try await refreshAfterMove(of: "main", fixture)
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
         #expect(await settled(fixture))
         #expect(try await !branchExists(fixture, "drakkar/agent-m2"))
     }
@@ -83,7 +83,7 @@ extension SubagentCopiesTests {
         try fixture.disk.write("feature.txt", "done\nand more\n", in: repo)
         try await fixture.disk.commitAll("more on the picked file", in: repo)
         try await refreshAfterMove(of: "main", fixture)
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
         #expect(await settled(fixture))
         #expect(try await !branchExists(fixture, "drakkar/agent-m6"))
     }
@@ -105,7 +105,7 @@ extension SubagentCopiesTests {
 
         try await disk.git("merge", "--quiet", "--no-edit", "drakkar/agent-m3", in: workspace.path)
         try await refreshAfterMove(of: "feature/login-redirect", fixture)
-        #expect(await eventuallyOnDisk { !disk.exists(URL(filePath: path)) })
+        #expect(await eventually { !disk.exists(URL(filePath: path)) })
         #expect(await settled(fixture))
         #expect(disk.exists(workspace.path))
     }
@@ -138,7 +138,7 @@ extension SubagentCopiesTests {
         #expect(fixture.disk.exists(URL(filePath: path)))
 
         send(fixture, .subagentStop, subagent: "m5")
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
     }
 
     @Test("A parent's move that leaves out the copy's commit keeps it, and refreshes then check it no more")
@@ -198,7 +198,7 @@ extension SubagentCopiesTests {
 
         try await fixture.disk.git("merge", "--ff-only", "--quiet", "perf/p2c", in: fixture.disk.repo())
         try await refreshAfterMove(of: "main", fixture)
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
         #expect(await settled(fixture))
         #expect(try await !branchExists(fixture, "perf/p2c"))
     }
@@ -213,7 +213,7 @@ extension SubagentCopiesTests {
 
         try await fixture.disk.git("cherry-pick", "perf/p2d", in: repo)
         try await refreshAfterMove(of: "main", fixture)
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
         #expect(await settled(fixture))
         #expect(try await !branchExists(fixture, "perf/p2d"))
     }
@@ -223,7 +223,7 @@ extension SubagentCopiesTests {
         let fixture = try await fixture()
         let path = try await stoppedCopyWithCommit(fixture, id: "r3", branchCommand: ["branch", "-m", "perf/p2e"])
         // Its stop's check took the renamed branch as the copy's own.
-        #expect(await eventuallyOnDisk { copy(fixture, at: path)?.markerBranch == "perf/p2e" })
+        #expect(await eventually { copy(fixture, at: path)?.markerBranch == "perf/p2e" })
         #expect(await settled(fixture))
         let model = try #require(copy(fixture, at: path))
         #expect(rowName(model) == "perf/p2e")
@@ -312,7 +312,7 @@ extension SubagentCopiesTests {
         #expect(fixture.disk.exists(URL(filePath: path)))
 
         project.close(tab, answer: .stop)
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
         #expect(await settled(fixture))
         #expect(try await !branchExists(fixture, "drakkar/agent-k1"))
     }
@@ -334,6 +334,6 @@ extension SubagentCopiesTests {
         #expect(fixture.project.copyState(of: model) == .working)
 
         kill(stray, SIGKILL)
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(URL(filePath: path)) })
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
     }
 }

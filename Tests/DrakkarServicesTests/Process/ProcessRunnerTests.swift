@@ -120,14 +120,10 @@ struct ProcessRunnerTests {
         #expect(await gone(path))
     }
 
-    /// True once nothing is at `path`, a non-empty path, within a few seconds.
+    /// True once nothing is at `path`, a non-empty path.
     private func gone(_ path: String) async -> Bool {
         guard !path.isEmpty else { return false }
-        for _ in 0..<100 {
-            if !FileManager.default.fileExists(atPath: path) { return true }
-            try? await Task.sleep(for: .milliseconds(50))
-        }
-        return false
+        return await eventually { !FileManager.default.fileExists(atPath: path) }
     }
 
     @Test("Stdin is /dev/null when there is no input")
@@ -176,7 +172,7 @@ struct ProcessRunnerTests {
             encoding: .utf8
         )
         let child = try #require(text.flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) })
-        let gone = await exits(child, within: .seconds(20))
+        let gone = await exits(child)
         if !gone { kill(child, SIGKILL) }
         #expect(gone)
     }
@@ -198,18 +194,17 @@ struct ProcessRunnerTests {
         #expect(ContinuousClock.now - started < .seconds(30))
     }
 
-    // The shells never end by themselves, so an exit before the deadline is the runner's doing; the
-    // long deadline only covers a machine loaded by the parallel suite.
+    // The shells never end by themselves, so an exit is the runner's doing.
     @Test("Cancelling the task terminates the process")
     func cancellation() async throws {
         let pid = try await cancelRun(grace: .seconds(2))
-        #expect(await exits(pid, within: .seconds(20)))
+        #expect(await exits(pid))
     }
 
     @Test("A process that ignores SIGTERM is killed after the grace period")
     func killsAfterGrace() async throws {
         let pid = try await cancelRun(ignoringTerm: true, grace: .milliseconds(300))
-        #expect(await exits(pid, within: .seconds(20)))
+        #expect(await exits(pid))
     }
 
     /// Starts a shell that loops forever, cancels its run once it is going, and returns its pid.
@@ -223,11 +218,11 @@ struct ProcessRunnerTests {
         let request = shell(script, grace: grace)
         let task = Task { try await runner.run(request) }
         var pid: Int32?
-        for _ in 0..<200 where pid == nil {
-            try await Task.sleep(for: .milliseconds(50))
+        _ = await eventually {
             pid = (try? String(contentsOf: pidFile, encoding: .utf8)).flatMap {
                 Int32($0.trimmingCharacters(in: .whitespacesAndNewlines))
             }
+            return pid != nil
         }
         task.cancel()
         await #expect(throws: CancellationError.self) { try await task.value }
@@ -235,15 +230,12 @@ struct ProcessRunnerTests {
     }
 
     /// True once `pid`, a child of this process, has ended: gone, or a zombie Foundation has not reaped yet.
-    private func exits(_ pid: Int32, within limit: Duration) async -> Bool {
-        let deadline = ContinuousClock.now + limit
-        while ContinuousClock.now < deadline {
+    private func exits(_ pid: Int32) async -> Bool {
+        await eventually {
             var info = siginfo_t()
             if kill(pid, 0) != 0 { return true }
-            if waitid(P_PID, id_t(pid), &info, WEXITED | WNOHANG | WNOWAIT) == 0, info.si_pid == pid { return true }
-            try? await Task.sleep(for: .milliseconds(50))
+            return waitid(P_PID, id_t(pid), &info, WEXITED | WNOHANG | WNOWAIT) == 0 && info.si_pid == pid
         }
-        return false
     }
 
     @Test("Streams output chunks and ends with the exit status")

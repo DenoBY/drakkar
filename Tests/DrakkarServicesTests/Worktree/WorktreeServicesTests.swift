@@ -240,9 +240,8 @@ struct WorktreeServicesTests {
             folder.path(percentEncoded: false), argv0, executable.path(percentEncoded: false),
         ]
         try process.run()
-        for _ in 0..<250 {
-            if SystemProcessCommandLines().arguments(of: process.processIdentifier)?.first == argv0 { return process }
-            try await Task.sleep(for: .milliseconds(20))
+        if await eventually({ SystemProcessCommandLines().arguments(of: process.processIdentifier)?.first == argv0 }) {
+            return process
         }
         process.terminate()
         throw CancellationError()

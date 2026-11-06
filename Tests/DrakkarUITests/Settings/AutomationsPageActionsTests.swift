@@ -115,7 +115,7 @@ private struct PageRig {
 }
 
 @MainActor
-@Suite("What the actions of Settings › Automations leave shown", .timeLimit(.minutes(2)))
+@Suite("What the actions of Settings › Automations leave shown", .hangGuard)
 struct AutomationsPageActionsTests {
     @Test("A new file opens, unless another row was picked while it was saved")
     func newFile() async throws {

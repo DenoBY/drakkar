@@ -138,7 +138,7 @@ struct RowMenuEndToEndTests {
         #expect(project.activeTab === tab)
         let pane = try #require(tab.agentPane)
         #expect(pane.directory.standardizedFileURL == workspace.path.standardizedFileURL)
-        #expect(await eventuallyOnDisk { pane.command != nil })
+        #expect(await eventually { pane.command != nil })
         #expect(pane.command?.command?.contains("--resume w1") == true)
 
         // A row with a tab: the click brings it forward and shows no menu.
@@ -186,7 +186,7 @@ struct RowMenuEndToEndTests {
         #expect(project.mainTabs.count == 1)
         #expect(project.activeTab?.agentPane?.kind == .claude)
         let claude = try #require(project.activeTab?.agentPane)
-        #expect(await eventuallyOnDisk { claude.command != nil })
+        #expect(await eventually { claude.command != nil })
         #expect(claude.command?.command?.contains("--resume") == false)
         project.openNewTab(.shell, in: project.main)
         #expect(project.mainTabs.map { $0.orderedPanes.map(\.kind) } == [[.claude], [.shell]])
@@ -260,7 +260,7 @@ struct RowMenuEndToEndTests {
         store.resume()
         defer { store.pause() }
         #expect(store.filter.branch == .branch(branch))
-        #expect(await eventuallyOnDisk { store.listed?.rows.count == menu.total })
+        #expect(await eventually { store.listed?.rows.count == menu.total })
         #expect(Set(store.listed?.rows.map(\.summary.id) ?? []) == Set((1...6).map { "w\($0)" } + ["main-on-branch"]))
     }
 
@@ -292,7 +292,7 @@ struct RowMenuEndToEndTests {
         let tab = try #require(project.tab(for: child))
         #expect(project.tab(for: parent) == nil)
         let pane = try #require(tab.agentPane)
-        #expect(await eventuallyOnDisk { pane.command != nil })
+        #expect(await eventually { pane.command != nil })
         #expect(pane.command?.command?.contains("--resume child") == true)
     }
 

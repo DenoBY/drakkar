@@ -4,7 +4,7 @@ import Testing
 
 @testable import DrakkarServices
 
-@Suite("Hook server after a failure", .timeLimit(.minutes(1)))
+@Suite("Hook server after a failure", .hangGuard)
 struct HookServerRelistenTests {
     @Test("A listener that fails binds its port again, so the URL agents run with keeps working")
     func relistensOnSamePort() async throws {

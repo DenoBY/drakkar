@@ -96,7 +96,7 @@ extension ReviewStore {
 }
 
 @MainActor
-@Suite("Resolve myself and the Conflicts dialog", .timeLimit(.minutes(2)))
+@Suite("Resolve myself and the Conflicts dialog", .hangGuard)
 struct ResolveConflictsTests {
     /// A project on the fakes with the `fix` workspace in Review; keep it while the test runs.
     struct Opened {

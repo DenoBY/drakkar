@@ -29,7 +29,7 @@ private final class FakeTransport: RPCTransport {
     }
 }
 
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.hangGuard)
 struct RPCConnectionTests {
     private func connection(
         _ transport: FakeTransport,

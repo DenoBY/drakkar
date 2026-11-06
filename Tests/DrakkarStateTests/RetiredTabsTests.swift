@@ -6,7 +6,7 @@ import Testing
 @testable import DrakkarState
 
 /// The tabs of agents whose workspace was deleted, on real repositories: what stays, Resume and Undo.
-@Suite("Retired tabs", .serialized, .timeLimit(.minutes(2)))
+@Suite("Retired tabs", .serialized, .hangGuard)
 @MainActor
 struct RetiredTabsTests {
     private static let session = "6f1c7a3e-2b4d-4e8f-9a01-3c5d7e9f1a2b"
@@ -140,7 +140,7 @@ struct RetiredTabsTests {
         let review = fixture.review
         await review.beginMerge(fixture.workspace)
         await review.runMerge(.mergeCommit, deleteAfter: true)
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(fixture.workspace.path) })
+        #expect(await eventually { !fixture.disk.exists(fixture.workspace.path) })
         let retirement = try #require(fixture.agent.retirement)
         #expect(retirement.title == "docs merged into main and deleted")
         #expect(retirement.mergedInto?.isParent == false)

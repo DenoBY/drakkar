@@ -4,7 +4,7 @@ import Testing
 
 @testable import DrakkarServices
 
-@Suite("Live registry processes", .timeLimit(.minutes(1)))
+@Suite("Live registry processes", .hangGuard)
 struct LiveRegistryTests {
     /// `date` as Claude Code writes `procStart`: `ps -o lstart=` in UTC.
     private func lstart(_ date: Date) -> String {

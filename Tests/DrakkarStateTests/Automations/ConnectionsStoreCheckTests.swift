@@ -23,7 +23,7 @@ private actor ScanGate {
 }
 
 @MainActor
-@Suite("When connections get checked", .timeLimit(.minutes(2)))
+@Suite("When connections get checked", .hangGuard)
 struct ConnectionsStoreCheckTests {
     private static let host = Connection(
         name: "prod-logs",

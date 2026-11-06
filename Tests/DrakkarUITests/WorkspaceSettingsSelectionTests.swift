@@ -94,7 +94,7 @@ struct WorkspaceSettingsSelectionTests {
         let fixture = try fixture()
         defer { fixture.remove() }
         let root = fixture.backend.project.root
-        try fixture.benches[1].run(["init", "-q", "-b", "main"])
+        try await fixture.benches[1].run(["init", "-q", "-b", "main"])
         try Data("CLAUDE.local.md\n".utf8).write(to: root.appending(path: ".gitignore"))
         try Data().write(to: root.appending(path: "CLAUDE.local.md"))
         let form = WorkspaceSettingsForm(project: fixture.backend)
@@ -238,7 +238,7 @@ struct WorkspaceSettingsSelectionTests {
         let app = AppStore(services: fixture.folder.services)
         for bench in fixture.benches { bench.store.app = app }
         let bench = fixture.benches[1]
-        try bench.run(["init", "-q", "-b", "main"])
+        try await bench.run(["init", "-q", "-b", "main"])
         for name in [".env.testing", ".env.local"] {
             FileManager.default.createFile(
                 atPath: bench.root.appending(path: name).path(percentEncoded: false),

@@ -7,7 +7,7 @@ import Testing
 
 /// An agent's child workspace with agent files of its own: Drakkar removes it once merged only when its
 /// edits reached the parent, and a child whose parent went away merges into its new target with them.
-@Suite("Agent files of merged children", .serialized, .timeLimit(.minutes(2)))
+@Suite("Agent files of merged children", .serialized, .hangGuard)
 @MainActor
 struct MergedChildAgentFilesTests {
     private static let skill = ".claude/skills/build/SKILL.md"
@@ -38,7 +38,7 @@ struct MergedChildAgentFilesTests {
         let result = await AgentWorkspaceBroker(app: disk.app)
             .call(tool: DrakkarMCPTools.createWorkspaces, arguments: ["tasks": [task]], agentID: pane.agentID)
         #expect(!result.isError, "\(result.text)")
-        #expect(await eventuallyOnDisk { project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { project.creatingWorkspaces.isEmpty })
         let child = try #require(project.workspaces.first { $0.name == "form" })
         #expect(read(Self.skill, in: child.path) == Self.agreed)
         return Fixture(disk: disk, project: project, parent: parent, child: child)
@@ -78,7 +78,7 @@ struct MergedChildAgentFilesTests {
         let fixture = try await fixture()
         try fixture.disk.write(Self.skill, Self.agreed + "from the child\n", in: fixture.child.path)
         try await mergeAndStop(fixture)
-        #expect(await eventuallyOnDisk { !isListed(fixture.child, in: fixture.project) })
+        #expect(await eventually { !isListed(fixture.child, in: fixture.project) })
         #expect(read(Self.skill, in: fixture.parent.path) == Self.agreed + "from the child\n")
     }
 

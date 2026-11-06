@@ -5,7 +5,7 @@ import Testing
 
 @testable import DrakkarServices
 
-@Suite("Hook server", .timeLimit(.minutes(1)))
+@Suite("Hook server", .hangGuard)
 struct HookServerTests {
     private let body = Data(
         #"{"hook_event_name":"PermissionRequest","session_id":"s-1","cwd":"/tmp/x","tool_name":"Bash","tool_input":{"command":"ls"}}"#
@@ -395,21 +395,9 @@ struct HookServerTests {
         await server.stop()
     }
 
-    /// The next event, `nil` when none arrives within `limit`.
-    private func nextEvent(of server: LocalHookServer, within limit: Duration = .seconds(5)) async -> AgentEvent? {
-        await withTaskGroup(of: AgentEvent?.self) { group in
-            group.addTask {
-                var events = server.events.makeAsyncIterator()
-                return await events.next()
-            }
-            group.addTask {
-                try? await Task.sleep(for: limit)
-                return nil
-            }
-            let event = await group.next() ?? nil
-            group.cancelAll()
-            return event
-        }
+    /// The next event, `nil` when none arrives.
+    private func nextEvent(of server: LocalHookServer) async -> AgentEvent? {
+        await eventually(first: server.events) { $0 }
     }
 
     @Test("Tokens compare equal only when every byte matches")

@@ -5,16 +5,6 @@ import Testing
 
 @testable import DrakkarState
 
-/// Waits up to thirty seconds for `condition`: FSEvents, the refresh after it and real git run first.
-@MainActor
-private func eventuallyWatched(_ condition: () -> Bool) async -> Bool {
-    for _ in 0..<3000 {
-        if condition() { return true }
-        try? await Task.sleep(for: .milliseconds(10))
-    }
-    return condition()
-}
-
 /// Merge, Push and Create pull request offered or refused with a reason, as the workspace menu, the
 /// Review footer and its menu read them (``WorkspaceModel/mergeBlock``, ``WorkspaceModel/pushBlock``), on
 /// real repositories whose changes reach the app only through FSEvents, as when the user commits, merges
@@ -76,13 +66,13 @@ struct FinishGatingEndToEndTests {
         #expect(blocks(workspace) == [.noCommits, .noCommits])
 
         try disk.write("login.txt", "form\n", in: workspace.path)
-        #expect(await eventuallyWatched { blocks(workspace) == [.commitFirst, .commitFirst] })
+        #expect(await eventually { blocks(workspace) == [.commitFirst, .commitFirst] })
 
         try await disk.commitAll("login form", in: workspace.path)
-        #expect(await eventuallyWatched { blocks(workspace) == [nil, nil] })
+        #expect(await eventually { blocks(workspace) == [nil, nil] })
 
         try await disk.git("reset", "--hard", "--quiet", "main", in: workspace.path)
-        #expect(await eventuallyWatched { blocks(workspace) == [.noCommits, .noCommits] })
+        #expect(await eventually { blocks(workspace) == [.noCommits, .noCommits] })
     }
 
     @Test("Merge into main says Already merged, a new commit offers it again, a reset to main refuses it")
@@ -92,7 +82,7 @@ struct FinishGatingEndToEndTests {
         let workspace = try await disk.newWorkspace(in: project, name: "login")
         try disk.write("login.txt", "form\n", in: workspace.path)
         try await disk.commitAll("login form", in: workspace.path)
-        #expect(await eventuallyWatched { blocks(workspace) == [nil, nil] })
+        #expect(await eventually { blocks(workspace) == [nil, nil] })
 
         await review.beginMerge(workspace)
         await review.runMerge(.mergeCommit, deleteAfter: false)
@@ -102,11 +92,11 @@ struct FinishGatingEndToEndTests {
 
         try disk.write("more.txt", "more\n", in: workspace.path)
         try await disk.commitAll("more", in: workspace.path)
-        #expect(await eventuallyWatched { blocks(workspace) == [nil, nil] })
+        #expect(await eventually { blocks(workspace) == [nil, nil] })
         #expect(!workspace.isMerged)
 
         try await disk.git("reset", "--hard", "--quiet", "main", in: workspace.path)
-        #expect(await eventuallyWatched { blocks(workspace) == [.noCommits, .noCommits] })
+        #expect(await eventually { blocks(workspace) == [.noCommits, .noCommits] })
     }
 
     @Test("A squash merge says Already merged for Merge and still offers Push")
@@ -114,7 +104,7 @@ struct FinishGatingEndToEndTests {
         let fixture = try await watched()
         let (disk, project, review) = (fixture.disk, fixture.project, fixture.review)
         let workspace = try await squashable(in: project, disk: disk)
-        #expect(await eventuallyWatched { blocks(workspace) == [nil, nil] })
+        #expect(await eventually { blocks(workspace) == [nil, nil] })
 
         await review.beginMerge(workspace)
         await review.runMerge(.squash, deleteAfter: false)
@@ -132,13 +122,13 @@ struct FinishGatingEndToEndTests {
         let workspace = try await disk.newWorkspace(in: project, name: "login")
         try disk.write("login.txt", "form\n", in: workspace.path)
         try await disk.commitAll("login form", in: workspace.path)
-        #expect(await eventuallyWatched { blocks(workspace) == [nil, nil] })
+        #expect(await eventually { blocks(workspace) == [nil, nil] })
         await review.beginMerge(workspace)
         await review.runMerge(.mergeCommit, deleteAfter: false)
         #expect(blocks(workspace) == [.merged, .merged])
 
         try await disk.git("reset", "--hard", "--quiet", "HEAD~1", in: fixture.repo)
-        #expect(await eventuallyWatched { blocks(workspace) == [nil, nil] })
+        #expect(await eventually { blocks(workspace) == [nil, nil] })
         #expect(!workspace.isMerged)
     }
 
@@ -147,13 +137,13 @@ struct FinishGatingEndToEndTests {
         let fixture = try await watched()
         let (disk, project, review) = (fixture.disk, fixture.project, fixture.review)
         let workspace = try await squashable(in: project, disk: disk)
-        #expect(await eventuallyWatched { blocks(workspace) == [nil, nil] })
+        #expect(await eventually { blocks(workspace) == [nil, nil] })
         await review.beginMerge(workspace)
         await review.runMerge(.squash, deleteAfter: false)
         #expect(blocks(workspace) == [.merged, nil])
 
         try await disk.git("reset", "--hard", "--quiet", "HEAD~1", in: fixture.repo)
-        #expect(await eventuallyWatched { blocks(workspace) == [nil, nil] })
+        #expect(await eventually { blocks(workspace) == [nil, nil] })
         #expect(!workspace.isMerged)
         // Delete no longer takes the commits for squashed into main: "when merged" keeps the branch
         // instead of `branch -D`.
@@ -172,13 +162,13 @@ struct FinishGatingEndToEndTests {
         let branch = try #require(workspace.branch)
         try disk.write("login.txt", "form\n", in: workspace.path)
         try await disk.commitAll("login form", in: workspace.path)
-        #expect(await eventuallyWatched { blocks(workspace) == [nil, nil] })
+        #expect(await eventually { blocks(workspace) == [nil, nil] })
 
         try await disk.git("merge", "--no-ff", "--quiet", "-m", "merge login", branch, in: fixture.repo)
-        #expect(await eventuallyWatched { blocks(workspace) == [.merged, .merged] })
+        #expect(await eventually { blocks(workspace) == [.merged, .merged] })
 
         try await disk.git("reset", "--hard", "--quiet", "HEAD~1", in: fixture.repo)
-        #expect(await eventuallyWatched { blocks(workspace) == [nil, nil] })
+        #expect(await eventually { blocks(workspace) == [nil, nil] })
     }
 
     @Test("A fast-forward of main to the workspace from a terminal says Already merged")
@@ -189,10 +179,10 @@ struct FinishGatingEndToEndTests {
         let branch = try #require(workspace.branch)
         try disk.write("login.txt", "form\n", in: workspace.path)
         try await disk.commitAll("login form", in: workspace.path)
-        #expect(await eventuallyWatched { blocks(workspace) == [nil, nil] })
+        #expect(await eventually { blocks(workspace) == [nil, nil] })
 
         try await disk.git("merge", "--ff-only", "--quiet", branch, in: fixture.repo)
-        #expect(await eventuallyWatched { blocks(workspace) == [.merged, .merged] })
+        #expect(await eventually { blocks(workspace) == [.merged, .merged] })
     }
 
     @Test("Main moving ahead of a fresh workspace keeps No commits yet")
@@ -203,15 +193,15 @@ struct FinishGatingEndToEndTests {
         try disk.write("main.txt", "main\n", in: fixture.repo)
         try await disk.commitAll("main moves", in: fixture.repo)
         try disk.write("noise.txt", "n\n", in: workspace.path)
-        #expect(await eventuallyWatched { blocks(workspace) == [.commitFirst, .commitFirst] })
+        #expect(await eventually { blocks(workspace) == [.commitFirst, .commitFirst] })
         try FileManager.default.removeItem(at: workspace.path.appending(path: "noise.txt"))
-        #expect(await eventuallyWatched { blocks(workspace) == [.noCommits, .noCommits] })
+        #expect(await eventually { blocks(workspace) == [.noCommits, .noCommits] })
         // Taking main in by a fast-forward is not work of its own.
         try await disk.git("merge", "--ff-only", "--quiet", "main", in: workspace.path)
         try disk.write("noise.txt", "n\n", in: workspace.path)
-        #expect(await eventuallyWatched { blocks(workspace) == [.commitFirst, .commitFirst] })
+        #expect(await eventually { blocks(workspace) == [.commitFirst, .commitFirst] })
         try FileManager.default.removeItem(at: workspace.path.appending(path: "noise.txt"))
-        #expect(await eventuallyWatched { blocks(workspace) == [.noCommits, .noCommits] })
+        #expect(await eventually { blocks(workspace) == [.noCommits, .noCommits] })
         #expect(!workspace.isMerged)
     }
 
@@ -233,9 +223,9 @@ struct FinishGatingEndToEndTests {
         #expect(blocks(parent) == [nil, nil])
 
         try disk.write("child.txt", "c\n", in: child.path)
-        #expect(await eventuallyWatched { blocks(child) == [.commitFirst, .commitFirst] })
+        #expect(await eventually { blocks(child) == [.commitFirst, .commitFirst] })
         try await disk.commitAll("child work", in: child.path)
-        #expect(await eventuallyWatched { blocks(child) == [nil, nil] })
+        #expect(await eventually { blocks(child) == [nil, nil] })
 
         await review.beginMerge(child)
         await review.runMerge(.mergeCommit, deleteAfter: false)
@@ -244,7 +234,7 @@ struct FinishGatingEndToEndTests {
         #expect(blocks(parent) == [nil, nil])
 
         try await disk.git("reset", "--hard", "--quiet", "HEAD~1", in: parent.path)
-        #expect(await eventuallyWatched { blocks(child) == [nil, nil] })
+        #expect(await eventually { blocks(child) == [nil, nil] })
     }
 
     @Test("A child merged into its parent from the parent's terminal says Already merged")
@@ -259,9 +249,9 @@ struct FinishGatingEndToEndTests {
         await project.refreshGit()
         try disk.write("child.txt", "c\n", in: child.path)
         try await disk.commitAll("child work", in: child.path)
-        #expect(await eventuallyWatched { blocks(child) == [nil, nil] })
+        #expect(await eventually { blocks(child) == [nil, nil] })
 
         try await disk.git("merge", "--no-ff", "--quiet", "-m", "merge child", "feature/child", in: parent.path)
-        #expect(await eventuallyWatched { blocks(child) == [.merged, .merged] })
+        #expect(await eventually { blocks(child) == [.merged, .merged] })
     }
 }

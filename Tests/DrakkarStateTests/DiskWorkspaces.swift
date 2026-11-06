@@ -524,11 +524,9 @@ final class DiskWorkspaces {
 
     /// Waits until `pid` runs as `argv0`: the shell that starts it execs it a moment later.
     private static func waitUntilStarted(_ pid: Int32, as argv0: String) async throws {
-        for _ in 0..<250 {
-            if SystemProcessCommandLines().arguments(of: pid)?.first == argv0 { return }
-            try await Task.sleep(for: .milliseconds(20))
+        guard await eventually({ SystemProcessCommandLines().arguments(of: pid)?.first == argv0 }) else {
+            throw CocoaError(.executableLoad)
         }
-        throw CocoaError(.executableLoad)
     }
 
     /// Stops a process this harness started and waits until it is gone.

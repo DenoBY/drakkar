@@ -29,7 +29,7 @@ enum ResignedSleep {
 
 /// `SystemLeftBehindProcesses` on real processes left behind by a shell that exited, as an agent's
 /// background command is once its shell ends.
-@Suite("SystemLeftBehindProcesses", .serialized, .timeLimit(.minutes(1)))
+@Suite("SystemLeftBehindProcesses", .serialized, .hangGuard)
 struct LeftBehindProcessesTests {
     private let token = "token-\(UUID().uuidString)"
     private let sleep = ResignedSleep.path

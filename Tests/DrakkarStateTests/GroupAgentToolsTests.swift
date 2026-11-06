@@ -7,7 +7,7 @@ import Testing
 
 /// Drakkar's MCP tools in a folder of several repositories: `ivroshe` without git holding `api`, `web` and
 /// `docs`, its main checkout's agent making workspaces of its projects, adding to, listing and deleting them.
-@Suite("Agent tools in a folder of several repositories", .serialized, .timeLimit(.minutes(2)))
+@Suite("Agent tools in a folder of several repositories", .serialized, .hangGuard)
 @MainActor
 struct GroupAgentToolsTests {
     private struct Fixture {
@@ -64,11 +64,11 @@ struct GroupAgentToolsTests {
         let entry = try #require(try json(result).arrayValue?.first)
         #expect(entry["workspace"] == .string(name))
         #expect(entry["branch"] == .string("feature/\(name)"))
-        #expect(await eventuallyOnDisk { fixture.root.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.root.creatingWorkspaces.isEmpty })
         for member in fixture.root.members { await member.refreshGit() }
         let model = try #require(fixture.root.workspaces.first { fixture.root.toolName(of: $0) == name })
         // Listed before its projects' setups ran: its agent starts once they ended.
-        #expect(await eventuallyOnDisk { !fixture.root.tabs(for: model).isEmpty })
+        #expect(await eventually { !fixture.root.tabs(for: model).isEmpty })
         let group = try #require(fixture.root.workspaceGroup(of: model))
         #expect(entry["path"] == .string(WorkspaceEnvironment.path(of: group.folder)))
         return (model, group)
@@ -367,7 +367,7 @@ struct GroupAgentToolsTests {
         )
         #expect(!result.isError, "\(result.text)")
         #expect(try json(result).arrayValue?.first?["status"] == "waiting_for_setup_approval")
-        #expect(await eventuallyOnDisk { fixture.root.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.root.creatingWorkspaces.isEmpty })
         let model = try #require(fixture.root.workspaces.first { fixture.root.toolName(of: $0) == "form" })
         let group = try #require(fixture.root.workspaceGroup(of: model))
         #expect(try #require(fixture.root.groupSetupApproval).projects.map(\.name) == ["api"])
@@ -394,7 +394,7 @@ struct GroupAgentToolsTests {
         #expect(lines.contains { $0.hasPrefix("Workspaces of api aren't set up:") })
         #expect(lines.contains { $0.hasSuffix("asks you to with save_workspace_settings and project api.") })
         #expect(!lines.contains { $0.hasPrefix("Workspaces of web") || $0.hasPrefix("Workspaces of ivroshe") })
-        #expect(await eventuallyOnDisk { fixture.root.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.root.creatingWorkspaces.isEmpty })
     }
 
     @Test(
@@ -408,7 +408,7 @@ struct GroupAgentToolsTests {
             ["tasks": [Self.task("form", projects: ["api", "web"])]]
         )
         #expect(!created.isError, "\(created.text)")
-        #expect(await eventuallyOnDisk { fixture.root.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.root.creatingWorkspaces.isEmpty })
         let titles = { app.workspaceNotices.map(\.title) }
         #expect(titles() == ["Workspaces of api aren’t set up", "Workspaces of web aren’t set up"])
         #expect(app.workspaceNotices.allSatisfy { $0.windowID == app.window(of: fixture.root)?.id })
@@ -577,7 +577,7 @@ struct GroupAgentToolsTests {
 
         fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "form", agentID: agent.agentID))
 
-        #expect(await eventuallyOnDisk { fixture.root.notice != nil })
+        #expect(await eventually { fixture.root.notice != nil })
         #expect(!fixture.disk.exists(group.folder))
         for member in group.members { #expect(!fixture.disk.exists(member.worktree)) }
         #expect(fixture.disk.app.workspaceGroups.isEmpty)
@@ -617,7 +617,7 @@ struct GroupAgentToolsTests {
         fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "form", agentID: agent.agentID))
         // The folder goes before the record, which the Delete forgets last.
         #expect(
-            await eventuallyOnDisk { !fixture.disk.exists(group.folder) && fixture.disk.app.workspaceGroups.isEmpty }
+            await eventually { !fixture.disk.exists(group.folder) && fixture.disk.app.workspaceGroups.isEmpty }
         )
     }
 
@@ -636,6 +636,6 @@ struct GroupAgentToolsTests {
         #expect(fixture.disk.exists(fixture.disk.repo("ivroshe/web").appending(path: "a.txt")))
         #expect(fixture.disk.exists(group.folder))
         fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "form", agentID: agent.agentID))
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(group.folder) })
+        #expect(await eventually { !fixture.disk.exists(group.folder) })
     }
 }

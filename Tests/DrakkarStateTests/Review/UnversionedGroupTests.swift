@@ -147,7 +147,7 @@ struct UnversionedGroupTests {
 }
 
 @MainActor
-@Suite("UNVERSIONED group in the Review store", .timeLimit(.minutes(2)))
+@Suite("UNVERSIONED group in the Review store", .hangGuard)
 struct UnversionedReviewTests {
     /// An open review and the harness that keeps its project: a review whose project is gone never
     /// ends a reload.

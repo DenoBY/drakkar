@@ -75,7 +75,7 @@ private final class StalledServers: LanguageServerProvider, Sendable {
 }
 
 @MainActor
-@Suite("Permission for language servers", .timeLimit(.minutes(2)))
+@Suite("Permission for language servers", .hangGuard)
 struct ServerPermissionTests {
     let harness = Harness()
     let files = FakeProjectFiles()

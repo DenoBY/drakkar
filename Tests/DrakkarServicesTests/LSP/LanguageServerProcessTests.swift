@@ -12,23 +12,13 @@ private let ignoresTerm = [
         + "sys.stdout.write('ready\\n'); sys.stdout.flush(); time.sleep(60)",
 ]
 
-/// Polls `condition` until it holds or `timeout` passes.
-private func eventually(timeout: Duration = .seconds(5), _ condition: () async -> Bool) async -> Bool {
-    let deadline = ContinuousClock.now + timeout
-    while ContinuousClock.now < deadline {
-        if await condition() { return true }
-        try? await Task.sleep(for: .milliseconds(50))
-    }
-    return await condition()
-}
-
 /// Whether the child is gone: reaped by Foundation already, or a zombie reaped here.
 private func hasExited(_ pid: Int32) -> Bool {
     var status: Int32 = 0
     return waitpid(pid, &status, WNOHANG) != 0
 }
 
-@Suite(.serialized, .timeLimit(.minutes(1)))
+@Suite(.serialized, .hangGuard)
 struct LanguageServerProcessTests {
     private func startStubborn() async throws -> LanguageServerProcess {
         let locator = LanguageServerLocator.standard()

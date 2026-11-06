@@ -6,7 +6,7 @@ import Testing
 @testable import DrakkarState
 
 /// The automation and connection tools for agents of a project, of its workspace and of Scratch, on a real data folder.
-@Suite("Automation tools", .serialized, .timeLimit(.minutes(2)))
+@Suite("Automation tools", .serialized, .hangGuard)
 @MainActor
 struct AutomationToolBrokerTests {
 

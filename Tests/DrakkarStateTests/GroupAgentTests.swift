@@ -86,7 +86,7 @@ struct GroupAgentTests {
 
     /// Waits until no store has removal checks pending, so "kept" is a result and not a race.
     func settled(_ fixture: Fixture) async -> Bool {
-        await eventuallyOnDisk {
+        await eventually {
             (fixture.root.members + [fixture.root]).allSatisfy { $0.subagentCheckTask == nil && $0.refreshTask == nil }
         }
     }
@@ -200,7 +200,7 @@ struct GroupAgentTests {
         let member = try #require(group.member(of: disk.repo("ivroshe/web")))
         try await disk.git("merge", "--quiet", "--no-edit", "drakkar/agent-g1", in: member.worktree)
         await refresh(fixture)
-        #expect(await eventuallyOnDisk { !disk.exists(copy) })
+        #expect(await eventually { !disk.exists(copy) })
         #expect(await settled(fixture))
         for name in ["api", "web"] {
             #expect(try await disk.git("branch", "--list", "drakkar/agent-g1", in: disk.repo("ivroshe/\(name)")) == "")
@@ -215,7 +215,7 @@ struct GroupAgentTests {
         send(fixture, .subagentStart, subagent: "g2")
         let copy = try await makeCopy(fixture, name: "agent-g2")
         send(fixture, .subagentStop, subagent: "g2", cwd: copy)
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(copy) })
+        #expect(await eventually { !fixture.disk.exists(copy) })
         #expect(await settled(fixture))
     }
 
@@ -250,7 +250,7 @@ struct GroupAgentTests {
 
         send(fixture, .subagentStop, subagent: "g4", cwd: copy)
 
-        #expect(await eventuallyOnDisk { ["api", "web"].contains { !fixture.disk.exists(copy.appending(path: $0)) } })
+        #expect(await eventually { ["api", "web"].contains { !fixture.disk.exists(copy.appending(path: $0)) } })
         #expect(await settled(fixture))
         #expect(["api", "web"].contains { fixture.disk.exists(copy.appending(path: "\($0)/shared.txt")) })
     }

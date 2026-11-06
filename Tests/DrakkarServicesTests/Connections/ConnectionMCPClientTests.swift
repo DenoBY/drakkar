@@ -152,12 +152,7 @@ struct ConnectionMCPClientTests {
         #expect(failure.contains("within 1 seconds"))
         // Under load a second can pass before the script's first line: then it was stopped before it noted anything.
         guard let noted = try? fixture.noted("started-pid"), let pid = Int32(noted) else { return }
-        var alive = kill(pid, 0) == 0
-        for _ in 0..<50 where alive {
-            try await Task.sleep(for: .milliseconds(100))
-            alive = kill(pid, 0) == 0
-        }
-        #expect(!alive)
+        #expect(await eventually { kill(pid, 0) != 0 })
     }
 
     @Test func aMissingProgramFailsWithAReason() async throws {

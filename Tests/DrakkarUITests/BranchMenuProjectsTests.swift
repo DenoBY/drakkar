@@ -21,8 +21,8 @@ struct BranchMenuProjectsTests {
         let folder = try BenchProject(name: "ivroshe")
         defer { folder.remove() }
         for name in ["api", "web"] {
-            try folder.run(["init", "-q", "-b", "main", name])
-            try folder.run(["-C", name, "commit", "-q", "--allow-empty", "-m", "initial"])
+            try await folder.run(["init", "-q", "-b", "main", name])
+            try await folder.run(["-C", name, "commit", "-q", "--allow-empty", "-m", "initial"])
         }
         let root = folder.store
         await root.refreshRepository()

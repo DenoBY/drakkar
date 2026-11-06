@@ -18,7 +18,7 @@ struct SessionsBenchmarks {
     func sessionsMode() async throws {
         let project = try BenchProject(name: "shop")
         defer { project.remove() }
-        try project.fill(commits: 1, local: 0, remote: 0, tags: 0)
+        try await project.fill(commits: 1, local: 0, remote: 0, tags: 0)
         try Self.write(2000, of: project)
         let host = FlippedView()
         let window = Bench.window(with: host, size: NSSize(width: 1200, height: 900))

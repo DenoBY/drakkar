@@ -20,7 +20,7 @@ struct KeymapShownKeysTests {
     func commitFollowsKeymap() async throws {
         let bench = try BenchProject(name: "keymap")
         defer { bench.remove() }
-        try bench.run(["init", "-q", "-b", "main"])
+        try await bench.run(["init", "-q", "-b", "main"])
         let project = bench.store
         let app = AppStore(services: project.services)
         project.app = app

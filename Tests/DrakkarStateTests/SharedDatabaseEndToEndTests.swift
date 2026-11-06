@@ -89,8 +89,8 @@ struct SharedDatabaseEndToEndTests {
         let revision = project.workspaceConfigRevision
 
         try disk.write(".drakkar/workspace/workspace.json", #"{"setup": "touch set-up"}"#, in: repo)
-        #expect(await eventuallyOnDisk { project.workspaceConfigRevision > revision })
-        #expect(await eventuallyOnDisk { project.setupStatus(at: workspace.path) != .sharedDatabase })
+        #expect(await eventually { project.workspaceConfigRevision > revision })
+        #expect(await eventually { project.setupStatus(at: workspace.path) != .sharedDatabase })
         guard case .setupReady(let ready) = project.setupStatus(at: workspace.path) else {
             Issue.record("expected Setup ready, got \(String(describing: project.setupStatus(at: workspace.path)))")
             return

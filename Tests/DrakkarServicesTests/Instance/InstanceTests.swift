@@ -19,7 +19,7 @@ private final class ShortFolder: Sendable {
     }
 }
 
-@Suite("One Drakkar per data folder", .timeLimit(.minutes(1)))
+@Suite("One Drakkar per data folder", .hangGuard)
 struct InstanceTests {
     @Test("The first claim holds the folder and writes its pid; a second one finds it taken by that pid")
     func claimTwice() throws {

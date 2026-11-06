@@ -7,7 +7,7 @@ import Testing
 
 /// `workspace_settings` and `run_workspace_setup` on real repositories: what an agent asked to check the
 /// workspace setup sees, and the setup it may run again.
-@Suite("Workspace settings read and run tools", .serialized, .timeLimit(.minutes(2)))
+@Suite("Workspace settings read and run tools", .serialized, .hangGuard)
 @MainActor
 struct WorkspaceSettingsReadToolTests {
     private struct Fixture {
@@ -283,7 +283,7 @@ struct WorkspaceSettingsReadToolTests {
         let review = fixture.disk.center.store(for: fixture.project)
         await review.beginDelete(workspace)
         await review.runDelete(choice: try review.deleteDialog().defaultChoice)
-        #expect(await eventuallyOnDisk { fixture.project.workspaces.isEmpty })
+        #expect(await eventually { fixture.project.workspaces.isEmpty })
         #expect(fixture.project.services.workspaceRuns.lastRuns(in: key) == nil)
         // The teardown runs when the trash is purged.
         #expect(try await fixture.read()["last_teardown_of_a_deleted_workspace"] == nil)
@@ -304,7 +304,7 @@ struct WorkspaceSettingsReadToolTests {
         let review = fixture.disk.center.store(for: fixture.project)
         await review.beginDelete(deleted)
         await review.runDelete(choice: try review.deleteDialog().defaultChoice)
-        #expect(await eventuallyOnDisk { fixture.project.workspaces.count == 1 })
+        #expect(await eventually { fixture.project.workspaces.count == 1 })
         await fixture.disk.app.trash.purgeWaiting()
 
         let result = await fixture.call(WorkspaceSettingsMCPTools.workspaceSettings)
@@ -479,7 +479,7 @@ struct WorkspaceSettingsReadToolTests {
         let marker = fixture.disk.base.appending(path: "started-\(UUID().uuidString)")
         setUp(fixture, setup: "touch '\(marker.path(percentEncoded: false))'\nsleep 60")
         let run = Task { await fixture.run(workspace.name) }
-        #expect(await eventuallyOnDisk { FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)) })
+        #expect(await eventually { FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)) })
 
         let review = fixture.disk.center.store(for: fixture.project)
         await review.beginDelete(workspace)
@@ -548,7 +548,7 @@ struct WorkspaceSettingsReadToolTests {
         fixture.project.updatePreferences { $0.fullSetupCommand = "\(touch)\nsleep 60" }
         let workspace = try await fixture.disk.newWorkspace(in: fixture.project)
         let run = Task { await fixture.project.runFullSetup(in: workspace.path) }
-        #expect(await eventuallyOnDisk { FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)) })
+        #expect(await eventually { FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)) })
         #expect(fixture.project.runsFullSetup(at: workspace.path))
 
         let review = fixture.disk.center.store(for: fixture.project)
@@ -572,7 +572,7 @@ struct WorkspaceSettingsReadToolTests {
         let marker = fixture.disk.base.appending(path: "started-\(UUID().uuidString)")
         setUp(fixture, setup: "touch '\(marker.path(percentEncoded: false))'; sleep 60")
         let run = Task { await fixture.run(workspace.name) }
-        #expect(await eventuallyOnDisk { FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)) })
+        #expect(await eventually { FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)) })
         await fixture.project.stopSetup(at: workspace.path)
         let result = await run.value
         #expect(!result.isError, "\(result.text)")
@@ -650,7 +650,7 @@ struct WorkspaceSettingsReadToolTests {
         let result = await fixture.run(workspace.name)
         #expect(!result.isError && result.text.contains("setup still runs"), "\(result.text)")
         let key = PathKey.normalized(workspace.path)
-        #expect(await eventuallyOnDisk { fixture.project.runningSetups[key] == nil })
+        #expect(await eventually { fixture.project.runningSetups[key] == nil })
         #expect(fixture.project.services.workspaceRuns.lastRuns(in: key)?.setup?.output == "slow")
     }
 }

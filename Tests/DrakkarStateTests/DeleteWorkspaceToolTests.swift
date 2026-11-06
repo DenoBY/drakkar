@@ -7,7 +7,7 @@ import Testing
 
 /// `delete_workspace` on real repositories: Review's Delete run for an agent, without a merge, and what an
 /// agent left running in a workspace that Delete stops.
-@Suite("delete_workspace", .serialized, .timeLimit(.minutes(2)))
+@Suite("delete_workspace", .serialized, .hangGuard)
 @MainActor
 struct DeleteWorkspaceToolTests {
     /// The token of the fake hook server: what this Drakkar's agents carry.
@@ -134,8 +134,8 @@ struct DeleteWorkspaceToolTests {
         #expect(fixture.disk.exists(fixture.workspace.path))
 
         app.handle(ClaudeHookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
-        #expect(await eventuallyOnDisk { !fixture.disk.exists(fixture.workspace.path) })
-        #expect(await eventuallyOnDisk { !fixture.review.isRunning })
+        #expect(await eventually { !fixture.disk.exists(fixture.workspace.path) })
+        #expect(await eventually { !fixture.review.isRunning })
         let pane = try #require(tab.orderedPanes.first)
         #expect(pane.retirement?.title == "\(fixture.workspace.name) deleted")
         #expect(pane.statusWord == "deleted")
@@ -152,7 +152,7 @@ struct DeleteWorkspaceToolTests {
         try fixture.disk.write("late.txt", "late\n", in: fixture.workspace.path)
         try await fixture.disk.commitAll("late", in: fixture.workspace.path)
         app.handle(ClaudeHookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
-        #expect(await eventuallyOnDisk { fixture.review.notice != nil && !fixture.review.isRunning })
+        #expect(await eventually { fixture.review.notice != nil && !fixture.review.isRunning })
         #expect(fixture.disk.exists(fixture.workspace.path))
         #expect(
             fixture.review.notice == .failure(title: "\(fixture.name) not deleted", detail: "1 commit is not in main.")
@@ -268,7 +268,7 @@ struct DeleteWorkspaceToolTests {
             agentID: fixture.ownAgent
         )
         #expect(!made.isError, "\(made.text)")
-        #expect(await eventuallyOnDisk { fixture.project.creatingWorkspaces.isEmpty })
+        #expect(await eventually { fixture.project.creatingWorkspaces.isEmpty })
         let child = try #require(fixture.project.children(of: fixture.workspace).first)
         let childAgent = try #require(fixture.project.tabs(for: child).first?.agentPane)
         fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "child", agentID: childAgent.agentID))

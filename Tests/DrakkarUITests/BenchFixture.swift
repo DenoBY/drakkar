@@ -153,14 +153,21 @@ struct BenchProject {
     }
 
     /// Runs git in the repository; `input` goes to its standard input.
-    func run(_ arguments: [String], input: Data? = nil) throws {
+    func run(_ arguments: [String], input: Data? = nil) async throws {
+        try await Self.git(arguments, in: root, home: base, input: input)
+    }
+
+    /// Runs git off the main actor and waits for its end without holding a thread: other tests of a
+    /// parallel run need the main actor while it runs.
+    @concurrent
+    private nonisolated static func git(_ arguments: [String], in root: URL, home: URL, input: Data?) async throws {
         let process = Process()
         process.executableURL = URL(filePath: "/usr/bin/git")
         process.arguments = arguments
         process.currentDirectoryURL = root
         process.environment = [
             "PATH": "/usr/bin:/bin",
-            "HOME": base.path,
+            "HOME": home.path,
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_AUTHOR_NAME": "Dev",
             "GIT_AUTHOR_EMAIL": "dev@example.com",
@@ -171,20 +178,27 @@ struct BenchProject {
         process.standardOutput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
         process.standardInput = stdin
-        try process.run()
-        if let input { stdin.fileHandleForWriting.write(input) }
-        try stdin.fileHandleForWriting.close()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else {
+        let status: Int32 = try await withCheckedThrowingContinuation { continuation in
+            process.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
+            do {
+                try process.run()
+            } catch {
+                continuation.resume(throwing: error)
+                return
+            }
+            if let input { stdin.fileHandleForWriting.write(input) }
+            try? stdin.fileHandleForWriting.close()
+        }
+        guard status == 0 else {
             throw CocoaError(.fileWriteUnknown, userInfo: ["git": arguments.joined(separator: " ")])
         }
     }
 
     /// Fills the repository with `commits` commits on main and `local` local branches, `remote`
     /// branches of origin and `tags` tags pointing at them, checked out on main.
-    func fill(commits: Int, local: Int, remote: Int, tags: Int) throws {
-        try run(["init", "-q", "-b", "main"])
-        try run(["remote", "add", "origin", "https://example.invalid/shop.git"])
+    func fill(commits: Int, local: Int, remote: Int, tags: Int) async throws {
+        try await run(["init", "-q", "-b", "main"])
+        try await run(["remote", "add", "origin", "https://example.invalid/shop.git"])
         var stream = ""
         let start = 1_700_000_000
         for index in 1...commits {
@@ -202,8 +216,8 @@ struct BenchProject {
         for index in 0..<local { reset("refs/heads/feature/order-\(index)-coupon", at: index) }
         for index in 0..<remote { reset("refs/remotes/origin/feature/cart-\(index)-total", at: index) }
         for index in 0..<tags { reset("refs/tags/v1.\(index).0", at: index) }
-        try run(["fast-import", "--quiet"], input: Data(stream.utf8))
-        try run(["reset", "-q", "--hard", "main"])
+        try await run(["fast-import", "--quiet"], input: Data(stream.utf8))
+        try await run(["reset", "-q", "--hard", "main"])
         // What the project's first refresh finds; the benchmarks do not refresh.
         store.repository = .git(hasCommits: true)
     }
@@ -223,6 +237,44 @@ func eventually(
         try? await Task.sleep(for: pause)
     }
     return (try? await condition()) == true
+}
+
+/// Fails a test that does not end within `looks` looks, `pause` apart, as `.timeLimit` does by time.
+///
+/// Each look takes a turn of the main actor after its pause: in a parallel run under load other
+/// tests hold the main actor and the cores for minutes, and a wall-clock limit fails a test that
+/// only waited for its turn. A hung test leaves the main actor free, so the looks run out.
+struct HangGuard: SuiteTrait, TestTrait, TestScoping {
+    var looks = 600
+    var pause = Duration.milliseconds(200)
+
+    var isRecursive: Bool { true }
+
+    func provideScope(
+        for test: Test,
+        testCase: Test.Case?,
+        performing function: @Sendable () async throws -> Void
+    ) async throws {
+        try await withoutActuallyEscaping(function) { body in
+            try await withThrowingTaskGroup { group in
+                group.addTask { try await body() }
+                group.addTask {
+                    for _ in 0..<looks {
+                        try await Task.sleep(for: pause)
+                        await MainActor.run {}
+                    }
+                    Issue.record("No end within \(looks) looks \(pause) apart: the test hangs")
+                }
+                try await group.next()
+                group.cancelAll()
+            }
+        }
+    }
+}
+
+extension Trait where Self == HangGuard {
+    /// Fails a test that hangs, counting looks rather than time (``HangGuard``).
+    static var hangGuard: Self { HangGuard() }
 }
 
 /// Drops notifications: the system's needs an app bundle, which a test process has not.

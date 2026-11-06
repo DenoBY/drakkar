@@ -75,7 +75,7 @@ struct SessionListViewTests {
         let sessions = HeldSessions()
         let project = try BenchProject(name: "shop", sessions: sessions)
         defer { project.remove() }
-        try project.fill(commits: 1, local: 0, remote: 0, tags: 0)
+        try await project.fill(commits: 1, local: 0, remote: 0, tags: 0)
         sessions.held = (0..<60).map { index in
             SessionSummary(
                 id: "s\(index)",

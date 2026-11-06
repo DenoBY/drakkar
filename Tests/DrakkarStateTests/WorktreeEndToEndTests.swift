@@ -5,16 +5,6 @@ import Testing
 
 @testable import DrakkarState
 
-/// Waits about ten seconds for `condition`; real git is slower than the fakes `eventually` waits for.
-@MainActor
-func eventuallyOnDisk(_ condition: () -> Bool) async -> Bool {
-    for _ in 0..<1000 {
-        if condition() { return true }
-        try? await Task.sleep(for: .milliseconds(10))
-    }
-    return condition()
-}
-
 /// The plan's end-to-end scenarios on real repositories: worktrees made by git and by "agents" the way
 /// they make them, read and removed through `ProjectStore` and `ReviewStore`.
 @Suite("Worktrees end to end", .serialized)
@@ -404,7 +394,7 @@ struct WorktreeEndToEndTests {
 
         let review = disk.center.store(for: project)
         review.review(project.main)
-        _ = await eventuallyOnDisk { !review.isLoading && !review.files.isEmpty }
+        _ = await eventually { !review.isLoading && !review.files.isEmpty }
         #expect(review.files.map(\.path) == ["mine.txt"])
 
         try disk.write(".gitignore", ".claude/\n", in: repo)

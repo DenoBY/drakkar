@@ -54,14 +54,3 @@ final class FakeFileWatcher: FileWatcher {
         }
     }
 }
-
-/// Waits until `condition` holds, polling briefly; false after five seconds or more.
-func eventually(_ condition: @Sendable () async -> Bool) async -> Bool {
-    for _ in 0..<500 {
-        if await condition() {
-            return true
-        }
-        try? await Task.sleep(for: .milliseconds(10))
-    }
-    return false
-}

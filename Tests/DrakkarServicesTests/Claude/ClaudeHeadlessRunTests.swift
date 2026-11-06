@@ -714,10 +714,6 @@ struct ClaudeHeadlessRunTests {
         for try await event in adapter().runHeadless(request) {
             if case .started = event { break }
         }
-        let deadline = ContinuousClock.now + .seconds(10)
-        while FileManager.default.fileExists(atPath: fixture.files.path()), ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        #expect(!FileManager.default.fileExists(atPath: fixture.files.path()))
+        #expect(await eventually { !FileManager.default.fileExists(atPath: fixture.files.path()) })
     }
 }

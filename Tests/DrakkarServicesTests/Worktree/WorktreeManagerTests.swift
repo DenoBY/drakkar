@@ -1049,10 +1049,7 @@ struct WorktreeManagerTests {
         let folder = project.layout.workspacesFolder(project: project.url).appending(path: "ws-1")
         let marker = folder.appending(path: "started")
         // Cancelled before the setup runs, the creation itself is cancelled: wait until the command started.
-        for _ in 0..<600 where !FileManager.default.fileExists(atPath: marker.path()) {
-            try await Task.sleep(for: .milliseconds(50))
-        }
-        try #require(FileManager.default.fileExists(atPath: marker.path()))
+        try #require(await eventually { FileManager.default.fileExists(atPath: marker.path()) })
         let cancelled = ContinuousClock.now
         task.cancel()
         let created = try await task.value
@@ -1084,9 +1081,7 @@ struct WorktreeManagerTests {
                 progress: nil
             )
         }
-        for _ in 0..<600 where !runner.started.withLock({ $0 }) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        try #require(await eventually { runner.started.withLock { $0 } })
         task.cancel()
         #expect(try await task.value.setup == .cancelled(output: "ready on :3000\n"))
     }

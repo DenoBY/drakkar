@@ -7,7 +7,7 @@ import Testing
 
 /// `workspace_setup_guide`: the rules of a good setup, read before saving settings, and the line of the MCP
 /// instructions that sends an agent there.
-@Suite("workspace_setup_guide", .serialized, .timeLimit(.minutes(2)))
+@Suite("workspace_setup_guide", .serialized, .hangGuard)
 @MainActor
 struct WorkspaceSetupGuideToolTests {
     /// Calls the guide from a shell pane in the main checkout of the project at `folder`.

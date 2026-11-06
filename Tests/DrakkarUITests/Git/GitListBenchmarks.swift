@@ -22,7 +22,7 @@ struct GitListBenchmarks {
     func checkout() async throws {
         let project = try BenchProject(name: "shop")
         defer { project.remove() }
-        try project.fill(commits: 1000, local: 300, remote: 200, tags: 20)
+        try await project.fill(commits: 1000, local: 300, remote: 200, tags: 20)
         let store = CheckoutStore(project: project.store, details: project.git)
         await store.load()
         try #require(store.error == nil)
@@ -56,7 +56,7 @@ struct GitListBenchmarks {
     func newBranch() async throws {
         let project = try BenchProject(name: "shop")
         defer { project.remove() }
-        try project.fill(commits: 50, local: 300, remote: 200, tags: 20)
+        try await project.fill(commits: 50, local: 300, remote: 200, tags: 20)
         let store = NewBranchStore(project: project.store)
         await store.load()
         #expect(store.bases.count >= 500)

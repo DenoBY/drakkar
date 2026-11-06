@@ -6,7 +6,7 @@ import Testing
 @testable import DrakkarState
 
 @MainActor
-@Suite("Deleting branches picked in the Git log", .serialized, .timeLimit(.minutes(2)))
+@Suite("Deleting branches picked in the Git log", .serialized, .hangGuard)
 struct GitBranchDeletionTests {
     /// A repository on `main` with an `origin` in a bare repository next to it.
     ///
