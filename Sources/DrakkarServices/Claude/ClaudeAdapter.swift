@@ -57,15 +57,19 @@ package struct ClaudeAdapter: AgentAdapter {
         -> AgentSessionFiles
     {
         if let model = session.model { _ = try ClaudeHeadlessCommand.checkedModel(model) }
-        let written = try await Self.writing(session)
-        return AgentSessionFiles(mcpConfig: written.mcpConfig, plugin: written.plugin)
+        return try await Self.writing(session)
     }
 
     @concurrent
     private static func writing(_ session: AgentSessionRequest) async throws(AgentHeadlessRefusal)
-        -> ClaudeHeadlessFiles
+        -> AgentSessionFiles
     {
-        try ClaudeHeadlessFiles(writing: session)
+        let written = try ClaudeHeadlessFiles(writing: session)
+        return AgentSessionFiles(
+            mcpConfig: written.mcpConfig,
+            plugin: written.plugin,
+            environment: ClaudeSettingsEnvironment.variables(environment: SessionEnvironment.current)
+        )
     }
 
     package func readableHeadlessLines(of line: Data) -> [String] {

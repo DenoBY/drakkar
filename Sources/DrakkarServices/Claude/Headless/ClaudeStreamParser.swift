@@ -8,6 +8,10 @@ import Foundation
 struct ClaudeStreamParser: Sendable {
     /// How much of what the program wrote to stderr a failure quotes.
     private static let errorQuoteLength = 500
+    /// The `startup_failure_reason` of a run that needs its sandbox and can't start it.
+    private static let sandboxUnavailableReason = "sandbox_required_unavailable"
+    /// What `claude` says of it, on stderr when no `result` line tells it.
+    private static let sandboxUnavailableText = "Sandbox required but unavailable"
 
     /// The `result` line.
     private struct Ending: Sendable {
@@ -16,6 +20,9 @@ struct ClaudeStreamParser: Sendable {
         var denials: [String]
         var tokens: AutomationTokens?
         var terminalReason: String?
+        /// Why `claude` refused to start, such as `sandbox_required_unavailable`.
+        var startupFailure: String?
+        var errors: [String] = []
     }
 
     private var pending = Data()
@@ -81,17 +88,36 @@ struct ClaudeStreamParser: Sendable {
     }
 
     private func failureReason(exitStatus: Int32, errorOutput: Data) -> String? {
+        let errorText = errorOutput.lossyUTF8
+        if ending?.startupFailure == Self.sandboxUnavailableReason || errorText.contains(Self.sandboxUnavailableText) {
+            return Self.sandboxFailure(detail: ending?.errors.first ?? errorText)
+        }
         if let ending, ending.isError {
-            let text = ending.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let text = (ending.text ?? ending.errors.first)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if !text.isEmpty { return text }
             return "The agent reported a failure\(ending.terminalReason.map { ": \($0)." } ?? ".")"
         }
         if exitStatus != 0 {
-            let output = errorOutput.lossyUTF8.trimmingCharacters(in: .whitespacesAndNewlines)
+            let output = errorText.trimmingCharacters(in: .whitespacesAndNewlines)
             let quote = String(output.suffix(Self.errorQuoteLength))
             return "The agent ended with status \(exitStatus)\(quote.isEmpty ? "." : ": \(quote)")"
         }
         return ending == nil ? "The agent ended without telling how its run went." : nil
+    }
+
+    /// The failure of a run whose commands need the sandbox.
+    ///
+    /// It keeps the reason `claude` gives, not its advice to run without the sandbox.
+    private static func sandboxFailure(detail: String) -> String {
+        var reason = ""
+        if let start = detail.range(of: "\(sandboxUnavailableText): ") {
+            let rest = detail[start.upperBound...].prefix { $0 != "\n" }
+            reason = String(rest.components(separatedBy: ". Set sandbox.").first ?? "")
+                .trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: ".")))
+        }
+        return "Claude Code can't start its sandbox, and the automation's commands run only inside it, so the agent "
+            + "did not start\(reason.isEmpty ? "" : ": \(reason)"). Run /sandbox in claude to see why, or turn the "
+            + "automation's commands off."
     }
 
     private mutating func read(line: Data) -> [AgentHeadlessEvent] {
@@ -158,7 +184,9 @@ struct ClaudeStreamParser: Sendable {
                 .compactMap { $0["tool_name"]?.stringValue }
                 .map(ClaudeHeadlessCommand.neutralToolName),
             tokens: Self.tokens(in: object["usage"]),
-            terminalReason: object["terminal_reason"]?.stringValue
+            terminalReason: object["terminal_reason"]?.stringValue,
+            startupFailure: object["startup_failure_reason"]?.stringValue,
+            errors: (object["errors"]?.arrayValue ?? []).compactMap(\.stringValue)
         )
     }
 

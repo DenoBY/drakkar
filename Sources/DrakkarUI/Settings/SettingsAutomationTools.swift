@@ -199,7 +199,7 @@ struct AutomationToolsTab: View {
             .accessibilityValue(commands == .off ? "off" : "on")
             switch commands {
             case .off:
-                commandsWords("Run commands on this Mac", color: Theme.Color.textMuted)
+                commandsWords("Run commands on this Mac; they write only to data/", color: Theme.Color.textMuted)
             case .any:
                 commandsWords("Any command on this Mac", color: Theme.Color.textBody)
             case .only(let list):
@@ -221,7 +221,8 @@ struct AutomationToolsTab: View {
         .padding(.leading, AutomationsMetrics.toolIndent)
         switch commands {
         case .off: EmptyView()
-        case .any: hint("Runs anything you can run on this Mac, outside its folders too.")
+        case .any:
+            hint("Runs any command; it reads only this automation's folder and the project, and writes only to data/.")
         case .only:
             hint(
                 "Read-only commands like ls, cat and grep also run, only inside this automation’s folders and its "

@@ -227,6 +227,8 @@ package enum AutomationMCPTools {
                         + "any command on this Mac, bash(<command>) for one command with any arguments, such as "
                         + "bash(git log), each one a name of its own and never with bash; web-search; web-fetch; "
                         + "subagents, which get the same tools; <connection>.<tool>, such as logs.search. "
+                        + "Commands write only in data/ and temporary folders, and plain ssh, scp, rsync or git over "
+                        + "ssh fail in them: reach a host through an SSH connection's tool, <connection>.exec. "
                         + "connection_list shows what connections offer, once they were checked."
                 ),
             ],

@@ -85,16 +85,21 @@ package struct AgentSessionRequest: Sendable, Hashable {
     }
 }
 
-/// The files ``AgentAdapter/writeSessionFiles(_:)`` wrote.
+/// What ``AgentAdapter/writeSessionFiles(_:)`` prepared: the files it wrote and the variables the session starts
+/// with.
 package struct AgentSessionFiles: Sendable, Hashable {
     /// The agent's config of ``AgentSessionRequest/mcpServers``, owner-only.
     package var mcpConfig: URL
     /// The folder of the automation's skills as a plugin, `nil` when it has none.
     package var plugin: URL?
+    /// Variables the session starts with on top of the pane's, which the agent can't take from the user's own
+    /// settings in such a session, such as their proxy.
+    package var environment: [String: String]
 
-    package init(mcpConfig: URL, plugin: URL?) {
+    package init(mcpConfig: URL, plugin: URL?, environment: [String: String] = [:]) {
         self.mcpConfig = mcpConfig
         self.plugin = plugin
+        self.environment = environment
     }
 }
 

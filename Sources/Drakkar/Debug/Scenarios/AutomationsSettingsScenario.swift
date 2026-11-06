@@ -613,7 +613,8 @@ enum AutomationsSettingsScenario {
             try s.check(!run.isEnabled, "Run now inactive", got: "active")
             _ = try s.ui.accessibleButton("Allow", in: settings)
             try requireAllowRows([
-                "Added", "Commands: only git log, git show", "Web search", "Changed", "PROMPT.md", Automation.fileName,
+                "Added", "Commands: only git log, git show, writing only to data/", "Web search", "Changed",
+                "PROMPT.md", Automation.fileName,
             ])
         }
         await s.shot("waiting", of: settings)
@@ -862,7 +863,8 @@ enum AutomationsSettingsScenario {
     /// box turns a list off and only off turns on any command, the last × turns Commands off.
     private static func builtInTools(_ s: ScenarioContext, settings: NSWindow) async throws {
         let automations = s.app.store.automations
-        let anyNote = "Runs anything you can run on this Mac, outside its folders too."
+        let anyNote =
+            "Runs any command; it reads only this automation's folder and the project, and writes only to data/."
         let onlyNote =
             "Read-only commands like ls, cat and grep also run, only inside this automation’s folders and its project."
         func isCommand(_ name: String) -> Bool {
@@ -919,7 +921,11 @@ enum AutomationsSettingsScenario {
             try s.user.press(try s.ui.accessibleSwitch("Commands", in: settings))
         } expect: {
             try requireCommands([])
-            try s.check(s.ui.showsText("Run commands on this Mac", in: settings), "Commands off", got: "not there")
+            try s.check(
+                s.ui.showsText("Run commands on this Mac; they write only to data/", in: settings),
+                "Commands off",
+                got: "not there"
+            )
         }
 
         try await s.step("Click the box of Commands again") {

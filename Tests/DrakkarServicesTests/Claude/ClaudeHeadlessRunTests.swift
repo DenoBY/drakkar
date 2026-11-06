@@ -19,6 +19,7 @@ struct ClaudeHeadlessRunTests {
         let data: URL
         let files: URL
         let record: URL
+        let claudeHome: URL
 
         init() throws {
             let temp = try TempFolder()
@@ -27,6 +28,7 @@ struct ClaudeHeadlessRunTests {
             data = try temp.folder("automations/morning/data")
             files = temp.url.appending(path: "run/agent", directoryHint: .isDirectory)
             record = try temp.folder("record")
+            claudeHome = try temp.folder("claude")
             try temp.write("the prompt", to: "automations/morning/PROMPT.md")
             try temp.write("{}", to: "automations/morning/automation.json")
             try temp.write(#"{"hooks":{}}"#, to: "automations/morning/hooks/hooks.json")
@@ -45,7 +47,9 @@ struct ClaudeHeadlessRunTests {
                 filesFolder: files,
                 prompt: prompt,
                 configuredProgram: ClaudeHeadlessRunTests.fakeClaude,
-                environment: environment,
+                // Claude Code's folder of the test, so that the developer's own settings stay out.
+                environment: ["CLAUDE_CONFIG_DIR": claudeHome.path(percentEncoded: false)]
+                    .merging(environment) { _, given in given },
                 marks: ["FAKE_CLAUDE_RECORD": record.path(percentEncoded: false)].merging(marks) { _, new in new }
             )
         }
@@ -60,6 +64,12 @@ struct ClaudeHeadlessRunTests {
             return lines
         }
 
+        /// The value of `name` in the run's environment, `nil` when it has none.
+        func variable(_ name: String) throws -> String? {
+            try recorded("env").split(separator: "\n").first { $0.hasPrefix("\(name)=") }
+                .map { String($0.dropFirst(name.count + 1)) }
+        }
+
         func variables() throws -> Set<String> {
             Set(try recorded("env").split(separator: "\n").map { String($0.prefix { $0 != "=" }) })
         }
@@ -67,6 +77,12 @@ struct ClaudeHeadlessRunTests {
         func values(after option: String) throws -> [String] {
             let arguments = try arguments()
             return arguments.indices.dropLast().filter { arguments[$0] == option }.map { arguments[$0 + 1] }
+        }
+
+        /// The `sandbox` of the run's `--settings`, `nil` for none.
+        func sandbox() throws -> JSONValue? {
+            let text = try #require(try values(after: "--settings").first)
+            return try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))["sandbox"]
         }
     }
 
@@ -175,6 +191,95 @@ struct ClaudeHeadlessRunTests {
             ]
         )
         #expect(try fixture.values(after: "--allowedTools").prefix(3) == ["Agent", "WebFetch", "WebSearch"])
+    }
+
+    @Test("Only a command tool brings the sandbox, which lets commands write in data/ and not the rest or the project")
+    func sandbox() async throws {
+        let fixture = try Fixture()
+        let project = try fixture.temp.folder("project")
+        var request = fixture.request()
+        request.project = project
+        request.tools = [.mcp(server: "logs", tool: "shell"), .webSearch, .webFetch, .subagents]
+        _ = try await run(request)
+        #expect(try fixture.sandbox() == nil)
+
+        let folder = FilePaths.realPath(of: fixture.folder)
+        let denied = [".claude", ".mcp.json", "CLAUDE.md", "PROMPT.md", "automation.json", "hooks", "skills"]
+        let expected: JSONValue = [
+            "enabled": true,
+            "failIfUnavailable": true,
+            "allowUnsandboxedCommands": false,
+            "autoAllowBashIfSandboxed": false,
+            "filesystem": [
+                "denyWrite": .array(
+                    (denied.map { "\(folder)/\($0)" } + [FilePaths.realPath(of: project)]).map(JSONValue.string)
+                ),
+                "allowWrite": .array([.string("\(folder)/data")]),
+            ],
+            "network": ["allowedDomains": ["*"]],
+        ]
+        for tools in [[AgentHeadlessTool.shell], [.command("git log")]] {
+            request.tools = tools
+            _ = try await run(request)
+            #expect(try fixture.sandbox() == expected)
+            let settings = try #require(try fixture.values(after: "--settings").first)
+            #expect(settings.contains(#""blockWritesOutsideWorkingDirectories":true"#))
+            #expect(!settings.contains("//"))
+        }
+
+        request.resumeSessionID = "08af1bdd-0379-4d6b-afe7-51a697272eaf"
+        _ = try await run(request)
+        #expect(try fixture.sandbox() == expected)
+    }
+
+    @Test("A path the sandbox would read as a pattern refuses a run with commands, and only that run")
+    func sandboxPatternInPath() async throws {
+        let fixture = try Fixture()
+        try fixture.temp.write("x", to: "automations/morning/notes[1].md")
+        var request = fixture.request()
+        _ = try await run(request)
+        request.tools = [.command("git log")]
+        let refusal = try await refusal(request)
+        #expect(refusal?.cause == .unusableFolder)
+        #expect(refusal?.description.contains("notes[1].md") == true)
+
+        try FileManager.default.removeItem(at: fixture.folder.appending(path: "notes[1].md"))
+        request.project = try fixture.temp.folder("pro{j}ect")
+        #expect(try await self.refusal(request)?.cause == .unusableFolder)
+        request.tools = [.webSearch]
+        _ = try await run(request)
+        #expect(try fixture.sandbox() == nil)
+    }
+
+    @Test(
+        "A sandbox that can't start fails the run with claude's reason and not its advice to run without one",
+        arguments: [true, false]
+    )
+    func sandboxUnavailable(asResult: Bool) async throws {
+        let fixture = try Fixture()
+        let message =
+            "Sandbox required but unavailable: sandbox is enabled but unavailable in this session. "
+            + "Set sandbox.failIfUnavailable=false to allow unsandboxed execution."
+        let line =
+            #"{"type":"result","subtype":"error_during_execution","is_error":true,"errors":[""#
+            + message + #""],"startup_failure_reason":"sandbox_required_unavailable"}"#
+        let output = try fixture.temp.write(asResult ? line + "\n" : "", to: "output.jsonl")
+        var request = fixture.request(
+            marks: [
+                "FAKE_CLAUDE_OUTPUT": output.path(percentEncoded: false),
+                "FAKE_CLAUDE_STATUS": "1",
+                "FAKE_CLAUDE_STDERR": message,
+            ]
+        )
+        request.tools = [.shell]
+        let (_, result) = try await run(request)
+        #expect(result.isError)
+        #expect(
+            result.failureReason
+                == "Claude Code can't start its sandbox, and the automation's commands run only inside it, so the "
+                + "agent did not start: sandbox is enabled but unavailable in this session. Run /sandbox in claude to "
+                + "see why, or turn the automation's commands off."
+        )
     }
 
     @Test("A resume repeats every flag, with the project and model of a new run")
@@ -503,6 +608,48 @@ struct ClaudeHeadlessRunTests {
         let env = try fixture.recorded("env")
         #expect(!env.contains("drakkar-secret") && !env.contains("user-secret") && !env.contains("app-secret"))
         #expect(env.contains("NO_PROXY=corp.example,127.0.0.1,localhost"))
+    }
+
+    @Test("The proxy and sign-in in env of the user's Claude settings reach the run over the shell's, nothing else")
+    func settingsEnvironment() async throws {
+        let fixture = try Fixture()
+        try fixture.temp.write(
+            """
+            {"env":{"HTTPS_PROXY":"http://settings:1","NO_PROXY":"settings.example","https_proxy":"http://lower:1",
+            "ANTHROPIC_BASE_URL":"https://gateway.example","CLAUDE_CODE_MAX_OUTPUT_TOKENS":"9","EDITOR":"vim",
+            "HTTP_PROXY":8080},"model":"opus"}
+            """,
+            to: "claude/settings.json"
+        )
+        _ = try await run(fixture.request(environment: ["HTTPS_PROXY": "http://shell:1", "PATH": "/usr/bin:/bin"]))
+        #expect(try fixture.variable("HTTPS_PROXY") == "http://settings:1")
+        #expect(try fixture.variable("https_proxy") == "http://lower:1")
+        #expect(try fixture.variable("ANTHROPIC_BASE_URL") == "https://gateway.example")
+        #expect(try fixture.variable("NO_PROXY") == "settings.example,127.0.0.1,localhost")
+        #expect(try fixture.variable("no_proxy") == "settings.example,127.0.0.1,localhost")
+        for left in ["CLAUDE_CODE_MAX_OUTPUT_TOKENS", "EDITOR", "HTTP_PROXY"] {
+            #expect(try fixture.variable(left) == nil, "\(left)")
+        }
+        #expect(try !fixture.arguments().contains("opus"))
+
+        // Without CLAUDE_CONFIG_DIR, as claude does: `.claude` in the HOME of the run, not of this process.
+        try fixture.temp.write(#"{"env":{"HTTPS_PROXY":"http://home:1"}}"#, to: "home/.claude/settings.json")
+        var request = fixture.request()
+        request.environment = ["HOME": fixture.temp.url.appending(path: "home").path(percentEncoded: false)]
+        _ = try await run(request)
+        #expect(try fixture.variable("HTTPS_PROXY") == "http://home:1")
+    }
+
+    @Test(
+        "A missing or broken settings file leaves the run to the shell's environment",
+        arguments: [nil, "{not json", #"{"env":"HTTPS_PROXY"}"#, "[]"]
+    )
+    func brokenSettings(text: String?) async throws {
+        let fixture = try Fixture()
+        if let text { try fixture.temp.write(text, to: "claude/settings.json") }
+        let (_, result) = try await run(fixture.request(environment: ["HTTPS_PROXY": "http://shell:1"]))
+        #expect(!result.isError)
+        #expect(try fixture.variable("HTTPS_PROXY") == "http://shell:1")
     }
 
     // MARK: - Results through the program

@@ -104,6 +104,41 @@ struct ClaudeLauncherTests {
         #expect(launch.environment["GITHUB_TOKEN"] == nil)
     }
 
+    @Test("A session of an automation gets the proxy of the user's Claude settings, its exceptions with loopback")
+    func automationSessionProxy() throws {
+        let files = AgentSessionFiles(
+            mcpConfig: URL(filePath: "/Users/dev/session/mcp.json"),
+            plugin: nil,
+            environment: ["HTTPS_PROXY": "http://settings:1", "NO_PROXY": "corp.example"]
+        )
+        let place = AgentLaunchPlace(
+            directory: directory,
+            profile: .automationSession(tools: [], files: files, model: nil)
+        )
+        let url = try #require(URL(string: "http://127.0.0.1:50000/hook"))
+        let launcher = ClaudeLauncher(
+            endpoint: HookEndpoint(url: url, token: "t0k"),
+            settingsFile: settingsFile,
+            cleanSettingsFile: URL(filePath: "/Users/dev/claude-hooks-clean.json"),
+            environment: ["NO_PROXY": "pane.example", "no_proxy": "lower.example"]
+        )
+        let launch = try launcher.launch(.resume(sessionID: "abc"), program: claude, agentID: "p", in: place)
+        #expect(launch.environment["HTTPS_PROXY"] == "http://settings:1")
+        // Only the spelling the settings name is replaced, as in claude.
+        #expect(launch.environment["NO_PROXY"] == "corp.example,lower.example,127.0.0.1,localhost")
+        #expect(launch.environment["no_proxy"] == "corp.example,lower.example,127.0.0.1,localhost")
+        #expect(launch.environment[DrakkarEnvironment.token] == "t0k")
+
+        let regular = try launcher.launch(
+            .new(sessionID: UUID()),
+            program: claude,
+            agentID: "p",
+            in: AgentLaunchPlace(directory: directory)
+        )
+        #expect(regular.environment["HTTPS_PROXY"] == nil)
+        #expect(regular.environment["NO_PROXY"] == "pane.example,lower.example,127.0.0.1,localhost")
+    }
+
     @Test("A session of an automation has the run's own tools: Bash once for its commands, and no rule for them")
     func automationSessionTools() throws {
         let files = AgentSessionFiles(mcpConfig: URL(filePath: "/Users/dev/session/mcp.json"), plugin: nil)
