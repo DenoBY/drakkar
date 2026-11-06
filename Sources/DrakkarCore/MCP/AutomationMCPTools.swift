@@ -31,6 +31,9 @@ package enum AutomationMCPTools {
     /// The argument of `connection_save` that files the connection in a folder; it is no part of the connection.
     package static let folderKey = "folder"
 
+    /// The argument of `connection_save` that renames the connection `name` names.
+    package static let newNameKey = "new_name"
+
     /// The argument of `automation_save` that only the agent of Scratch has: an agent of a project works in its own.
     package static let projectKey = "project"
 
@@ -137,9 +140,11 @@ package enum AutomationMCPTools {
                     + "in Settings › Connections. A secret's value never goes through you, the agent: write "
                     + "${NAME} in its place and ask the user to set the value there; anything else in `env` or "
                     + "`headers`, and what reads as a secret in `args` or `server.url`, is refused. A secret belongs "
-                    + "to its connection, so a ${NAME} here does not read a separate secret of that name. Another "
-                    + "name makes a second connection: connection_delete removes the old one. `folder` files it in "
-                    + "a folder of the page and needs no Allow. Use only when the user asks you to connect something.",
+                    + "to its connection, so a ${NAME} here does not read a separate secret of that name. To rename "
+                    + "one, keep `name` and give `new_name`: its values, its Allow and the automations that use it "
+                    + "follow, and neither it nor `folder`, which files it in a folder of the page, needs Allow; "
+                    + "another `name` makes a second connection. Use only when the user asks you to connect or "
+                    + "rename something.",
                 inputSchema: connectionSchema
             ),
             MCPTool(
@@ -274,7 +279,18 @@ package enum AutomationMCPTools {
                         + "name. An existing name proposes a change to that connection."
                 ),
             ],
-            "kind": ["type": "string", "enum": ["mcp", "ssh", "secret"]],
+            newNameKey: [
+                "type": "string",
+                "description": .string(
+                    "Renames the existing connection `name` to this. Other fields along with it propose a change "
+                        + "to the renamed connection, which waits for Allow."
+                ),
+            ],
+            "kind": [
+                "type": "string",
+                "enum": ["mcp", "ssh", "secret"],
+                "description": "Needed unless the call only renames.",
+            ],
             "server": [
                 "type": "object",
                 "description": .string(
@@ -300,7 +316,7 @@ package enum AutomationMCPTools {
                 ),
             ],
         ],
-        "required": ["name", "kind"],
+        "required": ["name"],
         "additionalProperties": false,
     ]
 }

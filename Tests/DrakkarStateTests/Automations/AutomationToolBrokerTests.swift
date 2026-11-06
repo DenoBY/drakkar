@@ -746,6 +746,61 @@ struct AutomationToolBrokerTests {
         let notText = await save(["folder": 3])
         #expect(notText.isError, "\(notText.text)")
     }
+
+    @Test("connection_save renames by new_name with no Allow: values, Allow and automations follow; more waits")
+    func renamesConnection() async throws {
+        let setup = try await setup()
+        let store = setup.fixture.connections
+        let config = ConnectionsConfig(folder: setup.fixture.support, keychain: setup.fixture.keychain)
+        let server: JSONValue = ["url": "https://tracker.example/mcp", "headers": ["X-Key": "${TRACKER_KEY}"]]
+        _ = await setup.call(
+            AutomationMCPTools.connectionSave,
+            ["name": "tracker", "kind": "mcp", "server": server],
+            agent: setup.mainAgent
+        )
+        let proposed = try #require(store.entry(named: "tracker"))
+        try await store.allow("tracker", shown: proposed.current)
+        try await setup.fixture.keychain.store("kept", for: "tracker/TRACKER_KEY")
+        let slug = try await setup.fixture.automations.create(
+            Automation(id: UUID(), name: "Morning", secretFrom: "tracker", tools: ["tracker.search", "other.read"]),
+            prompt: "Go."
+        ).slug
+        func save(_ arguments: [String: JSONValue]) async -> MCPToolResult {
+            await setup.call(AutomationMCPTools.connectionSave, arguments, agent: setup.mainAgent)
+        }
+
+        let renamed = await save(["name": "tracker", "new_name": "issues", "kind": "mcp"])
+        #expect(!renamed.isError, "\(renamed.text)")
+        let answer = try json(renamed)
+        #expect(answer["connection"]?.stringValue == "issues" && answer["renamed_from"]?.stringValue == "tracker")
+        #expect(answer["waits_for_allow"]?.boolValue == false && answer["secrets_not_set"] == [])
+        #expect(store.entry(named: "tracker") == nil && store.entry(named: "issues")?.change == nil)
+        let allowed = try await config.allowedConnection(named: "issues")
+        #expect(allowed.kind == proposed.current?.kind)
+        #expect(try await store.hasValue("TRACKER_KEY", in: "issues"))
+        let automation = try #require(setup.fixture.automations.entries.first { $0.slug == slug }?.automation)
+        #expect(automation.tools == ["issues.search", "other.read"] && automation.secretFrom == "issues")
+
+        // With more, the rename is made and the change waits while what was allowed goes on working.
+        let changed = await save([
+            "name": "issues", "new_name": "logs", "kind": "mcp", "server": ["url": "https://logs.example/mcp"],
+            "folder": "Prod",
+        ])
+        #expect(!changed.isError, "\(changed.text)")
+        #expect(try json(changed)["waits_for_allow"]?.boolValue == true)
+        #expect(try json(changed)["folder"]?.stringValue == "Prod")
+        #expect(store.entry(named: "logs")?.change == .changed)
+        #expect(try await config.allowedConnection(named: "logs").kind == allowed.kind)
+
+        _ = await save(["name": "API_KEY", "kind": "secret"])
+        let taken = await save(["name": "logs", "new_name": "API_KEY"])
+        #expect(taken.isError && taken.text.contains("already a connection API_KEY"), "\(taken.text)")
+        #expect(store.entry(named: "logs") != nil)
+
+        let unknown = await save(["name": "NOPE", "new_name": "fresh", "kind": "secret"])
+        #expect(unknown.isError && unknown.text.contains("no connection NOPE"), "\(unknown.text)")
+        #expect(store.entry(named: "fresh") == nil)
+    }
 }
 
 extension String {

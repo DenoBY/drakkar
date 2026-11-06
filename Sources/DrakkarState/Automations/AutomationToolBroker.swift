@@ -498,42 +498,104 @@ final class AutomationToolBroker {
         guard let app else { throw Refusal(Self.gone) }
         var arguments = arguments
         let folder = try Self.folder(in: arguments.removeValue(forKey: AutomationMCPTools.folderKey))
-        let connection: Connection
+        let renamed = try Self.renaming(in: &arguments)
+        // Checked before the rename, so a refused proposal leaves the connection as it was.
+        let connection: Connection?
         do throws(ConnectionProposalError) {
-            connection = try ConnectionProposal.parse(arguments)
+            connection = try renamed.onlyRenames(arguments) ? nil : ConnectionProposal.parse(arguments)
         } catch {
             throw Refusal(error.message)
         }
-        let author = AgentChangeAuthor(
-            agent: caller.author,
-            place: caller.place,
-            savedAt: app.automations.currentMoment
-        )
-        let entry: ConnectionEntry?
-        do throws(AutomationActionError) {
-            entry = try await app.connections.propose(connection, by: author)
-        } catch {
-            throw Refusal(error.description)
+        let name = arguments["name"]?.stringValue ?? ""
+        if let from = renamed.from { try await rename(from, to: name) }
+        let waits: Bool
+        if let connection {
+            let author = AgentChangeAuthor(
+                agent: caller.author,
+                place: caller.place,
+                savedAt: app.automations.currentMoment
+            )
+            do throws(AutomationActionError) {
+                waits = try await app.connections.propose(connection, by: author)?.change != nil
+            } catch {
+                let renamedFirst = renamed.from == nil ? "" : "It is renamed, the rest is not saved: "
+                throw Refusal(renamedFirst + error.description)
+            }
+        } else {
+            waits = app.connections.entry(named: name)?.change != nil
         }
-        if let folder { try await file(connection.name, in: folder) }
-        let missing = await missingSecrets(of: connection)
-        let waits = entry?.change != nil
-        var note =
-            waits
-            ? "It is saved in a file on this Mac, not in your branch. It waits for the user's Allow and changes nothing "
-                + "until then: tell the user to click Allow in Settings › Connections."
-            : "Nothing changed that needs the user's Allow."
+        if let folder { try await file(name, in: folder) }
+        let saved = connection ?? app.connections.entry(named: name).flatMap { $0.current ?? $0.allowed }
+        var missing: [String] = []
+        if let saved { missing = await missingSecrets(of: saved) }
+        var note = Self.savedNote(renamedFrom: renamed.from, waits: waits, proposed: connection != nil)
         if !missing.isEmpty {
             note += " Ask the user to set \(missing.joined(separator: ", ")) there: you, the agent, never see a value."
         }
         var json: [String: JSONValue] = [
-            "connection": .string(connection.name),
+            "connection": .string(name),
             "waits_for_allow": .bool(waits),
             "secrets_not_set": .array(missing.map(JSONValue.string)),
             "note": .string(note),
         ]
-        if let filed = app.connections.snapshot.folder(of: connection.name) { json["folder"] = .string(filed) }
+        if let from = renamed.from { json["renamed_from"] = .string(from) }
+        if let filed = app.connections.snapshot.folder(of: name) { json["folder"] = .string(filed) }
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(json)))
+    }
+
+    private func rename(_ name: String, to newName: String) async throws(Refusal) {
+        guard let store = app?.connections else { throw Refusal(Self.gone) }
+        guard store.entry(named: name) != nil else {
+            throw Refusal("There is no connection \(name) to rename: connection_list shows them.")
+        }
+        do throws(AutomationActionError) {
+            try await store.rename(name, to: newName)
+        } catch {
+            throw Refusal(error.description)
+        }
+    }
+
+    /// What `connection_save` tells the agent it did, before the secrets still to set.
+    private static func savedNote(renamedFrom: String?, waits: Bool, proposed: Bool) -> String {
+        let renamed = renamedFrom.map {
+            "Renamed from \($0), with its values, its Allow and the automations that use it. "
+        }
+        let rest =
+            if !waits {
+                "Nothing changed that needs the user's Allow."
+            } else if !proposed {
+                "An earlier change to it still waits for the user's Allow: tell the user to click Allow in "
+                    + "Settings › Connections."
+            } else {
+                "It is saved in a file on this Mac, not in your branch. It waits for the user's Allow and changes "
+                    + "nothing until then: tell the user to click Allow in Settings › Connections."
+            }
+        return (renamed ?? "") + rest
+    }
+
+    /// What `new_name` of `connection_save` asks for.
+    private struct Renaming {
+        /// The connection renamed, `nil` when the call renames nothing.
+        var from: String?
+
+        /// True when the call renames and has nothing else to propose: `kind` alone changes nothing.
+        func onlyRenames(_ arguments: [String: JSONValue]) -> Bool {
+            from != nil && Set(arguments.keys).isSubset(of: ["name", "kind"])
+        }
+    }
+
+    /// Takes `new_name` out of the arguments; a rename leaves `name` holding the new name.
+    private static func renaming(in arguments: inout [String: JSONValue]) throws(Refusal) -> Renaming {
+        guard let value = arguments.removeValue(forKey: AutomationMCPTools.newNameKey), value != .null else {
+            return Renaming()
+        }
+        guard let newName = value.stringValue, !newName.isEmpty else { throw Refusal("`new_name` must be a name.") }
+        guard let name = arguments["name"]?.stringValue, !name.isEmpty else {
+            throw Refusal("`name` is required: the connection to rename.")
+        }
+        guard newName != name else { return Renaming() }
+        arguments["name"] = .string(newName)
+        return Renaming(from: name)
     }
 
     /// The folder `connection_save` asks for: `""` for none, `nil` to leave the connection where it is.
