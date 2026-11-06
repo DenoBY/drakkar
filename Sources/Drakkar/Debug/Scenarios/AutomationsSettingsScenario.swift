@@ -677,7 +677,10 @@ enum AutomationsSettingsScenario {
         }
 
         for mode in [MarkdownViewMode.split, .preview] {
-            try await s.step("Press \(mode.rawValue.capitalized) on the switch as VoiceOver does", within: .seconds(30)) {
+            try await s.step(
+                "Press \(mode.rawValue.capitalized) on the switch as VoiceOver does",
+                within: .seconds(30)
+            ) {
                 try s.pressMarkdownMode(mode, in: settings)
             } expect: {
                 try s.requireMarkdownMode(mode, in: settings)
