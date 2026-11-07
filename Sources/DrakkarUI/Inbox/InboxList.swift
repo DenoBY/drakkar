@@ -269,7 +269,8 @@ final class InboxRowView: PressControl {
     }
     /// A right click, or ⌃-click.
     var onMenu: ((NSEvent) -> Void)?
-    /// Lit as under the pointer while its menu is open.
+    /// Lit while its menu is open, so the menu shows which row it is for; the pointer alone lights nothing:
+    /// a second fill next to the chosen row reads as a second choice.
     var isMenuOpen = false {
         didSet { needsDisplay = true }
     }
@@ -332,11 +333,6 @@ final class InboxRowView: PressControl {
         needsDisplay = true
     }
 
-    override func mouseEntered(with event: NSEvent) {
-        super.mouseEntered(with: event)
-        needsDisplay = true
-    }
-
     override func mouseDown(with event: NSEvent) {
         swallowsMouseUp = event.modifierFlags.contains(.control)
         if swallowsMouseUp { rightMouseDown(with: event) }
@@ -377,8 +373,7 @@ final class InboxRowView: PressControl {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let isLit = hovering || isMenuOpen
-        let fill = isSelected ? Theme.Color.surfaceSelected : (isLit ? Theme.Color.surfaceSelectedInactive : nil)
+        let fill = isSelected ? Theme.Color.surfaceSelected : (isMenuOpen ? Theme.Color.surfaceSelectedInactive : nil)
         guard let fill else { return }
         fill.nsColor.setFill()
         let radius = DesignTokens.Radius.sm
