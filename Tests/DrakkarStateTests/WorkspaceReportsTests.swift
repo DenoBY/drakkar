@@ -631,10 +631,10 @@ struct WorkspaceReportsTests {
         creator.send(.stop)
         let wait = await creator.waitForReports()
 
-        creator.send(.stopFailure, session: "child-form", message: "Half done.", error: "rate_limit", to: child.pane)
+        creator.send(.stopFailure, session: "child-form", message: "Half done.", error: "server_error", to: child.pane)
         #expect(
             creator.sent(await wait.value)
-                == report("Workspace \(child.name) ended in error:\nHalf done.\n\nError: rate_limit details")
+                == report("Workspace \(child.name) ended in error:\nHalf done.\n\nError: server_error details")
         )
         let entry = try #require(creator.store.workspaceReports.values.first)
         #expect(entry.report.outcome == .error)
@@ -647,7 +647,7 @@ struct WorkspaceReportsTests {
         let child = try await child(of: creator)
         creator.send(.stop)
         let wait = await creator.waitForReports()
-        creator.send(.stopFailure, session: "child-form", message: "Half done.", error: "rate_limit", to: child.pane)
+        creator.send(.stopFailure, session: "child-form", message: "Half done.", error: "server_error", to: child.pane)
         #expect(creator.sent(await wait.value) != nil)
 
         creator.send(.userPromptSubmit, source: "system")

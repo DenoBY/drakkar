@@ -229,6 +229,9 @@ package final class AppStore {
     @ObservationIgnored var taskDeadlineCheckInterval = Duration.seconds(60)
     /// The agent panes whose background tasks' deadlines are being watched.
     @ObservationIgnored var deadlineWatchedPanes: Set<UUID> = []
+    /// The last status-line update of any agent that told of subscription limits: the limits are the account's,
+    /// and an agent without updates of its own, such as the Scratch one, goes by it.
+    @ObservationIgnored var lastLimits: AgentUsage?
     /// The last report of each workspace an agent created whose work ended or paused, by its key in
     /// ``WorkspaceHolds``; in memory only.
     @ObservationIgnored var workspaceReports: [String: WorkspaceReportEntry] = [:]
@@ -878,7 +881,7 @@ package final class AppStore {
         let sessionBefore = pane.sessionID
         // A hook that comes after the process ended, such as a permission request it never waited
         // for, must not cover "exited".
-        if pane.exit == nil, pane.admit(event) { pane.apply(event) }
+        if pane.exit == nil, pane.admit(event) { pane.apply(event, limitResetsAt: limitReset(of: pane)) }
         if event.subagentID == nil { followTurn(event, of: pane) }
         let turnFailed = before.isBusy && endTurn(of: pane)
         if let sessionBefore, pane.sessionID != sessionBefore { followSession(of: pane, from: sessionBefore) }
@@ -925,7 +928,8 @@ package final class AppStore {
         // Its end of turn asks for the reports next, unless they are on their way already.
         case .turnEnded: pane.reportWakeOpen = pane.awaitedReportWake == nil
         // `/clear` ends the session but not the wait for the reports.
-        case .promptSubmitted, .turnFailed, .sessionEnded: pane.reportWakeOpen = reportWaits[pane.id] != nil
+        case .promptSubmitted, .turnFailed, .limitReached, .sessionEnded:
+            pane.reportWakeOpen = reportWaits[pane.id] != nil
         default: break
         }
     }
@@ -968,7 +972,8 @@ package final class AppStore {
         guard event.subagentID == nil, let review = project.review, review.deferredDeletes[agentID] != nil
         else { return }
         switch event.kind {
-        case .turnEnded where pane.subagents.hasWork, .turnFailed where pane.subagents.hasWork:
+        case .turnEnded where pane.subagents.hasWork, .turnFailed where pane.subagents.hasWork,
+            .limitReached where pane.subagents.hasWork:
             // Deleting the workspace would end them: the last subagent's end ends the turn
             // (``awaitWake(of:)``), or the agent's next end of turn after it takes up their results.
             break
@@ -976,7 +981,7 @@ package final class AppStore {
             // The agent waits for the workspaces it created: the last one's release ends the turn
             // (``watchWorkspaceHolds()``).
             break
-        case .turnEnded, .turnFailed:
+        case .turnEnded, .turnFailed, .limitReached:
             endDeferredDelete(of: pane, in: project, turnFailed: turnFailed)
         case .promptSubmitted(by: .user, _), .sessionEnded:
             review.dropDeferredDelete(of: agentID)
@@ -1173,7 +1178,7 @@ package final class AppStore {
         }
     }
 
-    /// The error class of a failed turn in words: `rate_limit` → `rate limit`; `nil` for `unknown`.
+    /// The error class of a failed turn in words: `server_error` → `server error`; `nil` for `unknown`.
     package static func failureReason(_ error: String) -> String? {
         let words = error.replacingOccurrences(of: "_", with: " ").trimmingCharacters(in: .whitespaces)
         return words.isEmpty || words == "unknown" ? nil : words
@@ -1485,8 +1490,9 @@ extension PaneModel {
     /// The home folder, where paths an agent asks about start with `~`.
     private static let home = PathKey.normalized(FileManager.default.homeDirectoryForCurrentUser)
 
-    /// Updates status, session, title and what the agent asks from one of its events.
-    func apply(_ event: AgentEvent) {
+    /// Updates status, session, title and what the agent asks from one of its events; `limitResetsAt` is when the
+    /// usage limit that ends a turn starts over, `nil` when unknown.
+    func apply(_ event: AgentEvent, limitResetsAt: Date? = nil) {
         // An event says what the registry's idle only guessed.
         idleSettle = nil
         // Idle between its session's start and its prompt, a workspace's agent would release the agent that
@@ -1499,7 +1505,7 @@ extension PaneModel {
         if case .needsUser(_, let draft) = event.kind {
             ask = draft?.ask(root: PathKey.normalized(directory), home: Self.home)
         }
-        applyStatus(of: event, ask: ask)
+        applyStatus(of: event, ask: ask, limitResetsAt: limitResetsAt)
         // What a subagent runs is not the agent's; its question set its own detail.
         if event.subagentID != nil { return }
         applyOwn(event)
@@ -1523,6 +1529,9 @@ extension PaneModel {
         case .turnFailed(let error, let details, let message, _):
             statusDetail = error
             lastTurnEnd = TurnEnd(message: message, failure: details ?? error, date: Date())
+        case .limitReached(let message, _):
+            statusDetail = nil
+            lastTurnEnd = TurnEnd(message: message, failure: nil, date: Date())
         default:
             break
         }

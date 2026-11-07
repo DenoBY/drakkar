@@ -358,7 +358,7 @@ struct MergeWorkspaceToolTests {
         #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
         fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
         fixture.disk.app.handle(
-            ClaudeHookEvent(name: .stopFailure, sessionID: "form", agentID: child.agentID, error: "rate_limit")
+            ClaudeHookEvent(name: .stopFailure, sessionID: "form", agentID: child.agentID, error: "server_error")
         )
         let own = try #require(fixture.disk.app.place(ofAgent: fixture.ownAgent)?.pane)
         #expect(await eventually { own.displayStatus == .error })
@@ -385,7 +385,7 @@ struct MergeWorkspaceToolTests {
         let result = await merge(fixture, ["delete": true], by: fixture.ownAgent)
         #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
         app.handle(ClaudeHookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
-        app.handle(ClaudeHookEvent(name: .stopFailure, sessionID: "form", agentID: child.agentID, error: "rate_limit"))
+        app.handle(ClaudeHookEvent(name: .stopFailure, sessionID: "form", agentID: child.agentID, error: "server_error"))
         let own = try #require(app.place(ofAgent: fixture.ownAgent)?.pane)
         #expect(await eventually { own.statusWord == "waiting · 1 agent" })
         #expect(fixture.review.deferredDeletes[fixture.ownAgent] != nil)

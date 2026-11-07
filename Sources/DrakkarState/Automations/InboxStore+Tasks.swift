@@ -276,6 +276,8 @@ extension InboxStore {
         case .working, .waiting: return .working
         case .needsYou, .error, .exited, .notFound: return .needsYou
         case .done, .stopped: return .done
+        // The task is not over, and the next one would run into the same limit.
+        case .limit: return was
         // Esc leaves an agent idle: nothing works, and the place goes to the next task.
         case .idle: return was == .working && pane.sessionID != nil ? .done : was
         }

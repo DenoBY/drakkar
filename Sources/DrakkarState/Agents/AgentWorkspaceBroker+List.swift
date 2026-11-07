@@ -118,8 +118,8 @@ extension AgentWorkspaceBroker {
         return object
     }
 
-    /// `working`, `waiting` (for the user), `done`, `idle`, `error` or `not running`, from the agent
-    /// panes of the workspace's tabs.
+    /// `working`, `waiting` (for the user), `done`, `limit` (the usage limit), `idle`, `error` or `not running`,
+    /// from the agent panes of the workspace's tabs.
     private static func agentState(of workspace: WorkspaceModel, in project: ProjectStore) -> String {
         let panes = project.tabs(for: workspace).flatMap(\.orderedPanes).filter { $0.kind.isAgent }
         // An agent that exited with code 0 shows an idle dot, yet nothing runs.
@@ -129,6 +129,7 @@ extension AgentWorkspaceBroker {
         case .working, .waiting: return "working"
         case .needsYou: return "waiting"
         case .done: return "done"
+        case .limit: return "limit"
         case .idle, .stopped: return "idle"
         case .error: return "error"
         case .exited, .notFound: return "not running"

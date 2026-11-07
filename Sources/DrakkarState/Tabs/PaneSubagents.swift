@@ -259,18 +259,19 @@ struct ProcessorReading: Equatable {
 
 extension PaneModel {
     /// Takes the status one of the agent's events or one of its subagents' says, and `ask`, what the event
-    /// asks of the user.
-    func applyStatus(of event: AgentEvent, ask: AgentAsk?) {
+    /// asks of the user; a usage limit starts over at `limitResetsAt`.
+    func applyStatus(of event: AgentEvent, ask: AgentAsk?, limitResetsAt: Date? = nil) {
         if let id = event.subagentID {
             applySubagentStatus(of: event, id: id, ask: ask)
             return
         }
         let wasAsked = subagents.asking != nil
         noteSubagents(inOwn: event)
-        guard let reported = event.status else {
+        guard var reported = event.status else {
             if event.endsSession, wasAsked || status.isWaiting { setStatus(.idle, at: event) }
             return
         }
+        if reported.isLimit { reported = .limit(resetsAt: limitResetsAt) }
         let own = subagents.resting(reported)
         // A subagent's question stays up over the agent's own work; it goes on under it. The agent's own
         // question shows and stays once the subagent's is answered.
@@ -301,7 +302,7 @@ extension PaneModel {
                 subagents.stop(id)
                 subagents.forgetTasks(of: id)
             }
-        case .turnEnded(_, let work), .turnFailed(_, _, _, let work):
+        case .turnEnded(_, let work), .turnFailed(_, _, _, let work), .limitReached(_, let work):
             if let work {
                 subagents.take(work.agents)
                 subagents.take(tasksOf: work)
@@ -327,7 +328,7 @@ extension PaneModel {
                 subagents.take(work.agents, stopping: id)
                 subagents.take(tasksOf: work)
             }
-        case .turnFailed:
+        case .turnFailed, .limitReached:
             // An API error ended it; no end of the subagent follows.
             subagents.stop(id)
         default:

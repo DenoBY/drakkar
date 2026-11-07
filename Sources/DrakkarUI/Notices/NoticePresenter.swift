@@ -218,7 +218,7 @@ package final class NoticePresenter {
         case .finished:
             face = NoticeFace(mark: .dot(.done), title: "\(name) finished")
         case .failed:
-            // The body is `Failed · rate limit`: the title says it failed, the text why.
+            // The body is `Failed · server error`: the title says it failed, the text why.
             let reason = state.body.split(separator: " · ", maxSplits: 1).dropFirst().first.map(String.init)
             face = NoticeFace(mark: .dot(.error), title: "\(name) failed", text: reason)
         case .workspacesCreated:

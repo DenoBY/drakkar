@@ -290,7 +290,7 @@ extension InboxStoreTests {
         #expect(await agent.arrives(at: .needsYou))
         agent.send(.preToolUse)
         #expect(await agent.arrives(at: .working))
-        agent.send(.stopFailure, error: "rate_limit")
+        agent.send(.stopFailure, error: "server_error")
         #expect(agent.pane.displayStatus == .error)
         #expect(await agent.arrives(at: .needsYou))
         agent.send(.userPromptSubmit)

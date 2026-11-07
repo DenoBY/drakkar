@@ -128,7 +128,7 @@ struct WorkspaceWaitTests {
         creator.send(.stop)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
 
-        creator.send(.stopFailure, session: "child-form", error: "rate_limit", to: child)
+        creator.send(.stopFailure, session: "child-form", error: "server_error", to: child)
         #expect(child.displayStatus == .error)
         #expect(await eventually { creator.pane.displayStatus == .error })
         #expect(creator.pane.statusWord == "error")
@@ -151,7 +151,7 @@ struct WorkspaceWaitTests {
         let search = try await child(of: creator, name: "search")
         creator.send(.stop)
         #expect(await eventually { creator.pane.statusWord == "waiting · 2 workspaces" })
-        creator.send(.stopFailure, session: "child-form", error: "rate_limit", to: form)
+        creator.send(.stopFailure, session: "child-form", error: "server_error", to: form)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
         creator.send(.stop, session: "child-search", to: search)
         #expect(await eventually { creator.pane.displayStatus == .error })
@@ -173,7 +173,7 @@ struct WorkspaceWaitTests {
     func earlierChildErrorIgnored() async throws {
         let creator = try await creator()
         let form = try await child(of: creator, name: "form")
-        creator.send(.stopFailure, session: "child-form", error: "rate_limit", to: form)
+        creator.send(.stopFailure, session: "child-form", error: "server_error", to: form)
         #expect(await eventually { creator.pane.holdingWorkspaces == 0 })
         let search = try await child(of: creator, name: "search")
         creator.send(.stop)
@@ -236,7 +236,7 @@ struct WorkspaceWaitTests {
         let child = try await child(of: creator)
         creator.send(.stop)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 agent · 1 workspace" })
-        creator.send(.stopFailure, session: "child-form", error: "rate_limit", to: child)
+        creator.send(.stopFailure, session: "child-form", error: "server_error", to: child)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 agent" })
 
         creator.sendSubagent(.subagentStop, "a1")
@@ -252,7 +252,7 @@ struct WorkspaceWaitTests {
         creator.sendSubagent(.subagentStart, "a1")
         let child = try await child(of: creator)
         creator.send(.stop)
-        creator.send(.stopFailure, session: "child-form", error: "rate_limit", to: child)
+        creator.send(.stopFailure, session: "child-form", error: "server_error", to: child)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 agent" })
         creator.sendSubagent(.subagentStop, "a1")
         creator.send(.userPromptSubmit, source: "system")
@@ -279,7 +279,7 @@ struct WorkspaceWaitTests {
             )
         )
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 shell · 1 workspace" })
-        creator.send(.stopFailure, session: "child-form", error: "rate_limit", to: child)
+        creator.send(.stopFailure, session: "child-form", error: "server_error", to: child)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 shell" })
 
         creator.harness.serverProbe.serving.withLock { $0 = ["npm run dev"] }
@@ -293,7 +293,7 @@ struct WorkspaceWaitTests {
         creator.sendSubagent(.subagentStart, "a1")
         let child = try await child(of: creator)
         creator.send(.stop)
-        creator.send(.stopFailure, session: "child-form", error: "rate_limit", to: child)
+        creator.send(.stopFailure, session: "child-form", error: "server_error", to: child)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 agent" })
         creator.send(.userPromptSubmit, source: "user")
         creator.send(.stop)

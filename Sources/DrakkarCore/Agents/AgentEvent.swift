@@ -24,8 +24,11 @@ package struct AgentEvent: Sendable, Hashable {
         /// The agent's turn ended; `work` is what still runs in the background, `nil` when the event does not
         /// tell.
         case turnEnded(lastMessage: String?, work: BackgroundWork?)
-        /// The agent's turn ended in an error, such as a rate limit.
+        /// The agent's turn ended in an error, such as a server error.
         case turnFailed(error: String?, details: String?, lastMessage: String?, work: BackgroundWork?)
+        /// The agent's turn ended at the usage limit of the user's subscription: it works on once the limit
+        /// starts over.
+        case limitReached(lastMessage: String?, work: BackgroundWork?)
         case subagentStarted
         /// The subagent of the event ended its turn; `maybeInCopy` is true when it may have worked in a copy of
         /// its own, a guess.
@@ -69,6 +72,7 @@ package struct AgentEvent: Sendable, Hashable {
         case .needsUser: .needsYou
         case .turnEnded: .done
         case .turnFailed: .error
+        case .limitReached: .limit(resetsAt: nil)
         case .sessionStarted, .sessionEnded, .subagentStarted, .subagentEnded: nil
         }
     }
@@ -76,15 +80,17 @@ package struct AgentEvent: Sendable, Hashable {
     /// The background work the event lists, `nil` when it lists none.
     package var work: BackgroundWork? {
         switch kind {
-        case .turnEnded(_, let work), .turnFailed(_, _, _, let work), .subagentEnded(let work, _): work
+        case .turnEnded(_, let work), .turnFailed(_, _, _, let work), .limitReached(_, let work),
+            .subagentEnded(let work, _):
+            work
         default: nil
         }
     }
 
-    /// True for the end of a turn, done or failed.
+    /// True for the end of a turn, done, failed or at the usage limit.
     package var endsTurn: Bool {
         switch kind {
-        case .turnEnded, .turnFailed: true
+        case .turnEnded, .turnFailed, .limitReached: true
         default: false
         }
     }

@@ -83,7 +83,8 @@ struct SubagentActivity: Equatable {
             recordSession(event)
         case .helperLaunched(let launch) where launch.subagent != nil:
             recordAgentCall(event, launch)
-        case .turnEnded where event.subagentID == nil, .turnFailed where event.subagentID == nil:
+        case .turnEnded where event.subagentID == nil, .turnFailed where event.subagentID == nil,
+            .limitReached where event.subagentID == nil:
             endTurn(event)
         case .promptSubmitted where event.subagentID == nil:
             // Esc ended the main agent's turn and a new one starts: no subagent it waited on still runs.

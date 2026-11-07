@@ -88,7 +88,7 @@ extension AgentEvent {
         case .needsUser: .permissionRequest
         case .helperLaunched: .postToolUse
         case .turnEnded: .stop
-        case .turnFailed: .stopFailure
+        case .turnFailed, .limitReached: .stopFailure
         case .subagentStarted: .subagentStart
         case .subagentEnded: .subagentStop
         }

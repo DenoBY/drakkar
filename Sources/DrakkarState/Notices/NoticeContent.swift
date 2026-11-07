@@ -8,7 +8,7 @@ package struct AgentStateNotice: Sendable, Hashable {
     package enum Kind: String, Sendable, Hashable {
         case needsYou
         case finished
-        /// The agent's turn ended on an error (`StopFailure`), such as a rate limit.
+        /// The agent's turn ended on an error (`StopFailure`), such as a server error.
         case failed
         /// An agent created child workspaces while the user was not looking at its tab.
         case workspacesCreated

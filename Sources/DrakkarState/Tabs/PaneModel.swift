@@ -363,20 +363,23 @@ package final class PaneModel: Identifiable {
 
 /// A status word split into the word itself and what runs in the background behind it.
 nonisolated package struct StatusWordParts: Equatable, Sendable {
-    /// `waiting`, `working`.
+    /// `waiting`, `working`, `limit`.
     package var word: String
+    /// When the status ends, `20:20` or `Mon 09:00`; `nil` when it does not tell.
+    package var time: String?
     /// `1 agent · 1 shell`; `nil` when nothing runs in the background.
     package var background: String?
 
-    /// The whole word: `waiting · 1 agent · 1 shell`.
+    /// The whole word: `waiting · 1 agent · 1 shell`, `limit · 20:20`.
     package var joined: String {
-        background.map { word + Self.separator + $0 } ?? word
+        ([word] + [time, background].compactMap(\.self)).joined(separator: Self.separator)
     }
 
     fileprivate static let separator = " · "
 
-    init(word: String, background: String? = nil) {
+    init(word: String, time: String? = nil, background: String? = nil) {
         self.word = word
+        self.time = time
         self.background = background
     }
 }
@@ -385,8 +388,16 @@ nonisolated extension AgentStatus {
     /// The word next to the dot.
     package var word: String { wordParts.joined }
 
-    /// ``word`` apart from what the agent waits on.
+    /// ``word`` apart from when it ends and what the agent waits on.
     package var wordParts: StatusWordParts {
+        wordParts(now: Date())
+    }
+
+    /// ``wordParts`` with a time when the status ends told against `now`.
+    func wordParts(now: Date) -> StatusWordParts {
+        if case .limit(let resetsAt?) = self {
+            return StatusWordParts(word: plainWord, time: StatusLineRenderer.resetTime(resetsAt, now: now))
+        }
         guard case .waiting(let agents, let tasks, let workspaces) = self else {
             return StatusWordParts(word: plainWord)
         }
@@ -407,6 +418,7 @@ nonisolated extension AgentStatus {
         case .needsYou: "needs you"
         case .waiting: "waiting"
         case .done: "done"
+        case .limit: "limit"
         case .error: "error"
         case .exited: "exited"
         case .notFound: "not found"

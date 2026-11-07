@@ -7,6 +7,8 @@ package enum DotStyle: Sendable, Hashable {
     case working
     case waiting
     case done
+    /// A grey fill: the agent's turn ended at the usage limit.
+    case limit
     case error
     /// A ring without fill: the agent is idle or stopped.
     case idle
@@ -21,6 +23,7 @@ package enum DotStyle: Sendable, Hashable {
         case .working: Theme.Color.statusWorking
         case .waiting: Theme.Color.statusWaiting
         case .done: Theme.Color.statusDone
+        case .limit: Theme.Color.statusIdle
         case .error: Theme.Color.statusError
         case .idle, .workingRing, .hidden: nil
         }
@@ -28,14 +31,15 @@ package enum DotStyle: Sendable, Hashable {
 }
 
 extension AgentStatus {
-    /// The dot of this status: working blue, needs you yellow, done green, errors red, idle ring; a blue
-    /// ring while the agent waits for its background subagents.
+    /// The dot of this status: working blue, needs you yellow, done green, the usage limit grey, errors red,
+    /// idle ring; a blue ring while the agent waits for its background subagents.
     package var dotStyle: DotStyle {
         switch self {
         case .working: .working
         case .waiting: .workingRing
         case .needsYou: .waiting
         case .done: .done
+        case .limit: .limit
         case .error, .exited, .notFound: .error
         case .idle, .stopped: .idle
         }

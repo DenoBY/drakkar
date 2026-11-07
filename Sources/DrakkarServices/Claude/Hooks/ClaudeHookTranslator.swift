@@ -145,6 +145,8 @@ package struct ClaudeHookTranslator: Sendable {
             return Self.toolKind(of: event)
         case .stop:
             return .turnEnded(lastMessage: event.lastAssistantMessage, work: main ? work(of: event) : nil)
+        case .stopFailure where event.error == Self.usageLimitError:
+            return .limitReached(lastMessage: event.lastAssistantMessage, work: main ? work(of: event) : nil)
         case .stopFailure:
             return .turnFailed(
                 error: event.error,
@@ -177,6 +179,9 @@ package struct ClaudeHookTranslator: Sendable {
             return .working(activity: nil)
         }
     }
+
+    /// The error class of a `StopFailure` at the usage limit of the user's subscription.
+    private static let usageLimitError = "rate_limit"
 
     /// The tools whose call runs a subagent.
     private static let subagentTools: Set<String> = ["Agent", "Task"]
