@@ -137,6 +137,12 @@ package enum AgentStatus: Sendable, Hashable, Codable {
         return false
     }
 
+    /// When the usage limit starts over; `nil` for other statuses and a limit with no time.
+    package var limitResetsAt: Date? {
+        if case .limit(let resetsAt) = self { return resetsAt }
+        return nil
+    }
+
     /// The most important status among `statuses`, `idle` for none.
     package static func rollup(_ statuses: some Sequence<AgentStatus>) -> AgentStatus {
         statuses.max { $0.rollupRank < $1.rollupRank } ?? .idle

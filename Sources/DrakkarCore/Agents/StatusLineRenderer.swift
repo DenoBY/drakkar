@@ -134,6 +134,13 @@ package enum StatusLineRenderer {
         return formatter.string(from: date)
     }
 
+    /// When a limit starts over, in words: `resets at 19:00` within a day, `resets Sat 04:00` within a week,
+    /// `resets Oct 24` beyond that.
+    package static func resetPhrase(_ date: Date, now: Date, timeZone: TimeZone = .current) -> String {
+        let time = resetTime(date, now: now, timeZone: timeZone)
+        return date.timeIntervalSince(now) < 24 * 3600 ? "resets at \(time)" : "resets \(time)"
+    }
+
     /// A token count as the line shows it: `950`, `65.8K`, `5.0K`, `581.2K`; tenths cut, not rounded.
     package static func tokens(_ count: Int) -> String {
         guard count >= 1000 else { return String(count) }

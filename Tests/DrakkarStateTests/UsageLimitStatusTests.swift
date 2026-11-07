@@ -117,14 +117,15 @@ struct UsageLimitStatusTests {
         limit(harness, pane)
         #expect(pane.displayStatus == .limit(resetsAt: reset))
         #expect(project.unseenEvent(of: tab) == .limit(resetsAt: nil))
-        let posted = harness.notifier.posted.withLock { $0.count }
+        #expect(await eventually { harness.notifier.posted.withLock { $0.count } == 1 })
 
         try await Task.sleep(for: .milliseconds(60))
         #expect(pane.displayStatus == .limit(resetsAt: reset))
         clock.date = reset
         #expect(await eventually { pane.displayStatus == .idle })
         #expect(project.unseenEvent(of: tab) == .limit(resetsAt: nil))
-        #expect(harness.notifier.posted.withLock { $0.count } == posted)
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(harness.notifier.posted.withLock { $0.count } == 1)
     }
 
     @Test("A limit without a time lasts until the agent's next event; the user's prompt ends any limit")
@@ -155,5 +156,42 @@ struct UsageLimitStatusTests {
         #expect(events.top { _ in true } == .limit(resetsAt: nil))
         events.note(.needsYou, ofTab: tab, pane: UUID())
         #expect(events.top { _ in true } == .needsYou)
+    }
+
+    @Test("The agent's own limit out of sight gives one grey Usage limit notice with the time it starts over")
+    func notice() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let pane = try await working(harness, in: project, tab: project.newTab(.claude))
+        project.newTab(.shell)
+        harness.store.isActive = false
+        let reset = Date().addingTimeInterval(7200)
+        _ = harness.store.statusLine(usage(fiveHour: 100, resetsAt: reset), fromAgent: pane.agentID)
+        limit(harness, pane)
+        let body = "Usage limit · " + StatusLineRenderer.resetPhrase(reset, now: Date())
+        #expect(await eventually { harness.notifier.posted.withLock { $0.map(\.body) } == [body] })
+        #expect(harness.notifier.posted.withLock { $0.first?.kind } == .limit)
+        #expect(AgentStateNotice.Kind.limit.category == .finished)
+        #expect(AgentStateNotice.Kind.limit.countsInBadge)
+    }
+
+    @Test("A limit with no time says Usage limit alone")
+    func noticeWithoutTime() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let pane = try await working(harness, in: project, tab: project.newTab(.claude))
+        project.newTab(.shell)
+        harness.store.isActive = false
+        limit(harness, pane)
+        #expect(await eventually { harness.notifier.posted.withLock { $0.map(\.body) } == ["Usage limit"] })
+    }
+
+    @Test("The notice's words: Usage limit and when it resets, at a time today, on a day within a week")
+    func noticeWords() throws {
+        #expect(AppStore.notificationBody(.limit, detail: "resets at 20:20") == "Usage limit · resets at 20:20")
+        #expect(AppStore.notificationBody(.limit, detail: nil) == "Usage limit")
+        let now = try date(18)
+        #expect(StatusLineRenderer.resetPhrase(try date(20, 20), now: now) == "resets at 20:20")
+        #expect(StatusLineRenderer.resetPhrase(try date(day: 9, 9), now: now) == "resets Mon 09:00")
     }
 }

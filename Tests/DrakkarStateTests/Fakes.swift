@@ -890,7 +890,7 @@ extension BannerNotification {
     var kind: AgentStateNotice.Kind? {
         switch category {
         case .needsYou: .needsYou
-        case .finished: body.hasPrefix("Failed") ? .failed : .finished
+        case .finished: body.hasPrefix("Failed") ? .failed : body.hasPrefix("Usage limit") ? .limit : .finished
         default: nil
         }
     }

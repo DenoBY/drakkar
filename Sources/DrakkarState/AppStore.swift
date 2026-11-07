@@ -1045,11 +1045,15 @@ package final class AppStore {
         notify: (AgentStateNotice.Kind) -> Void
     ) {
         let after = pane.displayStatus
+        // Only the agent's own limit is news: a limit its workspaces brought it was told by each of them.
+        let reachedLimit = pane.reachedLimit
+        pane.reachedLimit = false
         var answeredWhileHeld = false
-        let turnEnded = [.done, .error].contains(pane.ownDisplayStatus)
+        let own = pane.ownDisplayStatus
+        let turnEnded = own == .done || own == .error || own.isLimit
         if pane.answersUserWhileHeld, turnEnded {
             pane.answersUserWhileHeld = false
-            answeredWhileHeld = after.isBusy
+            answeredWhileHeld = after.isBusy || (after.isLimit && !reachedLimit)
         }
         // Each workspace told of its own end: the answer to their reports is not news of its own.
         let answeredReports = pane.wokenByReports && turnEnded
@@ -1062,6 +1066,8 @@ package final class AppStore {
             notify(.finished)
         } else if after == .error {
             notify(.failed)
+        } else if after.isLimit, reachedLimit {
+            notify(.limit)
         } else if answeredWhileHeld {
             // The answer to the user's prompt, though the workspaces the agent created still hold it.
             notify(.finished)
@@ -1122,7 +1128,13 @@ package final class AppStore {
         in window: NoticeWindow?
     ) {
         let ask = kind == .needsYou ? pane.ask : nil
-        let body = Self.notificationBody(kind, detail: kind == .needsYou ? ask?.line : pane.statusDetail)
+        let detail =
+            switch kind {
+            case .needsYou: ask?.line
+            case .limit: pane.status.limitResetsAt.map { StatusLineRenderer.resetPhrase($0, now: now()) }
+            case .finished, .failed, .workspacesCreated: pane.statusDetail
+            }
+        let body = Self.notificationBody(kind, detail: detail)
         noticeCenter.post(
             .agent(AgentStateNotice(kind: kind, place: place, body: body, ask: ask)),
             category: kind.category,
@@ -1175,6 +1187,7 @@ package final class AppStore {
         case .needsYou: detail ?? AgentAsk.waitingLine
         case .finished: "Finished"
         case .failed: "Failed" + (detail.flatMap(failureReason).map { " · \($0)" } ?? "")
+        case .limit: "Usage limit" + (detail.map { " · \($0)" } ?? "")
         case .workspacesCreated: detail ?? ""
         }
     }
@@ -1533,6 +1546,7 @@ extension PaneModel {
         case .limitReached(let message, _):
             statusDetail = nil
             lastTurnEnd = TurnEnd(message: message, failure: nil, date: Date())
+            reachedLimit = true
         default:
             break
         }

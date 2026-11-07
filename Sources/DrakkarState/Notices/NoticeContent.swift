@@ -10,6 +10,8 @@ package struct AgentStateNotice: Sendable, Hashable {
         case finished
         /// The agent's turn ended on an error (`StopFailure`), such as a server error.
         case failed
+        /// The agent's turn ended at the usage limit of the user's subscription.
+        case limit
         /// An agent created child workspaces while the user was not looking at its tab.
         case workspacesCreated
 
@@ -19,11 +21,12 @@ package struct AgentStateNotice: Sendable, Hashable {
             self != .workspacesCreated
         }
 
-        /// The switches in Settings that tell about it; a failed turn is a finish too.
+        /// The switches in Settings that tell about it; a failed turn and one at the usage limit are finishes
+        /// too.
         package var category: NoticeCategory {
             switch self {
             case .needsYou: .needsYou
-            case .finished, .failed: .finished
+            case .finished, .failed, .limit: .finished
             case .workspacesCreated: .projectChanged
             }
         }
@@ -63,6 +66,8 @@ package struct NoticeMessage: Sendable, Hashable {
         case error
         /// Work that goes on.
         case working
+        /// An agent's turn ended at the usage limit: grey.
+        case limit
     }
 
     package var tone: Tone

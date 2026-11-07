@@ -191,6 +191,7 @@ package final class NoticePresenter {
         case .waiting: .dot(.waiting)
         case .error: .dot(.error)
         case .working: .pulsingDot(.working)
+        case .limit: .dot(.limit)
         }
     }
 
@@ -221,6 +222,10 @@ package final class NoticePresenter {
             // The body is `Failed · server error`: the title says it failed, the text why.
             let reason = state.body.split(separator: " · ", maxSplits: 1).dropFirst().first.map(String.init)
             face = NoticeFace(mark: .dot(.error), title: "\(name) failed", text: reason)
+        case .limit:
+            // The body is `Usage limit · resets at 20:20`, or `Usage limit` when the time is not known.
+            let reset = state.body.split(separator: " · ", maxSplits: 1).dropFirst().first.map(String.init)
+            face = NoticeFace(mark: .dot(.limit), title: "\(name) hit the usage limit", text: reset)
         case .workspacesCreated:
             let parts = state.body.split(separator: " · ", maxSplits: 1).map(String.init)
             face = NoticeFace(

@@ -196,6 +196,9 @@ package final class PaneModel: Identifiable {
     /// True when the agent ended a turn out of the user's sight since they last looked at its tab: a ring from
     /// then marks an answer to read, not only a wait that ended.
     @ObservationIgnored var answeredSinceSeen = false
+    /// Set when the agent's own turn ended at the usage limit, until its status is reported: only that limit is
+    /// notified, not one the workspaces it created brought it.
+    @ObservationIgnored var reachedLimit = false
     /// How the agent's last turn ended, from its last ended or failed turn: what a workspace it works
     /// in reports to the agent that created it.
     @ObservationIgnored var lastTurnEnd: TurnEnd?
