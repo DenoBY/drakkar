@@ -55,10 +55,21 @@ enum InboxHarnessServices {
             )
             _ = try? await store.automations.create(InboxSample.chatRequests(id: chats), prompt: "Chats.")
             await store.automations.refresh()
-            let items = InboxSample.items(morning: morning, chats: chats, project: path, now: Date())
+            let now = Date()
+            var items = InboxSample.items(morning: morning, chats: chats, project: path, now: now)
+            // `DRAKKAR_HARNESS_INBOX_ITEM=<title>`: the reports of problems too, and the item of that title shown.
+            let shown = ProcessInfo.processInfo.environment["DRAKKAR_HARNESS_INBOX_ITEM"]
+            if shown != nil {
+                items += [
+                    InboxSample.problemsReport(morning: morning, project: path, now: now),
+                    InboxSample.agentsReport(morning: morning, project: path, now: now),
+                    InboxSample.problemNoProject(chats: chats, now: now),
+                ]
+            }
             for item in items { try? InboxFolder(folder: support).write(item) }
             await store.inbox.reload()
             project.openInbox()
+            if let shown, let item = items.first(where: { $0.title == shown }) { store.inbox.show(item.id) }
         }
     }
 }
