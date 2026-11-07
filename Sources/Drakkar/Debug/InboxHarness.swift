@@ -43,34 +43,72 @@ enum InboxHarnessServices {
         )
     }
 
-    /// Writes the sample automations and results, and opens the Inbox over `project`.
+    /// Writes the sample automations and results, starts the tasks of the one with a project, and opens the Inbox
+    /// over `project`.
+    ///
+    /// `DRAKKAR_HARNESS_INBOX_ITEM=<title>` shows the item of that title, a failed run's by its explanation's;
+    /// `DRAKKAR_HARNESS_INBOX_ANSWER=<label>` then answers the question shown.
     static func fill(_ store: AppStore, project: ProjectStore) {
         guard let support = store.inbox.supportFolder else { return }
         let morning = UUID()
         let chats = UUID()
-        let path = FilePaths.plainPath(of: project.project.root)
+        let check = UUID()
+        let root = project.project.root
+        let path = FilePaths.plainPath(of: root)
+        let other = FilePaths.plainPath(
+            of: root.deletingLastPathComponent().appending(path: "Primrose", directoryHint: .isDirectory)
+        )
         Task {
-            _ = try? await store.automations.create(
-                InboxSample.morningLogs(id: morning, project: path),
+            let automations = store.automations
+            _ = try? await automations.create(
+                InboxSample.morningLogs(id: morning, project: path, tools: [AutomationInboxTools.startTaskName]),
                 prompt: "Logs."
             )
-            _ = try? await store.automations.create(InboxSample.chatRequests(id: chats), prompt: "Chats.")
-            await store.automations.refresh()
+            _ = try? await automations.create(InboxSample.chatRequests(id: chats), prompt: "Chats.")
+            _ = try? await automations.create(InboxSample.siteCheck(id: check, project: other), prompt: "Check.")
+            await automations.refresh()
+            await startTasks(store, of: morning, support: support)
             let now = Date()
-            var items = InboxSample.items(morning: morning, chats: chats, project: path, now: now)
-            // `DRAKKAR_HARNESS_INBOX_ITEM=<title>`: the reports of problems too, and the item of that title shown.
-            let shown = ProcessInfo.processInfo.environment["DRAKKAR_HARNESS_INBOX_ITEM"]
-            if shown != nil {
-                items += [
-                    InboxSample.problemsReport(morning: morning, project: path, now: now),
+            let items =
+                InboxSample.items(morning: morning, chats: chats, project: path, now: now) + [
                     InboxSample.agentsReport(morning: morning, project: path, now: now),
+                    InboxSample.problemsReport(morning: morning, project: path, now: now),
                     InboxSample.problemNoProject(chats: chats, now: now),
+                    InboxSample.blockedRun(check: check, project: other, now: now),
                 ]
-            }
-            for item in items { try? InboxFolder(folder: support).write(item) }
+            let folder = InboxFolder(folder: support)
+            for item in items { try? folder.write(item) }
             await store.inbox.reload()
             project.openInbox()
-            if let shown, let item = items.first(where: { $0.title == shown }) { store.inbox.show(item.id) }
+            let environment = ProcessInfo.processInfo.environment
+            guard let shown = environment["DRAKKAR_HARNESS_INBOX_ITEM"],
+                let item = store.inbox.items.first(where: {
+                    $0.title == shown || automations.failureExplanation(of: $0)?.title == shown
+                })
+            else { return }
+            store.inbox.show(item.id)
+            if let label = environment["DRAKKAR_HARNESS_INBOX_ANSWER"] {
+                _ = await store.inbox.answer(item.id, label: label)
+            }
         }
+    }
+
+    /// Has a run of `automation` ask for its tasks as a running agent does: those with a place start in workspaces of
+    /// their own, and the one asked for last waits in the queue.
+    private static func startTasks(_ store: AppStore, of automation: UUID, support: AppSupportFolder) async {
+        let runID = UUID()
+        try? AutomationRunStore(folder: support).write(
+            AutomationRun(id: runID, automationID: automation, status: .running, startedAt: Date())
+        )
+        let requests = AutomationRequestFolder(folder: support)
+        func ask(_ task: InboxSample.AskedTask) {
+            let request = AutomationTaskRequest(runID: runID, title: task.title, prompt: task.prompt)
+            _ = try? requests.submit(.startTask(request), now: Date())
+        }
+        // The requests are read in no set order: the queued one is asked for once the others hold the places.
+        InboxSample.runningTasks.forEach(ask)
+        await store.inbox.takeRequests()
+        ask(InboxSample.queuedTask)
+        await store.inbox.takeRequests()
     }
 }
