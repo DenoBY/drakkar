@@ -820,7 +820,7 @@ enum InboxScenario {
             try ScenarioCheckFailure.requireEqual(edges, expected, "the edges: urgent red, high yellow, normal none")
             let fixes = UIProbe.subtree(first).compactMap { ($0 as? SelectableText)?.string }
             try s.check(
-                fixes.contains("Fix:\tПропускать счета без клиента и перечислять их в конце выгрузки."),
+                fixes.contains("Fix:\nПропускать счета без клиента и перечислять их в конце выгрузки."),
                 "the solution as Fix:",
                 got: "\(fixes)"
             )

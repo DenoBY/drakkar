@@ -412,6 +412,13 @@ package class ChromeButton: NSControl {
             )
         )
         super.updateTrackingAreas()
+        // A button that moves from under a resting mouse, as the strip's + does when a shortcut opens a tab,
+        // gets no `mouseExited`, and one that moves under it no `mouseEntered`.
+        let inside = isEnabled && isMouseInside
+        if hovering != inside {
+            hovering = inside
+            needsDisplay = true
+        }
     }
 
     // The hand must beat the I-beam of an editor under a floating button; a disabled button shows the arrow.

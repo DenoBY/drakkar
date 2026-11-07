@@ -2,7 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarState
 
-/// A problem a report found, on a card of its own: its title and tag, what is wrong, `Fix:` and what to do, then
+/// A problem a report found, on a card of its own: its title and tag, what is wrong, `Fix:` and under it what to do, then
 /// `› Details` and the quiet `Start agent ▾ · Add to Backlog`, or what became of it.
 ///
 /// An urgent or high problem has its level's colour down the card's left edge. The text is drawn natively, so that
@@ -131,22 +131,15 @@ package final class InboxProblemCard: Surface {
         )
     }
 
-    /// `Fix:` and what to do, the lines after the first under the first letter of what to do.
+    /// `Fix:` on a line of its own, what to do under it at the card's left edge.
     private static func solutionText(_ solution: String, onEscape: @escaping () -> Void) -> SelectableText? {
         guard !solution.isEmpty else { return nil }
         let font = DesignTokens.Text.body.nsFont
-        let label = InboxProblemCardMetrics.fixLabel
-        let labelFont = DesignTokens.Text.small.nsFont
-        let indent = ceil((label as NSString).size(withAttributes: [.font: labelFont]).width) + DesignTokens.Space.s4
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.tabStops = [NSTextTab(textAlignment: .left, location: indent)]
-        paragraph.headIndent = indent
         let line = NSMutableAttributedString(
-            string: label + "\t",
-            attributes: [.font: labelFont, .foregroundColor: Theme.Color.textMuted.nsColor]
+            string: InboxProblemCardMetrics.fixLabel + "\n",
+            attributes: [.font: DesignTokens.Text.small.nsFont, .foregroundColor: Theme.Color.textMuted.nsColor]
         )
         line.append(InboxInlineText.attributed(MarkdownInline.runs(solution), font: font))
-        line.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: line.length))
         return text(
             InboxLines.set(line, height: DesignTokens.Text.body.lineHeight, font: font),
             font: font,

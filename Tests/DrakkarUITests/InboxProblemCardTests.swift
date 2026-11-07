@@ -198,7 +198,7 @@ struct InboxProblemCardTests {
         }
     }
 
-    @Test("A card sets its lines as the draft: title 20, what is wrong and Fix: 18 each, code in mono text-primary")
+    @Test("A card sets its lines as the draft: title 20, what is wrong, Fix: and what to do 18 each, code in mono text-primary")
     func cardLines() throws {
         let point = InboxPlanPoint(
             title: "500 on export",
@@ -209,8 +209,8 @@ struct InboxProblemCardTests {
         )
         let card = Self.card(Self.content(Self.item([point])), actions: Actions())
         let problem = try #require(Self.problems(in: card).first)
-        // 16, title 20, 6, what is wrong 18, 6, Fix: 18, 12, the actions 18, 16.
-        #expect(problem.frame.height == 130)
+        // 16, title 20, 6, what is wrong 18, 6, Fix: 18, what to do 18, 12, the actions 18, 16.
+        #expect(problem.frame.height == 148)
         let summary = try #require(Self.subtree(problem).compactMap { $0 as? SelectableText }.first)
         let code = summary.attributedString().attributes(at: 0, effectiveRange: nil)
         #expect((code[.font] as? NSFont)?.pointSize == DesignTokens.Text.small.nsFont.pointSize)
@@ -288,7 +288,7 @@ struct InboxProblemCardTests {
         let first = try #require(Self.problems(in: card).first)
         #expect(Self.label("#server", in: first) != nil)
         let texts = Self.subtree(first).compactMap { $0 as? SelectableText }.map(\.text)
-        #expect(texts == ["Open to the internet.", "Fix:\tClose the port."])
+        #expect(texts == ["Open to the internet.", "Fix:\nClose the port."])
         let start = try #require(first.startButton)
         let add = try #require(first.addButton)
         let details = try #require(Self.button("Details", in: first))
@@ -298,22 +298,22 @@ struct InboxProblemCardTests {
         #expect(details.textColor == Theme.Color.textMuted && details.hoverTextColor == Theme.Color.textBody)
     }
 
-    @Test("The lines after the first of Fix: start under what to do, not under Fix:")
-    func fixHangs() throws {
+    @Test("Fix: stands on a line of its own, muted and small; what to do starts under it, with no indent")
+    func fixOnItsOwnLine() throws {
         let long = String(repeating: "Close the port and move the database behind the bastion. ", count: 6)
         var point = Self.urgent
         point.solution = long
         let problem = Self.problem(point, width: 500)
         let fix = try #require(Self.subtree(problem).compactMap { $0 as? SelectableText }.last)
         let storage = try #require(fix.textStorage)
-        let style = try #require(storage.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
-        let label = InboxProblemCardMetrics.fixLabel as NSString
-        let labelWidth = label.size(withAttributes: [.font: DesignTokens.Text.small.nsFont]).width
-        #expect(style.headIndent == ceil(labelWidth) + CGFloat(DesignTokens.Space.s4))
-        #expect(style.tabStops.map(\.location) == [style.headIndent])
+        #expect(storage.string.hasPrefix(InboxProblemCardMetrics.fixLabel + "\n"))
+        let style = storage.attribute(.paragraphStyle, at: storage.length - 1, effectiveRange: nil) as? NSParagraphStyle
+        #expect((style?.headIndent ?? 0) == 0)
         #expect(fix.frame.height > fix.height(forWidth: .greatestFiniteMagnitude), "it wraps")
         let labelColor = storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
         #expect(labelColor == Theme.Color.textMuted.nsColor)
+        let labelFont = storage.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+        #expect(labelFont == DesignTokens.Text.small.nsFont)
     }
 
     @Test("Padding 16; title to what is wrong 6, to Fix: 6, Fix: to the actions 12")
