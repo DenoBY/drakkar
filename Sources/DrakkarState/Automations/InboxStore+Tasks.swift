@@ -258,6 +258,11 @@ extension InboxStore {
             return
         }
         let project = await app.open(URL(filePath: root, directoryHint: .isDirectory), focus: false)
+        // Re-check after await: deleted while the project opened, the card gets no workspace and frees its place.
+        if endingTasks[id] != nil || self.item(id) == nil {
+            endDeleted(id, startedIn: nil, root: nil)
+            return
+        }
         if let blocked = project.storeWithSetupNotAllowed() {
             let name = blocked.project.name
             fail(
@@ -268,13 +273,24 @@ extension InboxStore {
             )
             return
         }
+        await makeWorkspace(of: item, request: request, in: project, root: root)
+    }
+
+    /// Makes the workspace of a task whose start was checked, and puts it on the card.
+    private func makeWorkspace(
+        of item: InboxItem,
+        request: InboxTaskRequest,
+        in project: ProjectStore,
+        root: String
+    ) async {
+        let id = item.id
         let result = await project.startTaskWorkspace(title: request.title, prompt: request.prompt)
         // Re-check after await: the card may have been deleted, or removed with its automation's records.
         if endingTasks[id] != nil {
             endDeleted(id, startedIn: try? result.get().workspace, root: root)
             return
         }
-        guard self.item(id) != nil else { return }
+        guard let app, self.item(id) != nil else { return }
         switch result {
         case .success(let child):
             let started = InboxStartedTask(
@@ -296,7 +312,7 @@ extension InboxStore {
                 seen: isScreenOpen
             )
         case .failure(let failure):
-            fail(id, title: title, reason: failure.message)
+            fail(id, title: Self.cantStart(request.title), reason: failure.message)
         }
     }
 

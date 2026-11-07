@@ -205,4 +205,28 @@ extension InboxStoreTests {
         #expect(agentTab.orderedPanes.map(\.id) == [opened.split.id])
         #expect(await eventually { fixture.task("Two")?.path != nil })
     }
+
+    @Test("Delete of a task while its project opens: no workspace is made for it, and its place goes to the next task")
+    func deleteTaskWhileItsProjectOpens() async throws {
+        let fixture = try AutomationsFixture()
+        let (_, run) = try await fixture.taskAutomation(limit: 1)
+        // The project is not open yet: the start of the task waits in its load.
+        fixture.harness.inventory.slowRead.holdNext()
+        try await fixture.askInTurn(["One", "Two"], run: run.id)
+        #expect(await eventually { fixture.harness.inventory.slowRead.isHolding })
+        let starting = try #require(fixture.taskCard("One"))
+        #expect(fixture.task("One")?.status == .working)
+        #expect(fixture.task("One")?.path == nil)
+        #expect(fixture.task("Two")?.status == .queued)
+
+        #expect(fixture.inbox.delete(starting.id) == .asksFirst)
+        #expect(fixture.inbox.delete(starting.id, confirmed: true) == .deleted)
+        fixture.harness.inventory.slowRead.release()
+
+        #expect(await eventually { fixture.task("Two")?.path != nil })
+        #expect(fixture.inbox.endingTasks.isEmpty)
+        let project = try #require(fixture.app.project(at: fixture.harness.root))
+        let path = try #require(fixture.task("Two")?.path)
+        #expect(project.workspaces.map { $0.path.path(percentEncoded: false) } == [path])
+    }
 }
