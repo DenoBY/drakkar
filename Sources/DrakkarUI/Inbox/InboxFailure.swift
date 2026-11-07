@@ -25,6 +25,8 @@ final class InboxLinkedText: FlippedView {
     let label: TextLabel
     /// The link, `nil` for text alone.
     let link: ChromeButton?
+    /// A space of the text: the last word to the link.
+    private let space: CGFloat
 
     /// Creates the text.
     ///
@@ -39,6 +41,7 @@ final class InboxLinkedText: FlippedView {
         self.label = label
         self.link = link.map { ChromeButton($0, style: .link, onPress: onLink) }
         self.link?.textFont = font
+        space = ceil((" " as NSString).size(withAttributes: [.font: font]).width)
         super.init(frame: .zero)
         addSubview(label)
         if let button = self.link { addSubview(button) }
@@ -65,10 +68,11 @@ final class InboxLinkedText: FlippedView {
         guard let link else { return height }
         let line = label.fittingHeight(width: .greatestFiniteMagnitude)
         let linkWidth = link.intrinsicContentSize.width
-        let space = DesignTokens.Space.s4
+        // The text's inset after its last letter and the link's before its first stand in the space.
+        let gap = space - InboxPartMetrics.labelInset * 2
         let last = InboxTitleFlow.lastLineEnd(of: label.attributedStringValue, width: width)
-        if last + space + linkWidth <= width {
-            if places { link.frame = NSRect(x: last + space, y: height - line, width: linkWidth, height: line) }
+        if last + gap + linkWidth <= width {
+            if places { link.frame = NSRect(x: last + gap, y: height - line, width: linkWidth, height: line) }
             return height
         }
         if places {
@@ -94,6 +98,8 @@ final class InboxReasonBlock: Surface {
     ///   - link: The page that tells more, at the end of `whatToDo`.
     init(reason: String, whatToDo: String?, link: RunFailureExplanation.Link?) {
         self.reason = TextLabel(reason, style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps()
+        // Read as a page reads: `md-body`, 13 on lines of 22.
+        InboxLines.set(self.reason, style: DesignTokens.Text.mdBody)
         self.whatToDo = whatToDo.map { words in
             let font = DesignTokens.Text.body.nsFont
             let text = NSMutableAttributedString(
@@ -109,7 +115,8 @@ final class InboxReasonBlock: Surface {
                     attributes: [.font: font, .foregroundColor: Theme.Color.textBody.nsColor]
                 )
             )
-            return InboxLinkedText(text: text, link: link.map { "\($0.title) ↗" }, font: font) {
+            let lined = InboxLines.set(text, height: DesignTokens.Text.mdBody.lineHeight, font: font)
+            return InboxLinkedText(text: lined, link: link.map { "\($0.title) ↗" }, font: font) {
                 if let url = link?.url { NSWorkspace.shared.open(url) }
             }
         }
@@ -288,9 +295,13 @@ final class InboxQueueBlock: Surface {
     ///   - onChangeLimit: Runs on `Change limit`.
     init(automation: String, wait: InboxQueueWait, onChangeLimit: @escaping () -> Void) {
         let font = DesignTokens.Text.small.nsFont
-        let text = NSAttributedString(
-            string: Self.note(automation: automation, limit: wait.limit),
-            attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
+        let text = InboxLines.set(
+            NSAttributedString(
+                string: Self.note(automation: automation, limit: wait.limit),
+                attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
+            ),
+            height: DesignTokens.Text.small.lineHeight,
+            font: font
         )
         note = InboxLinkedText(text: text, link: "Change limit", font: font, onLink: onChangeLimit)
         rows = wait.running.map { InboxRunningRow(task: $0.task) }

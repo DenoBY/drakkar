@@ -110,6 +110,16 @@ struct InboxRecordTests {
         #expect(Self.first(TextLabel.self, in: line)?.color == Theme.Color.textMuted)
     }
 
+    @Test("Tokens and how long a run took read as the draft writes them: 31k, 18.4k, 1h, 1h 05m")
+    func amounts() {
+        #expect(InboxFormat.tokens(31_000) == "31k tokens")
+        #expect(InboxFormat.tokens(18_400) == "18.4k tokens")
+        #expect(InboxFormat.tokens(512) == "512 tokens")
+        #expect(InboxFormat.duration(3600) == "1h")
+        #expect(InboxFormat.duration(3900) == "1h 05m")
+        #expect(InboxFormat.duration(185) == "3m 05s")
+    }
+
     @Test(
         "Each kind has its word, icon and colour",
         arguments: [

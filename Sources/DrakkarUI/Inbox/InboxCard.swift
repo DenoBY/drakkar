@@ -250,7 +250,7 @@ package final class InboxCardView: FlippedView {
             NSAttributedString(
                 string: tool,
                 attributes: [
-                    .font: DesignTokens.Text.monoSmall.nsFont,
+                    .font: InboxInlineText.codeFont,
                     .foregroundColor: Theme.Color.textPrimary.nsColor,
                     .ligature: 0,
                 ]

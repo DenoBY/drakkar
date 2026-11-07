@@ -198,6 +198,25 @@ struct InboxProblemCardTests {
         }
     }
 
+    @Test("A card sets its lines as the draft: title 20, what is wrong and Fix: 18 each, code in mono text-primary")
+    func cardLines() throws {
+        let point = InboxPlanPoint(
+            title: "500 on export",
+            severity: .urgent,
+            tag: "export",
+            summary: "`InvoiceExporter` reads a gone customer.",
+            solution: "Skip them."
+        )
+        let card = Self.card(Self.content(Self.item([point])), actions: Actions())
+        let problem = try #require(Self.problems(in: card).first)
+        // 16, title 20, 6, what is wrong 18, 6, Fix: 18, 12, the actions 18, 16.
+        #expect(problem.frame.height == 130)
+        let summary = try #require(Self.subtree(problem).compactMap { $0 as? SelectableText }.first)
+        let code = summary.attributedString().attributes(at: 0, effectiveRange: nil)
+        #expect((code[.font] as? NSFont)?.pointSize == DesignTokens.Text.small.nsFont.pointSize)
+        #expect((code[.foregroundColor] as? NSColor) == Theme.Color.textPrimary.nsColor)
+    }
+
     @Test("Groups are 24 apart, a group's head 12 over its first card, cards 12 apart")
     func rhythm() throws {
         let plan = [
@@ -1020,9 +1039,11 @@ struct InboxProblemCardTests {
             InboxProjectChoice(project: Project(root: billing, name: "billing"), note: nil),
         ]
         var picked: [String] = []
-        let menu = InboxStartMenu.projects(choices, branch: { $0 == billing ? "main" : nil }) { root, place in
-            picked.append("\(root.path) \(place)")
-        }
+        let menu = InboxStartMenu.projects(
+            choices,
+            branch: { $0 == billing ? "main" : nil },
+            pick: { root, place in picked.append("\(root.path) \(place)") }
+        )
         menu.show(in: window, anchor: nil, placement: .at(NSPoint(x: 100, y: 100)))
         #expect(Self.label("START AGENT IN", in: menu) != nil)
         let rows = Self.rows(in: menu)

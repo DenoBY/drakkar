@@ -69,13 +69,15 @@ final class InboxTaskRow: FlippedView {
         link: InboxPlanPoint.Taken.Link? = nil
     ) {
         name = TextLabel(point.title, style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary).wraps()
+        InboxLines.set(name, style: DesignTokens.Text.bodyStrong)
         detail = point.detail.flatMap { text in
             guard !text.isEmpty else { return nil }
             let label = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textMuted).wraps()
-            label.attributedStringValue = InboxInlineText.attributed(
-                MarkdownInline.runs(text),
-                font: DesignTokens.Text.body.nsFont,
-                color: Theme.Color.textMuted
+            let style = DesignTokens.Text.body
+            label.attributedStringValue = InboxLines.set(
+                InboxInlineText.attributed(MarkdownInline.runs(text), font: style.nsFont, color: Theme.Color.textMuted),
+                height: style.lineHeight,
+                font: style.nsFont
             )
             return label
         }

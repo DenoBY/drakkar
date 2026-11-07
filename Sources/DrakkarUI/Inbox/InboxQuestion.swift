@@ -57,9 +57,19 @@ final class InboxOptionRow: PressControl {
     init(option: InboxOption, isAnswer: Bool, onPick: (() -> Void)?) {
         self.isAnswer = isAnswer
         name = TextLabel(option.label, style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary).wraps()
+        InboxLines.set(name, style: DesignTokens.Text.bodyStrong)
         result =
             option.outcome.isEmpty
             ? nil : TextLabel(option.outcome, style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
+        // `small` on a line of 16, as under a menu's item.
+        if let result {
+            let style = DesignTokens.Text.small
+            result.attributedStringValue = InboxLines.set(
+                result.attributedStringValue,
+                height: InboxQuestionMetrics.resultLine,
+                font: style.nsFont
+            )
+        }
         tick = isAnswer ? IconView(.check, size: InboxQuestionMetrics.tick, color: Theme.Color.statusDone) : nil
         super.init(frame: .zero)
         onPress = onPick
@@ -159,4 +169,5 @@ enum InboxQuestionMetrics {
     static let rowTop = DesignTokens.Space.s6
     static let rowSide = DesignTokens.Space.s10
     static let tick: CGFloat = 14
+    static let resultLine = Scale.length(16)
 }

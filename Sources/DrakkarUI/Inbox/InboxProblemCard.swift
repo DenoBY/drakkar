@@ -46,6 +46,7 @@ package final class InboxProblemCard: Surface {
         onEscape: @escaping () -> Void
     ) {
         name = TextLabel(point.title, style: DesignTokens.Text.heading, color: Theme.Color.textPrimary).wraps()
+        InboxLines.set(name, style: DesignTokens.Text.heading)
         edge = InboxLevelEdge.of(point.severity)
         chips = Self.chips(of: point)
         summary = point.summary.flatMap { Self.summaryText($0, onEscape: onEscape) }
@@ -117,9 +118,14 @@ package final class InboxProblemCard: Surface {
 
     private static func summaryText(_ summary: String, onEscape: @escaping () -> Void) -> SelectableText? {
         guard !summary.isEmpty else { return nil }
-        let font = DesignTokens.Text.body.nsFont
+        let style = DesignTokens.Text.body
+        let font = style.nsFont
         return text(
-            InboxInlineText.attributed(MarkdownInline.runs(summary), font: font),
+            InboxLines.set(
+                InboxInlineText.attributed(MarkdownInline.runs(summary), font: font),
+                height: style.lineHeight,
+                font: font
+            ),
             font: font,
             onEscape: onEscape
         )
@@ -141,7 +147,11 @@ package final class InboxProblemCard: Surface {
         )
         line.append(InboxInlineText.attributed(MarkdownInline.runs(solution), font: font))
         line.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: line.length))
-        return text(line, font: font, onEscape: onEscape)
+        return text(
+            InboxLines.set(line, height: DesignTokens.Text.body.lineHeight, font: font),
+            font: font,
+            onEscape: onEscape
+        )
     }
 
     /// Shows the page of the point's analysis under the actions, or none.
@@ -307,7 +317,12 @@ package final class InboxRefusalLine: FlippedView {
 
 /// Inline Markdown as attributed text, in a font and on the colours of a card.
 enum InboxInlineText {
-    /// Returns `runs` in `font` and `color`: bold stands out in `text-primary`, code in mono.
+    /// Code in a line of text: mono at the size of `small`, in `text-primary`.
+    static var codeFont: NSFont {
+        DesignTokens.Text.monoSmall.nsFont.withSize(DesignTokens.Text.small.nsFont.pointSize)
+    }
+
+    /// Returns `runs` in `font` and `color`: bold stands out in `text-primary`, code in ``codeFont``.
     static func attributed(
         _ runs: [MarkdownInlineRun],
         font: NSFont,
@@ -321,8 +336,8 @@ enum InboxInlineText {
                 .foregroundColor: color.nsColor,
             ]
             if run.isCode {
-                attributes[.font] = DesignTokens.Text.monoSmall.nsFont
-                attributes[.foregroundColor] = Theme.Color.textTerminal.nsColor
+                attributes[.font] = codeFont
+                attributes[.foregroundColor] = Theme.Color.textPrimary.nsColor
                 attributes[.ligature] = 0
             } else {
                 var look = font

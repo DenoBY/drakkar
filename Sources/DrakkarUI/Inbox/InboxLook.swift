@@ -84,17 +84,20 @@ enum InboxFormat {
         return "\(day(date)) \(time(date))"
     }
 
-    /// `38s`, `3m 12s`, `1h 00m`.
+    /// `38s`, `3m 12s`, `1h 05m`, `1h`.
     static func duration(_ seconds: Double) -> String {
         let whole = Int(seconds.rounded())
         if whole < 60 { return "\(whole)s" }
         if whole < 3600 { return "\(whole / 60)m \(String(format: "%02d", whole % 60))s" }
-        return "\(whole / 3600)h \(String(format: "%02d", whole % 3600 / 60))m"
+        let minutes = whole % 3600 / 60
+        return minutes == 0 ? "\(whole / 3600)h" : "\(whole / 3600)h \(String(format: "%02d", minutes))m"
     }
 
-    /// `512 tokens`, `18.4k tokens`.
+    /// `512 tokens`, `18.4k tokens`, `31k tokens`.
     static func tokens(_ count: Int) -> String {
-        count < 1000 ? "\(count) tokens" : "\(String(format: "%.1f", Double(count) / 1000))k tokens"
+        guard count >= 1000 else { return "\(count) tokens" }
+        let thousands = String(format: "%.1f", Double(count) / 1000)
+        return "\(thousands.hasSuffix(".0") ? String(thousands.dropLast(2)) : thousands)k tokens"
     }
 
     /// When an automation runs next, for the empty Inbox: `tomorrow at 08:00`.

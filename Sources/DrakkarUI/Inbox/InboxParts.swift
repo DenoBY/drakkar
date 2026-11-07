@@ -13,6 +13,8 @@ enum InboxPartMetrics {
     static let chipHeight = Scale.length(18)
     static let chipSide = Scale.length(6) - labelInset
     static let chipIcon: CGFloat = 12
+    /// A project's name to `suggested` after it: the chip's 4 and the word's own 4.
+    static let suggestedGap = DesignTokens.Space.s8
     /// The line of a group's head, `heading`.
     static let groupHeadHeight = Scale.length(20)
     /// The level's edge at the left of a problem's card.
@@ -24,6 +26,38 @@ enum InboxPartMetrics {
     static let warningIconTop: CGFloat = 2
     /// A line of quiet actions.
     static let actionsHeight = Scale.length(18)
+}
+
+/// Text on lines of a set height, as a page's `line-height` sets them: every line that tall, its letters in the middle.
+enum InboxLines {
+    /// Returns `text` on lines of `height`, its letters centred for `font`, the font of most of it; the paragraph
+    /// style it has keeps its indents and tabs.
+    static func set(_ text: NSAttributedString, height: CGFloat, font: NSFont) -> NSAttributedString {
+        let out = NSMutableAttributedString(attributedString: text)
+        let whole = NSRange(location: 0, length: out.length)
+        guard whole.length > 0 else { return out }
+        // TextKit puts what a line has over its letters' own height above them.
+        let natural = NSLayoutManager().defaultLineHeight(for: font)
+        out.addAttribute(.baselineOffset, value: max(0, (height - natural) / 2), range: whole)
+        out.enumerateAttribute(.paragraphStyle, in: whole) { value, range, _ in
+            let paragraph =
+                (value as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle
+                ?? NSMutableParagraphStyle()
+            paragraph.minimumLineHeight = height
+            paragraph.maximumLineHeight = height
+            out.addAttribute(.paragraphStyle, value: paragraph, range: range)
+        }
+        return out
+    }
+
+    /// Sets the text of `label` on the lines of `style`, the style it is in.
+    static func set(_ label: TextLabel, style: TextStyle) {
+        let text =
+            label.attributedStringValue.length > 0
+            ? label.attributedStringValue
+            : NSAttributedString(string: label.stringValue, attributes: [.font: style.nsFont])
+        label.attributedStringValue = set(text, height: style.lineHeight, font: style.nsFont)
+    }
 }
 
 /// A plate over an item: `● 2 urgent` in red, `● 2 high` in yellow, `1 normal` and `3 tasks` in a frame.
@@ -285,7 +319,7 @@ final class InboxChip: Surface {
     }
 
     var fittingWidth: CGFloat {
-        let noteWidth = note.map { DesignTokens.Space.s4 - Dims.labelInset * 2 + $0.fittingWidth } ?? 0
+        let noteWidth = note.map { Dims.suggestedGap - Dims.labelInset * 2 + $0.fittingWidth } ?? 0
         return Dims.chipSide * 2 + (icon == nil ? 0 : Dims.labelInset) + iconRoom + label.fittingWidth + noteWidth
     }
 
@@ -301,7 +335,7 @@ final class InboxChip: Surface {
         place(label, x: x, height: height, width: label.fittingWidth)
         x += label.fittingWidth
         if let note {
-            x += DesignTokens.Space.s4 - Dims.labelInset * 2
+            x += Dims.suggestedGap - Dims.labelInset * 2
             place(note, x: x, height: height, width: note.fittingWidth)
         }
     }
