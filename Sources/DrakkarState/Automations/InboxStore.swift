@@ -404,9 +404,27 @@ package final class InboxStore {
         items.filter { isIn(view, $0) && matchesFilter($0) }
     }
 
-    /// How many items are in the Inbox, for the number on its segment.
-    package var inboxCount: Int {
-        items.lazy.filter { $0.archivedAt == nil }.count
+    /// The number of items that ask something of the user, for the Inbox's segment.
+    package var askingCount: Int {
+        items.lazy.filter { self.isAsking($0) }.count
+    }
+
+    /// True when `item` still asks something of the user: it is unread, or it waits for them though read.
+    ///
+    /// The rail's mark, the segment's number and the rows go by it, so what was seen and asks nothing goes quiet.
+    package func isAsking(_ item: InboxItem) -> Bool {
+        item.archivedAt == nil && (!item.isSeen || waitsForUser(item))
+    }
+
+    /// True when `item` waits for the user whether read or not: an unanswered question, a task or a session that
+    /// needs them.
+    private func waitsForUser(_ item: InboxItem) -> Bool {
+        if sessions?.state(ofItem: item.id) == .needsYou { return true }
+        switch item.kind {
+        case .question(_, nil): return pendingAnswers[item.id] == nil
+        case .started(let task): return task.status == .needsYou
+        default: return false
+        }
     }
 
     /// The name of the project at `path`: what Welcome lists, else the folder's name.
@@ -473,21 +491,15 @@ package final class InboxStore {
     /// The UI shows it while the screen is closed.
     package var railDot: InboxRailDot? {
         let live = items.filter { $0.archivedAt == nil }
-        let states = live.map { sessions?.state(ofItem: $0.id) ?? .noSession }
-        let failed = live.filter { item in
-            if case .failure = item.kind { return !rerunning.contains(item.id) }
+        // A failure read asks nothing more until it fails again, and that one comes unread.
+        let failedUnread = live.contains { item in
+            if case .failure = item.kind { return !item.isSeen && !rerunning.contains(item.id) }
             return false
         }
-        if !failed.isEmpty { return InboxRailDot(status: .error, isUnseen: failed.contains { !$0.isSeen }) }
-        if states.contains(.needsYou) { return InboxRailDot(status: .needsYou, isUnseen: false) }
-        let waiting = live.filter { item in
-            switch item.kind {
-            case .question(_, nil): pendingAnswers[item.id] == nil
-            case .started(let task): task.status == .needsYou
-            default: false
-            }
-        }
+        if failedUnread { return InboxRailDot(status: .error, isUnseen: true) }
+        let waiting = live.filter { waitsForUser($0) }
         if !waiting.isEmpty { return InboxRailDot(status: .needsYou, isUnseen: waiting.contains { !$0.isSeen }) }
+        let sessionBusy = live.contains { sessions?.state(ofItem: $0.id) == .busy }
         let startedWork = live.contains { item in
             if case .started(let task) = item.kind { return task.status == .working }
             return false
@@ -495,7 +507,7 @@ package final class InboxStore {
         // A run alone leaves no mark: it has no record here yet, so the Inbox would show nothing of it. A failure
         // run again has one, and its card says it runs.
         let rerunsLive = live.contains { rerunning.contains($0.id) }
-        if states.contains(.busy) || startedWork || rerunsLive {
+        if sessionBusy || startedWork || rerunsLive {
             return InboxRailDot(status: .working, isUnseen: false)
         }
         // A result read asks nothing more of the user, so only an unread one marks the button.

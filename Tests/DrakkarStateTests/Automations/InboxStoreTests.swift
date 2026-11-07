@@ -327,7 +327,9 @@ struct InboxStoreTests {
         let id = try #require(entry.automation?.id)
         let failed = try fixture.item(.failure(reason: "No result", lastOutput: nil), automation: id)
         await fixture.inbox.reload()
-        #expect(fixture.inbox.railDot?.status == .error)
+        // The open screen selects the failure, so it is read and leaves no mark.
+        #expect(fixture.inbox.item(failed.id)?.isSeen == true)
+        #expect(fixture.inbox.railDot == nil)
 
         try fixture.changeFromOutside(entry)
         let refused = await fixture.inbox.runAgain(failed.id)
@@ -789,7 +791,7 @@ struct InboxStoreTests {
         #expect(!fixture.inbox.canTurnOn(InboxReasonRow(tool: "Bash")))
     }
 
-    @Test("The rail's mark: error, needs you, work to look at, an unread result; a run alone has none")
+    @Test("The rail's mark: an unread failure, needs you, work to look at, an unread result; a run alone has none")
     func railDot() async throws {
         let fixture = try AutomationsFixture()
         _ = await fixture.harness.open()
@@ -806,16 +808,52 @@ struct InboxStoreTests {
         #expect(fixture.inbox.railDot == nil)
 
         let entry = try #require(fixture.automations.entries.first)
-        try fixture.question(of: entry)
+        let question = try fixture.question(of: entry)
         await fixture.inbox.reload()
         #expect(fixture.inbox.railDot == InboxRailDot(status: .needsYou, isUnseen: true))
 
         let failure = try fixture.item(.failure(reason: "No result", lastOutput: nil))
         await fixture.inbox.reload()
         #expect(fixture.inbox.railDot == InboxRailDot(status: .error, isUnseen: true))
-        fixture.inbox.archive(failure.id)
-        #expect(fixture.inbox.railDot?.status == .needsYou)
+        fixture.inbox.markSeen(failure.id)
+        #expect(fixture.inbox.railDot == InboxRailDot(status: .needsYou, isUnseen: true))
+        fixture.inbox.markSeen(question.id)
+        #expect(fixture.inbox.railDot == InboxRailDot(status: .needsYou, isUnseen: false))
+        fixture.inbox.archive(question.id)
+        #expect(fixture.inbox.railDot == nil)
         _ = run
+    }
+
+    @Test("The segment counts what asks: unread or waiting; a result or a failure read is not counted")
+    func askingCount() async throws {
+        let fixture = try AutomationsFixture()
+        _ = await fixture.harness.open()
+        let sessions = ScriptedSessions()
+        fixture.inbox.sessions = sessions
+        let entry = try await fixture.create()
+        let report = try fixture.item(.report(plan: [], startedTasks: []))
+        let failure = try fixture.item(.failure(reason: "No result", lastOutput: nil))
+        let question = try fixture.question(of: entry)
+        let continued = try fixture.item(.digest, title: "Continued")
+        await fixture.inbox.reload()
+        #expect(fixture.inbox.askingCount == 4)
+
+        for item in [report, failure, question, continued] {
+            fixture.inbox.markSeen(item.id)
+        }
+        #expect(fixture.inbox.askingCount == 1)
+        #expect(fixture.inbox.isAsking(try #require(fixture.inbox.item(question.id))))
+        #expect(!fixture.inbox.isAsking(try #require(fixture.inbox.item(failure.id))))
+        #expect(!fixture.inbox.isAsking(try #require(fixture.inbox.item(report.id))))
+
+        sessions.states[continued.id] = .needsYou
+        #expect(fixture.inbox.askingCount == 2)
+        sessions.states[continued.id] = .busy
+        #expect(fixture.inbox.askingCount == 1)
+
+        fixture.inbox.archive(question.id)
+        #expect(fixture.inbox.askingCount == 0)
+        #expect(fixture.inbox.railDot?.status == .working)
     }
 
     @Test("A new item tells once with the app open; what was there at launch tells nothing")

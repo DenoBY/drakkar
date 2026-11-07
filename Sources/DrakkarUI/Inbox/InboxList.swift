@@ -50,7 +50,7 @@ final class InboxListColumn: Surface {
     /// Shows the list as the store has it.
     func render() {
         let inbox = store.inbox
-        segments.setTitle(inbox.inboxCount > 0 ? "Inbox \(inbox.inboxCount)" : "Inbox", at: 0)
+        segments.setTitle(inbox.askingCount > 0 ? "Inbox \(inbox.askingCount)" : "Inbox", at: 0)
         segments.selectedIndex = inbox.view == .inbox ? 0 : 1
         renderChip()
         let items = inbox.visibleItems

@@ -111,10 +111,15 @@ struct AutomationsTaskTests {
         pane.status = .working
         fixture.inbox.followStartedTasks()
         #expect(startedTasks(fixture).first?.status == .working)
+        // A task read that works asks nothing; once it needs the user it asks again.
+        let card = try #require(fixture.inbox.items.first { if case .started = $0.kind { true } else { false } })
+        fixture.inbox.markSeen(card.id)
+        #expect(!fixture.inbox.isAsking(try #require(fixture.inbox.item(card.id))))
         pane.status = .needsYou
         fixture.inbox.followStartedTasks()
         #expect(startedTasks(fixture).first?.status == .needsYou)
-        #expect(fixture.inbox.railDot?.status == .needsYou)
+        #expect(fixture.inbox.isAsking(try #require(fixture.inbox.item(card.id))))
+        #expect(fixture.inbox.railDot == InboxRailDot(status: .needsYou, isUnseen: false))
         pane.status = .done
         fixture.inbox.followStartedTasks()
         #expect(startedTasks(fixture).first?.status == .done)
