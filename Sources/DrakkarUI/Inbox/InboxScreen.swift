@@ -303,7 +303,8 @@ final class InboxScreen: FlippedView, InboxCardActions {
                 archive: { [weak self] in self?.archive(item) },
                 restore: { [weak self] in self?.restore(item) },
                 delete: { [weak self] in self?.delete(id) }
-            )
+            ),
+            keymap: store.settings.keymap
         )
         list.showsMenu(of: id, true)
         menu.show(in: window, anchor: nil, placement: .at(event.locationInWindow)) { [weak self] in

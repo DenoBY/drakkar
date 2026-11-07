@@ -237,6 +237,45 @@ struct BacklogToolbarTests {
         #expect(board.string(forType: .string) == bench.controller.tasks.first?.copyLine)
     }
 
+    @Test("Delete follows Settings › Keymap: its menu item shows the new key, ⌘⌫ no longer deletes, the new key does")
+    func deleteFollowsKeymap() async throws {
+        let folder = try BenchProject(name: "keymap-delete")
+        defer { folder.remove() }
+        let bench = try await open(folder, labels: [nil, nil])
+        bench.app.settings.keymap = [TreeCommand.delete.rawValue: "⌥⌘⌫"]
+        let numbers = bench.controller.tasks.map(\.number)
+        bench.controller.select(numbers[0])
+        bench.screen.focusList()
+        let list = try #require(bench.window.firstResponder as? NSView)
+
+        let menu = BacklogMenus.rowMenu(for: bench.controller.selectedTasks, controller: bench.controller, window: nil)
+        menu.show(in: bench.window, anchor: nil, placement: .at(.zero))
+        #expect(bench.menuRows.first { $0.item.title == "Delete" }?.item.key == "⌥⌘⌫")
+        menu.close()
+
+        func delete(_ flags: NSEvent.ModifierFlags) throws -> Bool {
+            let event = try #require(
+                NSEvent.keyEvent(
+                    with: .keyDown,
+                    location: .zero,
+                    modifierFlags: flags,
+                    timestamp: 0,
+                    windowNumber: bench.window.windowNumber,
+                    context: nil,
+                    characters: "\u{7F}",
+                    charactersIgnoringModifiers: "\u{7F}",
+                    isARepeat: false,
+                    keyCode: BacklogKey.delete
+                )
+            )
+            return list.performKeyEquivalent(with: event)
+        }
+        #expect(try !delete(.command))
+        #expect(bench.controller.tasks.map(\.number) == numbers)
+        #expect(try delete([.option, .command]))
+        #expect(bench.controller.tasks.map(\.number) == [numbers[1]])
+    }
+
     private static func keyEvent(_ key: UInt16, _ flags: NSEvent.ModifierFlags, in window: NSWindow) -> NSEvent? {
         NSEvent.keyEvent(
             with: .keyDown,

@@ -319,6 +319,15 @@ struct InboxFailureQueueTests {
         guard case .item(let delete) = entries.last else { return }
         #expect(delete.key == "⌘⌫" && delete.icon == .trash)
         #expect(calls.calls == ["terminal", "archive", "delete"])
+        // Delete's key is the one Settings › Keymap gives the trees' Delete.
+        let rebound = InboxRowMenu.entries(
+            for: Self.item(.digest),
+            hasSession: false,
+            actions: InboxRowMenu.Actions(openTerminal: {}, archive: {}, restore: {}, delete: {}),
+            keymap: [TreeCommand.delete.rawValue: "⌥⌘⌫"]
+        )
+        guard case .item(let reboundDelete) = rebound.last else { return }
+        #expect(reboundDelete.key == "⌥⌘⌫")
 
         let open = Self.menu(of: Self.item(.digest), hasSession: true, calls: calls)
         #expect(Self.titles(open).first == "Back to terminal")

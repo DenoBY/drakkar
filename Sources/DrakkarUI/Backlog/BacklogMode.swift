@@ -439,7 +439,9 @@ private final class BacklogStatusBar: SessionsBarView {
                 KeyHint("⌘F", "filter"), KeyHint("Esc", "clear filters"),
             ]
         }
-        let delete = tasks.contains { !controller.isHeld($0) } ? [KeyHint("⌘⌫", "delete")] : []
+        let deleteKey = Keymap.keys(of: .delete, in: controller.project?.app?.settings.keymap ?? [:])
+        let canDelete = tasks.contains { !controller.isHeld($0) }
+        let delete = canDelete ? deleteKey.map { [KeyHint($0, "delete")] } ?? [] : []
         return [KeyHint("↑↓", "select"), KeyHint("⇧↑↓", "extend"), KeyHint("⌘C", "copy")] + delete
             + [KeyHint("⌘F", "filter"), KeyHint("Esc", "one task")]
     }

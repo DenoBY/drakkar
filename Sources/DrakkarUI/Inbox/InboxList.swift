@@ -13,7 +13,7 @@ final class InboxListColumn: Surface {
     var onClose: (() -> Void)?
     /// A right click on a row.
     var onMenu: ((UUID, NSEvent) -> Void)?
-    /// ⌘⌫ on the selected item.
+    /// Delete of the trees (⌘⌫, or what Settings › Keymap gives it) on the selected item.
     var onDelete: ((UUID) -> Void)?
     private let head = Surface()
     private let segments = SegmentedControl([Segment("Inbox"), Segment("Archive")], selectedIndex: 0, size: .compact)
@@ -39,6 +39,7 @@ final class InboxListColumn: Surface {
         scroll.hasVerticalScroller = true
         scroll.documentView = rows
         rows.onKey = { [weak self] event in self?.key(event) ?? false }
+        rows.pressesDelete = { [weak self] event in self?.pressesDelete(event) ?? false }
         addSubview(head)
         addSubview(scroll)
     }
@@ -166,7 +167,10 @@ final class InboxListColumn: Surface {
     }
 
     private func key(_ event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        if pressesDelete(event) {
+            deleteSelected()
+            return true
+        }
         switch event.keyCode {
         case BacklogKey.escape:
             onClose?()
@@ -174,12 +178,14 @@ final class InboxListColumn: Surface {
             move(by: 1)
         case BacklogKey.up:
             move(by: -1)
-        case BacklogKey.delete where flags == .command:
-            deleteSelected()
         default:
             return false
         }
         return true
+    }
+
+    private func pressesDelete(_ event: NSEvent) -> Bool {
+        Keymap.treeCommand(pressedBy: event, in: store.settings.keymap) == .delete
     }
 
     private func deleteSelected() {
@@ -241,6 +247,8 @@ final class InboxListColumn: Surface {
 /// The document of the rows, which takes the keys of the list.
 private final class InboxRowsView: FlippedView {
     var onKey: ((NSEvent) -> Bool)?
+    /// Whether a key presses Delete as Settings › Keymap has it.
+    var pressesDelete: ((NSEvent) -> Bool)?
 
     override var acceptsFirstResponder: Bool { true }
 
@@ -248,10 +256,9 @@ private final class InboxRowsView: FlippedView {
         if onKey?(event) != true { super.keyDown(with: event) }
     }
 
-    // ⌘⌫ is a key equivalent: the menu's Delete of the trees would take it before `keyDown`.
+    // Delete is a key equivalent: the menu's Delete of the trees would take it before `keyDown`.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
-        guard window?.firstResponder === self, flags == .command, event.keyCode == BacklogKey.delete else {
+        guard window?.firstResponder === self, pressesDelete?(event) == true else {
             return super.performKeyEquivalent(with: event)
         }
         return onKey?(event) == true
@@ -407,7 +414,7 @@ final class InboxRowView: PressControl {
 }
 
 /// The right-click menu of a row: in the Inbox `Continue in terminal` for an item with a session and `Archive`, in
-/// Archive `Restore to Inbox`; then `Delete ⌘⌫`, which goes to the Trash with Undo.
+/// Archive `Restore to Inbox`; then `Delete` with the trees' key (⌘⌫), which goes to the Trash with Undo.
 enum InboxRowMenu {
     /// What its items do.
     struct Actions {
@@ -423,8 +430,14 @@ enum InboxRowMenu {
     ///   - item: The row's item.
     ///   - hasSession: Its session is open in the Inbox.
     ///   - actions: What the items do.
+    ///   - keymap: Settings › Keymap, for the key of `Delete`.
     /// - Returns: The items, a divider before `Delete`.
-    static func entries(for item: InboxItem, hasSession: Bool, actions: Actions) -> [MenuEntry] {
+    static func entries(
+        for item: InboxItem,
+        hasSession: Bool,
+        actions: Actions,
+        keymap: [String: String] = [:]
+    ) -> [MenuEntry] {
         func row(_ title: String, _ icon: Icon, key: String? = nil, _ action: @escaping () -> Void) -> MenuEntry {
             var row = MenuItem(title, icon: icon, key: key, action: action)
             row.iconColor = Theme.Color.textMuted
@@ -440,11 +453,20 @@ enum InboxRowMenu {
             }
             entries.append(row("Archive", .archive, actions.archive))
         }
-        return entries + [.divider, row("Delete", .trash, key: "⌘⌫", actions.delete)]
+        let delete = row("Delete", .trash, key: Keymap.keys(of: .delete, in: keymap), actions.delete)
+        return entries + [.divider, delete]
     }
 
     /// Returns the menu of `item`.
-    static func menu(for item: InboxItem, hasSession: Bool, actions: Actions) -> PopupMenu {
-        PopupMenu(entries(for: item, hasSession: hasSession, actions: actions), width: InboxMetrics.rowMenuWidth)
+    static func menu(
+        for item: InboxItem,
+        hasSession: Bool,
+        actions: Actions,
+        keymap: [String: String]
+    ) -> PopupMenu {
+        PopupMenu(
+            entries(for: item, hasSession: hasSession, actions: actions, keymap: keymap),
+            width: InboxMetrics.rowMenuWidth
+        )
     }
 }

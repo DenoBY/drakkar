@@ -66,7 +66,8 @@ enum BacklogMenus {
             !isSeveral
             ? "Delete"
             : isPartial ? "Delete \(freeCount) of \(tasks.count) tasks" : "Delete \(tasks.count) tasks"
-        var delete = MenuItem(deleteTitle, icon: .trash, key: "⌘⌫") { [weak controller, weak window] in
+        let deleteKey = Keymap.keys(of: .delete, in: controller.project?.app?.settings.keymap ?? [:])
+        var delete = MenuItem(deleteTitle, icon: .trash, key: deleteKey) { [weak controller, weak window] in
             controller?.delete(numbers, in: window)
         }
         delete.iconColor = Theme.Color.textMuted

@@ -470,20 +470,25 @@ private final class BacklogRows: NSView {
             if !controller.screen.isSeveral, let number = controller.screen.selected { controller.open(number) }
         case BacklogKey.escape:
             escape()
-        case BacklogKey.delete where flags == .command:
+        case _ where pressesDelete(event):
             deleteSelected()
         default:
             super.keyDown(with: event)
         }
     }
 
+    // Delete is a key equivalent: the menu's Delete of the trees would take it before `keyDown`.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
-        guard window?.firstResponder === self, flags == .command, event.keyCode == BacklogKey.delete else {
+        guard window?.firstResponder === self, pressesDelete(event) else {
             return super.performKeyEquivalent(with: event)
         }
         deleteSelected()
         return true
+    }
+
+    /// Whether `event` presses Delete of the trees, ⌘⌫ or what Settings › Keymap gives it.
+    private func pressesDelete(_ event: NSEvent) -> Bool {
+        Keymap.treeCommand(pressedBy: event, in: controller.project?.app?.settings.keymap ?? [:]) == .delete
     }
 
     private func deleteSelected() {
