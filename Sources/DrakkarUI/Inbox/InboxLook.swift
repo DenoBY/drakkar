@@ -197,7 +197,7 @@ struct InboxItemLook: Equatable {
         if isAsking || isLive { return dot }
         switch dot {
         case .error, .waiting, .done, .working: return .quiet
-        case .idle, .workingRing, .quiet, .hidden: return dot
+        case .idle, .workingRing, .limit, .quiet, .hidden: return dot
         }
     }
 
