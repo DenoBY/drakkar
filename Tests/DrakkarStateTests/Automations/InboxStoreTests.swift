@@ -327,7 +327,9 @@ struct InboxStoreTests {
         let id = try #require(entry.automation?.id)
         let failed = try fixture.item(.failure(reason: "No result", lastOutput: nil), automation: id)
         await fixture.inbox.reload()
-        #expect(fixture.inbox.railDot?.status == .error)
+        // The open screen selects the failure, so it is read and leaves no mark.
+        #expect(fixture.inbox.item(failed.id)?.isSeen == true)
+        #expect(fixture.inbox.railDot == nil)
 
         try fixture.changeFromOutside(entry)
         let refused = await fixture.inbox.runAgain(failed.id)
@@ -364,6 +366,90 @@ struct InboxStoreTests {
         await fixture.inbox.reload()
         #expect(fixture.inbox.item(failed.id)?.archivedAt != nil)
         #expect(fixture.inbox.item(again.id)?.archivedAt == nil)
+    }
+
+    @Test("A failure the program archived before its Run again item came hands the selection to that item")
+    func rerunFailureArchivedFirst() async throws {
+        let fixture = try AutomationsFixture()
+        await opened(fixture)
+        let entry = try await fixture.create()
+        let id = try #require(entry.automation?.id)
+        let now = Date()
+        let failure = InboxItem.Kind.failure(reason: "No result", lastOutput: nil)
+        let failed = try fixture.item(failure, automation: id, createdAt: now - 30)
+        await fixture.inbox.reload()
+        #expect(fixture.inbox.selectedID == failed.id)
+        #expect(await fixture.inbox.runAgain(failed.id) == .sent)
+        // Newer than both, so it tops the list a lost selection would fall to.
+        let other = try fixture.item(.report(plan: [], startedTasks: []), title: "Other", createdAt: now)
+        await fixture.inbox.reload()
+        #expect(fixture.inbox.item(other.id)?.isSeen == false)
+        let run = AutomationRun(id: UUID(), automationID: id, status: .running, startedAt: now)
+        try fixture.runs.write(run)
+        await fixture.automations.refreshRuns()
+
+        // The run went well: the program archived the failure, and its item is not read yet.
+        try await fixture.folder.update(failed.id) { $0.archivedAt = now }
+        await fixture.inbox.reload()
+        #expect(fixture.inbox.item(failed.id)?.archivedAt != nil)
+        #expect(fixture.inbox.selectedID == failed.id)
+        #expect(fixture.inbox.item(other.id)?.isSeen == false)
+
+        let fresh = try fixture.item(.digest, title: "Fresh", automation: id, run: run.id, createdAt: now - 45)
+        await fixture.inbox.reload()
+        #expect(fixture.inbox.selectedID == fresh.id)
+        #expect(fixture.inbox.item(fresh.id)?.isSeen == true)
+        #expect(fixture.inbox.item(other.id)?.isSeen == false)
+        #expect(fixture.inbox.rerunning.isEmpty)
+    }
+
+    @Test("A Run again that went well and left no item lets go of the archived failure")
+    func rerunWithoutItemLetsGo() async throws {
+        let fixture = try AutomationsFixture()
+        await opened(fixture)
+        let entry = try await fixture.create()
+        let id = try #require(entry.automation?.id)
+        let now = Date()
+        let failure = InboxItem.Kind.failure(reason: "No result", lastOutput: nil)
+        let failed = try fixture.item(failure, automation: id, createdAt: now - 30)
+        let other = try fixture.item(.report(plan: [], startedTasks: []), title: "Other", createdAt: now - 60)
+        await fixture.inbox.reload()
+        #expect(fixture.inbox.selectedID == failed.id)
+        #expect(await fixture.inbox.runAgain(failed.id) == .sent)
+        let run = AutomationRun(id: UUID(), automationID: id, status: .running, startedAt: now)
+        try fixture.runs.write(run)
+        await fixture.automations.refreshRuns()
+
+        // Run first found nothing: no item, and the program archived the failure.
+        try await fixture.folder.update(failed.id) { $0.archivedAt = now }
+        try fixture.runs.write(
+            AutomationRun(id: run.id, automationID: id, status: .nothingToDo, startedAt: now, finishedAt: now)
+        )
+        await fixture.inbox.reload()
+        await fixture.automations.refreshRuns()
+
+        #expect(fixture.inbox.selectedID == other.id)
+        #expect(fixture.inbox.rerunning.isEmpty)
+    }
+
+    @Test("A failure archived by hand while its Run again runs hands the selection on at once")
+    func rerunFailureArchivedByHand() async throws {
+        let fixture = try AutomationsFixture()
+        await opened(fixture)
+        let entry = try await fixture.create()
+        let id = try #require(entry.automation?.id)
+        let now = Date()
+        let failure = InboxItem.Kind.failure(reason: "No result", lastOutput: nil)
+        let failed = try fixture.item(failure, automation: id, createdAt: now - 30)
+        let other = try fixture.item(.report(plan: [], startedTasks: []), title: "Other", createdAt: now - 60)
+        await fixture.inbox.reload()
+        #expect(await fixture.inbox.runAgain(failed.id) == .sent)
+        try fixture.runs.write(AutomationRun(id: UUID(), automationID: id, status: .running, startedAt: now))
+        await fixture.automations.refreshRuns()
+
+        #expect(fixture.inbox.archive(failed.id) == .archived)
+
+        #expect(fixture.inbox.selectedID == other.id)
     }
 
     // MARK: - Digest and Archive
@@ -789,7 +875,7 @@ struct InboxStoreTests {
         #expect(!fixture.inbox.canTurnOn(InboxReasonRow(tool: "Bash")))
     }
 
-    @Test("The rail's mark: error, needs you, work to look at, an unread result; a run alone has none")
+    @Test("The rail's mark: an unread failure, needs you, work to look at, an unread result; a run alone has none")
     func railDot() async throws {
         let fixture = try AutomationsFixture()
         _ = await fixture.harness.open()
@@ -806,16 +892,52 @@ struct InboxStoreTests {
         #expect(fixture.inbox.railDot == nil)
 
         let entry = try #require(fixture.automations.entries.first)
-        try fixture.question(of: entry)
+        let question = try fixture.question(of: entry)
         await fixture.inbox.reload()
         #expect(fixture.inbox.railDot == InboxRailDot(status: .needsYou, isUnseen: true))
 
         let failure = try fixture.item(.failure(reason: "No result", lastOutput: nil))
         await fixture.inbox.reload()
         #expect(fixture.inbox.railDot == InboxRailDot(status: .error, isUnseen: true))
-        fixture.inbox.archive(failure.id)
-        #expect(fixture.inbox.railDot?.status == .needsYou)
+        fixture.inbox.markSeen(failure.id)
+        #expect(fixture.inbox.railDot == InboxRailDot(status: .needsYou, isUnseen: true))
+        fixture.inbox.markSeen(question.id)
+        #expect(fixture.inbox.railDot == InboxRailDot(status: .needsYou, isUnseen: false))
+        fixture.inbox.archive(question.id)
+        #expect(fixture.inbox.railDot == nil)
         _ = run
+    }
+
+    @Test("The segment counts what asks: unread or waiting; a result or a failure read is not counted")
+    func askingCount() async throws {
+        let fixture = try AutomationsFixture()
+        _ = await fixture.harness.open()
+        let sessions = ScriptedSessions()
+        fixture.inbox.sessions = sessions
+        let entry = try await fixture.create()
+        let report = try fixture.item(.report(plan: [], startedTasks: []))
+        let failure = try fixture.item(.failure(reason: "No result", lastOutput: nil))
+        let question = try fixture.question(of: entry)
+        let continued = try fixture.item(.digest, title: "Continued")
+        await fixture.inbox.reload()
+        #expect(fixture.inbox.askingCount == 4)
+
+        for item in [report, failure, question, continued] {
+            fixture.inbox.markSeen(item.id)
+        }
+        #expect(fixture.inbox.askingCount == 1)
+        #expect(fixture.inbox.isAsking(try #require(fixture.inbox.item(question.id))))
+        #expect(!fixture.inbox.isAsking(try #require(fixture.inbox.item(failure.id))))
+        #expect(!fixture.inbox.isAsking(try #require(fixture.inbox.item(report.id))))
+
+        sessions.states[continued.id] = .needsYou
+        #expect(fixture.inbox.askingCount == 2)
+        sessions.states[continued.id] = .busy
+        #expect(fixture.inbox.askingCount == 1)
+
+        fixture.inbox.archive(question.id)
+        #expect(fixture.inbox.askingCount == 0)
+        #expect(fixture.inbox.railDot?.status == .working)
     }
 
     @Test("A new item tells once with the app open; what was there at launch tells nothing")

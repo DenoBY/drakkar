@@ -265,6 +265,15 @@ package struct InboxFolder: Sendable {
     }
 }
 
+extension InboxItem {
+    /// Whether this is a failure a later run that goes well makes stale: not a task that did not start, which
+    /// waits for Run again or Archive.
+    var isRunFailure: Bool {
+        guard case .failure = kind else { return false }
+        return taskRequest == nil
+    }
+}
+
 /// Keeps what runs leave behind within its limits.
 struct AutomationStorageCleaner: Sendable {
     let runs: AutomationRunStore
@@ -280,8 +289,8 @@ struct AutomationStorageCleaner: Sendable {
         let goneRuns = allRuns.dropFirst(AutomationRunStore.keptRuns).filter { $0.status != .running }
         let items = inbox.all().filter { $0.automationID == automation }
         let archived = items.filter { $0.archivedAt != nil }
-            .sorted { ($0.archivedAt ?? .distantPast) > ($1.archivedAt ?? .distantPast) }
-        let goneItems = archived.dropFirst(InboxFolder.keptArchived)
+        let goneItems = archived.sorted(by: Self.goesBefore)
+            .prefix(max(0, archived.count - InboxFolder.keptArchived))
         guard !goneRuns.isEmpty || !goneItems.isEmpty else { return [] }
 
         goneRuns.forEach(runs.remove)
@@ -291,6 +300,13 @@ struct AutomationStorageCleaner: Sendable {
         named.formUnion(items.filter { !goneIDs.contains($0.id) }.compactMap(\.sessionID))
         let candidates = goneRuns.compactMap(\.sessionID) + goneItems.compactMap(\.sessionID)
         return Set(candidates).subtracting(named)
+    }
+
+    /// The order archived items go in beyond the limit: run failures first, as every good run archives them and
+    /// they would push the user's results out, then the rest; the longest archived first in each.
+    private static func goesBefore(_ first: InboxItem, _ second: InboxItem) -> Bool {
+        if first.isRunFailure != second.isRunFailure { return first.isRunFailure }
+        return (first.archivedAt ?? .distantPast) < (second.archivedAt ?? .distantPast)
     }
 
     /// Removes what a crashed copy left in a folder of files that live as long as their run or call.

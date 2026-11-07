@@ -14,6 +14,8 @@ package enum DotStyle: Sendable, Hashable {
     case idle
     /// The idle ring in the working colour: the agent's turn is over, its background subagents work.
     case workingRing
+    /// A filled grey: something the user has read, which asks nothing of them now.
+    case quiet
     /// Takes the space but draws nothing.
     case hidden
 
@@ -25,6 +27,7 @@ package enum DotStyle: Sendable, Hashable {
         case .done: Theme.Color.statusDone
         case .limit: Theme.Color.statusIdle
         case .error: Theme.Color.statusError
+        case .quiet: Theme.Color.statusIdle
         case .idle, .workingRing, .hidden: nil
         }
     }

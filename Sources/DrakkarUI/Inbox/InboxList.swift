@@ -50,7 +50,7 @@ final class InboxListColumn: Surface {
     /// Shows the list as the store has it.
     func render() {
         let inbox = store.inbox
-        segments.setTitle(inbox.inboxCount > 0 ? "Inbox \(inbox.inboxCount)" : "Inbox", at: 0)
+        segments.setTitle(inbox.askingCount > 0 ? "Inbox \(inbox.askingCount)" : "Inbox", at: 0)
         segments.selectedIndex = inbox.view == .inbox ? 0 : 1
         renderChip()
         let items = inbox.visibleItems
@@ -66,7 +66,13 @@ final class InboxListColumn: Surface {
                     rows.addSubview(new)
                     return new
                 }()
-            row.show(item, look: InboxItemLook(item, store: store), project: placeName(of: item), now: now)
+            row.show(
+                item,
+                look: InboxItemLook(item, store: store),
+                isAsking: inbox.isAsking(item),
+                project: placeName(of: item),
+                now: now
+            )
             row.isSelected = item.id == inbox.selectedID
             kept[item.id] = row
         }
@@ -253,13 +259,13 @@ final class InboxRowView: PressControl {
         fatalError("init(coder:) is not supported")
     }
 
-    func show(_ item: InboxItem, look: InboxItemLook, project: String, now: Date) {
+    func show(_ item: InboxItem, look: InboxItemLook, isAsking: Bool, project: String, now: Date) {
         title.stringValue = item.title
         time.stringValue = InboxFormat.rowTime(item.createdAt, now: now)
         isNew = !item.isSeen
         self.look = look
         origin = "\(item.automationName) · \(project)"
-        dot.style = look.dot
+        dot.style = look.rowDot(isAsking: isAsking)
         dot.showsHalo = look.isLive
         dot.unseenRing = isNew ? look.dot : nil
         setAccessibilityLabel(item.title)

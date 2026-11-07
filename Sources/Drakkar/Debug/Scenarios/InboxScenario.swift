@@ -37,7 +37,9 @@ enum InboxScenario {
         summary:
             "⌘8 and the rail's icon open the Inbox over the mode and return to it; a plan's point goes to the backlog and "
             + "to an agent; an answer resumes the stand-in claude; the reason row leads to Tools; Continue in terminal "
-            + "runs the session with its run's flags and a config outside the run files; Esc goes to the agent; "
+            + "runs the session with its run's flags and a config outside the run files; with all read and answered "
+            + "the segment has no number, the icon no dot, a failure read a grey dot and its red word; Esc goes to "
+            + "the agent; "
             + "Archive asks about a busy agent and ends an idle one quietly; a banner's click with no project window "
             + "opens the last project and the Inbox; a report of problems shows cards whose Details opens in place and "
             + "whose Start agent puts a workspace on them, while a report with a plain plan stays as it was; deleting "
@@ -59,6 +61,7 @@ enum InboxScenario {
         try await noProject(run)
         try await question(run)
         try await otherCards(run)
+        try await allRead(run)
         try await problemCards(run)
         try await problemNoProject(run)
         try await oldPlanStays(run)
@@ -255,8 +258,9 @@ enum InboxScenario {
             _ = try s.ui.button("Restore to Inbox", in: window)
         }
         await s.shot("inbox-archive", of: window)
-        try await s.step("Click Inbox: the list again") {
-            try s.user.press(try run.segment("Inbox 7"))
+        // The question waits for its answer, and four rows were never selected: the segment counts what asks.
+        try await s.step("Click Inbox 5: the list again") {
+            try s.user.press(try run.segment("Inbox 5"))
         } expect: {
             try s.check(run.inbox.visibleItems.count == 7, "7 items listed", got: "\(run.inbox.visibleItems.count)")
             _ = try run.row(InboxSample.Title.report)
@@ -499,6 +503,48 @@ enum InboxScenario {
         } expect: {
             try s.check(run.inbox.item(digest.id)?.archivedAt == nil, "the digest back", got: "in Archive")
             try ScenarioCheckFailure.requireEqual(run.inbox.selectedID, digest.id, "the selection")
+        }
+    }
+
+    // MARK: - All read
+
+    /// With every item read and the question answered nothing asks: no number, no dot on the icon, grey row dots.
+    private static func allRead(_ run: InboxRun) async throws {
+        let (s, window, project) = (run.s, run.window, run.project)
+        try await s.step("All is read and answered: the segment is Inbox, a failure read has a grey dot, a red word") {
+        } expect: {
+            _ = try run.segment("Inbox")
+            let row = try run.row(InboxSample.Title.failure)
+            let dot = try s.found(UIProbe.subtree(row).compactMap { $0 as? StatusDotView }.first, "the row's dot")
+            try ScenarioCheckFailure.requireEqual(dot.style, .quiet, "the dot of a failure read")
+            try s.check(dot.unseenRing == nil, "no ring of what was not seen", got: "a ring")
+            let line = try s.found(
+                UIProbe.subtree(row).compactMap { $0 as? NSTextField }.first {
+                    $0.stringValue.hasPrefix("failed · ")
+                },
+                "the line “failed · …”"
+            )
+            let color = line.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil)
+            try ScenarioCheckFailure.requireEqual(
+                color as? NSColor,
+                Theme.Color.statusError.nsColor,
+                "the colour of “failed”"
+            )
+        }
+        await s.shot("inbox-all-read", of: window)
+        try await s.step("Press ⌘8 to close the Inbox: no dot on its icon") {
+            try s.user.press("8", .command, in: window)
+        } expect: {
+            try s.check(!project.isInboxOpen, "the Inbox closed", got: "open")
+            try s.check(s.app.store.inbox.railDot == nil, "nothing to come back to", got: "a dot")
+            try ScenarioCheckFailure.requireEqual(try s.ui.railDot(of: "Inbox", in: window), .hidden, "the icon's dot")
+        }
+        await s.shot("inbox-all-read-closed", of: window)
+        try await s.step("Press ⌘8: the Inbox again") {
+            try s.user.press("8", .command, in: window)
+        } expect: {
+            try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
+            _ = try run.row(InboxSample.Title.report)
         }
     }
 

@@ -59,7 +59,7 @@ extension DesignTokens {
         package static let statusError = RGBA(hex: 0xE5776F)
         /// Remote host and git branch markers.
         package static let statusRemote = RGBA(hex: 0xB08FC2)
-        /// Ring (1.5px, no fill) around an idle dot. 3.2:1 on surface-chrome: meets the 3:1 for graphics.
+        /// Ring (1.5px, no fill) around an idle dot; also the filled dot of an Inbox row the user has read that asks nothing of them. 3.2:1 on surface-chrome: meets the 3:1 for graphics.
         package static let statusIdle = RGBA(hex: 0x7A8087)
         /// Name of a row ignored by git or in an excluded folder: Files tree, Open file, the file name in Find in files. Olive, lightened to read on the selection. 5.3:1 on surface-sidebar, 5.7:1 on surface-terminal, 5.1:1 on surface-chrome, 4.7:1 on surface-selected-inactive, 4.1:1 on surface-selected: level with the other git colours there, the exception to that token's rule. Light theme, once there is one: #6B6C00.
         package static let ignored = RGBA(hex: 0xA8A93C)

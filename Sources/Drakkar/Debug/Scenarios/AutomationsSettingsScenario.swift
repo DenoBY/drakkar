@@ -69,7 +69,7 @@ enum AutomationsSettingsScenario {
             + "file tree, a file changed from outside waits for Allow with the tick inactive, the prompt in Split, "
             + "Preview and Editor, a long wrapped prompt keeps still as it scrolls, the mode, Tools with a tool of a "
             + "folder bound to another project, Delete and Undo, "
-            + "a run's report in the Inbox"
+            + "a run's report in the Inbox, an earlier failure to Archive quietly after a run that went well"
     ) { s in
         let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
         let folder = support.appending(path: "automations/\(slug)", directoryHint: .isDirectory)
@@ -1047,7 +1047,8 @@ enum AutomationsSettingsScenario {
     }
 
     /// With a project open, a run with a report opens that in the Inbox, or in Archive once it went there, and Settings
-    /// stays; a run with no report shows its own page, and Show output shows the page of one that has.
+    /// stays; a run that went well takes an earlier failure to Archive quietly; a run with no report shows its own
+    /// page, and Show output shows the page of one that has.
     private static func runsInInbox(_ s: ScenarioContext, settings: NSWindow) async throws {
         let inbox = s.app.store.inbox
         let repo = try await s.prepare("Make the repository billing on main") {
@@ -1116,7 +1117,7 @@ enum AutomationsSettingsScenario {
         await s.shot("run-report-archive", of: window)
 
         try await s.prepare("The Inbox closes") { project.closeInbox() }
-        _ = try await runToEnd(s, settings: settings)
+        try await failureGoesQuietly(s, settings: settings, repo: repo)
         try await s.step("Click the run with no report") {
             try s.user.press(try s.found(doneRows(in: settings, s: s).first, "the run's row"))
         } expect: {
@@ -1151,6 +1152,59 @@ enum AutomationsSettingsScenario {
             try s.check(!project.isInboxOpen, "the Inbox closed", got: "open")
         }
         await s.shot("run-output", of: settings)
+    }
+
+    /// A failure of an earlier run goes to Archive by itself once a run of its automation went well, with no notice:
+    /// the good run answered it.
+    private static func failureGoesQuietly(_ s: ScenarioContext, settings: NSWindow, repo: URL) async throws {
+        let inbox = s.app.store.inbox
+        let automations = s.app.store.automations
+        let id = try s.found(automations.entry(slug: slug)?.automation?.id, "its id")
+        func notices(of failure: UUID) -> Set<UUID> {
+            let center = s.app.store.noticeCenter
+            let all = center.stacks.values.flatMap { $0 } + center.history
+            return Set(
+                all.filter { notice in
+                    switch notice.content {
+                    case .automation(.inboxItem(let item, _, _, _)), .automation(.archived(let item, _, _)):
+                        item == failure
+                    default: false
+                    }
+                }
+                .map(\.id)
+            )
+        }
+        let (failure, told) = try await s.prepare("An earlier run of \(name) failed: its failure is in the Inbox") {
+            let folder = InboxFolder(folder: try s.found(inbox.supportFolder, "the data folder"))
+            let item = InboxItem(
+                id: UUID(),
+                automationID: id,
+                automationName: name,
+                projectPath: FilePaths.plainPath(of: repo),
+                runID: UUID(),
+                createdAt: Date().addingTimeInterval(-60),
+                title: "Run failed",
+                kind: .failure(reason: "The agent exited with code 1.", lastOutput: nil)
+            )
+            try folder.write(item)
+            await inbox.reload()
+            return (item, notices(of: item.id))
+        }
+        try await s.step("The failure waits in the Inbox, unread") {
+        } expect: {
+            let item = try s.found(inbox.item(failure.id), "the failure")
+            try s.check(item.archivedAt == nil, "the failure in the Inbox", got: "in Archive")
+            try ScenarioCheckFailure.requireEqual(inbox.railDot?.status, .error, "the Inbox's dot")
+        }
+        _ = try await runToEnd(s, settings: settings)
+        try await s.step("The run went well: the failure is in Archive, with no notice of it") {
+        } expect: {
+            let folder = InboxFolder(folder: try s.found(inbox.supportFolder, "the data folder"))
+            try s.check(folder.item(failure.id)?.archivedAt != nil, "the failure archived on disk", got: "not")
+            try s.check(inbox.item(failure.id)?.archivedAt != nil, "the failure in Archive", got: "in the Inbox")
+            try s.check(inbox.railDot == nil, "no dot on the Inbox", got: "\(String(describing: inbox.railDot))")
+            try ScenarioCheckFailure.requireEqual(notices(of: failure.id), told, "the notices of the failure")
+        }
     }
 
     /// Run now until the run ends, its row first in the list; returns the run.
