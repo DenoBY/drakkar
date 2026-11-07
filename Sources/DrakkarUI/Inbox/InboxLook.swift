@@ -191,8 +191,10 @@ struct InboxItemLook: Equatable {
         }
     }
 
-    /// The dot of the item's row: its own colour while the item asks something of the user or work goes on, a
-    /// quiet grey once it was read and asks nothing; a ring stays a ring. The word keeps its colour.
+    /// The dot of the item's row: grey once it was read and asks nothing.
+    ///
+    /// It keeps its own colour while the item asks something of the user or work goes on; a ring stays a ring, and
+    /// the word keeps its colour.
     func rowDot(isAsking: Bool) -> DotStyle {
         if isAsking || isLive { return dot }
         switch dot {
