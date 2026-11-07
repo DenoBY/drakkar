@@ -198,7 +198,7 @@ struct InboxProblemCardTests {
         }
     }
 
-    @Test("A card sets its lines as the draft: title 20, what is wrong, Fix: and what to do 18 each, code in mono text-primary")
+    @Test("A card's lines as the draft: title 20, what is wrong, Fix: and what to do 18 each, code mono text-primary")
     func cardLines() throws {
         let point = InboxPlanPoint(
             title: "500 on export",
