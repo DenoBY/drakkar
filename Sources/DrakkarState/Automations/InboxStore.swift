@@ -703,6 +703,8 @@ package final class InboxStore {
     private func moveToArchive(_ item: InboxItem, clearsAnswer: Bool) {
         let moment = services?.now() ?? Date()
         change(item.id) { $0.archivedAt = moment }
+        // Archived by hand, the failure no longer waits for its Run again item to take the selection over.
+        rerunRuns[item.id] = nil
         pickVisible()
         guard let app else { return }
         app.noticeCenter.post(

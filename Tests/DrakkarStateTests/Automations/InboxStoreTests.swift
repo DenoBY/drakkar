@@ -432,6 +432,26 @@ struct InboxStoreTests {
         #expect(fixture.inbox.rerunning.isEmpty)
     }
 
+    @Test("A failure archived by hand while its Run again runs hands the selection on at once")
+    func rerunFailureArchivedByHand() async throws {
+        let fixture = try AutomationsFixture()
+        await opened(fixture)
+        let entry = try await fixture.create()
+        let id = try #require(entry.automation?.id)
+        let now = Date()
+        let failure = InboxItem.Kind.failure(reason: "No result", lastOutput: nil)
+        let failed = try fixture.item(failure, automation: id, createdAt: now - 30)
+        let other = try fixture.item(.report(plan: [], startedTasks: []), title: "Other", createdAt: now - 60)
+        await fixture.inbox.reload()
+        #expect(await fixture.inbox.runAgain(failed.id) == .sent)
+        try fixture.runs.write(AutomationRun(id: UUID(), automationID: id, status: .running, startedAt: now))
+        await fixture.automations.refreshRuns()
+
+        #expect(fixture.inbox.archive(failed.id) == .archived)
+
+        #expect(fixture.inbox.selectedID == other.id)
+    }
+
     // MARK: - Digest and Archive
 
     @Test("A digest that was read leaves for Archive as another item is selected, and Undo brings it back selected")
