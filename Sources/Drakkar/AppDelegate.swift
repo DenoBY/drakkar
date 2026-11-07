@@ -619,7 +619,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             usesStandardFolder: usesStandardFolder,
             client: MCPClient(clientVersion: version),
             processes: runner,
-            home: environment.home
+            home: environment.home,
+            trash: environment.flowTrash
         )
     }
 

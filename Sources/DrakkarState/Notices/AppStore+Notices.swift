@@ -21,6 +21,7 @@ extension AppStore: NoticeDomain {
     private func canAct(onAutomation notice: AutomationNotice) -> Bool {
         switch notice {
         case .archived(let item, _, _): inbox.canUndoArchive(item)
+        case .inboxDeleted(let deletion): inbox.canUndoDelete(deletion)
         case .connectionDeleted(let name, _): connections.canUndoDelete(name)
         default: true
         }
@@ -167,7 +168,7 @@ extension AppStore {
             inbox.show(item)
         case .foldersRenamed:
             connections.showPage()
-        case .deleted, .filesDeleted, .connectionDeleted, .folderBound, .movedIntoBound:
+        case .inboxDeleted, .deleted, .filesDeleted, .connectionDeleted, .folderBound, .movedIntoBound:
             break
         }
     }

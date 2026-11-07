@@ -20,7 +20,10 @@ struct PointAgent {
     var taken: InboxPlanPoint.Taken? { inbox.item(report)?.planPoints.first?.taken }
     var tab: TabModel? { project.tab(of: pane) }
 
-    /// Plays a hook of the agent; on its point's session unless told another.
+    /// Plays a hook of the agent; on its point's session unless told another, else on the one its pane launched.
+    ///
+    /// The point learns the session only when it follows the pane after the launch, and nothing makes that come
+    /// before the first hook: a hook of another session would not reach the pane.
     func send(
         _ name: ClaudeHookEvent.Name,
         to other: PaneModel? = nil,
@@ -33,7 +36,7 @@ struct PointAgent {
         app.handle(
             ClaudeHookEvent(
                 name: name,
-                sessionID: session ?? taken?.sessionID ?? "session",
+                sessionID: session ?? taken?.sessionID ?? (other ?? pane).sessionID ?? "session",
                 agentID: (other ?? pane).agentID,
                 subagentID: subagent,
                 error: error,
