@@ -51,8 +51,9 @@ package protocol AgentAdapter: Sendable {
     /// - Parameters:
     ///   - line: The line, without its line break.
     ///   - servers: The connections there are, by full name, for telling the agent's own name of a tool back.
-    /// - Returns: The lines to show, none for what only the program reads.
-    func readableHeadlessLines(of line: Data, servers: Set<String>) -> [String]
+    /// - Returns: The lines to show, none for what only the program reads; the part of a line that tells an error
+    ///   is marked here, as the agent's format tells it, so that no one looks for it in the words.
+    func readableHeadlessLines(of line: Data, servers: Set<String>) -> [RunOutputLine]
 
     /// Returns what a code of a failed run means for the person, as ``AgentHeadlessResult/failureCode`` gave it.
     ///
@@ -92,8 +93,8 @@ extension AgentAdapter {
     package func ownStatusLine() async -> String? { nil }
 
     /// An agent with no format of its own prints for people.
-    package func readableHeadlessLines(of line: Data, servers: Set<String>) -> [String] {
-        [line.lossyUTF8]
+    package func readableHeadlessLines(of line: Data, servers: Set<String>) -> [RunOutputLine] {
+        [RunOutputLine(line.lossyUTF8)]
     }
 
     /// An agent with no codes of its own explains none.

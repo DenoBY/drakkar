@@ -305,9 +305,11 @@ struct AutomationsStoreTests {
             #"{"type":"result","is_error":true,"usage":{"input_tokens":0,"output_tokens":0}}"#,
             "",
         ].joined(separator: "\n")
-        let item = try fixture.item(.failure(reason: "Broke", lastOutput: output, errorCode: nil), automation: id)
+        let failure = InboxItem.Kind.failure(reason: "Broke", lastOutput: output, errorCode: nil)
+        let item = try fixture.item(failure, automation: id)
+        let lines = fixture.automations.readableOutput(of: item)
         #expect(
-            fixture.automations.readableOutput(of: item) == [
+            lines.map(\.text) == [
                 "Collect file: data/collect.md",
                 "session started · model claude-opus-5-5",
                 "⏺ Read  /a",
@@ -315,6 +317,14 @@ struct AutomationsStoreTests {
                 "run ended with an error · 0 tokens",
             ]
         )
+        #expect(lines.map(\.errorText) == [nil, nil, nil, "403 network_edge_blocked", nil])
         #expect(fixture.automations.readableOutput(of: try fixture.item(.digest, automation: id)).isEmpty)
+
+        // The project is the one the item recorded for its run, not one read from the output.
+        let inProject = try fixture.item(failure, automation: id, projectPath: "/projects/billing")
+        #expect(
+            fixture.automations.readableOutput(of: inProject).map(\.text)[1]
+                == "session started · model claude-opus-5-5 · project billing"
+        )
     }
 }

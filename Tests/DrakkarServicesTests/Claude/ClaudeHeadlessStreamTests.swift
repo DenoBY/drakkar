@@ -16,7 +16,7 @@ struct ClaudeHeadlessStreamTests {
 
     @Test("A line of the output reads for a person: the start, what the agent said and called, the end, a script's")
     func readableLines() {
-        let read = { (line: String) in ClaudeStreamParser.readableLines(of: Data(line.utf8)) }
+        let read = { (line: String) in ClaudeStreamParser.readableLines(of: Data(line.utf8)).map(\.text) }
         #expect(read("2 new messages") == ["2 new messages"])
         #expect(read(#"{"type":"system","subtype":"init","session_id":"\#(session)"}"#) == ["session started"])
         #expect(read(#"{"type":"system","subtype":"hook_started"}"#).isEmpty)
@@ -273,13 +273,32 @@ struct ClaudeHeadlessStreamTests {
 
         let lines = ClaudeStreamSamples.blockedNetwork.flatMap { ClaudeStreamParser.readableLines(of: Data($0.utf8)) }
         #expect(
-            lines == [
+            lines.map(\.text) == [
                 "Collect file: /tmp/automations/check/data/collect-2026-11-06-1242.md",
                 "session started · model claude-opus-5-5",
                 "API response: 403 network_edge_blocked",
                 "run ended with an error · 0 tokens",
             ]
         )
+        #expect(lines.map(\.errorText) == [nil, nil, "403 network_edge_blocked", nil])
+        #expect(lines.map(\.kind) == [.output, .sessionStart, .output, .output])
+    }
+
+    @Test("An API error marks its status and code as the error only when it names a code")
+    func apiErrorPart() {
+        let read = { (fields: String) in
+            let line = #"{"type":"assistant","is_api_error_message":true,\#(fields)}"#
+            return ClaudeStreamParser.readableLines(of: Data(line.utf8))
+        }
+        let coded = read(#""api_error":"overloaded_error""#)
+        #expect(coded.map(\.text) == ["API response: overloaded_error"])
+        #expect(coded.map(\.errorText) == ["overloaded_error"])
+        let statusOnly = read(#""api_error_status":529"#)
+        #expect(statusOnly.map(\.text) == ["API response: 529"])
+        #expect(statusOnly.map(\.errorText) == [nil])
+        let notACode = read(#""api_error_status":500,"api_error":"Something broke!""#)
+        #expect(notACode.map(\.text) == ["API response: 500 Something broke!"])
+        #expect(notACode.map(\.errorText) == [nil])
     }
 
     @Test("An unknown code is kept but not explained; one that isn't a code, and a success, have none")
