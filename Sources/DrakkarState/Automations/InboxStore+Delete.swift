@@ -173,7 +173,8 @@ extension InboxStore {
         pumpQueue()
     }
 
-    /// Ends the agents of deleted tasks once they are there; each frees its place as it goes.
+    /// Ends the agents of deleted tasks once they are there, and takes a workspace whose setup waits for Allow out of
+    /// the question; each frees its place as it goes.
     func endDeletedTasks() {
         guard let app else { return }
         for (id, ending) in endingTasks {
@@ -197,8 +198,10 @@ extension InboxStore {
                 } else {
                     project.close(tab, answer: .stop)
                 }
-            } else if !project.agentComesLater(in: workspace) {
-                endingTasks[id] = nil
+            } else {
+                // A setup that waits for Allow: no answer may start the agent of a deleted task.
+                project.cancelStartWaitingForApproval(at: workspace.path)
+                if !project.agentComesLater(in: workspace) { endingTasks[id] = nil }
             }
         }
     }
