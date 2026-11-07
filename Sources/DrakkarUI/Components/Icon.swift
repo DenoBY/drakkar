@@ -10,6 +10,7 @@ package enum Icon: Sendable, CaseIterable {
     case locate, expandAll, collapseAll, moveToNewTab, moveToTab, swap, markdownEditor, preview
     case eye, eyeOff, lock, symlink, gear, worktree, unlock, warning, info, noLineBreak, magicWand
     case backlog, label, chevronLeft, bell, scratch, inbox
+    case archive, play, stop, question, list, ring
 
     /// SVG path data on the 24×24 grid.
     package var pathData: String {
@@ -107,6 +108,13 @@ package enum Icon: Sendable, CaseIterable {
         // ⏎ struck through: a line with no line break after it.
         case .noLineBreak: "M9 10 4 15l5 5M20 4v7a4 4 0 0 1-4 4H4M3 3l18 18"
         case .bell: "M6 9.5a6 6 0 0 1 12 0c0 4.6 1.3 6.9 2.4 8H3.6C4.7 16.4 6 14.1 6 9.5ZM10 20.6a2.3 2.3 0 0 0 4 0"
+        case .archive: "M3 4h18v4H3zM5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4"
+        case .play: "M8 5.5v13l10.5-6.5z"
+        case .stop: "M7 7h10v10H7z"
+        case .question:
+            "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.2a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.2-2.5 3.9M12 17h.01"
+        case .list: "M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"
+        case .ring: "M12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12z"
         // Material Icons `auto_fix_high` (Apache 2.0, notice in `Licenses/material-design-icons-Apache-2.0.txt`):
         // a wand and three sparks, filled, without a stroke.
         case .magicWand:
