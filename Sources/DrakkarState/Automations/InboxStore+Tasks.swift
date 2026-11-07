@@ -198,9 +198,6 @@ extension InboxStore {
         }
     }
 
-    /// Makes the workspace of a task whose turn came.
-    ///
-    /// The request was checked when it came; what may have changed since is checked again.
     /// Why a task may not start now.
     private struct StartRefusal: Error {
         var reason: String
@@ -233,6 +230,9 @@ extension InboxStore {
         }
     }
 
+    /// Makes the workspace of a task whose turn came.
+    ///
+    /// The request was checked when it came; what may have changed since is checked again.
     private func startWorkspace(of id: UUID) async {
         guard let services, let app, let item = item(id), let request = item.taskRequest else {
             // Deleted before its turn: no agent comes to end.
