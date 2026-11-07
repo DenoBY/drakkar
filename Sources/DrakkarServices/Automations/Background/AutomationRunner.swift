@@ -309,15 +309,8 @@ package actor AutomationRunner {
             record(automation, status: .waitsForAllow, reason: "\(automation.name) changed and waits for Allow.")
             await saveMissed(of: automation.id, firing: firing)
         case .broken(let reason):
-            let run = record(automation, status: .failed, reason: reason)
-            let item = failureItem(
-                run: run,
-                name: automation.name,
-                projectPath: automation.projectPath,
-                reason: reason,
-                lastOutput: nil
-            )
-            await publish([item])
+            // Settings › Automations says why; an Inbox record per firing would only repeat it.
+            record(automation, status: .failed, reason: reason)
             await saveMissed(of: automation.id, firing: firing)
         }
     }

@@ -194,7 +194,7 @@ struct AutomationRunnerTests {
         #expect(await runner.activeRunIDs.isEmpty)
     }
 
-    @Test("A project that is gone fails a firing with the reason, once, and the automation stays")
+    @Test("A project that is gone fails a firing in Runs with the reason, once, nothing in the Inbox, and the automation stays")
     func projectGone() async throws {
         let fixture = try AutomationRunnerFixture()
         let entry = try await fixture.make { $0.projectPath = "/no/such/project" }
@@ -202,13 +202,10 @@ struct AutomationRunnerTests {
         await fixture.tickUntilFiring(runner)
         await runner.tick()
         #expect(fixture.agent.requests.isEmpty)
-        let items = try fixture.items(of: entry)
-        #expect(items.count == 1)
-        guard case .failure(let reason, _)? = items.first?.kind else {
-            Issue.record("No failure")
-            return
-        }
-        #expect(reason.contains("/no/such/project"))
+        #expect(try fixture.items(of: entry).isEmpty)
+        let rows = try fixture.records(of: entry)
+        #expect(rows.map(\.status) == [.failed])
+        #expect(rows.first?.reason?.contains("/no/such/project") == true)
         #expect(FileManager.default.fileExists(atPath: fixture.folder(of: entry).path(percentEncoded: false)))
     }
 
