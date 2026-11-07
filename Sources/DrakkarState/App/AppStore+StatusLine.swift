@@ -42,13 +42,6 @@ extension AppStore {
         return StatusLineRenderer.render(status, segments: settings.statusLineSegments)
     }
 
-    /// When the usage limit the agent in `pane` runs into now starts over, by its last status-line update with
-    /// limits, else any agent's; `nil` when that does not tell.
-    func limitReset(of pane: PaneModel) -> Date? {
-        let usage = pane.usage.flatMap { $0.hasLimits ? $0 : nil } ?? lastLimits
-        return usage?.limitReset(now: now())
-    }
-
     /// The command of the user's own status line in an agent's settings, `nil` when there is none.
     package func ownStatusLine(of kind: AgentKind) async -> String? {
         await services.adapters[kind]?.ownStatusLine()

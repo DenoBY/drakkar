@@ -11,7 +11,9 @@ import Testing
 struct UsageLimitStatusTests {
     /// 2026-11-07 at `hour`:`minute` plus `days`, local time; the 9th is a Monday.
     private func date(day: Int = 7, _ hour: Int, _ minute: Int = 0) throws -> Date {
-        try #require(Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: day, hour: hour, minute: minute)))
+        try #require(
+            Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: day, hour: hour, minute: minute))
+        )
     }
 
     private func usage(fiveHour: Int, resetsAt: Date) -> AgentUsage {
@@ -20,7 +22,10 @@ struct UsageLimitStatusTests {
 
     /// A claude tab whose agent works on session `s`.
     private func working(_ harness: Harness, in project: ProjectStore) async throws -> PaneModel {
-        let tab = project.newTab(.claude)
+        try await working(harness, in: project, tab: project.newTab(.claude))
+    }
+
+    private func working(_ harness: Harness, in project: ProjectStore, tab: TabModel) async throws -> PaneModel {
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
         harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s", agentID: pane.agentID))
@@ -94,5 +99,61 @@ struct UsageLimitStatusTests {
         _ = harness.store.statusLine(usage(fiveHour: 80, resetsAt: reset), fromAgent: pane.agentID)
         limit(harness, pane)
         #expect(pane.displayStatus == .limit(resetsAt: nil))
+    }
+
+    @Test("At its time the limit is over: the agent is idle, with no notice and no ring of its own")
+    func resetOnTime() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let clock = TaskClock()
+        harness.store.now = { clock.date }
+        harness.store.taskDeadlineCheckInterval = .milliseconds(20)
+        let tab = project.newTab(.claude)
+        let pane = try await working(harness, in: project, tab: tab)
+        project.newTab(.shell)
+        harness.store.isActive = false
+        let reset = clock.date.addingTimeInterval(3600)
+        _ = harness.store.statusLine(usage(fiveHour: 100, resetsAt: reset), fromAgent: pane.agentID)
+        limit(harness, pane)
+        #expect(pane.displayStatus == .limit(resetsAt: reset))
+        #expect(project.unseenEvent(of: tab) == .limit(resetsAt: nil))
+        let posted = harness.notifier.posted.withLock { $0.count }
+
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(pane.displayStatus == .limit(resetsAt: reset))
+        clock.date = reset
+        #expect(await eventually { pane.displayStatus == .idle })
+        #expect(project.unseenEvent(of: tab) == .limit(resetsAt: nil))
+        #expect(harness.notifier.posted.withLock { $0.count } == posted)
+    }
+
+    @Test("A limit without a time lasts until the agent's next event; the user's prompt ends any limit")
+    func untilNextEvent() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        harness.store.taskDeadlineCheckInterval = .milliseconds(20)
+        let pane = try await working(harness, in: project)
+        limit(harness, pane)
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(pane.displayStatus == .limit(resetsAt: nil))
+        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
+        #expect(pane.displayStatus == .working)
+    }
+
+    @Test("The limit rings grey once: the same limit again is no news, after other work it is")
+    func ring() {
+        let limit = AgentStatus.limit(resetsAt: Date())
+        #expect(UnseenEvents.event(for: limit) == .limit(resetsAt: nil))
+        #expect(UnseenEvents.event(for: limit, from: .working) == .limit(resetsAt: nil))
+        #expect(UnseenEvents.event(for: limit, from: .limit(resetsAt: nil)) == nil)
+        #expect(UnseenEvents.event(for: .idle, from: limit) == nil)
+        #expect(UnseenEvents.event(for: .done, from: limit) == nil)
+        var events = UnseenEvents()
+        let tab = UUID()
+        events.note(.done, ofTab: tab, pane: UUID())
+        events.note(limit, ofTab: UUID(), pane: UUID())
+        #expect(events.top { _ in true } == .limit(resetsAt: nil))
+        events.note(.needsYou, ofTab: tab, pane: UUID())
+        #expect(events.top { _ in true } == .needsYou)
     }
 }

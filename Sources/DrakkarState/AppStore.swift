@@ -221,11 +221,11 @@ package final class AppStore {
     @ObservationIgnored var busyProcessCheckInterval = Duration.seconds(5)
     /// The agent panes whose background shells are being checked for servers.
     @ObservationIgnored var serverProbedPanes: Set<UUID> = []
-    /// The current time for the deadlines of background tasks and when a project opens; tests move it on
-    /// instead of waiting.
+    /// The current time for the deadlines of background tasks, the end of the usage limit and when a project
+    /// opens; tests move it on instead of waiting.
     @ObservationIgnored var now: () -> Date = { Date() }
-    /// The longest wait between checks of the deadlines of an agent's background tasks: the wall clock the
-    /// deadlines go by can jump, such as after the Mac slept.
+    /// The longest wait between checks of the deadlines of an agent's background tasks and of the end of its usage
+    /// limit: the wall clock they go by can jump, such as after the Mac slept.
     @ObservationIgnored var taskDeadlineCheckInterval = Duration.seconds(60)
     /// The agent panes whose background tasks' deadlines are being watched.
     @ObservationIgnored var deadlineWatchedPanes: Set<UUID> = []
@@ -892,6 +892,7 @@ package final class AppStore {
         if wasInShell != pane.isInShell { scheduleSave() }
         statusChanged(of: agent, from: before)
         if pane.status == .waiting(agents: 0), statusBefore != pane.status { awaitWake(of: pane) }
+        if pane.status.isLimit, statusBefore != pane.status { scheduleLimitReset(of: pane) }
         if event.startsSession, pane.startsWithPrompt { awaitPrompt(of: pane) }
     }
 
