@@ -229,4 +229,27 @@ extension InboxStoreTests {
         let path = try #require(fixture.task("Two")?.path)
         #expect(project.workspaces.map { $0.path.path(percentEncoded: false) } == [path])
     }
+
+    @Test("Delete of a task while its automation is checked: its project does not open, and its place frees")
+    func deleteTaskWhileItsAutomationIsChecked() async throws {
+        let fixture = try AutomationsFixture()
+        let (_, run) = try await fixture.taskAutomation(limit: 1)
+        fixture.heldCheck.holdNext(after: 1)
+        try await fixture.askInTurn(["One"], run: run.id)
+        #expect(await eventually { fixture.heldCheck.isHolding })
+        let starting = try #require(fixture.taskCard("One"))
+        #expect(fixture.task("One")?.status == .working)
+
+        #expect(fixture.inbox.delete(starting.id, confirmed: true) == .deleted)
+        fixture.heldCheck.release()
+        #expect(await eventually { fixture.inbox.endingTasks.isEmpty })
+        #expect(fixture.app.project(at: fixture.harness.root) == nil)
+
+        // Its place is free: the next task starts.
+        try await fixture.askInTurn(["Two"], run: run.id)
+        #expect(await eventually { fixture.task("Two")?.path != nil })
+        let project = try #require(fixture.app.project(at: fixture.harness.root))
+        let path = try #require(fixture.task("Two")?.path)
+        #expect(project.workspaces.map { $0.path.path(percentEncoded: false) } == [path])
+    }
 }

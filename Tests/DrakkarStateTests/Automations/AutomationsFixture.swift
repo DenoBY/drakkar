@@ -102,6 +102,104 @@ final class MemoryKeychain: KeychainStore {
     }
 }
 
+/// Holds a check of an automation's folder, once read, until the test releases it.
+final class HeldCheck: Sendable {
+    private let hold = FakeHold()
+    private let skips = Mutex<Int?>(nil)
+
+    /// Holds the check after the next `skipping` ones: a task's request is checked as it comes, before its start.
+    func holdNext(after skipping: Int = 0) {
+        skips.withLock { $0 = skipping }
+    }
+
+    /// True while a check waits.
+    var isHolding: Bool { hold.isHolding }
+
+    /// Lets the waiting check go on.
+    func release() {
+        hold.release()
+    }
+
+    /// Waits until ``release()`` when this is the check ``holdNext(after:)`` armed; returns at once otherwise.
+    func pass() async {
+        let holds = skips.withLock { skips -> Bool in
+            guard let left = skips else { return false }
+            skips = left == 0 ? nil : left - 1
+            return left == 0
+        }
+        if holds { hold.holdNext() }
+        await hold.pass()
+    }
+}
+
+/// The automations' folders as the app has them, with a check of one that a test can hold back once it was read.
+struct HoldingAutomationStore: AutomationStore {
+    let store: any AutomationStore
+    let heldCheck: HeldCheck
+
+    func list() async -> [AutomationEntry] {
+        await store.list()
+    }
+
+    func check(_ id: UUID, inFolder slug: String) async -> AutomationCheck {
+        let check = await store.check(id, inFolder: slug)
+        await heldCheck.pass()
+        return check
+    }
+
+    func dataFolder(of slug: String) async throws(AutomationStoreError) -> URL {
+        try await store.dataFolder(of: slug)
+    }
+
+    func changes() -> AsyncStream<Void> {
+        store.changes()
+    }
+
+    func create(_ automation: Automation, prompt: String) async throws(AutomationStoreError) -> AutomationEntry {
+        try await store.create(automation, prompt: prompt)
+    }
+
+    func propose(_ automation: Automation, prompt: String) async throws(AutomationStoreError) -> AutomationEntry {
+        try await store.propose(automation, prompt: prompt)
+    }
+
+    func edit(
+        _ slug: String,
+        shown: String?,
+        edits: [AutomationFolderEdit]
+    ) async throws(AutomationStoreError) -> AutomationEntry {
+        try await store.edit(slug, shown: shown, edits: edits)
+    }
+
+    func allow(_ slug: String, shown: String) async throws(AutomationStoreError) -> AutomationEntry {
+        try await store.allow(slug, shown: shown)
+    }
+
+    func setEnabled(_ isEnabled: Bool, for id: UUID) async throws(AutomationStoreError) {
+        try await store.setEnabled(isEnabled, for: id)
+    }
+
+    func files(of slug: String) async throws(AutomationStoreError) -> [AutomationFileRow] {
+        try await store.files(of: slug)
+    }
+
+    func read(_ path: String, in slug: String) async throws(AutomationStoreError) -> Data {
+        try await store.read(path, in: slug)
+    }
+
+    func writeData(_ data: Data?, path: String, in slug: String) async throws(AutomationStoreError) {
+        try await store.writeData(data, path: path, in: slug)
+    }
+
+    func delete(_ slug: String) async throws(AutomationStoreError) -> AutomationDeletion {
+        try await store.delete(slug)
+    }
+
+    func restore(_ deletion: AutomationDeletion) async throws(AutomationStoreError) {
+        try await store.restore(deletion)
+    }
+}
+
 /// An app on fakes over a real temporary data folder and project, with a job that is only pretended.
 @MainActor
 struct AutomationsFixture {
@@ -111,6 +209,8 @@ struct AutomationsFixture {
     let processes = RecordingProcesses()
     let control = FakeJobControl()
     let keychain = MemoryKeychain()
+    /// Holds the next check of an automation's folder, as a start of a task makes before its project opens.
+    let heldCheck = HeldCheck()
 
     /// - Parameters:
     ///   - root: The project folder; a new empty one by default.
@@ -124,7 +224,7 @@ struct AutomationsFixture {
         let project = root ?? base.appending(path: "project", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
         let support = AppSupportFolder(url: base.appending(path: "support", directoryHint: .isDirectory))
-        let services = try Self.services(
+        var services = try Self.services(
             base: base,
             support: support,
             ownsJob: ownsJob,
@@ -132,6 +232,7 @@ struct AutomationsFixture {
             control: control,
             keychain: keychain
         )
+        services.store = HoldingAutomationStore(store: services.store, heldCheck: heldCheck)
         self.base = base
         self.support = support
         harness = Harness(repository: repository, root: project, automations: services)

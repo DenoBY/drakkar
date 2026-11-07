@@ -257,9 +257,25 @@ extension InboxStore {
             fail(id, title: title, reason: refusal.reason)
             return
         }
+        // Re-check after await: deleted while its automation was read, the card opens no project.
+        guard !isDeletedOnItsWay(id) else {
+            endDeleted(id, startedIn: nil, root: nil)
+            return
+        }
+        await openProject(of: item, request: request, root: root, in: app)
+    }
+
+    /// True when the task `id` was deleted, or removed with its automation's records, while it started.
+    private func isDeletedOnItsWay(_ id: UUID) -> Bool {
+        endingTasks[id] != nil || item(id) == nil
+    }
+
+    /// Opens the project a task starts in, then makes its workspace unless the project's setup is not allowed.
+    private func openProject(of item: InboxItem, request: InboxTaskRequest, root: String, in app: AppStore) async {
+        let id = item.id
         let project = await app.open(URL(filePath: root, directoryHint: .isDirectory), focus: false)
         // Re-check after await: deleted while the project opened, the card gets no workspace and frees its place.
-        if endingTasks[id] != nil || self.item(id) == nil {
+        guard !isDeletedOnItsWay(id) else {
             endDeleted(id, startedIn: nil, root: nil)
             return
         }
