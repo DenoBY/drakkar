@@ -79,6 +79,17 @@ package enum AutomationsPage {
     /// The time a schedule with a time starts from.
     static let defaultTime = AutomationTime(hour: 8, minute: 0)
 
+    /// The choices of Tasks at once, the default one marked.
+    static var tasksAtOnceOptions: [SettingsOption] {
+        Automation.tasksAtOnceRange.map { count in
+            SettingsOption(
+                id: "\(count)",
+                label: "\(count)",
+                note: count == Automation.defaultTasksAtOnce ? "default" : nil
+            )
+        }
+    }
+
     // MARK: - Files
 
     /// True for a file that runs as a command.

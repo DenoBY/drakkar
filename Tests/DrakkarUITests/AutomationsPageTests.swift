@@ -475,6 +475,16 @@ struct AutomationsPageTests {
         #expect(AutomationsPage.tokens(18_400) == "18.4k")
     }
 
+    @Test("Tasks at once offers 1 to 10, the default 3 marked, each picking its number")
+    func tasksAtOnceChoices() {
+        let options = AutomationsPage.tasksAtOnceOptions
+        #expect(options.map(\.label) == (1...10).map { "\($0)" })
+        #expect(options.compactMap { Int($0.id) } == Array(Automation.tasksAtOnceRange))
+        #expect(options.filter { $0.note != nil }.map(\.id) == ["\(Automation.defaultTasksAtOnce)"])
+        #expect(options.first { $0.note != nil }?.note == "default")
+        #expect(Automation.defaultTasksAtOnce == 3)
+    }
+
     @Test("The Result column counts what a run started and what still waits")
     func startedTasks() {
         let run = AutomationRun(id: UUID(), automationID: UUID(), status: .done, startedAt: Date(), summary: "report")
