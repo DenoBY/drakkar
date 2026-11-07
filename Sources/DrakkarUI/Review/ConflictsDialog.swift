@@ -132,8 +132,8 @@ final class ConflictsDialog {
         checkbox.isOn = facts.deleteAfter
         afterHint.showMarked(
             facts.deleteAfter
-            ? "Removes the folder and the branch; \(AgentKind.defaultAgent.mark) \(left) keeps its last screen."
-            : "Off: the workspace and \(AgentKind.defaultAgent.mark) \(left) stay; the branch is merged."
+                ? "Removes the folder and the branch; \(AgentKind.defaultAgent.mark) \(left) keeps its last screen."
+                : "Off: the workspace and \(AgentKind.defaultAgent.mark) \(left) stay; the branch is merged."
         )
         var stopped: ConflictsRebaseBar?
         if case .rebase(let operation) = facts.stage {

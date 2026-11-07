@@ -47,7 +47,8 @@ struct AutomationToolBrokerTests {
     @Test("automation_guide gives the guide to a project's agent and to Scratch's, and their instructions name it")
     func guideTool() async throws {
         let setup = try await setup()
-        for (agent, inScratch) in [(setup.mainAgent, false), (setup.workspaceAgent, false), (setup.scratchAgent, true)] {
+        let agents = [(setup.mainAgent, false), (setup.workspaceAgent, false), (setup.scratchAgent, true)]
+        for (agent, inScratch) in agents {
             #expect(await setup.names(of: agent).contains(AutomationMCPTools.automationGuide))
             let result = await setup.call(AutomationMCPTools.automationGuide, agent: agent)
             #expect(!result.isError, "\(result.text)")

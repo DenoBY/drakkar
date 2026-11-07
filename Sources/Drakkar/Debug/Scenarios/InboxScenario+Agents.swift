@@ -56,8 +56,8 @@ extension InboxScenario {
                 "the colour of a repository"
             )
             let document = try s.found(try run.cardScroll().documentView, "the document of the card")
-            let colours = UIProbe.subtree(document).compactMap { $0 as? TextLabel }.filter { $0.stringValue == "#export" }
-                .map(\.color)
+            let cardLabels = UIProbe.subtree(document).compactMap { $0 as? TextLabel }
+            let colours = cardLabels.filter { $0.stringValue == "#export" }.map(\.color)
             try ScenarioCheckFailure.requireEqual(
                 colours,
                 [TagPalette.color(of: "export"), TagPalette.color(of: "export")],

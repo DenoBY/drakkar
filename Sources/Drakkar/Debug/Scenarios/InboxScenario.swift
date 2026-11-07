@@ -488,7 +488,11 @@ enum InboxScenario {
             let allow = try s.ui.button("Allow in Tools", in: window)
             let barFrame = bar.convert(bar.bounds, to: nil)
             let allowFrame = allow.convert(allow.bounds, to: nil)
-            try s.check(barFrame.maxX <= allowFrame.minX, "Allow in Tools at its right", got: "\(barFrame), \(allowFrame)")
+            try s.check(
+                barFrame.maxX <= allowFrame.minX,
+                "Allow in Tools at its right",
+                got: "\(barFrame), \(allowFrame)"
+            )
         }
         try await s.step("Click Allow in Tools: it leads to Tools, ticks nothing") {
             try s.user.press(try s.ui.button("Allow in Tools", in: window))
@@ -631,8 +635,10 @@ enum InboxScenario {
             _ = try run.row("Run failed", of: automation)
         }
         _ = try await run.selectRow("Run failed", of: automation, card: InboxSample.Title.blocked)
-        let lines = ["session started · model claude-opus", "API response: 403 network_edge_blocked", "run ended with an "
-            + "error · 0 tokens"]
+        let lines = [
+            "session started · model claude-opus", "API response: 403 network_edge_blocked",
+            "run ended with an error · 0 tokens",
+        ]
         try await s.step("It reads as its agent explains the code: what happened, What to do and its link, Run again") {
         } expect: {
             let context = s.ui.views(in: window).compactMap { $0 as? NSTextField }.map(\.stringValue).filter {
@@ -1231,7 +1237,11 @@ enum InboxScenario {
             try s.user.rightClick(try run.row(item.title))
         } expect: {
             let rows = s.ui.menuItems(in: window).compactMap { $0.accessibilityLabel() }
-            try ScenarioCheckFailure.requireEqual(rows, ["Back to terminal", "Archive", "Delete"], "the rows of the menu")
+            try ScenarioCheckFailure.requireEqual(
+                rows,
+                ["Back to terminal", "Archive", "Delete"],
+                "the rows of the menu"
+            )
             _ = try s.ui.menuItem("Delete", in: window)
         }
         try await s.step("Choose Delete: a busy agent asks first") {
@@ -1399,7 +1409,8 @@ enum InboxScenario {
         try await s.step("Its card: In queue, the limit of Fixes with Change limit, and the tasks that run") {
         } expect: {
             _ = try s.ui.label("In queue", in: window)
-            let note = "Fixes runs at most \(Automation.defaultTasksAtOnce) tasks at once; this one starts when one "
+            let note =
+                "Fixes runs at most \(Automation.defaultTasksAtOnce) tasks at once; this one starts when one "
                 + "of them ends."
             _ = try s.ui.label(note, in: window)
             _ = try s.ui.button("Change limit", in: window)
@@ -1697,10 +1708,14 @@ struct InboxRun {
         guard let automation else { return try pressable(title) }
         let found = s.ui.views(in: window).first {
             $0.isAccessibilityElement() && $0.accessibilityRole() == .button && $0.accessibilityLabel() == title
-                && ($0.accessibilityValue() as? String)?.contains(" · \(automation) · ") == true && UIProbe.isOnScreen($0)
+                && ($0.accessibilityValue() as? String)?.contains(" · \(automation) · ") == true
+                && UIProbe.isOnScreen($0)
         }
         guard let found else {
-            throw ScenarioCheckFailure(expected: "the row “\(title)” of \(automation)", actual: s.ui.summary(of: window))
+            throw ScenarioCheckFailure(
+                expected: "the row “\(title)” of \(automation)",
+                actual: s.ui.summary(of: window)
+            )
         }
         return found
     }
@@ -1711,6 +1726,9 @@ struct InboxRun {
     ///   - title: The row's title.
     ///   - automation: The automation of the row, when rows share a title.
     ///   - card: The title of its card, when not the row's: a failure's explanation names it.
+    /// - Returns: The row's item.
+    /// - Throws: ``ScenarioCheckFailure`` when there is no such item, ``ScenarioStepFailed`` when its card
+    ///   does not show.
     @discardableResult
     func selectRow(_ title: String, of automation: String? = nil, card: String? = nil) async throws -> InboxItem {
         let item = try s.found(
@@ -1722,7 +1740,8 @@ struct InboxRun {
         } expect: {
             try ScenarioCheckFailure.requireEqual(inbox.selectedID, item.id, "the selection")
             // The row and the card's title: the next step must not press a button of the card before it.
-            let shown = card.map { s.ui.labels($0, in: window).count == 1 } ?? (s.ui.labels(title, in: window).count == 2)
+            let shown =
+                card.map { s.ui.labels($0, in: window).count == 1 } ?? (s.ui.labels(title, in: window).count == 2)
             try s.check(
                 panes.showsTerminal(ofItem: item.id) || shown,
                 "its card on show",

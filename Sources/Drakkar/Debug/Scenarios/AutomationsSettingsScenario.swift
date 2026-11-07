@@ -240,8 +240,11 @@ enum AutomationsSettingsScenario {
         } expect: {
             let parsed = try? Automation.parse(Data(saved().utf8))
             try ScenarioCheckFailure.requireEqual(parsed?.tasksAtOnce, 5, "tasks_at_once in \(Automation.fileName)")
-            try s.check(saved().contains(#""tasks_at_once" : 5"#) || saved().contains(#""tasks_at_once":5"#),
-                "the key as the file names it", got: saved())
+            try s.check(
+                saved().contains(#""tasks_at_once" : 5"#) || saved().contains(#""tasks_at_once":5"#),
+                "the key as the file names it",
+                got: saved()
+            )
             let entry = try row(of: automations, s: s)
             try s.check(entry.isRunnable, "still allowed: the form changed it", got: "\(entry.status)")
             try ScenarioCheckFailure.requireEqual(

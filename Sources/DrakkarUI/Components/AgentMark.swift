@@ -10,7 +10,7 @@ package enum AgentMark {
     /// The agents whose mark is drawn rather than set as text.
     static let drawn = AgentKind.allCases.filter { outline(of: $0) != nil }
 
-    /// The shape of `kind`'s mark on a ``grid``-point square, y down; `nil` for a mark that stays
+    /// The shape of the mark of `kind` on a ``grid``-point square, y down; `nil` for a mark that stays
     /// text, such as a shell's `❯`.
     static func outline(of kind: AgentKind) -> CGPath? {
         switch kind {
@@ -19,7 +19,7 @@ package enum AgentMark {
         }
     }
 
-    /// `kind`'s mark `size` points square in `color`; `nil` for a mark that stays text.
+    /// The mark of `kind`, `size` points square, in `color`; `nil` for a mark that stays text.
     package static func image(of kind: AgentKind, size: CGFloat, color: NSColor) -> NSImage? {
         guard let outline = outline(of: kind) else { return nil }
         let rgb = color.usingColorSpace(.sRGB) ?? color
@@ -44,14 +44,14 @@ package enum AgentMark {
         return image
     }
 
-    /// `kind`'s mark in its colour as text in `font`: drawn for an agent that has a drawn mark, its
+    /// The mark of `kind` in its colour as text in `font`: drawn for an agent that has a drawn mark, its
     /// text mark otherwise.
     package static func string(of kind: AgentKind, font: NSFont) -> NSAttributedString {
         NSAttributedString(string: kind.mark, attributes: [.font: font, .foregroundColor: kind.markColor.nsColor])
             .drawingAgentMarks()
     }
 
-    /// The image of `kind`'s mark as tall as `font` is big, centred on its capitals, ready to sit in text.
+    /// The image of the mark of `kind` as tall as `font` is big, centred on its capitals, ready to sit in text.
     static func attachment(of kind: AgentKind, font: NSFont, color: NSColor) -> NSTextAttachment? {
         let size = font.pointSize
         guard let image = image(of: kind, size: size, color: color) else { return nil }
@@ -192,13 +192,13 @@ nonisolated final class AgentMarkAttachment: NSTextAttachment {
 }
 
 extension TextLabel {
-    /// Creates a label showing `kind`'s mark in its colour (``AgentKind/markColor``).
+    /// Creates a label showing the mark of `kind` in its colour (``AgentKind/markColor``).
     package convenience init(mark kind: AgentKind, font: NSFont) {
         self.init("", font: font, color: kind.markColor)
         showMark(of: kind)
     }
 
-    /// Creates a label showing `kind`'s mark in its colour, in the font of `style`.
+    /// Creates a label showing the mark of `kind` in its colour, in the font of `style`.
     package convenience init(mark kind: AgentKind, style: TextStyle) {
         self.init(mark: kind, font: style.nsFont)
     }
@@ -215,7 +215,7 @@ extension TextLabel {
         showMarked(text)
     }
 
-    /// Shows `kind`'s mark in its colour.
+    /// Shows the mark of `kind` in its colour.
     package func showMark(of kind: AgentKind) {
         color = kind.markColor
         showMarked(kind.mark)
@@ -223,7 +223,7 @@ extension TextLabel {
 }
 
 extension Text {
-    /// `kind`'s mark in its colour for SwiftUI text in `font`: drawn and sitting on the capitals as in
+    /// The mark of `kind` in its colour for SwiftUI text in `font`: drawn and sitting on the capitals as in
     /// AppKit labels for an agent that has a drawn mark, its text mark otherwise.
     static func agentMark(_ kind: AgentKind, font: NSFont) -> Text {
         guard let attachment = AgentMark.attachment(of: kind, font: font, color: kind.markColor.nsColor),

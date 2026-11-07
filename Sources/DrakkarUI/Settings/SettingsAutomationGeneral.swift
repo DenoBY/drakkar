@@ -487,8 +487,11 @@ struct AutomationGeneralFields: View {
     private var agentRow: some View {
         AutomationFieldRow(label: "Agent") {
             HStack(spacing: FlowsSettingsMetrics.controlGap) {
-                Text.agentMark(automation.agent, font: fonts.nsFont(DesignTokens.Text.body, size: SettingsMetrics.fieldFont))
-                    .font(fonts.field)
+                Text.agentMark(
+                    automation.agent,
+                    font: fonts.nsFont(DesignTokens.Text.body, size: SettingsMetrics.fieldFont)
+                )
+                .font(fonts.field)
                 Text(automation.agent.name).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
                 select(
                     "Model",
