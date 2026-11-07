@@ -46,7 +46,7 @@ enum InboxScenario {
             + "and offers Continue in terminal, Archive and Delete, whose Undo brings the item and its file back; a "
             + "task or a problem goes to the backlog and to an agent; an answer resumes the stand-in claude and says "
             + "Sent to the agent; Allow in Tools leads to Tools; a failure reads as its explanation, Show output "
-            + "unfolds its lines and Copy raw output copies what it printed; Continue in terminal "
+            + "unfolds its lines, the API error red, and Copy raw output copies what it printed; Continue in terminal "
             + "runs the session with its run's flags and a config outside the run files; with all read and answered "
             + "the segment has no number, the icon no dot, a failure read a grey dot and its red word; Esc goes to "
             + "the agent; "
@@ -637,8 +637,9 @@ enum InboxScenario {
             _ = try run.row("Run failed", of: automation)
         }
         _ = try await run.selectRow("Run failed", of: automation, card: InboxSample.Title.blocked)
+        let apiError = "403 network_edge_blocked"
         let lines = [
-            "session started · model claude-opus", "API response: 403 network_edge_blocked",
+            "session started · model claude-opus · project billing", "API response: \(apiError)",
             "run ended with an error · 0 tokens",
         ]
         try await s.step("It reads as its agent explains the code: what happened, What to do and its link, Run again") {
@@ -671,8 +672,20 @@ enum InboxScenario {
             _ = try s.ui.button("Hide output · \(lines.count) events", in: window)
             _ = try s.ui.button("Copy raw output", in: window)
             let card = try s.found(s.ui.views(in: window).first { $0 is InboxCardView }, "the card")
-            let shown = UIProbe.subtree(card).compactMap { ($0 as? SelectableText)?.string }.filter { !$0.isEmpty }
-            try s.check(shown.contains(lines.joined(separator: "\n")), "the output's lines", got: "\(shown)")
+            let texts = UIProbe.subtree(card).compactMap { $0 as? SelectableText }
+            let output = try s.found(
+                texts.first { $0.string == lines.joined(separator: "\n") },
+                "the output's lines",
+                got: "\(texts.map(\.string).filter { !$0.isEmpty })"
+            )
+            // Only the API error's status and code read red, in the colour of errors.
+            let shown = output.attributedString()
+            let red = (0..<shown.length).filter {
+                shown.attribute(.foregroundColor, at: $0, effectiveRange: nil) as? NSColor
+                    == Theme.Color.statusError.nsColor
+            }
+            let error = (shown.string as NSString).range(of: apiError)
+            try ScenarioCheckFailure.requireEqual(red, Array(error.location..<NSMaxRange(error)), "the red part")
         }
         await s.shot("inbox-failure-output", of: window)
         let pasteboard = NSPasteboard(name: NSPasteboard.Name("dev.drakkar.scenarios.inbox.\(UUID().uuidString)"))
