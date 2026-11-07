@@ -93,7 +93,7 @@ package final class InboxProblemCard: Surface {
     /// `Add to Backlog`, `nil` once the point is taken.
     var addButton: ChromeButton? { actions?.addButton }
     /// The colour down its left edge, `nil` for a normal problem.
-    var edgeColor: RGBA? { edge?.shownColor }
+    package var edgeColor: RGBA? { edge?.shownColor }
 
     private static func chips(of point: InboxPlanPoint) -> [InboxChip] {
         var chips = point.tag.map { [InboxChip(.tag($0))] } ?? []

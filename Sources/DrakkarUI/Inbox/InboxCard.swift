@@ -76,8 +76,8 @@ package final class InboxCardView: FlippedView {
     private var openDetails: [Int: InboxBodyView] = [:]
     /// A failure's output is open: it outlives the card's building again.
     private var isOutputOpen = false
-    /// Where `Copy raw output` puts the output.
-    var pasteboard = NSPasteboard.general
+    /// Where `Copy raw output` puts the output; a scenario gives its own, to leave the user's alone.
+    package var pasteboard = NSPasteboard.general
     /// The gap before the next block of the head or the text.
     private var nextGap: CGFloat = 0
 
