@@ -47,5 +47,6 @@ extension PaneModel {
     func endLimit() {
         status = .idle
         lastActivity = Date()
+        limitEnded = true
     }
 }

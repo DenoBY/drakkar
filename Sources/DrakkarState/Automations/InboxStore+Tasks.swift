@@ -278,8 +278,9 @@ extension InboxStore {
         case .done, .stopped: return .done
         // The task is not over, and the next one would run into the same limit.
         case .limit: return was
-        // Esc leaves an agent idle: nothing works, and the place goes to the next task.
-        case .idle: return was == .working && pane.sessionID != nil ? .done : was
+        // Esc leaves an agent idle: nothing works, and the place goes to the next task. The idle the end of a usage
+        // limit leaves is no Esc: the task waits to be continued.
+        case .idle: return was == .working && pane.sessionID != nil && !pane.limitEnded ? .done : was
         }
     }
 }

@@ -1514,6 +1514,7 @@ extension PaneModel {
     func apply(_ event: AgentEvent, limitResetsAt: Date? = nil) {
         // An event says what the registry's idle only guessed.
         idleSettle = nil
+        limitEnded = false
         // Idle between its session's start and its prompt, a workspace's agent would release the agent that
         // created the workspace for a moment, and that agent's wait for the report would end with nothing.
         if !event.startsSession || !startsWithPrompt {

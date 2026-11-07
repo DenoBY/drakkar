@@ -204,6 +204,9 @@ package final class PaneModel: Identifiable {
     /// Set when the agent's own turn ended at the usage limit, until its status is reported: only that limit is
     /// notified, not one the workspaces it created brought it.
     @ObservationIgnored var reachedLimit = false
+    /// Set when the agent went idle because its usage limit started over, until its next event: that idle is no
+    /// Esc, and the work it stopped is not over.
+    @ObservationIgnored var limitEnded = false
     /// How the agent's last turn ended, from its last ended or failed turn: what a workspace it works
     /// in reports to the agent that created it.
     @ObservationIgnored var lastTurnEnd: TurnEnd?
