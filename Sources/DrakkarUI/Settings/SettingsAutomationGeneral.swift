@@ -119,6 +119,7 @@ struct AutomationGeneralFields: View {
         width: CGFloat,
         listWidth: CGFloat? = nil,
         monoLabels: Bool = false,
+        opensAbove: Bool = false,
         pick: @escaping (String) -> Void
     ) -> some View {
         let id = "automations.select.\(label)"
@@ -130,6 +131,7 @@ struct AutomationGeneralFields: View {
             compact: true,
             ticksCurrent: true,
             monoLabels: monoLabels,
+            opensAbove: opensAbove,
             isOpen: Binding(
                 get: { model.openMenu == id },
                 set: { model.openMenu = $0 ? id : nil }
@@ -511,7 +513,9 @@ struct AutomationGeneralFields: View {
                 options: AutomationsPage.tasksAtOnceOptions,
                 selected: "\(automation.tasksAtOnce)",
                 width: AutomationsMetrics.tasksAtOnceWidth,
-                listWidth: AutomationsMetrics.tasksAtOnceListWidth
+                listWidth: AutomationsMetrics.tasksAtOnceListWidth,
+                // The last field of the page: a list of ten under it would run past the window's bottom.
+                opensAbove: true
             ) { id in
                 guard let count = Int(id) else { return }
                 ui.change(slug) { $0.tasksAtOnce = count }
