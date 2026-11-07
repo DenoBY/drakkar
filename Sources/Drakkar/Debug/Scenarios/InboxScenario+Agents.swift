@@ -33,25 +33,35 @@ extension InboxScenario {
 
     private static func chips(_ run: InboxRun, plain: PointOnCard) async throws {
         let (s, window) = (run.s, run.window)
-        try await s.step("The chips stand beside the text: left of a plain point's buttons, one colour for one text") {
+        try await s.step("The chips stand under a task's text, left of its actions; one colour for one tag") {
         } expect: {
+            // Tasks come after the problems, out of sight: what they hold is looked up in the row.
             let row = try plain.view()
-            let add = try s.ui.button("Add to Backlog", in: window, inside: row)
-            let chip = try s.ui.label("admin-panel", in: window, inside: row)
+            let labels = UIProbe.subtree(row).compactMap { $0 as? NSTextField }
+            let start = try plain.button("Start agent")
+            let chip = try s.found(labels.first { $0.stringValue == "admin-panel" }, "admin-panel on the row")
+            let name = try s.found(labels.first { $0.stringValue == plain.title }, "the row's title")
             let chipFrame = chip.convert(chip.bounds, to: nil)
-            let addFrame = add.convert(add.bounds, to: nil)
+            let startFrame = start.convert(start.bounds, to: nil)
+            let nameFrame = name.convert(name.bounds, to: nil)
             try s.check(
-                chipFrame.maxX <= addFrame.minX,
-                "the chip left of the buttons",
-                got: "\(chipFrame), \(addFrame)"
+                chipFrame.maxX <= startFrame.minX,
+                "the chip left of the actions",
+                got: "\(chipFrame), \(startFrame)"
             )
-            let offCentre = abs(chipFrame.midY - addFrame.midY)
-            try s.check(offCentre <= 2, "the chip level with the buttons", got: "\(offCentre) off")
-            let colours = s.ui.labels("export", in: window).compactMap { ($0 as? TextLabel)?.color }
+            try s.check(chipFrame.maxY <= nameFrame.minY, "the chip under the title", got: "\(chipFrame), \(nameFrame)")
+            try ScenarioCheckFailure.requireEqual(
+                (chip as? TextLabel)?.color,
+                Theme.Color.textMuted,
+                "the colour of a repository"
+            )
+            let document = try s.found(try run.cardScroll().documentView, "the document of the card")
+            let cardLabels = UIProbe.subtree(document).compactMap { $0 as? TextLabel }
+            let colours = cardLabels.filter { $0.stringValue == "#export" }.map(\.color)
             try ScenarioCheckFailure.requireEqual(
                 colours,
                 [TagPalette.color(of: "export"), TagPalette.color(of: "export")],
-                "the colours of the two “export” chips"
+                "the colours of the two “#export” chips"
             )
         }
         await s.shot("inbox-chips", of: window)
@@ -66,8 +76,8 @@ extension InboxScenario {
         let (active, mode, tabs) = (project.activeTab, project.mode, project.tabs.count)
         let workspaces = project.workspaces.count
         var started: PaneModel?
-        try await s.step("Choose In main checkout: a new tab starts, and the Inbox stays", within: .seconds(30)) {
-            try s.user.press(try s.ui.menuItem("In main checkout", in: window))
+        try await s.step("Choose Main checkout: a new tab starts, and the Inbox stays", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("Main checkout", in: window))
         } expect: {
             try point.requireLine("Working in main", link: "Go to session")
             let taken = try point.taken()
@@ -190,8 +200,8 @@ extension InboxScenario {
         let (s, window, project) = (run.s, run.window, run.project)
         try await point.openMenu()
         var started: (workspace: WorkspaceModel, pane: PaneModel)?
-        try await s.step("Choose In new workspace: a workspace with an agent", within: .seconds(30)) {
-            try s.user.press(try s.ui.menuItem("In new workspace", in: window))
+        try await s.step("Choose New workspace: a workspace with an agent", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("New workspace", in: window))
         } expect: {
             let taken = try point.taken()
             let name = try s.found(taken.workspace, "the point's workspace")
@@ -355,8 +365,8 @@ extension InboxScenario {
         try await s.step("Click billing: a submenu asks where") {
             try s.user.press(try s.ui.menuItem("billing", in: window))
         } expect: {
-            _ = try s.ui.menuItem("In new workspace", in: window)
-            let main = try s.ui.menuItem("In main checkout", in: window)
+            _ = try s.ui.menuItem("New workspace", in: window)
+            let main = try s.ui.menuItem("Main checkout", in: window)
             let menus = s.ui.views(in: window).count { $0 is PopupMenu }
             try ScenarioCheckFailure.requireEqual(menus, 2, "the menus open")
             submenu = try s.found(main.window, "the submenu's window")
@@ -389,13 +399,13 @@ extension InboxScenario {
         try await s.step("Click shop: a submenu asks where") {
             try s.user.press(try s.ui.menuItem("shop", in: window))
         } expect: {
-            _ = try s.ui.menuItem("In main checkout", in: window)
+            _ = try s.ui.menuItem("Main checkout", in: window)
         }
         try await s.step(
-            "Choose In main checkout: a tab in shop, and the Inbox stays over billing",
+            "Choose Main checkout: a tab in shop, and the Inbox stays over billing",
             within: .seconds(30)
         ) {
-            try s.user.press(try s.ui.menuItem("In main checkout", in: window))
+            try s.user.press(try s.ui.menuItem("Main checkout", in: window))
         } expect: {
             _ = try s.ui.label("Working in main checkout", in: window)
             _ = try s.ui.button("Go to session", in: window)
@@ -560,7 +570,7 @@ private struct PointOnCard {
     /// Throws unless the point can be taken again: nothing of its agent is left.
     func requireFree() throws {
         try s.check(try point().taken == nil, "“\(title)” free", got: "still taken")
-        let titles = Set(try buttons().map(\.title))
+        let titles = Set(try buttons().map(\.title).filter { $0 != "Details" })
         try ScenarioCheckFailure.requireEqual(titles, ["Start agent", "Add to Backlog"], "the buttons of “\(title)”")
     }
 

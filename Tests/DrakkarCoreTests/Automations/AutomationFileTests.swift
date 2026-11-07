@@ -37,6 +37,24 @@ struct AutomationFileTests {
         #expect(automation.agent == .defaultAgent)
         #expect(automation.model == nil)
         #expect(automation.tools.isEmpty)
+        #expect(automation.tasksAtOnce == Automation.defaultTasksAtOnce)
+    }
+
+    @Test("tasks_at_once is read from 1 to 10, and written only when it is not the default")
+    func tasksAtOnce() throws {
+        let base = #"{"id": "\#(Self.id)", "name": "Logs", "when": {"kind": "manual"}"#
+        for count in [1, 5, 10] {
+            let automation = try Self.parse(base + #", "tasks_at_once": \#(count)}"#)
+            #expect(automation.tasksAtOnce == count)
+            let written = try JSONDecoder().decode(JSONValue.self, from: automation.encoded())
+            #expect(written["tasks_at_once"]?.intValue == (count == 3 ? nil : count))
+        }
+        var automation = try Self.parse(base + "}")
+        #expect(try JSONDecoder().decode(JSONValue.self, from: automation.encoded())["tasks_at_once"] == nil)
+        automation.tasksAtOnce = 3
+        #expect(try JSONDecoder().decode(JSONValue.self, from: automation.encoded())["tasks_at_once"] == nil)
+        let reason = try #require(Self.reason(#", "tasks_at_once": 11"#))
+        #expect(reason.contains("how many tasks run at once") && reason.contains("from 1 to 10"), "\(reason)")
     }
 
     @Test("Every field survives writing and reading")
@@ -61,7 +79,8 @@ struct AutomationFileTests {
                 showInInbox: .always,
                 agent: .claude,
                 model: "sonnet",
-                tools: ["logs.search", "drakkar.start_task"]
+                tools: ["logs.search", "drakkar.start_task"],
+                tasksAtOnce: 7
             )
             let again = try Automation.parse(try automation.encoded())
             #expect(again == automation)
@@ -114,6 +133,10 @@ struct AutomationFileTests {
             (#", "run_first": 5"#, "run_first"),
             (#", "secret_from": []"#, "secret_from"),
             (#", "cost_limit": 5"#, "cost_limit"),
+            (#", "tasks_at_once": 0"#, "tasks_at_once"),
+            (#", "tasks_at_once": 11"#, "tasks_at_once"),
+            (#", "tasks_at_once": 2.5"#, "tasks_at_once"),
+            (#", "tasks_at_once": "3""#, "tasks_at_once"),
         ]
     )
     func wrongValue(members: String, key: String) throws {

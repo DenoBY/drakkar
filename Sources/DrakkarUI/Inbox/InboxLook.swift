@@ -15,11 +15,36 @@ enum InboxMetrics {
     static let rowTop = Scale.length(7)
     static let rowTitle = Scale.length(18)
     static let rowSub = Scale.length(16)
-    static let cardTop = DesignTokens.Space.s16
     static let cardSide = Scale.length(20)
-    static let cardTitleGap = DesignTokens.Space.s10
-    /// The card's column: narrower than a wide window, so lines stay readable, and centred in it.
-    static let textWidth = Scale.length(720)
+    /// An item's column: as wide as this at most, a column width and not a spacing, its left edge where a centred
+    /// column of ``centredWidth`` would begin.
+    static let columnWidth = Scale.length(760)
+    static let centredWidth = Scale.length(720)
+    /// The longest line of an item's text, so that it stays readable.
+    static let textWidth = Scale.length(680)
+    /// Around the column: the top of the area, the least room at the sides, the end of the area.
+    static let recordTop = DesignTokens.Space.s28
+    static let recordSide = DesignTokens.Space.s24
+    static let recordBottom = Scale.length(48)
+    /// The head of an item: context line, 8, title, 12, counts; 16 to what follows, 20 after the counts or a
+    /// warning.
+    static let contextHeight = Scale.length(18)
+    static let contextIcon: CGFloat = 14
+    static let contextGap = DesignTokens.Space.s8
+    /// The line of an `md-h2` title.
+    static let titleLine = Scale.length(26)
+    static let countsGap = DesignTokens.Space.s12
+    static let countsTextGap = DesignTokens.Space.s20
+    static let headGap = DesignTokens.Space.s16
+    static let warningsGap = DesignTokens.Space.s20
+    /// The problems and tasks: 28 under the text, 24 between groups, 12 under a group's head and between cards.
+    static let stackGap = DesignTokens.Space.s28
+    static let sectionGap = DesignTokens.Space.s24
+    static let groupInnerGap = DesignTokens.Space.s12
+    static let problemGap = DesignTokens.Space.s12
+    /// Above and below the line between two tasks.
+    static let taskPadding = DesignTokens.Space.s12
+    static let questionGap = DesignTokens.Space.s20
     static let boxGap = DesignTokens.Space.s16
     static let boxInset = DesignTokens.Space.s4
     static let boxRadius = DesignTokens.Radius.md
@@ -31,24 +56,14 @@ enum InboxMetrics {
     static let decisionGap: CGFloat = 1
     static let boxHeader = Scale.length(26)
     static let statusRow = Scale.length(30)
-    /// Its text starts where the text of a row of decisions does, in from the box's edge.
-    static let problemSide = boxInset + decisionSide
-    static let problemTop = DesignTokens.Space.s10
-    static let problemGap = DesignTokens.Space.s8
-    static let problemActionsGap = DesignTokens.Space.s8
-    static let problemDetailGap = DesignTokens.Space.s10
-    static let detailsChevron: CGFloat = 10
-    static let countsGap = DesignTokens.Space.s4
-    static let groupGap = DesignTokens.Space.s16
-    static let groupBelow = DesignTokens.Space.s6
-    static let secondaryGap = DesignTokens.Space.s8
-    static let statsGap = Scale.length(18)
-    static let logGap = DesignTokens.Space.s8
+    static let detailsChevron: CGFloat = 12
     static let emptyIcon: CGFloat = 40
     static let emptyTextWidth = Scale.length(400)
     static let filterMenuWidth = Scale.length(230)
     static let projectMenuWidth = Scale.length(220)
-    static let placeMenuWidth = Scale.length(180)
+    static let rowMenuWidth = Scale.length(240)
+    /// Wide enough for what each place means on one line.
+    static let placeMenuWidth = Scale.length(300)
     static let barSide = Scale.length(14)
     static let backHeight = Scale.length(20)
 }
@@ -69,35 +84,20 @@ enum InboxFormat {
         return "\(day(date)) \(time(date))"
     }
 
-    /// `38s`, `3m 12s`, `1h 00m`.
+    /// `38s`, `3m 12s`, `1h 05m`, `1h`.
     static func duration(_ seconds: Double) -> String {
         let whole = Int(seconds.rounded())
         if whole < 60 { return "\(whole)s" }
         if whole < 3600 { return "\(whole / 60)m \(String(format: "%02d", whole % 60))s" }
-        return "\(whole / 3600)h \(String(format: "%02d", whole % 3600 / 60))m"
+        let minutes = whole % 3600 / 60
+        return minutes == 0 ? "\(whole / 3600)h" : "\(whole / 3600)h \(String(format: "%02d", minutes))m"
     }
 
-    /// `512 tokens`, `18.4k tokens`.
+    /// `512 tokens`, `18.4k tokens`, `31k tokens`.
     static func tokens(_ count: Int) -> String {
-        count < 1000 ? "\(count) tokens" : "\(String(format: "%.1f", Double(count) / 1000))k tokens"
-    }
-
-    /// `Urgent: 2 · Normal: 8`, the urgent ones in their colour and a count of none left out.
-    static func counts(_ counts: InboxPlanLayout.Counts) -> NSAttributedString {
-        let font = DesignTokens.Text.small.nsFont
-        let parts: [(String, RGBA)] = [
-            counts.urgent > 0 ? ("Urgent: \(counts.urgent)", Theme.Color.statusError) : nil,
-            counts.normal > 0 ? ("Normal: \(counts.normal)", Theme.Color.textMuted) : nil,
-        ].compactMap(\.self)
-        let line = NSMutableAttributedString()
-        for (index, part) in parts.enumerated() {
-            let muted: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
-            if index > 0 { line.append(NSAttributedString(string: " · ", attributes: muted)) }
-            line.append(
-                NSAttributedString(string: part.0, attributes: [.font: font, .foregroundColor: part.1.nsColor])
-            )
-        }
-        return line
+        guard count >= 1000 else { return "\(count) tokens" }
+        let thousands = String(format: "%.1f", Double(count) / 1000)
+        return "\(thousands.hasSuffix(".0") ? String(thousands.dropLast(2)) : thousands)k tokens"
     }
 
     /// When an automation runs next, for the empty Inbox: `tomorrow at 08:00`.

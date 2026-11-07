@@ -89,7 +89,21 @@ struct AutomationRecordsTests {
             ]
         )
         #expect(layout.plain == [0, 6])
-        #expect(layout.counts == .init(urgent: 3, normal: 3))
+        #expect(layout.counts == .init(urgent: 3, high: 0, normal: 3))
+    }
+
+    @Test("In a group high comes after urgent and before normal, each in the report's order, and is counted apart")
+    func highSeverity() {
+        let plan = [
+            InboxPlanPoint(title: "n1", group: "A", severity: .normal),
+            InboxPlanPoint(title: "h1", group: "A", severity: .high),
+            InboxPlanPoint(title: "none", group: "A"),
+            InboxPlanPoint(title: "u1", group: "A", severity: .urgent),
+            InboxPlanPoint(title: "h2", group: "A", severity: .high),
+        ]
+        let layout = InboxPlanLayout(plan: plan)
+        #expect(layout.groups == [.init(name: "A", points: [3, 1, 4, 0, 2])])
+        #expect(layout.counts == .init(urgent: 1, high: 2, normal: 2))
     }
 
     @Test("Counts show only when a point has a severity, count what has none as normal, and don't move when taken")
@@ -100,10 +114,10 @@ struct AutomationRecordsTests {
             InboxPlanPoint(title: "C", severity: .normal),
             InboxPlanPoint(title: "plain"),
         ]
-        #expect(InboxPlanLayout(plan: plan).counts == .init(urgent: 0, normal: 2))
+        #expect(InboxPlanLayout(plan: plan).counts == .init(urgent: 0, high: 0, normal: 2))
         var taken = plan
         taken[1].taken = .init(project: "billing")
-        #expect(InboxPlanLayout(plan: taken).counts == .init(urgent: 0, normal: 2))
+        #expect(InboxPlanLayout(plan: taken).counts == .init(urgent: 0, high: 0, normal: 2))
     }
 
     @Test(
@@ -140,6 +154,7 @@ struct AutomationRecordsTests {
             .digest,
             .failure(reason: "No result after 1 hour", lastOutput: "page 39 of 60"),
             .failure(reason: "Can't start: the setup of billing is not allowed", lastOutput: nil),
+            .failure(reason: "API Error: 403", lastOutput: "{}", errorCode: "network_edge_blocked"),
             .started(InboxStartedTask(title: "Fix", workspace: "fix-it", status: .working)),
         ]
     )

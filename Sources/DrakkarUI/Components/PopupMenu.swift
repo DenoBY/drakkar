@@ -45,6 +45,12 @@ private enum MenuMetrics {
     static let footnoteBottom = Scale.length(2)
     /// How long the pointer rests on a row before its submenu opens, or an open one gives way to it.
     static let submenuHoverDelay: Duration = .milliseconds(200)
+    /// A row with a second line: `padding: 6px 8px`, the title's line, 1, the caption's line.
+    static let twoLineTop = Scale.length(6)
+    static let twoLineTitle = Scale.length(18)
+    static let twoLineGap: CGFloat = 1
+    static let twoLineSubtitle = Scale.length(16)
+    static let twoLineRowHeight = twoLineTop * 2 + twoLineTitle + twoLineGap + twoLineSubtitle
 }
 
 private enum KeyCode {
@@ -119,6 +125,10 @@ package struct MenuItem {
     package var detail: String?
     /// ``detail`` in mono, as copy names are.
     package var monoDetail = false
+    /// A second line under the title, in caption `text-muted` (`text-body` while lit).
+    ///
+    /// It says what the row means, such as `Own copy and branch — merge when it's done`; the row grows to hold it.
+    package var subtitle: String?
     /// The current one of a list, such as the active tab: drawn as the others, as every menu marks only the
     /// row under the pointer; ↑↓ start from it, ↵ picks it while nothing is lit, VoiceOver reads it selected.
     package var isCurrent = false
@@ -690,7 +700,7 @@ package final class PopupMenu: Surface, OverlayMenu {
                 row.frame.origin = NSPoint(x: 0, y: y)
                 row.autoresizingMask = .width
                 rows.append(row)
-                y += Metrics.menuRowHeight
+                y += MenuRowView.height(of: item)
             case .divider:
                 let inset = MenuMetrics.dividerInset
                 let line = view(at: index) { Surface(background: Theme.Color.borderDivider) }
@@ -741,7 +751,7 @@ package final class PopupMenu: Surface, OverlayMenu {
         if let row = made[entryIndex] as? MenuRowView, row.item.isCollapsed == item.isCollapsed { return row }
         made[entryIndex]?.removeFromSuperview()
         let row = MenuRowView(item: item, entryIndex: entryIndex)
-        row.frame = NSRect(x: 0, y: 0, width: width, height: Metrics.menuRowHeight)
+        row.frame = NSRect(x: 0, y: 0, width: width, height: MenuRowView.height(of: item))
         made[entryIndex] = row
         row.onHover = { [weak self, weak row] in
             guard let self, let row, let index = self.rows.firstIndex(where: { $0 === row }) else { return }
@@ -1045,6 +1055,7 @@ final class MenuRowView: Surface {
     var isHighlighted = false {
         didSet {
             background = isLit ? Theme.Color.surfaceSelected : nil
+            subtitle?.color = isLit ? Theme.Color.textBody : Theme.Color.textMuted
             showStar()
         }
     }
@@ -1060,6 +1071,7 @@ final class MenuRowView: Surface {
     private let tagView: MenuTagView?
     private let more: TextLabel?
     private let tick: TextLabel?
+    private let subtitle: TextLabel?
     /// The tooltip over the star.
     private var starTip = ""
     private var starTipTag: NSView.ToolTipTag?
@@ -1134,6 +1146,9 @@ final class MenuRowView: Surface {
         more =
             item.showsMore
             ? TextLabel("›", style: DesignTokens.Text.body, color: disabled ?? Theme.Color.textMuted) : nil
+        subtitle = item.subtitle.map {
+            TextLabel($0, style: DesignTokens.Text.caption, color: disabled ?? Theme.Color.textMuted)
+        }
         tick = item.tick.map {
             let tick = TextLabel(
                 $0 ? "✓" : "",
@@ -1145,7 +1160,7 @@ final class MenuRowView: Surface {
         }
         super.init(cornerRadius: DesignTokens.Radius.sm)
         toolTip = item.hint
-        [disclosure, iconView, title, titleDot, detail, note, tagView, more, tick].compactMap(\.self)
+        [disclosure, iconView, title, titleDot, detail, note, tagView, more, tick, subtitle].compactMap(\.self)
             .forEach(addSubview)
         background = isLit ? Theme.Color.surfaceSelected : nil
         showsPointingHand = item.isEnabled
@@ -1197,72 +1212,88 @@ final class MenuRowView: Surface {
         fatalError("init(coder:) is not supported")
     }
 
+    /// The height of the row of `item`: taller with a second line.
+    static func height(of item: MenuItem) -> CGFloat {
+        item.subtitle == nil ? Metrics.menuRowHeight : MenuMetrics.twoLineRowHeight
+    }
+
     override func layout() {
         super.layout()
-        let height = bounds.height
+        // A row with a second line keeps the rest on the title's line at its top.
+        let top = subtitle == nil ? 0 : MenuMetrics.twoLineTop
+        let height = subtitle == nil ? bounds.height : MenuMetrics.twoLineTitle
         var x = DesignTokens.Space.s8 + item.indent
         if let tick {
-            place(tick, x: x, height: height, width: MenuMetrics.tickColumn)
+            place(tick, x: x, top: top, height: height, width: MenuMetrics.tickColumn)
             x += MenuMetrics.tickColumn + DesignTokens.Space.s8
         }
         if let disclosure {
             let side = MenuMetrics.iconColumn
-            disclosure.frame = NSRect(x: x, y: (height - side) / 2, width: side, height: side)
+            disclosure.frame = NSRect(x: x, y: top + (height - side) / 2, width: side, height: side)
             x += side + (iconView == nil ? DesignTokens.Space.s8 : MenuMetrics.disclosureGap)
         }
         if let iconView {
             let side = MenuMetrics.iconColumn
-            iconView.frame = NSRect(x: x, y: (height - side) / 2, width: side, height: side)
+            iconView.frame = NSRect(x: x, y: top + (height - side) / 2, width: side, height: side)
             if let label = iconView as? TextLabel {
                 let labelHeight = label.fittingSize.height
-                label.frame = NSRect(x: x, y: (height - labelHeight) / 2, width: side, height: labelHeight)
+                label.frame = NSRect(x: x, y: top + (height - labelHeight) / 2, width: side, height: labelHeight)
             }
         }
         if iconView != nil { x += MenuMetrics.iconColumn + DesignTokens.Space.s8 }
         var right = bounds.width - DesignTokens.Space.s8
         if let more {
-            place(more, x: right - MenuMetrics.moreColumn, height: height, width: MenuMetrics.moreColumn)
+            place(more, x: right - MenuMetrics.moreColumn, top: top, height: height, width: MenuMetrics.moreColumn)
             right -= MenuMetrics.moreColumn + DesignTokens.Space.s8
         }
         if let note {
             // A long note gives way to a title up to half the row: `Delete  checked out in a wor…`, not `De…`.
             let titleRoom = max(MenuMetrics.titleReserve, min(title.fittingWidth, (right - x) / 2))
             let width = min(note.fittingWidth, max(0, right - x - titleRoom - DesignTokens.Space.s8))
-            place(note, x: right - width, height: height, width: width)
+            place(note, x: right - width, top: top, height: height, width: width)
             right -= width + DesignTokens.Space.s8
         }
         if let tagView {
             let width = tagView.fittingSize.width
             tagView.frame = NSRect(
                 x: right - width,
-                y: ((height - MenuMetrics.tagHeight) / 2).rounded(),
+                y: top + ((height - MenuMetrics.tagHeight) / 2).rounded(),
                 width: width,
                 height: MenuMetrics.tagHeight
             )
             right -= width + DesignTokens.Space.s8
         }
-        layoutTitle(from: x, to: right, height: height)
+        layoutTitle(from: x, to: right, top: top, height: height)
+        if let subtitle {
+            let width = max(0, bounds.width - DesignTokens.Space.s8 - x)
+            subtitle.frame = NSRect(
+                x: x,
+                y: top + height + MenuMetrics.twoLineGap,
+                width: width,
+                height: MenuMetrics.twoLineSubtitle
+            )
+        }
         if let starTipTag { removeToolTip(starTipTag) }
         starTipTag = starArea.map { addToolTip($0, owner: self, userData: nil) }
     }
 
     /// The title, then its dot and detail right after it; a long title gives way to them.
-    private func layoutTitle(from start: CGFloat, to right: CGFloat, height: CGFloat) {
+    private func layoutTitle(from start: CGFloat, to right: CGFloat, top: CGFloat, height: CGFloat) {
         let gap = DesignTokens.Space.s8
         let dotRoom = titleDot == nil ? 0 : gap + Metrics.dotMedium
         let detailRoom = detail.map { gap + $0.fittingWidth } ?? 0
         guard dotRoom + detailRoom > 0 else {
-            place(title, x: start, height: height, width: max(0, right - start))
+            place(title, x: start, top: top, height: height, width: max(0, right - start))
             return
         }
         let titleWidth = min(title.fittingWidth, max(0, right - start - dotRoom - detailRoom))
-        place(title, x: start, height: height, width: titleWidth)
+        place(title, x: start, top: top, height: height, width: titleWidth)
         var x = start + titleWidth
         if let titleDot {
             x += gap
             titleDot.frame = NSRect(
                 x: x,
-                y: (height - Metrics.dotMedium) / 2,
+                y: top + (height - Metrics.dotMedium) / 2,
                 width: Metrics.dotMedium,
                 height: Metrics.dotMedium
             )
@@ -1270,7 +1301,7 @@ final class MenuRowView: Surface {
         }
         if let detail {
             x += gap
-            place(detail, x: x, height: height, width: min(detail.fittingWidth, max(0, right - x)))
+            place(detail, x: x, top: top, height: height, width: min(detail.fittingWidth, max(0, right - x)))
         }
     }
 

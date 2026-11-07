@@ -40,6 +40,8 @@ final class InboxScreen: FlippedView, InboxCardActions {
         statusBar = InboxStatusBar()
         super.init(frame: .zero)
         list.onSelect = { [weak self] id in self?.select(id) }
+        list.onMenu = { [weak self] id, event in self?.showRowMenu(of: id, at: event) }
+        list.onDelete = { [weak self] id in self?.delete(id) }
         list.onClose = { [weak project] in project?.closeInbox() }
         scroll.drawsBackground = true
         scroll.backgroundColor = Theme.Color.surfaceTerminal.nsColor
@@ -117,7 +119,10 @@ final class InboxScreen: FlippedView, InboxCardActions {
                 hasProjects: !inbox.projectChoices.isEmpty,
                 pointsBeingTaken: Set(inbox.pointsBeingTaken.filter { $0.item == item.id }.map(\.point)),
                 refusals: refusals[item.id] ?? [:],
-                links: links(of: item)
+                links: links(of: item),
+                explanation: store.automations.failureExplanation(of: item),
+                output: store.automations.readableOutput(of: item),
+                queueWait: inbox.queueWait(of: item)
             )
         )
         if hadTerminal { takeKeyboard() }
@@ -213,31 +218,42 @@ final class InboxScreen: FlippedView, InboxCardActions {
 
     func archive(_ item: InboxItem) {
         guard store.inbox.archive(item.id) == .asksFirst else { return }
-        askBeforeStopping(item)
+        askBeforeStopping(item, deleting: false)
     }
 
-    private func askBeforeStopping(_ item: InboxItem) {
-        guard let window, let session = store.inboxPanes.pane(ofItem: item.id) else { return }
-        let confirmation = BusyAgentsDialog(
-            title: "Archive and stop the agent?",
-            consequence: "This agent stops. You can continue its session in the terminal from Archive.",
-            places: [],
-            action: "Archive",
-            extra: [
-                PlaceLine(
-                    agent: session.kind,
-                    name: item.title,
-                    kind: .inbox,
-                    status: session.displayStatus,
-                    word: session.statusWord
-                )
-            ]
-        )
+    /// `Delete`: to the Trash with Undo; a working session or task asks first, as Archive does.
+    private func delete(_ id: UUID) {
+        guard let item = store.inbox.item(id), store.inbox.delete(id) == .asksFirst else { return }
+        askBeforeStopping(item, deleting: true)
+    }
+
+    private func askBeforeStopping(_ item: InboxItem, deleting: Bool) {
+        guard let window, let place = busyPlace(of: item) else { return }
+        let confirmation =
+            deleting
+            ? BusyAgentsDialog(
+                title: "Delete and stop the agent?",
+                consequence: "This agent stops, and the item goes to the Trash.",
+                places: [],
+                action: "Delete",
+                extra: [place]
+            )
+            : BusyAgentsDialog(
+                title: "Archive and stop the agent?",
+                consequence: "This agent stops. You can continue its session in the terminal from Archive.",
+                places: [],
+                action: "Archive",
+                extra: [place]
+            )
         let dialog = confirmation.dialog
         let cancel: () -> Void = { [weak dialog] in dialog?.close() }
         let accept: () -> Void = { [weak dialog, weak self] in
             dialog?.close()
-            self?.store.inbox.archive(item.id, confirmed: true)
+            if deleting {
+                self?.store.inbox.delete(item.id, confirmed: true)
+            } else {
+                self?.store.inbox.archive(item.id, confirmed: true)
+            }
         }
         confirmation.cancel.onPress = cancel
         dialog.onCancel = cancel
@@ -246,8 +262,53 @@ final class InboxScreen: FlippedView, InboxCardActions {
         dialog.show(in: window)
     }
 
+    /// The line of the agent that would stop: the item's session, or the agent of its running task.
+    private func busyPlace(of item: InboxItem) -> PlaceLine? {
+        if let session = store.inboxPanes.pane(ofItem: item.id) {
+            return PlaceLine(
+                agent: session.kind,
+                name: item.title,
+                kind: .inbox,
+                status: session.displayStatus,
+                word: session.statusWord
+            )
+        }
+        guard case .started(let task) = item.kind, task.status == .working || task.status == .needsYou else {
+            return nil
+        }
+        return PlaceLine(
+            agent: store.automations.agent(of: item),
+            name: task.workspace ?? item.title,
+            kind: .workspace,
+            status: task.status == .needsYou ? .needsYou : .working
+        )
+    }
+
     func restore(_ item: InboxItem) {
         store.inbox.restore(item.id)
+    }
+
+    // MARK: - Row menu
+
+    private func showRowMenu(of id: UUID, at event: NSEvent) {
+        guard let window, let item = store.inbox.item(id) else { return }
+        let menu = InboxRowMenu.menu(
+            for: item,
+            hasSession: store.inboxPanes.pane(ofItem: id) != nil,
+            actions: InboxRowMenu.Actions(
+                openTerminal: { [weak self] in
+                    self?.select(id)
+                    self?.openTerminal(of: item)
+                },
+                archive: { [weak self] in self?.archive(item) },
+                restore: { [weak self] in self?.restore(item) },
+                delete: { [weak self] in self?.delete(id) }
+            )
+        )
+        list.showsMenu(of: id, true)
+        menu.show(in: window, anchor: nil, placement: .at(event.locationInWindow)) { [weak self] in
+            self?.list.showsMenu(of: id, false)
+        }
     }
 
     func openTerminal(of item: InboxItem) {
@@ -290,7 +351,7 @@ final class InboxScreen: FlippedView, InboxCardActions {
         take(item, point: point) { try await self.store.inbox.goToAgent(ofItem: item.id, point: point) }
     }
 
-    func add(_ item: InboxItem, point: Int, from button: NSView) {
+    func add(_ item: InboxItem, point: Int, from button: ChromeButton) {
         guard item.projectPath == nil else {
             take(item, point: point) { try await self.store.inbox.addToBacklog(item.id, point: point) }
             return
@@ -310,20 +371,39 @@ final class InboxScreen: FlippedView, InboxCardActions {
         }
     }
 
-    func start(_ item: InboxItem, point: Int, from button: NSView, placement: PopupMenu.Placement) {
+    func start(_ item: InboxItem, point: Int, from button: ChromeButton, placement: PopupMenu.Placement) {
         let start: (URL?, InboxStartPlace) -> Void = { [weak self] project, place in
             self?.take(item, point: point) {
                 try await self?.store.inbox.startAgent(item.id, point: point, project: project, in: place)
             }
         }
-        guard item.projectPath == nil else {
-            guard let window else { return }
-            let menu = InboxStartMenu.places { start(nil, $0) }
-            menu.show(in: window, anchor: button.convert(button.bounds, to: nil), placement: placement)
+        guard let path = item.projectPath else {
+            chooseProject(for: planPoint(point, of: item), from: button, placement: placement) { [weak self] choices in
+                InboxStartMenu.projects(choices, branch: { self?.mainBranch(of: $0) }, pick: start)
+            }
             return
         }
-        chooseProject(for: planPoint(point, of: item), from: button, placement: placement) { choices in
-            InboxStartMenu.projects(choices, pick: start)
+        let root = URL(filePath: path, directoryHint: .isDirectory)
+        let menu = InboxStartMenu.places(
+            in: store.inbox.projectName(atPath: path),
+            branch: mainBranch(of: root)
+        ) { start(nil, $0) }
+        show(menu, from: button, placement: placement)
+    }
+
+    /// What the main checkout of the project at `root` has checked out, `nil` when that is not one branch or the
+    /// project is not open.
+    private func mainBranch(of root: URL) -> String? {
+        guard let project = store.project(at: root), !project.repository.isMultiRepo else { return nil }
+        return project.main.branch
+    }
+
+    /// Shows `menu` under `button`, which stays lit while it is open.
+    private func show(_ menu: PopupMenu, from button: ChromeButton, placement: PopupMenu.Placement) {
+        guard let window else { return }
+        button.isOn = true
+        menu.show(in: window, anchor: button.convert(button.bounds, to: nil), placement: placement) { [weak button] in
+            button?.isOn = false
         }
     }
 
@@ -346,7 +426,7 @@ final class InboxScreen: FlippedView, InboxCardActions {
     /// An automation with no project asks each time: nothing goes anywhere on its own, what the agent suggests neither.
     private func chooseProject(
         for point: InboxPlanPoint?,
-        from button: NSView,
+        from button: ChromeButton,
         placement: PopupMenu.Placement,
         menu: @escaping ([InboxProjectChoice]) -> PopupMenu
     ) {
@@ -356,7 +436,7 @@ final class InboxScreen: FlippedView, InboxCardActions {
             let choices = await store.inbox.projectChoices(for: point)
             // Re-check after await: the card may have gone with its button.
             guard let window, let button, button.window === window else { return }
-            menu(choices).show(in: window, anchor: button.convert(button.bounds, to: nil), placement: placement)
+            show(menu(choices), from: button, placement: placement)
         }
     }
 
@@ -367,6 +447,10 @@ final class InboxScreen: FlippedView, InboxCardActions {
 
     func showTools(of item: InboxItem) {
         store.inbox.showTools(of: item)
+    }
+
+    func showTaskLimit(of item: InboxItem) {
+        store.inbox.showTaskLimit(of: item)
     }
 
     func canTurnOn(_ reason: InboxReasonRow) -> Bool {
@@ -396,30 +480,60 @@ final class InboxScreen: FlippedView, InboxCardActions {
     static let automationsPage = "automations"
 }
 
-/// The menus of `Start agent`: where the agent runs and, for an item with no project, first which project's.
+/// The menus of `Start agent`: where the agent runs, each place with what it means on a second line, and, for an
+/// item with no project, first which project's.
 enum InboxStartMenu {
-    private static func placeEntries(pick: @escaping (InboxStartPlace) -> Void) -> [MenuEntry] {
-        [
-            .item(MenuItem("In new workspace") { pick(.newWorkspace) }),
-            .item(MenuItem("In main checkout") { pick(.mainCheckout) }),
-        ]
+    private static func placeEntries(
+        project: String,
+        branch: String?,
+        pick: @escaping (InboxStartPlace) -> Void
+    ) -> [MenuEntry] {
+        var workspace = MenuItem("New workspace", icon: .workspaces) { pick(.newWorkspace) }
+        workspace.subtitle = "Own copy and branch — merge when it's done"
+        workspace.iconColor = Theme.Color.textMuted
+        var main = MenuItem("Main checkout", icon: .branch) { pick(.mainCheckout) }
+        main.subtitle = "Works right in \(project), on your current branch"
+        main.note = branch
+        main.iconColor = Theme.Color.textMuted
+        return [.item(workspace), .item(main)]
     }
 
     /// Returns the menu of an item with a project: the title of the button says what it is for, so no header.
-    static func places(pick: @escaping (InboxStartPlace) -> Void) -> PopupMenu {
-        PopupMenu(placeEntries(pick: pick), width: InboxMetrics.projectMenuWidth)
+    ///
+    /// - Parameters:
+    ///   - project: The project's name.
+    ///   - branch: What its main checkout has checked out, `nil` when that is not known.
+    ///   - pick: Takes the place picked.
+    /// - Returns: The menu, `New workspace` and `Main checkout`.
+    static func places(
+        in project: String,
+        branch: String?,
+        pick: @escaping (InboxStartPlace) -> Void
+    ) -> PopupMenu {
+        PopupMenu(placeEntries(project: project, branch: branch, pick: pick), width: InboxMetrics.placeMenuWidth)
     }
 
     /// Returns the menu of an item with no project: without one there is no telling whose main checkout it would be.
-    static func projects(_ choices: [InboxProjectChoice], pick: @escaping (URL, InboxStartPlace) -> Void) -> PopupMenu {
+    ///
+    /// - Parameters:
+    ///   - choices: The projects.
+    ///   - branch: What the main checkout of the project at a root has checked out, `nil` when not known.
+    ///   - pick: Takes the project and place picked.
+    /// - Returns: The menu, a row for each project with its places in a submenu.
+    static func projects(
+        _ choices: [InboxProjectChoice],
+        branch: @escaping (URL) -> String?,
+        pick: @escaping (URL, InboxStartPlace) -> Void
+    ) -> PopupMenu {
         var entries: [MenuEntry] = [.header("START AGENT IN")]
         for choice in choices {
             let root = choice.project.root
-            var row = MenuItem(choice.project.name)
+            let name = choice.project.name
+            var row = MenuItem(name)
             row.note = choice.note?.rawValue
             row.showsMore = true
             row.submenu = {
-                PopupMenu(placeEntries { pick(root, $0) }, width: InboxMetrics.placeMenuWidth)
+                places(in: name, branch: branch(root)) { pick(root, $0) }
             }
             entries.append(.item(row))
         }

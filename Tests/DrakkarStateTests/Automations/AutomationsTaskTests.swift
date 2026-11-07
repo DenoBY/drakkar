@@ -60,6 +60,78 @@ struct AutomationsTaskTests {
         #expect(project.workspaces.count == 4)
     }
 
+    // MARK: - Tasks at once
+
+    private func hasWorkspace(_ title: String, _ fixture: AutomationsFixture) -> Bool {
+        fixture.task(title)?.path != nil
+    }
+
+    @Test("The limit is each automation's own: with 1 at once, A2 waits behind A1 while B1 of another starts")
+    func limitByAutomation() async throws {
+        let fixture = try AutomationsFixture()
+        let project = await fixture.harness.open()
+        let (first, runA) = try await fixture.taskAutomation("Logs A", limit: 1)
+        let (_, runB) = try await fixture.taskAutomation("Logs B", limit: 1)
+        try await fixture.askInTurn(["A1", "A2"], run: runA.id)
+        try await fixture.askInTurn(["B1"], run: runB.id)
+
+        #expect(await eventually { hasWorkspace("A1", fixture) && hasWorkspace("B1", fixture) })
+        #expect(fixture.task("A2")?.status == .queued)
+        #expect(project.workspaces.count == 2)
+        let a = try #require(first.automation?.id)
+        #expect(fixture.inbox.taskLimit(of: a) == 1)
+        let queued = try #require(fixture.taskCard("A2"))
+        let wait = try #require(fixture.inbox.queueWait(of: queued))
+        #expect(wait.limit == 1)
+        #expect(wait.running.map(\.task.title) == ["A1"])
+        #expect(fixture.inbox.queueWait(of: try #require(fixture.taskCard("A1"))) == nil)
+        fixture.inbox.showTaskLimit(of: queued)
+        #expect(fixture.automations.automationToShow == AutomationShowRequest(automation: a, page: .general))
+    }
+
+    @Test("An agent saved tasks_at_once 10 and it waits for Allow: the limit stays the allowed one")
+    func limitWaitingForAllow() async throws {
+        let fixture = try AutomationsFixture()
+        _ = await fixture.harness.open()
+        let (entry, run) = try await fixture.taskAutomation("Logs A", limit: 1)
+        try await fixture.askInTurn(["A1", "A2"], run: run.id)
+        #expect(await eventually { hasWorkspace("A1", fixture) })
+
+        var raised = try #require(entry.automation)
+        raised.tasksAtOnce = 10
+        let author = AgentChangeAuthor(agent: .claude, place: "billing", savedAt: Date())
+        let saved = try await fixture.automations.propose([.settings(raised)], in: entry.slug, by: author)
+        #expect(saved.allowRequest != nil)
+        #expect(saved.automation?.tasksAtOnce == 10)
+        await fixture.automations.refresh()
+
+        let id = try #require(entry.automation?.id)
+        #expect(fixture.inbox.taskLimit(of: id) == 1)
+        #expect(fixture.task("A2")?.status == .queued)
+        // After a restart the allowed version is not known: no more than the default.
+        fixture.inbox.allowedTaskLimits = [:]
+        #expect(fixture.inbox.taskLimit(of: id) == Automation.defaultTasksAtOnce)
+    }
+
+    @Test("The limit raised in Settings from 1 to 2 starts the task that waits at once")
+    func limitRaised() async throws {
+        let fixture = try AutomationsFixture()
+        _ = await fixture.harness.open()
+        let (entry, run) = try await fixture.taskAutomation("Logs A", limit: 1)
+        try await fixture.askInTurn(["A1", "A2"], run: run.id)
+        #expect(await eventually { hasWorkspace("A1", fixture) })
+        #expect(fixture.task("A2")?.status == .queued)
+
+        var raised = try #require(entry.automation)
+        raised.tasksAtOnce = 2
+        let shown = try #require(fixture.automations.entry(slug: entry.slug))
+        let saved = try await fixture.automations.edit(entry.slug, shown: shown.hash, edits: [.settings(raised)])
+        #expect(saved.status == .runnable)
+
+        #expect(await eventually { hasWorkspace("A2", fixture) })
+        #expect(fixture.task("A1")?.status == .working)
+    }
+
     @Test("The end of a usage limit leaves a task working and its place taken; Esc's idle frees it as before")
     func limitResetKeepsPlace() async throws {
         let fixture = try AutomationsFixture()
@@ -175,7 +247,7 @@ struct AutomationsTaskTests {
         #expect(project.workspaces.isEmpty)
         #expect(fixture.harness.worktrees.createdOptions.withLock { $0.isEmpty })
         let item = try #require(fixture.inbox.items.first)
-        guard case .failure(let reason, _) = item.kind else {
+        guard case .failure(let reason, _, _) = item.kind else {
             Issue.record("Expected a failure, got \(item.kind)")
             return
         }
@@ -254,7 +326,7 @@ struct AutomationsTaskTests {
         try fixture.askForTask("After the change", run: run.id)
         await fixture.inbox.takeRequests()
         #expect(project.workspaces.isEmpty)
-        guard case .failure(let reason, _)? = fixture.inbox.items.first?.kind else {
+        guard case .failure(let reason, _, _)? = fixture.inbox.items.first?.kind else {
             Issue.record("Expected a failure")
             return
         }
@@ -305,7 +377,7 @@ struct AutomationsTaskTests {
         let project = await fixture.harness.open()
         #expect(project.workspaces.isEmpty)
         let failed = try #require(fixture.inbox.item(item.id))
-        guard case .failure(let reason, _) = failed.kind else {
+        guard case .failure(let reason, _, _) = failed.kind else {
             Issue.record("Expected a failure, got \(failed.kind)")
             return
         }

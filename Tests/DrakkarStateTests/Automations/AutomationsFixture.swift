@@ -156,17 +156,14 @@ struct AutomationsFixture {
             program: "/Applications/Drakkar.app/Contents/MacOS/Drakkar",
             control: control
         )
+        let trashing: FlowTrash = { url in
+            let target = trash.appending(path: UUID().uuidString + "-" + url.lastPathComponent)
+            try FileManager.default.moveItem(at: url, to: target)
+            return target
+        }
         return AutomationServices(
             folder: support,
-            store: FileAutomationStore(
-                folder: support,
-                watcher: FakeWatcher(),
-                trash: { url in
-                    let target = trash.appending(path: UUID().uuidString + "-" + url.lastPathComponent)
-                    try FileManager.default.moveItem(at: url, to: target)
-                    return target
-                }
-            ),
+            store: FileAutomationStore(folder: support, watcher: FakeWatcher(), trash: trashing),
             connections: ConnectionsConfig(folder: support, keychain: keychain),
             background: AutomationBackgroundControl(
                 folder: support,
@@ -180,7 +177,8 @@ struct AutomationsFixture {
             usesStandardFolder: ownsJob,
             client: MCPClient(timeout: .seconds(5)),
             processes: processes,
-            home: base
+            home: base,
+            trash: trashing
         )
     }
 
@@ -197,19 +195,25 @@ struct AutomationsFixture {
     func create(
         _ name: String = "Morning logs",
         projectPath: String? = nil,
-        tools: [String] = []
+        tools: [String] = [],
+        tasksAtOnce: Int = Automation.defaultTasksAtOnce
     ) async throws -> AutomationEntry {
         try await automations.create(
-            Automation(id: UUID(), name: name, projectPath: projectPath, tools: tools),
+            Automation(id: UUID(), name: name, projectPath: projectPath, tools: tools, tasksAtOnce: tasksAtOnce),
             prompt: "Read the logs."
         )
     }
 
-    /// An automation of the project with `drakkar.start_task` on, and a run of it under way.
-    func taskAutomation() async throws -> (entry: AutomationEntry, run: AutomationRun) {
+    /// An automation of the project with `drakkar.start_task` on, `limit` tasks at once, and a run of it under way.
+    func taskAutomation(
+        _ name: String = "Morning logs",
+        limit: Int = Automation.defaultTasksAtOnce
+    ) async throws -> (entry: AutomationEntry, run: AutomationRun) {
         let entry = try await create(
+            name,
             projectPath: harness.root.path(percentEncoded: false),
-            tools: [AutomationInboxTools.startTaskName]
+            tools: [AutomationInboxTools.startTaskName],
+            tasksAtOnce: limit
         )
         let id = try requireValue(entry.automation?.id)
         let run = AutomationRun(id: UUID(), automationID: id, status: .running, startedAt: Date())
@@ -228,6 +232,36 @@ struct AutomationsFixture {
             .startTask(AutomationTaskRequest(runID: run, title: title, prompt: "Do: \(title)")),
             now: Date()
         )
+    }
+
+    /// Asks for each task and has it taken before the next: the queue keeps their order.
+    func askInTurn(_ titles: [String], run: UUID) async throws {
+        for title in titles {
+            try askForTask(title, run: run)
+            await inbox.takeRequests()
+        }
+    }
+
+    /// The card of the task `title`.
+    func taskCard(_ title: String) -> InboxItem? {
+        inbox.items.first { item in
+            guard case .started(let task) = item.kind else { return false }
+            return task.title == title
+        }
+    }
+
+    /// The task `title` as its card has it.
+    func task(_ title: String) -> InboxStartedTask? {
+        guard case .started(let task)? = taskCard(title)?.kind else { return nil }
+        return task
+    }
+
+    /// The Delete of the item `id` told so far.
+    func deletion(of id: UUID) -> InboxDeletion? {
+        told.lazy.compactMap { notice -> InboxDeletion? in
+            if case .inboxDeleted(let deletion) = notice, deletion.item == id { return deletion }
+            return nil
+        }.first
     }
 
     /// The notices told so far, in the windows' stacks or the history.

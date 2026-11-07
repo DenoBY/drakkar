@@ -314,14 +314,16 @@ struct AutomationRunnerTests {
         #expect(record.status == .failed)
         #expect(record.reason == AutomationRunSteps.timeoutReason)
         #expect(fixture.leftBehind.stoppedMarks == [[record.id.uuidString.lowercased()]])
-        guard case .failure(let reason, _)? = try fixture.items(of: entry).first?.kind else {
+        guard case .failure(let reason, _, let code)? = try fixture.items(of: entry).first?.kind else {
             Issue.record("No failure item")
             return
         }
         #expect(reason == AutomationRunSteps.timeoutReason)
+        #expect(code == RunFailureCode.timeout)
+        #expect(code.flatMap(RunFailureExplanation.ofDrakkar)?.title == "Stopped: no result after 1 hour")
     }
 
-    @Test("The agent's own timeout reads the same")
+    @Test("The agent's own timeout reads the same, with the same code")
     func processTimeout() async throws {
         let fixture = try AutomationRunnerFixture()
         let entry = try await fixture.make()
@@ -330,6 +332,81 @@ struct AutomationRunnerTests {
         await fixture.tickUntilFiring(runner)
         await runner.waitForRuns()
         #expect(try fixture.records(of: entry).first?.reason == AutomationRunSteps.timeoutReason)
+        guard case .failure(_, _, let code)? = try fixture.items(of: entry).first?.kind else {
+            Issue.record("No failure item")
+            return
+        }
+        #expect(code == RunFailureCode.timeout)
+    }
+
+    // MARK: - Failure codes and output
+
+    @Test("The real 403 of a blocked network: the item keeps the agent's code, which Claude explains")
+    func blockedNetwork() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let entry = try await fixture.make()
+        fixture.agent.plan(FakeHeadlessAgent.streaming(Array(ClaudeStreamSamples.blockedNetwork.dropFirst())))
+        let runner = fixture.runner()
+        await fixture.tickUntilFiring(runner)
+        await runner.waitForRuns()
+        guard case .failure(let reason, let output, let code)? = try fixture.items(of: entry).first?.kind else {
+            Issue.record("No failure item")
+            return
+        }
+        #expect(reason == ClaudeStreamSamples.blockedText)
+        #expect(code == "network_edge_blocked")
+        #expect(code.flatMap(ClaudeFailureExplanation.of) != nil)
+        #expect(output?.contains(#""api_error":"network_edge_blocked""#) == true)
+        #expect(try fixture.records(of: entry).first?.sessionID == ClaudeStreamSamples.blockedSession)
+    }
+
+    @Test("A code neither Drakkar nor the agent knows is kept, and nothing explains it")
+    func unknownCode() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let entry = try await fixture.make()
+        fixture.agent.plan(FakeHeadlessAgent.failing(reason: "Something new", code: "some_new_gate"))
+        let runner = fixture.runner()
+        await fixture.tickUntilFiring(runner)
+        await runner.waitForRuns()
+        guard case .failure(let reason, _, let code?)? = try fixture.items(of: entry).first?.kind else {
+            Issue.record("No failure item with a code")
+            return
+        }
+        #expect(reason == "Something new")
+        #expect(code == "some_new_gate")
+        #expect(RunFailureExplanation.ofDrakkar(code) == nil)
+        #expect(ClaudeFailureExplanation.of(code) == nil)
+    }
+
+    @Test("Output cut in the middle of a line keeps only whole lines")
+    func wholeLinesOfTail() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let entry = try await fixture.make()
+        let padding = String(repeating: "x", count: 1500)
+        let lines = (0..<6).map { index in
+            #"{"type":"assistant","message":{"content":[{"type":"text","text":"\#(index) \#(padding)"}]}}"#
+        }
+        let output = lines.map { $0 + "\n" }.joined()
+        fixture.agent.plan { _, events in
+            // Pieces of odd sizes, so that the cut falls inside a line.
+            var rest = Data(output.utf8)
+            while !rest.isEmpty {
+                events.yield(.output(Data(rest.prefix(777))))
+                rest = Data(rest.dropFirst(777))
+            }
+            events.yield(.finished(AgentHeadlessResult(isError: true, failureReason: "Broke", exitStatus: 1)))
+        }
+        let runner = fixture.runner()
+        await fixture.tickUntilFiring(runner)
+        await runner.waitForRuns()
+        guard case .failure(_, let tail?, _)? = try fixture.items(of: entry).first?.kind else {
+            Issue.record("No failure item with output")
+            return
+        }
+        let kept = tail.split(separator: "\n").map(String.init)
+        #expect(!kept.isEmpty)
+        #expect(kept.allSatisfy { lines.contains($0) })
+        #expect(kept.last == lines.last)
     }
 
     @Test("Stop stops only this run; Stop all the rest; neither leaves an Inbox item")
@@ -483,7 +560,7 @@ struct AutomationRunnerTests {
         await fixture.tickUntilFiring(runner)
         await runner.waitForRuns()
         #expect(fixture.agent.requests.isEmpty)
-        guard case .failure(let reason, _)? = try fixture.items(of: entry).first?.kind else {
+        guard case .failure(let reason, _, _)? = try fixture.items(of: entry).first?.kind else {
             Issue.record("No failure item")
             return
         }
@@ -755,7 +832,7 @@ struct AutomationRunnerTests {
         await fixture.tickUntilFiring(runner)
         await runner.waitForRuns()
         #expect(fixture.agent.requests.isEmpty)
-        guard case .failure(let reason, let output)? = try fixture.items(of: entry).first?.kind else {
+        guard case .failure(let reason, let output, _)? = try fixture.items(of: entry).first?.kind else {
             Issue.record("No failure item")
             return
         }
@@ -1192,7 +1269,7 @@ struct AutomationRunnerTests {
         await runner.waitForRuns()
         let items = try fixture.items(of: entry)
         #expect(items.count == 1)
-        guard case .failure(let reason, _)? = items.first?.kind else {
+        guard case .failure(let reason, _, _)? = items.first?.kind else {
             Issue.record("No failure item")
             return
         }

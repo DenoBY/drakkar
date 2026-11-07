@@ -79,7 +79,8 @@ final class ConnectionsHarnessFixture {
             usesStandardFolder: false,
             client: MCPClient(),
             processes: runner,
-            home: home
+            home: home,
+            trash: FileFlowStore.trash(into: home.appending(path: "Trash", directoryHint: .isDirectory))
         )
     }
 

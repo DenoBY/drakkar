@@ -234,6 +234,44 @@ package struct InboxFolder: Sendable {
         unlink(file(of: id).path(percentEncoded: false))
     }
 
+    /// Moves an item's file to the Trash, under the folder's lock: a change on its way would write it back.
+    ///
+    /// - Parameters:
+    ///   - id: The item.
+    ///   - trash: Moves a file to the Trash and says where it went.
+    /// - Returns: Where the Trash holds it; `nil` when there was no file.
+    /// - Throws: `PersistenceError.writeFailed`.
+    package func trash(_ id: UUID, with trash: FlowTrash) async throws(PersistenceError) -> URL? {
+        let lock = await takeLock()
+        defer { release(lock) }
+        let file = file(of: id)
+        guard FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else { return nil }
+        do {
+            return try trash(file)
+        } catch {
+            throw .writeFailed(path: file.path(percentEncoded: false), reason: error.localizedDescription)
+        }
+    }
+
+    /// Brings back an item's file ``trash(_:with:)`` moved, unless a file of that item is there again.
+    ///
+    /// - Parameters:
+    ///   - id: The item.
+    ///   - trashed: Where the Trash holds it.
+    /// - Throws: `PersistenceError.writeFailed` when the Trash no longer holds it.
+    package func restore(_ id: UUID, from trashed: URL) async throws(PersistenceError) {
+        let lock = await takeLock()
+        defer { release(lock) }
+        let file = file(of: id)
+        guard !FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else { return }
+        do {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: trashed, to: file)
+        } catch {
+            throw .writeFailed(path: file.path(percentEncoded: false), reason: error.localizedDescription)
+        }
+    }
+
     private func read(_ file: URL) -> InboxItem? {
         let data = AutomationRequestFolder.readRegularFile(
             atPath: file.path(percentEncoded: false),

@@ -559,12 +559,19 @@ struct SettingsSelect: View {
             if isOpen && isEnabled && !liftsList { openList }
         }
         .anchorPreference(key: LiftedSettingsListKey.self, value: .bounds) { field in
-            isOpen && isEnabled && liftsList ? LiftedSettingsList(field: field, list: AnyView(openList)) : nil
+            isOpen && isEnabled && liftsList
+                ? LiftedSettingsList(field: field, list: AnyView(liftedList), opensAbove: opensAbove) : nil
         }
     }
 
     private var openList: some View {
         list.offset(y: (height + DesignTokens.Space.s4) * (opensAbove ? -1 : 1))
+            .closesOnEscape { isOpen = false }
+    }
+
+    /// The list drawn over the scroll view: under the field from its top, or placed over it by the drawer.
+    private var liftedList: some View {
+        list.offset(y: opensAbove ? 0 : height + DesignTokens.Space.s4)
             .closesOnEscape { isOpen = false }
     }
 
@@ -696,6 +703,8 @@ struct SettingsSelect: View {
 struct LiftedSettingsList {
     var field: Anchor<CGRect>
     var list: AnyView
+    /// The list ends over the field rather than hanging under it.
+    var opensAbove = false
 }
 
 private struct LiftedSettingsListKey: PreferenceKey {
@@ -707,7 +716,8 @@ private struct LiftedSettingsListKey: PreferenceKey {
 }
 
 extension EnvironmentValues {
-    /// True in a scroll view whose ``SettingsSelect``s hang their lists out of it, from the field's top left.
+    /// True in a scroll view whose ``SettingsSelect``s hang their lists out of it, from the field's top left, or
+    /// over the field for one that opens above.
     @Entry var liftsSettingsLists = false
 }
 
@@ -718,7 +728,13 @@ extension View {
             if let lifted {
                 GeometryReader { area in
                     let field = area[lifted.field]
-                    lifted.list.offset(x: field.minX, y: field.minY)
+                    if lifted.opensAbove {
+                        lifted.list
+                            .frame(height: max(0, field.minY - DesignTokens.Space.s4), alignment: .bottom)
+                            .offset(x: field.minX)
+                    } else {
+                        lifted.list.offset(x: field.minX, y: field.minY)
+                    }
                 }
             }
         }

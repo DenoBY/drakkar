@@ -102,7 +102,7 @@ struct AutomationRunnerMCPTests {
             let answer = try await server.send("tools/list")
             let tools = answer["result"]?["tools"]?.arrayValue ?? []
             let report = tools.first { $0["name"]?.stringValue == AutomationInboxTools.report }
-            return report?["inputSchema"]?["properties"]?["plan"]?["items"]?["properties"]
+            return report?["inputSchema"]?["properties"]?["tasks"]?["items"]?["properties"]
         }
         let fixture = try AutomationRunnerFixture()
         let noProject = try await schema(try await Server(fixture: fixture))
@@ -124,7 +124,7 @@ struct AutomationRunnerMCPTests {
             [
                 "title": "Errors in billing",
                 "body": "See below.",
-                "plan": [
+                "tasks": [
                     [
                         "title": "Fix the job",
                         "detail": "It fails at 3am.",
@@ -168,7 +168,7 @@ struct AutomationRunnerMCPTests {
             AutomationInboxTools.report,
             [
                 "title": "Prod",
-                "plan": [
+                "tasks": [
                     [
                         "title": "MySQL is open",
                         "detail": "All of it.",
@@ -213,13 +213,35 @@ struct AutomationRunnerMCPTests {
         let server = try await Server(fixture: fixture)
         let answer = try await server.call(
             AutomationInboxTools.report,
-            ["title": "Prod", "plan": [["title": "MySQL is open", "severity": severity]]]
+            ["title": "Prod", "tasks": [["title": "MySQL is open", "severity": severity]]]
         )
         #expect(answer.isError)
         #expect(answer.text.contains("severity"))
-        #expect(answer.text.contains("urgent or normal"))
+        #expect(answer.text.contains("must be urgent, high or normal"))
         #expect(try fixture.items(of: server.entry).isEmpty)
         #expect(!fixture.runs.wasReported(server.run))
+    }
+
+    @Test("A report from before `tasks` sends them as `plan`, and they come out the same; `tasks` wins over it")
+    func reportOldPlan() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let server = try await Server(fixture: fixture)
+        let points: JSONValue = [["title": "Fix the job", "detail": "It fails at 3am.", "severity": "high"]]
+        _ = try await server.call(AutomationInboxTools.report, ["title": "Old", "plan": points])
+        _ = try await server.call(
+            AutomationInboxTools.report,
+            ["title": "Both", "tasks": [["title": "New one"]], "plan": points]
+        )
+        let items = try fixture.items(of: server.entry)
+        let old = try #require(items.first { $0.title == "Old" })
+        #expect(
+            old.kind
+                == .report(
+                    plan: [InboxPlanPoint(title: "Fix the job", detail: "It fails at 3am.", severity: .high)],
+                    startedTasks: []
+                )
+        )
+        #expect(items.first { $0.title == "Both" }?.planPoints.map(\.title) == ["New one"])
     }
 
     @Test("The tool tells the agent what each field is for, with no agent's name in it")
@@ -229,12 +251,19 @@ struct AutomationRunnerMCPTests {
         let answer = try await server.send("tools/list")
         let tools = answer["result"]?["tools"]?.arrayValue ?? []
         let report = try #require(tools.first { $0["name"]?.stringValue == AutomationInboxTools.report })
-        let point = try #require(report["inputSchema"]?["properties"]?["plan"]?["items"]?["properties"])
-        for field in ["group", "severity", "tag", "summary", "solution", "detail", "title"] {
-            #expect(point[field]?["description"]?.stringValue?.isEmpty == false, "\(field)")
+        let properties = try #require(report["inputSchema"]?["properties"])
+        let point = try #require(properties["tasks"]?["items"]?["properties"])
+        for field in ["group", "severity", "tag", "summary", "solution", "detail", "title", "repositories"] {
+            let description = point[field]?["description"]?.stringValue ?? ""
+            #expect(!description.isEmpty && !description.contains("\n"), "\(field)")
         }
-        #expect(point["severity"]?["enum"]?.arrayValue?.compactMap(\.stringValue) == ["urgent", "normal"])
+        for field in ["title", "body", "tasks", "kind"] {
+            #expect(properties[field]?["description"]?.stringValue?.contains("\n") == false, "\(field)")
+        }
+        #expect(properties["plan"] == nil)
+        #expect(point["severity"]?["enum"]?.arrayValue?.compactMap(\.stringValue) == ["urgent", "high", "normal"])
         #expect(report["inputSchema"]?["required"]?.arrayValue?.compactMap(\.stringValue) == ["title"])
+        #expect(report["description"]?.stringValue?.lowercased().contains("plan") == false)
         let everything = "\(report)".lowercased()
         #expect(!everything.contains("claude"))
     }

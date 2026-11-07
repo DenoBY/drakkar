@@ -26,7 +26,8 @@ struct AutomationRunOutcome: Sendable {
         case done
         /// `Run first` printed nothing, so the agent did not start.
         case nothingToDo
-        case failed(reason: String)
+        /// `code` names the kind of failure, as the agent or ``RunFailureCode`` does; `nil` for one without a name.
+        case failed(reason: String, code: String? = nil)
         /// The folder changed: the next step did not go, and the automation waits for Allow.
         case waitsForAllow(reason: String)
         /// The task was cancelled; who did it knows why.
@@ -41,8 +42,10 @@ struct AutomationRunOutcome: Sendable {
     var isError = false
     var deniedTools: [String] = []
     var lastText: String?
-    /// The end of what the run printed.
+    /// The end of what the run printed, in whole lines.
     var outputTail = Data()
+    /// Whether the bytes that come next go on a line whose start ``outputTail`` lost.
+    var tailIsCut = false
     /// The environment it ran with, `nil` when it was not read.
     var environment: [String: String]?
 }
@@ -76,7 +79,7 @@ struct AutomationRunSteps: Sendable {
 
     private enum StepEnd: Error {
         case nothingToDo
-        case failed(String)
+        case failed(String, code: String? = nil)
         case waits(String)
     }
 
@@ -114,8 +117,8 @@ struct AutomationRunSteps: Sendable {
             try await run(context, into: &outcome, onSession: onSession)
         } catch StepEnd.nothingToDo {
             outcome.end = .nothingToDo
-        } catch StepEnd.failed(let reason) {
-            outcome.end = Task.isCancelled ? .cancelled : .failed(reason: reason)
+        } catch StepEnd.failed(let reason, let code) {
+            outcome.end = Task.isCancelled ? .cancelled : .failed(reason: reason, code: code)
         } catch StepEnd.waits(let reason) {
             outcome.end = .waitsForAllow(reason: reason)
         } catch {
@@ -382,7 +385,7 @@ struct AutomationRunSteps: Sendable {
                 }
             }
         } catch ProcessError.timedOut {
-            throw StepEnd.failed(Self.timeoutReason)
+            throw StepEnd.failed(Self.timeoutReason, code: RunFailureCode.timeout)
         } catch {
             throw StepEnd.failed("\(script) could not run: \(error)")
         }
@@ -407,7 +410,17 @@ struct AutomationRunSteps: Sendable {
         runs.appendOutput(chunk, of: run)
         outcome.outputTail.append(chunk)
         if outcome.outputTail.count > Self.tailLimit {
-            outcome.outputTail = Data(outcome.outputTail.suffix(Self.tailLimit))
+            let start = outcome.outputTail.endIndex - Self.tailLimit
+            outcome.tailIsCut = outcome.tailIsCut || outcome.outputTail[start - 1] != UInt8(ascii: "\n")
+            outcome.outputTail = Data(outcome.outputTail[start...])
+        }
+        // A piece of a line reads as nothing, and a piece of JSON as noise: the tail starts at a whole line.
+        guard outcome.tailIsCut else { return }
+        if let newline = outcome.outputTail.firstIndex(of: UInt8(ascii: "\n")) {
+            outcome.outputTail = Data(outcome.outputTail[outcome.outputTail.index(after: newline)...])
+            outcome.tailIsCut = false
+        } else {
+            outcome.outputTail = Data()
         }
     }
 
@@ -480,7 +493,7 @@ struct AutomationRunSteps: Sendable {
         } catch let refusal as AgentHeadlessRefusal {
             throw StepEnd.failed(refusal.description)
         } catch ProcessError.timedOut {
-            throw StepEnd.failed(Self.timeoutReason)
+            throw StepEnd.failed(Self.timeoutReason, code: RunFailureCode.timeout)
         } catch {
             throw StepEnd.failed("\(automation.agent.name) stopped: \(error)")
         }
@@ -503,7 +516,10 @@ struct AutomationRunSteps: Sendable {
         outcome.deniedTools = final.permissionDenials
         outcome.lastText = final.lastText
         if final.isError {
-            throw StepEnd.failed(final.failureReason ?? "\(automation.agent.name) reported a failure.")
+            throw StepEnd.failed(
+                final.failureReason ?? "\(automation.agent.name) reported a failure.",
+                code: final.failureCode
+            )
         }
     }
 

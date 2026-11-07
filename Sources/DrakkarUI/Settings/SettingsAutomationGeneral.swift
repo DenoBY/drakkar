@@ -100,6 +100,7 @@ struct AutomationGeneralFields: View {
             runAfterRow
             showRow
             agentRow
+            tasksAtOnceRow
         }
         .padding(
             EdgeInsets(
@@ -118,6 +119,7 @@ struct AutomationGeneralFields: View {
         width: CGFloat,
         listWidth: CGFloat? = nil,
         monoLabels: Bool = false,
+        opensAbove: Bool = false,
         pick: @escaping (String) -> Void
     ) -> some View {
         let id = "automations.select.\(label)"
@@ -129,6 +131,7 @@ struct AutomationGeneralFields: View {
             compact: true,
             ticksCurrent: true,
             monoLabels: monoLabels,
+            opensAbove: opensAbove,
             isOpen: Binding(
                 get: { model.openMenu == id },
                 set: { model.openMenu = $0 ? id : nil }
@@ -484,8 +487,11 @@ struct AutomationGeneralFields: View {
     private var agentRow: some View {
         AutomationFieldRow(label: "Agent") {
             HStack(spacing: FlowsSettingsMetrics.controlGap) {
-                Text.agentMark(automation.agent, font: fonts.nsFont(DesignTokens.Text.body, size: SettingsMetrics.fieldFont))
-                    .font(fonts.field)
+                Text.agentMark(
+                    automation.agent,
+                    font: fonts.nsFont(DesignTokens.Text.body, size: SettingsMetrics.fieldFont)
+                )
+                .font(fonts.field)
                 Text(automation.agent.name).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
                 select(
                     "Model",
@@ -498,6 +504,26 @@ struct AutomationGeneralFields: View {
                 }
             }
             .frame(minHeight: DesignTokens.Size.control)
+        }
+    }
+
+    // MARK: - Tasks at once
+
+    private var tasksAtOnceRow: some View {
+        AutomationFieldRow(label: "Tasks at once") {
+            select(
+                "Tasks at once",
+                options: AutomationsPage.tasksAtOnceOptions,
+                selected: "\(automation.tasksAtOnce)",
+                width: AutomationsMetrics.tasksAtOnceWidth,
+                listWidth: AutomationsMetrics.tasksAtOnceListWidth,
+                // The last field of the page: a list of ten under it would run past the window's bottom.
+                opensAbove: true
+            ) { id in
+                guard let count = Int(id) else { return }
+                ui.change(slug) { $0.tasksAtOnce = count }
+            }
+            AutomationHint(text: "Tasks this automation starts run this many at a time; the rest wait in the Inbox.")
         }
     }
 }

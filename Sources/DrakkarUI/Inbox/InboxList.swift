@@ -11,6 +11,10 @@ final class InboxListColumn: Surface {
     var onSelect: ((UUID) -> Void)?
     /// Esc.
     var onClose: (() -> Void)?
+    /// A right click on a row.
+    var onMenu: ((UUID, NSEvent) -> Void)?
+    /// ⌘⌫ on the selected item.
+    var onDelete: ((UUID) -> Void)?
     private let head = Surface()
     private let segments = SegmentedControl([Segment("Inbox"), Segment("Archive")], selectedIndex: 0, size: .compact)
     private let shown = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
@@ -50,7 +54,7 @@ final class InboxListColumn: Surface {
     /// Shows the list as the store has it.
     func render() {
         let inbox = store.inbox
-        segments.setTitle(inbox.askingCount > 0 ? "Inbox \(inbox.askingCount)" : "Inbox", at: 0)
+        segments.setCount(inbox.askingCount > 0 ? inbox.askingCount : nil, at: 0)
         segments.selectedIndex = inbox.view == .inbox ? 0 : 1
         renderChip()
         let items = inbox.visibleItems
@@ -63,6 +67,7 @@ final class InboxListColumn: Surface {
                     let new = InboxRowView()
                     let id = item.id
                     new.onPress = { [weak self] in self?.onSelect?(id) }
+                    new.onMenu = { [weak self] event in self?.onMenu?(id, event) }
                     rows.addSubview(new)
                     return new
                 }()
@@ -80,6 +85,11 @@ final class InboxListColumn: Surface {
         rowViews = kept
         order = items.map(\.id)
         needsLayout = true
+    }
+
+    /// Lights the row of `id` while its menu is open.
+    func showsMenu(of id: UUID, _ isOpen: Bool) {
+        rowViews[id]?.isMenuOpen = isOpen
     }
 
     private func placeName(of item: InboxItem) -> String {
@@ -156,17 +166,25 @@ final class InboxListColumn: Surface {
     }
 
     private func key(_ event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
         switch event.keyCode {
-        case 53:
+        case BacklogKey.escape:
             onClose?()
-        case 125:
+        case BacklogKey.down:
             move(by: 1)
-        case 126:
+        case BacklogKey.up:
             move(by: -1)
+        case BacklogKey.delete where flags == .command:
+            deleteSelected()
         default:
             return false
         }
         return true
+    }
+
+    private func deleteSelected() {
+        guard let id = store.inbox.selectedID, order.contains(id) else { return }
+        onDelete?(id)
     }
 
     private func move(by step: Int) {
@@ -230,6 +248,15 @@ private final class InboxRowsView: FlippedView {
         if onKey?(event) != true { super.keyDown(with: event) }
     }
 
+    // ⌘⌫ is a key equivalent: the menu's Delete of the trees would take it before `keyDown`.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        guard window?.firstResponder === self, flags == .command, event.keyCode == BacklogKey.delete else {
+            return super.performKeyEquivalent(with: event)
+        }
+        return onKey?(event) == true
+    }
+
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
     }
@@ -240,6 +267,15 @@ final class InboxRowView: PressControl {
     var isSelected = false {
         didSet { if isSelected != oldValue { restyle() } }
     }
+    /// A right click, or ⌃-click.
+    var onMenu: ((NSEvent) -> Void)?
+    /// Lit while its menu is open, so the menu shows which row it is for; the pointer alone lights nothing:
+    /// a second fill next to the chosen row reads as a second choice.
+    var isMenuOpen = false {
+        didSet { needsDisplay = true }
+    }
+    /// A ⌃-click opened the menu: its release is no click.
+    private var swallowsMouseUp = false
     private let dot = StatusDotView(diameter: Metrics.dotLarge)
     private let title = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textBody)
     private let time = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
@@ -297,13 +333,47 @@ final class InboxRowView: PressControl {
         needsDisplay = true
     }
 
-    override func mouseEntered(with event: NSEvent) {
-        super.mouseEntered(with: event)
-        needsDisplay = true
+    override func mouseDown(with event: NSEvent) {
+        swallowsMouseUp = event.modifierFlags.contains(.control)
+        if swallowsMouseUp { rightMouseDown(with: event) }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if swallowsMouseUp {
+            swallowsMouseUp = false
+            return
+        }
+        super.mouseUp(with: event)
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        onMenu?(event)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? { nil }
+
+    override func accessibilityPerformShowMenu() -> Bool {
+        guard let window else { return false }
+        let point = convert(NSPoint(x: bounds.midX, y: bounds.maxY), to: nil)
+        guard
+            let event = NSEvent.mouseEvent(
+                with: .rightMouseDown,
+                location: point,
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: 1
+            )
+        else { return false }
+        onMenu?(event)
+        return true
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let fill = isSelected ? Theme.Color.surfaceSelected : (hovering ? Theme.Color.surfaceSelectedInactive : nil)
+        let fill = isSelected ? Theme.Color.surfaceSelected : (isMenuOpen ? Theme.Color.surfaceSelectedInactive : nil)
         guard let fill else { return }
         fill.nsColor.setFill()
         let radius = DesignTokens.Radius.sm
@@ -333,5 +403,48 @@ final class InboxRowView: PressControl {
             height: Dims.rowSub,
             width: right - x
         )
+    }
+}
+
+/// The right-click menu of a row: in the Inbox `Continue in terminal` for an item with a session and `Archive`, in
+/// Archive `Restore to Inbox`; then `Delete ⌘⌫`, which goes to the Trash with Undo.
+enum InboxRowMenu {
+    /// What its items do.
+    struct Actions {
+        var openTerminal: () -> Void
+        var archive: () -> Void
+        var restore: () -> Void
+        var delete: () -> Void
+    }
+
+    /// Returns the items of the menu of `item`.
+    ///
+    /// - Parameters:
+    ///   - item: The row's item.
+    ///   - hasSession: Its session is open in the Inbox.
+    ///   - actions: What the items do.
+    /// - Returns: The items, a divider before `Delete`.
+    static func entries(for item: InboxItem, hasSession: Bool, actions: Actions) -> [MenuEntry] {
+        func row(_ title: String, _ icon: Icon, key: String? = nil, _ action: @escaping () -> Void) -> MenuEntry {
+            var row = MenuItem(title, icon: icon, key: key, action: action)
+            row.iconColor = Theme.Color.textMuted
+            return .item(row)
+        }
+        var entries: [MenuEntry] = []
+        if item.archivedAt != nil {
+            entries.append(row("Restore to Inbox", .rollback, actions.restore))
+        } else {
+            if !InboxCardView.isWithoutSession(item) {
+                let title = hasSession ? "Back to terminal" : "Continue in terminal"
+                entries.append(row(title, .terminal, actions.openTerminal))
+            }
+            entries.append(row("Archive", .archive, actions.archive))
+        }
+        return entries + [.divider, row("Delete", .trash, key: "⌘⌫", actions.delete)]
+    }
+
+    /// Returns the menu of `item`.
+    static func menu(for item: InboxItem, hasSession: Bool, actions: Actions) -> PopupMenu {
+        PopupMenu(entries(for: item, hasSession: hasSession, actions: actions), width: InboxMetrics.rowMenuWidth)
     }
 }

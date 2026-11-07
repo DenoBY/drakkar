@@ -14,12 +14,21 @@ struct ClaudeHeadlessStreamTests {
         return parser.finish(exitStatus: exitStatus, errorOutput: Data(errorOutput.utf8))
     }
 
-    @Test("A line of the output reads for a person: what the agent said and called, a script's line as it is")
+    @Test("A line of the output reads for a person: the start, what the agent said and called, the end, a script's")
     func readableLines() {
-        let read = { (line: String) in ClaudeStreamParser.readableLines(of: Data(line.utf8)) }
+        let read = { (line: String) in ClaudeStreamParser.readableLines(of: Data(line.utf8)).map(\.text) }
         #expect(read("2 new messages") == ["2 new messages"])
-        #expect(read(#"{"type":"system","subtype":"init","session_id":"\#(session)"}"#).isEmpty)
-        #expect(read(#"{"type":"result","subtype":"success","is_error":false}"#).isEmpty)
+        #expect(read(#"{"type":"system","subtype":"init","session_id":"\#(session)"}"#) == ["session started"])
+        #expect(read(#"{"type":"system","subtype":"hook_started"}"#).isEmpty)
+        #expect(read(#"{"type":"result","subtype":"success","is_error":false}"#) == ["run ended"])
+        #expect(
+            read(#"{"type":"result","is_error":false,"usage":{"input_tokens":18000,"output_tokens":420}}"#)
+                == ["run ended · 18.4k tokens"]
+        )
+        #expect(read(#"{"type":"result","subtype":"error_max_turns","is_error":false}"#) == ["run ended with an error"])
+        let untyped =
+            #"{"type":"assistant","is_api_error_message":true,"message":{"content":[{"type":"text","text":"x"}]}}"#
+        #expect(read(untyped) == ["x"])
         let parts = { (part: String) in #"{"type":"assistant","message":{"content":[\#(part)]}}"# }
         #expect(read(parts(#"{"type":"text","text":"One\nTwo"}"#)) == ["One", "Two"])
         #expect(
@@ -244,5 +253,79 @@ struct ClaudeHeadlessStreamTests {
                 + denials.joined(separator: ",") + "]}"
         ])
         #expect(result.permissionDenials == ["bash", "web-fetch", "web-search", "subagents"])
+    }
+
+    // MARK: - Failure codes
+
+    @Test("The real 403 of a blocked network: the code of its result, an explanation, and lines a person reads")
+    func blockedNetwork() throws {
+        let result = parse(ClaudeStreamSamples.blockedNetwork)
+        #expect(result.isError)
+        #expect(result.failureReason == ClaudeStreamSamples.blockedText)
+        #expect(result.failureCode == "network_edge_blocked")
+        #expect(result.sessionID == ClaudeStreamSamples.blockedSession)
+
+        let explanation = try #require(ClaudeFailureExplanation.of("network_edge_blocked"))
+        #expect(explanation.title == "Network blocked before Anthropic’s API (HTTP 403)")
+        #expect(explanation.whatToDo == "Check your VPN or network and run again.")
+        #expect(explanation.link?.title == "Supported regions")
+        #expect(explanation.link?.url.absoluteString == "https://anthropic.com/supported-countries")
+
+        let lines = ClaudeStreamSamples.blockedNetwork.flatMap { ClaudeStreamParser.readableLines(of: Data($0.utf8)) }
+        #expect(
+            lines.map(\.text) == [
+                "Collect file: /tmp/automations/check/data/collect-2026-11-06-1242.md",
+                "session started · model claude-opus-5-5",
+                "API response: 403 network_edge_blocked",
+                "run ended with an error · 0 tokens",
+            ]
+        )
+        #expect(lines.map(\.errorText) == [nil, nil, "403 network_edge_blocked", nil])
+        #expect(lines.map(\.kind) == [.output, .sessionStart, .output, .output])
+    }
+
+    @Test("An API error marks its status and code as the error only when it names a code")
+    func apiErrorPart() {
+        let read = { (fields: String) in
+            let line = #"{"type":"assistant","is_api_error_message":true,\#(fields)}"#
+            return ClaudeStreamParser.readableLines(of: Data(line.utf8))
+        }
+        let coded = read(#""api_error":"overloaded_error""#)
+        #expect(coded.map(\.text) == ["API response: overloaded_error"])
+        #expect(coded.map(\.errorText) == ["overloaded_error"])
+        let statusOnly = read(#""api_error_status":529"#)
+        #expect(statusOnly.map(\.text) == ["API response: 529"])
+        #expect(statusOnly.map(\.errorText) == [nil])
+        let notACode = read(#""api_error_status":500,"api_error":"Something broke!""#)
+        #expect(notACode.map(\.text) == ["API response: 500 Something broke!"])
+        #expect(notACode.map(\.errorText) == [nil])
+    }
+
+    @Test("An unknown code is kept but not explained; one that isn't a code, and a success, have none")
+    func unknownCode() {
+        let unknown = parse(ClaudeStreamSamples.failure(code: "some_new_gate"))
+        #expect(unknown.failureCode == "some_new_gate")
+        #expect(ClaudeFailureExplanation.of("some_new_gate") == nil)
+        #expect(parse(ClaudeStreamSamples.failure(code: "Not a code!")).failureCode == nil)
+        #expect(parse([#"{"type":"result","is_error":false,"api_error":"network_edge_blocked"}"#]).failureCode == nil)
+    }
+
+    @Test("A result without a code takes the code of the last API error the agent was told")
+    func codeOfMessage() {
+        let code = #""api_error":"network_edge_blocked","#
+        let lines = ClaudeStreamSamples.blockedNetwork.map {
+            $0.contains(#""type":"result""#) ? $0.replacingOccurrences(of: code, with: "") : $0
+        }
+        #expect(!lines[3].contains("network_edge_blocked\""))
+        #expect(parse(lines).failureCode == "network_edge_blocked")
+    }
+
+    @Test("The usage limits are explained, without a page to open")
+    func usageLimits() {
+        for code in [ClaudeFailureExplanation.usageLimitReached, ClaudeFailureExplanation.modelRequiresUsageCredits] {
+            let explanation = ClaudeFailureExplanation.of(code)
+            #expect(explanation?.whatToDo != nil, "\(code)")
+            #expect(explanation?.link == nil, "\(code)")
+        }
     }
 }

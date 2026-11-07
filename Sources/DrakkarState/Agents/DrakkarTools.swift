@@ -54,7 +54,8 @@ final class DrakkarTools: MCPToolHandler {
     private static func scratchInstructions(projects: String) -> String {
         "You are running inside Drakkar, in Scratch: away from any project, so there is no \"this project\" here and "
             + "Drakkar has no workspaces for you. Drakkar's tools reach all the automations of this Mac, its "
-            + "connections, the flows and the backlog of any project. \(projects)"
+            + "connections, the flows and the backlog of any project. \(projects)\n"
+            + AgentWorkspaceBroker.automationGuideLine
     }
 
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {

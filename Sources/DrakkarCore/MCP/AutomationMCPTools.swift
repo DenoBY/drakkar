@@ -12,14 +12,15 @@ package enum AutomationMCPTools {
     package static let automationRun = "automation_run"
     package static let automationResult = "automation_result"
     package static let automationRuns = "automation_runs"
+    package static let automationGuide = "automation_guide"
     package static let connectionSave = "connection_save"
     package static let connectionList = "connection_list"
     package static let connectionDelete = "connection_delete"
 
     /// Every automation and connection tool name.
     package static let names: Set<String> = [
-        automationSave, automationList, automationRun, automationResult, automationRuns, connectionSave,
-        connectionList, connectionDelete,
+        automationSave, automationList, automationRun, automationResult, automationRuns, automationGuide,
+        connectionSave, connectionList, connectionDelete,
     ]
 
     /// How many runs `automation_runs` lists without `limit`.
@@ -40,19 +41,11 @@ package enum AutomationMCPTools {
     /// The arguments `automation_save` takes from any agent.
     package static let saveKeys: Set<String> = [
         "automation", "name", "prompt", "when", "missed_within_hours", "run_first", "run_after", "secret_from",
-        "show_in_inbox", "model", "tools", "files", "delete_files",
+        "show_in_inbox", "model", "tools", "tasks_at_once", "files", "delete_files",
     ]
 
-    private static let onlyWhenAsked = " Use only when the user asks for an automation or for a change to one."
-    private static let allowNote =
-        " It is saved in a folder on this Mac, not in your branch or the repository, and neither its new nor its old "
-        + "version runs until the user clicks Allow in Settings › Automations. You, the agent, can't allow it: name "
-        + "where to allow it and stop; run it when the user comes back to you."
-
-    private static let reportNote =
-        " When you, the agent, write the prompt, don't set a format for problems inside `body`: a run reports through "
-        + "inbox_report, where each problem is a `plan` point with `group`, `severity`, `tag`, `summary`, "
-        + "`solution` and `detail`, and `body` is only the overall conclusion."
+    /// The end of each automation tool's description.
+    private static let readGuide = " Read \(automationGuide) first."
 
     private static let automationProperty: JSONValue = [
         "type": "string",
@@ -68,25 +61,20 @@ package enum AutomationMCPTools {
         return [
             MCPTool(
                 name: automationSave,
-                description: "Create or change a Drakkar automation: a prompt that an agent runs on a schedule or by "
-                    + "hand, leaving its result in the Inbox. Without `automation` it creates one; with it, fields you "
-                    + "leave out stay as they are and null clears an optional one. An automation is a folder with "
-                    + "skills/<name>/SKILL.md and any scripts: `files` writes them." + reportNote + allowNote
-                    + onlyWhenAsked,
+                description: "Create or change a Drakkar automation, which waits for the user's Allow; only when the "
+                    + "user asks." + readGuide,
                 inputSchema: saveSchema(inScratch: inScratch)
             ),
             MCPTool(
                 name: automationList,
-                description: "List \(whose): each one's folder, name, schedule, tools, its last run, and whether it "
-                    + "is ready, waits for the user's Allow or is broken.",
+                description: "List \(whose) with their settings, last run and whether each is ready, waits for Allow "
+                    + "or is broken." + readGuide,
                 inputSchema: ["type": "object", "properties": [:], "additionalProperties": false]
             ),
             MCPTool(
                 name: automationRun,
-                description: "Run an automation now, whatever its schedule. It refuses while the automation waits for "
-                    + "the user's Allow. It starts the run and answers at once: read how it went with "
-                    + "automation_result; its result also goes to the Inbox the usual way. Use when the user asks you "
-                    + "to run or try it.",
+                description: "Run an allowed automation now, whatever its schedule, answering at once; only when the "
+                    + "user asks." + readGuide,
                 inputSchema: [
                     "type": "object",
                     "properties": ["automation": automationProperty],
@@ -96,9 +84,8 @@ package enum AutomationMCPTools {
             ),
             MCPTool(
                 name: automationResult,
-                description: "Read how an automation's last run went: status, when, what it reported with the points "
-                    + "of its plan, why it failed, and the tools it was refused; and whether a run is under way. "
-                    + "With `run` it reads that run instead, under `run` rather than `last_run`.",
+                description: "Read how an automation's last run, or the one `run` names, went: status, result, tasks "
+                    + "and refused tools." + readGuide,
                 inputSchema: [
                     "type": "object",
                     "properties": [
@@ -114,9 +101,8 @@ package enum AutomationMCPTools {
             ),
             MCPTool(
                 name: automationRuns,
-                description: "List an automation's past runs, newest first, to compare them: each one's id, status, "
-                    + "when it started and finished, its summary, why it failed and how many points its plan has. "
-                    + "Read a whole run with automation_result and its `run`.",
+                description: "List an automation's past runs, newest first, each with its id, status, times, summary "
+                    + "and how many tasks it reported." + readGuide,
                 inputSchema: [
                     "type": "object",
                     "properties": [
@@ -131,6 +117,13 @@ package enum AutomationMCPTools {
                     "required": ["automation"],
                     "additionalProperties": false,
                 ]
+            ),
+            MCPTool(
+                name: automationGuide,
+                description: "Read-only: Drakkar's guide to automations: the prompt, how a run reports problems and "
+                    + "tasks, the schedule, tasks at once, Allow, and what \(automationResult) and \(automationRuns) "
+                    + "give. Read it before saving or changing an automation.",
+                inputSchema: ["type": "object", "properties": [:], "additionalProperties": false]
             ),
             MCPTool(
                 name: connectionSave,
@@ -269,6 +262,14 @@ package enum AutomationMCPTools {
                 ],
             ],
             "delete_files": ["type": "array", "items": path, "description": "Files of its folder to delete."],
+            "tasks_at_once": [
+                "type": "integer",
+                "minimum": .number(Double(Automation.tasksAtOnceRange.lowerBound)),
+                "maximum": .number(Double(Automation.tasksAtOnceRange.upperBound)),
+                "description": .string(
+                    "How many of the tasks its runs start run at once; \(Automation.defaultTasksAtOnce) by default."
+                ),
+            ],
         ]
         if inScratch {
             properties[projectKey] = [

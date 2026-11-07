@@ -49,7 +49,8 @@ enum AutomationsHarnessFixture {
             usesStandardFolder: turnedOff,
             client: MCPClient(clientVersion: "0.1.0"),
             processes: NoProcesses(),
-            home: folder.url
+            home: folder.url,
+            trash: FileFlowStore.trash(into: trash)
         )
     }
 

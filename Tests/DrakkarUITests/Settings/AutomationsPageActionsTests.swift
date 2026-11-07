@@ -77,7 +77,8 @@ private struct PageRig {
             usesStandardFolder: false,
             client: MCPClient(),
             processes: SystemProcessRunner(),
-            home: bench.base
+            home: bench.base,
+            trash: FileFlowStore.trash(into: bench.base.appending(path: "Trash", directoryHint: .isDirectory))
         )
         app = AppStore(services: services)
         ui = AutomationsPageUI(

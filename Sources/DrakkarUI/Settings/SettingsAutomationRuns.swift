@@ -141,11 +141,11 @@ private struct AutomationRunRow: View {
 }
 
 /// What a run under way prints: read only, in the look of the pane `Continue in terminal` opens.
-private struct AutomationLiveOutput: View {
+struct AutomationLiveOutput: View {
     var model: SettingsModel
     var entry: AutomationEntry
     var run: AutomationRun
-    @State private var lines: [String] = []
+    @State private var lines: [RunOutputLine] = []
     @Environment(\.settingsFonts) private var fonts
 
     private static let lineLimit = 2000
@@ -172,7 +172,7 @@ private struct AutomationLiveOutput: View {
             .frame(height: AutomationsMetrics.liveHeadHeight)
             .background(Theme.Color.surfaceSidebar.color)
             ScrollView {
-                Text(lines.joined(separator: "\n"))
+                Text(Self.text(of: lines))
                     .font(fonts.mono)
                     .foregroundStyle(Theme.Color.textBody.color)
                     .textSelection(.enabled)
@@ -187,6 +187,24 @@ private struct AutomationLiveOutput: View {
         }
         .overlay(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: 1) }
         .task(id: run.id) { await follow() }
+    }
+
+    /// Returns the lines, the part of a line that tells an error in the colour of errors.
+    static func text(of lines: [RunOutputLine]) -> AttributedString {
+        var text = AttributedString()
+        for (index, line) in lines.enumerated() {
+            if index > 0 { text.append(AttributedString("\n")) }
+            guard let error = line.error else {
+                text.append(AttributedString(line.text))
+                continue
+            }
+            var told = AttributedString(line.text[error])
+            told.foregroundColor = Theme.Color.statusError.color
+            text.append(AttributedString(line.text[..<error.lowerBound]))
+            text.append(told)
+            text.append(AttributedString(line.text[error.upperBound...]))
+        }
+        return text
     }
 
     private var path: String {

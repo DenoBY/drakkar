@@ -417,6 +417,14 @@ package final class SegmentedControl: Surface {
         needsLayout = true
     }
 
+    /// Shows a number after a segment's title, in its size and weight, muted (body on the chosen segment):
+    /// `Inbox 3`; `nil` shows none.
+    package func setCount(_ count: Int?, at index: Int) {
+        guard buttons.indices.contains(index) else { return }
+        buttons[index].setCount(count.map(String.init))
+        needsLayout = true
+    }
+
     /// Greys out a segment that cannot be picked now, with a tooltip that says why; `nil` restores its hint.
     package func setDisabledReason(_ reason: String?, at index: Int) {
         guard buttons.indices.contains(index) else { return }
@@ -445,6 +453,8 @@ package final class SegmentedControl: Surface {
         private let glyph: TextLabel?
         private let glyphColor: RGBA
         private let key: TextLabel?
+        /// Made on the first number, so a segment without one keeps only its title and key.
+        private var count: TextLabel?
         private let size: Size
 
         init(segment: Segment, size: Size) {
@@ -474,22 +484,48 @@ package final class SegmentedControl: Surface {
             needsLayout = true
         }
 
+        func setCount(_ text: String?) {
+            guard let text else {
+                count?.removeFromSuperview()
+                count = nil
+                needsLayout = true
+                return
+            }
+            if let count {
+                if count.stringValue != text { count.stringValue = text }
+            } else {
+                let label = size.titleLabel(text)
+                addSubview(label)
+                count = label
+                updateColors()
+            }
+            needsLayout = true
+        }
+
+        /// The number's width with its gap, none while it is hidden.
+        private var countWidth: CGFloat {
+            count.map { DesignTokens.Space.s6 + $0.fittingWidth - size.trim } ?? 0
+        }
+
         private func updateColors() {
             guard isEnabled else {
                 title.color = Theme.Color.textDisabled
                 glyph?.color = Theme.Color.textDisabled
                 key?.color = Theme.Color.textDisabled
+                count?.color = Theme.Color.textDisabled
                 return
             }
             title.color = isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
             glyph?.color = glyphColor
             key?.color = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
+            // text-muted on the pressed surface of the chosen one would not read.
+            count?.color = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
         }
 
         var fittingWidth: CGFloat {
             let glyphWidth = glyph.map { $0.fittingWidth + DesignTokens.Space.s6 - size.trim } ?? 0
             let keyWidth = key.map { DesignTokens.Space.s6 + $0.fittingWidth } ?? 0
-            return size.segmentPadding * 2 + glyphWidth + title.fittingWidth - size.trim + keyWidth
+            return size.segmentPadding * 2 + glyphWidth + title.fittingWidth - size.trim + countWidth + keyWidth
         }
 
         override func layout() {
@@ -500,12 +536,19 @@ package final class SegmentedControl: Surface {
                 place(glyph, x: x, height: bounds.height, width: width)
                 x += width + DesignTokens.Space.s6 - size.trim
             }
-            guard let key else {
+            guard key != nil || count != nil else {
                 place(title, x: x, height: bounds.height, width: bounds.width - x)
                 return
             }
             place(title, x: x, height: bounds.height, width: title.fittingWidth)
-            x += title.fittingWidth + DesignTokens.Space.s6
+            x += title.fittingWidth
+            if let count {
+                x += DesignTokens.Space.s6 - size.trim
+                place(count, x: x, height: bounds.height, width: count.fittingWidth)
+                x += count.fittingWidth
+            }
+            guard let key else { return }
+            x += DesignTokens.Space.s6
             place(key, x: x, height: bounds.height, width: key.fittingWidth)
         }
 
@@ -517,7 +560,9 @@ package final class SegmentedControl: Surface {
 
         override func accessibilityRole() -> NSAccessibility.Role? { .radioButton }
 
-        override func accessibilityLabel() -> String? { title.stringValue }
+        override func accessibilityLabel() -> String? {
+            count.map { "\(title.stringValue) \($0.stringValue)" } ?? title.stringValue
+        }
 
         override func accessibilityValue() -> Any? { isSelected }
 

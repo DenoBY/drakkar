@@ -6,7 +6,7 @@ import Testing
 @testable import DrakkarUI
 
 @MainActor
-@Suite("The cards of a report's problems")
+@Suite("The cards of a report's problems and its tasks")
 struct InboxProblemCardTests {
     private final class Actions: InboxCardActions {
         var started: [Int] = []
@@ -22,14 +22,15 @@ struct InboxProblemCardTests {
         func runAgain(_ item: InboxItem) {}
         func openWorkspace(of item: InboxItem) {}
         func goToAgent(of item: InboxItem, point: Int) { wentTo.append(point) }
-        func add(_ item: InboxItem, point: Int, from button: NSView) {}
-        func start(_ item: InboxItem, point: Int, from button: NSView, placement: PopupMenu.Placement) {
+        func add(_ item: InboxItem, point: Int, from button: ChromeButton) {}
+        func start(_ item: InboxItem, point: Int, from button: ChromeButton, placement: PopupMenu.Placement) {
             started.append(point)
             placements.append(placement)
             starters.append(button)
         }
         func undoAdd(_ item: InboxItem, point: Int) { undone.append(point) }
         func showTools(of item: InboxItem) {}
+        func showTaskLimit(of item: InboxItem) {}
         func canTurnOn(_ reason: InboxReasonRow) -> Bool { false }
         func showAllow(of block: InboxResumeBlock) {}
         func openSetup(atPath path: String) {}
@@ -113,6 +114,10 @@ struct InboxProblemCardTests {
         subtree(card).compactMap { $0 as? InboxProblemCard }
     }
 
+    private static func tasks(in card: NSView) -> [InboxTaskRow] {
+        subtree(card).compactMap { $0 as? InboxTaskRow }
+    }
+
     private static func buttons(in view: NSView) -> [ChromeButton] {
         subtree(view).compactMap { $0 as? ChromeButton }.filter { $0.superview != nil }
     }
@@ -133,33 +138,44 @@ struct InboxProblemCardTests {
         subtree(view).count { $0 is MarkdownPreviewView }
     }
 
+    // The frame of the view in the holder's coordinates.
+    private static func frame(of view: NSView, in holder: NSView) -> NSRect {
+        view.convert(view.bounds, to: holder)
+    }
+
     private static func y(of view: NSView, in card: NSView) -> CGFloat {
-        view.convert(view.bounds, to: card).minY
+        frame(of: view, in: card).minY
     }
 
     private static func x(of view: NSView, in card: NSView) -> CGFloat {
-        view.convert(view.bounds, to: card).minX
+        frame(of: view, in: card).minX
     }
 
-    @Test("A point of only title and detail stays the row of the plan, with its buttons in their order and no counts")
-    func plainPointStays() {
+    // The metrics of tokens are Double, and `#expect` compares a CGFloat with a Double as unequal.
+    private static let padding = CGFloat(InboxProblemCardMetrics.padding)
+    private static let inset = CGFloat(InboxPartMetrics.labelInset)
+
+    @Test("A point of only title and detail is a task under Tasks, with its quiet actions in their order")
+    func plainPointStays() throws {
         let actions = Actions()
         let plan = [InboxPlanPoint(title: "Fix the 500", detail: "On export")]
         let card = Self.card(Self.content(Self.item(plan)), actions: actions)
         #expect(Self.problems(in: card).isEmpty)
-        #expect(Self.subtree(card).contains { $0 is InboxPlanRow })
-        #expect(Self.label("PLAN", in: card) != nil)
-        #expect(Self.label("On export", in: card) != nil)
+        let row = try #require(Self.tasks(in: card).first)
+        #expect(Self.subtree(card).compactMap { $0 as? InboxGroupHead }.count == 1)
+        #expect(Self.label("Tasks", in: card) != nil)
+        #expect(Self.label("PLAN", in: card) == nil)
+        #expect(Self.label("On export", in: row) != nil)
         #expect(Self.button("Details", in: card) == nil)
-        #expect(
-            !Self.labels(in: card).contains { $0.stringValue.hasPrefix("Urgent") || $0.stringValue.hasPrefix("Normal") }
-        )
-        let add = Self.button("Add to Backlog", in: card)
-        let start = Self.button("Start agent", in: card)
-        #expect(Self.x(of: add ?? card, in: card) < Self.x(of: start ?? card, in: card))
+        let counts = try #require(Self.subtree(card).compactMap { $0 as? InboxCountsLine }.first)
+        #expect(counts.plaques.map(\.text) == ["1 task"])
+        let add = try #require(Self.button("Add to Backlog", in: row))
+        let start = try #require(Self.button("Start agent", in: row))
+        #expect(Self.x(of: start, in: row) < Self.x(of: add, in: row))
+        #expect(start.style == .quiet && add.style == .quiet)
     }
 
-    @Test("Counts, groups in the report's order, urgent first, the plain points after the cards")
+    @Test("Counts, groups in the report's order with their heads, urgent first, the tasks after the cards")
     func order() throws {
         let actions = Actions()
         let plan = [
@@ -170,8 +186,9 @@ struct InboxProblemCardTests {
             InboxPlanPoint(title: "no group", summary: "Text"),
         ]
         let card = Self.card(Self.content(Self.item(plan)), actions: actions)
-        let counts = try #require(Self.label("Urgent: 1 · Normal: 3", in: card))
-        let titles = ["no group", "PROD", "MySQL is open", "normal", "LANDING", "landing", "PLAN", "plain"]
+        let counts = try #require(Self.subtree(card).compactMap { $0 as? InboxCountsLine }.first)
+        #expect(counts.plaques.map(\.text) == ["● 1 urgent", "3 normal", "1 task"])
+        let titles = ["no group", "Prod", "MySQL is open", "normal", "Landing", "landing", "Tasks", "plain"]
         var last = Self.y(of: counts, in: card)
         for title in titles {
             let label = try #require(Self.label(title, in: card), "\(title)")
@@ -181,38 +198,140 @@ struct InboxProblemCardTests {
         }
     }
 
-    @Test("A count of none is left out")
-    func zeroCount() {
-        #expect(InboxFormat.counts(.init(urgent: 0, normal: 8)).string == "Normal: 8")
-        #expect(InboxFormat.counts(.init(urgent: 2, normal: 0)).string == "Urgent: 2")
-        #expect(InboxFormat.counts(.init(urgent: 2, normal: 8)).string == "Urgent: 2 · Normal: 8")
+    @Test("A card sets its lines as the draft: title 20, what is wrong and Fix: 18 each, code in mono text-primary")
+    func cardLines() throws {
+        let point = InboxPlanPoint(
+            title: "500 on export",
+            severity: .urgent,
+            tag: "export",
+            summary: "`InvoiceExporter` reads a gone customer.",
+            solution: "Skip them."
+        )
+        let card = Self.card(Self.content(Self.item([point])), actions: Actions())
+        let problem = try #require(Self.problems(in: card).first)
+        // 16, title 20, 6, what is wrong 18, 6, Fix: 18, 12, the actions 18, 16.
+        #expect(problem.frame.height == 130)
+        let summary = try #require(Self.subtree(problem).compactMap { $0 as? SelectableText }.first)
+        let code = summary.attributedString().attributes(at: 0, effectiveRange: nil)
+        #expect((code[.font] as? NSFont)?.pointSize == DesignTokens.Text.small.nsFont.pointSize)
+        #expect((code[.foregroundColor] as? NSColor) == Theme.Color.textPrimary.nsColor)
     }
 
-    @Test("Urgent has its colour and its dot; a normal one neither; Start agent comes first, Details last")
-    func look() throws {
-        let actions = Actions()
-        let plan = [Self.urgent, InboxPlanPoint(title: "calm", detail: "More", group: "Prod", summary: "Text")]
-        let card = Self.card(Self.content(Self.item(plan)), actions: actions)
+    @Test("Groups are 24 apart, a group's head 12 over its first card, cards 12 apart")
+    func rhythm() throws {
+        let plan = [
+            InboxPlanPoint(title: "first", group: "Prod", severity: .urgent, summary: "A"),
+            InboxPlanPoint(title: "second", group: "Prod", severity: .normal, summary: "B"),
+            InboxPlanPoint(title: "third", group: "Landing", severity: .normal, summary: "C"),
+        ]
+        let card = Self.card(Self.content(Self.item(plan)), actions: Actions())
+        let cards = Self.problems(in: card).map { Self.frame(of: $0, in: card) }
+        let heads = Self.subtree(card).compactMap { $0 as? InboxGroupHead }.map { Self.frame(of: $0, in: card) }
+        #expect(cards.count == 3 && heads.count == 2)
+        #expect(cards[0].minY - heads[0].maxY == CGFloat(DesignTokens.Space.s12))
+        #expect(cards[1].minY - cards[0].maxY == CGFloat(DesignTokens.Space.s12))
+        #expect(heads[1].minY - cards[1].maxY == CGFloat(DesignTokens.Space.s24))
+        #expect(cards[2].minY - heads[1].maxY == CGFloat(DesignTokens.Space.s12))
+    }
+
+    @Test("Only the severities that occur are counted, then a dot and the tasks")
+    func zeroCount() throws {
+        func texts(_ counts: InboxPlanLayout.Counts?, tasks: Int = 0) -> [String] {
+            InboxCountsLine.plaques(of: counts, tasks: tasks).map(\.text)
+        }
+        #expect(texts(.init(urgent: 0, high: 0, normal: 8)) == ["8 normal"])
+        #expect(texts(.init(urgent: 2, high: 0, normal: 0)) == ["● 2 urgent"])
+        #expect(texts(.init(urgent: 2, high: 0, normal: 8)) == ["● 2 urgent", "8 normal"])
+        #expect(texts(.init(urgent: 0, high: 1, normal: 2)) == ["● 1 high", "2 normal"])
+        #expect(
+            texts(.init(urgent: 2, high: 2, normal: 1), tasks: 1) == ["● 2 urgent", "● 2 high", "1 normal", "1 task"]
+        )
+        #expect(texts(nil, tasks: 3) == ["3 tasks"])
+        #expect(InboxCountsLine(counts: nil, tasks: 0) == nil)
+        let looks = InboxCountsLine.plaques(of: .init(urgent: 1, high: 1, normal: 1), tasks: 1).map(\.look)
+        #expect(looks == [.urgent, .high, .neutral, .neutral])
+
+        let line = try #require(InboxCountsLine(counts: .init(urgent: 1, high: 0, normal: 0), tasks: 2))
+        line.frame = NSRect(x: 0, y: 0, width: 400, height: 20)
+        line.layoutSubtreeIfNeeded()
+        let dot = try #require(Self.label("·", in: line))
+        let plaques = line.plaques
+        #expect(plaques[0].frame.maxX < dot.frame.minX && dot.frame.maxX < plaques[1].frame.minX)
+        #expect(Self.label("·", in: try #require(InboxCountsLine(counts: nil, tasks: 2))) == nil)
+        let alone = try #require(InboxCountsLine(counts: .init(urgent: 1, high: 0, normal: 2), tasks: 0))
+        #expect(Self.label("·", in: alone) == nil)
+    }
+
+    @Test("Urgent has a red left edge, high a yellow one, normal none; the title is primary in each")
+    func levels() throws {
+        let plan = [
+            Self.urgent,
+            InboxPlanPoint(title: "soon", group: "Prod", severity: .high, summary: "Text"),
+            InboxPlanPoint(title: "calm", detail: "More", group: "Prod", summary: "Text"),
+        ]
+        let card = Self.card(Self.content(Self.item(plan)), actions: Actions())
         let cards = Self.problems(in: card)
-        #expect(cards.count == 2)
-        let first = try #require(cards.first)
-        #expect(Self.label("MySQL is open", in: first)?.color == Theme.Color.statusError)
-        #expect(Self.subtree(first).contains { $0 is StatusDotView })
-        #expect(Self.label("calm", in: cards[1])?.color == Theme.Color.textPrimary)
-        #expect(!Self.subtree(cards[1]).contains { $0 is StatusDotView })
-        #expect(Self.label("server", in: first) != nil)
-        let texts = Self.subtree(first).compactMap { $0 as? SelectableText }.map(\.text)
-        #expect(texts == ["Open to the internet.", "Solution: Close the port."])
-        let start = try #require(Self.button("Start agent", in: first))
-        let add = try #require(Self.button("Add to Backlog", in: first))
-        let details = try #require(Self.button("Details", in: first))
-        #expect(Self.x(of: start, in: first) < Self.x(of: add, in: first))
-        #expect(Self.x(of: add, in: first) < Self.x(of: details, in: first))
-        #expect(start.style == .secondary && add.style == .secondary && details.style == .plain)
+        #expect(cards.map(\.edgeColor) == [Theme.Color.statusError, Theme.Color.statusWaiting, nil])
+        for (problem, title) in zip(cards, ["MySQL is open", "soon", "calm"]) {
+            #expect(Self.label(title, in: problem)?.color == Theme.Color.textPrimary, "\(title)")
+            #expect(problem.background == Theme.Color.surfaceChrome && problem.border == Theme.Color.borderDivider)
+            #expect(!Self.subtree(problem).contains { $0 is StatusDotView }, "\(title): no dot")
+        }
+        let edge = try #require(Self.subtree(cards[0]).first { $0 is InboxLevelEdge })
+        #expect(edge.frame == NSRect(x: 0, y: 0, width: 3, height: cards[0].bounds.height))
+        #expect(cards[0].subviews.last === edge, "over the border and all else")
     }
 
-    @Test("Details stands at the card's right edge, on the line of the actions, taken or not")
-    func detailsAtTheEdge() throws {
+    @Test("Title, then what is wrong, then Fix: and what to do; Details at the left, the quiet actions at the right")
+    func look() throws {
+        let card = Self.card(Self.content(Self.item([Self.urgent])), actions: Actions())
+        let first = try #require(Self.problems(in: card).first)
+        #expect(Self.label("#server", in: first) != nil)
+        let texts = Self.subtree(first).compactMap { $0 as? SelectableText }.map(\.text)
+        #expect(texts == ["Open to the internet.", "Fix:\tClose the port."])
+        let start = try #require(first.startButton)
+        let add = try #require(first.addButton)
+        let details = try #require(Self.button("Details", in: first))
+        #expect(Self.x(of: details, in: first) < Self.x(of: start, in: first))
+        #expect(Self.x(of: start, in: first) < Self.x(of: add, in: first))
+        #expect(start.style == .quiet && add.style == .quiet && details.style == .plain)
+        #expect(details.textColor == Theme.Color.textMuted && details.hoverTextColor == Theme.Color.textBody)
+    }
+
+    @Test("The lines after the first of Fix: start under what to do, not under Fix:")
+    func fixHangs() throws {
+        let long = String(repeating: "Close the port and move the database behind the bastion. ", count: 6)
+        var point = Self.urgent
+        point.solution = long
+        let problem = Self.problem(point, width: 500)
+        let fix = try #require(Self.subtree(problem).compactMap { $0 as? SelectableText }.last)
+        let storage = try #require(fix.textStorage)
+        let style = try #require(storage.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+        let label = InboxProblemCardMetrics.fixLabel as NSString
+        let labelWidth = label.size(withAttributes: [.font: DesignTokens.Text.small.nsFont]).width
+        #expect(style.headIndent == ceil(labelWidth) + CGFloat(DesignTokens.Space.s4))
+        #expect(style.tabStops.map(\.location) == [style.headIndent])
+        #expect(fix.frame.height > fix.height(forWidth: .greatestFiniteMagnitude), "it wraps")
+        let labelColor = storage.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+        #expect(labelColor == Theme.Color.textMuted.nsColor)
+    }
+
+    @Test("Padding 16; title to what is wrong 6, to Fix: 6, Fix: to the actions 12")
+    func gaps() throws {
+        let problem = Self.problem(Self.problemPoint(title: "Short"), width: 700)
+        let texts = Self.subtree(problem).compactMap { $0 as? SelectableText }
+        let title = try #require(Self.label("Short", in: problem))
+        #expect(title.frame.minY == Self.padding)
+        #expect(title.frame.minX == Self.padding - Self.inset)
+        #expect(texts[0].frame.minY - title.frame.maxY == CGFloat(DesignTokens.Space.s6))
+        #expect(texts[1].frame.minY - texts[0].frame.maxY == CGFloat(DesignTokens.Space.s6))
+        let actions = try #require(problem.actions)
+        #expect(actions.frame.minY - texts[1].frame.maxY == CGFloat(DesignTokens.Space.s12))
+        #expect(problem.bounds.height - actions.frame.maxY == Self.padding)
+    }
+
+    @Test("Details stands at the card's left on the line of the actions, which end at the right edge, taken or not")
+    func detailsAtTheLeft() throws {
         var agent = Self.urgent
         agent.taken = .init(project: "billing", workspace: "fix-it", workspacePath: "/ws", projectPath: "/p")
         var backlog = Self.urgent
@@ -220,21 +339,16 @@ struct InboxProblemCardTests {
         let card = Self.card(Self.content(Self.item([Self.urgent, agent, backlog])), actions: Actions())
         let cards = Self.problems(in: card)
         #expect(cards.count == 3)
-        var edges: [CGFloat] = []
         for (index, problem) in cards.enumerated() {
             let details = try #require(Self.button("Details", in: problem))
-            edges.append(details.frame.maxX)
-            let edge: CGFloat = problem.bounds.width - InboxMetrics.problemSide + DesignTokens.Space.s12
-            #expect(details.frame.maxX == edge)
-            let left: NSView = try #require(
-                index == 0
-                    ? Self.button("Add to Backlog", in: problem)
-                    : Self.subtree(problem).first { $0 is InboxTakenLine }
+            #expect(details.frame.minX == Self.padding)
+            let right: NSView = try #require(
+                index == 0 ? problem.actions : Self.subtree(problem).first { $0 is InboxTakenLine }
             )
-            #expect(details.frame.minY == left.frame.minY, "on the same line")
-            #expect(left.frame.maxX < details.frame.minX, "clear of what stands left of it")
+            #expect(details.frame.minY == right.frame.minY, "on the same line")
+            #expect(right.frame.maxX == problem.bounds.width - Self.padding)
+            #expect(details.frame.maxX < right.frame.minX, "clear of what stands right of it")
         }
-        #expect(Set(edges).count == 1)
     }
 
     @Test("A long title wraps and stays inside the card, and the card grows for it")
@@ -250,14 +364,15 @@ struct InboxProblemCardTests {
         let card = Self.card(Self.content(Self.item(plan)), actions: actions)
         let problem = try #require(Self.problems(in: card).first)
         problem.layoutSubtreeIfNeeded()
-        for view in Self.labels(in: problem) {
-            #expect(view.frame.maxX <= problem.bounds.maxX - InboxMetrics.problemSide + 1)
+        for view in Self.labels(in: problem) where view.superview === problem {
+            #expect(view.frame.maxX <= problem.bounds.maxX - Self.padding + Self.inset)
             #expect(view.frame.maxY <= problem.bounds.maxY)
         }
-        let start = try #require(Self.button("Start agent", in: problem))
-        let chip = try #require(Self.label("export", in: problem)?.superview)
-        #expect(chip.frame.maxY <= start.frame.minY)
-        #expect(start.frame.maxY <= problem.bounds.maxY)
+        let start = Self.frame(of: try #require(problem.startButton), in: problem)
+        let chip = try #require(Self.chips(in: problem).first)
+        #expect(chip.frame.maxY <= start.minY)
+        #expect(chip.frame.maxX <= problem.bounds.maxX - Self.padding)
+        #expect(start.maxY <= problem.bounds.maxY)
     }
 
     @Test("Without detail no Details; a report holds a page only for its body and each open Details")
@@ -270,13 +385,17 @@ struct InboxProblemCardTests {
         #expect(Self.button("Details", in: cards[1]) == nil)
 
         let details = try #require(Self.button("Details", in: cards[0]))
-        let start = try #require(Self.button("Start agent", in: cards[0]))
+        let start = try #require(cards[0].actions)
         let frame = start.frame
         details.onPress?()
         Self.laidOut(card)
         #expect(Self.pages(in: card) == 2)
         #expect(details.icon == .chevronDown)
-        #expect(start.frame == frame, "the buttons stay where they were")
+        #expect(start.frame == frame, "the actions stay where they were")
+        let divider = try #require(
+            Self.subtree(cards[0]).first { ($0 as? Surface)?.background == Theme.Color.borderDivider }
+        )
+        #expect(divider.frame.minY - frame.maxY == CGFloat(DesignTokens.Space.s12))
 
         details.onPress?()
         Self.laidOut(card)
@@ -320,7 +439,7 @@ struct InboxProblemCardTests {
         #expect(Self.pages(in: card) == 0)
     }
 
-    @Test("A taken problem loses its colour, dot and text, keeps Details and says where it went")
+    @Test("A taken problem keeps its edge and text and says where it went in place of its actions")
     func taken() throws {
         let actions = Actions()
         var agent = Self.urgent
@@ -331,23 +450,20 @@ struct InboxProblemCardTests {
         let card = Self.card(Self.content(Self.item([agent, backlog])), actions: actions)
         let cards = Self.problems(in: card)
         let first = cards[0]
-        #expect(Self.label("MySQL is open", in: first)?.color == Theme.Color.textBody)
-        #expect(
-            !Self.subtree(first).compactMap { $0 as? StatusDotView }.contains {
-                !$0.isHiddenOrHasHiddenAncestor && $0.style == .error
-            }
-        )
-        #expect(Self.subtree(first).compactMap { $0 as? SelectableText }.isEmpty)
+        #expect(first.edgeColor == Theme.Color.statusError)
+        #expect(Self.label("MySQL is open", in: first)?.color == Theme.Color.textPrimary)
+        #expect(Self.subtree(first).compactMap { $0 as? SelectableText }.count == 2)
         #expect(Self.label("Working in fix-it", in: first) != nil)
         #expect(Self.button("Go to workspace", in: first) != nil)
         #expect(Self.button("Details", in: first) != nil)
+        #expect(first.actions == nil)
         #expect(Self.button("Start agent", in: first) == nil)
-        #expect(Self.label("server", in: first) != nil)
+        #expect(Self.label("#server", in: first) != nil)
         #expect(Self.label("In billing backlog", in: cards[1]) != nil)
         #expect(Self.button("Undo", in: cards[1]) != nil)
     }
 
-    @Test("A report without a project opens a menu from both buttons")
+    @Test("A report without a project opens a menu from both actions")
     func noProject() throws {
         let actions = Actions()
         let card = Self.card(Self.content(Self.item([Self.urgent], project: nil)), actions: actions)
@@ -357,33 +473,33 @@ struct InboxProblemCardTests {
         #expect(actions.started == [0])
     }
 
-    @Test("With a project only Start agent wears the chevron of a menu, on a card and in a row")
+    @Test("With a project only Start agent wears the chevron of a menu, on a card and in a task")
     func withProject() throws {
         let plan = [Self.urgent, InboxPlanPoint(title: "plain", detail: "Step")]
         let card = Self.card(Self.content(Self.item(plan)), actions: Actions())
         let problem = try #require(Self.problems(in: card).first)
-        let row = try #require(Self.subtree(card).compactMap { $0 as? InboxPlanRow }.first)
-        #expect(Self.button("Start agent", in: problem)?.trailingIcon == .chevronDown)
-        #expect(Self.button("Add to Backlog", in: problem)?.trailingIcon == nil)
-        #expect(row.startButton.trailingIcon == .chevronDown)
-        #expect(row.addButton.trailingIcon == nil)
+        let row = try #require(Self.tasks(in: card).first)
+        #expect(problem.startButton?.trailingIcon == .chevronDown)
+        #expect(problem.addButton?.trailingIcon == nil)
+        #expect(row.startButton?.trailingIcon == .chevronDown)
+        #expect(row.addButton?.trailingIcon == nil)
     }
 
-    @Test("The menu of Start agent hangs under the button: from its left on a card, from its right in the plan")
+    @Test("The menu of Start agent hangs under it: from its left on a card, from its right in a task")
     func startMenuPlacement() throws {
         let actions = Actions()
         let plan = [Self.urgent, InboxPlanPoint(title: "plain", detail: "Step")]
         let card = Self.card(Self.content(Self.item(plan)), actions: actions)
         let problem = try #require(Self.problems(in: card).first)
-        let row = try #require(Self.subtree(card).compactMap { $0 as? InboxPlanRow }.first)
-        problem.startButton.onPress?()
-        row.startButton.onPress?()
+        let row = try #require(Self.tasks(in: card).first)
+        problem.startButton?.onPress?()
+        row.startButton?.onPress?()
         #expect(actions.placements == [.belowLeading, .belowTrailing])
         #expect(actions.starters.first === problem.startButton)
         #expect(actions.starters.last === row.startButton)
     }
 
-    @Test("While a point is being taken only its own buttons are off, on a card and on a row")
+    @Test("While a point is being taken only its own actions are off, on a card and in a task")
     func buttonsOff() throws {
         let actions = Actions()
         let plan = [
@@ -393,17 +509,17 @@ struct InboxProblemCardTests {
         ]
         let card = Self.card(Self.content(Self.item(plan), taking: [0, 2]), actions: actions)
         let cards = Self.problems(in: card)
-        #expect(Self.button("Start agent", in: cards[0])?.isEnabled == false)
-        #expect(Self.button("Add to Backlog", in: cards[0])?.isEnabled == false)
+        #expect(cards[0].startButton?.isEnabled == false)
+        #expect(cards[0].addButton?.isEnabled == false)
         #expect(Self.button("Details", in: cards[0])?.isEnabled == true)
-        #expect(Self.button("Start agent", in: cards[1])?.isEnabled == true)
-        let rows = Self.subtree(card).compactMap { $0 as? InboxPlanRow }
-        #expect(rows[0].startButton.isEnabled == false)
-        #expect(rows[0].addButton.isEnabled == false)
-        #expect(rows[1].startButton.isEnabled == true)
+        #expect(cards[1].startButton?.isEnabled == true)
+        let rows = Self.tasks(in: card)
+        #expect(rows[0].startButton?.isEnabled == false)
+        #expect(rows[0].addButton?.isEnabled == false)
+        #expect(rows[1].startButton?.isEnabled == true)
     }
 
-    @Test("A refusal stands at its point: under a card's buttons and in a row, with no box at the card's end")
+    @Test("A refusal stands at its point: under a card's actions and in a task, with no box at the card's end")
     func refusalAtThePoint() throws {
         let actions = Actions()
         let reason = "The name is taken."
@@ -414,24 +530,50 @@ struct InboxProblemCardTests {
         let card = Self.card(Self.content(Self.item(plan), refusals: [0: reason, 2: reason]), actions: actions)
         let cards = Self.problems(in: card)
         let line = try #require(Self.label(reason, in: cards[0])?.superview)
-        let start = try #require(Self.button("Start agent", in: cards[0]))
-        #expect(line.frame.minY >= start.frame.maxY)
+        let start = Self.frame(of: try #require(cards[0].startButton), in: cards[0])
+        #expect(line.frame.minY >= start.maxY)
         #expect(line.frame.maxY <= cards[0].bounds.maxY)
         #expect(Self.label(reason, in: cards[1]) == nil)
+        #expect(!Self.subtree(card).contains { $0 is InboxDecisionBox })
 
-        let row = try #require(Self.subtree(card).compactMap { $0 as? InboxPlanRow }.first)
+        let row = try #require(Self.tasks(in: card).first)
         row.layoutSubtreeIfNeeded()
         let inRow = try #require(Self.label(reason, in: row)?.superview)
         #expect(inRow.frame.maxY <= row.bounds.maxY)
         #expect(!inRow.frame.intersects(try #require(Self.label("Step", in: row)).frame))
     }
 
-    // MARK: - Chips of a card
+    @Test("The quiet actions are muted, body-coloured while the pointer is on their card or task")
+    func quietActionsLight() throws {
+        let plan = [Self.urgent, InboxPlanPoint(title: "plain", detail: "Step")]
+        let card = Self.card(Self.content(Self.item(plan)), actions: Actions())
+        let problem = try #require(Self.problems(in: card).first)
+        let row = try #require(Self.tasks(in: card).first)
+        let event = try #require(
+            NSEvent.enterExitEvent(
+                with: .mouseEntered,
+                location: .zero,
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: 0,
+                context: nil,
+                eventNumber: 0,
+                trackingNumber: 0,
+                userData: nil
+            )
+        )
+        for (holder, actions) in [(problem as NSView, problem.actions), (row, row.actions)] {
+            let quiet = try #require(actions)
+            #expect(quiet.startButton.textColor == nil && quiet.addButton.textColor == nil)
+            holder.mouseEntered(with: event)
+            #expect(quiet.startButton.textColor == Theme.Color.textBody)
+            #expect(quiet.addButton.textColor == Theme.Color.textBody)
+            holder.mouseExited(with: event)
+            #expect(quiet.startButton.textColor == nil)
+        }
+    }
 
-    // The metrics of tokens are Double, and `#expect` compares a CGFloat with a Double as unequal.
-    private static let cardSide = CGFloat(InboxMetrics.problemSide)
-    private static let rowSide = CGFloat(InboxMetrics.decisionSide)
-    private static let firstLineMiddle = CGFloat(InboxMetrics.problemTop) + CGFloat(InboxMetrics.decisionName) / 2
+    // MARK: - Chips of a card
 
     private static func problem(
         _ point: InboxPlanPoint,
@@ -451,8 +593,8 @@ struct InboxProblemCardTests {
         return card
     }
 
-    private static func chips(in view: NSView) -> [InboxRepositoryChip] {
-        subtree(view).compactMap { $0 as? InboxRepositoryChip }
+    private static func chips(in view: NSView) -> [InboxChip] {
+        subtree(view).compactMap { $0 as? InboxChip }
     }
 
     private static func problemPoint(title: String, tag: String? = nil, repositories: [String] = []) -> InboxPlanPoint {
@@ -468,92 +610,67 @@ struct InboxProblemCardTests {
 
     private static let longTitle = String(repeating: "A very long title of a problem ", count: 8)
 
-    @Test("Chips stand at the right edge of the first line, 8 apart, a short title at the left")
-    func chipsAtTheRight() throws {
-        let width: CGFloat = 700
-        let card = Self.problem(Self.problemPoint(title: "Short", tag: "code", repositories: ["billing"]), width: width)
+    @Test("The tag and repositories follow the title, 8 after its last letter and 8 apart, on its middle")
+    func chipsAfterTitle() throws {
+        let card = Self.problem(Self.problemPoint(title: "Short", tag: "code", repositories: ["billing"]), width: 700)
         let chips = Self.chips(in: card)
-        #expect(chips.count == 2)
-        let edge = width - Self.cardSide
-        #expect(chips[1].frame.maxX == edge)
-        #expect(chips[1].frame.minX - chips[0].frame.maxX == CGFloat(DesignTokens.Space.s8))
-        let line = Self.firstLineMiddle
-        #expect(chips.allSatisfy { $0.frame.midY == line })
+        #expect(chips.map(\.kind) == [.tag("code"), .repository("billing")])
         let title = try #require(Self.label("Short", in: card))
-        #expect(title.frame.minX == Self.cardSide)
-        #expect(title.frame.maxX < chips[0].frame.minX)
+        let gap = CGFloat(DesignTokens.Space.s8)
+        #expect(chips[0].frame.minX - (title.frame.maxX - Self.inset) == gap)
+        #expect(chips[1].frame.minX - chips[0].frame.maxX == gap)
+        #expect(chips.allSatisfy { abs($0.frame.midY - title.frame.midY) <= 1 })
     }
 
-    @Test("A title that doesn't fit wraps before the chips, 12 off them, and they stay on its first line")
+    @Test("A title that doesn't fit wraps, and its chip follows its last word, inside the card")
     func titleWrapsBeforeChips() throws {
         let width: CGFloat = 700
         let card = Self.problem(Self.problemPoint(title: Self.longTitle, tag: "code"), width: width)
         let chip = try #require(Self.chips(in: card).first)
         let title = try #require(Self.label(Self.longTitle, in: card))
-        #expect(title.frame.height > InboxMetrics.decisionName)
-        #expect(chip.frame.minX - title.frame.maxX == CGFloat(DesignTokens.Space.s12))
-        #expect(chip.frame.maxX == width - Self.cardSide)
-        #expect(chip.frame.midY == Self.firstLineMiddle)
+        #expect(title.frame.height > title.fittingHeight(width: .greatestFiniteMagnitude))
+        #expect(chip.frame.maxX <= width - Self.padding)
+        #expect(chip.frame.midY > title.frame.midY, "on the title's last line")
+        #expect(chip.frame.minY < title.frame.maxY)
+        let end = InboxTitleFlow.lastLineEnd(of: title.attributedStringValue, width: title.frame.width)
+        #expect(chip.frame.minX == title.frame.minX + end + CGFloat(DesignTokens.Space.s8))
     }
 
-    @Test("A title left less than half the line takes the line, the chips go under it and wrap inside the card")
+    @Test("Chips that don't fit after the last word go under the title and wrap inside the card")
     func chipsGoUnderTitle() throws {
         let width: CGFloat = 300
         let names = ["billing-service", "payments-gateway", "notifications"]
         let card = Self.problem(Self.problemPoint(title: Self.longTitle, repositories: names), width: width)
         let chips = Self.chips(in: card)
         let title = try #require(Self.label(Self.longTitle, in: card))
-        #expect(title.frame.width == width - Self.cardSide * 2)
-        #expect(chips[0].frame.minX == Self.cardSide)
-        let underTitle = chips[0].frame.minY - title.frame.maxY
-        #expect(abs(underTitle - CGFloat(DesignTokens.Space.s2)) <= 1, "just under the title")
-        #expect(chips.allSatisfy { $0.frame.maxX <= width - Self.cardSide })
+        #expect(chips[0].frame.minX == Self.padding)
+        #expect(chips[0].frame.minY >= title.frame.maxY)
+        #expect(chips.allSatisfy { $0.frame.maxX <= width - Self.padding })
         #expect(Set(chips.map(\.frame.minY)).count > 1, "the chips wrap")
         let text = try #require(Self.subtree(card).compactMap { $0 as? SelectableText }.first)
         let lowest = try #require(chips.map(\.frame.maxY).max())
-        #expect(abs(text.frame.minY - lowest - CGFloat(DesignTokens.Space.s6)) <= 1, "6 under the chips' last line")
+        #expect(text.frame.minY - lowest == CGFloat(DesignTokens.Space.s6), "6 under the chips' last line")
     }
 
-    @Test("A title that fits beside the chips stays beside them, even with less than half the line left")
-    func shortTitleKeepsChipsBeside() throws {
-        let width: CGFloat = 300
-        let names = ["billing-service", "payments"]
-        let card = Self.problem(Self.problemPoint(title: "Hi", repositories: names), width: width)
-        let chips = Self.chips(in: card)
-        let room = width - Self.cardSide * 2 - InboxRepositoryChip.lineWidth(of: chips) - 12
-        try #require(room < (width - Self.cardSide * 2) / 2)
-        #expect(chips[1].frame.maxX == width - Self.cardSide)
-        #expect(chips[0].frame.midY == Self.firstLineMiddle)
-    }
-
-    @Test("The dot of an urgent title counts in the room it needs, and the title stays clear of the chips")
-    func urgentTitleBesideChips() throws {
-        let card = Self.problem(Self.urgent, width: 700)
+    @Test("A suggested project follows the title as a chip of its own")
+    func suggestedChip() throws {
+        var point = Self.problemPoint(title: "VAT")
+        point.suggestedProject = "billing"
+        let card = Self.problem(point, width: 700)
         let chip = try #require(Self.chips(in: card).first)
-        let title = try #require(Self.label("MySQL is open", in: card))
-        #expect(title.frame.minX == Self.cardSide + Metrics.dotLarge + CGFloat(DesignTokens.Space.s6))
-        #expect(title.frame.maxX < chip.frame.minX)
-        #expect(chip.frame.maxX == 700 - Self.cardSide)
+        #expect(chip.kind == .suggested("billing"))
+        #expect(Self.label("suggested", in: chip) != nil)
+        #expect(Self.subtree(chip).compactMap { $0 as? IconView }.map(\.icon) == [.folder])
     }
 
-    @Test("Title to text is 6, text to Solution stays 2")
-    func gapUnderTitle() throws {
-        let card = Self.problem(Self.problemPoint(title: "Short", tag: "code"), width: 700)
-        let texts = Self.subtree(card).compactMap { $0 as? SelectableText }
-        #expect(texts.count == 2)
-        let line = CGFloat(InboxMetrics.problemTop) + CGFloat(InboxMetrics.decisionName)
-        #expect(texts[0].frame.minY - line == CGFloat(DesignTokens.Space.s6))
-        #expect(texts[1].frame.minY - texts[0].frame.maxY == CGFloat(DesignTokens.Space.s2))
-    }
-
-    // MARK: - Chips of a plan's point
+    // MARK: - Tasks
 
     private static func row(
         _ point: InboxPlanPoint,
         width: CGFloat,
         link: InboxPlanPoint.Taken.Link? = nil
-    ) -> InboxPlanRow {
-        let row = InboxPlanRow(point: point, needsProject: false, link: link)
+    ) -> InboxTaskRow {
+        let row = InboxTaskRow(point: point, needsProject: false, link: link)
         row.frame = NSRect(x: 0, y: 0, width: width, height: row.height(width: width))
         row.layoutSubtreeIfNeeded()
         return row
@@ -567,100 +684,102 @@ struct InboxProblemCardTests {
         InboxPlanPoint(title: title, detail: detail, repositories: repositories)
     }
 
-    @Test("A point's chips stand just left of its buttons, 12 off them and off the text, 8 apart, on their middle")
-    func planChipsBesideButtons() throws {
-        let width: CGFloat = 700
-        let row = Self.row(Self.planPoint(), width: width)
+    @Test("A task's repositories stand under its detail, 6 below and 6 apart, each with a folder")
+    func taskChipsUnderDetail() throws {
+        let row = Self.row(Self.planPoint(), width: 700)
         let chips = Self.chips(in: row)
-        #expect(chips.count == 2)
-        let gap = CGFloat(DesignTokens.Space.s12)
-        #expect(row.addButton.frame.minX - chips[1].frame.maxX == gap)
-        #expect(chips[1].frame.minX - chips[0].frame.maxX == CGFloat(DesignTokens.Space.s8))
-        #expect(chips.allSatisfy { $0.frame.midY == row.addButton.frame.midY })
-        #expect(row.addButton.frame.midY == row.bounds.midY)
-        let title = try #require(Self.label("Fix the 500", in: row))
+        #expect(chips.map(\.kind) == [.repository("billing"), .repository("shop")])
         let detail = try #require(Self.label("On export", in: row))
-        #expect(chips[0].frame.minX - title.frame.maxX == gap)
-        #expect(detail.frame.maxX == title.frame.maxX)
-        #expect(row.startButton.frame.maxX == width - Self.rowSide)
+        let gap = CGFloat(DesignTokens.Space.s6)
+        #expect(chips[0].frame.minY - detail.frame.maxY == gap)
+        #expect(chips[0].frame.minX == 0)
+        #expect(chips[1].frame.minX - chips[0].frame.maxX == gap)
+        for chip in chips {
+            #expect(Self.subtree(chip).compactMap { $0 as? IconView }.map(\.icon) == [.folder])
+            #expect(Self.labels(in: chip).allSatisfy { $0.color == Theme.Color.textMuted })
+        }
     }
 
-    @Test("A title's column follows the buttons' real width, with chips or without")
-    func planColumnFromButtons() throws {
+    @Test("A task's actions stand at the row's right on its title's line; the text ends 12 before them")
+    func taskActionsAtTheRight() throws {
         let width: CGFloat = 700
         let row = Self.row(Self.planPoint(repositories: []), width: width)
+        let actions = try #require(row.actions)
         let title = try #require(Self.label("Fix the 500", in: row))
-        #expect(row.addButton.frame.minX - title.frame.maxX == CGFloat(DesignTokens.Space.s12))
-        row.addButton.title = "Add it to the Backlog of this project now"
+        #expect(actions.frame.maxX == width)
+        #expect(actions.frame.minY == 0)
+        #expect(actions.frame.minX - (title.frame.maxX - Self.inset) == CGFloat(DesignTokens.Space.s12))
+        row.addButton?.title = "Add it to the Backlog of this project now"
         row.needsLayout = true
         row.layoutSubtreeIfNeeded()
-        #expect(row.addButton.frame.minX - title.frame.maxX == CGFloat(DesignTokens.Space.s12))
+        #expect(actions.frame.minX - (title.frame.maxX - Self.inset) == CGFloat(DesignTokens.Space.s12))
     }
 
-    @Test("The title and detail of a plan's point stay 1 apart")
-    func planDetailGap() throws {
+    @Test("The title and detail of a task stay 2 apart, the detail muted")
+    func taskDetailGap() throws {
         let row = Self.row(Self.planPoint(), width: 700)
         let title = try #require(Self.label("Fix the 500", in: row))
         let detail = try #require(Self.label("On export", in: row))
-        #expect(detail.frame.minY - title.frame.maxY == CGFloat(InboxMetrics.decisionGap))
+        #expect(detail.frame.minY - title.frame.maxY == CGFloat(DesignTokens.Space.s2))
+        #expect(title.color == Theme.Color.textPrimary)
+        #expect(
+            detail.attributedStringValue.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+                == Theme.Color.textMuted.nsColor
+        )
     }
 
-    @Test("A long title wraps before a point's chips while it keeps half the column")
-    func planTitleWrapsBeforeChips() throws {
-        let title = String(repeating: "Retry the payment webhook ", count: 6)
-        let row = Self.row(Self.planPoint(title: title, repositories: ["billing"]), width: 700)
-        let chip = try #require(Self.chips(in: row).first)
-        let label = try #require(Self.label(title, in: row))
-        #expect(label.frame.height > InboxMetrics.decisionName)
-        #expect(chip.frame.minX - label.frame.maxX == CGFloat(DesignTokens.Space.s12))
-        #expect(chip.frame.midY == row.addButton.frame.midY)
-    }
-
-    @Test("A text left less than half the column takes it: chips go under it, the buttons stay on the row's middle")
-    func planChipsGoUnder() throws {
-        let width: CGFloat = 480
-        let title = String(repeating: "Retry the payment webhook ", count: 6)
-        let names = ["billing-service", "payments-gateway"]
-        let row = Self.row(Self.planPoint(title: title, repositories: names), width: width)
-        let chips = Self.chips(in: row)
-        let detail = try #require(Self.label("On export", in: row))
-        let label = try #require(Self.label(title, in: row))
-        #expect(chips[0].frame.minX == Self.rowSide)
-        #expect(chips[0].frame.minY - detail.frame.maxY == CGFloat(DesignTokens.Space.s2))
-        #expect(label.frame.maxX == row.addButton.frame.minX - CGFloat(DesignTokens.Space.s12))
-        #expect(chips.allSatisfy { $0.frame.maxX <= label.frame.maxX })
-        #expect(row.addButton.frame.midY == row.bounds.midY)
-        #expect(chips.allSatisfy { $0.frame.maxY <= row.bounds.maxY })
-    }
-
-    @Test("A narrow row keeps its text, chips and buttons inside and apart")
-    func planNarrow() throws {
+    @Test("A narrow task keeps its text, chips and actions inside and apart")
+    func taskNarrow() throws {
         let width: CGFloat = 360
         let title = String(repeating: "Retry the payment webhook ", count: 3)
-        let row = Self.row(Self.planPoint(title: title, repositories: ["billing"]), width: width)
+        let names = ["billing-service", "payments-gateway"]
+        let row = Self.row(Self.planPoint(title: title, repositories: names), width: width)
         let label = try #require(Self.label(title, in: row))
+        let actions = try #require(row.actions)
         #expect(label.frame.width > 0)
-        #expect(row.startButton.frame.maxX <= width - Self.rowSide)
-        #expect(label.frame.maxX < row.addButton.frame.minX)
-        #expect(row.addButton.frame.minX >= Self.rowSide)
+        #expect(label.frame.height > label.fittingHeight(width: .greatestFiniteMagnitude), "it wraps")
+        #expect(actions.frame.maxX <= width)
+        #expect(label.frame.maxX - Self.inset < actions.frame.minX)
         for chip in Self.chips(in: row) {
-            #expect(chip.frame.maxX <= label.frame.maxX)
+            #expect(chip.frame.maxX < actions.frame.minX)
             #expect(chip.frame.maxY <= row.bounds.maxY)
         }
     }
 
-    @Test("A taken point has no buttons: its chips stand at the row's right edge, on its middle")
-    func planTakenChips() throws {
+    @Test("A taken task has its line at the right in place of the actions; its chips stay under the text")
+    func taskTaken() throws {
         let width: CGFloat = 700
         var point = Self.planPoint()
         point.taken = .init(project: "billing", workspace: "fix-it", workspacePath: "/ws", projectPath: "/p")
         let row = Self.row(point, width: width, link: .workspace)
-        let chips = Self.chips(in: row)
+        #expect(row.actions == nil)
         #expect(Self.button("Add to Backlog", in: row) == nil)
-        #expect(chips[1].frame.maxX == width - Self.rowSide)
-        #expect(chips.allSatisfy { $0.frame.midY == row.bounds.midY })
         let line = try #require(Self.subtree(row).first { $0 is InboxTakenLine })
-        #expect(line.frame.maxX < chips[0].frame.minX)
+        #expect(line.frame.maxX == width)
+        #expect(line.frame.minY == 0)
+        let chips = Self.chips(in: row)
+        #expect(chips.allSatisfy { $0.frame.maxX < line.frame.minX && $0.frame.minY > line.frame.maxY })
+    }
+
+    @Test("Tasks have no frame and no numbers, a line between each two, 12 off each")
+    func taskList() throws {
+        let plan = [
+            Self.planPoint(title: "one"), Self.planPoint(title: "two"), Self.planPoint(title: "three"),
+        ]
+        let card = Self.card(Self.content(Self.item(plan)), actions: Actions())
+        let list = try #require(Self.subtree(card).compactMap { $0 as? InboxTaskList }.first)
+        #expect(!Self.subtree(card).contains { $0 is InboxDecisionBox })
+        #expect(Self.labels(in: list).allSatisfy { Int($0.stringValue) == nil })
+        let lines = list.subviews.compactMap { $0 as? Surface }.filter { $0.background == Theme.Color.borderDivider }
+        #expect(lines.count == 2)
+        let rows = list.rows
+        let pad = CGFloat(InboxMetrics.taskPadding)
+        #expect(rows[0].frame.minY == 0)
+        for index in 0..<2 {
+            #expect(lines[index].frame.minY - rows[index].frame.maxY == pad)
+            #expect(rows[index + 1].frame.minY - lines[index].frame.maxY == pad)
+            #expect(lines[index].frame.width == list.bounds.width)
+        }
     }
 
     // MARK: - What became of a point
@@ -760,7 +879,7 @@ struct InboxProblemCardTests {
         ),
     ]
 
-    @Test("The line of a point says what its agent does and links to it, on a card and in a row")
+    @Test("The line of a point says what its agent does and links to it, on a card and in a task")
     func statusLines() throws {
         for status in Self.statuses {
             var problem = Self.urgent
@@ -771,13 +890,15 @@ struct InboxProblemCardTests {
             let card = Self.card(content, actions: Actions())
             let holders: [NSView] = [
                 try #require(Self.problems(in: card).first),
-                try #require(Self.subtree(card).first { $0 is InboxPlanRow }),
+                try #require(Self.tasks(in: card).first),
             ]
             for holder in holders {
                 let line = try #require(Self.subtree(holder).compactMap { $0 as? InboxTakenLine }.first)
                 let name = status.testDescription
                 #expect(Self.labels(in: line).map(\.stringValue).contains(status.words), "\(name)")
+                #expect(Self.label(status.words, in: line)?.color == Theme.Color.textBody, "\(name)")
                 #expect(Self.buttons(in: line).map(\.title) == (status.link.map { [$0] } ?? []), "\(name)")
+                #expect(Self.buttons(in: line).allSatisfy { $0.style == .quiet }, "\(name)")
                 let dots = Self.subtree(line).compactMap { $0 as? StatusDotView }
                 #expect(dots.map(\.style) == (status.dot.map { [$0] } ?? []), "\(name)")
                 #expect(dots.allSatisfy { $0.showsHalo == ($0.style == .working) }, "\(name)")
@@ -831,6 +952,7 @@ struct InboxProblemCardTests {
         #expect(label.frame.width < label.fittingWidth)
         #expect(link.frame.maxX <= line.bounds.width)
         #expect(link.frame.width == link.intrinsicContentSize.width)
+        #expect(line.frame.width <= 200, "the text of the task keeps half the row")
     }
 
     @Test("Details keeps its place on a card in every status")
@@ -842,11 +964,11 @@ struct InboxProblemCardTests {
         var done = Self.urgent
         done.taken = Self.inWorkspace(status: .working, isMerged: true)
         let card = Self.card(Self.content(Self.item([fresh, main, done])), actions: Actions())
-        let edges = try Self.problems(in: card).map { problem in
-            try #require(Self.button("Details", in: problem)).frame.maxX
+        let places = try Self.problems(in: card).map { problem in
+            try #require(Self.button("Details", in: problem)).frame.origin
         }
-        #expect(edges.count == 3)
-        #expect(Set(edges).count == 1)
+        #expect(places.count == 3)
+        #expect(Set(places.map(\.x)).count == 1)
     }
 
     // MARK: - The menu of Start agent
@@ -866,20 +988,45 @@ struct InboxProblemCardTests {
         subtree(menu).compactMap { $0 as? MenuRowView }
     }
 
-    @Test("An item's menu offers a new workspace or the main checkout, with no header, and each row picks its place")
+    @Test("An item's menu offers a new workspace or the main checkout, each saying what it means, and picks its place")
     func placesMenu() throws {
         for (index, place) in [InboxStartPlace.newWorkspace, .mainCheckout].enumerated() {
             var picked: [InboxStartPlace] = []
-            let menu = InboxStartMenu.places { picked.append($0) }
+            let menu = InboxStartMenu.places(in: "drakkar", branch: "develop") { picked.append($0) }
             menu.show(in: Self.menuWindow(), anchor: nil, placement: .at(NSPoint(x: 100, y: 100)))
             let rows = Self.rows(in: menu)
-            #expect(rows.map(\.item.title) == ["In new workspace", "In main checkout"])
+            #expect(rows.map(\.item.title) == ["New workspace", "Main checkout"])
+            #expect(
+                rows.map(\.item.subtitle) == [
+                    "Own copy and branch — merge when it's done", "Works right in drakkar, on your current branch",
+                ]
+            )
+            #expect(rows.map(\.item.note) == [nil, "develop"])
+            #expect(rows.map(\.item.icon) == [.workspaces, .branch])
             #expect(Self.labels(in: menu).allSatisfy { $0.stringValue != "START AGENT IN" })
-            #expect(menu.frame.width == CGFloat(InboxMetrics.projectMenuWidth))
+            #expect(menu.frame.width == CGFloat(InboxMetrics.placeMenuWidth))
+            #expect(rows.allSatisfy { $0.frame.height == MenuRowView.height(of: $0.item) })
+            #expect(rows.allSatisfy { $0.frame.height > Metrics.menuRowHeight }, "a row grows for its second line")
             rows[index].onPick?(false)
             #expect(picked == [place])
             #expect(menu.superview == nil, "a pick closes the menu")
         }
+    }
+
+    @Test("A row's second line stands under its title, muted, and reads in body colour while the row is lit")
+    func twoLineRow() throws {
+        let menu = InboxStartMenu.places(in: "drakkar", branch: nil) { _ in }
+        menu.show(in: Self.menuWindow(), anchor: nil, placement: .at(NSPoint(x: 100, y: 100)))
+        let row = try #require(Self.rows(in: menu).first)
+        row.layoutSubtreeIfNeeded()
+        let title = try #require(Self.label("New workspace", in: row))
+        let second = try #require(Self.label("Own copy and branch — merge when it's done", in: row))
+        #expect(second.frame.minY >= title.frame.maxY)
+        #expect(second.frame.minX == title.frame.minX)
+        #expect(second.frame.maxY <= row.bounds.maxY)
+        #expect(second.color == Theme.Color.textMuted)
+        row.isHighlighted = true
+        #expect(second.color == Theme.Color.textBody)
     }
 
     @Test("Without a project the menu lists projects under a header, each opening where in it; a pick says both")
@@ -892,7 +1039,11 @@ struct InboxProblemCardTests {
             InboxProjectChoice(project: Project(root: billing, name: "billing"), note: nil),
         ]
         var picked: [String] = []
-        let menu = InboxStartMenu.projects(choices) { root, place in picked.append("\(root.path) \(place)") }
+        let menu = InboxStartMenu.projects(
+            choices,
+            branch: { $0 == billing ? "main" : nil },
+            pick: { root, place in picked.append("\(root.path) \(place)") }
+        )
         menu.show(in: window, anchor: nil, placement: .at(NSPoint(x: 100, y: 100)))
         #expect(Self.label("START AGENT IN", in: menu) != nil)
         let rows = Self.rows(in: menu)
@@ -905,7 +1056,9 @@ struct InboxProblemCardTests {
         let submenu = makeSubmenu()
         submenu.show(in: window, anchor: nil, placement: .at(NSPoint(x: 300, y: 100)))
         let places = Self.rows(in: submenu)
-        #expect(places.map(\.item.title) == ["In new workspace", "In main checkout"])
+        #expect(places.map(\.item.title) == ["New workspace", "Main checkout"])
+        #expect(places.last?.item.subtitle == "Works right in billing, on your current branch")
+        #expect(places.last?.item.note == "main")
         #expect(submenu.frame.width == CGFloat(InboxMetrics.placeMenuWidth))
         places[1].onPick?(false)
         #expect(picked == ["\(billing.path) mainCheckout"])
@@ -939,7 +1092,7 @@ struct InboxProblemCardTests {
         #expect(Set(indices).count == TagPalette.colors.count, "every colour is in use")
     }
 
-    @Test("A chip's text has its text's colour, on a card and in a row, taken or not")
+    @Test("A tag is mono in its text's colour after #; a repository muted with a folder; both framed, unfilled")
     func chipColor() throws {
         var taken = Self.problemPoint(title: "Taken", tag: "сервер")
         taken.taken = Self.inWorkspace
@@ -949,11 +1102,18 @@ struct InboxProblemCardTests {
             Self.planPoint(repositories: ["внешний"]),
         ]
         let card = Self.card(Self.content(Self.item(plan)), actions: Actions())
-        for text in ["код", "клиент", "сервер", "внешний"] {
-            let label = try #require(Self.label(text, in: card))
+        for text in ["код", "сервер"] {
+            let label = try #require(Self.label("#\(text)", in: card))
             #expect(label.color == TagPalette.color(of: text), "\(text)")
-            #expect((label.superview as? InboxRepositoryChip)?.border == Theme.Color.borderControl)
-            #expect((label.superview as? InboxRepositoryChip)?.background == nil)
+            #expect(label.font == DesignTokens.Text.monoSmall.nsFont, "\(text)")
+        }
+        for text in ["клиент", "внешний"] {
+            let label = try #require(Self.label(text, in: card))
+            #expect(label.color == Theme.Color.textMuted, "\(text)")
+        }
+        for chip in Self.chips(in: card) {
+            #expect(chip.border == Theme.Color.borderControl)
+            #expect(chip.background == nil)
         }
     }
 }

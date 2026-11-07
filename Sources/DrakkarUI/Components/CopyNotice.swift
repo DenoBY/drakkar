@@ -15,6 +15,8 @@ package enum CopyNotice {
         case task(number: Int, title: String)
         /// Several backlog tasks, which the notice counts and lists by number.
         case tasks(numbers: [Int])
+        /// What a run printed, as it was.
+        case rawOutput
 
         var title: String {
             switch self {
@@ -24,13 +26,14 @@ package enum CopyNotice {
             case .hash: "Copied the hash"
             case .task(let number, _): "Copied #\(number)"
             case .tasks(let numbers): "Copied \(numbers.count) tasks"
+            case .rawOutput: "Copied the raw output"
             }
         }
 
         /// What the second line shows in place of the copied text.
         var lead: String? {
             switch self {
-            case .path, .folderPath, .reference, .hash: nil
+            case .path, .folderPath, .reference, .hash, .rawOutput: nil
             case .task(_, let title): title
             case .tasks(let numbers): numbers.map { "#\($0)" }.joined(separator: ", ")
             }

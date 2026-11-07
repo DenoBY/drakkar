@@ -210,11 +210,48 @@ package final class AutomationsStore {
     /// - Parameters:
     ///   - line: The line, without its line break.
     ///   - agent: The agent of the run.
-    /// - Returns: The lines to show, none for what only the program reads.
-    package func readableLines(of line: Data, agent: AgentKind) -> [String] {
+    /// - Returns: The lines to show, none for what only the program reads, with the part that tells an error as the
+    ///   agent's adapter marked it.
+    package func readableLines(of line: Data, agent: AgentKind) -> [RunOutputLine] {
         let servers = Set(app?.connections.snapshot.entries.map(\.name) ?? [])
         return app?.services.adapters[agent]?.readableHeadlessLines(of: line, servers: servers)
-            ?? [String(bytes: line, encoding: .utf8) ?? ""]
+            ?? [RunOutputLine(String(bytes: line, encoding: .utf8) ?? "")]
+    }
+
+    /// Returns the agent that wrote an Inbox item: its automation's, or the default one when the automation is
+    /// gone.
+    package func agent(of item: InboxItem) -> AgentKind {
+        entry(id: item.automationID)?.automation?.agent ?? .defaultAgent
+    }
+
+    /// Returns what the end of a failed run's output says for a person, line by line.
+    ///
+    /// The session's start names the project the run worked in, as the item recorded it; the output itself does not
+    /// tell it.
+    ///
+    /// - Parameter item: The failure.
+    /// - Returns: The lines to show, none for another kind of item or one without output.
+    package func readableOutput(of item: InboxItem) -> [RunOutputLine] {
+        guard case .failure(_, let output?, _) = item.kind else { return [] }
+        let agent = agent(of: item)
+        let project = item.projectPath.flatMap { app?.inbox.projectName(atPath: $0) }
+        return output.split(separator: "\n", omittingEmptySubsequences: true).flatMap { line in
+            readableLines(of: Data(line.utf8), agent: agent).map { read in
+                guard read.kind == .sessionStart, let project else { return read }
+                return RunOutputLine(read.text + " · project \(project)", kind: .sessionStart)
+            }
+        }
+    }
+
+    /// Returns what a failed run's code means for the person.
+    ///
+    /// - Parameter item: The failure.
+    /// - Returns: The explanation, `nil` for another kind of item or a code neither Drakkar nor the agent knows:
+    ///   the failure's reason is then all there is to show.
+    package func failureExplanation(of item: InboxItem) -> RunFailureExplanation? {
+        guard case .failure(_, _, let code?) = item.kind else { return nil }
+        return RunFailureExplanation.ofDrakkar(code)
+            ?? app?.services.adapters[agent(of: item)]?.headlessFailureExplanation(of: code)
     }
 
     /// Lists the files of an automation's folder for the tree, `automation.json` left out.

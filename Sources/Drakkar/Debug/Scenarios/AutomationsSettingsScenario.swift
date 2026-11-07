@@ -8,7 +8,9 @@ import Foundation
 /// Settings › Automations on the real background program with the fake agent: + Add, a name that can't be saved and
 /// one that can, the tick, Run now with its live output and Stop all, a finished run in Runs; the tree: New file with
 /// a taken name, a file in a folder shown alone, a folder that collapses with the file still shown, the arrows and ↵,
-/// Run now from a row's menu with the file still shown, a skill's form and its file; a field of General; a file changed from outside waits for Allow with its tick inactive, the yellow block in groups Added, Removed and Changed; the prompt in
+/// Run now from a row's menu with the file still shown, a skill's form and its file; a field of General; Tasks at once,
+/// its last field, in the file only when not the default; Run now and Stop as icons; a file changed from outside waits
+/// for Allow with its tick inactive, the yellow block in groups Added, Removed and Changed; the prompt in
 /// Split, Preview and Editor; a long prompt of wrapped lines keeps still as it scrolls; the mode; the servers asked
 /// only on entering Tools; a tool of a folder bound to another project, marked, with the automation standing until it
 /// is off; Built-in in Tools: the commands the agent listed, × and the Commands box; Delete and its
@@ -65,7 +67,8 @@ enum AutomationsSettingsScenario {
             "Sources/DrakkarServices/Automations/",
             "Sources/DrakkarServices/Claude/Headless/",
         ),
-        summary: "Settings › Automations: + Add, rename in place, the tick, Run now with the fake agent, Runs, the "
+        summary: "Settings › Automations: + Add, rename in place, the tick, Run now (an icon) with the fake agent, "
+            + "Runs, Tasks at once last on General and in the file, the "
             + "file tree, a file changed from outside waits for Allow with the tick inactive, the prompt in Split, "
             + "Preview and Editor, a long wrapped prompt keeps still as it scrolls, the mode, Tools with a tool of a "
             + "folder bound to another project, Delete and Undo, "
@@ -133,6 +136,7 @@ enum AutomationsSettingsScenario {
             try s.check(entry.isRunnable, "still allowed: the form changed it", got: "\(entry.status)")
         }
         await s.shot("general", of: settings)
+        try await tasksAtOnce(s, settings: settings, folder: folder)
 
         try await waitForAllow(s, settings: settings, folder: folder)
         try await previewPrompt(s, settings: settings)
@@ -143,6 +147,124 @@ enum AutomationsSettingsScenario {
         try await builtInTools(s, settings: settings)
         try await deleteAndUndo(s, settings: settings, folder: folder)
         try await runsInInbox(s, settings: settings)
+    }
+
+    /// The choice `label` in the open list of the field `field`, whole in the window as the user sees it: the button
+    /// of the list that reads it.
+    static func option(
+        _ label: String,
+        of field: String = "Tasks at once",
+        in window: NSWindow,
+        s: ScenarioContext
+    ) throws(ScenarioCheckFailure) -> AccessibleElement {
+        let elements = s.ui.accessibleElements(in: window)
+        let start = try s.found(
+            elements.firstIndex { $0.role == .button && $0.reads(field) },
+            "the field \(field)",
+            got: s.ui.buttonSummary(in: window)
+        )
+        // A list hung out of its scroll view is drawn over the page, read before the fields.
+        let found =
+            elements[(start + 1)...].first { $0.role == .button && $0.reads(label) }
+            ?? elements[..<start].last { $0.role == .button && $0.reads(label) }
+        let option = try s.found(found, "“\(label)” in the list of \(field)", got: s.ui.buttonSummary(in: window))
+        // A list cut off by the window's edge would hide the choice from the user while VoiceOver still reached it.
+        let frame = option.object.accessibilityFrame?() ?? .zero
+        let shown = window.contentView.map { $0.window?.convertToScreen($0.convert($0.bounds, to: nil)) } ?? nil
+        try s.check(
+            shown.map { $0.contains(frame) } == true,
+            "“\(label)” of \(field) whole in the window",
+            got: "\(frame) in \(String(describing: shown))"
+        )
+        return option
+    }
+
+    /// Fails unless `name` is an icon button: a square of `size-control-sm` with no words, its tooltip its name.
+    private static func requireIconButton(_ name: String, in window: NSWindow, s: ScenarioContext) throws {
+        let elements = s.ui.accessibleElements(in: window)
+        let index = try s.found(
+            elements.firstIndex { $0.role == .button && $0.name == name },
+            "a “\(name)” button",
+            got: s.ui.buttonSummary(in: window)
+        )
+        let button = elements[index]
+        let help = button.object.accessibilityHelp?() ?? nil
+        try ScenarioCheckFailure.requireEqual(help, name, "the tooltip of “\(name)”")
+        let frame = button.object.accessibilityFrame?() ?? .zero
+        let side = DesignTokens.Size.controlSm
+        try s.check(
+            abs(frame.width - side) <= 1 && abs(frame.height - side) <= 1,
+            "“\(name)” a square of \(side)",
+            got: "\(frame.size)"
+        )
+        let words = elements[(index + 1)...].prefix { $0.depth > button.depth }.filter { $0.role == .staticText }
+        try s.check(words.isEmpty, "no words on “\(name)”", got: "\(words.map(\.name))")
+    }
+
+    /// Tasks at once, the last field of General, after Agent: a choice goes to `automation.json` as the form's own
+    /// change, and the default leaves the file without it.
+    private static func tasksAtOnce(_ s: ScenarioContext, settings: NSWindow, folder: URL) async throws {
+        let automations = s.app.store.automations
+        let file = folder.appending(path: Automation.fileName)
+        func saved() -> String { (try? String(contentsOf: file, encoding: .utf8)) ?? "" }
+        let fields = ["Project", "When", "Run first", "Run after", "Show in Inbox", "Model"]
+        try await s.step("Look at General: Tasks at once is its last field, after Agent, at 3, and not in the file") {
+        } expect: {
+            let elements = s.ui.accessibleElements(in: settings)
+            let field = try s.found(
+                elements.lastIndex { $0.role == .button && $0.reads("Tasks at once") },
+                "the field Tasks at once",
+                got: s.ui.buttonSummary(in: settings)
+            )
+            try ScenarioCheckFailure.requireEqual(elements[field].value, "3", "Tasks at once")
+            let agent = elements.firstIndex { $0.role == .staticText && $0.name == "Agent" }
+            try s.check(agent.map { $0 < field } == true, "Agent before Tasks at once", got: "after it or none")
+            let after = elements[(field + 1)...].filter { element in
+                element.role == .button && fields.contains { element.reads($0) }
+            }
+            try s.check(after.isEmpty, "no field after it", got: "\(after.map(\.name))")
+            try s.check(!saved().contains("tasks_at_once"), "nothing of it in the file", got: saved())
+        }
+        try await s.step("Click Tasks at once: 1 to 10 over the field, all in sight, the default marked") {
+            try s.user.press(try s.ui.accessibleButton("Tasks at once", in: settings))
+        } expect: {
+            for count in Automation.tasksAtOnceRange {
+                _ = try option("\(count)", in: settings, s: s)
+            }
+            let current = try option("3", in: settings, s: s)
+            try ScenarioCheckFailure.requireEqual(current.name, "3, default", "the default's row")
+        }
+        await s.shot("tasks-at-once", of: settings)
+        try await s.step("Choose 5: in the file, and still allowed") {
+            try s.user.press(try option("5", in: settings, s: s))
+        } expect: {
+            let parsed = try? Automation.parse(Data(saved().utf8))
+            try ScenarioCheckFailure.requireEqual(parsed?.tasksAtOnce, 5, "tasks_at_once in \(Automation.fileName)")
+            try s.check(
+                saved().contains(#""tasks_at_once" : 5"#) || saved().contains(#""tasks_at_once":5"#),
+                "the key as the file names it",
+                got: saved()
+            )
+            let entry = try row(of: automations, s: s)
+            try s.check(entry.isRunnable, "still allowed: the form changed it", got: "\(entry.status)")
+            try ScenarioCheckFailure.requireEqual(
+                try s.ui.accessibleButton("Tasks at once", in: settings).value,
+                "5",
+                "Tasks at once"
+            )
+        }
+        try await s.step("Click Tasks at once") {
+            try s.user.press(try s.ui.accessibleButton("Tasks at once", in: settings))
+        } expect: {
+            _ = try option("3", in: settings, s: s)
+        }
+        try await s.step("Choose 3, the default: the file without it") {
+            try s.user.press(try option("3", in: settings, s: s))
+        } expect: {
+            let parsed = try? Automation.parse(Data(saved().utf8))
+            try ScenarioCheckFailure.requireEqual(parsed?.tasksAtOnce, 3, "Tasks at once read back")
+            try s.check(!saved().contains("tasks_at_once"), "the default not written", got: saved())
+        }
     }
 
     private static func row(of automations: AutomationsStore, s: ScenarioContext) throws(ScenarioCheckFailure)
@@ -244,11 +366,15 @@ enum AutomationsSettingsScenario {
     /// Run now with the agent hanging: Stop, `1 running`, the live output, and `Stop all` ends it.
     private static func runAndStop(_ s: ScenarioContext, settings: NSWindow) async throws {
         let automations = s.app.store.automations
+        try await s.step("Look at Run now: an icon, named by its tooltip") {
+        } expect: {
+            try requireIconButton("Run now", in: settings, s: s)
+        }
         try await s.step("Click Run now", within: .seconds(60)) {
             try s.user.press(try s.ui.accessibleButton("Run now", in: settings))
         } expect: {
             try s.check(automations.running.count == 1, "a run under way", got: "\(automations.running.count)")
-            _ = try s.ui.accessibleButton("Stop", in: settings)
+            try requireIconButton("Stop", in: settings, s: s)
             _ = try s.ui.button("1 running", in: settings)
             _ = try s.ui.button("Stop all", in: settings)
         }

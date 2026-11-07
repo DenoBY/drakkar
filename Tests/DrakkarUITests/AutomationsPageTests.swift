@@ -1,6 +1,7 @@
 import DrakkarCore
 import DrakkarState
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import DrakkarUI
@@ -475,6 +476,16 @@ struct AutomationsPageTests {
         #expect(AutomationsPage.tokens(18_400) == "18.4k")
     }
 
+    @Test("Tasks at once offers 1 to 10, the default 3 marked, each picking its number")
+    func tasksAtOnceChoices() {
+        let options = AutomationsPage.tasksAtOnceOptions
+        #expect(options.map(\.label) == (1...10).map { "\($0)" })
+        #expect(options.compactMap { Int($0.id) } == Array(Automation.tasksAtOnceRange))
+        #expect(options.filter { $0.note != nil }.map(\.id) == ["\(Automation.defaultTasksAtOnce)"])
+        #expect(options.first { $0.note != nil }?.note == "default")
+        #expect(Automation.defaultTasksAtOnce == 3)
+    }
+
     @Test("The Result column counts what a run started and what still waits")
     func startedTasks() {
         let run = AutomationRun(id: UUID(), automationID: UUID(), status: .done, startedAt: Date(), summary: "report")
@@ -813,5 +824,17 @@ struct AutomationsPageTests {
         #expect(!running.contains { $0.id == "runNow" })
         #expect(runNow(false)?.isEnabled == false)
         #expect(SettingsAutomationsPage.items(of: .skill("s"), canRunNow: true).allSatisfy { $0.id != "runNow" })
+    }
+
+    @Test("A run's live output is red only in the part of a line marked as an error")
+    func liveOutputErrorPart() {
+        let text = AutomationLiveOutput.text(of: [
+            RunOutputLine("session started", kind: .sessionStart),
+            RunOutputLine("API response: ", error: "403 network_edge_blocked"),
+            RunOutputLine("API response: 529"),
+        ])
+        #expect(String(text.characters) == "session started\nAPI response: 403 network_edge_blocked\nAPI response: 529")
+        let red = text.runs.filter { $0.foregroundColor == Theme.Color.statusError.color }
+        #expect(red.map { String(text[$0.range].characters) } == ["403 network_edge_blocked"])
     }
 }

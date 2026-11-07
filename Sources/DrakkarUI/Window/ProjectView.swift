@@ -27,6 +27,8 @@ package final class ProjectView: FlippedView {
     private var wantedSidebarWidth: Double?
     private var gitLog: GitLogSlot?
     private var inbox: InboxScreen?
+    /// The side panel is part of the mode, whether or not the Inbox covers it.
+    private var isPanelShown = false
     private let pool: TerminalPool
     private let logEdge = DividerHandle(.vertical)
     /// Height of the Git log when the current drag of its top edge began.
@@ -132,10 +134,7 @@ package final class ProjectView: FlippedView {
 
     private func render() {
         let mode = project.mode
-        let panelShown = mode.hasPanel && !project.isSidebarHidden
-        sidebar.isHidden = !panelShown
-        sidebarEdge.isHidden = !panelShown
-        workspaces.isHidden = mode != .workspaces
+        isPanelShown = mode.hasPanel && !project.isSidebarHidden
         if mode != .workspaces, provided[mode] == nil {
             let provider = hooks.provider(for: mode)
             let view =
@@ -148,7 +147,7 @@ package final class ProjectView: FlippedView {
                 providedBars[mode] = bar
             }
         }
-        for (key, view) in provided { view.isHidden = key != mode }
+        hideCovered()
         for (key, bar) in providedBars { bar.isHidden = key != mode }
         statusBar.isHidden = providedBars[mode] != nil
         if mode == .workspaces, !project.isInboxOpen { workspaces.focusActiveTab() }
@@ -175,11 +174,13 @@ package final class ProjectView: FlippedView {
             addSubview(screen.statusBar, positioned: .above, relativeTo: screen)
             inbox = screen
             screen.frame = inboxFrame
+            hideCovered()
             screen.takeKeyboard()
         } else if !open, let inbox {
             inbox.statusBar.removeFromSuperview()
             inbox.removeFromSuperview()
             self.inbox = nil
+            hideCovered()
             // The window would be left with no first responder, and the mode's keys with nowhere to go. A project
             // left for another under the Inbox gives up the screen only; the keyboard is the next one's.
             if project.app?.window(of: project)?.selectedProject === project {
@@ -205,8 +206,24 @@ package final class ProjectView: FlippedView {
             self.gitLog = nil
         }
         gitLog?.hideTip = Keymap.tip("Hide", command: "gitlog", in: project.app?.settings.keymap ?? [:])
-        logEdge.isHidden = gitLog == nil
+        hideCovered()
         needsLayout = true
+    }
+
+    /// Shows the side panel, the work area of the mode and the Git log; what the Inbox covers stays hidden while it is
+    /// open.
+    ///
+    /// Otherwise the cursor rects of the covered views, such as a terminal's I-beam, stay live under the Inbox, and
+    /// WebKit sets no hand over the links of its text.
+    private func hideCovered() {
+        let mode = project.mode
+        let isCovered = inbox != nil
+        sidebar.isHidden = !isPanelShown || isCovered
+        sidebarEdge.isHidden = !isPanelShown || isCovered
+        workspaces.isHidden = mode != .workspaces || isCovered
+        for (key, view) in provided { view.isHidden = key != mode || isCovered }
+        gitLog?.isHidden = isCovered
+        logEdge.isHidden = gitLog == nil || isCovered
     }
 
     override package func layout() {
@@ -221,7 +238,7 @@ package final class ProjectView: FlippedView {
         sidebar.frame = NSRect(x: railWidth, y: 0, width: width, height: height)
         let thickness = Metrics.resizeHandleThickness
         sidebarEdge.frame = NSRect(x: railWidth + width - (thickness + 1) / 2, y: 0, width: thickness, height: height)
-        let areaX = railWidth + (sidebar.isHidden ? 0 : width)
+        let areaX = railWidth + (isPanelShown ? width : 0)
         let areaWidth = bounds.width - areaX
         let logHeight: CGFloat = gitLog == nil ? 0 : PanelLimits.gitLogHeight(wantedLogHeight, areaHeight: height)
         gitLog?.frame = NSRect(x: areaX, y: height - logHeight, width: areaWidth, height: logHeight)

@@ -161,8 +161,8 @@ package enum InboxActionError: Error, Sendable, Hashable, CustomStringConvertibl
 /// Without ``AutomationServices`` it stays empty.
 @Observable
 package final class InboxStore {
-    /// How many tasks of automations go at once; the others wait on their cards.
-    package static let taskLimit = 3
+    /// The Tasks at once of an automation that does not set it; ``taskLimit(of:)`` is an automation's own.
+    package static let taskLimit = Automation.defaultTasksAtOnce
     /// How long after it was made a click on a banner still counts, or a `Run again` still waits for its run.
     private static let showRequestLifetime: TimeInterval = 300
 
@@ -213,6 +213,12 @@ package final class InboxStore {
     @ObservationIgnored private var takeAgain = false
     /// The tasks waiting for a free place, oldest first, by item.
     @ObservationIgnored var queue: [UUID] = []
+    /// The Tasks at once of each automation's version last seen allowed, for while a later one waits for Allow.
+    @ObservationIgnored var allowedTaskLimits: [UUID: Int] = [:]
+    /// Deleted tasks whose agent is still to be ended, by item: each keeps its place until then.
+    @ObservationIgnored var endingTasks: [UUID: EndingTask] = [:]
+    /// Deleted items that Undo can bring back, by item: where the Trash holds each, `nil` while it goes there.
+    @ObservationIgnored var trashedItems: [UUID: URL?] = [:]
     @ObservationIgnored var followScheduled = false
     /// Events of workspaces that came before the items were read.
     @ObservationIgnored var waitingEvents: [BacklogEvent] = []
@@ -347,7 +353,7 @@ package final class InboxStore {
         case .question:
             category = .needsYou
             tone = .waiting
-        case .failure(let reason, _):
+        case .failure(let reason, _, _):
             tone = .error
             detail = reason
         case .report, .digest:
@@ -559,7 +565,7 @@ package final class InboxStore {
     /// Keeps the selection in the list, or moves it to the top: what the open screen shows counts as read.
     ///
     /// A failure whose `Run again` item is still to come keeps the selection, for that item to take it over.
-    private func pickVisible() {
+    func pickVisible() {
         guard isScreenOpen else { return }
         let list = visibleItems
         let awaitsRerun = selectedID.map { rerunRuns[$0] != nil } ?? false
@@ -633,20 +639,57 @@ package final class InboxStore {
 
     /// Changes an item here at once and in its file, under the folder's lock.
     func change(_ id: UUID, _ edit: @escaping @Sendable (inout InboxItem) -> Void) {
-        guard let index = items.firstIndex(where: { $0.id == id }), let folder else { return }
-        localChanges += 1
-        writesUnderWay += 1
+        guard let index = items.firstIndex(where: { $0.id == id }), folder != nil else { return }
         edit(&items[index])
-        let previous = lastWrite
-        lastWrite = Task { [weak self] in
-            await previous?.value
+        afterWrites { folder in
             do throws(PersistenceError) {
                 try await folder.update(id, edit)
             } catch {
                 Self.log.error("An Inbox item was not saved: \(String(describing: error), privacy: .private)")
             }
+        }
+    }
+
+    /// Runs `write` on the files once the writes before it are done: a change made here, which a read would miss.
+    func afterWrites(_ write: @escaping (InboxFolder) async -> Void) {
+        guard let folder else { return }
+        localChanges += 1
+        writesUnderWay += 1
+        let previous = lastWrite
+        lastWrite = Task { [weak self] in
+            await previous?.value
+            await write(folder)
             self?.writesUnderWay -= 1
         }
+    }
+
+    /// Takes an item out of the list here, as Delete does; its file is the caller's.
+    func removeHere(_ id: UUID) {
+        localChanges += 1
+        items.removeAll { $0.id == id }
+        rerunAsked[id] = nil
+        rerunRuns[id] = nil
+    }
+
+    /// Puts an item whose file came back into the list, unless a read listed it already, and shows it when asked.
+    ///
+    /// - Parameters:
+    ///   - item: The item, as its file has it.
+    ///   - list: The list to show it selected in; `nil` keeps the selection.
+    func putBack(_ item: InboxItem, showingIn list: InboxView?) {
+        localChanges += 1
+        known.insert(item.id)
+        if self.item(item.id) == nil {
+            items.insert(item, at: items.firstIndex { Self.isNewer(item, than: $0) } ?? items.endIndex)
+        }
+        guard let list else { return }
+        view = list
+        selectedID = item.id
+    }
+
+    /// Notes that the file of `id` comes back: a read that finds it then tells of no new item.
+    func expectBack(_ id: UUID) {
+        known.insert(id)
     }
 
     /// Waits until what shows here is in the files.
@@ -984,13 +1027,16 @@ package final class InboxStore {
         }
     }
 
-    /// An answer sent is over once the program took it up, or the automation changed and the card says why instead.
+    /// An answer sent is over once the program took it up, or the automation changed and the card says why instead;
+    /// a new Tasks at once applies at once.
     func noteAutomationsChanged() {
         let still = pendingAnswers.filter { id, _ in
             guard let item = item(id), case .question(_, nil) = item.kind else { return false }
             return resumeBlock(of: item) == nil
         }
         if still != pendingAnswers { pendingAnswers = still }
+        rememberTaskLimits()
+        pumpQueue()
     }
 
     /// An agent's status changed, or its pane came or went: the cards of started tasks and the points agents took

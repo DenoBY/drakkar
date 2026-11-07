@@ -10,6 +10,8 @@ package enum AutomationNotice: Sendable, Hashable {
     case inboxItem(item: UUID, automation: String, title: String, tone: NoticeMessage.Tone)
     /// An item went to Archive; `Undo` brings it back, with the answer `Not a task` took.
     case archived(item: UUID, title: String, clearsAnswer: Bool)
+    /// An item went to the Trash; `Undo` brings it back.
+    case inboxDeleted(InboxDeletion)
     /// An automation went to the Trash; `Undo` brings it back.
     case deleted(AutomationDeletion)
     /// Files or a skill of an automation went to the Trash; `Undo` brings them back.
@@ -31,6 +33,7 @@ package enum AutomationNotice: Sendable, Hashable {
         case .changed(_, let name): ("\(name) changed", "It waits for Allow.")
         case .inboxItem(_, let automation, let title, _): (automation, title)
         case .archived(_, let title, _): ("Archived", title)
+        case .inboxDeleted(let deletion): ("Deleted", deletion.title)
         case .deleted(let deletion): ("Deleted \(deletion.name)", "Its folder went to the Trash.")
         case .filesDeleted(let deletion): ("Deleted \(deletion.name)", deletion.detail)
         case .connectionDeleted(let name, let stopped):
@@ -60,7 +63,8 @@ package enum AutomationNotice: Sendable, Hashable {
     var awaitsReaction: Bool {
         switch self {
         case .changed, .inboxItem: true
-        case .archived, .deleted, .filesDeleted, .connectionDeleted, .foldersRenamed, .folderBound, .movedIntoBound:
+        case .archived, .inboxDeleted, .deleted, .filesDeleted, .connectionDeleted, .foldersRenamed, .folderBound,
+            .movedIntoBound:
             false
         }
     }
