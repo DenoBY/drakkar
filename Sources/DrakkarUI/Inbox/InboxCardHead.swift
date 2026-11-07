@@ -41,7 +41,8 @@ final class InboxContextLine: FlippedView {
             content.project ?? "no project",
             InboxFormat.cardTime(item.createdAt, now: Date()),
             item.durationSeconds.map(InboxFormat.duration),
-            item.tokens.map { InboxFormat.tokens($0.total) },
+            // A run that never reached the model took none: nothing to tell.
+            item.tokens.flatMap { $0.total > 0 ? InboxFormat.tokens($0.total) : nil },
         ]
         icon = IconView(head.icon, size: InboxMetrics.contextIcon, color: head.color)
         label = TextLabel(

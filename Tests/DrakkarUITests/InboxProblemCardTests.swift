@@ -30,6 +30,7 @@ struct InboxProblemCardTests {
         }
         func undoAdd(_ item: InboxItem, point: Int) { undone.append(point) }
         func showTools(of item: InboxItem) {}
+        func showTaskLimit(of item: InboxItem) {}
         func canTurnOn(_ reason: InboxReasonRow) -> Bool { false }
         func showAllow(of block: InboxResumeBlock) {}
         func openSetup(atPath path: String) {}
