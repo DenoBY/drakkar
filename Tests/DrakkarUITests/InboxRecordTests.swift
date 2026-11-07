@@ -16,13 +16,14 @@ struct InboxRecordTests {
         func openTerminal(of item: InboxItem) { calls.append("terminal") }
         func answer(_ item: InboxItem, label: String) { calls.append("answer \(label)") }
         func notATask(_ item: InboxItem) { calls.append("not a task") }
-        func runAgain(_ item: InboxItem) {}
+        func runAgain(_ item: InboxItem) { calls.append("run again") }
         func openWorkspace(of item: InboxItem) {}
         func goToAgent(of item: InboxItem, point: Int) {}
         func add(_ item: InboxItem, point: Int, from button: ChromeButton) {}
         func start(_ item: InboxItem, point: Int, from button: ChromeButton, placement: PopupMenu.Placement) {}
         func undoAdd(_ item: InboxItem, point: Int) {}
         func showTools(of item: InboxItem) { calls.append("tools") }
+        func showTaskLimit(of item: InboxItem) { calls.append("limit") }
         func canTurnOn(_ reason: InboxReasonRow) -> Bool { allows }
         func showAllow(of block: InboxResumeBlock) {}
         func openSetup(atPath path: String) {}

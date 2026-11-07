@@ -25,6 +25,11 @@ package struct InboxDeletion: Sendable, Hashable {
 package struct InboxRunningTask: Sendable, Hashable {
     package var item: UUID
     package var task: InboxStartedTask
+
+    package init(item: UUID, task: InboxStartedTask) {
+        self.item = item
+        self.task = task
+    }
 }
 
 /// Why a task waits in the queue: its automation runs as many tasks as it may.
@@ -33,6 +38,11 @@ package struct InboxQueueWait: Sendable, Hashable {
     package var limit: Int
     /// The automation's tasks that hold a place now, newest first.
     package var running: [InboxRunningTask]
+
+    package init(limit: Int, running: [InboxRunningTask]) {
+        self.limit = limit
+        self.running = running
+    }
 }
 
 /// A task deleted while its agent ran or was on its way, whose place stays taken until that agent is ended.

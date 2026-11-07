@@ -17,6 +17,8 @@ protocol InboxCardActions: AnyObject {
     func start(_ item: InboxItem, point: Int, from button: ChromeButton, placement: PopupMenu.Placement)
     func undoAdd(_ item: InboxItem, point: Int)
     func showTools(of item: InboxItem)
+    /// `Change limit` of a task in the queue.
+    func showTaskLimit(of item: InboxItem)
     func canTurnOn(_ reason: InboxReasonRow) -> Bool
     func showAllow(of block: InboxResumeBlock)
     func openSetup(atPath path: String)
@@ -47,6 +49,12 @@ struct InboxCardContent: Equatable {
     var refusals: [Int: String] = [:]
     /// Where the links of the points an agent took lead now: tabs closing change them, and not the points.
     var links: [Int: InboxPlanPoint.Taken.Link] = [:]
+    /// What a failure's code means, `nil` for a code nobody knows: its reason is then all there is.
+    var explanation: RunFailureExplanation?
+    /// A failed run's output as a person reads it, line by line.
+    var output: [String] = []
+    /// Why a task waits in the queue, `nil` for anything else.
+    var queueWait: InboxQueueWait?
 }
 
 /// The card of an item, read from top to bottom in a column at the left of the window: whose result it is and when,
@@ -66,6 +74,10 @@ package final class InboxCardView: FlippedView {
     private var shown: InboxCardContent?
     /// The pages of the points with `Details` open: they outlive the card's building again, and only they are kept.
     private var openDetails: [Int: InboxBodyView] = [:]
+    /// A failure's output is open: it outlives the card's building again.
+    private var isOutputOpen = false
+    /// Where `Copy raw output` puts the output.
+    var pasteboard = NSPasteboard.general
     /// The gap before the next block of the head or the text.
     private var nextGap: CGFloat = 0
 
@@ -98,7 +110,10 @@ package final class InboxCardView: FlippedView {
     /// Shows `content`; the same again changes nothing.
     func show(_ content: InboxCardContent) {
         guard content != shown else { return }
-        if shown?.item.id != content.item.id { openDetails = [:] }
+        if shown?.item.id != content.item.id {
+            openDetails = [:]
+            isOutputOpen = false
+        }
         shown = content
         alphaValue = 1
         subviews.forEach { $0.removeFromSuperview() }
@@ -151,17 +166,15 @@ package final class InboxCardView: FlippedView {
             addBody(item.body)
             addQuestion(options, answer: answer, content)
         case .started(let task):
-            addStartedCard(task, content)
+            // A task's own text is what its agent is told to do.
+            addBody(item.body.isEmpty ? item.taskRequest?.prompt ?? "" : item.body)
+            if let wait = content.queueWait {
+                addQueue(wait, content)
+            } else {
+                addStartedCard(task, content)
+            }
         case .failure(let reason, let lastOutput, _):
-            addText(
-                reason,
-                style: DesignTokens.Text.body,
-                color: Theme.Color.textBody,
-                gap: takeGap(),
-                width: InboxMetrics.textWidth
-            )
-            if let lastOutput, !lastOutput.isEmpty { addOutput(lastOutput, ofRun: item.runID != nil) }
-            addFixes(content)
+            addFailure(reason: reason, lastOutput: lastOutput, content)
         }
         addBlock(content.block)
     }
@@ -173,7 +186,8 @@ package final class InboxCardView: FlippedView {
         let item = content.item
         let context = InboxContextLine(content)
         add(context, gap: 0) { _ in InboxMetrics.contextHeight }
-        let title = InboxTitleLine(title: item.title, buttons: recordButtons(content))
+        // A failure Drakkar or its agent knows is named by what happened, not by `Run failed`.
+        let title = InboxTitleLine(title: content.explanation?.title ?? item.title, buttons: recordButtons(content))
         add(title, gap: InboxMetrics.contextGap) { title.height(width: $0) }
         nextGap = InboxMetrics.headGap
         guard case .report(let plan, _) = item.kind else { return }
@@ -189,7 +203,7 @@ package final class InboxCardView: FlippedView {
         let item = content.item
         var buttons: [ChromeButton] = []
         // In Archive the one thing to do is bring the item back.
-        if item.archivedAt == nil, !isWithoutSession(item) {
+        if item.archivedAt == nil, !Self.isWithoutSession(item) {
             let terminal = ChromeButton(icon: .terminal, style: .icon) { [weak self] in
                 self?.actions?.openTerminal(of: item)
             }
@@ -208,7 +222,8 @@ package final class InboxCardView: FlippedView {
         return buttons
     }
 
-    private func isWithoutSession(_ item: InboxItem) -> Bool {
+    /// True for an item with no session to continue in the terminal: a task, or what no run left.
+    static func isWithoutSession(_ item: InboxItem) -> Bool {
         if case .started = item.kind { return true }
         return item.sessionID == nil && item.runID == nil
     }
@@ -372,19 +387,22 @@ package final class InboxCardView: FlippedView {
 
     // MARK: - Task in queue and failure
 
+    /// `In queue`: why the task waits, `Change limit`, and the tasks of its automation that run now.
+    private func addQueue(_ wait: InboxQueueWait, _ content: InboxCardContent) {
+        let item = content.item
+        let gap = blocks.last?.view === body ? InboxQueueMetrics.textGap : takeGap()
+        let block = InboxQueueBlock(automation: item.automationName, wait: wait) { [weak self] in
+            self?.actions?.showTaskLimit(of: item)
+        }
+        add(block, gap: gap) { block.height(width: $0) }
+    }
+
+    /// A task with its workspace, or one waiting that the queue no longer holds: where it is and how it is getting
+    /// on.
     private func addStartedCard(_ task: InboxStartedTask, _ content: InboxCardContent) {
         let item = content.item
         let project = content.project ?? "this project"
-        let context =
-            task.workspace.map { "Workspace \($0) in \(project)." }
-            ?? "In \(project). At most \(InboxStore.taskLimit) tasks run at once, so it starts when one ends."
-        addText(
-            context,
-            style: DesignTokens.Text.body,
-            color: Theme.Color.textBody,
-            gap: takeGap(),
-            width: InboxMetrics.textWidth
-        )
+        let gap = blocks.last?.view === body ? InboxQueueMetrics.textGap : takeGap()
         var rows: [NSView] = []
         if let workspace = task.workspace {
             rows.append(
@@ -395,35 +413,62 @@ package final class InboxCardView: FlippedView {
             )
         }
         rows.append(InboxStatusRow(look: .started(task.status)))
-        addBox(rows)
+        addBox(rows, gap: gap)
     }
 
-    private func addFixes(_ content: InboxCardContent) {
+    /// The reason and what to do on their block, `Run again`, then the run's output folded.
+    private func addFailure(reason: String, lastOutput: String?, _ content: InboxCardContent) {
+        let explanation = content.explanation
+        let block = InboxReasonBlock(
+            reason: explanation?.reason ?? reason,
+            whatToDo: explanation?.whatToDo,
+            link: explanation?.link
+        )
+        add(block, gap: takeGap(), width: InboxMetrics.textWidth) { block.height(width: $0) }
+        if let buttons = failureButtons(content) {
+            add(buttons, gap: InboxFailureMetrics.buttonsGap) { _ in buttons.height }
+        }
+        guard let lastOutput, !lastOutput.isEmpty else { return }
+        let output = InboxOutputBlock(lines: content.output, isOpen: isOutputOpen) { [weak self] in
+            self?.actions?.cancelled()
+        }
+        output.toggle.onPress = { [weak self, weak output] in
+            guard let self, let output else { return }
+            isOutputOpen.toggle()
+            output.isOpen = isOutputOpen
+            heightChanged()
+        }
+        output.copy.onPress = { [weak self] in
+            guard let self else { return }
+            CopyNotice.copy(lastOutput, as: .rawOutput, in: window, pasteboard: pasteboard)
+        }
+        add(output, gap: InboxFailureMetrics.outputGap) { output.height(width: $0) }
+    }
+
+    /// `Run again` and, for a task whose setup waits for Allow, `Allow the setup`; `nil` with neither.
+    private func failureButtons(_ content: InboxCardContent) -> InboxFailureButtons? {
         let item = content.item
-        var rows: [NSView] = []
-        if content.isRerunning {
-            addBox([
-                InboxDoneRow(name: "Run again", result: "Running now. A new item lands here when it ends.", mark: .live)
-            ])
-            return
+        var buttons: [ChromeButton] = []
+        // A failure with neither a run nor a task behind it has nothing to repeat: it would only fail the same way.
+        if item.runID != nil || item.taskRequest != nil {
+            let again = ChromeButton("Run again", style: .primary) { [weak self] in self?.actions?.runAgain(item) }
+            again.toolTip =
+                item.taskRequest != nil
+                ? "Starts the task again in a new workspace" : "Starts a new run with the same prompt and tools"
+            again.isEnabled = !content.isRerunning
+            buttons.append(again)
         }
         if let path = item.taskRequest?.setupNotAllowedIn {
             let name = content.project ?? (path as NSString).lastPathComponent
-            let open: () -> Void = { [weak self] in self?.actions?.openSetup(atPath: path) }
-            rows.append(
-                InboxDecisionRow(name: "Allow the setup", result: "Opens Workspace settings of \(name)", onPress: open)
-            )
+            let allow = ChromeButton("Allow the setup", style: .secondary) { [weak self] in
+                self?.actions?.openSetup(atPath: path)
+            }
+            allow.toolTip = "Opens Workspace settings of \(name)"
+            buttons.append(allow)
         }
-        // A failure with neither a run nor a task behind it has nothing to repeat: it would only fail the same way.
-        if item.runID != nil || item.taskRequest != nil {
-            let again =
-                item.taskRequest != nil
-                ? "Starts the task again in a new workspace" : "Starts a new run with the same prompt and tools"
-            rows.append(
-                InboxDecisionRow(name: "Run again", result: again) { [weak self] in self?.actions?.runAgain(item) }
-            )
-        }
-        addBox(rows)
+        guard !buttons.isEmpty else { return nil }
+        let note = content.isRerunning ? "Running now. A new item lands here when it ends." : nil
+        return InboxFailureButtons(buttons: buttons, note: note)
     }
 
     private func addBlock(_ block: InboxResumeBlock?) {
@@ -436,28 +481,9 @@ package final class InboxCardView: FlippedView {
                 nameColor: Theme.Color.statusWaiting
             ) { [weak self] in self?.actions?.showAllow(of: block) }
         } else {
-            row = InboxDoneRow(name: block.reason, result: nil, mark: .warning)
+            row = InboxBlockedRow(reason: block.reason)
         }
         addBox([row])
-    }
-
-    /// What a run printed, under a line that says so, or what Drakkar itself has to list.
-    private func addOutput(_ output: String, ofRun isOfRun: Bool) {
-        if isOfRun {
-            let label = TextLabel(
-                "The run's last output",
-                style: DesignTokens.Text.monoSmall,
-                color: Theme.Color.textFaint
-            )
-            add(label, gap: InboxMetrics.logGap, width: InboxMetrics.textWidth) { _ in label.fittingSize.height }
-        }
-        addText(
-            output,
-            style: DesignTokens.Text.monoSmall,
-            color: Theme.Color.textMuted,
-            gap: isOfRun ? 0 : InboxMetrics.logGap,
-            width: InboxMetrics.textWidth
-        )
     }
 
     private func addSent(by script: String?) {
@@ -721,35 +747,15 @@ final class InboxDecisionRow: PressControl, InboxSizedRow {
     }
 }
 
-/// What a decision came to, with no click left in it.
-final class InboxDoneRow: FlippedView, InboxSizedRow {
-    enum Mark {
-        case live
-        case check
-        case warning
-    }
-
-    private let dot = StatusDotView(.working, diameter: Metrics.dotLarge)
-    private let icon: IconView
+/// Why an item's agent can't go on, with no click in it.
+final class InboxBlockedRow: FlippedView, InboxSizedRow {
+    private let icon = IconView(.warning, size: InboxBlockedRowMetrics.icon, color: Theme.Color.statusWaiting)
     private let name: TextLabel
-    private let result: TextLabel?
-    private let mark: Mark
 
-    init(name: String, result: String?, mark: Mark) {
-        self.mark = mark
-        self.name = TextLabel(name, style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary).wraps()
-        self.result = result.map { TextLabel($0, style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps() }
-        icon = IconView(
-            mark == .warning ? .warning : .check,
-            size: InboxDoneRowMetrics.icon,
-            color: mark == .warning ? Theme.Color.statusWaiting : Theme.Color.statusDone
-        )
+    init(reason: String) {
+        name = TextLabel(reason, style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary).wraps()
         super.init(frame: .zero)
-        dot.showsHalo = true
-        dot.isHidden = mark != .live
-        icon.isHidden = mark == .live
-        [dot, icon, self.name].forEach(addSubview)
-        if let row = self.result { addSubview(row) }
+        [icon, name].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -757,41 +763,30 @@ final class InboxDoneRow: FlippedView, InboxSizedRow {
         fatalError("init(coder:) is not supported")
     }
 
-    private var textX: CGFloat { InboxMetrics.decisionSide + InboxDoneRowMetrics.icon + DesignTokens.Space.s10 }
+    private var textX: CGFloat { InboxMetrics.decisionSide + InboxBlockedRowMetrics.icon + DesignTokens.Space.s10 }
 
     func height(width: CGFloat) -> CGFloat {
         typealias Dims = InboxMetrics
         let inner = width - textX - Dims.decisionSide
-        let lines = name.fittingHeight(width: inner) + (result?.fittingHeight(width: inner) ?? 0) + Dims.decisionGap
-        return max(Dims.decisionMinHeight, Dims.decisionTop * 2 + lines)
+        return max(Dims.decisionMinHeight, Dims.decisionTop * 2 + name.fittingHeight(width: inner) + Dims.decisionGap)
     }
 
     override func layout() {
         super.layout()
         typealias Dims = InboxMetrics
         let inner = bounds.width - textX - Dims.decisionSide
-        let side = InboxDoneRowMetrics.icon
-        let markY = Dims.decisionTop + (Dims.decisionName - side) / 2
-        icon.frame = NSRect(x: Dims.decisionSide, y: markY, width: side, height: side)
-        let dotSide = Metrics.dotLarge
-        dot.frame = NSRect(
-            x: Dims.decisionSide + (side - dotSide) / 2,
-            y: Dims.decisionTop + (Dims.decisionName - dotSide) / 2,
-            width: dotSide,
-            height: dotSide
+        let side = InboxBlockedRowMetrics.icon
+        icon.frame = NSRect(
+            x: Dims.decisionSide,
+            y: Dims.decisionTop + (Dims.decisionName - side) / 2,
+            width: side,
+            height: side
         )
-        let nameHeight = name.fittingHeight(width: inner)
-        name.frame = NSRect(x: textX, y: Dims.decisionTop, width: inner, height: nameHeight)
-        result?.frame = NSRect(
-            x: textX,
-            y: Dims.decisionTop + nameHeight + Dims.decisionGap,
-            width: inner,
-            height: result?.fittingHeight(width: inner) ?? 0
-        )
+        name.frame = NSRect(x: textX, y: Dims.decisionTop, width: inner, height: name.fittingHeight(width: inner))
     }
 }
 
-private enum InboxDoneRowMetrics {
+private enum InboxBlockedRowMetrics {
     static let icon: CGFloat = 12
 }
 
