@@ -65,6 +65,29 @@ final class FakeHeadlessAgent: AgentAdapter {
         }
     }
 
+    /// A run that prints `output` and fails with `reason`, its kind named `code`.
+    static func failing(reason: String, code: String? = nil, output: String = "") -> Run {
+        { _, events in
+            if !output.isEmpty { events.yield(.output(Data(output.utf8))) }
+            events.yield(
+                .finished(AgentHeadlessResult(isError: true, failureReason: reason, failureCode: code, exitStatus: 0))
+            )
+        }
+    }
+
+    /// A run that prints `lines` as Claude Code does and ends as Claude's parser reads them.
+    static func streaming(_ lines: [String], exitStatus: Int32 = 0) -> Run {
+        { _, events in
+            var parser = ClaudeStreamParser()
+            let output = Data(lines.map { $0 + "\n" }.joined().utf8)
+            for event in parser.consume(output) {
+                if case .started = event { events.yield(event) }
+            }
+            events.yield(.output(output))
+            events.yield(.finished(parser.finish(exitStatus: exitStatus)))
+        }
+    }
+
     /// A run that goes on until it is stopped.
     static let hanging: Run = { _, _ in
         try await Task.sleep(for: .seconds(3600))

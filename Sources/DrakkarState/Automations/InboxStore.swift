@@ -347,7 +347,7 @@ package final class InboxStore {
         case .question:
             category = .needsYou
             tone = .waiting
-        case .failure(let reason, _):
+        case .failure(let reason, _, _):
             tone = .error
             detail = reason
         case .report, .digest:

@@ -54,6 +54,12 @@ package protocol AgentAdapter: Sendable {
     /// - Returns: The lines to show, none for what only the program reads.
     func readableHeadlessLines(of line: Data, servers: Set<String>) -> [String]
 
+    /// Returns what a code of a failed run means for the person, as ``AgentHeadlessResult/failureCode`` gave it.
+    ///
+    /// - Parameter code: The code.
+    /// - Returns: The explanation, `nil` for a code the adapter doesn't know.
+    func headlessFailureExplanation(of code: String) -> RunFailureExplanation?
+
     /// Removes what the agent keeps of one session of a run without a terminal, when its record goes.
     ///
     /// - Parameters:
@@ -89,6 +95,9 @@ extension AgentAdapter {
     package func readableHeadlessLines(of line: Data, servers: Set<String>) -> [String] {
         [line.lossyUTF8]
     }
+
+    /// An agent with no codes of its own explains none.
+    package func headlessFailureExplanation(of code: String) -> RunFailureExplanation? { nil }
 
     /// An agent that keeps nothing per session has nothing to remove.
     package func removeHeadlessSession(_ sessionID: String, ranIn folder: URL, environment: [String: String]) async {}

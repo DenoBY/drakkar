@@ -23,6 +23,8 @@ struct ClaudeStreamParser: Sendable {
         /// Why `claude` refused to start, such as `sandbox_required_unavailable`.
         var startupFailure: String?
         var errors: [String] = []
+        /// The kind of the API error that ended the run, such as `network_edge_blocked`.
+        var apiError: String?
     }
 
     /// The servers' names as general code knows them, by how `claude` spells them in tools' names.
@@ -30,6 +32,8 @@ struct ClaudeStreamParser: Sendable {
     private var pending = Data()
     private var sessionID: String?
     private var lastText: String?
+    /// The kind of the last API error the agent was told, for a run whose `result` line names none.
+    private var lastAPIError: String?
     private var refusals: [String] = []
     private var ending: Ending?
 
@@ -38,8 +42,8 @@ struct ClaudeStreamParser: Sendable {
         self.servers = ClaudeHeadlessCommand.serverNames(of: servers)
     }
 
-    /// Returns what a line of a run's output says for a person: what the agent said and called, or a line of a
-    /// script as it is.
+    /// Returns what a line of a run's output says for a person: the session's start, what the agent said and
+    /// called, an error of the API, how the run ended, or a line of a script as it is.
     ///
     /// - Parameters:
     ///   - line: The line.
@@ -49,6 +53,7 @@ struct ClaudeStreamParser: Sendable {
         guard let object = try? JSONDecoder().decode(JSONValue.self, from: line), object["type"] != nil else {
             return [line.lossyUTF8]
         }
+        if let own = runLine(of: object) { return [own] }
         var parser = ClaudeStreamParser(servers: servers)
         return parser.read(line: line).flatMap { event -> [String] in
             switch event {
@@ -59,6 +64,46 @@ struct ClaudeStreamParser: Sendable {
             case .started, .output, .finished: []
             }
         }
+    }
+
+    /// The line of what `claude` tells of the run itself: its session's start, an API error, its end; `nil` for
+    /// what the agent did.
+    private static func runLine(of object: JSONValue) -> String? {
+        switch object["type"]?.stringValue {
+        case "system" where object["subtype"]?.stringValue == "init":
+            "session started" + (object["model"]?.stringValue.map { " · model \($0)" } ?? "")
+        case "assistant" where object["is_api_error_message"]?.boolValue == true:
+            apiResponse(of: object)
+        case "result":
+            ending(of: object)
+        default:
+            nil
+        }
+    }
+
+    /// `API response: 403 network_edge_blocked`, `nil` when the message names neither.
+    private static func apiResponse(of message: JSONValue) -> String? {
+        let parts = [message["api_error_status"]?.intValue.map(String.init), message["api_error"]?.stringValue]
+            .compactMap(\.self)
+        return parts.isEmpty ? nil : "API response: " + parts.joined(separator: " ")
+    }
+
+    /// `run ended with an error · 0 tokens`: how a `result` line says the run ended.
+    private static func ending(of result: JSONValue) -> String {
+        let spent = tokens(in: result["usage"]).map { " · " + tokensText($0.total) } ?? ""
+        return (isFailure(result) ? "run ended with an error" : "run ended") + spent
+    }
+
+    /// `512 tokens`, `18.4k tokens`.
+    private static func tokensText(_ count: Int) -> String {
+        count < 1000 ? "\(count) tokens" : "\(String(format: "%.1f", Double(count) / 1000))k tokens"
+    }
+
+    /// Whether a `result` line tells a failure: no verdict counts as one, and so does a kind of end that names
+    /// itself one.
+    private static func isFailure(_ result: JSONValue) -> Bool {
+        let isFailureKind = result["subtype"]?.stringValue?.hasPrefix("error") ?? false
+        return (result["is_error"]?.boolValue ?? true) || isFailureKind
     }
 
     /// Reads a piece of stdout, in which lines and characters can be cut anywhere.
@@ -88,10 +133,12 @@ struct ClaudeStreamParser: Sendable {
         _ = read(line: pending)
         pending = Data()
         let failure = failureReason(exitStatus: exitStatus, errorOutput: errorOutput)
+        let code = failure == nil || isSandboxFailure(errorOutput: errorOutput) ? nil : ending?.apiError ?? lastAPIError
         return AgentHeadlessResult(
             sessionID: sessionID,
             isError: failure != nil,
             failureReason: failure,
+            failureCode: code,
             permissionDenials: ending?.denials ?? refusals,
             tokens: ending?.tokens,
             lastText: lastText,
@@ -99,9 +146,14 @@ struct ClaudeStreamParser: Sendable {
         )
     }
 
+    private func isSandboxFailure(errorOutput: Data) -> Bool {
+        ending?.startupFailure == Self.sandboxUnavailableReason
+            || errorOutput.lossyUTF8.contains(Self.sandboxUnavailableText)
+    }
+
     private func failureReason(exitStatus: Int32, errorOutput: Data) -> String? {
         let errorText = errorOutput.lossyUTF8
-        if ending?.startupFailure == Self.sandboxUnavailableReason || errorText.contains(Self.sandboxUnavailableText) {
+        if isSandboxFailure(errorOutput: errorOutput) {
             return Self.sandboxFailure(detail: ending?.errors.first ?? errorText)
         }
         if let ending, ending.isError {
@@ -164,6 +216,9 @@ struct ClaudeStreamParser: Sendable {
     }
 
     private mutating func readAssistant(_ object: JSONValue) -> [AgentHeadlessEvent] {
+        if object["is_api_error_message"]?.boolValue == true, let code = Self.code(object["api_error"]) {
+            lastAPIError = code
+        }
         var events: [AgentHeadlessEvent] = []
         for part in object["message"]?["content"]?.arrayValue ?? [] {
             switch part["type"]?.stringValue {
@@ -189,10 +244,8 @@ struct ClaudeStreamParser: Sendable {
         if let id = object["session_id"]?.stringValue { sessionID = id }
         let text = object["result"]?.stringValue
         if let text, !text.isEmpty { lastText = text }
-        // No verdict counts as a failure, and so does a kind of end that names itself one.
-        let isFailureKind = object["subtype"]?.stringValue?.hasPrefix("error") ?? false
         ending = Ending(
-            isError: (object["is_error"]?.boolValue ?? true) || isFailureKind,
+            isError: Self.isFailure(object),
             text: text,
             denials: (object["permission_denials"]?.arrayValue ?? [])
                 .compactMap { $0["tool_name"]?.stringValue }
@@ -200,8 +253,17 @@ struct ClaudeStreamParser: Sendable {
             tokens: Self.tokens(in: object["usage"]),
             terminalReason: object["terminal_reason"]?.stringValue,
             startupFailure: object["startup_failure_reason"]?.stringValue,
-            errors: (object["errors"]?.arrayValue ?? []).compactMap(\.stringValue)
+            errors: (object["errors"]?.arrayValue ?? []).compactMap(\.stringValue),
+            apiError: Self.code(object["api_error"])
         )
+    }
+
+    /// An error's code when it reads as one, such as `network_edge_blocked`; any other text is no code.
+    private static func code(_ value: JSONValue?) -> String? {
+        guard let code = value?.stringValue, (1...64).contains(code.count), code.first?.isLowercase == true,
+            code.allSatisfy({ $0 == "_" || ($0.isASCII && ($0.isLowercase || $0.isNumber)) })
+        else { return nil }
+        return code
     }
 
     /// The tokens of `usage`; `input` counts what the cache served or took too, all of it was read.

@@ -145,7 +145,7 @@ package final class InboxCardView: FlippedView {
             addQuestion(options, answer: answer, content)
         case .started(let task):
             addStartedCard(task, content)
-        case .failure(let reason, let lastOutput):
+        case .failure(let reason, let lastOutput, _):
             addText(
                 reason,
                 style: DesignTokens.Text.body,
