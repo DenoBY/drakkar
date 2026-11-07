@@ -17,10 +17,12 @@ struct CloseTabTests {
         return harness
     }
 
-    private func makeBusy(_ tab: TabModel, harness: Harness, session: String) async throws {
+    private func makeBusy(_ tab: TabModel, harness: Harness) async throws {
         let agent = try #require(tab.agentPane)
         #expect(await eventually { agent.command != nil })
-        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: session, agentID: agent.agentID))
+        harness.store.handle(
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: agent.hookSession, agentID: agent.agentID)
+        )
         #expect(tab.isBusy)
     }
 
@@ -94,7 +96,7 @@ struct CloseTabTests {
         let harness = harness()
         let project = await harness.open()
         let tab = project.newTab(.claude)
-        try await makeBusy(tab, harness: harness, session: "s")
+        try await makeBusy(tab, harness: harness)
         let shell = try #require(project.split(.sideBySide, kind: .shell, in: tab))
         project.requestClose(tab, foregrounds: [shell.id: .program(pid: 1)])
         #expect(project.dialog == .close(CloseRequest(tabIDs: [tab.id])))
@@ -145,7 +147,7 @@ struct CloseTabTests {
         let npm = project.newTab(.shell)
         let vim = project.newTab(.shell)
         let busy = project.newTab(.claude)
-        try await makeBusy(busy, harness: harness, session: "s")
+        try await makeBusy(busy, harness: harness)
         let foregrounds: [UUID: PaneForeground] = [
             try #require(npm.focusedPane).id: .program(pid: 1),
             try #require(vim.focusedPane).id: .program(pid: 2),
@@ -176,7 +178,7 @@ struct CloseTabTests {
         let keep = project.newTab(.shell)
         let npm = project.newTab(.shell)
         let busy = project.newTab(.claude)
-        try await makeBusy(busy, harness: harness, session: "s")
+        try await makeBusy(busy, harness: harness)
         project.closeOtherTabs(than: keep, foregrounds: [try #require(npm.focusedPane).id: .program(pid: 1)])
         project.answerCloseTabs(close: false)
         #expect(project.tab(id: npm.id) != nil)
@@ -191,7 +193,7 @@ struct CloseTabTests {
         let npm = project.newTab(.shell)
         let vim = project.newTab(.shell)
         let busy = project.newTab(.claude)
-        try await makeBusy(busy, harness: harness, session: "s")
+        try await makeBusy(busy, harness: harness)
         let foregrounds: [UUID: PaneForeground] = [
             try #require(npm.focusedPane).id: .program(pid: 1),
             try #require(vim.focusedPane).id: .program(pid: 2),
@@ -218,7 +220,7 @@ struct CloseTabTests {
         let keep = project.newTab(.shell)
         let npm = project.newTab(.shell)
         let busy = project.newTab(.claude)
-        try await makeBusy(busy, harness: harness, session: "s")
+        try await makeBusy(busy, harness: harness)
         project.closeOtherTabs(than: keep, foregrounds: [try #require(npm.focusedPane).id: .program(pid: 1)])
         #expect(project.tab(id: npm.id) == nil)
         #expect(project.dialog == .close(CloseRequest(tabIDs: [busy.id])))
@@ -232,8 +234,8 @@ struct CloseTabTests {
         let npm = project.newTab(.shell)
         let first = project.newTab(.claude)
         let second = project.newTab(.claude)
-        try await makeBusy(first, harness: harness, session: "s1")
-        try await makeBusy(second, harness: harness, session: "s2")
+        try await makeBusy(first, harness: harness)
+        try await makeBusy(second, harness: harness)
         let programs = TabPrograms(tabID: npm.id, names: ["npm run dev"], unnamed: 0)
         project.closeOtherTabs(than: keep, foregrounds: [try #require(npm.focusedPane).id: .program(pid: 1)])
         project.removeTab(first)
@@ -256,7 +258,7 @@ struct CloseTabTests {
         let shell = try #require(project.split(.sideBySide, kind: .shell, in: agent))
         let claude = try #require(agent.agentPane)
         #expect(await eventually { claude.command != nil })
-        harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: "s", agentID: claude.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: claude.hookSession, agentID: claude.agentID))
         #expect(!agent.isBusy)
         let foregrounds: [UUID: PaneForeground] = [
             try #require(npm.focusedPane).id: .program(pid: 1), shell.id: .program(pid: 2),
@@ -267,7 +269,7 @@ struct CloseTabTests {
             return
         }
         #expect(request.tabs.map(\.tabID) == [npm.id, agent.id])
-        try await makeBusy(agent, harness: harness, session: "s")
+        try await makeBusy(agent, harness: harness)
         project.answerCloseTabs(close: true)
         #expect(project.tab(id: npm.id) == nil)
         #expect(project.tab(id: agent.id) != nil)

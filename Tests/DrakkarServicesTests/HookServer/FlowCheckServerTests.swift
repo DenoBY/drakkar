@@ -5,6 +5,8 @@ import Testing
 
 @testable import DrakkarServices
 
+private let testSession = "1b6e0006-4c2d-4e8f-9a1b-2c3d4e5f6a7b"
+
 /// Holds callers until it is opened.
 private actor Gate {
     private var open = false
@@ -24,7 +26,7 @@ private actor Gate {
 
 @Suite("Hook server flow checks", .hangGuard)
 struct FlowCheckServerTests {
-    private let body = Data(#"{"hook_event_name":"Stop","session_id":"s-1","stop_hook_active":false}"#.utf8)
+    private let body = Data(#"{"hook_event_name":"Stop","session_id":"\#(testSession)","stop_hook_active":false}"#.utf8)
     private let decision = Data(#"{"decision":"block","reason":"Tests fail."}"#.utf8)
 
     private func post(_ url: URL, token: String?, body: Data? = nil) async throws -> (Int, Data) {

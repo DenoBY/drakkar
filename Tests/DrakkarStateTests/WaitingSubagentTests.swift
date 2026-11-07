@@ -5,6 +5,9 @@ import Testing
 
 @testable import DrakkarState
 
+/// The session Drakkar launches the agent with, which the hook inputs carry.
+private let session = "8c2eafc6-7a9b-4ebf-8ad3-5b6c7d8e9fa0"
+
 /// Background subagents that wait for their own shells, and ones `SendMessage` brought back, as working.
 ///
 /// As Claude Code 2.1.310 reports a subagent that ends its turn while its own shell runs: its `SubagentStop`
@@ -13,8 +16,6 @@ import Testing
 @MainActor
 @Suite("Waiting subagents")
 struct WaitingSubagentTests {
-    private static let session = "s1"
-
     /// A claude tab behind a shell tab, with Drakkar in the background: every notice is posted.
     private struct Agent {
         let harness: Harness
@@ -38,9 +39,9 @@ struct WaitingSubagentTests {
         harness.store.agentWakeGrace = .milliseconds(50)
         harness.store.serverProbeInterval = .milliseconds(20)
         let project = await harness.open()
-        let tab = project.newTab(.claude)
+        let tab = project.newClaudeTab(session: session)
         let pane = try #require(tab.agentPane)
-        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: Self.session, agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
         project.newTab(.shell)
         harness.store.isActive = false
         return Agent(harness: harness, project: project, tab: tab, pane: pane)
@@ -197,7 +198,7 @@ struct WaitingSubagentTests {
             base: "abc",
             createdBy: .subagent,
             agentName: "agent-a1",
-            sessionID: Self.session,
+            sessionID: session,
             paneID: "pane-1"
         )
         let path = URL(filePath: "/tmp/shop-agents/agent-a1", directoryHint: .isDirectory)
@@ -209,7 +210,7 @@ struct WaitingSubagentTests {
             }
             activity.record(event)
         }
-        let mayWork = { activity.mayWork(in: marker, at: path, liveSessions: [Self.session]) }
+        let mayWork = { activity.mayWork(in: marker, at: path, liveSessions: [session]) }
         let shell = Hook.shell("b1", "Scripts/check.sh")
 
         try record(Hook.subagentStart("a1"))
@@ -240,7 +241,7 @@ struct WaitingSubagentTests {
 /// Hook inputs as Claude Code 2.1.310 writes them.
 private enum Hook {
     private static let common =
-        #""session_id":"s1","transcript_path":"/tmp/s1.jsonl","cwd":"/tmp/repo","permission_mode":"auto""#
+        #""session_id":"\#(session)","transcript_path":"/tmp/s1.jsonl","cwd":"/tmp/repo","permission_mode":"auto""#
 
     static func prompt(_ text: String = "Write the ring buffer") -> String {
         #"{"hook_event_name":"UserPromptSubmit",\#(common),"prompt":"\#(text)"}"#

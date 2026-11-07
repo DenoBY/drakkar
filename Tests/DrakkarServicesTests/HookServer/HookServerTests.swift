@@ -5,10 +5,12 @@ import Testing
 
 @testable import DrakkarServices
 
+private let testSession = "1b6e0005-4c2d-4e8f-9a1b-2c3d4e5f6a7b"
+
 @Suite("Hook server", .hangGuard)
 struct HookServerTests {
     private let body = Data(
-        #"{"hook_event_name":"PermissionRequest","session_id":"s-1","cwd":"/tmp/x","tool_name":"Bash","tool_input":{"command":"ls"}}"#
+        #"{"hook_event_name":"PermissionRequest","session_id":"\#(testSession)","cwd":"/tmp/x","tool_name":"Bash","tool_input":{"command":"ls"}}"#
             .utf8
     )
 
@@ -46,7 +48,7 @@ struct HookServerTests {
         var events = server.events.makeAsyncIterator()
         let event = try #require(await events.next())
         #expect(event.agent == .claude)
-        #expect(event.sessionID == "s-1")
+        #expect(event.sessionID == testSession)
         #expect(event.paneID == "pane-1")
         #expect(event.kind == .needsUser(activity: "Bash", ask: AgentAsk.Draft(verb: .run, subject: .command("ls"))))
         #expect(event.status == .needsYou)
@@ -302,7 +304,9 @@ struct HookServerTests {
                     "NO_PROXY": "127.0.0.1,localhost",
                     "no_proxy": "127.0.0.1,localhost",
                 ],
-                input: Data(#"{"hook_event_name":"SessionStart","session_id":"s-9","source":"resume"}"#.utf8)
+                input: Data(
+                    #"{"hook_event_name":"SessionStart","session_id":"\#(testSession)","source":"resume"}"#.utf8
+                )
             )
         )
         #expect(result.succeeded)
@@ -322,7 +326,7 @@ struct HookServerTests {
         await server.provideSessionContext { agentID, _ in
             agentID == "group" ? "This workspace holds api and web." : nil
         }
-        let start = Data(#"{"hook_event_name":"SessionStart","session_id":"s-1","source":"startup"}"#.utf8)
+        let start = Data(#"{"hook_event_name":"SessionStart","session_id":"\#(testSession)","source":"startup"}"#.utf8)
 
         let (status, reply) = try await post(start, to: endpoint, token: "t0k", agent: "group")
         #expect(status == 200)
@@ -347,7 +351,7 @@ struct HookServerTests {
         }
         func edit(_ path: String, tool: String = "Edit") -> Data {
             Data(
-                #"{"hook_event_name":"PreToolUse","session_id":"s-1","cwd":"/worktrees/drakkar/ws-3","tool_name":"\#(tool)","tool_input":{"file_path":"\#(path)"}}"#
+                #"{"hook_event_name":"PreToolUse","session_id":"\#(testSession)","cwd":"/worktrees/drakkar/ws-3","tool_name":"\#(tool)","tool_input":{"file_path":"\#(path)"}}"#
                     .utf8
             )
         }
@@ -376,14 +380,17 @@ struct HookServerTests {
             return event.contextMoment == .subagentStart ? "ctx" : "session ctx"
         }
         for source in ["startup", "resume", "clear", "compact"] {
-            let body = Data(#"{"hook_event_name":"SessionStart","session_id":"s-1","source":"\#(source)"}"#.utf8)
+            let body = Data(
+                #"{"hook_event_name":"SessionStart","session_id":"\#(testSession)","source":"\#(source)"}"#.utf8
+            )
             let reply = try await post(body, to: endpoint, token: "t0k", agent: "group").1
             let text = String(bytes: reply, encoding: .utf8) ?? ""
             #expect(text.contains(#""hookEventName":"SessionStart""#))
             #expect(text.contains(#""additionalContext":"session ctx""#))
         }
         let sub = Data(
-            #"{"hook_event_name":"SubagentStart","session_id":"s-1","agent_id":"a-1","agent_type":"Explore"}"#.utf8
+            #"{"hook_event_name":"SubagentStart","session_id":"\#(testSession)","agent_id":"a-1","agent_type":"Explore"}"#
+                .utf8
         )
         let reply = try await post(sub, to: endpoint, token: "t0k", agent: "group").1
         let json = try #require(try JSONSerialization.jsonObject(with: reply) as? [String: Any])

@@ -234,9 +234,13 @@ enum MultiRepoMCPScenario {
             try s.check(s.disk.exists(group.folder), "\(name) still there", got: "gone")
         }
         try await s.prepare("The agent of \(name) has done its task") {
-            s.app.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: name, agentID: agent.agentID))
-            s.app.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: name, agentID: agent.agentID))
-            s.app.store.handle(ClaudeHookEvent(name: .stop, sessionID: name, agentID: agent.agentID))
+            s.app.store.handle(
+                ClaudeHookEvent(name: .sessionStart, sessionID: agent.sessionID ?? name, agentID: agent.agentID)
+            )
+            s.app.store.handle(
+                ClaudeHookEvent(name: .userPromptSubmit, sessionID: agent.sessionID ?? name, agentID: agent.agentID)
+            )
+            s.app.store.handle(ClaudeHookEvent(name: .stop, sessionID: agent.sessionID ?? name, agentID: agent.agentID))
         }
         // Merged, clean and idle now: Drakkar removes it by itself, as Delete would, with Undo.
         try await s.step("Drakkar deletes the merged \(name) once its agent stops", within: .seconds(40)) {

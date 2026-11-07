@@ -82,10 +82,17 @@ struct BacklogLinksTests {
         let backlog = try await backlog(of: project)
         let tab = project.addTab(in: project.main.path, kind: .claude, start: nil)
         let pane = try #require(tab.orderedPanes.first)
-        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "first", agentID: pane.agentID))
+        let (first, second) = ("3b7d4fb2-cef0-4d04-8f28-a0b1c2d3e4f5", "4c8e50c3-d0f1-4e15-9a39-b1c2d3e4f5a6")
+        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: first, agentID: pane.agentID))
         try backlog.take(1, link: project.backlogLink(of: pane))
-        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "second", agentID: pane.agentID))
-        #expect(backlog.task(1)?.link == .mainSession(paneID: pane.id, sessionID: "second"))
+        harness.store.handle(
+            ClaudeHookEvent(name: .sessionEnd, sessionID: first, agentID: pane.agentID, reason: "clear")
+        )
+        harness.store.handle(
+            ClaudeHookEvent(name: .sessionStart, sessionID: second, agentID: pane.agentID, source: "clear")
+        )
+        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: second, agentID: pane.agentID))
+        #expect(backlog.task(1)?.link == .mainSession(paneID: pane.id, sessionID: second))
     }
 
     @Test("A plain folder has a backlog that works")

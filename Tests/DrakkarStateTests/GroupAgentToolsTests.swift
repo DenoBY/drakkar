@@ -499,7 +499,8 @@ struct GroupAgentToolsTests {
         let fixture = try await rootOnDisk()
         let (model, group) = try await group(fixture, "form", projects: ["api", "web"])
         let agent = try #require(fixture.root.tabs(for: model).first?.agentPane)
-        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "form", agentID: agent.agentID))
+        #expect(await eventually { agent.command != nil })
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: agent.hookSession, agentID: agent.agentID))
         let web = try #require(group.member(of: fixture.disk.repo("ivroshe/web")))
         try fixture.disk.write("wip.txt", "wip\n", in: web.worktree)
         for member in fixture.root.members { await member.refreshGit() }
@@ -537,7 +538,8 @@ struct GroupAgentToolsTests {
         let fixture = try await rootOnDisk()
         let (model, group) = try await group(fixture, "form", projects: ["api", "web"])
         let agent = try #require(fixture.root.tabs(for: model).first?.agentPane)
-        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "form", agentID: agent.agentID))
+        #expect(await eventually { agent.command != nil })
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: agent.hookSession, agentID: agent.agentID))
         try await commit("a.txt", in: "api", of: group, fixture)
         let api = fixture.disk.repo("ivroshe/api")
 
@@ -558,7 +560,10 @@ struct GroupAgentToolsTests {
         let fixture = try await rootOnDisk()
         let (model, group) = try await group(fixture, "form", projects: ["api", "web"])
         let agent = try #require(fixture.root.tabs(for: model).first?.agentPane)
-        fixture.disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "form", agentID: agent.agentID))
+        #expect(await eventually { agent.command != nil })
+        fixture.disk.app.handle(
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: agent.hookSession, agentID: agent.agentID)
+        )
         try await commit("a.txt", in: "api", of: group, fixture)
         try await fixture.disk.git(
             "merge",
@@ -573,7 +578,7 @@ struct GroupAgentToolsTests {
         // Its agent still answers: nothing goes.
         #expect(fixture.disk.exists(group.folder))
 
-        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "form", agentID: agent.agentID))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: agent.hookSession, agentID: agent.agentID))
 
         #expect(await eventually { fixture.root.notice != nil })
         #expect(!fixture.disk.exists(group.folder))
@@ -605,14 +610,17 @@ struct GroupAgentToolsTests {
         let fixture = try await rootOnDisk()
         let (model, group) = try await group(fixture, "form", projects: ["api"])
         let agent = try #require(fixture.root.tabs(for: model).first?.agentPane)
-        fixture.disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "form", agentID: agent.agentID))
+        #expect(await eventually { agent.command != nil })
+        fixture.disk.app.handle(
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: agent.hookSession, agentID: agent.agentID)
+        )
 
         let deleted = await fixture.call(DrakkarMCPTools.deleteWorkspace, agent: agent.agentID)
 
         #expect(!deleted.isError, "\(deleted.text)")
         #expect(deleted.text == "form is deleted with its branch in each of its projects when this turn ends.")
         #expect(fixture.disk.exists(group.folder))
-        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "form", agentID: agent.agentID))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: agent.hookSession, agentID: agent.agentID))
         // The folder goes before the record, which the Delete forgets last.
         #expect(
             await eventually { !fixture.disk.exists(group.folder) && fixture.disk.app.workspaceGroups.isEmpty }
@@ -624,8 +632,11 @@ struct GroupAgentToolsTests {
         let fixture = try await rootOnDisk()
         let (model, group) = try await group(fixture, "form", projects: ["api", "web"])
         let agent = try #require(fixture.root.tabs(for: model).first?.agentPane)
+        #expect(await eventually { agent.command != nil })
         try await commit("a.txt", in: "web", of: group, fixture)
-        fixture.disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "form", agentID: agent.agentID))
+        fixture.disk.app.handle(
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: agent.hookSession, agentID: agent.agentID)
+        )
 
         let merge = await fixture.call(DrakkarMCPTools.mergeWorkspace, ["delete": true], agent: agent.agentID)
 
@@ -633,7 +644,7 @@ struct GroupAgentToolsTests {
         #expect(merge.text.hasSuffix("form is deleted with its branches when this turn ends."))
         #expect(fixture.disk.exists(fixture.disk.repo("ivroshe/web").appending(path: "a.txt")))
         #expect(fixture.disk.exists(group.folder))
-        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "form", agentID: agent.agentID))
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: agent.hookSession, agentID: agent.agentID))
         #expect(await eventually { !fixture.disk.exists(group.folder) })
     }
 }

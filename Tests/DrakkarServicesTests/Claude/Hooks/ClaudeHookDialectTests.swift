@@ -4,6 +4,8 @@ import Testing
 
 @testable import DrakkarServices
 
+private let testSession = "1b6e0002-4c2d-4e8f-9a1b-2c3d4e5f6a7b"
+
 @Suite("Claude hook dialect")
 struct ClaudeHookDialectTests {
     @Test("The SessionStart output is the documented hookSpecificOutput object")
@@ -21,16 +23,25 @@ struct ClaudeHookDialectTests {
             let hook = try ClaudeHookTranslator.read(Data(json.utf8), agentID: "pane-1", receivedAt: Date())
             return ClaudeHookTranslator.reply(to: hook)
         }
-        #expect(try reply(#"{"hook_event_name":"SessionStart","session_id":"s","source":"clear"}"#) == .context)
-        #expect(try reply(#"{"hook_event_name":"SubagentStart","session_id":"s","agent_id":"a"}"#) == .context)
         #expect(
-            try reply(#"{"hook_event_name":"PreToolUse","session_id":"s","tool_name":"Edit","tool_input":{}}"#)
+            try reply(#"{"hook_event_name":"SessionStart","session_id":"\#(testSession)","source":"clear"}"#)
+                == .context
+        )
+        #expect(
+            try reply(#"{"hook_event_name":"SubagentStart","session_id":"\#(testSession)","agent_id":"a"}"#) == .context
+        )
+        #expect(
+            try reply(
+                #"{"hook_event_name":"PreToolUse","session_id":"\#(testSession)","tool_name":"Edit","tool_input":{}}"#
+            )
                 == .editCheck
         )
         #expect(
-            try reply(#"{"hook_event_name":"PreToolUse","session_id":"s","tool_name":"Bash","tool_input":{}}"#)
+            try reply(
+                #"{"hook_event_name":"PreToolUse","session_id":"\#(testSession)","tool_name":"Bash","tool_input":{}}"#
+            )
                 == .empty
         )
-        #expect(try reply(#"{"hook_event_name":"Stop","session_id":"s"}"#) == .empty)
+        #expect(try reply(#"{"hook_event_name":"Stop","session_id":"\#(testSession)"}"#) == .empty)
     }
 }

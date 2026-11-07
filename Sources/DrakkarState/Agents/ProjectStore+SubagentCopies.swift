@@ -329,15 +329,18 @@ extension AppStore {
         return runner.inBackground || pane.displayStatus.isBusy
     }
 
-    /// Sessions of the agent processes running in panes now.
+    /// Sessions of the agent processes running in panes now, and of the other processes that carry a pane's
+    /// id (``PaneModel/otherSessions``).
     ///
     /// A pane whose agent process Drakkar saw end runs none, though it shows its session until it closes or
-    /// reports its exit.
+    /// reports its exit; the other processes go on without it.
     var liveAgentSessions: Set<String> {
         var sessions = Set<String>()
         let ended = subagentActivity.endedPanes
         let panes = projects.flatMap(\.tabs).flatMap(\.orderedPanes) + panesOutsideTabs
-        for pane in panes where pane.kind.isAgent && pane.exit == nil && !ended.contains(pane.agentID) {
+        for pane in panes {
+            sessions.formUnion(pane.otherSessions)
+            guard pane.kind.isAgent, pane.exit == nil, !ended.contains(pane.agentID) else { continue }
             if let session = pane.sessionID { sessions.insert(session) }
         }
         return sessions

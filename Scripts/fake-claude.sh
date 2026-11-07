@@ -70,6 +70,8 @@ for argument in "$@"; do
     fi
     previous=$argument
 done
+# Drakkar takes only a UUID for a session id: a resume goes on in its session, anything else gets a new one.
+[ "$session" != fake ] || session=${resume:-$(/usr/bin/uuidgen | /usr/bin/tr '[:upper:]' '[:lower:]')}
 # The value at <key path> of the --settings JSON: a count for an array.
 json() {
     printf '%s' "$settings" | /usr/bin/plutil -extract "$1" raw -o - - 2>/dev/null
@@ -94,7 +96,6 @@ if [ -n "$headless" ]; then
     if [ -n "${FAKE_CLAUDE_OUTPUT:-}" ]; then
         /bin/cat "$FAKE_CLAUDE_OUTPUT"
     else
-        [ "$session" != fake ] || session=${resume:-$(/usr/bin/uuidgen | /usr/bin/tr '[:upper:]' '[:lower:]')}
         printf '{"type":"system","subtype":"init","session_id":"%s"}\n' "$session"
         if [ -n "${FAKE_CLAUDE_COMMANDS:-}" ]; then
             profile=

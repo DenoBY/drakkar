@@ -4,12 +4,15 @@ import Testing
 
 @testable import DrakkarServices
 
+private let testSession = "1b6e0001-4c2d-4e8f-9a1b-2c3d4e5f6a7b"
+
 private let root = "/Users/dev/Projects/sundial"
 private let home = "/Users/dev"
 
 private func ask(_ tool: String, _ input: String? = nil) throws -> AgentAsk? {
     let toolInput = input.map { #","tool_input":\#($0)"# } ?? ""
-    let json = #"{"session_id":"s","hook_event_name":"PermissionRequest","tool_name":"\#(tool)"\#(toolInput)}"#
+    let json =
+        #"{"session_id":"\#(testSession)","hook_event_name":"PermissionRequest","tool_name":"\#(tool)"\#(toolInput)}"#
     return try ClaudeHookEvent(json: Data(json.utf8)).ask?.ask(root: root, home: home)
 }
 
@@ -18,7 +21,7 @@ struct AgentAskTests {
     @Test("Reads the questions, command, path, address and query of tool_input; skips odd shapes")
     func toolInput() throws {
         let json = #"""
-            {"session_id":"s","hook_event_name":"PreToolUse","tool_name":"AskUserQuestion",
+            {"session_id":"\#(testSession)","hook_event_name":"PreToolUse","tool_name":"AskUserQuestion",
              "tool_input":{"questions":[{"question":"Which database?","header":"DB","options":[]},7,{"header":"x"},
              {"question":"Run it now?"}],"command":"ls","notebook_path":"/n.ipynb","url":"https://a.b","query":"q"}}
             """#
@@ -29,7 +32,7 @@ struct AgentAskTests {
         #expect(input.url == "https://a.b")
         #expect(input.query == "q")
         let odd = try ClaudeHookEvent(
-            json: Data(#"{"session_id":"s","hook_event_name":"PreToolUse","tool_input":"x"}"#.utf8)
+            json: Data(#"{"session_id":"\#(testSession)","hook_event_name":"PreToolUse","tool_input":"x"}"#.utf8)
         )
         #expect(odd.toolInput == nil)
         #expect(odd.ask?.ask(root: root, home: home) == nil)
@@ -110,7 +113,9 @@ struct AgentAskTests {
         #expect(mcp.isCode)
         #expect(try ask("NotebookRead")?.line == "Asks to use · NotebookRead")
         #expect(try ask("Bash")?.line == "Asks to use · Bash")
-        let none = try ClaudeHookEvent(json: Data(#"{"session_id":"s","hook_event_name":"Elicitation"}"#.utf8))
+        let none = try ClaudeHookEvent(
+            json: Data(#"{"session_id":"\#(testSession)","hook_event_name":"Elicitation"}"#.utf8)
+        )
         #expect(none.ask?.ask(root: root, home: home) == nil)
     }
 }

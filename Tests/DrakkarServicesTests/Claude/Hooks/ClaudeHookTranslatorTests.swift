@@ -4,6 +4,9 @@ import Testing
 
 @testable import DrakkarServices
 
+private let firstSession = "6d1e2f3a-4b5c-4d6e-8f70-81a2b3c4d5e6"
+private let secondSession = "7e2f3a4b-5c6d-4e7f-9a81-92b3c4d5e6f7"
+
 /// One translator for a whole test, as the hook server keeps one.
 private final class Translator {
     private var translator = ClaudeHookTranslator()
@@ -19,14 +22,16 @@ private final class Translator {
 
 @Suite("Claude hooks as agent events")
 struct ClaudeHookTranslatorTests {
-    private static func hook(_ name: String, session: String = "s1", _ fields: String = "") throws -> ClaudeHookEvent {
+    private static func hook(_ name: String, session: String = firstSession, _ fields: String = "") throws
+        -> ClaudeHookEvent
+    {
         let extra = fields.isEmpty ? "" : ",\(fields)"
         let json = #"{"hook_event_name":"\#(name)","session_id":"\#(session)","cwd":"/tmp/repo"\#(extra)}"#
         return try ClaudeHookEvent(json: Data(json.utf8), agentID: "pane-1")
     }
 
     /// The `PostToolUse` of a `Bash` call run in the background as task `id`, by subagent `agent` or the agent.
-    private static func backgroundShell(_ id: String, by agent: String? = nil, session: String = "s1") throws
+    private static func backgroundShell(_ id: String, by agent: String? = nil, session: String = firstSession) throws
         -> ClaudeHookEvent
     {
         let owner = agent.map { #""agent_id":"\#($0)","# } ?? ""
@@ -41,7 +46,7 @@ struct ClaudeHookTranslatorTests {
         #"{"id":"\#(id)","type":"shell","status":"running","command":"make"}"#
     }
 
-    private static func stop(_ tasks: [String], session: String = "s1") throws -> ClaudeHookEvent {
+    private static func stop(_ tasks: [String], session: String = firstSession) throws -> ClaudeHookEvent {
         try hook("Stop", session: session, #""background_tasks":[\#(tasks.joined(separator: ","))]"#)
     }
 
@@ -90,11 +95,15 @@ struct ClaudeHookTranslatorTests {
         let translator = Translator()
         let inCopy = try ClaudeHookEvent(
             json: Data(
-                #"{"hook_event_name":"SubagentStop","session_id":"s1","agent_id":"a1","cwd":"/w/agent-a1/src"}"#.utf8
+                #"{"hook_event_name":"SubagentStop","session_id":"\#(firstSession)","agent_id":"a1","cwd":"/w/agent-a1/src"}"#
+                    .utf8
             )
         )
         let elsewhere = try ClaudeHookEvent(
-            json: Data(#"{"hook_event_name":"SubagentStop","session_id":"s1","agent_id":"a1","cwd":"/w/repo"}"#.utf8)
+            json: Data(
+                #"{"hook_event_name":"SubagentStop","session_id":"\#(firstSession)","agent_id":"a1","cwd":"/w/repo"}"#
+                    .utf8
+            )
         )
         #expect(translator.translate(inCopy)?.kind == .subagentEnded(work: nil, maybeInCopy: true))
         #expect(translator.translate(elsewhere)?.kind == .subagentEnded(work: nil, maybeInCopy: false))
@@ -121,12 +130,16 @@ struct ClaudeHookTranslatorTests {
     @Test("A session's end forgets which tasks its subagents started; another session's are kept")
     func sessionEndForgetsOwners() throws {
         let translator = Translator()
-        _ = try translator.translate(Self.backgroundShell("b1", by: "a1", session: "s1"))
-        _ = try translator.translate(Self.backgroundShell("b2", by: "a2", session: "s2"))
-        _ = try translator.translate(Self.hook("SessionEnd", session: "s1", #""reason":"prompt_input_exit""#))
-        #expect(try translator.translate(Self.stop([Self.shell("b1")], session: "s1"))?.work?.tasks["b1"]?.owner == nil)
+        _ = try translator.translate(Self.backgroundShell("b1", by: "a1", session: firstSession))
+        _ = try translator.translate(Self.backgroundShell("b2", by: "a2", session: secondSession))
+        _ = try translator.translate(Self.hook("SessionEnd", session: firstSession, #""reason":"prompt_input_exit""#))
         #expect(
-            try translator.translate(Self.stop([Self.shell("b2")], session: "s2"))?.work?.tasks["b2"]?.owner == "a2"
+            try translator.translate(Self.stop([Self.shell("b1")], session: firstSession))?.work?.tasks["b1"]?.owner
+                == nil
+        )
+        #expect(
+            try translator.translate(Self.stop([Self.shell("b2")], session: secondSession))?.work?.tasks["b2"]?.owner
+                == "a2"
         )
     }
 
@@ -138,14 +151,15 @@ struct ClaudeHookTranslatorTests {
             Self.hook("PostToolUse", #""tool_name":"Monitor","tool_response":{"taskId":"m1"}"#)
         )
         _ = try translator.translate(Self.backgroundShell("b2"))
-        _ = try translator.translate(Self.backgroundShell("b3", by: "a3", session: "s2"))
-        translator.forget(session: "s1")
+        _ = try translator.translate(Self.backgroundShell("b3", by: "a3", session: secondSession))
+        translator.forget(session: firstSession)
         let work = try #require(translator.translate(Self.stop([Self.shell("b1"), Self.shell("m1")]))?.work)
         #expect(work.tasks["b1"]?.owner == nil)
         #expect(work.tasks["m1"]?.kind == .shell)
         #expect(!work.wakeExpected)
         #expect(
-            try translator.translate(Self.stop([Self.shell("b3")], session: "s2"))?.work?.tasks["b3"]?.owner == "a3"
+            try translator.translate(Self.stop([Self.shell("b3")], session: secondSession))?.work?.tasks["b3"]?.owner
+                == "a3"
         )
 
         _ = try translator.translate(Self.backgroundShell("b4", by: "a4"))
@@ -248,19 +262,21 @@ struct ClaudeHookTranslatorTests {
 
 @Suite("Session crons as background work")
 struct SessionCronTranslatorTests {
-    private static func hook(_ name: String, session: String = "s1", _ fields: String = "") throws -> ClaudeHookEvent {
+    private static func hook(_ name: String, session: String = firstSession, _ fields: String = "") throws
+        -> ClaudeHookEvent
+    {
         let extra = fields.isEmpty ? "" : ",\(fields)"
         let json = #"{"hook_event_name":"\#(name)","session_id":"\#(session)","cwd":"/tmp/repo"\#(extra)}"#
         return try ClaudeHookEvent(json: Data(json.utf8), agentID: "pane-1")
     }
 
     /// A `Stop` with no background task whose `session_crons` is `crons`, or has none.
-    private static func stop(crons: String?, session: String = "s1") throws -> ClaudeHookEvent {
+    private static func stop(crons: String?, session: String = firstSession) throws -> ClaudeHookEvent {
         let list = crons.map { #","session_crons":\#($0)"# } ?? ""
         return try hook("Stop", session: session, #""background_tasks":[]\#(list)"#)
     }
 
-    private static func prompt(_ text: String, session: String = "s1") throws -> ClaudeHookEvent {
+    private static func prompt(_ text: String, session: String = firstSession) throws -> ClaudeHookEvent {
         try hook("UserPromptSubmit", session: session, #""prompt":"\#(text)""#)
     }
 
@@ -319,7 +335,7 @@ struct SessionCronTranslatorTests {
         #expect(translator.translate(try Self.prompt("say bye"))?.kind == .promptSubmitted(by: .wake, title: nil))
         // Another session's crons are not this one's.
         #expect(
-            translator.translate(try Self.prompt("say bye", session: "s2"))?.kind
+            translator.translate(try Self.prompt("say bye", session: secondSession))?.kind
                 == .promptSubmitted(by: .user, title: nil)
         )
     }
@@ -338,7 +354,7 @@ struct SessionCronTranslatorTests {
         for end in [
             { _ = translator.translate(try Self.hook("SessionEnd", #""reason":"other""#)) },
             { _ = translator.translate(try Self.hook("SessionStart", #""source":"resume""#)) },
-            { translator.forget(session: "s1") },
+            { translator.forget(session: firstSession) },
         ] as [() throws -> Void] {
             _ = translator.translate(try Self.stop(crons: Self.crons))
             try end()

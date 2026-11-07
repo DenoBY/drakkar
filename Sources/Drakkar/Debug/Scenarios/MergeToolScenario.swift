@@ -97,7 +97,8 @@ enum MergeToolScenario {
         await s.shot("during-turn", of: window)
 
         try await s.prepare("claude finishes its turn (Stop)") {
-            s.app.store.handle(ClaudeHookEvent(name: .stop, sessionID: "merge-tool", agentID: pane.agentID))
+            let session = try s.found(pane.sessionID, "the session Drakkar started claude with")
+            s.app.store.handle(ClaudeHookEvent(name: .stop, sessionID: session, agentID: pane.agentID))
         }
 
         var tab: TabModel?

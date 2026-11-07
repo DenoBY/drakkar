@@ -234,7 +234,8 @@ enum GitLogBranchRenameScenario {
             try s.check(menus == 1, "the branch menu alone", got: "\(menus) menus")
         }
         try await s.prepare("claude in \(name) starts and waits (SessionStart)") {
-            s.app.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "rename", agentID: pane.agentID))
+            let session = try s.found(pane.sessionID, "the session Drakkar started claude with")
+            s.app.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
         }
         try await clickWorkspaceBranch(branch, window: window, s: s)
         try await s.step("Look at Rename…: on now that claude waits") {

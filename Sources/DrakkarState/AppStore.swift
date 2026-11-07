@@ -872,6 +872,10 @@ package final class AppStore {
     package func handle(_ event: AgentEvent) {
         guard let agentID = event.paneID, let agent = runningAgent(agentID) else { return }
         let pane = agent.pane
+        guard pane.owns(event) else {
+            followOtherSession(event, of: pane)
+            return
+        }
         let before = pane.displayStatus
         let statusBefore = pane.status
         let wasInShell = pane.isInShell
@@ -890,6 +894,16 @@ package final class AppStore {
         statusChanged(of: agent, from: before)
         if pane.status == .waiting(agents: 0), statusBefore != pane.status { awaitWake(of: pane) }
         if event.startsSession, pane.startsWithPrompt { awaitPrompt(of: pane) }
+    }
+
+    /// Follows a session the pane does not take, such as a background copy its agent forked, only as far as
+    /// the copies its subagents work in: they must not look abandoned while it runs.
+    private func followOtherSession(_ event: AgentEvent, of pane: PaneModel) {
+        switch event.kind {
+        case .sessionStarted: pane.otherSessions.insert(event.sessionID)
+        case .sessionEnded: pane.otherSessions.remove(event.sessionID)
+        default: followSubagentCopies(event)
+        }
     }
 
     /// What an agent's `event` means for the project it runs in.
@@ -1512,6 +1526,8 @@ extension PaneModel {
         case .sessionStarted(let reason, _):
             sessionID = event.sessionID
             if reason == .resume || reason == .compact { hasTranscript = true }
+        case .sessionEnded(let reason) where reason.agentGoesOn:
+            leftSession = event.sessionID
         case .promptSubmitted:
             hasTranscript = true
             sessionID = event.sessionID
