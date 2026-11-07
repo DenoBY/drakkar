@@ -52,7 +52,8 @@ enum AgentStatusScenario {
             + "rings off; the claude in sight asks to run cd <repo> && swift test — its header says needs you, "
             + "without the command; tab 1 fails on a server error out of sight and works again — its rings go by themselves; "
             + "tab 1 runs into the usage limit out of sight — a grey dot, limit · HH:mm, claude hit the usage limit · "
-            + "resets at HH:mm, grey rings, which its next work takes off; ⇧⌘[ "
+            + "resets at HH:mm, grey rings, which its next work takes off; a limit that starts over in 3 s turns "
+            + "its dot idle on time, with no notice of that; ⇧⌘[ "
             + "goes back to tab 1; tab 2 stops with only a dev server running in the background, a real process "
             + "that listens on a port — done, one Finished, nothing waits; ⇧⌘] goes to tab 2, and tab 1 stops waiting "
             + "for the 3 s monitor its finished background agent a3 armed — 1 agent ● waiting, no Finished; past its "
@@ -541,6 +542,47 @@ enum AgentStatusScenario {
         } expect: {
             try ScenarioCheckFailure.requireEqual(agent.displayStatus, AgentStatus.working, "the status of tab 1")
             try requireRings(0, in: window, s: s)
+        }
+        let soon = Date().addingTimeInterval(3)
+        try await s.prepare(
+            "The status line shows the limit used up for 3 s more; tab 1's claude runs into it again (status line, "
+                + "StopFailure rate_limit)"
+        ) {
+            let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: soon))
+            _ = s.app.store.statusLine(usage, fromAgent: agent.agentID)
+            send(.stopFailure, error: "rate_limit", from: agent, s: s)
+        }
+        var told = 0
+        try await s.step("Look at tab 1 at the limit") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(agent.displayStatus, AgentStatus.limit(resetsAt: soon), "tab 1")
+            told = limitNotices(s)
+            try s.check(told >= 1, "a notice of the limit", got: "none")
+        }
+        try await s.step("Wait until the limit starts over: tab 1's dot is idle, with no notice of that") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(agent.displayStatus, AgentStatus.idle, "the status of tab 1")
+            try requireDot(on: stripTab(tab, of: project, in: window, s: s), .idle, ringed: true, s: s)
+            try ScenarioCheckFailure.requireEqual(limitNotices(s), told, "the notices of the limit")
+        }
+        await s.shot("limit-over", of: window)
+        try await s.prepare("The user continues tab 1's claude (UserPromptSubmit)") {
+            send(.userPromptSubmit, from: agent, s: s)
+        }
+        try await s.step("Look at tab 1's dot once its claude works again") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(agent.displayStatus, AgentStatus.working, "the status of tab 1")
+            try requireRings(0, in: window, s: s)
+        }
+    }
+
+    /// How many notices of the usage limit the stacks and the history hold.
+    @MainActor
+    private static func limitNotices(_ s: ScenarioContext) -> Int {
+        let center = s.app.store.noticeCenter
+        return (Array(center.stacks.values.joined()) + center.history).count { notice in
+            if case .agent(let state) = notice.content { return state.kind == .limit }
+            return false
         }
     }
 
