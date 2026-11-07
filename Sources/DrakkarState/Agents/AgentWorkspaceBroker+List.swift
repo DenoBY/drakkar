@@ -83,9 +83,9 @@ extension AgentWorkspaceBroker {
         return .object(object)
     }
 
-    /// What the models know of a workspace: branch, task, who made it, its agent, commits, changes,
-    /// setup, whether it is merged and, once its work ended, its agent's last report; shown to the agent
-    /// that created the workspace, the report counts as given to it.
+    /// What the models know of a workspace: branch, task, who made it, its agent and when its usage limit starts
+    /// over, commits, changes, setup, whether it is merged and, once its work ended, its agent's last report;
+    /// shown to the agent that created the workspace, the report counts as given to it.
     private func facts(
         of workspace: WorkspaceModel,
         in project: ProjectStore,
@@ -103,8 +103,13 @@ extension AgentWorkspaceBroker {
         if let task = workspace.task { object["task"] = .string(task) }
         if let full = Self.fullSetupState(of: workspace, in: project) { object["full_setup"] = .string(full) }
         if let ports = workspace.ports { object["ports"] = .string(ports.label) }
+        if let resetsAt = Self.limitReset(of: workspace, in: project) { object["resets_at"] = Self.time(resetsAt) }
         if let report = app?.readReport(of: workspace, in: project, by: info.pane) {
-            object["result"] = ["outcome": .string(report.outcome.rawValue), "report": .string(report.text ?? "")]
+            var result: [String: JSONValue] = [
+                "outcome": .string(report.outcome.rawValue), "report": .string(report.text ?? ""),
+            ]
+            if let resetsAt = report.resetsAt { result["resets_at"] = Self.time(resetsAt) }
+            object["result"] = .object(result)
         }
         if !workspace.isMain, let ahead = workspace.commitsAhead { object["commits_ahead"] = .number(Double(ahead)) }
         if let uncommitted = workspace.isMain ? project.uncommittedCount : workspace.uncommittedCount {
@@ -134,6 +139,19 @@ extension AgentWorkspaceBroker {
         case .error: return "error"
         case .exited, .notFound: return "not running"
         }
+    }
+
+    /// When the usage limit that the agent of the workspace's tabs is at starts over; `nil` unless its state is
+    /// `limit` with a known time.
+    private static func limitReset(of workspace: WorkspaceModel, in project: ProjectStore) -> Date? {
+        let panes = project.tabs(for: workspace).flatMap(\.orderedPanes).filter { $0.kind.isAgent }
+        guard panes.contains(where: { $0.exit == nil }) else { return nil }
+        return AgentStatus.rollup(panes.map(\.displayStatus)).limitResetsAt
+    }
+
+    /// `2026-11-07T20:20:00+01:00`: a time for the agent, in local time with its offset.
+    private static func time(_ date: Date) -> JSONValue {
+        .string(date.formatted(Date.ISO8601FormatStyle(timeZone: .current)))
     }
 
     /// `waiting_for_approval`, `running`, `failed`, `stopped` (by the user), `skipped`, `not_run` or `ok`.

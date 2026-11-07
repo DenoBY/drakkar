@@ -155,6 +155,10 @@ extension AppStore {
         // A paused child promised another report: its work ended without a turn, such as when its shell serves.
         guard end != nil || failed || busy.reported != nil else { return nil }
         let text = [end?.message, end?.failure.map { "Error: \($0)" }].compactMap(\.self).joined(separator: "\n\n")
+        // The usage limit is no failure: continued once it starts over, the work goes on.
+        if !failed, let limit = UsageLimit.latest(child.agents.compactMap { UsageLimit(of: $0) }) {
+            return WorkspaceReport(workspace: child.name, outcome: .limit, text: text, resetsAt: limit.resetsAt)
+        }
         return WorkspaceReport(workspace: child.name, outcome: failed ? .error : .done, text: text)
     }
 
@@ -233,14 +237,20 @@ extension AppStore {
     ///   - pane: The agent.
     ///   - session: The session `pane` starts on, which its model may not show yet.
     ///   - agents: The open agent panes, when the caller has them.
+    ///   - waking: True for the reports that wake the agent at its end of turn: a usage limit's waits for the
+    ///     user's next prompt to it, as the woken agent would run into the same limit of the account.
     /// - Returns: Their keys, oldest first.
-    private func pendingReports(for pane: PaneModel, startingOn session: String? = nil, among agents: [PaneModel]?)
-        -> [String]
-    {
+    private func pendingReports(
+        for pane: PaneModel,
+        startingOn session: String? = nil,
+        among agents: [PaneModel]?,
+        waking: Bool = false
+    ) -> [String] {
         let agents = agents ?? openAgents
         let starting = session.map { (pane: pane, session: $0) }
         return workspaceReports.filter { _, entry in
             entry.delivery == .pending
+                && (!waking || entry.report.outcome != .limit || pane.userPromptedAt.map { $0 > entry.date } == true)
                 && WorkspaceHolds.pane(of: entry.workspace.requester, among: agents, starting: starting) === pane
         }.sorted { $0.value.date < $1.value.date }.map(\.key)
     }
@@ -261,7 +271,7 @@ extension AppStore {
     ///
     /// - Returns: The answer, `nil` when there are none.
     private func answerReports(for pane: PaneModel, among agents: [PaneModel]? = nil) -> WorkspaceReportAnswer? {
-        let keys = pendingReports(for: pane, among: agents)
+        let keys = pendingReports(for: pane, among: agents, waking: true)
         guard let text = WorkspaceReport.message(keys.compactMap { workspaceReports[$0]?.report }) else { return nil }
         let id = UUID()
         for key in keys { workspaceReports[key]?.delivery = .sending(id: id) }

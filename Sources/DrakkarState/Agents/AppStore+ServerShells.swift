@@ -48,14 +48,15 @@ extension AppStore {
         let before = pane.displayStatus
         let wasWaiting = pane.status.isWaiting
         pane.noteServers(servers)
-        let turnFailed = wasWaiting && endTurn(of: pane)
+        let outcome = wasWaiting ? endTurn(of: pane) : .goesOn
         statusChanged(of: agent, from: before)
-        guard wasWaiting, pane.status == .done || turnFailed else { return true }
+        // At the usage limit or in error, the turn is over though the agent is not done.
+        guard wasWaiting, pane.status == .done || outcome != .goesOn else { return true }
         // The turn is over, as at a Stop with nothing running.
         if let place = agent.place {
             place.project.scheduleMergeChecks(after: [place.project.workspace(of: place.tab)])
             if pane.holdingWorkspaces == 0 {
-                endDeferredDelete(of: pane, in: place.project, turnFailed: turnFailed)
+                endDeferredDelete(of: pane, in: place.project, turnFailed: outcome == .error)
             }
         }
         return false

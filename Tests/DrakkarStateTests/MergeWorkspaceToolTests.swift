@@ -375,6 +375,59 @@ struct MergeWorkspaceToolTests {
         #expect(fixture.disk.exists(fixture.workspace.path))
     }
 
+    @Test("Deleting its own workspace runs when a workspace its agent created hits the usage limit")
+    func ownDeleteAfterChildLimit() async throws {
+        let fixture = try await fixture()
+        let app = fixture.disk.app
+        let child = try await workingChild(fixture)
+        let result = await merge(fixture, ["delete": true], by: fixture.ownAgent)
+        #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
+        app.handle(ClaudeHookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
+        let own = try #require(app.place(ofAgent: fixture.ownAgent)?.pane)
+        app.handle(ClaudeHookEvent(name: .stopFailure, sessionID: "form", agentID: child.agentID, error: "rate_limit"))
+        #expect(await eventually { own.displayStatus.isLimit })
+        #expect(await eventually { !fixture.disk.exists(fixture.workspace.path) })
+    }
+
+    @Test(
+        "Deleting its own workspace runs when a subagent's task past its deadline ends a turn a child's limit stopped"
+    )
+    func ownDeleteAfterChildLimitAndDeadline() async throws {
+        let fixture = try await fixture()
+        let app = fixture.disk.app
+        let clock = TaskClock()
+        app.now = { clock.date }
+        app.taskDeadlineCheckInterval = .milliseconds(20)
+        // Nothing wakes the agent for a subagent's task: its end ends the turn at once.
+        app.agentWakeGrace = .seconds(60)
+        let child = try await workingChild(fixture)
+        let result = await merge(fixture, ["delete": true], by: fixture.ownAgent)
+        #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
+        func post(_ json: String, at date: Date? = nil) throws {
+            var event = try ClaudeHookEvent(json: Data(json.utf8), agentID: fixture.ownAgent)
+            event.receivedAt = date
+            app.handle(event)
+        }
+        let monitor = OwnHook.shell("m1")
+        try post(OwnHook.launched("a1"))
+        try post(OwnHook.subagentStart("a1"))
+        try post(OwnHook.monitor(by: "a1", id: "m1", timeoutMs: 1_800_000), at: clock.date)
+        try post(OwnHook.subagentStop("a1", tasks: "[\(OwnHook.subagent("a1")),\(monitor)]"))
+        try post(OwnHook.wakeUp("a1"))
+        try post(OwnHook.stop("[\(monitor)]"))
+        let own = try #require(app.place(ofAgent: fixture.ownAgent)?.pane)
+        #expect(own.statusWord == "waiting · 1 agent · 1 workspace")
+
+        app.handle(ClaudeHookEvent(name: .stopFailure, sessionID: "form", agentID: child.agentID, error: "rate_limit"))
+        #expect(await eventually { own.statusWord == "waiting · 1 agent" })
+        try await Task.sleep(for: ReviewStore.turnSettle + .milliseconds(200))
+        #expect(fixture.disk.exists(fixture.workspace.path))
+
+        clock.date += 1900
+        #expect(await eventually { own.displayStatus.isLimit })
+        #expect(await eventually { !fixture.disk.exists(fixture.workspace.path) })
+    }
+
     @Test("Deleting its own workspace is dropped when a child failed while its agent waited for its subagent")
     func ownDeleteDroppedAfterChildErrorAndSubagent() async throws {
         let fixture = try await fixture()
@@ -385,7 +438,9 @@ struct MergeWorkspaceToolTests {
         let result = await merge(fixture, ["delete": true], by: fixture.ownAgent)
         #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
         app.handle(ClaudeHookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
-        app.handle(ClaudeHookEvent(name: .stopFailure, sessionID: "form", agentID: child.agentID, error: "server_error"))
+        app.handle(
+            ClaudeHookEvent(name: .stopFailure, sessionID: "form", agentID: child.agentID, error: "server_error")
+        )
         let own = try #require(app.place(ofAgent: fixture.ownAgent)?.pane)
         #expect(await eventually { own.statusWord == "waiting · 1 agent" })
         #expect(fixture.review.deferredDeletes[fixture.ownAgent] != nil)
@@ -970,5 +1025,58 @@ struct MergeWorkspaceToolTests {
         )
         #expect(!result.isError, "\(result.text)")
         #expect(result.text.contains("Drakkar deletes it on its own once its agents stop working; Undo for 2 minutes."))
+    }
+}
+
+/// Hook inputs of the workspace's own agent, on session `ws`, as Claude Code 2.1.310 writes them.
+private enum OwnHook {
+    private static let common =
+        #""session_id":"ws","transcript_path":"/tmp/ws.jsonl","cwd":"/tmp/repo","permission_mode":"auto""#
+
+    static func subagentStart(_ id: String) -> String {
+        #"{"hook_event_name":"SubagentStart",\#(common),"agent_id":"\#(id)","agent_type":"general-purpose"}"#
+    }
+
+    /// The `PostToolUse` of the `Agent` call that sent subagent `id` to the background.
+    static func launched(_ id: String) -> String {
+        #"{"hook_event_name":"PostToolUse",\#(common),"tool_name":"Agent","tool_input":{"prompt":"Fix it"},"#
+            + #""tool_response":{"status":"async_launched","agentId":"\#(id)","description":"Fix it"}}"#
+    }
+
+    /// The `PostToolUse` of subagent `agent` for a `Monitor` call that follows a log as task `id` for `timeoutMs`.
+    static func monitor(by agent: String, id: String, timeoutMs: Int) -> String {
+        #"{"hook_event_name":"PostToolUse",\#(common),"agent_id":"\#(agent)","agent_type":"general-purpose","#
+            + #""tool_name":"Monitor","tool_input":{"command":"tail -f app.log","description":"log","#
+            + #""timeout_ms":\#(timeoutMs)},"tool_response":{"taskId":"\#(id)","timeoutMs":\#(timeoutMs),"#
+            + #""persistent":false},"tool_use_id":"toolu_3"}"#
+    }
+
+    /// The `background_tasks` entry of running subagent `id`.
+    static func subagent(_ id: String) -> String {
+        #"{"id":"\#(id)","type":"subagent","status":"running","description":"Task \#(id)","agent_type":"general-purpose"}"#
+    }
+
+    /// The `background_tasks` entry of running shell `id`.
+    static func shell(_ id: String) -> String {
+        #"{"id":"\#(id)","type":"shell","status":"running","description":"Task \#(id)","command":"tail -f app.log"}"#
+    }
+
+    static func stop(_ tasks: String) -> String {
+        #"{"hook_event_name":"Stop",\#(common),"stop_hook_active":false,"#
+            + #""last_assistant_message":"Waiting.","background_tasks":\#(tasks),"session_crons":[]}"#
+    }
+
+    static func subagentStop(_ id: String, tasks: String) -> String {
+        #"{"hook_event_name":"SubagentStop",\#(common),"agent_id":"\#(id)","agent_type":"general-purpose","#
+            + #""stop_hook_active":false,"agent_transcript_path":"/tmp/a.jsonl","background_tasks":\#(tasks),"#
+            + #""session_crons":[]}"#
+    }
+
+    /// The prompt Claude Code wakes the agent with when background agent `id` stopped.
+    static func wakeUp(_ id: String) -> String {
+        let xml =
+            #"<task-notification>\n<task-id>\#(id)</task-id>\n<status>completed</status>\n"#
+            + #"<summary>Agent \"Task \#(id)\" is waiting on its own background work</summary>\n</task-notification>"#
+        return #"{"hook_event_name":"UserPromptSubmit",\#(common),"prompt":"\#(xml)"}"#
     }
 }

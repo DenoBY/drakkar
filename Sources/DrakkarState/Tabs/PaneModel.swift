@@ -174,6 +174,11 @@ package final class PaneModel: Identifiable {
     /// Set when a workspace that held the agent after its end of turn failed while the agent still waited for its own
     /// background work: the end of its turn is an error then (``AppStore/endTurn(of:)``).
     @ObservationIgnored var childFailedInTurn = false
+    /// Set when a workspace that held the agent in this turn ran into the usage limit, the latest of them: the end
+    /// of its turn is at that limit then, unless one failed (``AppStore/endTurn(of:)``).
+    @ObservationIgnored var childLimitInTurn: UsageLimit?
+    /// When the user last prompted the agent; `nil` before the first prompt.
+    @ObservationIgnored var userPromptedAt: Date?
     /// The names of the workspaces that hold the agent now, as Drakkar's tools give them; the close dialog
     /// names them.
     package internal(set) var holdingNames: [String] = []
@@ -479,6 +484,37 @@ nonisolated extension AgentStatus {
     package var isFailure: Bool {
         rollupRank == AgentStatus.error.rollupRank
     }
+}
+
+/// A usage limit of the user's subscription that an agent ran into.
+struct UsageLimit: Equatable {
+    /// When it starts over; `nil` when unknown.
+    var resetsAt: Date?
+
+    /// The limit of `pane`, `nil` unless its agent is at one.
+    init?(of pane: PaneModel) {
+        guard case .limit(let resetsAt) = pane.ownDisplayStatus else { return nil }
+        self.resetsAt = resetsAt
+    }
+
+    init(resetsAt: Date?) {
+        self.resetsAt = resetsAt
+    }
+
+    /// The limit that lasts longer of this one and `other`: a limit with a time over one without.
+    func later(than other: UsageLimit?) -> UsageLimit {
+        guard let other, let theirs = other.resetsAt else { return self }
+        guard let ours = resetsAt else { return other }
+        return ours >= theirs ? self : other
+    }
+
+    /// The limit that lasts longest of `limits`; `nil` for none.
+    static func latest(_ limits: [UsageLimit]) -> UsageLimit? {
+        limits.reduce(nil) { $1.later(than: $0) }
+    }
+
+    /// The status of an agent at this limit.
+    var status: AgentStatus { .limit(resetsAt: resetsAt) }
 }
 
 /// How an agent's turn ended, as its ended or failed turn told.

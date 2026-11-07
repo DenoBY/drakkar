@@ -808,6 +808,66 @@ struct WorkspaceReportsTests {
         #expect(creator.sent(await wait.value) == nil)
     }
 
+    /// Has the agent of `child` run into the usage limit with `message`, used up until `resetsAt`.
+    private func limit(_ creator: Creator, _ child: Child, message: String?, resetsAt: Date) {
+        let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: resetsAt))
+        _ = creator.store.statusLine(usage, fromAgent: child.pane.agentID)
+        creator.send(.stopFailure, session: "child-form", message: message, error: "rate_limit", to: child.pane)
+    }
+
+    @Test("A child at the usage limit reports it with its time, wakes no one, and goes out after the user's prompt")
+    func limitAfterUsersPrompt() async throws {
+        let creator = try await creator()
+        let child = try await child(of: creator)
+        creator.send(.stop)
+        let wait = await creator.waitForReports()
+        let reset = Date().addingTimeInterval(3600)
+        limit(creator, child, message: "Half done.", resetsAt: reset)
+        #expect(await eventually { creator.store.workspaceReports.values.first?.report.outcome == .limit })
+        #expect(creator.store.workspaceReports.values.first?.report.resetsAt == reset)
+        #expect(await eventually { creator.pane.displayStatus == .limit(resetsAt: reset) })
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(creator.store.reportWaits[creator.pane.id] != nil)
+
+        creator.send(.userPromptSubmit, source: "user")
+        #expect(creator.sent(await wait.value) == nil)
+        creator.send(.stop)
+        let answer = await creator.store.waitForReports(ofAgent: creator.pane.agentID)
+        let phrase = StatusLineRenderer.resetPhrase(reset, now: Date())
+        #expect(
+            creator.sent(answer) == report("Workspace \(child.name) hit the usage limit; it \(phrase):\nHalf done.")
+        )
+    }
+
+    @Test("A child at the usage limit shows it to the tools: agent limit, the result's outcome, and when it resets")
+    func limitInTools() async throws {
+        let creator = try await creator()
+        let child = try await child(of: creator)
+        limit(creator, child, message: "Half done.", resetsAt: Date().addingTimeInterval(3600))
+        #expect(await eventually { creator.store.workspaceReports.count == 1 })
+        creator.send(.userPromptSubmit, source: "user")
+        let broker = AgentWorkspaceBroker(app: creator.store)
+        let list = await broker.call(
+            tool: DrakkarMCPTools.listWorkspaces,
+            arguments: [:],
+            agentID: creator.pane.agentID
+        )
+        #expect(list.text.contains(#""agent":"limit""#), "\(list.text)")
+        let status = await broker.call(
+            tool: DrakkarMCPTools.workspaceStatus,
+            arguments: ["workspace": .string(child.name)],
+            agentID: creator.pane.agentID
+        )
+        #expect(status.text.contains(#""outcome":"limit","report":"Half done.","resets_at":""#), "\(status.text)")
+        #expect(status.text.contains(#""agent":"limit""#), "\(status.text)")
+        #expect(status.text.components(separatedBy: #""resets_at":""#).count == 3, "\(status.text)")
+        // Shown to the creator, it counts as given: its Stop after the user's prompt waits on.
+        creator.send(.stop)
+        let wait = await creator.waitForReports()
+        creator.send(.userPromptSubmit, source: "user")
+        #expect(creator.sent(await wait.value) == nil)
+    }
+
     @Test("A child whose session ends before its prompt reports nothing; one whose tab is closed, its stop")
     func idleAndStopped() async throws {
         let creator = try await creator()

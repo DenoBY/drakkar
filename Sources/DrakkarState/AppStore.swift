@@ -229,6 +229,8 @@ package final class AppStore {
     @ObservationIgnored var taskDeadlineCheckInterval = Duration.seconds(60)
     /// The agent panes whose background tasks' deadlines are being watched.
     @ObservationIgnored var deadlineWatchedPanes: Set<UUID> = []
+    /// The agent panes whose usage limit is watched for its end.
+    @ObservationIgnored var limitWatchedPanes: Set<UUID> = []
     /// The last status-line update of any agent that told of subscription limits: the limits are the account's,
     /// and an agent without updates of its own, such as the Scratch one, goes by it.
     @ObservationIgnored var lastLimits: AgentUsage?
@@ -883,9 +885,10 @@ package final class AppStore {
         // for, must not cover "exited".
         if pane.exit == nil, pane.admit(event) { pane.apply(event, limitResetsAt: limitReset(of: pane)) }
         if event.subagentID == nil { followTurn(event, of: pane) }
-        let turnFailed = before.isBusy && endTurn(of: pane)
+        let outcome = before.isBusy ? endTurn(of: pane) : .goesOn
         if let sessionBefore, pane.sessionID != sessionBefore { followSession(of: pane, from: sessionBefore) }
-        if let place = agent.place { followInProject(event, of: place, turnFailed: turnFailed) }
+        // A limit a workspace brought ends the turn as done would: only a failure drops the deferred Delete.
+        if let place = agent.place { followInProject(event, of: place, turnFailed: outcome == .error) }
         followSubagentCopies(event)
         watchServerShells(of: pane)
         watchTaskDeadlines(of: pane)
@@ -911,8 +914,10 @@ package final class AppStore {
     /// `event`.
     private func followTurn(_ event: AgentEvent, of pane: PaneModel) {
         if event.endsSession || event.isUserPrompt {
-            // Another turn: what failed in the last one is not its news.
+            // Another turn: what failed or ran into the usage limit in the last one is not its news.
             pane.childFailedInTurn = false
+            pane.childLimitInTurn = nil
+            if event.isUserPrompt { pane.userPromptedAt = Date() }
             pane.answersUserWhileHeld = event.isUserPrompt && pane.holdingWorkspaces > 0
         }
         // Its turn goes on or another starts: the next end of turn waits again.
@@ -1009,11 +1014,11 @@ package final class AppStore {
             else { return }
             let before = agent.pane.displayStatus
             agent.pane.finishWaiting()
-            let turnFailed = endTurn(of: agent.pane)
+            let outcome = endTurn(of: agent.pane)
             statusChanged(of: agent, from: before)
             // While workspaces it created hold it, their release ends the turn.
             if let place = agent.place, agent.pane.holdingWorkspaces == 0 {
-                endDeferredDelete(of: agent.pane, in: place.project, turnFailed: turnFailed)
+                endDeferredDelete(of: agent.pane, in: place.project, turnFailed: outcome == .error)
             }
         }
     }
