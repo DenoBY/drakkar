@@ -14,25 +14,30 @@ extension AppStore {
     ///
     /// Nothing tells when the limit is over but its time; a limit without one lasts until the agent's next
     /// event. The check waits until that time, at most ``taskDeadlineCheckInterval``, and stops once the agent
-    /// is at the limit no more or its tab closes; one check a pane, whichever limit it is at.
+    /// is at the limit no more, its tab closes or a newer limit's check takes over.
     func scheduleLimitReset(of pane: PaneModel) {
-        guard pane.status.limitResetsAt != nil, limitWatchedPanes.insert(pane.id).inserted else { return }
+        guard pane.status.limitResetsAt != nil else { return }
         let agentID = pane.agentID
         let paneID = pane.id
+        let watch = UUID()
+        limitWatches[paneID] = watch
         Task { [weak self] in
-            while let wait = self?.endLimit(ofAgent: agentID) {
+            while let wait = self?.endLimit(ofAgent: agentID, watch: watch) {
                 try? await Task.sleep(for: wait)
             }
-            self?.limitWatchedPanes.remove(paneID)
+            if self?.limitWatches[paneID] == watch { self?.limitWatches[paneID] = nil }
         }
     }
 
-    /// Ends the usage limit of agent `agentID` once the time it starts over is past.
+    /// Ends the usage limit of agent `agentID` once the time it starts over is past, while `watch` is its pane's
+    /// watch.
     ///
     /// - Returns: How long to wait before the next check; `nil` when there is nothing more to check.
-    private func endLimit(ofAgent agentID: String) -> Duration? {
-        // Re-check after the wait: the agent may work again, or be at another limit.
-        guard let agent = runningAgent(agentID), let resetsAt = agent.pane.status.limitResetsAt else { return nil }
+    private func endLimit(ofAgent agentID: String, watch: UUID) -> Duration? {
+        // Re-check after the wait: the agent may work again, be at another limit, or another check may watch it.
+        guard let agent = runningAgent(agentID), limitWatches[agent.pane.id] == watch,
+            let resetsAt = agent.pane.status.limitResetsAt
+        else { return nil }
         let left = resetsAt.timeIntervalSince(now())
         if left > 0 { return min(.seconds(left), taskDeadlineCheckInterval) }
         let before = agent.pane.displayStatus

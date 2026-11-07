@@ -272,7 +272,8 @@ struct SidebarGridTests {
         let wide = agentRow(status, rowWidth: width)
         let word = try #require(label(timed, in: wide))
         #expect(word.textColor == Theme.Color.textMuted.nsColor)
-        let dot = try #require(wide.subviews.compactMap { $0 as? StatusWordView }.first?.subviews.first as? StatusDotView)
+        let column = wide.subviews.compactMap { $0 as? StatusWordView }.first
+        let dot = try #require(column?.subviews.first as? StatusDotView)
         #expect(dot.style == .limit)
         #expect(DotStyle.limit.fill == Theme.Color.statusIdle)
         #expect(statusHint(wide) == timed)

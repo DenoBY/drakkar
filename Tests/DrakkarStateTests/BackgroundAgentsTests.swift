@@ -373,7 +373,7 @@ struct BackgroundAgentsTests {
         #expect(await eventually { agent.posted == ["Finished"] })
     }
 
-    @Test("A subagent at the usage limit stops; the agent's own limit under a subagent's question shows once it is over")
+    @Test("A subagent at the usage limit stops; the agent's own limit under a subagent's question shows after it")
     func usageLimit() async throws {
         let agent = try await agent()
         let pane = agent.pane

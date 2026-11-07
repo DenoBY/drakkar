@@ -229,8 +229,9 @@ package final class AppStore {
     @ObservationIgnored var taskDeadlineCheckInterval = Duration.seconds(60)
     /// The agent panes whose background tasks' deadlines are being watched.
     @ObservationIgnored var deadlineWatchedPanes: Set<UUID> = []
-    /// The agent panes whose usage limit is watched for its end.
-    @ObservationIgnored var limitWatchedPanes: Set<UUID> = []
+    /// The watch of the end of each agent pane's usage limit, by the pane's id: a newer limit's watch replaces the
+    /// one before, which may sleep past the newer limit's end.
+    @ObservationIgnored var limitWatches: [UUID: UUID] = [:]
     /// The last status-line update of any agent that told of subscription limits: the limits are the account's,
     /// and an agent without updates of its own, such as the Scratch one, goes by it.
     @ObservationIgnored var lastLimits: AgentUsage?

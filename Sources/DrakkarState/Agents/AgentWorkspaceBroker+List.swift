@@ -105,11 +105,7 @@ extension AgentWorkspaceBroker {
         if let ports = workspace.ports { object["ports"] = .string(ports.label) }
         if let resetsAt = Self.limitReset(of: workspace, in: project) { object["resets_at"] = Self.time(resetsAt) }
         if let report = app?.readReport(of: workspace, in: project, by: info.pane) {
-            var result: [String: JSONValue] = [
-                "outcome": .string(report.outcome.rawValue), "report": .string(report.text ?? ""),
-            ]
-            if let resetsAt = report.resetsAt { result["resets_at"] = Self.time(resetsAt) }
-            object["result"] = .object(result)
+            object["result"] = Self.result(report)
         }
         if !workspace.isMain, let ahead = workspace.commitsAhead { object["commits_ahead"] = .number(Double(ahead)) }
         if let uncommitted = workspace.isMain ? project.uncommittedCount : workspace.uncommittedCount {
@@ -139,6 +135,15 @@ extension AgentWorkspaceBroker {
         case .error: return "error"
         case .exited, .notFound: return "not running"
         }
+    }
+
+    /// `result`: the outcome of a workspace's last report, its text and when its usage limit starts over.
+    private static func result(_ report: WorkspaceReport) -> JSONValue {
+        var result: [String: JSONValue] = [
+            "outcome": .string(report.outcome.rawValue), "report": .string(report.text ?? ""),
+        ]
+        if let resetsAt = report.resetsAt { result["resets_at"] = time(resetsAt) }
+        return .object(result)
     }
 
     /// When the usage limit that the agent of the workspace's tabs is at starts over; `nil` unless its state is

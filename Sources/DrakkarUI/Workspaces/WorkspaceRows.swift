@@ -547,6 +547,7 @@ package struct TabRowFit: Equatable {
     ///   - time: How much wider the column is with the time.
     ///   - name: The whole name's width.
     ///   - minName: About three letters of the name.
+    /// - Returns: False when the status shows its word alone.
     package static func showsStatusTime(room: CGFloat, time: CGFloat, name: CGFloat, minName: CGFloat) -> Bool {
         room - time >= min(minName, name)
     }
@@ -614,6 +615,17 @@ protocol DepthIndented: AnyObject {
     var depthIndent: CGFloat { get set }
 }
 
+/// What the status column of a tab row shows: its status, its word alone and with its time, its colour and the
+/// unseen event that rings it.
+private struct StatusLook {
+    let status: AgentStatus
+    let word: String
+    /// `limit · 20:20`; `nil` for a status without a time.
+    let timed: String?
+    let color: RGBA
+    let unseen: AgentStatus?
+}
+
 /// A tab row under YOUR BRANCH: `❯ shell  2 panes`, `✻ claude  ▬ 53%  1 agent  ● waiting`.
 package final class TabRowView: Surface, DepthIndented {
     var onOpen: (() -> Void)?
@@ -636,7 +648,7 @@ package final class TabRowView: Surface, DepthIndented {
     /// The whole status word, for the status column's tooltip.
     private var statusWord = ""
     /// The status the column shows: the word alone, and with its time, `limit · 20:20`, when it has one.
-    private var statusLook: (status: AgentStatus, word: String, timed: String?, color: RGBA, unseen: AgentStatus?)?
+    private var statusLook: StatusLook?
 
     init() {
         super.init(cornerRadius: DesignTokens.Radius.sm)
@@ -676,7 +688,7 @@ package final class TabRowView: Surface, DepthIndented {
             backgroundWork.stringValue = parts.background ?? ""
             let wordColor = status.isFailure ? Theme.Color.textBody : quiet
             let timed = parts.timedWord
-            statusLook = (status, parts.word, timed, wordColor, unseen)
+            statusLook = StatusLook(status: status, word: parts.word, timed: timed, color: wordColor, unseen: unseen)
             trailing.show(status, word: timed ?? parts.word, color: wordColor, unseen: unseen)
         } else {
             trailing.isHidden = true

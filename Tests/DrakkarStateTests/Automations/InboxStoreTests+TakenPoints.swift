@@ -767,7 +767,15 @@ extension InboxStoreTests {
         fixture.harness.worktrees.setupRunsUntilStopped.withLock { $0 = (command: "make up", output: "stopped") }
         let hash = try #require(project.setupApproval).hash
         let approved = Task { await project.approveSetup(hash: hash) }
-        #expect(await eventually { project.runningSetup(at: workspace.path) != nil })
+        // Running as the setup itself, not only marked: Stop setup before then would find nothing to stop, and the
+        // endless setup would hold `approved` forever.
+        let key = PathKey.normalized(workspace.path)
+        #expect(
+            await eventually {
+                fixture.harness.worktrees.setupRuns.withLock { $0.map(PathKey.normalized).contains(key) }
+            }
+        )
+        #expect(project.runningSetup(at: workspace.path) != nil)
         #expect(project.agentStage(of: workspace) == .agentStarted)
         #expect(project.tab(for: workspace) == nil)
 

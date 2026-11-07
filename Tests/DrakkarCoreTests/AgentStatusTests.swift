@@ -18,9 +18,12 @@ func rollupOrder() {
 struct UsageLimitResetTests {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-    private func usage(fiveHour: Int?, at fiveHourReset: TimeInterval = 3600, week: Int?, at weekReset: TimeInterval = 86_400)
-        -> AgentUsage
-    {
+    private func usage(
+        fiveHour: Int?,
+        at fiveHourReset: TimeInterval = 3600,
+        week: Int?,
+        at weekReset: TimeInterval = 86_400
+    ) -> AgentUsage {
         AgentUsage(
             fiveHour: fiveHour.map { AgentUsage.Limit(percent: $0, resetsAt: now.addingTimeInterval(fiveHourReset)) },
             week: week.map { AgentUsage.Limit(percent: $0, resetsAt: now.addingTimeInterval(weekReset)) }

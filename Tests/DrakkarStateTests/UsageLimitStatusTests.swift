@@ -128,6 +128,21 @@ struct UsageLimitStatusTests {
         #expect(harness.notifier.posted.withLock { $0.count } == 1)
     }
 
+    @Test("A later limit that starts over sooner ends on its own time, not when the check of the one before wakes")
+    func newerLimitOnTime() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let pane = try await working(harness, in: project)
+        _ = harness.store.statusLine(usage(fiveHour: 100, resetsAt: Date().addingTimeInterval(3600)), fromAgent: nil)
+        limit(harness, pane)
+        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
+        let soon = Date().addingTimeInterval(0.3)
+        _ = harness.store.statusLine(usage(fiveHour: 100, resetsAt: soon), fromAgent: nil)
+        limit(harness, pane)
+        #expect(pane.displayStatus == .limit(resetsAt: soon))
+        #expect(await eventually { pane.displayStatus == .idle })
+    }
+
     @Test("A limit without a time lasts until the agent's next event; the user's prompt ends any limit")
     func untilNextEvent() async throws {
         let harness = Harness()

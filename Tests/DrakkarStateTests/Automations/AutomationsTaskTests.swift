@@ -78,7 +78,6 @@ struct AutomationsTaskTests {
         fixture.inbox.followStartedTasks()
         pane.endLimit()
         fixture.inbox.followStartedTasks()
-        try await Task.sleep(for: .milliseconds(100))
         #expect(count(.working, fixture) == 3)
         #expect(count(.queued, fixture) == 1)
 

@@ -102,7 +102,9 @@ struct ClaudeHookTranslatorTests {
         #expect(limited.endsTurn)
 
         let subagent = try #require(
-            translator.translate(Self.hook("StopFailure", #""agent_id":"a1","error":"rate_limit","background_tasks":[]"#))
+            translator.translate(
+                Self.hook("StopFailure", #""agent_id":"a1","error":"rate_limit","background_tasks":[]"#)
+            )
         )
         #expect(subagent.subagentID == "a1")
         #expect(subagent.kind == .limitReached(lastMessage: nil, work: nil))
