@@ -148,7 +148,7 @@ package actor AutomationRunner {
 
     // MARK: - The copy's life
 
-    /// Lives until nothing runs: picks up what a crashed copy left, then ticks.
+    /// Lives until nothing runs: picks up what a crashed copy left and sweeps stale failures once, then ticks.
     ///
     /// - Parameters:
     ///   - watcher: Watches the folder of requests.
@@ -156,6 +156,7 @@ package actor AutomationRunner {
     /// - Returns: The exit status: 0 when nothing is left to do.
     package func serve(watcher: any FileWatcher, interval: Duration = AutomationRunner.tickInterval) async -> Int32 {
         await recover()
+        await sweepStaleFailures()
         try? FileManager.default.createDirectory(at: requests.url, withIntermediateDirectories: true)
         let timer = Task { [wake] in
             while !Task.isCancelled {
@@ -642,7 +643,55 @@ package actor AutomationRunner {
         published = completed(published, run: run, duration: duration, outcome: outcome)
         write(run)
         await publish(published)
+        if run.status == .done || run.status == .nothingToDo {
+            await archiveFailures(of: run.automationID, before: run.startedAt)
+        }
         await prune(run, context: context, outcome: outcome)
+    }
+
+    /// Moves an automation's run failures from before a moment to Archive, quietly: a run that went well since has
+    /// answered them.
+    ///
+    /// - Returns: False when an item was not written.
+    @discardableResult
+    private func archiveFailures(of automation: UUID, before moment: Date) async -> Bool {
+        let stale = inbox.all().filter {
+            $0.automationID == automation && $0.archivedAt == nil && $0.isRunFailure && $0.createdAt < moment
+        }
+        let now = services.now()
+        var isWritten = true
+        for item in stale {
+            do throws(PersistenceError) {
+                try await inbox.update(item.id) { stored in
+                    if stored.archivedAt == nil { stored.archivedAt = now }
+                }
+            } catch {
+                runnerLog.error("A stale failure was not archived: \(ErrorKind.of(error), privacy: .public)")
+                isWritten = false
+            }
+        }
+        return isWritten
+    }
+
+    /// Archives once what the rule of a good run would have archived before there was one, then leaves its mark.
+    ///
+    /// The mark stays unwritten while any item fails to be written, so the next copy tries again.
+    func sweepStaleFailures() async {
+        let marker = places.staleFailuresSwept
+        guard !FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)) else { return }
+        var isClean = true
+        for entry in await services.catalog.list() {
+            guard let id = entry.automation?.id,
+                let last = runs.runs(of: id).first(where: { $0.status == .done || $0.status == .nothingToDo })
+            else { continue }
+            if await !archiveFailures(of: id, before: last.startedAt) { isClean = false }
+        }
+        guard isClean else { return }
+        do throws(PersistenceError) {
+            try JSONFile.write(Data(), to: marker, permissions: 0o600)
+        } catch {
+            runnerLog.error("The sweep's mark was not written: \(ErrorKind.of(error), privacy: .public)")
+        }
     }
 
     /// Decides what a run that went well leaves in the Inbox, by its automation's rule.

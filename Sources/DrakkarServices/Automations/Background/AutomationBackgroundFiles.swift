@@ -40,6 +40,11 @@ extension AutomationPlaces {
         folder.file("automations-background.lock")
     }
 
+    /// The mark that the failures a good run had already made stale went to Archive once, for every automation.
+    var staleFailuresSwept: URL {
+        folder.file("inbox-stale-failures-swept")
+    }
+
     /// `automation-requests/`, where anything with a shell can write.
     var requests: URL {
         folder.url.appending(path: "automation-requests", directoryHint: .isDirectory)

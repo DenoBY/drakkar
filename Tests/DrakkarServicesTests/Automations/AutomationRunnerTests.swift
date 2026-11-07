@@ -1347,6 +1347,198 @@ struct AutomationRunnerTests {
         #expect(!archived.contains { $0.title == "Old 0" })
     }
 
+    @Test("Beyond the limit failures go first: a failure a good run archived does not push out older results")
+    func archiveDropsFailuresFirst() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let entry = try await fixture.make(ticked: false)
+        let id = try fixture.id(of: entry)
+        let start = fixture.clock.now.addingTimeInterval(-86400)
+        var reportSessions: Set<String> = []
+        for index in 0..<InboxFolder.keptArchived {
+            let session = UUID().uuidString
+            reportSessions.insert(session)
+            try fixture.inbox.write(
+                InboxItem(
+                    id: UUID(),
+                    automationID: id,
+                    automationName: "Morning logs",
+                    sessionID: session,
+                    createdAt: start,
+                    title: "Report \(index)",
+                    kind: .report(plan: [], startedTasks: []),
+                    archivedAt: start.addingTimeInterval(TimeInterval(index))
+                )
+            )
+        }
+        let failureSession = UUID().uuidString
+        let failure = try fixture.failure(of: id, createdAt: fixture.clock.now.addingTimeInterval(-60)) {
+            $0.sessionID = failureSession
+        }
+        let runner = fixture.runner()
+        try fixture.requests.submit(.runNow(automationID: id), now: fixture.clock.now)
+        await runner.tick()
+        await runner.waitForRuns()
+        #expect(fixture.inbox.item(failure.id) == nil)
+        let archived = try fixture.items(of: entry).filter { $0.archivedAt != nil }
+        #expect(archived.count == InboxFolder.keptArchived)
+        #expect(Set(archived.compactMap(\.sessionID)) == reportSessions)
+        #expect(fixture.agent.removedSessions == [failureSession])
+    }
+
+    @Test("Beyond the limit a task that did not start goes by its age, like a result, not ahead of them")
+    func archiveKeepsTaskFailures() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let entry = try await fixture.make(ticked: false)
+        let id = try fixture.id(of: entry)
+        let start = fixture.clock.now.addingTimeInterval(-86400)
+        for index in 0..<InboxFolder.keptArchived {
+            try fixture.inbox.write(
+                InboxItem(
+                    id: UUID(),
+                    automationID: id,
+                    automationName: "Morning logs",
+                    createdAt: start,
+                    title: "Report \(index)",
+                    kind: .report(plan: [], startedTasks: []),
+                    archivedAt: start.addingTimeInterval(TimeInterval(index))
+                )
+            )
+        }
+        let task = try fixture.failure(of: id, createdAt: start) {
+            $0.title = "Can't start One"
+            $0.taskRequest = InboxTaskRequest(title: "One", prompt: "Do", runID: UUID())
+            $0.archivedAt = start.addingTimeInterval(3600)
+        }
+        let runner = fixture.runner()
+        try fixture.requests.submit(.runNow(automationID: id), now: fixture.clock.now)
+        await runner.tick()
+        await runner.waitForRuns()
+        let archived = try fixture.items(of: entry).filter { $0.archivedAt != nil }
+        #expect(archived.count == InboxFolder.keptArchived)
+        #expect(archived.contains { $0.id == task.id })
+        #expect(!archived.contains { $0.title == "Report 0" })
+    }
+
+    // MARK: - Stale failures
+
+    @Test("A good run archives its earlier failures quietly; not a task that did not start, another's, or a newer one")
+    func goodRunArchivesFailures() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let entry = try await fixture.make(ticked: false)
+        let other = try await fixture.make("Other", ticked: false)
+        let id = try fixture.id(of: entry)
+        let before = fixture.clock.now.addingTimeInterval(-60)
+        let failed = try fixture.failure(of: id, createdAt: before)
+        let seen = try fixture.failure(of: id, createdAt: before) { $0.isSeen = true }
+        let task = try fixture.failure(of: id, createdAt: before) {
+            $0.title = "Can't start One"
+            $0.taskRequest = InboxTaskRequest(title: "One", prompt: "Do", runID: UUID())
+        }
+        let foreign = try fixture.failure(of: fixture.id(of: other), createdAt: before)
+        let newer = try fixture.failure(of: id, createdAt: fixture.clock.now.addingTimeInterval(60))
+        let report = try fixture.failure(of: id, createdAt: before) {
+            $0.title = "Report"
+            $0.kind = .report(plan: [], startedTasks: [])
+        }
+        let runner = fixture.runner()
+        try fixture.requests.submit(.runNow(automationID: id), now: fixture.clock.now)
+        await runner.tick()
+        await runner.waitForRuns()
+        #expect(try fixture.records(of: entry).first?.status == .done)
+        #expect(fixture.inbox.item(failed.id)?.archivedAt == fixture.clock.now)
+        #expect(fixture.inbox.item(seen.id)?.archivedAt != nil)
+        #expect(fixture.inbox.item(task.id)?.archivedAt == nil)
+        #expect(fixture.inbox.item(foreign.id)?.archivedAt == nil)
+        #expect(fixture.inbox.item(newer.id)?.archivedAt == nil)
+        #expect(fixture.inbox.item(report.id)?.archivedAt == nil)
+        #expect(fixture.banners.banners.isEmpty)
+    }
+
+    @Test("A run whose Run first found nothing archives earlier failures too")
+    func nothingToDoArchivesFailures() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let entry = try await fixture.make(ticked: false) { $0.runFirst = nil }
+        try await fixture.addScript("#!/bin/sh\nprintf '  \\n'\n", as: "first.sh", to: entry)
+        try await fixture.editSettings(entry) { $0.runFirst = "first.sh" }
+        let id = try fixture.id(of: entry)
+        let failed = try fixture.failure(of: id, createdAt: fixture.clock.now.addingTimeInterval(-60))
+        let runner = fixture.runner()
+        try fixture.requests.submit(.runNow(automationID: id), now: fixture.clock.now)
+        await runner.tick()
+        await runner.waitForRuns()
+        #expect(try fixture.records(of: entry).first?.status == .nothingToDo)
+        #expect(fixture.inbox.item(failed.id)?.archivedAt != nil)
+    }
+
+    @Test("A failed run archives nothing")
+    func failedRunArchivesNothing() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let entry = try await fixture.make(ticked: false)
+        let id = try fixture.id(of: entry)
+        let failed = try fixture.failure(of: id, createdAt: fixture.clock.now.addingTimeInterval(-60))
+        fixture.agent.plan { _, events in
+            events.yield(.finished(AgentHeadlessResult(isError: true, failureReason: "Overloaded", exitStatus: 0)))
+        }
+        let runner = fixture.runner()
+        try fixture.requests.submit(.runNow(automationID: id), now: fixture.clock.now)
+        await runner.tick()
+        await runner.waitForRuns()
+        #expect(try fixture.records(of: entry).first?.status == .failed)
+        let items = try fixture.items(of: entry)
+        #expect(items.count == 2)
+        #expect(items.allSatisfy { $0.archivedAt == nil })
+        #expect(fixture.inbox.item(failed.id)?.archivedAt == nil)
+    }
+
+    @Test("A copy sweeps failures older than the last good run once: one restored afterwards stays")
+    func sweepsOnce() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let entry = try await fixture.make(ticked: false)
+        let quiet = try await fixture.make("Quiet", ticked: false)
+        let id = try fixture.id(of: entry)
+        let good = fixture.clock.now.addingTimeInterval(-3600)
+        try fixture.record(of: id, status: .done, startedAt: good)
+        try fixture.record(of: id, status: .failed, startedAt: good.addingTimeInterval(1800))
+        let stale = try fixture.failure(of: id, createdAt: good.addingTimeInterval(-60))
+        let later = try fixture.failure(of: id, createdAt: good.addingTimeInterval(1800))
+        // No good run at all: nothing has answered its failure.
+        let unanswered = try fixture.failure(of: fixture.id(of: quiet), createdAt: good.addingTimeInterval(-60))
+        let marker = AutomationPlaces(folder: fixture.support).staleFailuresSwept
+
+        #expect(await fixture.runner().serve(watcher: fixture.watcher) == 0)
+        #expect(fixture.inbox.item(stale.id)?.archivedAt != nil)
+        #expect(fixture.inbox.item(later.id)?.archivedAt == nil)
+        #expect(fixture.inbox.item(unanswered.id)?.archivedAt == nil)
+        #expect(FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)))
+
+        try await fixture.inbox.update(stale.id) { $0.archivedAt = nil }
+        #expect(await fixture.runner().serve(watcher: fixture.watcher) == 0)
+        #expect(fixture.inbox.item(stale.id)?.archivedAt == nil)
+    }
+
+    @Test("A sweep that could not write an item leaves no mark, and the next copy sweeps again")
+    func sweepRetriesAfterWriteFailure() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let entry = try await fixture.make(ticked: false)
+        let id = try fixture.id(of: entry)
+        let good = fixture.clock.now.addingTimeInterval(-3600)
+        try fixture.record(of: id, status: .nothingToDo, startedAt: good)
+        let stale = try fixture.failure(of: id, createdAt: good.addingTimeInterval(-60))
+        let marker = AutomationPlaces(folder: fixture.support).staleFailuresSwept
+        let inbox = fixture.inbox.url.path(percentEncoded: false)
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: inbox)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: inbox) }
+        #expect(await fixture.runner().serve(watcher: fixture.watcher) == 0)
+        #expect(fixture.inbox.item(stale.id)?.archivedAt == nil)
+        #expect(!FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)))
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: inbox)
+        #expect(await fixture.runner().serve(watcher: fixture.watcher) == 0)
+        #expect(fixture.inbox.item(stale.id)?.archivedAt != nil)
+        #expect(FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)))
+    }
+
     @Test("The adapter removes one session's transcript from the agent's own folder, by real id only")
     func removeTranscript() async throws {
         let temp = try TempFolder()
@@ -1401,6 +1593,34 @@ extension String {
 }
 
 extension AutomationRunnerFixture {
+    /// Writes a run failure of an automation to the Inbox, changed by `change`.
+    @discardableResult
+    func failure(
+        of automation: UUID,
+        createdAt: Date,
+        change: (inout InboxItem) -> Void = { _ in }
+    ) throws -> InboxItem {
+        var item = InboxItem(
+            id: UUID(),
+            automationID: automation,
+            automationName: "Morning logs",
+            runID: UUID(),
+            createdAt: createdAt,
+            title: "Run failed",
+            kind: .failure(reason: "Overloaded", lastOutput: nil)
+        )
+        change(&item)
+        try inbox.write(item)
+        return item
+    }
+
+    /// Writes a finished run's record.
+    func record(of automation: UUID, status: AutomationRun.Status, startedAt: Date) throws {
+        var run = AutomationRun(id: UUID(), automationID: automation, status: status, startedAt: startedAt)
+        run.finishedAt = startedAt
+        try runs.write(run)
+    }
+
     /// Changes an automation's settings through the form, so what is allowed stays allowed.
     func editSettings(_ entry: AutomationEntry, _ change: (inout Automation) -> Void) async throws {
         let current = try #require(await catalog.list().first { $0.slug == entry.slug })

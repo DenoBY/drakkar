@@ -557,10 +557,13 @@ package final class InboxStore {
     }
 
     /// Keeps the selection in the list, or moves it to the top: what the open screen shows counts as read.
+    ///
+    /// A failure whose `Run again` item is still to come keeps the selection, for that item to take it over.
     private func pickVisible() {
         guard isScreenOpen else { return }
         let list = visibleItems
-        if !list.contains(where: { $0.id == selectedID }) { selectedID = list.first?.id }
+        let awaitsRerun = selectedID.map { rerunRuns[$0] != nil } ?? false
+        if !awaitsRerun, !list.contains(where: { $0.id == selectedID }) { selectedID = list.first?.id }
         if let selectedID { markSeen(selectedID) }
     }
 
@@ -948,19 +951,33 @@ package final class InboxStore {
     /// Moves each failure a `Run again` answered to Archive, quietly, once its run's item is here: one card per
     /// failing automation, not one per try.
     ///
-    /// The program writes the run's record before its items, so the item may come after the run is seen over.
+    /// The program writes the run's record before its items, so the item may come after the run is seen over; a run
+    /// that went well archives the failure itself, and then only the selection moves.
     private func replaceRerunFailures() {
         for (failed, run) in rerunRuns {
-            guard let old = item(failed), old.archivedAt == nil else {
+            guard let old = item(failed) else {
                 rerunRuns[failed] = nil
                 continue
             }
-            guard let fresh = items.first(where: { $0.runID == run && $0.archivedAt == nil }) else { continue }
+            guard let fresh = items.first(where: { $0.runID == run && $0.archivedAt == nil }) else {
+                // The program archives a failure after the run's items, so one archived with its run over has no
+                // item to wait for: a Run first that found nothing leaves none.
+                let isUnderWay = app?.automations.runningRuns(of: old.automationID).contains { $0.id == run } ?? true
+                if old.archivedAt != nil, !isUnderWay {
+                    rerunRuns[failed] = nil
+                    rerunAsked[failed] = nil
+                    pickVisible()
+                }
+                continue
+            }
             rerunRuns[failed] = nil
             rerunAsked[failed] = nil
-            let moment = services?.now() ?? Date()
-            change(failed) { $0.archivedAt = moment }
-            if selectedID == failed { selectedID = fresh.id }
+            if old.archivedAt == nil {
+                let moment = services?.now() ?? Date()
+                change(failed) { $0.archivedAt = moment }
+            }
+            // In Archive the failure stays in the list, and the selection with it.
+            if selectedID == failed, view == .inbox { selectedID = fresh.id }
             pickVisible()
         }
     }

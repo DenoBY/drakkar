@@ -368,6 +368,70 @@ struct InboxStoreTests {
         #expect(fixture.inbox.item(again.id)?.archivedAt == nil)
     }
 
+    @Test("A failure the program archived before its Run again item came hands the selection to that item")
+    func rerunFailureArchivedFirst() async throws {
+        let fixture = try AutomationsFixture()
+        await opened(fixture)
+        let entry = try await fixture.create()
+        let id = try #require(entry.automation?.id)
+        let now = Date()
+        let failure = InboxItem.Kind.failure(reason: "No result", lastOutput: nil)
+        let failed = try fixture.item(failure, automation: id, createdAt: now - 30)
+        await fixture.inbox.reload()
+        #expect(fixture.inbox.selectedID == failed.id)
+        #expect(await fixture.inbox.runAgain(failed.id) == .sent)
+        // Newer than both, so it tops the list a lost selection would fall to.
+        let other = try fixture.item(.report(plan: [], startedTasks: []), title: "Other", createdAt: now)
+        await fixture.inbox.reload()
+        #expect(fixture.inbox.item(other.id)?.isSeen == false)
+        let run = AutomationRun(id: UUID(), automationID: id, status: .running, startedAt: now)
+        try fixture.runs.write(run)
+        await fixture.automations.refreshRuns()
+
+        // The run went well: the program archived the failure, and its item is not read yet.
+        try await fixture.folder.update(failed.id) { $0.archivedAt = now }
+        await fixture.inbox.reload()
+        #expect(fixture.inbox.item(failed.id)?.archivedAt != nil)
+        #expect(fixture.inbox.selectedID == failed.id)
+        #expect(fixture.inbox.item(other.id)?.isSeen == false)
+
+        let fresh = try fixture.item(.digest, title: "Fresh", automation: id, run: run.id, createdAt: now - 45)
+        await fixture.inbox.reload()
+        #expect(fixture.inbox.selectedID == fresh.id)
+        #expect(fixture.inbox.item(fresh.id)?.isSeen == true)
+        #expect(fixture.inbox.item(other.id)?.isSeen == false)
+        #expect(fixture.inbox.rerunning.isEmpty)
+    }
+
+    @Test("A Run again that went well and left no item lets go of the archived failure")
+    func rerunWithoutItemLetsGo() async throws {
+        let fixture = try AutomationsFixture()
+        await opened(fixture)
+        let entry = try await fixture.create()
+        let id = try #require(entry.automation?.id)
+        let now = Date()
+        let failure = InboxItem.Kind.failure(reason: "No result", lastOutput: nil)
+        let failed = try fixture.item(failure, automation: id, createdAt: now - 30)
+        let other = try fixture.item(.report(plan: [], startedTasks: []), title: "Other", createdAt: now - 60)
+        await fixture.inbox.reload()
+        #expect(fixture.inbox.selectedID == failed.id)
+        #expect(await fixture.inbox.runAgain(failed.id) == .sent)
+        let run = AutomationRun(id: UUID(), automationID: id, status: .running, startedAt: now)
+        try fixture.runs.write(run)
+        await fixture.automations.refreshRuns()
+
+        // Run first found nothing: no item, and the program archived the failure.
+        try await fixture.folder.update(failed.id) { $0.archivedAt = now }
+        try fixture.runs.write(
+            AutomationRun(id: run.id, automationID: id, status: .nothingToDo, startedAt: now, finishedAt: now)
+        )
+        await fixture.inbox.reload()
+        await fixture.automations.refreshRuns()
+
+        #expect(fixture.inbox.selectedID == other.id)
+        #expect(fixture.inbox.rerunning.isEmpty)
+    }
+
     // MARK: - Digest and Archive
 
     @Test("A digest that was read leaves for Archive as another item is selected, and Undo brings it back selected")
