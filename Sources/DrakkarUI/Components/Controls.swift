@@ -453,7 +453,8 @@ package final class SegmentedControl: Surface {
         private let glyph: TextLabel?
         private let glyphColor: RGBA
         private let key: TextLabel?
-        private let count: TextLabel
+        /// Made on the first number, so a segment without one keeps only its title and key.
+        private var count: TextLabel?
         private let size: Size
 
         init(segment: Segment, size: Size) {
@@ -466,12 +467,9 @@ package final class SegmentedControl: Surface {
                 return label
             }
             key = segment.key.map { TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted) }
-            count = size.titleLabel("")
             super.init(cornerRadius: size.segmentRadius)
             showsPointingHand = true
-            count.isHidden = true
             addSubview(title)
-            addSubview(count)
             if let key { addSubview(key) }
             if let glyph { addSubview(glyph) }
         }
@@ -487,14 +485,26 @@ package final class SegmentedControl: Surface {
         }
 
         func setCount(_ text: String?) {
-            if count.stringValue != text ?? "" { count.stringValue = text ?? "" }
-            count.isHidden = text == nil
+            guard let text else {
+                count?.removeFromSuperview()
+                count = nil
+                needsLayout = true
+                return
+            }
+            if let count {
+                if count.stringValue != text { count.stringValue = text }
+            } else {
+                let label = size.titleLabel(text)
+                addSubview(label)
+                count = label
+                updateColors()
+            }
             needsLayout = true
         }
 
         /// The number's width with its gap, none while it is hidden.
         private var countWidth: CGFloat {
-            count.isHidden ? 0 : DesignTokens.Space.s6 + count.fittingWidth - size.trim
+            count.map { DesignTokens.Space.s6 + $0.fittingWidth - size.trim } ?? 0
         }
 
         private func updateColors() {
@@ -502,14 +512,14 @@ package final class SegmentedControl: Surface {
                 title.color = Theme.Color.textDisabled
                 glyph?.color = Theme.Color.textDisabled
                 key?.color = Theme.Color.textDisabled
-                count.color = Theme.Color.textDisabled
+                count?.color = Theme.Color.textDisabled
                 return
             }
             title.color = isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
             glyph?.color = glyphColor
             key?.color = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
             // text-muted on the pressed surface of the chosen one would not read.
-            count.color = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
+            count?.color = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
         }
 
         var fittingWidth: CGFloat {
@@ -526,13 +536,13 @@ package final class SegmentedControl: Surface {
                 place(glyph, x: x, height: bounds.height, width: width)
                 x += width + DesignTokens.Space.s6 - size.trim
             }
-            guard key != nil || !count.isHidden else {
+            guard key != nil || count != nil else {
                 place(title, x: x, height: bounds.height, width: bounds.width - x)
                 return
             }
             place(title, x: x, height: bounds.height, width: title.fittingWidth)
             x += title.fittingWidth
-            if !count.isHidden {
+            if let count {
                 x += DesignTokens.Space.s6 - size.trim
                 place(count, x: x, height: bounds.height, width: count.fittingWidth)
                 x += count.fittingWidth
@@ -551,7 +561,7 @@ package final class SegmentedControl: Surface {
         override func accessibilityRole() -> NSAccessibility.Role? { .radioButton }
 
         override func accessibilityLabel() -> String? {
-            count.isHidden ? title.stringValue : "\(title.stringValue) \(count.stringValue)"
+            count.map { "\(title.stringValue) \($0.stringValue)" } ?? title.stringValue
         }
 
         override func accessibilityValue() -> Any? { isSelected }
