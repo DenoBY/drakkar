@@ -87,7 +87,7 @@ struct ConnectionsStoreTests {
         fixture.automations.stopReason(of: try #require(fixture.automations.entry(id: id)))
     }
 
-    @Test("Deleting a connection in use stops its automations with the reason and one failure each in the Inbox")
+    @Test("Deleting a connection in use stops its automations with the reason and adds nothing to the Inbox")
     func deleteInUse() async throws {
         let fixture = try AutomationsFixture()
         await fixture.app.start(launchDirectory: nil)
@@ -101,50 +101,24 @@ struct ConnectionsStoreTests {
         #expect(try stopReason(used.byTool, fixture) == "connection tracker deleted")
         #expect(try stopReason(used.bySecret, fixture) == "connection tracker deleted")
         #expect(try stopReason(used.other, fixture) == nil)
-        let items = fixture.inbox.items
-        #expect(items.count == 2)
-        #expect(Set(items.map(\.automationID)) == [used.byTool, used.bySecret])
-        for item in items {
-            #expect(item.title == "Can’t run: connection tracker deleted")
-            #expect(item.runID == nil)
-            #expect(item.sessionID == nil)
-            #expect(!item.isSeen)
-            #expect(fixture.folder.item(item.id)?.title == item.title)
-        }
-        guard case .failure(let reason, let lost) = items.first(where: { $0.automationID == used.byTool })?.kind else {
-            Issue.record("The record of the automation with a tool is no failure")
-            return
-        }
-        #expect(reason == "Connection tracker was deleted, so its tools are no longer available.")
-        #expect(lost == "tracker.create  not available")
-        guard case .failure(let secretReason, _) = items.first(where: { $0.automationID == used.bySecret })?.kind else {
-            Issue.record("The record of the automation with a secret is no failure")
-            return
-        }
-        #expect(secretReason == "Connection tracker was deleted, so its secret is no longer available.")
+        #expect(fixture.inbox.items.isEmpty)
+        await fixture.inbox.reload()
+        #expect(fixture.inbox.items.isEmpty)
         fixture.connections.stop()
     }
 
-    @Test("Undo brings the connection back and takes the failures out of the Inbox and its folder")
+    @Test("Undo brings the connection back and lets its automations go on")
     func undoInUse() async throws {
         let fixture = try AutomationsFixture()
         await fixture.app.start(launchDirectory: nil)
         let used = try await usedTracker(fixture)
-        await fixture.inbox.reload()
         try await fixture.connections.delete("tracker")
-        let records = fixture.inbox.items.map(\.id)
-        #expect(records.count == 2)
 
         try await fixture.connections.undoDelete("tracker")
-        await fixture.inbox.writesEnded()
 
         #expect(fixture.connections.entry(named: "tracker")?.allowed == Self.tracker)
         #expect(try stopReason(used.byTool, fixture) == nil)
         #expect(try stopReason(used.bySecret, fixture) == nil)
-        #expect(fixture.inbox.items.isEmpty)
-        #expect(records.allSatisfy { fixture.folder.item($0) == nil })
-        await fixture.inbox.reload()
-        #expect(fixture.inbox.items.isEmpty)
         fixture.connections.stop()
     }
 

@@ -20,7 +20,6 @@ protocol InboxCardActions: AnyObject {
     func canTurnOn(_ reason: InboxReasonRow) -> Bool
     func showAllow(of block: InboxResumeBlock)
     func openSetup(atPath path: String)
-    func openConnections()
     func opens(_ target: MarkdownLinkTarget)
     func cancelled()
 }
@@ -155,7 +154,7 @@ package final class InboxCardView: FlippedView {
                 width: InboxMetrics.textWidth
             )
             if let lastOutput, !lastOutput.isEmpty { addOutput(lastOutput, ofRun: item.runID != nil) }
-            addFixes(reason: reason, content)
+            addFixes(content)
         }
         if blocks.count > gapBefore { blocks[gapBefore].gap = InboxMetrics.cardTitleGap }
         addReasonRows(item)
@@ -337,7 +336,7 @@ package final class InboxCardView: FlippedView {
         addBox(rows)
     }
 
-    private func addFixes(reason: String, _ content: InboxCardContent) {
+    private func addFixes(_ content: InboxCardContent) {
         let item = content.item
         var rows: [NSView] = []
         if content.isRerunning {
@@ -353,14 +352,7 @@ package final class InboxCardView: FlippedView {
                 InboxDecisionRow(name: "Allow the setup", result: "Opens Workspace settings of \(name)", onPress: open)
             )
         }
-        if reason.localizedCaseInsensitiveContains("connection") {
-            rows.append(
-                InboxDecisionRow(name: "Open Connections", result: "Add the connection again") { [weak self] in
-                    self?.actions?.openConnections()
-                }
-            )
-        }
-        // A record of what stopped an automation has no run behind it to repeat: it would only fail the same way.
+        // A failure with neither a run nor a task behind it has nothing to repeat: it would only fail the same way.
         if item.runID != nil || item.taskRequest != nil {
             let again =
                 item.taskRequest != nil

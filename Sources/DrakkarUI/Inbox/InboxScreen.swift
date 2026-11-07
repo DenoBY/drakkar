@@ -384,10 +384,6 @@ final class InboxScreen: FlippedView, InboxCardActions {
         hooks.openWorkspaceSettings?(target)
     }
 
-    func openConnections() {
-        hooks.openSettings?(Self.connectionsPage)
-    }
-
     func opens(_ target: MarkdownLinkTarget) {
         if case .external(let url) = target { NSWorkspace.shared.open(url) }
     }
@@ -398,7 +394,6 @@ final class InboxScreen: FlippedView, InboxCardActions {
 
     /// The pages of Settings the Inbox leads to.
     static let automationsPage = "automations"
-    private static let connectionsPage = "connections"
 }
 
 /// The menus of `Start agent`: where the agent runs and, for an item with no project, first which project's.

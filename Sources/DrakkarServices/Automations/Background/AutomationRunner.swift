@@ -324,7 +324,7 @@ package actor AutomationRunner {
 
     /// Returns whether an automation stands because its connection was deleted or bound to another project.
     ///
-    /// Its failure record or Settings says why, and every firing would add another. Undo or a change of its tools lets
+    /// Settings › Automations says why, so its firings skip without a record each. Undo or a change of its tools lets
     /// it go on.
     private func standsWithoutConnection(_ automation: Automation) async -> Bool {
         let snapshot = await services.connections.snapshot()

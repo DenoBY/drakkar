@@ -33,7 +33,6 @@ struct InboxProblemCardTests {
         func canTurnOn(_ reason: InboxReasonRow) -> Bool { false }
         func showAllow(of block: InboxResumeBlock) {}
         func openSetup(atPath path: String) {}
-        func openConnections() {}
         func opens(_ target: MarkdownLinkTarget) {}
         func cancelled() {}
     }
