@@ -538,6 +538,19 @@ package struct TabRowFit: Equatable {
         self.panes = panes
     }
 
+    /// True when the status keeps its time, `limit · 20:20`, on a row with `room` points from the name's start to
+    /// the status column without the time: the time goes before the name keeps less than `minName`, about three
+    /// letters, while what else follows the name gives way first.
+    ///
+    /// - Parameters:
+    ///   - room: The room for the name and what follows it, the status column as wide as the word alone.
+    ///   - time: How much wider the column is with the time.
+    ///   - name: The whole name's width.
+    ///   - minName: About three letters of the name.
+    package static func showsStatusTime(room: CGFloat, time: CGFloat, name: CGFloat, minName: CGFloat) -> Bool {
+        room - time >= min(minName, name)
+    }
+
     /// Chooses what stays on a row with `available` points from the name's start to the status column.
     ///
     /// The bar goes only when that shows the background work, `2 panes` or the name whole, or when it leaves the
@@ -622,6 +635,8 @@ package final class TabRowView: Surface, DepthIndented {
     private var shortCountText = ""
     /// The whole status word, for the status column's tooltip.
     private var statusWord = ""
+    /// The status the column shows: the word alone, and with its time, `limit · 20:20`, when it has one.
+    private var statusLook: (status: AgentStatus, word: String, timed: String?, color: RGBA, unseen: AgentStatus?)?
 
     init() {
         super.init(cornerRadius: DesignTokens.Radius.sm)
@@ -660,9 +675,12 @@ package final class TabRowView: Surface, DepthIndented {
             statusWord = parts.joined
             backgroundWork.stringValue = parts.background ?? ""
             let wordColor = status.isFailure ? Theme.Color.textBody : quiet
-            trailing.show(status, word: parts.word, color: wordColor, unseen: unseen)
+            let timed = parts.timedWord
+            statusLook = (status, parts.word, timed, wordColor, unseen)
+            trailing.show(status, word: timed ?? parts.word, color: wordColor, unseen: unseen)
         } else {
             trailing.isHidden = true
+            statusLook = nil
             statusWord = ""
             backgroundWork.stringValue = ""
         }
@@ -677,6 +695,7 @@ package final class TabRowView: Surface, DepthIndented {
         let gap = Grid.countsGap
         let hasStatus = !trailing.isHidden
         var right = bounds.width - Grid.rightPadding
+        if hasStatus { fitStatusTime(room: right - depthIndent - Grid.nameX(level: 1) - gap) }
         if hasStatus {
             // The dot starts the status column, so the dots of tabs and copies stand one under another.
             let width = Grid.statusWidth(trailing.intrinsicContentSize.width)
@@ -723,6 +742,24 @@ package final class TabRowView: Surface, DepthIndented {
         }
         place(name, x: nameX, height: height, width: max(0, right - nameX))
         updateHints(fit)
+    }
+
+    /// Shows the status word with its time, or drops the time when keeping it would leave the name less than about
+    /// three letters in `room`, from the name's start to the row's right padding less the gap before the column.
+    private func fitStatusTime(room: CGFloat) {
+        guard let look = statusLook, let timed = look.timed else { return }
+        typealias Grid = SidebarGridMetrics
+        trailing.show(look.status, word: look.word, color: look.color, unseen: look.unseen)
+        let short = Grid.statusWidth(trailing.intrinsicContentSize.width)
+        trailing.show(look.status, word: timed, color: look.color, unseen: look.unseen)
+        let full = Grid.statusWidth(trailing.intrinsicContentSize.width)
+        let keeps = TabRowFit.showsStatusTime(
+            room: room - short,
+            time: full - short,
+            name: name.fittingWidth,
+            minName: nameStart.fittingWidth
+        )
+        if !keeps { trailing.show(look.status, word: look.word, color: look.color, unseen: look.unseen) }
     }
 
     /// The room `2 panes` and `2` take with their gaps: 0 without a count, and without a status the word's

@@ -83,6 +83,16 @@ struct AutomationsTaskTests {
         fixture.inbox.followStartedTasks()
         #expect(startedTasks(fixture).first?.status == .done)
 
+        // At the usage limit the task is not over: the card keeps its status and the place stays taken.
+        pane.status = .working
+        fixture.inbox.followStartedTasks()
+        pane.status = .limit(resetsAt: nil)
+        fixture.inbox.followStartedTasks()
+        #expect(startedTasks(fixture).first?.status == .working)
+        pane.status = .done
+        fixture.inbox.followStartedTasks()
+        #expect(startedTasks(fixture).first?.status == .done)
+
         // Written through, in order, and a later read keeps it.
         await fixture.inbox.reload()
         #expect(startedTasks(fixture).first?.status == .done)

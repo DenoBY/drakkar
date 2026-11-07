@@ -301,6 +301,21 @@ extension InboxStoreTests {
         #expect(await agent.arrives(at: .working))
     }
 
+    @Test("The usage limit keeps the point Working: not finished, and nothing to answer before it starts over")
+    func limitKeepsPoint() async throws {
+        let agent = try await agent(in: .mainCheckout, try AutomationsFixture())
+        agent.starts()
+        agent.send(.userPromptSubmit)
+        #expect(await agent.arrives(at: .working))
+        agent.send(.stopFailure, error: "rate_limit")
+        #expect(agent.pane.displayStatus.isLimit)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(agent.followedStatus() == .working)
+        agent.send(.userPromptSubmit)
+        agent.send(.stop)
+        #expect(await agent.arrives(at: .finished))
+    }
+
     @Test("Agent not found says Needs you; Restart then starts the same prompt, Working")
     func agentNotFound() async throws {
         let fixture = try AutomationsFixture()

@@ -264,6 +264,33 @@ struct SidebarGridTests {
         #expect(statusHint(wide) == "waiting · 1 agent")
     }
 
+    @Test("The usage limit: a grey dot and limit with its time; narrow, limit alone with the time in the tooltip")
+    func usageLimit() throws {
+        let reset = try #require(Calendar.current.date(byAdding: .hour, value: 2, to: Date()))
+        let status = AgentStatus.limit(resetsAt: reset)
+        let timed = try #require(status.wordParts.timedWord)
+        let wide = agentRow(status, rowWidth: width)
+        let word = try #require(label(timed, in: wide))
+        #expect(word.textColor == Theme.Color.textMuted.nsColor)
+        let dot = try #require(wide.subviews.compactMap { $0 as? StatusWordView }.first?.subviews.first as? StatusDotView)
+        #expect(dot.style == .limit)
+        #expect(DotStyle.limit.fill == Theme.Color.statusIdle)
+        #expect(statusHint(wide) == timed)
+        let wholeName = try #require(label("claude", in: wide))
+        #expect(wholeName.frame.width >= wholeName.fittingSize.width)
+
+        // The time goes only where the name would keep less than three letters.
+        let narrow = agentRow(status, title: "a tab with a rather long name", rowWidth: 150)
+        #expect(label(timed, in: narrow) == nil)
+        #expect(label("limit", in: narrow) != nil)
+        #expect(statusHint(narrow) == timed)
+        let cut = agentRow(status, title: "a tab with a rather long name", rowWidth: 180)
+        #expect(label(timed, in: cut) != nil)
+        #expect(try #require(label("a tab with a rather long name", in: cut)).frame.width >= 21)
+
+        #expect(label("limit", in: agentRow(.limit(resetsAt: nil), rowWidth: width)) != nil)
+    }
+
     @Test("A bare 2 on the row still leaves 2 panes to the tooltip")
     func shortPanesInTheHint() {
         let row = agentRow(shells: 1, rowWidth: 200)

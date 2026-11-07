@@ -612,6 +612,7 @@ private final class PickerRowView: Surface, PickerHighlightable {
         switch entry.status {
         case .waiting: return "waiting"
         case .done: return "done"
+        case .limit: return entry.status.word
         case .error, .exited, .notFound: return "error"
         default: return "idle"
         }

@@ -378,6 +378,11 @@ nonisolated package struct StatusWordParts: Equatable, Sendable {
     /// `1 agent · 1 shell`; `nil` when nothing runs in the background.
     package var background: String?
 
+    /// The word with its time, `limit · 20:20`, without the background work; `nil` without a time.
+    package var timedWord: String? {
+        time.map { word + Self.separator + $0 }
+    }
+
     /// The whole word: `waiting · 1 agent · 1 shell`, `limit · 20:20`.
     package var joined: String {
         ([word] + [time, background].compactMap(\.self)).joined(separator: Self.separator)
