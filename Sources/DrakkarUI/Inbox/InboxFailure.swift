@@ -214,13 +214,13 @@ final class InboxOutputBlock: FlippedView {
     ///   - lines: The output's lines as a person reads them.
     ///   - isOpen: The lines show.
     ///   - onEscape: Runs on Esc in the lines.
-    init(lines: [String], isOpen: Bool, onEscape: @escaping () -> Void) {
+    init(lines: [RunOutputLine], isOpen: Bool, onEscape: @escaping () -> Void) {
         count = lines.count
         toggle = InboxDetailsButton.make()
         toggle.textFont = DesignTokens.Text.body.nsFont
         text = SelectableText(font: DesignTokens.Text.terminal.nsFont, color: Theme.Color.textTerminal)
         super.init(frame: .zero)
-        text.text = lines.joined(separator: "\n")
+        text.show(Self.text(of: lines))
         text.onEscape = onEscape
         copy.textFont = DesignTokens.Text.body.nsFont
         copy.iconSize = InboxFailureMetrics.copyIcon
@@ -243,6 +243,32 @@ final class InboxOutputBlock: FlippedView {
 
     /// The lines, as shown.
     var linesText: String { text.string }
+
+    /// The lines with their fonts and colours, as shown.
+    var shownLines: NSAttributedString { text.attributedString() }
+
+    /// Returns the lines in the terminal's font and colour, the part of a line that tells an error in the colour of
+    /// errors.
+    static func text(of lines: [RunOutputLine]) -> NSAttributedString {
+        let font = DesignTokens.Text.terminal.nsFont
+        let text = NSMutableAttributedString(
+            string: lines.map(\.text).joined(separator: "\n"),
+            attributes: [.font: font, .foregroundColor: Theme.Color.textTerminal.nsColor]
+        )
+        var start = 0
+        for line in lines {
+            if let error = line.error {
+                let range = NSRange(error, in: line.text)
+                text.addAttribute(
+                    .foregroundColor,
+                    value: Theme.Color.statusError.nsColor,
+                    range: NSRange(location: start + range.location, length: range.length)
+                )
+            }
+            start += (line.text as NSString).length + 1
+        }
+        return text
+    }
 
     private func show() {
         let events = count == 1 ? "1 event" : "\(count) events"

@@ -48,10 +48,10 @@ struct ClaudeStreamParser: Sendable {
     /// - Parameters:
     ///   - line: The line.
     ///   - servers: The connections there are, by full name.
-    /// - Returns: The lines.
-    static func readableLines(of line: Data, servers: Set<String> = []) -> [String] {
+    /// - Returns: The lines; in an API error that names its code, the status and the code are the error.
+    static func readableLines(of line: Data, servers: Set<String> = []) -> [RunOutputLine] {
         guard let object = try? JSONDecoder().decode(JSONValue.self, from: line), object["type"] != nil else {
-            return [line.lossyUTF8]
+            return [RunOutputLine(line.lossyUTF8)]
         }
         if let own = runLine(of: object) { return [own] }
         var parser = ClaudeStreamParser(servers: servers)
@@ -64,28 +64,38 @@ struct ClaudeStreamParser: Sendable {
             case .started, .output, .finished: []
             }
         }
+        .map { RunOutputLine($0) }
     }
 
     /// The line of what `claude` tells of the run itself: its session's start, an API error, its end; `nil` for
     /// what the agent did.
-    private static func runLine(of object: JSONValue) -> String? {
+    private static func runLine(of object: JSONValue) -> RunOutputLine? {
         switch object["type"]?.stringValue {
         case "system" where object["subtype"]?.stringValue == "init":
-            "session started" + (object["model"]?.stringValue.map { " · model \($0)" } ?? "")
+            RunOutputLine(
+                "session started" + (object["model"]?.stringValue.map { " · model \($0)" } ?? ""),
+                kind: .sessionStart
+            )
         case "assistant" where object["is_api_error_message"]?.boolValue == true:
             apiResponse(of: object)
         case "result":
-            ending(of: object)
+            RunOutputLine(ending(of: object))
         default:
             nil
         }
     }
 
     /// `API response: 403 network_edge_blocked`, `nil` when the message names neither.
-    private static func apiResponse(of message: JSONValue) -> String? {
-        let parts = [message["api_error_status"]?.intValue.map(String.init), message["api_error"]?.stringValue]
-            .compactMap(\.self)
-        return parts.isEmpty ? nil : "API response: " + parts.joined(separator: " ")
+    ///
+    /// The status and the code are the error only with a code: a status alone, or text that is no code, stays plain.
+    private static func apiResponse(of message: JSONValue) -> RunOutputLine? {
+        let lead = "API response: "
+        let status = message["api_error_status"]?.intValue.map(String.init)
+        if let code = code(message["api_error"]) {
+            return RunOutputLine(lead, error: [status, code].compactMap(\.self).joined(separator: " "))
+        }
+        let parts = [status, message["api_error"]?.stringValue].compactMap(\.self)
+        return parts.isEmpty ? nil : RunOutputLine(lead + parts.joined(separator: " "))
     }
 
     /// `run ended with an error · 0 tokens`: how a `result` line says the run ended.

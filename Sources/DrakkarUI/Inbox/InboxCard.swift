@@ -52,7 +52,7 @@ struct InboxCardContent: Equatable {
     /// What a failure's code means, `nil` for a code nobody knows: its reason is then all there is.
     var explanation: RunFailureExplanation?
     /// A failed run's output as a person reads it, line by line.
-    var output: [String] = []
+    var output: [RunOutputLine] = []
     /// Why a task waits in the queue, `nil` for anything else.
     var queueWait: InboxQueueWait?
 }

@@ -60,7 +60,7 @@ struct InboxFailureQueueTests {
         _ item: InboxItem,
         actions: Actions = Actions(),
         explanation: RunFailureExplanation? = nil,
-        output: [String] = [],
+        output: [RunOutputLine] = [],
         queueWait: InboxQueueWait? = nil
     ) -> InboxCardView {
         let card = InboxCardView(actions: actions)
@@ -150,7 +150,10 @@ struct InboxFailureQueueTests {
     @Test("The output is folded; open, it reads line by line, and Copy raw output copies what the run printed")
     func output() throws {
         let failure = Self.item(.failure(reason: "Broke", lastOutput: Self.raw))
-        let lines = ["session started · model claude-opus", "API response: 403 network_edge_blocked"]
+        let lines = [
+            RunOutputLine("session started · model claude-opus", kind: .sessionStart),
+            RunOutputLine("API response: ", error: "403 network_edge_blocked"),
+        ]
         let card = Self.card(failure, output: lines)
         let output = try #require(Self.first(InboxOutputBlock.self, in: card))
         let buttons = try #require(Self.first(InboxFailureButtons.self, in: card))
@@ -164,7 +167,7 @@ struct InboxFailureQueueTests {
         let open = try #require(Self.first(InboxOutputBlock.self, in: card))
         #expect(open.isOpen && open.toggle.title == "Hide output · 2 events")
         #expect(!open.copy.isHidden && open.copy.title == "Copy raw output")
-        #expect(open.linesText == lines.joined(separator: "\n"))
+        #expect(open.linesText == lines.map(\.text).joined(separator: "\n"))
         #expect(card.contentHeight(width: Self.width) > folded)
 
         let pasteboard = NSPasteboard(name: NSPasteboard.Name("inbox-raw-\(UUID().uuidString)"))
@@ -174,11 +177,29 @@ struct InboxFailureQueueTests {
         pasteboard.releaseGlobally()
     }
 
+    @Test("Only the part of a line marked as an error is red; the rest, and the same words unmarked, are not")
+    func outputErrorPart() throws {
+        let marked = RunOutputLine("API response: ", error: "403 network_edge_blocked")
+        let unmarked = RunOutputLine("API response: 403 network_edge_blocked")
+        let card = Self.card(Self.item(.failure(reason: "Broke", lastOutput: Self.raw)), output: [marked, unmarked])
+        let block = try #require(Self.first(InboxOutputBlock.self, in: card))
+        let shown = block.shownLines
+        let colour = { (offset: Int) in
+            shown.attribute(.foregroundColor, at: offset, effectiveRange: nil) as? NSColor
+        }
+        let text = shown.string as NSString
+        let error = text.range(of: "403 network_edge_blocked")
+        let errors = (0..<text.length).filter { colour($0) == Theme.Color.statusError.nsColor }
+        #expect(errors == Array(error.location..<NSMaxRange(error)))
+        #expect(colour(0) == Theme.Color.textTerminal.nsColor)
+        #expect(colour(text.length - 1) == Theme.Color.textTerminal.nsColor)
+    }
+
     @Test("Open output stays open as the card builds again for the same item, and folds for another")
     func outputStaysOpen() throws {
         let failure = Self.item(.failure(reason: "Broke", lastOutput: Self.raw))
         let actions = Actions()
-        let card = Self.card(failure, actions: actions, output: ["one"])
+        let card = Self.card(failure, actions: actions, output: [RunOutputLine("one")])
         try #require(Self.first(InboxOutputBlock.self, in: card)).toggle.onPress?()
         var content = InboxCardContent(
             item: failure,
@@ -190,7 +211,7 @@ struct InboxFailureQueueTests {
             hasSession: false,
             sentBy: nil,
             hasProjects: true,
-            output: ["one"]
+            output: [RunOutputLine("one")]
         )
         card.show(content)
         #expect(try #require(Self.first(InboxOutputBlock.self, in: card)).isOpen)
