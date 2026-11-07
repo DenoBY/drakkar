@@ -16,7 +16,9 @@ struct ForeignSessionTests {
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
         let own = try #require(pane.sessionID)
-        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: own, agentID: pane.agentID, source: "startup"))
+        harness.store.handle(
+            ClaudeHookEvent(name: .sessionStart, sessionID: own, agentID: pane.agentID, source: "startup")
+        )
         harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: own, agentID: pane.agentID))
         #expect(pane.status == .working)
         return (pane, own)
@@ -28,14 +30,18 @@ struct ForeignSessionTests {
         let project = await harness.open()
         let (pane, own) = try await workingAgent(harness, in: project)
         for source in ["fork", "startup"] {
-            harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: other, agentID: pane.agentID, source: source))
+            harness.store.handle(
+                ClaudeHookEvent(name: .sessionStart, sessionID: other, agentID: pane.agentID, source: source)
+            )
         }
         harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: other, agentID: pane.agentID))
         harness.store.handle(
             ClaudeHookEvent(name: .permissionRequest, sessionID: other, agentID: pane.agentID, toolName: "Bash")
         )
         harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: other, agentID: pane.agentID))
-        harness.store.handle(ClaudeHookEvent(name: .sessionEnd, sessionID: other, agentID: pane.agentID, reason: "other"))
+        harness.store.handle(
+            ClaudeHookEvent(name: .sessionEnd, sessionID: other, agentID: pane.agentID, reason: "other")
+        )
         #expect(pane.sessionID == own)
         #expect(pane.status == .working)
         #expect(pane.persistedState.sessionID == own)
@@ -49,9 +55,13 @@ struct ForeignSessionTests {
             let (pane, own) = try await workingAgent(harness, in: project)
             harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: own, agentID: pane.agentID))
             if source != "compact" {
-                harness.store.handle(ClaudeHookEvent(name: .sessionEnd, sessionID: own, agentID: pane.agentID, reason: source))
+                harness.store.handle(
+                    ClaudeHookEvent(name: .sessionEnd, sessionID: own, agentID: pane.agentID, reason: source)
+                )
             }
-            harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: other, agentID: pane.agentID, source: source))
+            harness.store.handle(
+                ClaudeHookEvent(name: .sessionStart, sessionID: other, agentID: pane.agentID, source: source)
+            )
             #expect(pane.sessionID == other, "\(source)")
             harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: other, agentID: pane.agentID))
             #expect(pane.status == .working, "\(source)")
@@ -67,8 +77,12 @@ struct ForeignSessionTests {
         let project = await harness.open()
         let (pane, own) = try await workingAgent(harness, in: project)
         harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: own, agentID: pane.agentID))
-        harness.store.handle(ClaudeHookEvent(name: .sessionEnd, sessionID: own, agentID: pane.agentID, reason: "resume"))
-        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: other, agentID: pane.agentID, source: "fork"))
+        harness.store.handle(
+            ClaudeHookEvent(name: .sessionEnd, sessionID: own, agentID: pane.agentID, reason: "resume")
+        )
+        harness.store.handle(
+            ClaudeHookEvent(name: .sessionStart, sessionID: other, agentID: pane.agentID, source: "fork")
+        )
         #expect(pane.sessionID == other)
         harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: other, agentID: pane.agentID))
         #expect(pane.status == .working)
@@ -81,10 +95,14 @@ struct ForeignSessionTests {
         let tab = project.newTab(.shell)
         let pane = try #require(tab.focusedPane)
         let typed = "1c4e7a9b-2d5f-4a8c-9e1b-3f6d8a0c2e4b"
-        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: typed, agentID: pane.agentID, source: "startup"))
+        harness.store.handle(
+            ClaudeHookEvent(name: .sessionStart, sessionID: typed, agentID: pane.agentID, source: "startup")
+        )
         #expect(pane.kind == .claude)
         #expect(pane.sessionID == typed)
-        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: other, agentID: pane.agentID, source: "fork"))
+        harness.store.handle(
+            ClaudeHookEvent(name: .sessionStart, sessionID: other, agentID: pane.agentID, source: "fork")
+        )
         #expect(pane.sessionID == typed)
     }
 }

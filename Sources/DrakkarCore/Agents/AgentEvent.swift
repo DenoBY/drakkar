@@ -149,8 +149,9 @@ package enum SessionStartReason: Sendable, Hashable {
     /// A session forked from another.
     case fork
 
-    /// True when the session takes over from the last one in the same agent: a `/clear`, a resume or a
-    /// compaction. A fork or a startup is a session of its own.
+    /// True when the session takes over from the last one in the same agent.
+    ///
+    /// That is a `/clear`, a resume or a compaction; a fork or a startup is a session of its own.
     package var agentGoesOn: Bool {
         [.resume, .clear, .compact].contains(self)
     }

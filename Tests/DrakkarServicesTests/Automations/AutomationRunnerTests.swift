@@ -194,7 +194,9 @@ struct AutomationRunnerTests {
         #expect(await runner.activeRunIDs.isEmpty)
     }
 
-    @Test("A project that is gone fails a firing in Runs with the reason, once, nothing in the Inbox, and the automation stays")
+    @Test(
+        "A project that is gone fails a firing in Runs with the reason, once, nothing in the Inbox, and the automation stays"
+    )
     func projectGone() async throws {
         let fixture = try AutomationRunnerFixture()
         let entry = try await fixture.make { $0.projectPath = "/no/such/project" }
