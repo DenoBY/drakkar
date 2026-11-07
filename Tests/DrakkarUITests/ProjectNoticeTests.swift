@@ -316,6 +316,24 @@ struct NoticePresenterTests {
         #expect(links(true) == (wentThrough ? [] : ["Retry on origin"]))
     }
 
+    @Test("An Inbox Delete's Undo the store refuses tells why")
+    func refusedInboxUndo() async throws {
+        let fixture = try Fixture()
+        defer { fixture.remove() }
+        let deletion = InboxDeletion(item: UUID(), title: "Logs", list: .inbox, wasSelected: false, queuePlace: nil)
+        // On its way to the Trash: Undo is offered, and with no Inbox folder here the store refuses it.
+        fixture.app.inbox.trashedItems[deletion.item] = .some(nil)
+        let notice = try #require(fixture.post(.automation(.inboxDeleted(deletion))))
+        try fixture.run("Undo", of: notice)
+        let told = await eventually {
+            fixture.center.history.contains { row in
+                guard case .message(let message) = row.content else { return false }
+                return message.title == "Logs not restored" && message.tone == .error && message.detail != nil
+            }
+        }
+        #expect(told)
+    }
+
     private static func renamed(_ origin: BranchRenameOrigin) -> BranchRenameResult {
         BranchRenameResult(
             oldName: "feature/a",

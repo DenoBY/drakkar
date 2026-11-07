@@ -210,10 +210,11 @@ package final class ProjectView: FlippedView {
         needsLayout = true
     }
 
-    /// Shows the side panel, the work area of the mode and the Git log, all hidden while the Inbox covers them.
+    /// Shows the side panel, the work area of the mode and the Git log; what the Inbox covers stays hidden while it is
+    /// open.
     ///
-    /// A covered view's cursor rects stay live under the Inbox, such as a terminal's I-beam, and WebKit sets no
-    /// cursor of a page while one is: the hand over a link of the Inbox's text never showed.
+    /// Otherwise the cursor rects of the covered views, such as a terminal's I-beam, stay live under the Inbox, and
+    /// WebKit sets no hand over the links of its text.
     private func hideCovered() {
         let mode = project.mode
         let isCovered = inbox != nil

@@ -18,7 +18,7 @@ extension InboxStoreTests {
     private func finish(_ title: String, in project: ProjectStore, _ fixture: AutomationsFixture) throws {
         let path = try #require(fixture.task(title)?.path)
         let workspace = try #require(project.workspace(at: URL(filePath: path, directoryHint: .isDirectory)))
-        let pane = try #require(project.tab(for: workspace)?.agentPane)
+        let pane = try #require(project.agentTab(of: workspace)?.agentPane)
         pane.isStarting = false
         pane.status = .done
         fixture.inbox.followStartedTasks()
@@ -137,5 +137,63 @@ extension InboxStoreTests {
         try await fixture.inbox.undoDelete(try #require(fixture.deletion(of: running.id)))
         #expect(fixture.task("One")?.status == .done)
         #expect(fixture.inbox.runningTasks(of: running.automationID).map(\.task.title) == ["Two"])
+    }
+
+    /// Opens a shell tab in the workspace of the task `title`, first in the strip and shown last, and splits a shell
+    /// beside its agent.
+    private func shells(
+        besideAgentOf title: String,
+        in project: ProjectStore,
+        _ fixture: AutomationsFixture
+    ) throws -> (workspace: WorkspaceModel, agentTab: TabModel, shellTab: TabModel, split: PaneModel) {
+        let path = try #require(fixture.task(title)?.path)
+        let workspace = try #require(project.workspace(at: URL(filePath: path, directoryHint: .isDirectory)))
+        let agentTab = try #require(project.tab(for: workspace))
+        project.activate(agentTab)
+        let split = try #require(project.split(.sideBySide, kind: .shell, in: agentTab))
+        project.openShell(in: workspace)
+        let shellTab = try #require(project.tabs(for: workspace).first { $0 !== agentTab })
+        project.moveTab(shellTab, to: try #require(project.openTabs.firstIndex { $0 === agentTab }))
+        project.activate(shellTab)
+        #expect(project.tabs(for: workspace).map(\.id) == [shellTab.id, agentTab.id])
+        #expect(project.tab(for: workspace) === shellTab)
+        return (workspace, agentTab, shellTab, split)
+    }
+
+    @Test("A task's card follows its agent in a tab its workspace does not show")
+    func followsAgentBehindShellTab() async throws {
+        let fixture = try AutomationsFixture()
+        let project = await fixture.harness.open()
+        let (_, run) = try await fixture.taskAutomation(limit: 1)
+        try await fixture.askInTurn(["One", "Two"], run: run.id)
+        #expect(await eventually { fixture.task("One")?.path != nil })
+        _ = try shells(besideAgentOf: "One", in: project, fixture)
+
+        try finish("One", in: project, fixture)
+        #expect(fixture.task("One")?.status == .done)
+        #expect(await eventually { fixture.task("Two")?.path != nil })
+    }
+
+    @Test("Delete of a running task whose agent is behind a shell tab stops that agent, and only then frees its place")
+    func deleteRunningTaskBehindShellTab() async throws {
+        let fixture = try AutomationsFixture()
+        let project = await fixture.harness.open()
+        let (_, run) = try await fixture.taskAutomation(limit: 1)
+        try await fixture.askInTurn(["One", "Two"], run: run.id)
+        #expect(await eventually { fixture.task("One")?.path != nil })
+        let running = try #require(fixture.taskCard("One"))
+        let (workspace, agentTab, shellTab, split) = try shells(besideAgentOf: "One", in: project, fixture)
+        let agent = try #require(agentTab.agentPane)
+
+        #expect(fixture.inbox.delete(running.id) == .asksFirst)
+        #expect(agentTab.agentPane === agent)
+        #expect(fixture.task("Two")?.status == .queued)
+
+        #expect(fixture.inbox.delete(running.id, confirmed: true) == .deleted)
+        #expect(project.tabs(for: workspace).allSatisfy { $0.agentPane == nil })
+        // The terminals the user opened stay.
+        #expect(project.tabs(for: workspace).map(\.id) == [shellTab.id, agentTab.id])
+        #expect(agentTab.orderedPanes.map(\.id) == [split.id])
+        #expect(await eventually { fixture.task("Two")?.path != nil })
     }
 }

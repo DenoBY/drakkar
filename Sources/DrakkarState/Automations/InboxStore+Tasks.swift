@@ -338,7 +338,7 @@ extension InboxStore {
         was: InboxStartedTask.Status
     ) -> InboxStartedTask.Status {
         if project.agentStage(of: workspace) != .agentStarted { return .needsYou }
-        guard let pane = project.tab(for: workspace)?.agentPane else { return was }
+        guard let pane = project.agentTab(of: workspace)?.agentPane else { return was }
         // A gone agent waits for the user whatever its code: the `login` wrapper often reports 0 for a crash too.
         if pane.exit != nil { return .needsYou }
         switch pane.displayStatus {
@@ -351,6 +351,13 @@ extension InboxStore {
         // limit leaves is no Esc: the task waits to be continued.
         case .idle: return was == .working && pane.sessionID != nil && !pane.limitEnded ? .done : was
         }
+    }
+}
+
+extension ProjectStore {
+    /// The tab of a workspace that has its agent; the tab shown last may be a shell the user opened there.
+    func agentTab(of workspace: WorkspaceModel) -> TabModel? {
+        tabs(for: workspace).first { $0.agentPane != nil }
     }
 }
 
