@@ -151,7 +151,7 @@ package final class EmptyStateView: FlippedView {
         detail: String? = nil,
         actions: [NSView] = []
     ) {
-        self.glyph = glyph.map { TextLabel($0.0, font: Typography.bigGlyph, color: $0.1) }
+        self.glyph = glyph.map { TextLabel(marked: $0.0, font: Typography.bigGlyph, color: $0.1) }
         self.dot = dot.map { StatusDotView($0, diameter: Metrics.dotLarge) }
         self.title = TextLabel(title, style: DesignTokens.Text.title, color: Theme.Color.textPrimary)
         self.message = message.map { TextLabel($0, style: DesignTokens.Text.body, color: Theme.Color.textBody).wraps() }

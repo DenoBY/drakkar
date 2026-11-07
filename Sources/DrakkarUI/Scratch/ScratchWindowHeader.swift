@@ -47,8 +47,7 @@ final class ScratchWindowHeader: Surface {
     }
 
     func show(_ content: Content) {
-        mark.stringValue = content.kind.mark
-        mark.color = content.kind.markColor
+        mark.showMark(of: content.kind)
         let color = Self.wordColor(of: content.status)
         if content.isStarting {
             status.show(DotStyle.idle, word: content.word, color: Theme.Color.textMuted)

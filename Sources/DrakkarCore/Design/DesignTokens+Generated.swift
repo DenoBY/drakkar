@@ -45,6 +45,8 @@ extension DesignTokens {
         package static let accentText = RGBA(hex: 0xDA8A4C)
         /// Link hover.
         package static let accentTextHover = RGBA(hex: 0xFFC66D)
+        /// Claude's mark, the official starburst; nowhere else.
+        package static let claudeMark = RGBA(hex: 0xD97757)
         /// Agent is working: status dot, filter chip, hunk header text. Blue.
         package static let statusWorking = RGBA(hex: 0x77A6CB)
         /// 3px halo around a live working dot.

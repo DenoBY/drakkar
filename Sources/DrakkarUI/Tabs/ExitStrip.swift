@@ -162,8 +162,7 @@ final class ExitStrip: Surface {
         var marked = false
         switch shown.lead {
         case .mark(let agent):
-            glyph.stringValue = agent.mark
-            glyph.color = agent.markColor
+            glyph.showMark(of: agent)
             marked = true
         case .dot(let style):
             dot.style = style

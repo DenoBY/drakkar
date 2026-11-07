@@ -451,7 +451,7 @@ private final class TabLineView: Surface {
 
     init(_ tab: WelcomeTab) {
         dot = StatusDotView(tab.status.dotStyle, diameter: WelcomeMetrics.tabDot)
-        glyph = TextLabel(tab.kind.mark, style: DesignTokens.Text.body, color: tab.kind.markColor)
+        glyph = TextLabel(mark: tab.kind, style: DesignTokens.Text.body)
         name = TextLabel(tab.name, style: DesignTokens.Text.body, color: Theme.Color.textPrimary)
         panes = TextLabel(
             tab.panes == 1 ? "1 pane" : "\(tab.panes) panes",

@@ -436,7 +436,7 @@ private final class NoticeMarkView: NSView {
             if isMissed { dot.unseenRing = style }
             content = dot
         case .agent(let agent):
-            let glyph = TextLabel(agent.mark, style: DesignTokens.Text.heading, color: agent.markColor)
+            let glyph = TextLabel(mark: agent, style: DesignTokens.Text.heading)
             glyph.alignment = .center
             content = glyph
         case .terminal:

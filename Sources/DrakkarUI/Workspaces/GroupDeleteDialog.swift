@@ -45,7 +45,7 @@ final class GroupDeleteDialog {
         view = DialogView(
             title: title,
             accessory: InlineRow([
-                (TextLabel(agent.mark, font: Typography.glyph, color: agent.markColor), 0),
+                (TextLabel(mark: agent, font: Typography.glyph), 0),
                 (label, DesignTokens.Space.s6),
             ]),
             width: ReviewMetrics.dialogWidth,
@@ -265,7 +265,7 @@ final class GroupDeleteDialog {
         if let agent = removal.agent {
             rows.append(
                 row(
-                    TextLabel(agent.mark, font: Typography.glyph, color: agent.markColor),
+                    TextLabel(mark: agent, font: Typography.glyph),
                     facts.workspace.name,
                     agent.isAgent ? "last screen stays" : "tab closes",
                     color: removal.agentBusy ? Theme.Color.statusWaiting : Theme.Color.textMuted

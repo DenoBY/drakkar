@@ -202,7 +202,24 @@ package class ChromeButton: NSControl {
     }
 
     private var titleWidth: CGFloat {
-        title.isEmpty ? 0 : ceil((title as NSString).size(withAttributes: [.font: titleFont]).width)
+        title.isEmpty ? 0 : ceil(titleText.size().width)
+    }
+
+    /// The title as drawn: agent marks in it drawn (``NSAttributedString/drawingAgentMarks()``), in the
+    /// agent's colour where ``accentsAgentMark`` asks for it.
+    private var titleText: NSAttributedString {
+        let text = NSMutableAttributedString(
+            string: title,
+            attributes: [.font: titleFont, .foregroundColor: foreground.nsColor]
+        )
+        if accentsAgentMark, isEnabled, !isFilled {
+            for agent in AgentKind.agents {
+                for range in title.ranges(of: agent.mark) {
+                    text.addAttribute(.foregroundColor, value: agent.markColor.nsColor, range: NSRange(range, in: title))
+                }
+            }
+        }
+        return text.drawingAgentMarks()
     }
 
     private var detailWidth: CGFloat {
@@ -285,21 +302,7 @@ package class ChromeButton: NSControl {
             x += iconSize + (title.isEmpty ? 0 : iconGap)
         }
         if !title.isEmpty {
-            let attributes: [NSAttributedString.Key: Any] = [
-                .font: titleFont, .foregroundColor: foreground.nsColor,
-            ]
-            let text = NSMutableAttributedString(string: title, attributes: attributes)
-            if accentsAgentMark, isEnabled, !isFilled {
-                for agent in AgentKind.agents {
-                    for range in title.ranges(of: agent.mark) {
-                        text.addAttribute(
-                            .foregroundColor,
-                            value: agent.markColor.nsColor,
-                            range: NSRange(range, in: title)
-                        )
-                    }
-                }
-            }
+            let text = titleText
             let size = text.size()
             let available = bounds.width - x - padding
             text.draw(
@@ -442,7 +445,7 @@ package class ChromeButton: NSControl {
     override package func accessibilityRole() -> NSAccessibility.Role? { .button }
 
     override package func accessibilityLabel() -> String? {
-        spokenLabel ?? (title.isEmpty ? toolTip : title)
+        spokenLabel ?? (title.isEmpty ? toolTip : AgentMark.spoken(title))
     }
 
     override package func setAccessibilityLabel(_ label: String?) {

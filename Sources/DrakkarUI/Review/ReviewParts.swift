@@ -16,12 +16,12 @@ struct RichText {
         }
     }
 
-    /// Appends a run.
+    /// Appends a run; agent marks in it are drawn.
     @discardableResult
     func add(_ text: String, _ font: NSFont, _ color: RGBA) -> RichText {
         var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color.nsColor]
         if let paragraph { attributes[.paragraphStyle] = paragraph }
-        value.append(NSAttributedString(string: text, attributes: attributes))
+        value.append(NSAttributedString(string: text, attributes: attributes).drawingAgentMarks())
         return self
     }
 

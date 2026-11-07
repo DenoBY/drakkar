@@ -468,10 +468,7 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
         let columns = columns(in: rect, actionsWidth: isSelected ? overlayWidth : 0)
         let meta = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
         drawCentered(
-            NSAttributedString(
-                string: row.summary.agent.mark,
-                attributes: [.font: Typography.glyph, .foregroundColor: row.summary.agent.markColor.nsColor]
-            ),
+            AgentMark.string(of: row.summary.agent, font: Typography.glyph),
             in: columns.glyph,
             alignment: .center
         )

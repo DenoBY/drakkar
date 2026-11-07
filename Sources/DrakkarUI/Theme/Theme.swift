@@ -62,7 +62,7 @@ extension AgentKind {
     /// The colour of its mark: the agent's own colour, muted text for a shell.
     package var markColor: RGBA {
         switch self {
-        case .claude: Theme.Color.accent
+        case .claude: Theme.Color.claudeMark
         case .shell: Theme.Color.textMuted
         }
     }

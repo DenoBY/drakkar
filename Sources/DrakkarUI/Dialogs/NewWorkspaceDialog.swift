@@ -432,7 +432,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         } else {
             text.append(NSAttributedString(string: "Starts at the last commit of \(base).", attributes: muted))
         }
-        return text
+        return text.drawingAgentMarks()
     }
 
     // MARK: - Menus

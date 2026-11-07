@@ -133,7 +133,12 @@ struct SettingsFonts {
     }
 
     func font(_ style: TextStyle, size: Double? = nil) -> Font {
-        Font(style.resized(to: (size ?? style.size) * scale))
+        Font(nsFont(style, size: size))
+    }
+
+    /// The AppKit font behind ``font(_:size:)``, for what is measured or drawn by AppKit.
+    func nsFont(_ style: TextStyle, size: Double? = nil) -> NSFont {
+        style.resized(to: (size ?? style.size) * scale)
     }
 
     var body: Font { font(DesignTokens.Text.body) }

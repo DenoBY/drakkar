@@ -275,7 +275,7 @@ private final class MergeDialog {
             }
         explanation.stringValue = Self.explanation(of: facts, store: store)
         let (after, afterColor) = afterText()
-        afterHint.stringValue = after
+        afterHint.showMarked(after)
         afterHint.color = afterColor
         run.title =
             switch way {

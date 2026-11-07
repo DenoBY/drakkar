@@ -958,7 +958,7 @@ struct WorkspaceSettingsView: View {
         return Button(action: askAgent) {
             HStack(spacing: DesignTokens.Space.s6) {
                 Text("Ask")
-                Text(agent.mark).foregroundStyle(agent.markColor.color)
+                Text.agentMark(agent, font: fonts.nsFont(DesignTokens.Text.body, size: SettingsMetrics.fieldFont))
                 Text(selection.askTarget.map { "\(agent.name) to set up \($0)" } ?? "\(agent.name) to set up")
                     .lineLimit(1)
                     .truncationMode(.middle)

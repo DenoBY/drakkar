@@ -62,7 +62,7 @@ package struct MenuItem {
     package var title: String
     /// Icon in the 16-point column on the left.
     package var icon: Icon?
-    /// A text glyph instead of an icon, such as `✻` or `❯`.
+    /// A text glyph instead of an icon, such as an agent's mark (drawn, as ``TextLabel/showMarked(_:)``) or `↻`.
     package var glyph: String?
     package var iconColor: RGBA = Theme.Color.textBody
     /// A star that takes the icon's place while on or under the pointer; a click on it toggles it
@@ -1085,7 +1085,7 @@ final class MenuRowView: Surface {
         } else if let icon = item.icon {
             iconView = IconView(icon, size: MenuMetrics.icon, color: iconColor)
         } else if let glyph = item.glyph {
-            let label = TextLabel(glyph, font: Typography.glyph, color: iconColor)
+            let label = TextLabel(marked: glyph, font: Typography.glyph, color: iconColor)
             label.alignment = .center
             iconView = label
         } else {
@@ -1369,7 +1369,7 @@ final class MenuHeaderView: FlippedView {
 
     init(title: String, glyph: String?, glyphColor: RGBA, icon: Icon?, trailing: String?) {
         self.title = TextLabel(title, style: DesignTokens.Text.labelCaps, color: Theme.Color.textMuted)
-        self.glyph = glyph.map { TextLabel($0, style: DesignTokens.Text.body, color: glyphColor) }
+        self.glyph = glyph.map { TextLabel(marked: $0, style: DesignTokens.Text.body, color: glyphColor) }
         self.icon = icon.map { IconView($0, size: MenuMetrics.headerIcon, color: Theme.Color.statusRemote) }
         self.trailing = trailing.map { TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textBody) }
         super.init(frame: .zero)

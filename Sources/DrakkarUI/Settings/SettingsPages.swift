@@ -165,7 +165,7 @@ private struct SettingsRow<Control: View>: View {
     var key: SettingsKey
     /// The label in place of the catalog's, such as the agent's name on a row of each agent.
     var label: String?
-    var mark: (String, RGBA)?
+    var mark: AgentKind?
     var hint: String?
     var hintIndent: CGFloat = 0
     var highlighted: Bool
@@ -175,7 +175,7 @@ private struct SettingsRow<Control: View>: View {
     init(
         _ key: SettingsKey,
         label: String? = nil,
-        mark: (String, RGBA)? = nil,
+        mark: AgentKind? = nil,
         hint: String? = nil,
         hintIndent: CGFloat = 0,
         highlighted: Bool,
@@ -193,7 +193,7 @@ private struct SettingsRow<Control: View>: View {
     var body: some View {
         HStack(alignment: .top, spacing: DesignTokens.Space.s16) {
             HStack(spacing: DesignTokens.Space.s6) {
-                if let mark { Text(mark.0).foregroundStyle(mark.1.color) }
+                if let mark { Text.agentMark(mark, font: fonts.nsFont(DesignTokens.Text.body)) }
                 Text(label ?? key.entry.label)
                     .foregroundStyle(Theme.Color.textBody.color)
                     .background(highlighted ? Theme.Color.searchMatch.color : Color.clear)
@@ -517,7 +517,7 @@ struct SettingsPageView: View {
                     SettingsRow(
                         .agentPath,
                         label: agent.name,
-                        mark: (agent.mark, agent.markColor),
+                        mark: agent,
                         highlighted: lit(.agentPath)
                     ) {
                         AgentPathField(model: model, agent: agent)
@@ -531,7 +531,7 @@ struct SettingsPageView: View {
                         SettingsRow(
                             .statusLine,
                             label: agent.name,
-                            mark: (agent.mark, agent.markColor),
+                            mark: agent,
                             highlighted: lit(.statusLine)
                         ) {
                             StatusLineModeControl(model: model, agent: agent)

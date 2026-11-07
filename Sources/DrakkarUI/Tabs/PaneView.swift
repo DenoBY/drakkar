@@ -26,7 +26,7 @@ struct PaneHeaderParts {
     /// The mark before the name: the agent's mark in its colour, the muted terminal icon for a shell.
     func mark() -> NSView {
         kind.isAgent
-            ? TextLabel(kind.mark, font: DesignTokens.Text.small.nsFont, color: kind.markColor)
+            ? TextLabel(mark: kind, font: DesignTokens.Text.small.nsFont)
             : IconView(.terminal, size: PaneMetrics.shellIconSize, color: Theme.Color.textMuted)
     }
 }
@@ -165,8 +165,7 @@ package final class PaneView: Surface {
         guard let project, tab?.panes[pane.id] === pane else { return }
         let isAgent = pane.kind.isAgent
         glyph.isHidden = !isAgent
-        glyph.stringValue = pane.kind.mark
-        glyph.color = pane.kind.markColor
+        glyph.showMark(of: pane.kind)
         shellIcon.isHidden = isAgent
         name.stringValue = isAgent ? pane.kind.name : Self.shellName(project.app?.settings.shell)
         name.color = isAgent ? Theme.Color.textPrimary : Theme.Color.textMuted

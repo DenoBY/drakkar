@@ -47,8 +47,7 @@ final class InboxTerminalPane: Surface {
     /// Shows the session of `id`.
     func show(_ pane: PaneModel, ofItem id: UUID) {
         item = id
-        mark.stringValue = pane.kind.mark
-        mark.color = pane.kind.markColor
+        mark.showMark(of: pane.kind)
         name.stringValue = pane.kind.name
         path.stringValue = (pane.directory.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
         let session = pane.displayStatus

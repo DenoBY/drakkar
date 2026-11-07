@@ -180,7 +180,7 @@ package final class DialogView: Surface {
         leadingButtons: [ChromeButton] = [],
         sizeKey: DialogSizeKey? = nil
     ) {
-        titleLabel = TextLabel(title, style: DesignTokens.Text.title, color: Theme.Color.textPrimary)
+        titleLabel = TextLabel(marked: title, style: DesignTokens.Text.title, color: Theme.Color.textPrimary)
         titleAccessory = accessory
         self.body = body
         hints = hint
@@ -238,7 +238,7 @@ package final class DialogView: Surface {
 
     /// Shows `title` in the title row instead of the plain title, for a name in a font of its own.
     package func showTitle(_ title: NSAttributedString) {
-        let line = NSMutableAttributedString(attributedString: title)
+        let line = NSMutableAttributedString(attributedString: title.drawingAgentMarks())
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
         line.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 0, length: line.length))

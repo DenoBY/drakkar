@@ -145,7 +145,7 @@ private final class PaneDragGhost: Surface {
 
     /// Shows what a drop would do; a refusal is muted, a move is lit.
     func show(_ text: String, refused: Bool) {
-        hint.stringValue = text
+        hint.showMarked(text)
         hint.color = refused ? Theme.Color.textMuted : Theme.Color.statusWaiting
         needsLayout = true
     }

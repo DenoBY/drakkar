@@ -79,7 +79,7 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         self.store = store
         self.viewer = viewer
         let agent = viewer.summary.agent
-        glyph = TextLabel(agent.mark, style: DesignTokens.Text.body, color: agent.markColor)
+        glyph = TextLabel(mark: agent, style: DesignTokens.Text.body)
         transcript = TranscriptView(projectRoot: store.project.project.root)
         super.init(fill: Theme.Color.surfaceTerminal)
         matchLabel.font = SessionFonts.matchCount

@@ -183,7 +183,7 @@ final class PlaceLine: FlippedView {
         status: AgentStatus,
         word: String? = nil
     ) {
-        mark = TextLabel(agent.mark, style: DesignTokens.Text.body, color: agent.markColor)
+        mark = TextLabel(mark: agent, style: DesignTokens.Text.body)
         self.name = TextLabel(name, style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
         self.kind = TextLabel(
             BusyAgentsDialog.kindNote(kind),

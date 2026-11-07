@@ -405,7 +405,7 @@ final class DeleteDialog {
         if let agent = facts.agent {
             rows.append(
                 row(
-                    TextLabel(agent.mark, font: Typography.glyph, color: agent.markColor),
+                    TextLabel(mark: agent, font: Typography.glyph),
                     facts.workspace.name,
                     Self.note(agent, busy: facts.agentBusy),
                     color: facts.agentBusy ? Theme.Color.statusWaiting : Theme.Color.textMuted
@@ -632,7 +632,7 @@ final class DeleteDialog {
         case .workspace:
             let agent = AgentKind.defaultAgent
             return InlineRow([
-                (TextLabel(agent.mark, font: Typography.glyph, color: agent.markColor), 0),
+                (TextLabel(mark: agent, font: Typography.glyph), 0),
                 (label, DesignTokens.Space.s6),
             ])
         case .agent:

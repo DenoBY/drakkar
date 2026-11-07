@@ -416,7 +416,7 @@ private final class TabProgramsLine: FlippedView {
     private let programs = TextLabel()
 
     init(glyph kind: AgentKind, name: String, programs tabPrograms: TabPrograms) {
-        glyph = TextLabel(kind.mark, font: Typography.row, color: kind.markColor)
+        glyph = TextLabel(mark: kind, font: Typography.row)
         glyph.alignment = .center
         self.name = TextLabel(name, font: Typography.row, color: Theme.Color.textPrimary)
         super.init(frame: .zero)
@@ -550,7 +550,7 @@ final class TitleName: FlippedView {
     private let name: TextLabel
 
     init(glyph: String, color: RGBA = Theme.Color.accent, name: String) {
-        self.glyph = TextLabel(glyph, style: DesignTokens.Text.title, color: color)
+        self.glyph = TextLabel(marked: glyph, style: DesignTokens.Text.title, color: color)
         let font = NSFont(descriptor: Typography.monoRow.fontDescriptor, size: ProjectDialogMetrics.nameFont)
         self.name = TextLabel(name, font: font ?? Typography.monoRow, color: Theme.Color.textPrimary)
         super.init(frame: .zero)

@@ -217,7 +217,7 @@ final class SessionButton: NSControl {
 
 /// One line of the status bars of the Sessions mode: mono 11, muted, with coloured marks.
 enum StatusText {
-    /// `text` in the status bar style, with `mark` before it in `markColor`.
+    /// `text` in the status bar style, with `mark` before it in `markColor`; an agent's mark is drawn.
     static func make(_ text: String, mark: String? = nil, markColor: RGBA = Theme.Color.statusRemote)
         -> NSAttributedString
     {
@@ -234,7 +234,7 @@ enum StatusText {
                 attributes: [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
             )
         )
-        return result
+        return result.drawingAgentMarks()
     }
 }
 

@@ -328,8 +328,7 @@ package final class ConflictBanner: Surface {
         take.title = conflict.agent.map { "Take \($0.name)'s" } ?? "Take the disk version"
         star.isHidden = conflict.agent == nil
         if let agent = conflict.agent {
-            star.stringValue = agent.mark
-            star.color = agent.markColor
+            star.showMark(of: agent)
         }
         updateMessage()
         clock.start()

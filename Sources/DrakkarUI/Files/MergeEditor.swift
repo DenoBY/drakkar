@@ -1771,7 +1771,7 @@ private final class MergeEditorHeader: Surface {
     init(_ input: MergeEditorInput) {
         func title(_ name: String, _ role: String, agent: AgentKind? = nil, readOnly: Bool) -> Title {
             Title(
-                mark: agent.map { TextLabel($0.mark, style: DesignTokens.Text.body, color: $0.markColor) },
+                mark: agent.map { TextLabel(mark: $0, style: DesignTokens.Text.body) },
                 name: TextLabel(name, style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary),
                 role: TextLabel(role, style: DesignTokens.Text.small, color: Theme.Color.textMuted),
                 readOnly: readOnly

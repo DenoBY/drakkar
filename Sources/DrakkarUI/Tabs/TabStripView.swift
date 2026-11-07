@@ -827,7 +827,7 @@ private final class TabButton: Surface {
                 icon = TextLabel(content.glyph, font: Typography.glyph, color: Theme.Color.textMuted)
             }
         case .panes where tab.primaryKind.isAgent:
-            icon = TextLabel(tab.primaryKind.mark, font: Typography.glyph, color: tab.primaryKind.markColor)
+            icon = TextLabel(mark: tab.primaryKind, font: Typography.glyph)
         case .panes:
             icon = IconView(.terminal, size: StripMetrics.icon, color: Theme.Color.textMuted)
         }

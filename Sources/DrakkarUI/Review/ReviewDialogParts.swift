@@ -111,7 +111,7 @@ enum DialogParts {
 
     /// Wrapped 12-point text, muted unless coloured.
     static func note(_ text: String, color: RGBA = Theme.Color.textMuted) -> TextLabel {
-        TextLabel(text, style: DesignTokens.Text.small, color: color).wraps()
+        TextLabel(marked: text, style: DesignTokens.Text.small, color: color).wraps()
     }
 
     /// The purple branch icon and a mono name: `⑂ main`.

@@ -451,7 +451,11 @@ package final class SegmentedControl: Surface {
             self.size = size
             glyphColor = segment.glyphColor
             title = size.titleLabel(segment.title)
-            glyph = segment.glyph.map(size.titleLabel)
+            glyph = segment.glyph.map { text in
+                let label = size.titleLabel("")
+                label.showMarked(text)
+                return label
+            }
             key = segment.key.map { TextLabel($0, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted) }
             super.init(cornerRadius: size.segmentRadius)
             showsPointingHand = true

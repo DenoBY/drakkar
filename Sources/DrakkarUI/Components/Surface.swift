@@ -271,6 +271,7 @@ package final class TextLabel: NSTextField {
         didSet {
             textColor = color.nsColor
             applyKern()
+            spellMarked()
         }
     }
 
@@ -278,10 +279,17 @@ package final class TextLabel: NSTextField {
     private var kern: CGFloat = 0
     /// False while the text is one a caller set as attributed: its attributes stay as given.
     private var hasPlainText = true
+    /// The text given to ``showMarked(_:)``, its agent marks as text; `nil` for other text.
+    private var markedText: String?
+    /// True while the text holds drawn agent marks.
+    private var hasDrawnMarks = false
 
+    /// The text; drawn agent marks read as their text marks, such as `✻`.
     override package var stringValue: String {
-        get { super.stringValue }
+        get { hasDrawnMarks ? super.attributedStringValue.agentMarksAsText : super.stringValue }
         set {
+            markedText = nil
+            hasDrawnMarks = false
             super.stringValue = newValue
             hasPlainText = true
             applyKern()
@@ -291,9 +299,29 @@ package final class TextLabel: NSTextField {
     override package var attributedStringValue: NSAttributedString {
         get { super.attributedStringValue }
         set {
+            markedText = nil
             super.attributedStringValue = newValue
+            hasDrawnMarks = newValue.hasDrawnAgentMarks
             hasPlainText = false
         }
+    }
+
+    /// Shows `text` in the label's font and colour with each agent mark in it drawn, such as claude's
+    /// starburst for `✻` (``NSAttributedString/drawingAgentMarks()``).
+    package func showMarked(_ text: String) {
+        markedText = text
+        hasPlainText = false
+        spellMarked()
+    }
+
+    override package func draw(_ dirtyRect: NSRect) {
+        // A mark alone fills a glyph column made for the narrower text glyph; the field's inset would cut it.
+        if let markedText, let font, AgentMark.drawAlone(markedText, font: font, color: color, in: self) { return }
+        super.draw(dirtyRect)
+    }
+
+    override package func accessibilityValue() -> String? {
+        hasDrawnMarks ? AgentMark.spoken(stringValue) : super.accessibilityValue()
     }
 
     /// Switches to a token text style.
@@ -306,6 +334,17 @@ package final class TextLabel: NSTextField {
             super.stringValue = super.stringValue
         }
         applyKern()
+        spellMarked()
+    }
+
+    /// Draws the marked text again in the current font and colour.
+    private func spellMarked() {
+        guard let markedText, let font else { return }
+        var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color.nsColor]
+        if kern != 0 { attributes[.kern] = kern }
+        let text = NSAttributedString(string: markedText, attributes: attributes).drawingAgentMarks()
+        super.attributedStringValue = text
+        hasDrawnMarks = text.hasDrawnAgentMarks
     }
 
     /// Spells the plain text out again with the style's letter spacing.
