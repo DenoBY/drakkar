@@ -31,6 +31,8 @@ enum InboxScenario {
             "Sources/DrakkarState/Automations/InboxStore+TakenPoints.swift",
             "Sources/DrakkarState/Automations/InboxStore+Tasks.swift",
             "Sources/DrakkarState/Automations/InboxStore+Delete.swift",
+            "Sources/DrakkarState/Automations/AutomationServices.swift",
+            "Sources/Drakkar/Debug/Scenarios/InboxScenario+Agents.swift",
             "Sources/DrakkarState/Automations/AutomationNotice.swift",
             "Sources/DrakkarUI/Sidebar/ModeRail.swift",
             "Sources/DrakkarUI/Window/ProjectView.swift",

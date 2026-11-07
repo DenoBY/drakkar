@@ -29,6 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var openingRequests = 0
     /// What activates the app once the user came to it, set while a launch for a task keeps it behind.
     private var activateAppOnceActive: (() -> Void)?
+    /// Keeps a scenario run out of App Nap for as long as it runs.
+    private var scenarioActivity: NSObjectProtocol?
     /// Hooks later parts of the app fill; the menu and windows call through them.
     let hooks = WindowHooks()
     /// Plays notification sounds, and the one picked in Settings › Notifications.
@@ -115,6 +117,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func runScenario(resources: URL) {
         // The FAIL line says why; a run that did not start must not look like a pass.
         guard let run = ScenarioRun.requested(), let lock = run.holdFolder() else { ScenarioRun.quit(1) }
+        // Never active and under the user's windows, the run would go into App Nap once they cover it whole: its
+        // timers then fire tens of seconds late, and a step's wait outlasts its own limit many times over.
+        scenarioActivity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiatedAllowingIdleSystemSleep, .latencyCritical],
+            reason: "Scenario run"
+        )
         if !run.environment.activatesApp {
             hooks.activateApp = {}
             ScenarioWindowLevels.keepBehind()
