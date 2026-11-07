@@ -139,13 +139,21 @@ extension InboxStoreTests {
         #expect(fixture.inbox.runningTasks(of: running.automationID).map(\.task.title) == ["Two"])
     }
 
+    /// The workspace of a task with a shell tab shown in front of its agent's tab and a shell split beside the agent.
+    private struct ShellsBesideAgent {
+        let workspace: WorkspaceModel
+        let agentTab: TabModel
+        let shellTab: TabModel
+        let split: PaneModel
+    }
+
     /// Opens a shell tab in the workspace of the task `title`, first in the strip and shown last, and splits a shell
     /// beside its agent.
     private func shells(
         besideAgentOf title: String,
         in project: ProjectStore,
         _ fixture: AutomationsFixture
-    ) throws -> (workspace: WorkspaceModel, agentTab: TabModel, shellTab: TabModel, split: PaneModel) {
+    ) throws -> ShellsBesideAgent {
         let path = try #require(fixture.task(title)?.path)
         let workspace = try #require(project.workspace(at: URL(filePath: path, directoryHint: .isDirectory)))
         let agentTab = try #require(project.tab(for: workspace))
@@ -157,7 +165,7 @@ extension InboxStoreTests {
         project.activate(shellTab)
         #expect(project.tabs(for: workspace).map(\.id) == [shellTab.id, agentTab.id])
         #expect(project.tab(for: workspace) === shellTab)
-        return (workspace, agentTab, shellTab, split)
+        return ShellsBesideAgent(workspace: workspace, agentTab: agentTab, shellTab: shellTab, split: split)
     }
 
     @Test("A task's card follows its agent in a tab its workspace does not show")
@@ -182,7 +190,8 @@ extension InboxStoreTests {
         try await fixture.askInTurn(["One", "Two"], run: run.id)
         #expect(await eventually { fixture.task("One")?.path != nil })
         let running = try #require(fixture.taskCard("One"))
-        let (workspace, agentTab, shellTab, split) = try shells(besideAgentOf: "One", in: project, fixture)
+        let opened = try shells(besideAgentOf: "One", in: project, fixture)
+        let (workspace, agentTab) = (opened.workspace, opened.agentTab)
         let agent = try #require(agentTab.agentPane)
 
         #expect(fixture.inbox.delete(running.id) == .asksFirst)
@@ -192,8 +201,8 @@ extension InboxStoreTests {
         #expect(fixture.inbox.delete(running.id, confirmed: true) == .deleted)
         #expect(project.tabs(for: workspace).allSatisfy { $0.agentPane == nil })
         // The terminals the user opened stay.
-        #expect(project.tabs(for: workspace).map(\.id) == [shellTab.id, agentTab.id])
-        #expect(agentTab.orderedPanes.map(\.id) == [split.id])
+        #expect(project.tabs(for: workspace).map(\.id) == [opened.shellTab.id, agentTab.id])
+        #expect(agentTab.orderedPanes.map(\.id) == [opened.split.id])
         #expect(await eventually { fixture.task("Two")?.path != nil })
     }
 }
