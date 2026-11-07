@@ -2,6 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarServices
 import DrakkarState
+import DrakkarTerminal
 import DrakkarUI
 import Foundation
 
@@ -168,6 +169,9 @@ enum InboxScenario {
             _ = try run.row(InboxSample.Title.report)
             let keys = window.firstResponder.map { String(describing: type(of: $0)) } ?? "nothing"
             try s.check(keys.contains("InboxRowsView"), "the list with the keyboard", got: keys)
+            // A covered terminal's I-beam rect would stay live under the Inbox and keep a link's hand off its text.
+            let shown = shownTerminals(in: window)
+            try s.check(shown == 0, "no terminal shown under the Inbox", got: "\(shown)")
         }
         try await s.step("Press ↓: the next row") {
             s.user.pressInFocus(String(UnicodeScalar(NSDownArrowFunctionKey) ?? " "), [], in: window)
@@ -182,6 +186,7 @@ enum InboxScenario {
             s.user.pressInFocus("\u{1b}", [], in: window)
         } expect: {
             try s.check(!project.isInboxOpen, "the Inbox closed", got: "open")
+            try s.check(shownTerminals(in: window) > 0, "the terminals shown again", got: "none")
         }
         try await s.step("Press ⌘8") {
             try s.user.press("8", .command, in: window)
@@ -189,6 +194,11 @@ enum InboxScenario {
             try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
             _ = try run.row(InboxSample.Title.report)
         }
+    }
+
+    /// The terminals of `window` on screen, those of its hidden modes and of what the Inbox covers left out.
+    private static func shownTerminals(in window: NSWindow) -> Int {
+        views(of: TerminalView.self, in: window.contentView).filter { !$0.isHiddenOrHasHiddenAncestor }.count
     }
 
     // MARK: - The list
