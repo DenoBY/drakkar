@@ -287,7 +287,8 @@ struct ChildWorkspaceTests {
             }
         }
         let pane = try #require(project.tabs(for: child.workspace).first?.agentPane)
-        disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "child", agentID: pane.agentID))
+        #expect(await eventually { pane.command != nil })
+        disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: pane.hookSession, agentID: pane.agentID))
         #expect(await eventually { project.notice != nil })
         #expect(
             project.notice

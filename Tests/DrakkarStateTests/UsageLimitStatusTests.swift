@@ -20,7 +20,7 @@ struct UsageLimitStatusTests {
         AgentUsage(fiveHour: AgentUsage.Limit(percent: fiveHour, resetsAt: resetsAt))
     }
 
-    /// A claude tab whose agent works on session `s`.
+    /// A claude tab whose agent works on the session Drakkar started it with.
     private func working(_ harness: Harness, in project: ProjectStore) async throws -> PaneModel {
         try await working(harness, in: project, tab: project.newTab(.claude))
     }
@@ -28,8 +28,12 @@ struct UsageLimitStatusTests {
     private func working(_ harness: Harness, in project: ProjectStore, tab: TabModel) async throws -> PaneModel {
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
-        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s", agentID: pane.agentID))
-        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
+        // Hooks of another session would not reach the pane.
+        _ = try #require(pane.sessionID)
+        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: pane.hookSession, agentID: pane.agentID))
+        harness.store.handle(
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
+        )
         return pane
     }
 
@@ -37,7 +41,7 @@ struct UsageLimitStatusTests {
         harness.store.handle(
             ClaudeHookEvent(
                 name: .stopFailure,
-                sessionID: "s",
+                sessionID: pane.hookSession,
                 agentID: pane.agentID,
                 error: "rate_limit",
                 lastAssistantMessage: "Half done."
@@ -94,7 +98,9 @@ struct UsageLimitStatusTests {
         limit(harness, pane)
         #expect(pane.displayStatus == .limit(resetsAt: reset))
 
-        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
+        harness.store.handle(
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
+        )
         #expect(pane.displayStatus == .working)
         _ = harness.store.statusLine(usage(fiveHour: 80, resetsAt: reset), fromAgent: pane.agentID)
         limit(harness, pane)
@@ -135,7 +141,9 @@ struct UsageLimitStatusTests {
         let pane = try await working(harness, in: project)
         _ = harness.store.statusLine(usage(fiveHour: 100, resetsAt: Date().addingTimeInterval(3600)), fromAgent: nil)
         limit(harness, pane)
-        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
+        harness.store.handle(
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
+        )
         let soon = Date().addingTimeInterval(0.3)
         _ = harness.store.statusLine(usage(fiveHour: 100, resetsAt: soon), fromAgent: nil)
         limit(harness, pane)
@@ -152,7 +160,9 @@ struct UsageLimitStatusTests {
         limit(harness, pane)
         try await Task.sleep(for: .milliseconds(60))
         #expect(pane.displayStatus == .limit(resetsAt: nil))
-        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
+        harness.store.handle(
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
+        )
         #expect(pane.displayStatus == .working)
     }
 

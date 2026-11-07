@@ -4,6 +4,8 @@ import Testing
 
 @testable import DrakkarServices
 
+private let testSession = "1b6e0003-4c2d-4e8f-9a1b-2c3d4e5f6a7b"
+
 @Suite("MCP server on the hook listener", .hangGuard)
 struct MCPServerTests {
     private struct FakeTools: MCPToolHandler {
@@ -125,7 +127,7 @@ struct MCPServerTests {
         let other = endpoint.url.deletingLastPathComponent().appending(path: "other")
         #expect(try await post(ping, to: other).status == 404)
 
-        let hook = #"{"hook_event_name":"Stop","session_id":"s-1","cwd":"/tmp/x"}"#
+        let hook = #"{"hook_event_name":"Stop","session_id":"\#(testSession)","cwd":"/tmp/x"}"#
         #expect(try await post(hook, to: endpoint.url).status == 200)
         var events = server.events.makeAsyncIterator()
         #expect(await events.next()?.endsTurn == true)

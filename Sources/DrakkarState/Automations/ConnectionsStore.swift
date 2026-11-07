@@ -49,8 +49,6 @@ package final class ConnectionsStore {
         /// Where it stood in the list, which Undo puts it back in.
         var place: ConnectionListPlace?
         var forget: Task<Void, Never>
-        /// The failures it left in the Inbox, which Undo takes back.
-        var records: [UUID]
     }
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "connections")
@@ -437,22 +435,18 @@ package final class ConnectionsStore {
     @discardableResult
     package func delete(_ name: String) async throws(AutomationActionError) -> [String] {
         guard let config = services?.connections, let entry = entry(named: name) else { throw .noSuchAutomation }
-        let users = users(of: name)
-        let stopped = users.map(\.name)
+        let stopped = users(of: name).map(\.name)
         let place = snapshot.layout.place(of: .connection(name))
         do throws(ConnectionsConfigError) {
             try await config.remove(name)
         } catch {
             throw .refused(reason: error.description)
         }
-        let records = users.map { failureRecord(of: $0, afterDeleting: entry) }
-        records.forEach { app?.inbox.add($0) }
         deleted[name]?.forget.cancel()
         deleted[name] = PendingDeletion(
             entry: entry,
             place: place,
-            forget: forgetValues(of: name, config: config),
-            records: records.map(\.id)
+            forget: forgetValues(of: name, config: config)
         )
         // A check under way would write the status of a name that is gone.
         checks[name]?.cancel()
@@ -471,29 +465,6 @@ package final class ConnectionsStore {
             actionsLastUntil: until
         )
         return stopped
-    }
-
-    /// The Inbox's record that `automation` can't run; no run stands behind it, so it has no session to go on with.
-    private func failureRecord(of automation: Automation, afterDeleting entry: ConnectionEntry) -> InboxItem {
-        let name = entry.name
-        let prefix = "\(name)."
-        let tools = automation.tools.filter { $0.hasPrefix(prefix) }
-        let secrets =
-            automation.secretFrom == name ? (entry.allowed ?? entry.current)?.keychainSecretNames ?? [name] : []
-        let lost = (tools + secrets).map { "\($0)  not available" }.joined(separator: "\n")
-        let what = tools.isEmpty ? "secret is" : "tools are"
-        return InboxItem(
-            id: UUID(),
-            automationID: automation.id,
-            automationName: automation.name,
-            projectPath: automation.projectPath,
-            createdAt: services?.now() ?? Date(),
-            title: "Can’t run: connection \(name) deleted",
-            kind: .failure(
-                reason: "Connection \(name) was deleted, so its \(what) no longer available.",
-                lastOutput: lost
-            )
-        )
     }
 
     private func forgetValues(of name: String, config: ConnectionsConfig) -> Task<Void, Never> {
@@ -527,7 +498,6 @@ package final class ConnectionsStore {
         } catch {
             throw .refused(reason: error.description)
         }
-        app?.inbox.takeBack(Set(pending.records))
         await refresh()
         check(name)
     }

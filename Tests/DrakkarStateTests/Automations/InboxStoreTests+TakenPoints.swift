@@ -376,8 +376,8 @@ extension InboxStoreTests {
         agent.project.launch(other, start: .new(sessionID: UUID()))
         #expect(await eventually { other.command != nil })
         #expect(tab.agentPane === other)
-        agent.send(.sessionStart, to: other, session: "other", source: "startup")
-        agent.send(.stop, to: other, session: "other")
+        agent.send(.sessionStart, to: other, session: other.hookSession, source: "startup")
+        agent.send(.stop, to: other, session: other.hookSession)
         #expect(other.displayStatus == .done)
         #expect(agent.followedStatus() == .working)
     }
@@ -1088,10 +1088,11 @@ extension InboxStoreTests {
         project.close(try #require(project.tabs.first { $0.workspacePath == closedFolder }), answer: .stop)
         let started = try #require(project.tabs.first { $0.workspacePath == openFolder }?.agentPane)
         #expect(await eventually { started.command != nil })
+        let kept = try #require(started.sessionID)
         fixture.app.handle(
-            ClaudeHookEvent(name: .sessionStart, sessionID: "kept", agentID: started.agentID, source: "startup")
+            ClaudeHookEvent(name: .sessionStart, sessionID: kept, agentID: started.agentID, source: "startup")
         )
-        fixture.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "kept", agentID: started.agentID))
+        fixture.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: kept, agentID: started.agentID))
 
         // Drakkar comes back with the project's saved tabs, and points that name no pane or status.
         fixture.app.closeProject(project)
@@ -1113,7 +1114,7 @@ extension InboxStoreTests {
         #expect(taken(0) == nil)
         #expect(taken(1)?.status == .needsYou)
         #expect(taken(1)?.paneID == pane.id)
-        #expect(taken(1)?.sessionID == "kept")
+        #expect(taken(1)?.sessionID == kept)
     }
 
     @Test("A workspace merged long ago in an old file is Done, not free, though its tab is closed")

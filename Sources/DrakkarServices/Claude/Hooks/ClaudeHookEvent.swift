@@ -134,11 +134,14 @@ package struct ClaudeHookEvent: Sendable, Hashable {
     /// - Parameters:
     ///   - data: The hook input.
     ///   - agentID: The Drakkar pane the request came from.
-    /// - Throws: `ClaudeHookEventError` when the data is not JSON or has no event name or session id.
+    /// - Throws: `ClaudeHookEventError` when the data is not JSON, has no event name, or its session id is
+    ///   missing or not a UUID.
     package init(json data: Data, agentID: String? = nil) throws(ClaudeHookEventError) {
         guard let raw = JSONDecoder.decodeLine(Raw.self, from: data) else { throw .invalidJSON }
         guard let name = raw.string("hook_event_name"), !name.isEmpty else { throw .missingField("hook_event_name") }
         guard let sessionID = raw.string("session_id"), !sessionID.isEmpty else { throw .missingField("session_id") }
+        // Any command of the agent can post a hook, and the id ends up after `--resume`: only a real id is one.
+        guard UUID(uuidString: sessionID) != nil else { throw .invalidField("session_id") }
         let isMonitor = raw.string("tool_name") == "Monitor"
         self.init(
             name: Name(name),

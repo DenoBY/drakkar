@@ -14,7 +14,6 @@ enum InboxSample {
         static let queued = "Add an index to the invoices table"
         static let archived = "Nothing unusual in the logs"
         static let repositories = "Higher prices on 2 pages"
-        static let connectionDeleted = "Can’t run: connection tracker deleted"
         static let problems = "5 problems in the night logs"
         static let problemsNoProject = "A problem from the chats"
         static let agents = "5 things for agents"
@@ -373,17 +372,6 @@ enum InboxSample {
                 ),
                 durationSeconds: 258,
                 tokens: AutomationTokens(input: 24000, output: 3000)
-            ),
-            InboxItem(
-                id: UUID(),
-                automationID: chats,
-                automationName: "Chat requests",
-                createdAt: ago(60 * 73),
-                title: Title.connectionDeleted,
-                kind: .failure(
-                    reason: "Connection tracker was deleted, so its tools are no longer available.",
-                    lastOutput: "tracker.create  not available"
-                )
             ),
             InboxItem(
                 id: UUID(),

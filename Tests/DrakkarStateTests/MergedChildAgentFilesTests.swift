@@ -57,7 +57,8 @@ struct MergedChildAgentFilesTests {
         let branch = try #require(child.branch)
         try await disk.git("merge", "--no-ff", "--quiet", "-m", "merge", branch, in: fixture.parent.path)
         let pane = try #require(project.tabs(for: child).first?.agentPane)
-        disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "child", agentID: pane.agentID))
+        #expect(await eventually { pane.command != nil })
+        disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: pane.hookSession, agentID: pane.agentID))
         await settle(project)
     }
 

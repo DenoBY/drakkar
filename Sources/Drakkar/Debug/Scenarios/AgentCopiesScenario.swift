@@ -106,10 +106,14 @@ enum AgentCopiesScenario {
             claude = try s.runningClaude(in: project)
         }
         let pane = try s.found(claude, "the claude pane")
-        try await s.prepare("That claude runs the subagent of \(name): SessionStart, a prompt, SubagentStart") {
-            for event in [ClaudeHookEvent.Name.sessionStart, .userPromptSubmit] {
-                s.app.store.handle(ClaudeHookEvent(name: event, sessionID: session, agentID: pane.agentID))
-            }
+        try await s.prepare(
+            "That claude resumes the session that made \(name) and runs its subagent: SessionStart, a prompt, "
+                + "SubagentStart"
+        ) {
+            s.app.store.handle(
+                ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID, source: "resume")
+            )
+            s.app.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: session, agentID: pane.agentID))
             s.app.store.handle(
                 ClaudeHookEvent(name: .subagentStart, sessionID: session, agentID: pane.agentID, subagentID: agentID)
             )
@@ -533,7 +537,6 @@ enum AgentCopiesScenario {
     // MARK: - claude -w copy
 
     static let ownCopyName = "login-redirect"
-    static let ownSession = "8e4b1c2d-6f3a-4d5e-9b7c-1a2b3c4d5e6f"
 
     /// A `claude -w` copy goes, clean, when the user closes its claude's tab.
     ///
@@ -557,8 +560,9 @@ enum AgentCopiesScenario {
         let (tab, pane) = try s.found(opened, "the new claude tab")
 
         let copy = try await s.prepare("That claude starts and runs claude -w \(ownCopyName): worktree-create") {
-            s.app.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: ownSession, agentID: pane.agentID))
-            let copy = try await makeHookCopy(ownCopyName, of: repo, agentID: pane.agentID, session: ownSession, s: s)
+            let own = try s.found(pane.sessionID, "the session Drakkar started that claude with")
+            s.app.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: own, agentID: pane.agentID))
+            let copy = try await makeHookCopy(ownCopyName, of: repo, agentID: pane.agentID, session: own, s: s)
             await project.refreshGit()
             return copy
         }

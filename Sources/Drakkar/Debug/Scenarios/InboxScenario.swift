@@ -103,7 +103,7 @@ enum InboxScenario {
         let (s, window, project) = (run.s, run.window, run.project)
         try await s.step("The results came: the newest is selected and counts as read") {
         } expect: {
-            try s.check(run.inbox.visibleItems.count == 8, "8 items listed", got: "\(run.inbox.visibleItems.count)")
+            try s.check(run.inbox.visibleItems.count == 7, "7 items listed", got: "\(run.inbox.visibleItems.count)")
             try ScenarioCheckFailure.requireEqual(
                 run.inbox.selectedItem?.title,
                 InboxSample.Title.question,
@@ -231,8 +231,8 @@ enum InboxScenario {
             try s.user.press(try s.ui.menuItem("No project", in: window))
         } expect: {
             try ScenarioCheckFailure.requireEqual(run.inbox.filter, .noProject, "the filter")
-            try s.check(run.inbox.visibleItems.count == 4, "4 items listed", got: "\(run.inbox.visibleItems.count)")
-            _ = try s.ui.label("4 of 8", in: window)
+            try s.check(run.inbox.visibleItems.count == 3, "3 items listed", got: "\(run.inbox.visibleItems.count)")
+            _ = try s.ui.label("3 of 7", in: window)
             _ = try run.row(InboxSample.Title.noProject)
         }
         await s.shot("inbox-filter", of: window)
@@ -256,9 +256,9 @@ enum InboxScenario {
         }
         await s.shot("inbox-archive", of: window)
         try await s.step("Click Inbox: the list again") {
-            try s.user.press(try run.segment("Inbox 8"))
+            try s.user.press(try run.segment("Inbox 7"))
         } expect: {
-            try s.check(run.inbox.visibleItems.count == 8, "8 items listed", got: "\(run.inbox.visibleItems.count)")
+            try s.check(run.inbox.visibleItems.count == 7, "7 items listed", got: "\(run.inbox.visibleItems.count)")
             _ = try run.row(InboxSample.Title.report)
         }
     }
@@ -487,17 +487,6 @@ enum InboxScenario {
             _ = try s.ui.label("admin-panel", in: window)
         }
         await s.shot("inbox-repositories", of: window)
-        _ = try await run.selectRow(InboxSample.Title.connectionDeleted)
-        try await s.step("A connection deleted: the record leads to Connections, with no run to repeat") {
-        } expect: {
-            _ = try run.pressable("Open Connections")
-            try s.check(
-                (try? run.pressable("Run again")) == nil,
-                "no Run again",
-                got: "Run again"
-            )
-        }
-        await s.shot("inbox-connection-deleted", of: window)
         try await s.step("Select another row: the digest that was read leaves for Archive, with Undo") {
             try s.user.press(try run.row(InboxSample.Title.report))
         } expect: {
@@ -1057,7 +1046,8 @@ enum InboxScenario {
         ) {
             let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: reset))
             _ = s.app.store.statusLine(usage, fromAgent: pane.agentID)
-            let session = UUID().uuidString.lowercased()
+            // The session Drakkar launched the agent with: hooks of another one would not reach its pane.
+            let session = try s.found(pane.sessionID, "the session Drakkar started the agent with")
             for (name, error) in [
                 (ClaudeHookEvent.Name.sessionStart, nil), (.userPromptSubmit, nil), (.stopFailure, "rate_limit"),
             ] {

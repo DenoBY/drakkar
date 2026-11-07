@@ -70,7 +70,11 @@ struct AutomationsTaskTests {
         #expect(await eventually { startedTasks(fixture).filter { $0.path != nil }.count == 3 })
         let pane = try #require(project.workspaces.first.flatMap { project.tab(for: $0)?.agentPane })
         pane.isStarting = false
-        fixture.harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
+        // Hooks of another session would not reach the pane.
+        #expect(await eventually { pane.sessionID != nil })
+        fixture.harness.store.handle(
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
+        )
         fixture.inbox.followStartedTasks()
         #expect(count(.working, fixture) == 3)
 
@@ -82,7 +86,9 @@ struct AutomationsTaskTests {
         #expect(count(.queued, fixture) == 1)
 
         // Esc after the agent worked again: the place goes to the next task.
-        fixture.harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
+        fixture.harness.store.handle(
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
+        )
         #expect(!pane.limitEnded)
         pane.status = .idle
         fixture.inbox.followStartedTasks()

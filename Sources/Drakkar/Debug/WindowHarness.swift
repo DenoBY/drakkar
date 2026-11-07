@@ -394,7 +394,8 @@ final class WindowHarness {
                     ClaudeHookEvent(
                         name: .sessionStart,
                         sessionID: DemoWorktreeCopies.tabSession,
-                        agentID: pane.agentID
+                        agentID: pane.agentID,
+                        source: "resume"
                     )
                 )
             }

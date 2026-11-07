@@ -326,7 +326,7 @@ extension AppStore {
     /// The report text for a session starting in `pane` on `session` for `reason`: the reports it missed
     /// while it was not waiting, such as after a crash, a `/clear` or a compaction; `nil` for none.
     func missedReports(for pane: PaneModel, session: String, reason: SessionStartReason?) -> String? {
-        guard let reason, [.resume, .clear, .compact].contains(reason) else { return nil }
+        guard let reason, reason.agentGoesOn else { return nil }
         return takeReports(for: pane, startingOn: session)
     }
 

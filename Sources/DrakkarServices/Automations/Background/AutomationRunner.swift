@@ -309,22 +309,15 @@ package actor AutomationRunner {
             record(automation, status: .waitsForAllow, reason: "\(automation.name) changed and waits for Allow.")
             await saveMissed(of: automation.id, firing: firing)
         case .broken(let reason):
-            let run = record(automation, status: .failed, reason: reason)
-            let item = failureItem(
-                run: run,
-                name: automation.name,
-                projectPath: automation.projectPath,
-                reason: reason,
-                lastOutput: nil
-            )
-            await publish([item])
+            // Settings › Automations says why; an Inbox record per firing would only repeat it.
+            record(automation, status: .failed, reason: reason)
             await saveMissed(of: automation.id, firing: firing)
         }
     }
 
     /// Returns whether an automation stands because its connection was deleted or bound to another project.
     ///
-    /// Its failure record or Settings says why, and every firing would add another. Undo or a change of its tools lets
+    /// Settings › Automations says why, so its firings skip without a record each. Undo or a change of its tools lets
     /// it go on.
     private func standsWithoutConnection(_ automation: Automation) async -> Bool {
         let snapshot = await services.connections.snapshot()

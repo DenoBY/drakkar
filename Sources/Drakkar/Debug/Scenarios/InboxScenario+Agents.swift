@@ -200,7 +200,10 @@ extension InboxScenario {
             let path = try s.found(taken.workspacePath, "the workspace's folder")
             let folder = URL(filePath: path, directoryHint: .isDirectory)
             let workspace = try s.found(project.workspace(at: folder), "the workspace")
-            started = (workspace, try point.pane(in: project))
+            let pane = try point.pane(in: project)
+            // Launched, it has the session Drakkar gave it, which its hooks carry.
+            try s.check(pane.command != nil, "the agent launched", got: "not yet")
+            started = (workspace, pane)
         }
         return try s.found(started, "the workspace and its agent")
     }
@@ -226,7 +229,7 @@ extension InboxScenario {
     private static func finishesInWorkspace(_ run: InboxRun, _ point: PointOnCard) async throws {
         let (s, window, project) = (run.s, run.window, run.project)
         let (workspace, pane) = try await startInWorkspace(run, point)
-        let session = UUID().uuidString.lowercased()
+        let session = try s.found(pane.sessionID, "the agent's session")
         try await s.prepare("The agent reports in, takes its prompt and ends its turn") {
             run.send(.sessionStart, from: pane, session: session)
             run.send(.userPromptSubmit, from: pane, session: session)

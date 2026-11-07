@@ -429,7 +429,9 @@ enum WorkspaceScenario {
             try s.check(s.disk.exists(workspace.path), "\(name) still there", got: "gone")
         }
         try await s.prepare("The agent of \(name) has started; its task is not submitted yet") {
-            s.app.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: name, agentID: agent.agentID))
+            s.app.store.handle(
+                ClaudeHookEvent(name: .sessionStart, sessionID: agent.sessionID ?? name, agentID: agent.agentID)
+            )
         }
         try await s.step("claude calls delete_workspace again: its agent still starts", within: .seconds(30)) {
             s.user.type(call, in: window)
@@ -444,8 +446,10 @@ enum WorkspaceScenario {
             try s.check(s.disk.exists(workspace.path), "\(name) still there", got: "gone")
         }
         try await s.prepare("The agent of \(name) has done its task") {
-            s.app.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: name, agentID: agent.agentID))
-            s.app.store.handle(ClaudeHookEvent(name: .stop, sessionID: name, agentID: agent.agentID))
+            s.app.store.handle(
+                ClaudeHookEvent(name: .userPromptSubmit, sessionID: agent.sessionID ?? name, agentID: agent.agentID)
+            )
+            s.app.store.handle(ClaudeHookEvent(name: .stop, sessionID: agent.sessionID ?? name, agentID: agent.agentID))
         }
         try await s.step("claude calls delete_workspace once more", within: .seconds(30)) {
             s.user.type(call, in: window)

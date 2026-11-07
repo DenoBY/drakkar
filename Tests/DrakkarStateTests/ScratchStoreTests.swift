@@ -315,11 +315,14 @@ struct ScratchStoreTests {
         let pane = try await fixture.openWindow()
         let old = try #require(pane.sessionID)
         try fixture.post(Hook.prompt(old))
-        fixture.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "after-clear", agentID: pane.agentID))
-        #expect(pane.sessionID == "after-clear")
-        #expect(fixture.scratch.currentSession == "after-clear")
+        let cleared = "1f5b2d90-acde-4be2-9d06-8e9fa0b1c2d3"
+        fixture.app.handle(
+            ClaudeHookEvent(name: .sessionStart, sessionID: cleared, agentID: pane.agentID, source: "clear")
+        )
+        #expect(pane.sessionID == cleared)
+        #expect(fixture.scratch.currentSession == cleared)
         let sessions = try #require(fixture.app.snapshot().scratch?.sessions)
-        #expect(sessions.map(\.id) == ["after-clear", old])
+        #expect(sessions.map(\.id) == [cleared, old])
         #expect(sessions.allSatisfy { $0.folder == Self.defaultFolder })
     }
 
@@ -970,12 +973,13 @@ struct ScratchStoreTests {
 
     @Test("A resumed session's old news makes no notice until it works")
     func quietAfterResume() async throws {
-        let saved = ScratchState(currentSession: "s1", sessions: [record("s1")])
+        let resumed = "0e4a1c8f-9bcd-4ad1-8cf5-7d8e9fa0b1c2"
+        let saved = ScratchState(currentSession: resumed, sessions: [record(resumed)])
         let fixture = try await fixture(saved: saved)
         let pane = try await fixture.openWindow()
         fixture.scratch.hide()
         fixture.app.isActive = false
-        try fixture.post(Hook.permission("s1"))
+        try fixture.post(Hook.permission(resumed))
         #expect(pane.status == .needsYou)
         #expect(fixture.scratch.unseenEvent == nil)
         #expect(fixture.harness.notifier.posted.withLock { $0.isEmpty })
@@ -998,7 +1002,7 @@ struct ScratchStoreTests {
 /// Hook inputs as Claude Code writes them.
 private enum Hook {
     private static func common(_ session: String?) -> String {
-        #""session_id":"\#(session ?? "s1")","transcript_path":"/tmp/s.jsonl","cwd":"/tmp","permission_mode":"default""#
+        #""session_id":"\#(session ?? "2a6c3ea1-bdef-4cf3-8e17-9fa0b1c2d3e4")","transcript_path":"/tmp/s.jsonl","cwd":"/tmp","permission_mode":"default""#
     }
 
     static func prompt(_ session: String?) -> String {

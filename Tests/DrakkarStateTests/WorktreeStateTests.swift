@@ -209,7 +209,10 @@ struct MissingWorkspaceTests {
             Issue.record("expected a claude tab")
             return
         }
-        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
+        #expect(await eventually { pane.command != nil })
+        harness.store.handle(
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
+        )
         harness.inventory.goneWorkspaces.withLock { $0 = ["ws-1"] }
         await project.refreshGit()
 
@@ -234,7 +237,10 @@ struct MissingWorkspaceTests {
             Issue.record("expected a claude tab")
             return
         }
-        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
+        #expect(await eventually { pane.command != nil })
+        harness.store.handle(
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
+        )
         harness.inventory.goneWorkspaces.withLock { $0 = ["ws-1"] }
         await project.refreshGit()
 

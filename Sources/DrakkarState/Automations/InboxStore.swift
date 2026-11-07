@@ -652,22 +652,6 @@ package final class InboxStore {
         }
     }
 
-    /// Takes items back as if they had not come, here at once and in their files.
-    func takeBack(_ ids: Set<UUID>) {
-        guard !ids.isEmpty, let folder else { return }
-        localChanges += 1
-        writesUnderWay += 1
-        items.removeAll { ids.contains($0.id) }
-        known.subtract(ids)
-        pickVisible()
-        let previous = lastWrite
-        lastWrite = Task { [weak self] in
-            await previous?.value
-            ids.forEach(folder.remove)
-            self?.writesUnderWay -= 1
-        }
-    }
-
     // MARK: - Archive
 
     /// `Archive`: a session that works asks first; one at its prompt ends quietly.

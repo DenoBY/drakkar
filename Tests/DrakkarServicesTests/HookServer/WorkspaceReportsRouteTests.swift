@@ -4,6 +4,8 @@ import Testing
 
 @testable import DrakkarServices
 
+private let testSession = "1b6e0004-4c2d-4e8f-9a1b-2c3d4e5f6a7b"
+
 /// `POST /reports`: the agent's `Stop` hook waits there for reports of the workspaces it created.
 @Suite("Workspace reports route", .hangGuard)
 struct WorkspaceReportsRouteTests {
@@ -48,7 +50,7 @@ struct WorkspaceReportsRouteTests {
             url: endpoint.url.deletingLastPathComponent().appending(path: route.rawValue.dropFirst())
         )
         request.httpMethod = "POST"
-        request.httpBody = Data(#"{"hook_event_name":"Stop","session_id":"s-1"}"#.utf8)
+        request.httpBody = Data(#"{"hook_event_name":"Stop","session_id":"\#(testSession)"}"#.utf8)
         request.setValue("t0k", forHTTPHeaderField: "X-Drakkar-Token")
         request.setValue(agent, forHTTPHeaderField: "X-Drakkar-Agent")
         let (data, response) = try await session.data(for: request)
@@ -153,7 +155,7 @@ struct WorkspaceReportsRouteTests {
                         "NO_PROXY": "127.0.0.1,localhost",
                         "no_proxy": "127.0.0.1,localhost",
                     ],
-                    input: Data(#"{"hook_event_name":"Stop","session_id":"s-1"}"#.utf8)
+                    input: Data(#"{"hook_event_name":"Stop","session_id":"\#(testSession)"}"#.utf8)
                 )
             )
         }

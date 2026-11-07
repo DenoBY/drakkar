@@ -5,6 +5,9 @@ import Testing
 
 @testable import DrakkarState
 
+/// The session Drakkar launches the agent with, which the hook inputs carry.
+private let session = "7b1d9eb5-6f8a-4dae-9fc2-4a5b6c7d8e9f"
+
 /// An agent's turn while its background subagents run: `waiting · N agents`, and one "Finished" at the end.
 @MainActor
 @Suite("Background agents")
@@ -20,7 +23,7 @@ struct BackgroundAgentsTests {
             harness.store.handle(
                 ClaudeHookEvent(
                     name: name,
-                    sessionID: "s1",
+                    sessionID: session,
                     agentID: pane.agentID,
                     subagentID: subagent,
                     toolName: tool,
@@ -42,9 +45,9 @@ struct BackgroundAgentsTests {
         let harness = Harness()
         harness.store.agentWakeGrace = .milliseconds(50)
         let project = await harness.open()
-        let tab = project.newTab(.claude)
+        let tab = project.newClaudeTab(session: session)
         let pane = try #require(tab.agentPane)
-        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
         project.newTab(.shell)
         harness.store.isActive = false
         return Agent(harness: harness, project: project, tab: tab, pane: pane)
@@ -121,12 +124,12 @@ struct BackgroundAgentsTests {
         let agent = try await agent()
         agent.send(.subagentStart, subagent: "a1")
         try agent.post(
-            #"{"session_id":"s1","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"make"}}"#
+            #"{"session_id":"\#(session)","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"make"}}"#
         )
         #expect(agent.pane.activity == "Asks to run · make")
         try agent.post(
             #"""
-            {"session_id":"s1","agent_id":"a1","hook_event_name":"PreToolUse","tool_name":"AskUserQuestion",
+            {"session_id":"\#(session)","agent_id":"a1","hook_event_name":"PreToolUse","tool_name":"AskUserQuestion",
              "tool_input":{"questions":[{"question":"Which port?"}]}}
             """#
         )
@@ -145,12 +148,12 @@ struct BackgroundAgentsTests {
         agent.send(.subagentStart, subagent: "a1")
         try agent.post(
             #"""
-            {"session_id":"s1","agent_id":"a1","hook_event_name":"PreToolUse","tool_name":"AskUserQuestion",
+            {"session_id":"\#(session)","agent_id":"a1","hook_event_name":"PreToolUse","tool_name":"AskUserQuestion",
              "tool_input":{"questions":[{"question":"Which port?"}]}}
             """#
         )
         try agent.post(
-            #"{"session_id":"s1","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"make"}}"#
+            #"{"session_id":"\#(session)","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"make"}}"#
         )
         #expect(agent.pane.activity == "Asks to run · make")
         agent.send(.postToolUse, subagent: "a1", tool: "AskUserQuestion")
@@ -191,7 +194,7 @@ struct BackgroundAgentsTests {
         agent.harness.store.handle(
             ClaudeHookEvent(
                 name: .postToolUse,
-                sessionID: "s1",
+                sessionID: session,
                 agentID: agent.pane.agentID,
                 toolName: "Agent",
                 toolAgentID: "f1",
@@ -237,7 +240,7 @@ struct BackgroundAgentsTests {
     @Test("A prompt Claude Code injects is told from the user's")
     func injectedPrompt() throws {
         func prompt(_ source: String?) throws -> ClaudeHookEvent {
-            var fields = #"{"hook_event_name":"UserPromptSubmit","session_id":"s1","prompt":"x""#
+            var fields = #"{"hook_event_name":"UserPromptSubmit","session_id":"\#(session)","prompt":"x""#
             if let source { fields += #","source":"\#(source)""# }
             return try ClaudeHookEvent(json: Data((fields + "}").utf8))
         }
@@ -402,7 +405,7 @@ struct BackgroundAgentsTests {
         #expect(pane.status == .needsYou)
         // Allowed: the registry says busy before any hook of the subagent.
         agent.harness.store.adoptRegistry([
-            AgentPresence(pid: 7, sessionID: "s1", status: .busy, statusUpdatedAt: Date().addingTimeInterval(1))
+            AgentPresence(pid: 7, sessionID: session, status: .busy, statusUpdatedAt: Date().addingTimeInterval(1))
         ])
         #expect(pane.status == .working)
         #expect(pane.subagents.asking == nil)
@@ -414,7 +417,7 @@ struct BackgroundAgentsTests {
         try agent.post(Real.subagentStart("f2"))
         try agent.post(Real.permission(by: "f2"))
         agent.harness.store.adoptRegistry([
-            AgentPresence(pid: 7, sessionID: "s1", status: .idle, statusUpdatedAt: Date().addingTimeInterval(2))
+            AgentPresence(pid: 7, sessionID: session, status: .idle, statusUpdatedAt: Date().addingTimeInterval(2))
         ])
         #expect(pane.status == .idle)
         #expect(pane.subagents.asking == nil)
@@ -428,7 +431,7 @@ struct BackgroundAgentsTests {
         try agent.post(Real.stop(running: ["a1"]))
         try agent.post(Real.permission(by: "a1"))
         agent.harness.store.adoptRegistry([
-            AgentPresence(pid: 7, sessionID: "s1", status: .idle, statusUpdatedAt: Date().addingTimeInterval(1))
+            AgentPresence(pid: 7, sessionID: session, status: .idle, statusUpdatedAt: Date().addingTimeInterval(1))
         ])
         #expect(agent.pane.status == .needsYou)
         try agent.post(Real.toolDone(by: "a1"))
@@ -440,7 +443,7 @@ struct BackgroundAgentsTests {
 /// `SubagentStop` with `background_tasks`.
 private enum Real {
     private static let common =
-        #""session_id":"s1","transcript_path":"/tmp/s1.jsonl","cwd":"/tmp/repo","permission_mode":"default""#
+        #""session_id":"\#(session)","transcript_path":"/tmp/s1.jsonl","cwd":"/tmp/repo","permission_mode":"default""#
 
     static func prompt(_ text: String = "Write the ring buffer") -> String {
         #"{"hook_event_name":"UserPromptSubmit",\#(common),"prompt":"\#(text)"}"#

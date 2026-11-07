@@ -84,9 +84,10 @@ struct AgentWorkspaceToolsTests {
         )
     }
 
-    private func stopAgent(of child: WorkspaceModel, in fixture: Fixture) throws {
+    private func stopAgent(of child: WorkspaceModel, in fixture: Fixture) async throws {
         let pane = try #require(fixture.project.tabs(for: child).first?.agentPane)
-        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "child", agentID: pane.agentID))
+        #expect(await eventually { pane.command != nil })
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: pane.hookSession, agentID: pane.agentID))
     }
 
     // MARK: - create_workspaces
@@ -282,7 +283,7 @@ struct AgentWorkspaceToolsTests {
         await created(fixture)
         let child = try #require(fixture.project.children(of: fixture.parent).first)
         try await commitAndMerge(child, into: fixture)
-        try stopAgent(of: child, in: fixture)
+        try await stopAgent(of: child, in: fixture)
         #expect(await eventually { !fixture.project.workspaces.contains { $0 === child } })
 
         let again = await call(fixture, DrakkarMCPTools.createWorkspaces, tasks)
@@ -533,7 +534,7 @@ struct AgentWorkspaceToolsTests {
         #expect(!project.mergeTarget(of: child).isParent)
 
         let pane = try #require(project.tabs(for: child).first?.agentPane)
-        try stopAgent(of: child, in: fixture)
+        try await stopAgent(of: child, in: fixture)
         for agent in [pane.agentID, fixture.agent] {
             let result = await call(fixture, DrakkarMCPTools.mergeWorkspace, ["workspace": "form"], agent: agent)
             #expect(result.isError)
@@ -556,7 +557,7 @@ struct AgentWorkspaceToolsTests {
         let path = child.path
         let tab = try #require(project.tabs(for: child).first)
         try await commitAndMerge(child, into: fixture)
-        try stopAgent(of: child, in: fixture)
+        try await stopAgent(of: child, in: fixture)
         #expect(await eventually { project.notice != nil })
         #expect(!project.workspaces.contains { $0 === child })
         #expect(!fixture.disk.exists(path))
@@ -598,9 +599,10 @@ struct AgentWorkspaceToolsTests {
         let tab = try #require(project.tabs(for: child).first)
         let first = try #require(tab.agentPane)
         let second = try #require(project.split(.sideBySide, kind: .claude, in: tab))
-        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "second", agentID: second.agentID))
+        #expect(await eventually { second.command != nil })
+        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: second.hookSession, agentID: second.agentID))
         try await commitAndMerge(child, into: fixture)
-        try stopAgent(of: child, in: fixture)
+        try await stopAgent(of: child, in: fixture)
         #expect(await eventually { first.retirement != nil && second.retirement != nil })
         #expect(first.retirement?.title == "form merged into login-redirect and deleted")
 
@@ -650,7 +652,7 @@ struct AgentWorkspaceToolsTests {
         #expect(child.branch == "feature/form-renamed")
 
         try await commitAndMerge(child, into: fixture)
-        try stopAgent(of: child, in: fixture)
+        try await stopAgent(of: child, in: fixture)
         #expect(await eventually { project.notice != nil })
         guard case .removedMerged = project.notice else {
             Issue.record("expected the removal notice, got \(String(describing: project.notice))")
@@ -665,7 +667,7 @@ struct AgentWorkspaceToolsTests {
         let project = fixture.project
         let child = try await child(fixture)
         try await commitAndMerge(child, into: fixture)
-        try stopAgent(of: child, in: fixture)
+        try await stopAgent(of: child, in: fixture)
         #expect(await eventually { project.notice != nil })
         guard case .removedMerged = project.notice else {
             Issue.record("expected the removal notice, got \(String(describing: project.notice))")
@@ -682,7 +684,7 @@ struct AgentWorkspaceToolsTests {
         let child = try await child(fixture)
         try await commitAndMerge(child, into: fixture)
         try fixture.disk.write("notes.txt", "wip\n", in: child.path)
-        try stopAgent(of: child, in: fixture)
+        try await stopAgent(of: child, in: fixture)
         #expect(await eventually { child.isMerged })
         #expect(await eventually { fixture.project.mergeCheckTask == nil })
         #expect(fixture.project.workspaces.contains { $0 === child })
@@ -695,7 +697,7 @@ struct AgentWorkspaceToolsTests {
         try await commitAndMerge(child, into: fixture)
         // As run_workspace_setup marks it, before the agent stops.
         fixture.project.runningSetups[PathKey.normalized(child.path)] = "make"
-        try stopAgent(of: child, in: fixture)
+        try await stopAgent(of: child, in: fixture)
         #expect(await eventually { child.isMerged })
         #expect(await eventually { fixture.project.mergeCheckTask == nil })
         #expect(fixture.project.workspaces.contains { $0 === child })
@@ -709,7 +711,7 @@ struct AgentWorkspaceToolsTests {
         let working = try await child(fixture, name: "form")
         let fresh = try await child(fixture, name: "empty")
         try await commitAndMerge(working, into: fixture)
-        try stopAgent(of: fresh, in: fixture)
+        try await stopAgent(of: fresh, in: fixture)
         await project.refreshGit()
         #expect(await eventually { working.isMerged })
         #expect(await eventually { project.mergeCheckTask == nil })
@@ -724,11 +726,12 @@ struct AgentWorkspaceToolsTests {
         let project = fixture.project
         let child = try await child(fixture)
         let pane = try #require(project.tabs(for: child).first?.agentPane)
+        #expect(await eventually { pane.command != nil })
         try await commitAndMerge(child, into: fixture)
         let shell = #"[{"id":"b1","type":"shell","status":"running","description":"server","command":"npm run dev"}]"#
         func stop(_ tasks: String) throws {
             let json =
-                #"{"hook_event_name":"Stop","session_id":"child","stop_hook_active":false,"#
+                #"{"hook_event_name":"Stop","session_id":"\#(pane.hookSession)","stop_hook_active":false,"#
                 + #""background_tasks":\#(tasks)}"#
             fixture.disk.app.handle(try ClaudeHookEvent(json: Data(json.utf8), agentID: pane.agentID))
         }
@@ -789,7 +792,7 @@ struct AgentWorkspaceToolsTests {
         try await disk.commitAll("dev", in: child.path)
         try await disk.git("merge", "--no-ff", "--quiet", "-m", "merge", "develop", in: fixture.parent.path)
         await project.refreshGit()
-        try stopAgent(of: child, in: fixture)
+        try await stopAgent(of: child, in: fixture)
         #expect(await eventually { child.isMerged })
         #expect(await eventually { project.mergeCheckTask == nil })
         #expect(project.workspaces.contains { $0 === child })
@@ -806,7 +809,7 @@ struct AgentWorkspaceToolsTests {
         try disk.write("more.txt", "more\n", in: parent.path)
         try await disk.commitAll("more parent work", in: parent.path)
         try await disk.git("merge", "--quiet", "--ff-only", "feature/login-redirect", in: child.path)
-        try stopAgent(of: child, in: fixture)
+        try await stopAgent(of: child, in: fixture)
         await project.refreshGit()
         #expect(await eventually { project.mergeCheckTask == nil })
         #expect(!child.isMerged)
@@ -830,7 +833,7 @@ struct AgentWorkspaceToolsTests {
         await project.refreshGit()
         #expect(await eventually { child.wasAhead })
         try await disk.git("merge", "--quiet", "--ff-only", "feature/form", in: fixture.parent.path)
-        try stopAgent(of: child, in: fixture)
+        try await stopAgent(of: child, in: fixture)
         #expect(await eventually { project.notice != nil })
         #expect(!project.workspaces.contains { $0 === child })
     }
@@ -842,7 +845,7 @@ struct AgentWorkspaceToolsTests {
         let child = try await child(fixture)
         let shell = project.addTab(in: child.path, kind: .shell, start: nil)
         try await commitAndMerge(child, into: fixture)
-        try stopAgent(of: child, in: fixture)
+        try await stopAgent(of: child, in: fixture)
         #expect(await eventually { child.isMerged })
         #expect(await eventually { project.mergeCheckTask == nil })
         #expect(project.workspaces.contains { $0 === child })
@@ -872,7 +875,7 @@ struct AgentWorkspaceToolsTests {
 
         // The user's Merge or Delete holds it: the merge check leaves it.
         try await commitAndMerge(child, into: fixture)
-        try stopAgent(of: child, in: fixture)
+        try await stopAgent(of: child, in: fixture)
         #expect(await eventually { project.mergeCheckTask == nil })
         #expect(project.workspaces.contains { $0 === child })
         project.finishingByUser.remove(key)
@@ -887,7 +890,7 @@ struct AgentWorkspaceToolsTests {
         let (disk, project) = (fixture.disk, fixture.project)
         let child = try await child(fixture)
         try await commitAndMerge(child, into: fixture)
-        try stopAgent(of: child, in: fixture)
+        try await stopAgent(of: child, in: fixture)
         #expect(await eventually { project.notice != nil })
         guard case .removedMerged = project.notice else {
             Issue.record("expected the removal notice, got \(String(describing: project.notice))")
@@ -907,7 +910,7 @@ struct AgentWorkspaceToolsTests {
         try await disk.commitAll("form", in: child.path)
         try await disk.git("merge", "--squash", "--quiet", try #require(child.branch), in: fixture.parent.path)
         try await disk.commitAll("form, squashed", in: fixture.parent.path)
-        try stopAgent(of: child, in: fixture)
+        try await stopAgent(of: child, in: fixture)
         #expect(await eventually { project.notice != nil })
         guard case .removedMerged = project.notice else {
             Issue.record("expected the removal notice, got \(String(describing: project.notice))")

@@ -53,4 +53,6 @@ extension ClaudeHookEvent {
 package enum ClaudeHookEventError: Error, Sendable, Hashable {
     case invalidJSON
     case missingField(String)
+    /// A field with a value Drakkar does not take, such as a session id that is not a UUID.
+    case invalidField(String)
 }

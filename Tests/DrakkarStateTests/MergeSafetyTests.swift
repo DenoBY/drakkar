@@ -111,7 +111,7 @@ struct MergeSafetyTests {
         let agent = try #require(project.tabs(for: workspace).first?.orderedPanes.first)
         let main = try #require(project.newTab(.claude).agentPane)
         #expect(await eventually { main.command != nil })
-        disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "main", agentID: main.agentID))
+        disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: main.hookSession, agentID: main.agentID))
         #expect(main.displayStatus.isBusy)
         return (Fixture(disk: disk, project: project, workspace: workspace, agent: agent.agentID), main)
     }

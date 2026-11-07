@@ -374,10 +374,12 @@ struct LiveClaudeTests {
             try #require(merged.branch),
             in: parent.path
         )
-        let childAgent = try #require(project.tab(for: merged)?.agentPane?.agentID)
+        let childPane = try #require(project.tab(for: merged)?.agentPane)
+        #expect(await eventually { childPane.command != nil })
+        let childAgent = childPane.agentID
         #expect(
             try await LiveClaude.hook(
-                ["hook_event_name": "Stop", "session_id": "child"],
+                ["hook_event_name": "Stop", "session_id": childPane.hookSession],
                 agent: childAgent,
                 fixture.endpoint
             ) == 200
@@ -1063,7 +1065,10 @@ struct LiveClaudeTests {
         let childAgent = try #require(fixture.project.tabs(for: child).first?.agentPane)
         let creator = try #require(app.place(ofAgent: fixture.agent)?.pane)
         // Cart's agent works on its task: it holds the creator.
-        app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "child-session", agentID: childAgent.agentID))
+        #expect(await eventually { childAgent.command != nil })
+        app.handle(
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: childAgent.hookSession, agentID: childAgent.agentID)
+        )
 
         // Streamed input keeps claude running between turns, as a pane's claude does: Claude Code runs an
         // asyncRewake hook in the background only then.
@@ -1133,7 +1138,7 @@ struct LiveClaudeTests {
         app.handle(
             ClaudeHookEvent(
                 name: .stop,
-                sessionID: "child-session",
+                sessionID: childAgent.hookSession,
                 agentID: childAgent.agentID,
                 lastAssistantMessage: "Cart added. The code word is KIWI-42."
             )

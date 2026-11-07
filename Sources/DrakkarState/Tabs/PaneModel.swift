@@ -210,6 +210,11 @@ package final class PaneModel: Identifiable {
     /// How the agent's last turn ended, from its last ended or failed turn: what a workspace it works
     /// in reports to the agent that created it.
     @ObservationIgnored var lastTurnEnd: TurnEnd?
+    /// Sessions that carry the pane's id but are not its own, such as background copies its agent forked,
+    /// from their start to their end: the copies their subagents work in stay.
+    @ObservationIgnored var otherSessions: Set<String> = []
+    /// The session the agent ended to go on in another one, which its next session start names.
+    @ObservationIgnored var leftSession: String?
 
     package init(id: UUID = UUID(), kind: AgentKind, directory: URL) {
         self.id = id
@@ -277,6 +282,18 @@ package final class PaneModel: Identifiable {
         let saved = isInShell && !hasTranscript ? AgentKind.shell : kind
         let session = saved.isAgent && hasTranscript ? sessionID : nil
         return PaneState(kind: saved, directory: directory, sessionID: session, lastActivity: lastActivity)
+    }
+
+    /// True when `event` is of the pane's session, or starts the session its agent goes on in after a `/clear`,
+    /// a resume or a compaction, or after it ended the pane's session for a fork of it (`/branch`).
+    ///
+    /// Another session can carry the pane's id, such as a background copy the agent forked: its events
+    /// must not move the pane's status or session. A pane with no session yet takes any.
+    func owns(_ event: AgentEvent) -> Bool {
+        guard let sessionID, event.sessionID != sessionID else { return true }
+        guard case .sessionStarted(let reason, _) = event.kind else { return false }
+        // A background copy starts as a fork too, while the pane's session goes on.
+        return reason.agentGoesOn || (reason == .fork && leftSession == sessionID)
     }
 
     /// Lets an event of an agent typed in the shell turn the pane into an agent pane until the session
