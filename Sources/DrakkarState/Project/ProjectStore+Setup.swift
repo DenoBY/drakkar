@@ -233,14 +233,18 @@ extension ProjectStore {
         setupApprovals[index].alsoWaiting.append(waiter)
     }
 
-    /// Takes back the start of the agent of a new workspace whose setup waits for "Run this setup?", as when the task
-    /// it was made for is deleted: no answer runs its setup or starts its agent, and its first prompt is forgotten.
+    /// Forgets the start of the agent a new workspace waits for, as when the task it was made for is deleted.
     ///
-    /// A question goes on for the other workspaces in it. A setup that runs or has ended is left alone.
-    func cancelStartWaitingForApproval(at path: URL) {
-        guard waitsForApproval(path) else { return }
+    /// Its first prompt goes, and its place in "Run this setup?": no answer to the question starts its agent, and the
+    /// agent Run again on a Setup failed strip starts gets no task.
+    ///
+    /// A question goes on for the other workspaces in it. An agent on its way, after a setup that runs or passed, is
+    /// left alone: it is ended as it comes.
+    func forgetAgentStart(at path: URL) {
+        guard let workspace = workspace(at: path), agentStage(of: workspace) != .agentStarted else { return }
         let key = PathKey.normalized(path)
         agentTasks[key] = nil
+        guard waitsForApproval(path) else { return }
         let approvals = setupApprovals.compactMap { $0.without(key) }
         if approvals != setupApprovals { setupApprovals = approvals }
         if groupSetupApprovals.contains(where: { PathKey.normalized($0.workspace) == key }) {

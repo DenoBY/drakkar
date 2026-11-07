@@ -437,4 +437,36 @@ struct AutomationsTaskTests {
         let key = PathKey.normalized(workspace.path)
         #expect(!fixture.harness.worktrees.setupRuns.withLock { $0.map(PathKey.normalized) }.contains(key))
     }
+
+    @Test("A task deleted after its setup failed: Run again runs the setup, and the agent it starts has not its prompt")
+    func deletedAfterSetupFailed() async throws {
+        let fixture = try AutomationsFixture(root: try folderWithSetup())
+        let project = await fixture.harness.open()
+        let commands = try #require(project.workspaceSettings().approvable)
+        var preferences = fixture.app.preferences(for: project.project.root)
+        preferences.approvedCommands.append(commands)
+        fixture.app.remember(preferences)
+        fixture.harness.worktrees.createSetup.withLock { $0 = .couldNotStart(reason: "make: not found") }
+        let (_, run) = try await fixture.taskAutomation(limit: 1)
+        try await fixture.askInTurn(["One"], run: run.id)
+        #expect(await eventually { fixture.task("One")?.path != nil })
+        let card = try #require(fixture.taskCard("One"))
+        let path = try #require(fixture.task("One")?.path)
+        let workspace = try #require(project.workspace(at: URL(filePath: path, directoryHint: .isDirectory)))
+        #expect(project.agentStage(of: workspace) == .setupFailed)
+        #expect(project.agentTab(of: workspace) == nil)
+
+        #expect(fixture.inbox.delete(card.id, confirmed: true) == .deleted)
+        #expect(fixture.inbox.endingTasks.isEmpty)
+        let key = PathKey.normalized(workspace.path)
+        #expect(project.agentTasks[key] == nil)
+
+        // Run again is the strip's: the setup, then the agent; the deleted task's prompt is not sent to it.
+        await project.runFailedSetupAgain(in: workspace.path)
+        #expect(fixture.harness.worktrees.setupRuns.withLock { $0.map(PathKey.normalized) }.contains(key))
+        #expect(project.agentStage(of: workspace) == .agentStarted)
+        let agent = try #require(project.agentTab(of: workspace)?.agentPane)
+        #expect(!agent.startsWithPrompt)
+        #expect(fixture.inbox.endingTasks.isEmpty)
+    }
 }
