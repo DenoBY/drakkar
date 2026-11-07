@@ -36,15 +36,16 @@ extension AppStore {
         let statusBefore = pane.status
         let over = pane.expireTasks(at: now)
         log.info("Background tasks past their deadline are over: \(over.sorted(), privacy: .public)")
-        let turnFailed = endTurn(of: pane)
+        let outcome = endTurn(of: pane)
         statusChanged(of: agent, from: before)
         if pane.status == .waiting(agents: 0), statusBefore != pane.status { awaitWake(of: pane) }
-        guard pane.status == .done || turnFailed else { return .zero }
+        // At the usage limit or in error, the turn is over though the agent is not done.
+        guard pane.status == .done || outcome != .goesOn else { return .zero }
         // The turn is over, as at a Stop with nothing running.
         if let place = agent.place {
             place.project.scheduleMergeChecks(after: [place.project.workspace(of: place.tab)])
             if pane.holdingWorkspaces == 0 {
-                endDeferredDelete(of: pane, in: place.project, turnFailed: turnFailed)
+                endDeferredDelete(of: pane, in: place.project, turnFailed: outcome == .error)
             }
         }
         return nil

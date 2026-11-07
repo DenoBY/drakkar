@@ -14,7 +14,9 @@ import Foundation
 /// the last is done. That finish rings the status dot of its tab in the
 /// strip and of its row, not of the Workspaces item or the shown project's tab, until a click opens the tab; a failure does the same, and Go
 /// to tab takes its ring off. An agent in sight that asks to run a command shows only `needs you` in its
-/// pane's header, not the command. A failure out of sight whose agent works again loses its rings by itself.
+/// pane's header, not the command. A failure out of sight whose agent works again loses its rings by itself. A
+/// claude out of sight that runs into the usage limit shows a grey dot and `limit · 20:20`, with one notice that
+/// tells when the limit resets and a grey ring, which its next work takes off.
 /// A background shell that listens on a TCP port of its own, outside the temporary ports tests get, is a
 /// server, which nobody waits for, once it has listened for a while: the turn that ends with only a server
 /// running is done then, with one "Finished". A monitor with a time limit that a subagent armed before it
@@ -37,6 +39,7 @@ enum AgentStatusScenario {
             "Sources/DrakkarCore/Hooks/BackgroundTasks.swift",
             "Sources/DrakkarServices/Process/ServerProbe.swift",
             "Sources/Drakkar/Debug/Scenarios/QuitBusyScenario.swift",
+            "Sources/DrakkarState/Agents/AppStore+UsageLimit.swift",
         ).adding(Scenarios.tabs, Scenarios.agentNotices),
         summary:
             "A claude tab out of sight stops with two background agents: 2 agents ● waiting, a blue ring, "
@@ -46,11 +49,14 @@ enum AgentStatusScenario {
             + "the last one done, the agent stops with a background shell — 1 shell ● waiting, a blue ring, "
             + "no Finished; the shell done — one Finished that rings its tab in the strip and its row, not the Workspaces item, × keeps "
             + "the rings, a click on the tab takes them off; tab 1 stops with a session cron due — 1 cron ● waiting, no "
-            + "Finished; the cron fires and the agent stops with none listed — done; a failure gives claude failed · rate limit, Go to tab takes its "
+            + "Finished; the cron fires and the agent stops with none listed — done; a failure gives claude failed · server error, Go to tab takes its "
             + "rings off; the claude in sight asks to run cd <repo> && swift test — its header says needs you, "
             + "without the command; tab 1 fails on a server error out of sight and works again — its rings go by themselves; "
             + "a background copy its claude forked starts, asks, stops and ends with tab 1's id — tab 1 works on in its own "
-            + "session, no ring, no notice; ⇧⌘[ "
+            + "session, no ring, no notice; "
+            + "tab 1 runs into the usage limit out of sight — a grey dot, limit · HH:mm, claude hit the usage limit · "
+            + "resets at HH:mm, grey rings, which its next work takes off; a limit that starts over in 3 s turns "
+            + "its dot idle on time, with no notice of that; ⇧⌘[ "
             + "goes back to tab 1; tab 2 stops with only a dev server running in the background, a real process "
             + "that listens on a port — done, one Finished, nothing waits; ⇧⌘] goes to tab 2, and tab 1 stops waiting "
             + "for the 3 s monitor its finished background agent a3 armed — 1 agent ● waiting, no Finished; past its "
@@ -255,13 +261,13 @@ enum AgentStatusScenario {
             try s.check(tabRowLabels("1 cron", in: window, s: s).isEmpty, "no cron in the tab row", got: "still there")
         }
 
-        try await s.prepare("The claude of tab 2 works, then fails on a rate limit (StopFailure)") {
+        try await s.prepare("The claude of tab 2 works, then fails on a server error (StopFailure)") {
             send(.userPromptSubmit, from: claudes[1], s: s)
-            send(.stopFailure, error: "rate_limit", from: claudes[1], s: s)
+            send(.stopFailure, error: "server_error", from: claudes[1], s: s)
         }
         try await s.step("Look at the red notice") {
         } expect: {
-            _ = try s.notice("claude failed", saying: "backend · main · tab 2 · rate limit", in: window)
+            _ = try s.notice("claude failed", saying: "backend · main · tab 2 · server error", in: window)
             try ScenarioCheckFailure.requireEqual(
                 project.unseenEvent(of: second),
                 AgentStatus.error,
@@ -278,7 +284,7 @@ enum AgentStatusScenario {
         await s.shot("failed-unseen", of: window)
 
         try await s.step("Click Go to tab") {
-            let notice = try s.notice("claude failed", saying: "backend · main · tab 2 · rate limit", in: window)
+            let notice = try s.notice("claude failed", saying: "backend · main · tab 2 · server error", in: window)
             try s.user.press(try s.ui.button("Go to tab", in: window, inside: notice))
         } expect: {
             try s.check(
@@ -364,6 +370,7 @@ enum AgentStatusScenario {
             try requireRings(0, in: window, s: s)
             try requireDot(on: stripTab(first, of: project, in: window, s: s), .working, ringed: false, s: s)
         }
+        try await usageLimit(of: agent, in: first, of: project, window: window, s: s)
 
         try await s.step("Press ⇧⌘[ (Previous Tab)") {
             try s.user.press("{", .command, in: window)
@@ -515,6 +522,95 @@ enum AgentStatusScenario {
             try requireRings(0, in: window, s: s)
         }
         await s.shot("exited-clean", of: window)
+    }
+
+    /// Has the claude of `tab`, out of sight, run into the usage limit its status line shows used up: a grey dot and
+    /// `limit · HH:mm`, one notice with the reset time and grey rings; its next work takes the rings off.
+    @MainActor
+    private static func usageLimit(
+        of agent: PaneModel,
+        in tab: TabModel,
+        of project: ProjectStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let reset = Date().addingTimeInterval(2 * 3600)
+        let time = StatusLineRenderer.resetTime(reset, now: Date())
+        try await s.prepare(
+            "The status line of tab 1's claude shows its five-hour limit used up; it works, then runs into the "
+                + "limit (status line, UserPromptSubmit, StopFailure rate_limit)"
+        ) {
+            let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: reset))
+            _ = s.app.store.statusLine(usage, fromAgent: agent.agentID)
+            send(.userPromptSubmit, from: agent, s: s)
+            send(.stopFailure, error: "rate_limit", from: agent, s: s)
+        }
+        try await s.step("Look at the grey notice and tab 1") {
+        } expect: {
+            let saying = "\(project.noticeTitle(of: tab)) · resets at \(time)"
+            _ = try s.notice("claude hit the usage limit", saying: saying, in: window)
+            try ScenarioCheckFailure.requireEqual(agent.statusWord, "limit · \(time)", "the word of tab 1")
+            _ = try s.ui.label("limit · \(time)", in: window)
+            try ScenarioCheckFailure.requireEqual(
+                project.unseenEvent(of: tab),
+                AgentStatus.limit(resetsAt: nil),
+                "the event of tab 1"
+            )
+            try requireRings(2, in: window, s: s)
+            try requireDot(on: stripTab(tab, of: project, in: window, s: s), .limit, ringed: true, s: s)
+            let rings = s.ui.views(in: window).compactMap { $0 as? StatusDotView }.compactMap(\.unseenRing)
+            try s.check(rings.allSatisfy { $0 == .limit }, "grey rings", got: "\(rings)")
+        }
+        await s.shot("limit-unseen", of: window)
+        try await s.prepare("The user continues tab 1's claude (UserPromptSubmit)") {
+            send(.userPromptSubmit, from: agent, s: s)
+        }
+        try await s.step("Look at tab 1's dot once its claude works again") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(agent.displayStatus, AgentStatus.working, "the status of tab 1")
+            try requireRings(0, in: window, s: s)
+        }
+        let soon = Date().addingTimeInterval(3)
+        try await s.prepare(
+            "The status line shows the limit used up for 3 s more; tab 1's claude runs into it again (status line, "
+                + "StopFailure rate_limit)"
+        ) {
+            let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: soon))
+            _ = s.app.store.statusLine(usage, fromAgent: agent.agentID)
+            send(.stopFailure, error: "rate_limit", from: agent, s: s)
+        }
+        var told = 0
+        try await s.step("Look at tab 1 at the limit") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(agent.displayStatus, AgentStatus.limit(resetsAt: soon), "tab 1")
+            told = limitNotices(s)
+            try s.check(told >= 1, "a notice of the limit", got: "none")
+        }
+        try await s.step("Wait until the limit starts over: tab 1's dot is idle, with no notice of that") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(agent.displayStatus, AgentStatus.idle, "the status of tab 1")
+            try requireDot(on: stripTab(tab, of: project, in: window, s: s), .idle, ringed: true, s: s)
+            try ScenarioCheckFailure.requireEqual(limitNotices(s), told, "the notices of the limit")
+        }
+        await s.shot("limit-over", of: window)
+        try await s.prepare("The user continues tab 1's claude (UserPromptSubmit)") {
+            send(.userPromptSubmit, from: agent, s: s)
+        }
+        try await s.step("Look at tab 1's dot once its claude works again") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(agent.displayStatus, AgentStatus.working, "the status of tab 1")
+            try requireRings(0, in: window, s: s)
+        }
+    }
+
+    /// How many notices of the usage limit the stacks and the history hold.
+    @MainActor
+    private static func limitNotices(_ s: ScenarioContext) -> Int {
+        let center = s.app.store.noticeCenter
+        return (Array(center.stacks.values.joined()) + center.history).count { notice in
+            if case .agent(let state) = notice.content { return state.kind == .limit }
+            return false
+        }
     }
 
     /// The labels on a tab's row reading `text`.

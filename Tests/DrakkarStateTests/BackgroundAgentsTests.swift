@@ -376,6 +376,25 @@ struct BackgroundAgentsTests {
         #expect(await eventually { agent.posted == ["Finished"] })
     }
 
+    @Test("A subagent at the usage limit stops; the agent's own limit under a subagent's question shows after it")
+    func usageLimit() async throws {
+        let agent = try await agent()
+        let pane = agent.pane
+        try agent.post(Real.prompt())
+        try agent.post(Real.subagentStart("f1"))
+        try agent.post(Real.subagentFailure("f1", error: "rate_limit"))
+        #expect(pane.status == .working)
+        #expect(pane.subagents.running.isEmpty)
+
+        try agent.post(Real.subagentStart("a1"))
+        try agent.post(Real.permission(by: "a1"))
+        try agent.post(Real.limit(running: ["a1"]))
+        #expect(pane.status == .needsYou)
+        #expect(pane.subagents.statusUnderAsk == .limit(resetsAt: nil))
+        try agent.post(Real.toolDone(by: "a1"))
+        #expect(pane.status == .limit(resetsAt: nil))
+    }
+
     @Test("A foreground subagent's permission prompt answered or refused with Esc is over by the registry")
     func foregroundQuestionByRegistry() async throws {
         let agent = try await agent()
@@ -459,8 +478,13 @@ private enum Real {
             + #""session_crons":[]}"#
     }
 
-    static func subagentFailure(_ id: String) -> String {
-        #"{"hook_event_name":"StopFailure",\#(common),"agent_id":"\#(id)","agent_type":"general-purpose","error":"server_error"}"#
+    static func subagentFailure(_ id: String, error: String = "server_error") -> String {
+        #"{"hook_event_name":"StopFailure",\#(common),"agent_id":"\#(id)","agent_type":"general-purpose","error":"\#(error)"}"#
+    }
+
+    /// The agent's turn ended at the usage limit while subagents `running` run.
+    static func limit(running: [String]) -> String {
+        #"{"hook_event_name":"StopFailure",\#(common),"error":"rate_limit","background_tasks":\#(tasks(running))}"#
     }
 
     /// The prompt Claude Code wakes the agent with when background agent `id` finished.

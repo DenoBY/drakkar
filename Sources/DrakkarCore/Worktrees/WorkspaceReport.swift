@@ -10,6 +10,9 @@ package struct WorkspaceReport: Sendable, Hashable {
         case waiting
         /// Its agent ended in error, or exited.
         case error
+        /// Its agent ran into the usage limit of the user's subscription; continued once it starts over, it
+        /// reports again.
+        case limit
         /// The user interrupted its agent mid-work; continued, it reports again.
         case interrupted
         /// Its setup failed, so its agent never ran.
@@ -21,10 +24,13 @@ package struct WorkspaceReport: Sendable, Hashable {
     package var outcome: Outcome
     /// The agent's last message, or what failed; `nil` when there is none.
     package var text: String?
+    /// When the usage limit of a ``Outcome/limit`` starts over; `nil` for other outcomes or when unknown.
+    package var resetsAt: Date?
 
-    package init(workspace: String, outcome: Outcome, text: String?) {
+    package init(workspace: String, outcome: Outcome, text: String?, resetsAt: Date? = nil) {
         self.workspace = workspace
         self.outcome = outcome
+        self.resetsAt = resetsAt
         let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.text = trimmed.isEmpty ? nil : Self.shortened(trimmed)
     }
@@ -38,6 +44,11 @@ package struct WorkspaceReport: Sendable, Hashable {
     /// The report as the agent that created the workspace reads it: `Workspace cart finished:` and the
     /// agent's last message.
     package var message: String {
+        message(now: Date())
+    }
+
+    /// ``message`` with the time a usage limit starts over told against `now`.
+    package func message(now: Date) -> String {
         let heading =
             switch outcome {
             case .done: "Workspace \(workspace) finished"
@@ -45,6 +56,9 @@ package struct WorkspaceReport: Sendable, Hashable {
                 "Workspace \(workspace) is not finished: its agent ended its turn but waits for its background work,"
                     + " and you get another report when it finishes"
             case .error: "Workspace \(workspace) ended in error"
+            case .limit:
+                "Workspace \(workspace) hit the usage limit"
+                    + (resetsAt.map { "; it " + StatusLineRenderer.resetPhrase($0, now: now) } ?? "")
             case .interrupted:
                 "Workspace \(workspace) is not finished: the user interrupted its agent, and you get another report if"
                     + " they continue it"

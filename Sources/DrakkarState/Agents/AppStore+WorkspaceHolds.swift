@@ -2,6 +2,17 @@ import DrakkarCore
 import Foundation
 import Observation
 
+/// How the turn of an agent ended, as ``AppStore/endTurn(of:)`` decides it.
+enum TurnOutcome {
+    /// The agent is not done: it works or waits.
+    case goesOn
+    case done
+    /// At the usage limit a workspace it created ran into.
+    case limit
+    /// In error: a workspace it created failed.
+    case error
+}
+
 /// Which agents wait for the child workspaces they created with `create_workspaces`.
 ///
 /// A child holds the agent its marker names while it is being created, its setup runs or waits for "Run
@@ -15,12 +26,13 @@ import Observation
 /// agent that a failed child of its own released included.
 @MainActor
 struct WorkspaceHolds {
-    /// The children of one agent: how many hold it, and those that hold it and those that ended in failure
-    /// by ``Child/keys``.
+    /// The children of one agent: how many hold it, and those that hold it, those that ended in failure and
+    /// those at the usage limit by ``Child/keys``.
     struct Agent {
         var count = 0
         var holding: Set<String> = []
         var failed: Set<String> = []
+        var limited: [String: UsageLimit] = [:]
         /// The names of the children that hold it, as Drakkar's tools give them.
         var names: [String] = []
     }
@@ -89,6 +101,7 @@ struct WorkspaceHolds {
                 count: holding.count,
                 holding: Set(holding.flatMap(\.keys)),
                 failed: holds.failed(of: id),
+                limited: holds.limited(of: id),
                 names: holding.map(\.name)
             )
         }
@@ -219,6 +232,17 @@ struct WorkspaceHolds {
         return failed
     }
 
+    /// The children of agent `id` that hold it no more because their agent is at the usage limit, with it.
+    private mutating func limited(of id: UUID) -> [String: UsageLimit] {
+        let holding = Set(holding(id).flatMap(\.keys))
+        var limited: [String: UsageLimit] = [:]
+        for child in children[id] ?? [] where holding.isDisjoint(with: child.keys) {
+            guard let latest = UsageLimit.latest(child.agents.compactMap { UsageLimit(of: $0) }) else { continue }
+            for key in child.keys { limited[key] = latest }
+        }
+        return limited
+    }
+
     /// True when `pane` is busy, its own children holding it counted.
     private mutating func isBusy(_ pane: PaneModel) -> Bool {
         let own = pane.ownDisplayStatus
@@ -256,11 +280,12 @@ extension AppStore {
         take(reading.agents, failed: failed)
     }
 
-    /// Gives each pane its count; an agent no child holds any more is done, or an error when a child that
-    /// held it ended in failure (``endTurn(of:)``), with a ring on its tab when the user did not see it but no
-    /// notice: each child told of its own end.
+    /// Gives each pane its count; an agent no child holds any more is done, an error when a child that held
+    /// it ended in failure, or at the usage limit when one ran into it (``endTurn(of:)``), with a ring on its tab
+    /// when the user did not see it but no notice: each child told of its own end.
     ///
-    /// An agent that still waits for its own background work then keeps the failure for the end of its turn.
+    /// An agent that still waits for its own background work, or still works, then keeps the failure or the limit
+    /// for the end of its turn.
     ///
     /// - Parameters:
     ///   - agents: Each agent's children by its pane's id, as just counted.
@@ -283,7 +308,8 @@ extension AppStore {
                         continue
                     }
                     let childFailed = !pane.heldInWait.isDisjoint(with: (agent?.failed ?? []).union(failed))
-                    release(pane, in: tab, of: project, childFailed: childFailed)
+                    let childLimit = UsageLimit.latest(pane.heldInWait.compactMap { agent?.limited[$0] })
+                    release(pane, in: tab, of: project, childFailed: childFailed, childLimit: childLimit)
                 }
             }
         }
@@ -299,8 +325,18 @@ extension AppStore {
     }
 
     /// Lets the agent in `pane` go, in `tab` of `project`: no workspace it created holds it any more; `childFailed`
-    /// when one that held it in this wait ended in failure.
-    private func release(_ pane: PaneModel, in tab: TabModel, of project: ProjectStore, childFailed: Bool) {
+    /// when one that held it in this wait ended in failure, `childLimit` the usage limit those that ran into one
+    /// are at.
+    private func release(
+        _ pane: PaneModel,
+        in tab: TabModel,
+        of project: ProjectStore,
+        childFailed: Bool,
+        childLimit: UsageLimit?
+    ) {
+        // The account's limit stops the agent too, whether it waits for them or still works: the end of its turn
+        // takes it, or the limit is over by then.
+        if let childLimit { pane.childLimitInTurn = childLimit.later(than: pane.childLimitInTurn) }
         // Its last workspaces' reports are about to wake it: it waits until the wake turns it working, or until
         // it ends without one. A failure among them ends the woken turn in error.
         if pane.awaitedReportWake != nil {
@@ -314,26 +350,37 @@ extension AppStore {
         guard before.isWaiting else { return }
         if childFailed { pane.childFailedInTurn = true }
         guard pane.displayStatus == .done else { return }
-        let turnFailed = endTurn(of: pane)
+        let outcome = endTurn(of: pane)
         pane.lastActivity = Date()
         noteUnseen(of: pane, in: tab, of: project, from: before)
         // An agent's child that stopped waiting may be merged into its parent already.
         project.scheduleMergeChecks(after: [project.workspace(of: tab)])
-        endDeferredDelete(of: pane, in: project, turnFailed: turnFailed)
+        endDeferredDelete(of: pane, in: project, turnFailed: outcome == .error)
     }
 
-    /// Ends the turn of the agent in `pane`, done just now, in error instead when a workspace that held it
-    /// after its Stop failed meanwhile; the next prompt clears the error as any other.
+    /// Ends the turn of the agent in `pane`, done just now: in error instead when a workspace that held it in
+    /// this turn failed, else at the usage limit when one ran into it and the limit is not over; the next prompt
+    /// clears either as any other.
     ///
     /// Every end of a turn asks: the last workspace's release, the agent's Stop after it took up its
     /// background work, the end of that work while it did not.
     ///
-    /// - Returns: True when the turn ended in error so.
-    func endTurn(of pane: PaneModel) -> Bool {
-        guard pane.childFailedInTurn, pane.displayStatus == .done else { return false }
+    /// - Returns: How the turn ended; ``TurnOutcome/goesOn`` when the agent is not done.
+    func endTurn(of pane: PaneModel) -> TurnOutcome {
+        guard pane.displayStatus == .done else { return .goesOn }
+        let failed = pane.childFailedInTurn
+        let limit = pane.childLimitInTurn
         pane.childFailedInTurn = false
-        pane.status = .error
-        return true
+        pane.childLimitInTurn = nil
+        if failed {
+            pane.status = .error
+            return .error
+        }
+        // A limit whose time passed in the turn is over: the agent goes on as done.
+        guard let limit, limit.resetsAt.map({ $0 > now() }) ?? true else { return .done }
+        pane.status = limit.status
+        scheduleLimitReset(of: pane)
+        return .limit
     }
 
     /// Runs the Delete the agent in `pane` deferred to the end of its turn, which just ended, or drops it

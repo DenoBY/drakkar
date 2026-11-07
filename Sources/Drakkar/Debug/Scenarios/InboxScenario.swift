@@ -44,7 +44,9 @@ enum InboxScenario {
             + "the workspace of a taken point brings its buttons back, and that Delete's Undo brings Needs you; "
             + "Start agent asks where, and in the main checkout leaves the user in the Inbox; a point follows its agent "
             + "through Working in, Needs you, Agent finished and Done; its link leads to the pane or the session; a "
-            + "tab closed before the agent finished frees the point, one closed after keeps Agent finished"
+            + "tab closed before the agent finished frees the point, one closed after keeps Agent finished; a started "
+            + "task whose agent runs into the usage limit stays working and keeps its place, the queued one does "
+            + "not start, and after the limit starts over it is still working"
     ) { s in
         let run = try await InboxRun.start(s)
         try await emptyScreens(run)
@@ -64,6 +66,7 @@ enum InboxScenario {
         try await terminal(run)
         try await archiveSession(run)
         try await sessionEnds(run)
+        try await limitedTask(run)
         try await bannerWithNoWindow(run)
         s.note(
             "A launch with a waiting request to start a task stays behind other apps: a scenario's app is never active."
@@ -963,6 +966,111 @@ enum InboxScenario {
             _ = try s.notice("Session ended", saying: item.title, in: window)
         }
         await s.shot("inbox-session-ended", of: window)
+    }
+
+    // MARK: - Started tasks
+
+    /// Has the agent of a started task run into the usage limit: the task is not over, so its card stays working
+    /// and the queued one does not take its place, before the limit starts over and after.
+    private static func limitedTask(_ run: InboxRun) async throws {
+        let (s, project) = (run.s, run.project)
+        // Tasks of the sample's reports may hold places already: one more than the free places waits.
+        let busy = run.inbox.items.count { item in
+            guard case .started(let task) = item.kind else { return false }
+            return task.status == .working || task.status == .needsYou
+        }
+        let places = InboxStore.taskLimit - busy
+        try s.check(places > 0, "a free place for a task", got: "\(busy) tasks running")
+        let titles = (0...places).map { "Fix part \($0 + 1)" }
+        try await s.prepare(
+            "An automation of billing that may start tasks runs and asks for \(titles.count) (start_task)"
+        ) {
+            let folder = try s.found(run.inbox.supportFolder, "the data folder")
+            let id = UUID()
+            let automation = Automation(
+                id: id,
+                name: "Fixes",
+                projectPath: FilePaths.plainPath(of: run.repo),
+                tools: [AutomationInboxTools.startTaskName]
+            )
+            _ = try await s.app.store.automations.create(automation, prompt: "Fix what the logs show.")
+            await s.app.store.automations.refresh()
+            let runID = UUID()
+            try AutomationRunStore(folder: folder).write(
+                AutomationRun(id: runID, automationID: id, status: .running, startedAt: Date())
+            )
+            let requests = AutomationRequestFolder(folder: folder)
+            for title in titles {
+                try requests.submit(
+                    .startTask(AutomationTaskRequest(runID: runID, title: title, prompt: "Do: \(title)")),
+                    now: Date()
+                )
+            }
+            await run.inbox.takeRequests()
+        }
+        func task(_ title: String) -> InboxStartedTask? {
+            run.inbox.items.lazy.compactMap { item -> InboxStartedTask? in
+                guard item.title == title, case .started(let task) = item.kind else { return nil }
+                return task
+            }.first
+        }
+        // The requests are read in no set order: which task waits is known once they are taken.
+        func tasks(_ status: InboxStartedTask.Status) -> [String] { titles.filter { task($0)?.status == status } }
+        var picked: (limited: String, queued: String)?
+        var limited: PaneModel?
+        try await s.step(
+            "Look at the tasks: those with a place start, the last one taken waits in the queue",
+            within: .seconds(30)
+        ) {
+        } expect: {
+            let working = tasks(.working)
+            try ScenarioCheckFailure.requireEqual(working.count, places, "the tasks working")
+            let queued = try s.found(tasks(.queued).first, "the task in the queue")
+            let first = try s.found(working.first, "a working task")
+            let path = try s.found(task(first)?.path, "the folder of “\(first)”")
+            let workspace = try s.found(
+                project.workspace(at: URL(filePath: path, directoryHint: .isDirectory)),
+                "the workspace of “\(first)”"
+            )
+            let pane = try s.found(project.tab(for: workspace)?.agentPane, "the agent of “\(first)”")
+            try s.check(pane.command != nil, "the agent launched", got: "not yet")
+            picked = (first, queued)
+            limited = pane
+        }
+        let (limitedTitle, queued) = try s.found(picked, "the tasks")
+        let pane = try s.found(limited, "the limited task's agent")
+        let reset = Date().addingTimeInterval(4)
+        try await s.prepare(
+            "The status line of the first task's agent shows its five-hour limit used up for 4 s; the agent starts, "
+                + "works and runs into the limit (status line, SessionStart, UserPromptSubmit, StopFailure rate_limit)"
+        ) {
+            let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: reset))
+            _ = s.app.store.statusLine(usage, fromAgent: pane.agentID)
+            // The session Drakkar launched the agent with: hooks of another one would not reach its pane.
+            let session = try s.found(pane.sessionID, "the session Drakkar started the agent with")
+            for (name, error) in [
+                (ClaudeHookEvent.Name.sessionStart, nil), (.userPromptSubmit, nil), (.stopFailure, "rate_limit"),
+            ] {
+                s.app.store.handle(ClaudeHookEvent(name: name, sessionID: session, agentID: pane.agentID, error: error))
+            }
+        }
+        try await s.step("Look at the tasks at the limit: the first stays working, the last still waits") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(pane.displayStatus, .limit(resetsAt: reset), "the agent's status")
+            try ScenarioCheckFailure.requireEqual(task(limitedTitle)?.status, .working, "the limited task's status")
+            try ScenarioCheckFailure.requireEqual(task(queued)?.status, .queued, "the last task's status")
+        }
+        try await s.step("Wait until the limit starts over: the agent is idle, its task still working") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(pane.displayStatus, .idle, "the agent's status")
+        }
+        try await s.step("Look at the tasks a moment later: nothing took the first task's place") {
+            // The Inbox follows its agents' statuses a moment after they change.
+            try await Task.sleep(for: .seconds(1))
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(task(limitedTitle)?.status, .working, "the limited task's status")
+            try ScenarioCheckFailure.requireEqual(task(queued)?.status, .queued, "the last task's status")
+        }
     }
 
     // MARK: - A banner with no window

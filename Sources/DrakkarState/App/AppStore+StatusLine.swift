@@ -35,6 +35,7 @@ extension AppStore {
     ///   - agentID: The pane the proxy runs in, `nil` when it named none.
     /// - Returns: The line with ANSI colours.
     package func statusLine(_ status: AgentUsage, fromAgent agentID: String?) -> String {
+        if status.hasLimits { lastLimits = status }
         if let agentID, let pane = place(ofAgent: agentID)?.pane, pane.kind.isAgent, pane.usage != status {
             pane.usage = status
         }

@@ -71,6 +71,24 @@ package struct AgentUsage: Sendable, Hashable {
         self.week = week
         self.costUSD = costUSD
     }
+
+    /// True when the update tells of a subscription limit at all.
+    package var hasLimits: Bool {
+        fiveHour != nil || week != nil
+    }
+
+    /// When the subscription limit the agent ran into starts over: the five-hour or weekly one that is used up,
+    /// the later of them when both are.
+    ///
+    /// A limit of its own on a model leaves both under 100%: the time of either would not be its.
+    ///
+    /// - Parameter now: The moment the agent ran into the limit.
+    /// - Returns: `nil` when neither limit is used up, or the one that is starts over by `now`.
+    package func limitReset(now: Date) -> Date? {
+        let usedUp = [fiveHour, week].compactMap(\.self).filter { $0.percent >= 100 }
+        guard let reset = usedUp.compactMap(\.resetsAt).max(), reset > now else { return nil }
+        return reset
+    }
 }
 
 /// How full a context window looks: the status line and the sidebar meter share the thresholds.

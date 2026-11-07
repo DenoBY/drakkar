@@ -174,6 +174,11 @@ package final class PaneModel: Identifiable {
     /// Set when a workspace that held the agent after its end of turn failed while the agent still waited for its own
     /// background work: the end of its turn is an error then (``AppStore/endTurn(of:)``).
     @ObservationIgnored var childFailedInTurn = false
+    /// Set when a workspace that held the agent in this turn ran into the usage limit, the latest of them: the end
+    /// of its turn is at that limit then, unless one failed (``AppStore/endTurn(of:)``).
+    @ObservationIgnored var childLimitInTurn: UsageLimit?
+    /// When the user last prompted the agent; `nil` before the first prompt.
+    @ObservationIgnored var userPromptedAt: Date?
     /// The names of the workspaces that hold the agent now, as Drakkar's tools give them; the close dialog
     /// names them.
     package internal(set) var holdingNames: [String] = []
@@ -196,6 +201,12 @@ package final class PaneModel: Identifiable {
     /// True when the agent ended a turn out of the user's sight since they last looked at its tab: a ring from
     /// then marks an answer to read, not only a wait that ended.
     @ObservationIgnored var answeredSinceSeen = false
+    /// Set when the agent's own turn ended at the usage limit, until its status is reported: only that limit is
+    /// notified, not one the workspaces it created brought it.
+    @ObservationIgnored var reachedLimit = false
+    /// Set when the agent went idle because its usage limit started over, until its next event: that idle is no
+    /// Esc, and the work it stopped is not over.
+    @ObservationIgnored var limitEnded = false
     /// How the agent's last turn ended, from its last ended or failed turn: what a workspace it works
     /// in reports to the agent that created it.
     @ObservationIgnored var lastTurnEnd: TurnEnd?
@@ -380,20 +391,28 @@ package final class PaneModel: Identifiable {
 
 /// A status word split into the word itself and what runs in the background behind it.
 nonisolated package struct StatusWordParts: Equatable, Sendable {
-    /// `waiting`, `working`.
+    /// `waiting`, `working`, `limit`.
     package var word: String
+    /// When the status ends, `20:20` or `Mon 09:00`; `nil` when it does not tell.
+    package var time: String?
     /// `1 agent · 1 shell`; `nil` when nothing runs in the background.
     package var background: String?
 
-    /// The whole word: `waiting · 1 agent · 1 shell`.
+    /// The word with its time, `limit · 20:20`, without the background work; `nil` without a time.
+    package var timedWord: String? {
+        time.map { word + Self.separator + $0 }
+    }
+
+    /// The whole word: `waiting · 1 agent · 1 shell`, `limit · 20:20`.
     package var joined: String {
-        background.map { word + Self.separator + $0 } ?? word
+        ([word] + [time, background].compactMap(\.self)).joined(separator: Self.separator)
     }
 
     fileprivate static let separator = " · "
 
-    init(word: String, background: String? = nil) {
+    init(word: String, time: String? = nil, background: String? = nil) {
         self.word = word
+        self.time = time
         self.background = background
     }
 }
@@ -402,8 +421,16 @@ nonisolated extension AgentStatus {
     /// The word next to the dot.
     package var word: String { wordParts.joined }
 
-    /// ``word`` apart from what the agent waits on.
+    /// ``word`` apart from when it ends and what the agent waits on.
     package var wordParts: StatusWordParts {
+        wordParts(now: Date())
+    }
+
+    /// ``wordParts`` with a time when the status ends told against `now`.
+    func wordParts(now: Date) -> StatusWordParts {
+        if case .limit(let resetsAt?) = self {
+            return StatusWordParts(word: plainWord, time: StatusLineRenderer.resetTime(resetsAt, now: now))
+        }
         guard case .waiting(let agents, let tasks, let workspaces) = self else {
             return StatusWordParts(word: plainWord)
         }
@@ -424,6 +451,7 @@ nonisolated extension AgentStatus {
         case .needsYou: "needs you"
         case .waiting: "waiting"
         case .done: "done"
+        case .limit: "limit"
         case .error: "error"
         case .exited: "exited"
         case .notFound: "not found"
@@ -481,6 +509,37 @@ nonisolated extension AgentStatus {
     package var isFailure: Bool {
         rollupRank == AgentStatus.error.rollupRank
     }
+}
+
+/// A usage limit of the user's subscription that an agent ran into.
+struct UsageLimit: Equatable {
+    /// When it starts over; `nil` when unknown.
+    var resetsAt: Date?
+
+    /// The limit of `pane`, `nil` unless its agent is at one.
+    init?(of pane: PaneModel) {
+        guard case .limit(let resetsAt) = pane.ownDisplayStatus else { return nil }
+        self.resetsAt = resetsAt
+    }
+
+    init(resetsAt: Date?) {
+        self.resetsAt = resetsAt
+    }
+
+    /// The limit that lasts longer of this one and `other`: a limit with a time over one without.
+    func later(than other: UsageLimit?) -> UsageLimit {
+        guard let other, let theirs = other.resetsAt else { return self }
+        guard let ours = resetsAt else { return other }
+        return ours >= theirs ? self : other
+    }
+
+    /// The limit that lasts longest of `limits`; `nil` for none.
+    static func latest(_ limits: [UsageLimit]) -> UsageLimit? {
+        limits.reduce(nil) { $1.later(than: $0) }
+    }
+
+    /// The status of an agent at this limit.
+    var status: AgentStatus { .limit(resetsAt: resetsAt) }
 }
 
 /// How an agent's turn ended, as its ended or failed turn told.

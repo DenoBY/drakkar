@@ -75,9 +75,10 @@ struct ClaudeHookTranslatorTests {
         )
         #expect(try kind("Elicitation") == .needsUser(activity: nil, ask: nil))
         #expect(
-            try kind("StopFailure", #""error":"rate_limit","error_details":"429""#)
-                == .turnFailed(error: "rate_limit", details: "429", lastMessage: nil, work: nil)
+            try kind("StopFailure", #""error":"server_error","error_details":"500""#)
+                == .turnFailed(error: "server_error", details: "500", lastMessage: nil, work: nil)
         )
+        #expect(try kind("StopFailure", #""error":"rate_limit""#) == .limitReached(lastMessage: nil, work: nil))
         #expect(try kind("Notification") == nil)
         let launched = #""tool_name":"Agent","tool_response":{"status":"async_launched","agentId":"a1"}"#
         #expect(try kind("PostToolUse", launched) == .helperLaunched(HelperLaunch(subagent: "a1", run: .background)))
@@ -88,6 +89,34 @@ struct ClaudeHookTranslatorTests {
         #expect(event.paneID == "pane-1")
         #expect(event.subagentID == "a1")
         #expect(event.cwd == URL(filePath: "/tmp/repo", directoryHint: .isDirectory))
+    }
+
+    @Test("A rate limit's StopFailure is the usage limit with its message and work, a subagent's too; others fail")
+    func usageLimit() throws {
+        let translator = Translator()
+        let limited = try #require(
+            translator.translate(
+                Self.hook(
+                    "StopFailure",
+                    #""error":"rate_limit","error_details":"429","last_assistant_message":"Half done.","background_tasks":[]"#
+                )
+            )
+        )
+        #expect(limited.kind == .limitReached(lastMessage: "Half done.", work: BackgroundWork()))
+        #expect(limited.status == .limit(resetsAt: nil))
+        #expect(limited.endsTurn)
+
+        let subagent = try #require(
+            translator.translate(
+                Self.hook("StopFailure", #""agent_id":"a1","error":"rate_limit","background_tasks":[]"#)
+            )
+        )
+        #expect(subagent.subagentID == "a1")
+        #expect(subagent.kind == .limitReached(lastMessage: nil, work: nil))
+
+        let failed = try #require(translator.translate(Self.hook("StopFailure", #""error":"server_error""#)))
+        #expect(failed.kind == .turnFailed(error: "server_error", details: nil, lastMessage: nil, work: nil))
+        #expect(failed.status == .error)
     }
 
     @Test("A subagent's end in a folder named for its copy may be in its copy")

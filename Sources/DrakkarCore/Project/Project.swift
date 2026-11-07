@@ -110,21 +110,37 @@ package enum AgentStatus: Sendable, Hashable, Codable {
     /// `waiting · 2 agents · 1 shell · 1 workspace`, no notice yet.
     case waiting(agents: Int, tasks: BackgroundTaskCounts = BackgroundTaskCounts(), workspaces: Int = 0)
     case done
+    /// The agent's turn ended at the usage limit of the user's subscription, which starts over at `resetsAt`;
+    /// `nil` when the agent's data does not tell when.
+    case limit(resetsAt: Date?)
     case error
     case exited(code: Int32)
     case notFound
     case stopped
 
-    /// Rank used to roll several statuses into one dot: error > needs you > working > waiting > done.
+    /// Rank used to roll several statuses into one dot: error > needs you > working > waiting > limit > done.
     package var rollupRank: Int {
         switch self {
-        case .error, .exited, .notFound: 5
-        case .needsYou: 4
-        case .working: 3
-        case .waiting: 2
+        case .error, .exited, .notFound: 6
+        case .needsYou: 5
+        case .working: 4
+        case .waiting: 3
+        case .limit: 2
         case .done: 1
         case .idle, .stopped: 0
         }
+    }
+
+    /// True at the usage limit, whenever it starts over.
+    package var isLimit: Bool {
+        if case .limit = self { return true }
+        return false
+    }
+
+    /// When the usage limit starts over; `nil` for other statuses and a limit with no time.
+    package var limitResetsAt: Date? {
+        if case .limit(let resetsAt) = self { return resetsAt }
+        return nil
     }
 
     /// The most important status among `statuses`, `idle` for none.

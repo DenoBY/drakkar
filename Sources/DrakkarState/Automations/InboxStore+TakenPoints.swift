@@ -129,9 +129,12 @@ extension PaneModel {
         case .working, .waiting: return .working
         case .needsYou, .error, .notFound: return .needsYou
         case .done: return .finished
+        // The point is not over, and nothing waits for the user before the limit starts over.
+        case .limit: return last
         case .exited, .stopped: return last.stopped
-        // Esc ends no turn, so idle is all it says. The end of a turn may still be on its way (``idleSettle``).
-        case .idle: return last == .working && sessionID != nil && idleSettle == nil ? .needsYou : last
+        // Esc ends no turn, so idle is all it says. The end of a turn may still be on its way (``idleSettle``). The
+        // idle the end of a usage limit leaves is no Esc.
+        case .idle: return last == .working && sessionID != nil && idleSettle == nil && !limitEnded ? .needsYou : last
         }
     }
 }

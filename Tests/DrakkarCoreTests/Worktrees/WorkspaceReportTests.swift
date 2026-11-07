@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import DrakkarCore
@@ -21,6 +22,19 @@ struct WorkspaceReportTests {
                 + "Workspace login-form ended in error:\nError: rate_limit"
         )
         #expect(WorkspaceReport.message([]) == nil)
+    }
+
+    @Test("A child at the usage limit says so and when it resets, if known, then its last message")
+    func limit() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let reset = now.addingTimeInterval(3600)
+        let timed = WorkspaceReport(workspace: "cart", outcome: .limit, text: "Half done.", resetsAt: reset)
+        let phrase = StatusLineRenderer.resetPhrase(reset, now: now)
+        #expect(phrase.hasPrefix("resets at "))
+        #expect(timed.message(now: now) == "Workspace cart hit the usage limit; it \(phrase):\nHalf done.")
+        let untimed = WorkspaceReport(workspace: "cart", outcome: .limit, text: nil)
+        #expect(untimed.message == "Workspace cart hit the usage limit, with no final message.")
+        #expect(WorkspaceReport.Outcome.limit.rawValue == "limit")
     }
 
     @Test("A long report is cut off with a note")

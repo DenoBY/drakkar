@@ -137,7 +137,7 @@ struct WorkspaceWaitTests {
         creator.send(.stop)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
 
-        creator.send(.stopFailure, error: "rate_limit", to: child)
+        creator.send(.stopFailure, error: "server_error", to: child)
         #expect(child.displayStatus == .error)
         #expect(await eventually { creator.pane.displayStatus == .error })
         #expect(creator.pane.statusWord == "error")
@@ -153,6 +153,86 @@ struct WorkspaceWaitTests {
         #expect(creator.project.unseenEvent(of: creator.tab) == nil)
     }
 
+    /// Has the agent in `pane` run into the usage limit, used up until `resetsAt`.
+    private func limit(_ creator: Creator, resetsAt: Date, to pane: PaneModel) {
+        let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: resetsAt))
+        _ = creator.store.statusLine(usage, fromAgent: pane.agentID)
+        creator.send(.stopFailure, error: "rate_limit", to: pane)
+    }
+
+    @Test("A child at the usage limit lets its waiting creator go at that limit: a grey ring, no notice of its own")
+    func childLimitMakesCreatorLimit() async throws {
+        let creator = try await creator()
+        let clock = TaskClock()
+        creator.store.now = { clock.date }
+        creator.store.taskDeadlineCheckInterval = .milliseconds(20)
+        let child = try await child(of: creator)
+        creator.send(.stop)
+        #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
+
+        let reset = clock.date.addingTimeInterval(3600)
+        limit(creator, resetsAt: reset, to: child)
+        #expect(child.displayStatus == .limit(resetsAt: reset))
+        #expect(await eventually { creator.pane.displayStatus == .limit(resetsAt: reset) })
+        #expect(creator.project.unseenEvent(of: creator.tab) == .limit(resetsAt: nil))
+        let childTab = try #require(creator.project.tabs.first { $0.panes[child.id] != nil })
+        #expect(await eventually { creator.notified == [childTab.id.uuidString] })
+        #expect(creator.notifiedOwn.isEmpty)
+
+        // Both go idle as the limit starts over, with no notice.
+        clock.date = reset
+        #expect(await eventually { creator.pane.displayStatus == .idle && child.displayStatus == .idle })
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(creator.notified == [childTab.id.uuidString])
+    }
+
+    @Test("A creator still working when its child hits the usage limit is at that limit on its Stop, with no notice")
+    func childLimitWhileCreatorWorks() async throws {
+        let creator = try await creator()
+        let child = try await child(of: creator)
+        let reset = Date().addingTimeInterval(3600)
+        limit(creator, resetsAt: reset, to: child)
+        #expect(await eventually { creator.pane.holdingWorkspaces == 0 })
+        #expect(creator.pane.displayStatus == .working)
+
+        creator.send(.stop)
+        #expect(creator.pane.displayStatus == .limit(resetsAt: reset))
+        #expect(creator.project.unseenEvent(of: creator.tab) == .limit(resetsAt: nil))
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(creator.notifiedOwn.isEmpty)
+        // The user's next prompt and turn forget it.
+        creator.send(.userPromptSubmit, source: "user")
+        creator.send(.stop)
+        #expect(creator.pane.displayStatus == .done)
+    }
+
+    @Test("The answer to the user's prompt while a child held its creator is Finished, though that child hit the limit")
+    func childLimitAfterUsersPrompt() async throws {
+        let creator = try await creator()
+        let child = try await child(of: creator)
+        creator.send(.stop)
+        #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
+        creator.send(.userPromptSubmit, source: "user")
+        limit(creator, resetsAt: Date().addingTimeInterval(3600), to: child)
+        #expect(await eventually { creator.pane.holdingWorkspaces == 0 })
+        creator.send(.stop)
+        #expect(creator.pane.displayStatus.isLimit)
+        #expect(await eventually { creator.notifiedOwn == [.finished] })
+    }
+
+    @Test("Of two children one at the usage limit and one in error: the creator's release is an error")
+    func childErrorOverLimit() async throws {
+        let creator = try await creator()
+        let form = try await child(of: creator, name: "form")
+        let part = try await child(of: creator, name: "part")
+        creator.send(.stop)
+        #expect(await eventually { creator.pane.statusWord == "waiting · 2 workspaces" })
+        limit(creator, resetsAt: Date().addingTimeInterval(3600), to: form)
+        #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
+        creator.send(.stopFailure, error: "server_error", to: part)
+        #expect(await eventually { creator.pane.displayStatus == .error })
+    }
+
     @Test("Of two children one done and one in error: the creator's release is an error; both done, it is done")
     func oneChildErrorAmongTwo() async throws {
         let creator = try await creator()
@@ -160,7 +240,7 @@ struct WorkspaceWaitTests {
         let search = try await child(of: creator, name: "search")
         creator.send(.stop)
         #expect(await eventually { creator.pane.statusWord == "waiting · 2 workspaces" })
-        creator.send(.stopFailure, error: "rate_limit", to: form)
+        creator.send(.stopFailure, error: "server_error", to: form)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
         creator.send(.stop, to: search)
         #expect(await eventually { creator.pane.displayStatus == .error })
@@ -182,7 +262,7 @@ struct WorkspaceWaitTests {
     func earlierChildErrorIgnored() async throws {
         let creator = try await creator()
         let form = try await child(of: creator, name: "form")
-        creator.send(.stopFailure, error: "rate_limit", to: form)
+        creator.send(.stopFailure, error: "server_error", to: form)
         #expect(await eventually { creator.pane.holdingWorkspaces == 0 })
         let search = try await child(of: creator, name: "search")
         creator.send(.stop)
@@ -245,7 +325,7 @@ struct WorkspaceWaitTests {
         let child = try await child(of: creator)
         creator.send(.stop)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 agent · 1 workspace" })
-        creator.send(.stopFailure, error: "rate_limit", to: child)
+        creator.send(.stopFailure, error: "server_error", to: child)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 agent" })
 
         creator.sendSubagent(.subagentStop, "a1")
@@ -261,7 +341,7 @@ struct WorkspaceWaitTests {
         creator.sendSubagent(.subagentStart, "a1")
         let child = try await child(of: creator)
         creator.send(.stop)
-        creator.send(.stopFailure, error: "rate_limit", to: child)
+        creator.send(.stopFailure, error: "server_error", to: child)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 agent" })
         creator.sendSubagent(.subagentStop, "a1")
         creator.send(.userPromptSubmit, source: "system")
@@ -288,7 +368,7 @@ struct WorkspaceWaitTests {
             )
         )
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 shell · 1 workspace" })
-        creator.send(.stopFailure, error: "rate_limit", to: child)
+        creator.send(.stopFailure, error: "server_error", to: child)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 shell" })
 
         creator.harness.serverProbe.serving.withLock { $0 = ["npm run dev"] }
@@ -302,7 +382,7 @@ struct WorkspaceWaitTests {
         creator.sendSubagent(.subagentStart, "a1")
         let child = try await child(of: creator)
         creator.send(.stop)
-        creator.send(.stopFailure, error: "rate_limit", to: child)
+        creator.send(.stopFailure, error: "server_error", to: child)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 agent" })
         creator.send(.userPromptSubmit, source: "user")
         creator.send(.stop)

@@ -18,7 +18,9 @@ import Foundation
 /// `result`. A child whose claude ends its turn while its check runs in the background wakes the creator with
 /// that turn's message at once and still holds it: the creator's next `Stop` waits again, for its final report.
 /// A child done for a moment while its background agents hand back their results holds the creator again: the
-/// ring of that release goes, unless the creator answered out of the user's sight; its dot says waiting.
+/// ring of that release goes, unless the creator answered out of the user's sight; its dot says waiting. A child
+/// whose claude runs into the usage limit is no failure: the creator shows `limit · HH:mm` too, with a grey ring
+/// and no notice of its own, and its `Stop` hook gets the child's report only after the user's next prompt.
 ///
 /// The stand-in claude makes the call itself (`mcp <tool> <arguments>` in `Scripts/fake-claude.sh`) and
 /// runs Drakkar's `Stop` command hook (`stop`); its agents' events are sent as the hook server hands them
@@ -57,7 +59,10 @@ enum WorkspaceWaitScenario {
             + "message, its next Stop hook waits again with waiting · 1 workspace, and cart's final turn wakes it "
             + "with Workspace cart finished; cart's claude stops for a moment while its background agents hand back "
             + "results — the creator, done with a ring, waits again with no ring once cart is woken, its dot blue; "
-            + "its answer the user has not seen keeps the ring around the waiting dot when cart holds it again"
+            + "its answer the user has not seen keeps the ring around the waiting dot when cart holds it again; "
+            + "cart's claude runs into the usage limit — cart and the creator say limit · HH:mm, the creator a grey "
+            + "ring and no notice of its own; its Stop hook waits without the report, and after the user's prompt "
+            + "its next Stop hook wakes it with Workspace cart hit the usage limit; it resets at HH:mm"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
             try await s.disk.makeGitRepository("shop")
@@ -230,9 +235,9 @@ enum WorkspaceWaitScenario {
         }
         try await answerWhileWaiting(creator, in: creatorTab, of: project, window: window, s: s)
         try await closeAsks(creatorTab, of: project, in: window, s: s)
-        try await s.prepare("The user still looks at the window; cart's claude hits a rate limit (StopFailure)") {
+        try await s.prepare("The user still looks at the window; cart's claude fails on a server error (StopFailure)") {
             AgentStatusScenario.look(at: project, s: s)
-            send(.stopFailure, from: cartAgent, error: "rate_limit", s: s)
+            send(.stopFailure, from: cartAgent, error: "server_error", s: s)
         }
         try await s.step("Look at the creator's row") {
         } expect: {
@@ -264,7 +269,7 @@ enum WorkspaceWaitScenario {
         } expect: {
             let screen = try s.ui.screen(of: creator)
             try s.check(
-                screen.contains("Workspace cart ended in error:") && screen.contains("Error: rate_limit"),
+                screen.contains("Workspace cart ended in error:") && screen.contains("Error: server_error"),
                 "the creator woken with cart's error report",
                 got: screen
             )
@@ -277,6 +282,79 @@ enum WorkspaceWaitScenario {
         }
         try await pausedChild(cartAgent, creator: creator, in: window, s: s)
         try await heldAgain(creator, child: cartAgent, of: project, window: window, s: s)
+        try await limitedChild(cartAgent, creator: creator, of: project, window: window, s: s)
+    }
+
+    /// Has cart's claude run into the usage limit while the creator waits for it: both say `limit · HH:mm`, the
+    /// creator with a grey ring and no notice; its `Stop` hook gets the report only after the user's prompt.
+    @MainActor
+    private static func limitedChild(
+        _ child: PaneModel,
+        creator: PaneModel,
+        of project: ProjectStore,
+        window: NSWindow,
+        s: ScenarioContext
+    ) async throws {
+        let tab = try s.found(project.tab(of: creator), "the creator's tab")
+        let reset = Date().addingTimeInterval(2 * 3600)
+        let time = StatusLineRenderer.resetTime(reset, now: Date())
+        try await s.prepare(
+            "cart's status line shows its five-hour limit used up; cart's claude runs into the limit (status line, "
+                + "StopFailure rate_limit)"
+        ) {
+            let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: reset))
+            _ = s.app.store.statusLine(usage, fromAgent: child.agentID)
+            send(.stopFailure, from: child, error: "rate_limit", message: "Half the cart is done.", s: s)
+        }
+        try await s.step("Look at the creator's tab") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(child.statusWord, "limit · \(time)", "cart's word")
+            try ScenarioCheckFailure.requireEqual(
+                creator.displayStatus,
+                AgentStatus.limit(resetsAt: reset),
+                "the creator's status"
+            )
+            try ScenarioCheckFailure.requireEqual(creator.statusWord, "limit · \(time)", "the creator's word")
+            try ScenarioCheckFailure.requireEqual(
+                project.unseenEvent(of: tab),
+                AgentStatus.limit(resetsAt: nil),
+                "the event of the creator's tab"
+            )
+            try requireDot(of: tab, (.limit, .limit), in: project, window: window, s: s)
+            let own = s.app.store.notices.filter { $0.tabID == tab.id }
+            try s.check(own.isEmpty, "no notice of the creator", got: "\(own.map(\.body))")
+        }
+        await s.shot("limit-after-workspace", of: window)
+
+        try await s.step("Click the creator's tab in the tab strip") {
+            try s.user.press(try AgentStatusScenario.stripTab(tab, of: project, in: window, s: s))
+        } expect: {
+            try s.check(project.activeTab === tab, "the creator's tab in front", got: "another tab")
+            try s.requireTyping(into: creator, in: window)
+        }
+        try await s.step("claude's Stop hook waits: the report of the limit does not wake it") {
+            s.user.type("stop\n", in: window)
+        } expect: {
+            try s.check(s.app.store.waitsForReports(creator), "the creator's hook waiting", got: "not waiting")
+            let screen = try s.ui.screen(of: creator)
+            try s.check(!screen.contains("hit the usage limit"), "no report of the limit yet", got: screen)
+        }
+        try await s.prepare("The user continues claude, which ends that turn (UserPromptSubmit, Stop)") {
+            send(.userPromptSubmit, from: creator, s: s)
+            send(.stop, from: creator, s: s)
+        }
+        try await s.step("claude's next Stop hook gets cart's report at once") {
+            s.user.type("stop\n", in: window)
+        } expect: {
+            let screen = try s.ui.screen(of: creator)
+            try s.check(
+                screen.contains("Workspace cart hit the usage limit; it resets at \(time):")
+                    && screen.contains("Half the cart is done."),
+                "the creator woken with cart's report of the limit",
+                got: screen
+            )
+        }
+        await s.shot("limit-report", of: window)
     }
 
     /// Has cart hold the creator again after it let it go: a moment of done while cart's background agents

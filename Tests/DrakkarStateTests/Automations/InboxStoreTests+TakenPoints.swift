@@ -290,7 +290,7 @@ extension InboxStoreTests {
         #expect(await agent.arrives(at: .needsYou))
         agent.send(.preToolUse)
         #expect(await agent.arrives(at: .working))
-        agent.send(.stopFailure, error: "rate_limit")
+        agent.send(.stopFailure, error: "server_error")
         #expect(agent.pane.displayStatus == .error)
         #expect(await agent.arrives(at: .needsYou))
         agent.send(.userPromptSubmit)
@@ -299,6 +299,29 @@ extension InboxStoreTests {
         #expect(await agent.arrives(at: .finished))
         agent.send(.userPromptSubmit)
         #expect(await agent.arrives(at: .working))
+    }
+
+    @Test("The usage limit keeps the point Working: not finished, and nothing to answer before it starts over")
+    func limitKeepsPoint() async throws {
+        let agent = try await agent(in: .mainCheckout, try AutomationsFixture())
+        agent.starts()
+        agent.send(.userPromptSubmit)
+        #expect(await agent.arrives(at: .working))
+        agent.app.taskDeadlineCheckInterval = .milliseconds(20)
+        let reset = Date().addingTimeInterval(0.2)
+        let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: reset))
+        _ = agent.app.statusLine(usage, fromAgent: agent.pane.agentID)
+        agent.send(.stopFailure, error: "rate_limit")
+        #expect(agent.pane.displayStatus == .limit(resetsAt: reset))
+        #expect(agent.followedStatus() == .working)
+        // The limit starts over: the agent is idle, but that is no Esc and nothing asks the user.
+        #expect(await eventually { agent.pane.displayStatus == .idle })
+        #expect(agent.followedStatus() == .working)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(agent.followedStatus() == .working)
+        agent.send(.userPromptSubmit)
+        agent.send(.stop)
+        #expect(await agent.arrives(at: .finished))
     }
 
     @Test("Agent not found says Needs you; Restart then starts the same prompt, Working")
@@ -744,7 +767,15 @@ extension InboxStoreTests {
         fixture.harness.worktrees.setupRunsUntilStopped.withLock { $0 = (command: "make up", output: "stopped") }
         let hash = try #require(project.setupApproval).hash
         let approved = Task { await project.approveSetup(hash: hash) }
-        #expect(await eventually { project.runningSetup(at: workspace.path) != nil })
+        // Running as the setup itself, not only marked: Stop setup before then would find nothing to stop, and the
+        // endless setup would hold `approved` forever.
+        let key = PathKey.normalized(workspace.path)
+        #expect(
+            await eventually {
+                fixture.harness.worktrees.setupRuns.withLock { $0.map(PathKey.normalized).contains(key) }
+            }
+        )
+        #expect(project.runningSetup(at: workspace.path) != nil)
         #expect(project.agentStage(of: workspace) == .agentStarted)
         #expect(project.tab(for: workspace) == nil)
 

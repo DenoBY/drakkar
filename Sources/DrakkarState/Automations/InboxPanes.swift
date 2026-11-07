@@ -257,6 +257,7 @@ package final class InboxPanes: InboxSessions {
             switch kind {
             case .needsYou: .waiting
             case .failed: .error
+            case .limit: .limit
             case .finished, .workspacesCreated: .done
             }
         app.noticeCenter.post(

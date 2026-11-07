@@ -409,6 +409,15 @@ func tabRowFit() {
     #expect(fit(37, panes: (60, 18)) == expected())
 }
 
+@Test("A tab row keeps the status's time while the name keeps three letters beside it")
+func statusTimeFit() {
+    #expect(TabRowFit.showsStatusTime(room: 100, time: 30, name: 80, minName: 20))
+    #expect(TabRowFit.showsStatusTime(room: 50, time: 30, name: 80, minName: 20))
+    #expect(!TabRowFit.showsStatusTime(room: 49, time: 30, name: 80, minName: 20))
+    // A name shorter than three letters needs only its own width.
+    #expect(TabRowFit.showsStatusTime(room: 40, time: 30, name: 10, minName: 20))
+}
+
 @Test("A narrow row drops its optional text before the name is cut")
 func optionalTextFit() {
     #expect(OptionalTextFit.keeps(name: 80, others: 30, optional: 60, available: 170))

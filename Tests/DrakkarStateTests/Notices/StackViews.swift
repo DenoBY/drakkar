@@ -11,6 +11,7 @@ struct AgentNotice: Identifiable, Hashable {
         case needsYou
         case finished
         case failed
+        case limit
         case workspacesCreated
         case backlog
     }
@@ -36,6 +37,7 @@ struct AgentNotice: Identifiable, Hashable {
                 case .needsYou: .needsYou
                 case .finished: .finished
                 case .failed: .failed
+                case .limit: .limit
                 case .workspacesCreated: .workspacesCreated
                 }
             self.init(id: notice.id, kind: kind, tabID: tab, windowID: windowID, title: state.place, body: state.body)

@@ -15,23 +15,25 @@ struct UnseenEvents: Equatable {
     /// One event per tab, by its id: the newest.
     private var events: [UUID: Event] = [:]
 
-    /// The event `status` stands for: done, needs you or error, exited and not found counting as error;
-    /// `nil` for a status that is no event.
+    /// The event `status` stands for: done, needs you, the usage limit whenever it starts over, or error,
+    /// exited and not found counting as error; `nil` for a status that is no event.
     static func event(for status: AgentStatus) -> AgentStatus? {
         switch status {
         case .done: .done
         case .needsYou: .needsYou
+        case .limit: .limit(resetsAt: nil)
         case .error, .exited, .notFound: .error
         case .idle, .working, .waiting, .stopped: nil
         }
     }
 
     /// The event a change of an agent's status to `status` from `before` stands for: a finish counts after
-    /// work, and a failure only when it is new; `nil` for no event.
+    /// work, and a failure or the usage limit only when it is new; `nil` for no event.
     static func event(for status: AgentStatus, from before: AgentStatus) -> AgentStatus? {
         guard let event = event(for: status) else { return nil }
         if event == .done, !before.isBusy { return nil }
         if event == .error, before.isFailure { return nil }
+        if event.isLimit, before.isLimit { return nil }
         return event
     }
 
@@ -73,7 +75,7 @@ struct UnseenEvents: Equatable {
         return true
     }
 
-    /// The most important event among the tabs `isListed` keeps: error, then needs you, then done.
+    /// The most important event among the tabs `isListed` keeps: error, then needs you, the usage limit, done.
     func top(where isListed: (UUID) -> Bool) -> AgentStatus? {
         let listed = events.filter { isListed($0.key) }.values.map(\.status)
         return listed.isEmpty ? nil : AgentStatus.rollup(listed)

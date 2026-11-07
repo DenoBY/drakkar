@@ -60,6 +60,42 @@ struct AutomationsTaskTests {
         #expect(project.workspaces.count == 4)
     }
 
+    @Test("The end of a usage limit leaves a task working and its place taken; Esc's idle frees it as before")
+    func limitResetKeepsPlace() async throws {
+        let fixture = try AutomationsFixture()
+        let project = await fixture.harness.open()
+        let (_, run) = try await fixture.taskAutomation()
+        for title in ["One", "Two", "Three", "Four"] { try fixture.askForTask(title, run: run.id) }
+        await fixture.inbox.takeRequests()
+        #expect(await eventually { startedTasks(fixture).filter { $0.path != nil }.count == 3 })
+        let pane = try #require(project.workspaces.first.flatMap { project.tab(for: $0)?.agentPane })
+        pane.isStarting = false
+        // Hooks of another session would not reach the pane.
+        #expect(await eventually { pane.sessionID != nil })
+        fixture.harness.store.handle(
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
+        )
+        fixture.inbox.followStartedTasks()
+        #expect(count(.working, fixture) == 3)
+
+        pane.status = .limit(resetsAt: Date())
+        fixture.inbox.followStartedTasks()
+        pane.endLimit()
+        fixture.inbox.followStartedTasks()
+        #expect(count(.working, fixture) == 3)
+        #expect(count(.queued, fixture) == 1)
+
+        // Esc after the agent worked again: the place goes to the next task.
+        fixture.harness.store.handle(
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
+        )
+        #expect(!pane.limitEnded)
+        pane.status = .idle
+        fixture.inbox.followStartedTasks()
+        #expect(await eventually { count(.queued, fixture) == 0 })
+        #expect(count(.done, fixture) == 1)
+    }
+
     @Test("The card follows the agent: working, needs you, done; a workspace that went away is done")
     func followsAgent() async throws {
         let fixture = try AutomationsFixture()
@@ -79,6 +115,16 @@ struct AutomationsTaskTests {
         fixture.inbox.followStartedTasks()
         #expect(startedTasks(fixture).first?.status == .needsYou)
         #expect(fixture.inbox.railDot?.status == .needsYou)
+        pane.status = .done
+        fixture.inbox.followStartedTasks()
+        #expect(startedTasks(fixture).first?.status == .done)
+
+        // At the usage limit the task is not over: the card keeps its status and the place stays taken.
+        pane.status = .working
+        fixture.inbox.followStartedTasks()
+        pane.status = .limit(resetsAt: nil)
+        fixture.inbox.followStartedTasks()
+        #expect(startedTasks(fixture).first?.status == .working)
         pane.status = .done
         fixture.inbox.followStartedTasks()
         #expect(startedTasks(fixture).first?.status == .done)
