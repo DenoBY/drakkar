@@ -80,6 +80,10 @@ package struct ClaudeAdapter: AgentAdapter {
         ClaudeStreamParser.readableLines(of: line, servers: servers)
     }
 
+    package func headlessFailureExplanation(of code: String) -> RunFailureExplanation? {
+        ClaudeFailureExplanation.of(code)
+    }
+
     package func connectionsFile(environment: [String: String], home: URL) -> URL? {
         ClaudeHome.userSettingsFile(environment: environment, home: home)
     }

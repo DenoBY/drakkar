@@ -436,8 +436,9 @@ package struct InboxItem: Sendable, Hashable, Codable {
         case question(options: [InboxOption], answer: String?)
         /// A result that is only read.
         case digest
-        /// Drakkar's own record of a failed run; `lastOutput` is the end of what the run printed.
-        case failure(reason: String, lastOutput: String?)
+        /// Drakkar's own record of a failed run; `lastOutput` is the end of what the run printed, `errorCode` the
+        /// kind of the failure as the agent or Drakkar names it, `nil` for one without a name.
+        case failure(reason: String, lastOutput: String?, errorCode: String? = nil)
         /// A task the automation started.
         case started(InboxStartedTask)
     }
@@ -555,6 +556,7 @@ package struct InboxItem: Sendable, Hashable, Codable {
         case title, body, kind, plan, options, answer, reason, task
         case startedTasks = "started_tasks"
         case lastOutput = "last_output"
+        case errorCode = "error_code"
         case deniedTools = "denied_tools"
         case durationSeconds = "duration_seconds"
         case tokens
@@ -600,7 +602,8 @@ package struct InboxItem: Sendable, Hashable, Codable {
         case "failure":
             return .failure(
                 reason: try container.decode(String.self, forKey: .reason),
-                lastOutput: try container.decodeIfPresent(String.self, forKey: .lastOutput)
+                lastOutput: try container.decodeIfPresent(String.self, forKey: .lastOutput),
+                errorCode: try container.decodeIfPresent(String.self, forKey: .errorCode)
             )
         case "started":
             return .started(try container.decode(InboxStartedTask.self, forKey: .task))
@@ -635,10 +638,11 @@ package struct InboxItem: Sendable, Hashable, Codable {
             try container.encodeIfPresent(answer, forKey: .answer)
         case .digest:
             try container.encode("digest", forKey: .kind)
-        case .failure(let reason, let lastOutput):
+        case .failure(let reason, let lastOutput, let errorCode):
             try container.encode("failure", forKey: .kind)
             try container.encode(reason, forKey: .reason)
             try container.encodeIfPresent(lastOutput, forKey: .lastOutput)
+            try container.encodeIfPresent(errorCode, forKey: .errorCode)
         case .started(let task):
             try container.encode("started", forKey: .kind)
             try container.encode(task, forKey: .task)

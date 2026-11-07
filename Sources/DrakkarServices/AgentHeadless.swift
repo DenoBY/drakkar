@@ -186,6 +186,8 @@ package struct AgentHeadlessResult: Sendable, Hashable {
     package var isError: Bool
     /// Why it failed, in words for the person; `nil` when it did not.
     package var failureReason: String?
+    /// The agent's own name for the kind of failure, such as an API error's; `nil` when it gave none.
+    package var failureCode: String?
     /// The tools the agent asked for and was refused, one name per refusal, named as in ``AgentHeadlessEvent``.
     package var permissionDenials: [String]
     /// What the run spent, `nil` when the agent did not tell.
@@ -199,6 +201,7 @@ package struct AgentHeadlessResult: Sendable, Hashable {
         sessionID: String? = nil,
         isError: Bool,
         failureReason: String? = nil,
+        failureCode: String? = nil,
         permissionDenials: [String] = [],
         tokens: AutomationTokens? = nil,
         lastText: String? = nil,
@@ -207,6 +210,7 @@ package struct AgentHeadlessResult: Sendable, Hashable {
         self.sessionID = sessionID
         self.isError = isError
         self.failureReason = failureReason
+        self.failureCode = failureCode
         self.permissionDenials = permissionDenials
         self.tokens = tokens
         self.lastText = lastText

@@ -599,7 +599,7 @@ package actor AutomationRunner {
         if case .cancelled = end {
             switch stopCause {
             case .user, nil: end = .cancelled
-            case .timeout: end = .failed(reason: AutomationRunSteps.timeoutReason)
+            case .timeout: end = .failed(reason: AutomationRunSteps.timeoutReason, code: RunFailureCode.timeout)
             case .shutdown: end = .failed(reason: "The Mac logged out or shut down during this run.")
             }
         }
@@ -619,7 +619,7 @@ package actor AutomationRunner {
             run.reason = reason
             run.summary = "waits for Allow"
             published = inbox.all().filter { $0.runID == run.id }
-        case .failed(let reason):
+        case .failed(let reason, let code):
             run.status = .failed
             run.reason = reason
             run.summary = "failed"
@@ -630,7 +630,8 @@ package actor AutomationRunner {
                         name: context.name,
                         projectPath: automation?.projectPath,
                         reason: reason,
-                        lastOutput: tail
+                        lastOutput: tail,
+                        errorCode: code
                     )
                 ] + inbox.all().filter { $0.runID == run.id }
         case .nothingToDo, .done:
@@ -776,7 +777,7 @@ package actor AutomationRunner {
             var body = item.title
             switch item.kind {
             case .question: category = .needsYou
-            case .failure(let reason, _): body = reason
+            case .failure(let reason, _, _): body = reason
             case .report, .digest, .started: break
             }
             await post(BannerNotification(category: category, title: item.automationName, body: body, notice: item.id))
@@ -796,7 +797,8 @@ package actor AutomationRunner {
         name: String,
         projectPath: String?,
         reason: String,
-        lastOutput: String?
+        lastOutput: String?,
+        errorCode: String? = nil
     ) -> InboxItem {
         InboxItem(
             id: UUID(),
@@ -807,7 +809,7 @@ package actor AutomationRunner {
             sessionID: run.sessionID,
             createdAt: run.finishedAt ?? run.startedAt,
             title: "Run failed",
-            kind: .failure(reason: reason, lastOutput: lastOutput)
+            kind: .failure(reason: reason, lastOutput: lastOutput, errorCode: errorCode)
         )
     }
 

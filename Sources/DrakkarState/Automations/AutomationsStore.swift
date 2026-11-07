@@ -217,6 +217,35 @@ package final class AutomationsStore {
             ?? [String(bytes: line, encoding: .utf8) ?? ""]
     }
 
+    /// Returns the agent that wrote an Inbox item: its automation's, or the default one when the automation is
+    /// gone.
+    package func agent(of item: InboxItem) -> AgentKind {
+        entry(id: item.automationID)?.automation?.agent ?? .defaultAgent
+    }
+
+    /// Returns what the end of a failed run's output says for a person, line by line.
+    ///
+    /// - Parameter item: The failure.
+    /// - Returns: The lines to show, none for another kind of item or one without output.
+    package func readableOutput(of item: InboxItem) -> [String] {
+        guard case .failure(_, let output?, _) = item.kind else { return [] }
+        let agent = agent(of: item)
+        return output.split(separator: "\n", omittingEmptySubsequences: true).flatMap { line in
+            readableLines(of: Data(line.utf8), agent: agent)
+        }
+    }
+
+    /// Returns what a failed run's code means for the person.
+    ///
+    /// - Parameter item: The failure.
+    /// - Returns: The explanation, `nil` for another kind of item or a code neither Drakkar nor the agent knows:
+    ///   the failure's reason is then all there is to show.
+    package func failureExplanation(of item: InboxItem) -> RunFailureExplanation? {
+        guard case .failure(_, _, let code?) = item.kind else { return nil }
+        return RunFailureExplanation.ofDrakkar(code)
+            ?? app?.services.adapters[agent(of: item)]?.headlessFailureExplanation(of: code)
+    }
+
     /// Lists the files of an automation's folder for the tree, `automation.json` left out.
     ///
     /// - Throws: `AutomationActionError`.

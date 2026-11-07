@@ -175,7 +175,7 @@ struct AutomationsTaskTests {
         #expect(project.workspaces.isEmpty)
         #expect(fixture.harness.worktrees.createdOptions.withLock { $0.isEmpty })
         let item = try #require(fixture.inbox.items.first)
-        guard case .failure(let reason, _) = item.kind else {
+        guard case .failure(let reason, _, _) = item.kind else {
             Issue.record("Expected a failure, got \(item.kind)")
             return
         }
@@ -254,7 +254,7 @@ struct AutomationsTaskTests {
         try fixture.askForTask("After the change", run: run.id)
         await fixture.inbox.takeRequests()
         #expect(project.workspaces.isEmpty)
-        guard case .failure(let reason, _)? = fixture.inbox.items.first?.kind else {
+        guard case .failure(let reason, _, _)? = fixture.inbox.items.first?.kind else {
             Issue.record("Expected a failure")
             return
         }
@@ -305,7 +305,7 @@ struct AutomationsTaskTests {
         let project = await fixture.harness.open()
         #expect(project.workspaces.isEmpty)
         let failed = try #require(fixture.inbox.item(item.id))
-        guard case .failure(let reason, _) = failed.kind else {
+        guard case .failure(let reason, _, _) = failed.kind else {
             Issue.record("Expected a failure, got \(failed.kind)")
             return
         }

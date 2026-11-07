@@ -154,6 +154,7 @@ struct AutomationRecordsTests {
             .digest,
             .failure(reason: "No result after 1 hour", lastOutput: "page 39 of 60"),
             .failure(reason: "Can't start: the setup of billing is not allowed", lastOutput: nil),
+            .failure(reason: "API Error: 403", lastOutput: "{}", errorCode: "network_edge_blocked"),
             .started(InboxStartedTask(title: "Fix", workspace: "fix-it", status: .working)),
         ]
     )

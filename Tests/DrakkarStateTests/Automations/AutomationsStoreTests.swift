@@ -261,4 +261,60 @@ struct AutomationsStoreTests {
         try await fixture.automations.undoDelete(deletion)
         #expect(fixture.automations.entry(slug: entry.slug)?.isRunnable == true)
     }
+
+    // MARK: - Failures
+
+    @Test("A failure's code is explained by Drakkar or by the agent of its automation; an unknown code is not")
+    func failureExplanation() async throws {
+        let fixture = try AutomationsFixture()
+        await fixture.app.start(launchDirectory: nil)
+        let entry = try await fixture.create()
+        let id = try #require(entry.automation?.id)
+        let failure = { (code: String?, automation: UUID) in
+            try fixture.item(.failure(reason: "Broke", lastOutput: nil, errorCode: code), automation: automation)
+        }
+        let automations = fixture.automations
+
+        let blocked = try failure("network_edge_blocked", id)
+        #expect(automations.agent(of: blocked) == entry.automation?.agent)
+        let title = automations.failureExplanation(of: blocked)?.title
+        #expect(title == "Network blocked before Anthropic’s API (HTTP 403)")
+        // The automation is gone: the default agent explains its codes.
+        let orphan = try failure("network_edge_blocked", UUID())
+        #expect(automations.agent(of: orphan) == .defaultAgent)
+        #expect(automations.failureExplanation(of: orphan)?.link?.title == "Supported regions")
+
+        let timeout = try failure(RunFailureCode.timeout, id)
+        #expect(automations.failureExplanation(of: timeout) == RunFailureExplanation.ofDrakkar(RunFailureCode.timeout))
+        #expect(automations.failureExplanation(of: try failure("some_new_gate", id)) == nil)
+        #expect(automations.failureExplanation(of: try failure(nil, id)) == nil)
+        #expect(automations.failureExplanation(of: try fixture.item(.digest, automation: id)) == nil)
+    }
+
+    @Test("A failure's output reads line by line as its agent's lines do: no JSON, a script's line as it is")
+    func readableOutput() async throws {
+        let fixture = try AutomationsFixture()
+        await fixture.app.start(launchDirectory: nil)
+        let entry = try await fixture.create()
+        let id = try #require(entry.automation?.id)
+        let output = [
+            "Collect file: data/collect.md",
+            #"{"type":"system","subtype":"init","session_id":"s","model":"claude-opus-5-5"}"#,
+            #"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"/a"}}]}}"#,
+            #"{"type":"assistant","is_api_error_message":true,"api_error_status":403,"api_error":"network_edge_blocked"}"#,
+            #"{"type":"result","is_error":true,"usage":{"input_tokens":0,"output_tokens":0}}"#,
+            "",
+        ].joined(separator: "\n")
+        let item = try fixture.item(.failure(reason: "Broke", lastOutput: output, errorCode: nil), automation: id)
+        #expect(
+            fixture.automations.readableOutput(of: item) == [
+                "Collect file: data/collect.md",
+                "session started · model claude-opus-5-5",
+                "⏺ Read  /a",
+                "API response: 403 network_edge_blocked",
+                "run ended with an error · 0 tokens",
+            ]
+        )
+        #expect(fixture.automations.readableOutput(of: try fixture.item(.digest, automation: id)).isEmpty)
+    }
 }
