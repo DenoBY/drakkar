@@ -46,7 +46,9 @@ final class AutomationToolBroker {
     /// Runs tool `tool` for the agent in pane `agentID`.
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
         let unknown = MCPToolResult.error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
-        guard let app, caller(ofAgent: agentID) != nil else { return unknown }
+        guard let app, let first = caller(ofAgent: agentID) else { return unknown }
+        // The guide reads no automation, so it doesn't wait for them.
+        if tool == AutomationMCPTools.automationGuide { return guide(arguments, for: first) }
         guard app.automations.isLoaded else {
             return .error("Drakkar is still reading the automations. Try again in a moment.")
         }
@@ -158,6 +160,8 @@ final class AutomationToolBroker {
         for key in ["when", "run_first", "run_after", "secret_from", "show_in_inbox", "model", "tools"] {
             if let value = settings[key] { object[key] = value }
         }
+        // The file leaves out the default; the list names it.
+        object["tasks_at_once"] = .number(Double(automation.tasksAtOnce))
         if let path = automation.projectPath {
             object["project"] = .string(projectName(atPath: path))
             object["project_folder"] = .string(path)
@@ -172,6 +176,13 @@ final class AutomationToolBroker {
 
     private static func time(_ date: Date) -> String {
         date.formatted(Date.ISO8601FormatStyle(timeZone: .current))
+    }
+
+    private func guide(_ arguments: [String: JSONValue], for caller: Caller) -> MCPToolResult {
+        if let unknown = arguments.keys.sorted().first {
+            return .error("`\(unknown)` is not an argument: \(AutomationMCPTools.automationGuide) takes none.")
+        }
+        return MCPToolResult(text: AutomationGuide.guide(inScratch: caller.root == nil))
     }
 
     // MARK: - Saving
@@ -292,7 +303,7 @@ final class AutomationToolBroker {
     /// The fields of `automation_save` that go to `automation.json` as they are.
     private static let settingsKeys: Set<String> = [
         "name", "when", "missed_within_hours", "run_first", "run_after", "secret_from", "show_in_inbox", "model",
-        "tools",
+        "tools", "tasks_at_once",
     ]
 
     /// What `automation.json` holds for the project Scratch's agent names; null or nothing is no project.
@@ -421,14 +432,14 @@ final class AutomationToolBroker {
         }
         let id = try automationID(of: entry)
         let runs = await automations.runs(of: id).prefix(limit)
-        var points: [UUID: Int] = [:]
+        var tasks: [UUID: Int] = [:]
         for item in app?.inbox.items ?? [] {
-            if let run = item.runID { points[run, default: 0] += item.planPoints.count }
+            if let run = item.runID { tasks[run, default: 0] += item.planPoints.count }
         }
         let items = runs.map { run in
             var fields = Self.outline(of: run)
             fields["id"] = .string(run.id.uuidString.lowercased())
-            fields["plan_points"] = .number(Double(points[run.id] ?? 0))
+            fields["task_count"] = .number(Double(tasks[run.id] ?? 0))
             return JSONValue.object(fields)
         }
         let json: JSONValue = ["automation": .string(entry.slug), "runs": .array(items)]
@@ -457,20 +468,20 @@ final class AutomationToolBroker {
             fields["result"] = .string(String(text.prefix(Self.resultLimit)))
             if text.count > Self.resultLimit { fields["result_cut"] = true }
         }
-        fields.merge(planFields(of: run)) { _, new in new }
+        fields.merge(taskFields(of: run)) { _, new in new }
         return fields
     }
 
-    /// What `automation_result` tells of the plan `run` reported; nothing when it has none.
-    private func planFields(of run: AutomationRun) -> [String: JSONValue] {
+    /// What `automation_result` tells of the tasks `run` reported; nothing when it has none.
+    private func taskFields(of run: AutomationRun) -> [String: JSONValue] {
         let plan = (app?.inbox.items ?? []).filter { $0.runID == run.id }.flatMap(\.planPoints)
         guard !plan.isEmpty else { return [:] }
-        let (points, isCut) = Self.planJSON(plan)
-        return isCut ? ["plan": .array(points), "plan_cut": true] : ["plan": .array(points)]
+        let (tasks, isCut) = Self.tasksJSON(plan)
+        return isCut ? ["tasks": .array(tasks), "tasks_cut": true] : ["tasks": .array(tasks)]
     }
 
-    /// The points of a run's plan, as many as fit in ``resultLimit``.
-    private static func planJSON(_ plan: [InboxPlanPoint]) -> (points: [JSONValue], isCut: Bool) {
+    /// The tasks of a run, as many as fit in ``resultLimit``.
+    private static func tasksJSON(_ plan: [InboxPlanPoint]) -> (points: [JSONValue], isCut: Bool) {
         var points: [JSONValue] = []
         var used = 0
         for point in plan {

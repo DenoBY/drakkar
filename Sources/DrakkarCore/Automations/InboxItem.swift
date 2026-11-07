@@ -2,9 +2,11 @@ import Foundation
 
 /// A point of a report's plan: a thing to do or, with any of its fields of a problem filled in, a problem found.
 package struct InboxPlanPoint: Sendable, Hashable, Codable {
-    /// How long a problem can wait.
+    /// How long a problem can wait, most pressing first.
     package enum Severity: String, Sendable, Hashable, Codable, CaseIterable {
         case urgent
+        /// Important, but it can wait a little.
+        case high
         case normal
     }
 
@@ -289,7 +291,7 @@ package struct InboxPlanLayout: Sendable, Hashable {
     package struct Group: Sendable, Hashable {
         /// The group's name, `nil` for the problems with none.
         package var name: String?
-        /// The points, urgent ones first.
+        /// The points, urgent ones first, then high, then normal.
         package var points: [Int]
 
         package init(name: String?, points: [Int]) {
@@ -301,10 +303,12 @@ package struct InboxPlanLayout: Sendable, Hashable {
     /// How many problems of each severity the report found.
     package struct Counts: Sendable, Hashable {
         package var urgent: Int
+        package var high: Int
         package var normal: Int
 
-        package init(urgent: Int, normal: Int) {
+        package init(urgent: Int, high: Int, normal: Int) {
             self.urgent = urgent
+            self.high = high
             self.normal = normal
         }
     }
@@ -326,15 +330,17 @@ package struct InboxPlanLayout: Sendable, Hashable {
         }
         groups = names.map { name in
             let members = problems.filter { plan[$0].group == name }
-            return Group(
-                name: name,
-                points: members.filter { plan[$0].isUrgent } + members.filter { !plan[$0].isUrgent }
-            )
+            // One with no severity is normal; each severity keeps the report's order.
+            let points = InboxPlanPoint.Severity.allCases.flatMap { severity in
+                members.filter { (plan[$0].severity ?? .normal) == severity }
+            }
+            return Group(name: name, points: points)
         }
-        let urgent = problems.count { plan[$0].isUrgent }
+        let urgent = problems.count { plan[$0].severity == .urgent }
+        let high = problems.count { plan[$0].severity == .high }
         counts =
             problems.contains { plan[$0].severity != nil }
-            ? Counts(urgent: urgent, normal: problems.count - urgent) : nil
+            ? Counts(urgent: urgent, high: high, normal: problems.count - urgent - high) : nil
     }
 }
 

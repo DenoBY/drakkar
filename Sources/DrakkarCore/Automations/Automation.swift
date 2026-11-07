@@ -7,6 +7,10 @@ import Foundation
 package struct Automation: Sendable, Hashable {
     /// How many hours a missed firing may still run when nothing else was chosen.
     package static let defaultMissedWithinHours = 12
+    /// How many of its tasks run at once when nothing else was chosen.
+    package static let defaultTasksAtOnce = 3
+    /// The choices of ``tasksAtOnce``.
+    package static let tasksAtOnceRange = 1...10
     /// The name of the settings file in the folder.
     package static let fileName = "automation.json"
     /// The name of the file in the folder that holds what the agent is told.
@@ -31,6 +35,8 @@ package struct Automation: Sendable, Hashable {
     package var model: String?
     /// The tools turned on, as ``AutomationToolName`` reads them, such as `bash(git log)` or `logs.search`.
     package var tools: [String]
+    /// How many tasks it started run at once; the others wait in the Inbox.
+    package var tasksAtOnce: Int
 
     package init(
         id: UUID,
@@ -44,7 +50,8 @@ package struct Automation: Sendable, Hashable {
         showInInbox: AutomationInboxRule = .whenSomethingToDo,
         agent: AgentKind = .defaultAgent,
         model: String? = nil,
-        tools: [String] = []
+        tools: [String] = [],
+        tasksAtOnce: Int = Automation.defaultTasksAtOnce
     ) {
         self.id = id
         self.name = name
@@ -58,6 +65,7 @@ package struct Automation: Sendable, Hashable {
         self.agent = agent
         self.model = model
         self.tools = tools
+        self.tasksAtOnce = tasksAtOnce
     }
 
     /// How long after a firing it may still run.

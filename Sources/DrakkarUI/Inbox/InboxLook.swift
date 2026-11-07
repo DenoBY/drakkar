@@ -82,11 +82,12 @@ enum InboxFormat {
         count < 1000 ? "\(count) tokens" : "\(String(format: "%.1f", Double(count) / 1000))k tokens"
     }
 
-    /// `Urgent: 2 · Normal: 8`, the urgent ones in their colour and a count of none left out.
+    /// `Urgent: 2 · High: 1 · Normal: 8`, urgent and high in their colours and a count of none left out.
     static func counts(_ counts: InboxPlanLayout.Counts) -> NSAttributedString {
         let font = DesignTokens.Text.small.nsFont
         let parts: [(String, RGBA)] = [
             counts.urgent > 0 ? ("Urgent: \(counts.urgent)", Theme.Color.statusError) : nil,
+            counts.high > 0 ? ("High: \(counts.high)", Theme.Color.statusWaiting) : nil,
             counts.normal > 0 ? ("Normal: \(counts.normal)", Theme.Color.textMuted) : nil,
         ].compactMap(\.self)
         let line = NSMutableAttributedString()

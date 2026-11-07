@@ -11,19 +11,83 @@ import Testing
 struct AutomationToolBrokerTests {
 
     @Test(
-        "automation_save tells the agent writing a prompt that problems go in plan's fields, not in a format inside body",
+        "automation_guide tells the agent writing a prompt that problems go in the fields of tasks, not inside body",
         arguments: [false, true]
     )
-    func saveToolNamesReportFields(inScratch: Bool) throws {
-        let tools = AutomationMCPTools.definitions(inScratch: inScratch)
-        let save = try #require(tools.first { $0.name == AutomationMCPTools.automationSave })
+    func guideNamesReportFields(inScratch: Bool) throws {
+        let guide = AutomationGuide.guide(inScratch: inScratch)
         for word in [
-            "`body`", "`plan`", "`group`", "`severity`", "`tag`", "`summary`", "`solution`", "`detail`",
+            "`body`", "`tasks`", "`group`", "`severity`", "`urgent`", "`high`", "`normal`", "`tag`", "`summary`",
+            "`solution`", "`detail`", "`repositories`", "`tasks_at_once`", "Allow", "`tasks_cut`", "`task_count`",
         ] {
-            #expect(save.description.contains(word), "\(word)")
+            #expect(guide.contains(word), "\(word)")
         }
-        #expect(save.description.contains("you, the agent"))
-        #expect(!save.description.lowercased().contains("claude"))
+        #expect(guide.contains("you, the agent") || guide.contains("You, the agent"))
+        #expect(!guide.lowercased().contains("claude"))
+        #expect(!guide.contains("`plan`"))
+    }
+
+    @Test("Each automation tool says what it does in one line and sends the agent to automation_guide")
+    func toolsPointToGuide() throws {
+        let tools = Dictionary(
+            uniqueKeysWithValues: AutomationMCPTools.definitions().map { ($0.name, $0.description) }
+        )
+        for name in [
+            AutomationMCPTools.automationSave, AutomationMCPTools.automationList, AutomationMCPTools.automationRun,
+            AutomationMCPTools.automationResult, AutomationMCPTools.automationRuns,
+        ] {
+            let description = try #require(tools[name])
+            #expect(description.hasSuffix(" Read automation_guide first."), "\(name)")
+            #expect(description.components(separatedBy: ". ").count == 2, "\(name): \(description)")
+            #expect(!description.lowercased().contains("plan"), "\(name)")
+        }
+        #expect(tools[AutomationMCPTools.automationGuide] != nil)
+    }
+
+    @Test("automation_guide gives the guide to a project's agent and to Scratch's, and their instructions name it")
+    func guideTool() async throws {
+        let setup = try await setup()
+        for (agent, inScratch) in [(setup.mainAgent, false), (setup.workspaceAgent, false), (setup.scratchAgent, true)] {
+            #expect(await setup.names(of: agent).contains(AutomationMCPTools.automationGuide))
+            let result = await setup.call(AutomationMCPTools.automationGuide, agent: agent)
+            #expect(!result.isError, "\(result.text)")
+            #expect(result.text == AutomationGuide.guide(inScratch: inScratch))
+            let instructions = await setup.tools.instructions(forAgent: agent)
+            #expect(instructions?.contains("Before saving an automation, read automation_guide.") == true)
+        }
+        let stray = await setup.call(AutomationMCPTools.automationGuide, ["x": 1], agent: setup.mainAgent)
+        #expect(stray.isError && stray.text.contains("takes none"))
+    }
+
+    @Test("tasks_at_once is 1 to 10: a value outside is refused, 5 goes to the file, 3 stays out of it")
+    func tasksAtOnce() async throws {
+        let setup = try await setup()
+        for bad: JSONValue in [0, 11, 2.5, "5"] {
+            let result = await setup.save("Bad", agent: setup.mainAgent, ["tasks_at_once": bad])
+            #expect(result.isError && result.text.contains("tasks_at_once"), "\(bad): \(result.text)")
+        }
+        #expect(setup.fixture.automations.entries.isEmpty)
+
+        let five = await setup.save("Five", agent: setup.mainAgent, ["tasks_at_once": 5])
+        #expect(!five.isError, "\(five.text)")
+        let entry = try setup.entry(named: "Five")
+        #expect(entry.automation?.tasksAtOnce == 5)
+        let file = entry.folder.appending(path: Automation.fileName)
+        let written = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: file))
+        #expect(written["tasks_at_once"]?.intValue == 5)
+        let listed = try json(await setup.call(AutomationMCPTools.automationList, agent: setup.mainAgent))
+        #expect(listed["automations"]?.arrayValue?.first?["tasks_at_once"]?.intValue == 5)
+
+        let three = await setup.call(
+            AutomationMCPTools.automationSave,
+            ["automation": "Five", "tasks_at_once": 3],
+            agent: setup.mainAgent
+        )
+        #expect(!three.isError, "\(three.text)")
+        #expect(try setup.entry(named: "Five").automation?.tasksAtOnce == 3)
+        let rewritten = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: file))
+        #expect(rewritten["tasks_at_once"] == nil)
+        #expect(rewritten["name"]?.stringValue == "Five")
     }
     private struct Setup {
         let fixture: AutomationsFixture
@@ -376,7 +440,7 @@ struct AutomationToolBrokerTests {
         let last = try json(read)["last_run"]
         #expect(last?["status"]?.stringValue == "failed" && last?["reason"]?.stringValue == "It fell over.")
         #expect(last?["tools_refused"] == ["logs.search"])
-        #expect(last?["plan"] == nil)
+        #expect(last?["tasks"] == nil)
 
         setup.fixture.inbox.add(
             InboxItem(
@@ -405,7 +469,9 @@ struct AutomationToolBrokerTests {
             ["automation": "Morning logs"],
             agent: setup.mainAgent
         )
-        let point = try json(withPlan)["last_run"]?["plan"]?.arrayValue?.first
+        let lastRun = try json(withPlan)["last_run"]
+        #expect(lastRun?["plan"] == nil && lastRun?["tasks_cut"] == nil)
+        let point = lastRun?["tasks"]?.arrayValue?.first
         #expect(point?["title"]?.stringValue == "MySQL is open")
         #expect(point?["severity"]?.stringValue == "urgent")
         #expect(point?["group"]?.stringValue == "Prod")
@@ -415,7 +481,7 @@ struct AutomationToolBrokerTests {
 
     /// Three runs of the automation of `entry` an hour apart, newest first.
     ///
-    /// The oldest failed and reported a plan.
+    /// The oldest failed and reported two tasks.
     private func threeRuns(of entry: AutomationEntry, in setup: Setup) throws -> [AutomationRun] {
         let id = try #require(entry.automation?.id)
         let now = Date()
@@ -456,7 +522,7 @@ struct AutomationToolBrokerTests {
         return [newest, middle, oldest]
     }
 
-    @Test("automation_runs lists the runs newest first with their plan's size, as many as `limit` asks")
+    @Test("automation_runs lists the runs newest first with how many tasks each reported, as many as `limit` asks")
     func runsList() async throws {
         let setup = try await setup()
         let entry = try await setup.fixture.create("Morning logs", projectPath: setup.root)
@@ -470,12 +536,13 @@ struct AutomationToolBrokerTests {
         let listed = try #require(try json(all)["runs"]?.arrayValue)
         #expect(listed.compactMap { $0["id"]?.stringValue } == runs.map { $0.id.uuidString.lowercased() })
         #expect(listed.map { $0["status"]?.stringValue } == ["done", "nothing_to_do", "failed"])
-        #expect(listed.map { $0["plan_points"]?.intValue } == [0, 0, 2])
+        #expect(listed.map { $0["task_count"]?.intValue } == [0, 0, 2])
+        #expect(listed.allSatisfy { $0["plan_points"] == nil })
         let oldest = listed[2]
         #expect(oldest["reason"]?.stringValue == "It fell over.")
         #expect(oldest["summary"]?.stringValue == "report in Inbox")
         #expect(oldest["started_at"] != nil && oldest["finished_at"] != nil)
-        #expect(oldest["result"] == nil && oldest["plan"] == nil)
+        #expect(oldest["result"] == nil && oldest["tasks"] == nil)
 
         let two = await setup.call(
             AutomationMCPTools.automationRuns,
@@ -495,7 +562,7 @@ struct AutomationToolBrokerTests {
         }
     }
 
-    @Test("automation_result with `run` reads that run with its plan; without it, the last run as before")
+    @Test("automation_result with `run` reads that run with its tasks; without it, the last run as before")
     func resultOfRun() async throws {
         let setup = try await setup()
         let entry = try await setup.fixture.create("Morning logs", projectPath: setup.root)
@@ -515,7 +582,7 @@ struct AutomationToolBrokerTests {
             #expect(run["status"]?.stringValue == "failed" && run["reason"]?.stringValue == "It fell over.")
             #expect(run["summary"]?.stringValue == "report in Inbox")
             #expect(run["tools_refused"] == ["logs.search"])
-            let plan = try #require(run["plan"]?.arrayValue)
+            let plan = try #require(run["tasks"]?.arrayValue)
             #expect(plan.map { $0["title"]?.stringValue } == ["MySQL is open", "Disk is full"])
         }
 
@@ -540,7 +607,7 @@ struct AutomationToolBrokerTests {
         let answer = try json(last)
         #expect(answer["run"] == nil && answer["runs"]?.intValue == 3)
         let newest = try #require(answer["last_run"])
-        #expect(newest["status"]?.stringValue == "done" && newest["plan"] == nil)
+        #expect(newest["status"]?.stringValue == "done" && newest["tasks"] == nil)
         #expect(newest["id"] == nil)
     }
 

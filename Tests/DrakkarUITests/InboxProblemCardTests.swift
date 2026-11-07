@@ -183,9 +183,10 @@ struct InboxProblemCardTests {
 
     @Test("A count of none is left out")
     func zeroCount() {
-        #expect(InboxFormat.counts(.init(urgent: 0, normal: 8)).string == "Normal: 8")
-        #expect(InboxFormat.counts(.init(urgent: 2, normal: 0)).string == "Urgent: 2")
-        #expect(InboxFormat.counts(.init(urgent: 2, normal: 8)).string == "Urgent: 2 · Normal: 8")
+        #expect(InboxFormat.counts(.init(urgent: 0, high: 0, normal: 8)).string == "Normal: 8")
+        #expect(InboxFormat.counts(.init(urgent: 2, high: 0, normal: 0)).string == "Urgent: 2")
+        #expect(InboxFormat.counts(.init(urgent: 2, high: 0, normal: 8)).string == "Urgent: 2 · Normal: 8")
+        #expect(InboxFormat.counts(.init(urgent: 0, high: 1, normal: 2)).string == "High: 1 · Normal: 2")
     }
 
     @Test("Urgent has its colour and its dot; a normal one neither; Start agent comes first, Details last")

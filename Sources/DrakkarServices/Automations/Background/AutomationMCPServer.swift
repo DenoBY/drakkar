@@ -215,66 +215,52 @@ package struct AutomationMCPServer: Sendable {
 
     /// The tool that reports a result.
     ///
+    /// The schema stands on its own: the agent of a run reads nothing else about the report.
+    ///
     /// - Parameter names: The projects to suggest one of, `nil` when the automation has a project of its own.
-    /// - Returns: The tool; a point of its plan can suggest a project only when the user has to choose one.
+    /// - Returns: The tool; an item of its tasks can suggest a project only when the user has to choose one.
     private static func reportTool(names: [String]?) -> MCPTool {
-        var point: [String: JSONValue] = [
-            "title": ["type": "string", "description": "The problem or the step, in one line."],
+        var item: [String: JSONValue] = [
+            "title": ["type": "string", "description": "The problem or the task, in one line."],
             "detail": [
                 "type": "string",
-                "description": .string(
-                    "The full analysis, in Markdown: what you saw and where, what to do, how to check it. Always fill "
-                        + "it in: an agent started on this point gets only `title` and `detail`, so it must be enough "
-                        + "to work from."
-                ),
+                "description": "The full analysis in Markdown; an agent started on this item gets only it and `title`.",
             ],
             "group": [
                 "type": "string",
-                "description": .string(
-                    "The name of the group this problem belongs to, such as a service or an area. "
-                        + "Groups show in the order they first appear."
-                ),
+                "description": "The group it is listed under, such as a service or an area, in order of first use.",
             ],
             "severity": [
                 "type": "string",
                 "enum": .array(InboxPlanPoint.Severity.allCases.map { .string($0.rawValue) }),
                 "description": .string(
-                    "`urgent` only for what can't be put off, such as harm going on right now; "
-                        + "`normal`, the default, for everything else."
+                    "`urgent` for harm going on right now, `high` for what should be done soon, `normal` (the default) "
+                        + "for the rest."
                 ),
             ],
-            "tag": ["type": "string", "description": "A short label of what it concerns: `code`, `server`."],
-            "summary": [
-                "type": "string",
-                "description": .string(
-                    "What is wrong, in 1 or 2 sentences, with how long or how often when it matters. "
-                        + "Bold, `code` and links work here."
-                ),
-            ],
-            "solution": [
-                "type": "string",
-                "description": "What to do about it, in one sentence. Bold, `code` and links work here.",
-            ],
+            "tag": ["type": "string", "description": "A short label of what it concerns, such as `code` or `server`."],
+            "summary": ["type": "string", "description": "What is wrong, in 1 or 2 sentences of inline Markdown."],
+            "solution": ["type": "string", "description": "What to do about it, in one sentence of inline Markdown."],
             "repositories": [
                 "type": "array",
                 "items": ["type": "string"],
-                "description": "In a project of several repositories: the ones this point touches, by name.",
+                "description": "In a project of several repositories, the ones it touches, by name.",
             ],
         ]
         if let names {
             var suggested: [String: JSONValue] = [
                 "type": "string",
-                "description": "The project you think this point is for, by name. The user still chooses.",
+                "description": "The project you think it is for, by name; the user still chooses.",
             ]
             if !names.isEmpty { suggested["enum"] = .array(names.map(JSONValue.string)) }
-            point["suggested_project"] = .object(suggested)
+            item["suggested_project"] = .object(suggested)
         }
         return MCPTool(
             name: AutomationInboxTools.report,
             description:
                 "Report to the user. Call it for any result the user should see, once you have it. "
                 + "If you have nothing to tell the user, end without calling it. "
-                + "Give each problem you found a `plan` point of its own and fill in that point's fields, rather than "
+                + "Give each problem you found an item of `tasks` of its own and fill in its fields, rather than "
                 + "writing the problems out in `body`: the user reads, starts and sorts them one by one.",
             inputSchema: [
                 "type": "object",
@@ -282,26 +268,20 @@ package struct AutomationMCPServer: Sendable {
                     "title": ["type": "string", "description": "One line that says what you found."],
                     "body": [
                         "type": "string",
-                        "description": .string(
-                            "Your overall conclusion, in Markdown. Don't repeat the problems of `plan` here. "
-                                + "A line break stays a line break."
-                        ),
+                        "description": "Your overall conclusion in Markdown, without the problems of `tasks`.",
                     ],
-                    "plan": [
+                    "tasks": [
                         "type": "array",
                         "description": .string(
-                            "The problems you found and the things to do next, each of which the user can "
-                                + "send to an agent or the backlog. A point with any of `group`, `severity`, "
-                                + "`tag`, `summary` or `solution` shows as a card of a problem; one with `title` and "
-                                + "`detail` alone shows as a plain step."
+                            "The problems found and the things to do; any of `group`, `severity`, `tag`, `summary` or "
+                                + "`solution` makes an item a problem's card."
                         ),
-                        "items": ["type": "object", "properties": .object(point), "required": ["title"]],
+                        "items": ["type": "object", "properties": .object(item), "required": ["title"]],
                     ],
                     "kind": [
                         "type": "string",
                         "enum": ["report", "digest"],
-                        "description":
-                            "`digest` when the result is only to read; `report`, the default, for one to act on.",
+                        "description": "`digest` for a result only to read; `report` (the default) for one to act on.",
                     ],
                 ],
                 "required": ["title"],
@@ -392,12 +372,13 @@ package struct AutomationMCPServer: Sendable {
         guard let title = Self.text(arguments["title"]) else { return .error("title is required.") }
         let body = arguments["body"]?.stringValue ?? ""
         var plan: [InboxPlanPoint] = []
-        for point in arguments["plan"]?.arrayValue ?? [] {
+        // `plan` is what agents sent before `tasks`.
+        for point in arguments["tasks"]?.arrayValue ?? arguments["plan"]?.arrayValue ?? [] {
             guard let title = Self.text(point["title"]) else { continue }
             var severity: InboxPlanPoint.Severity?
             if let value = point["severity"], value != .null {
                 guard let known = value.stringValue.flatMap(InboxPlanPoint.Severity.init(rawValue:)) else {
-                    return .error("severity of “\(title)” must be urgent or normal.")
+                    return .error("severity of “\(title)” must be \(Self.severityNames).")
                 }
                 severity = known
             }
@@ -495,6 +476,12 @@ package struct AutomationMCPServer: Sendable {
         if !appIsRunning(), modes.read() != .whileOpen { await wakeApp() }
         return MCPToolResult(text: "Drakkar starts this task in a workspace, or queues it while others run.")
     }
+
+    /// `urgent, high or normal`.
+    private static let severityNames: String = {
+        let names = InboxPlanPoint.Severity.allCases.map(\.rawValue)
+        return names.dropLast().joined(separator: ", ") + " or " + (names.last ?? "")
+    }()
 
     private static func text(_ value: JSONValue?) -> String? {
         guard let text = value?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {

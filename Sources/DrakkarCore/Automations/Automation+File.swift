@@ -21,6 +21,7 @@ extension Automation {
         let agent = try fields.agent("agent")
         let model = try fields.model("model")
         let tools = try fields.tools("tools")
+        let tasksAtOnce = try fields.tasksAtOnce("tasks_at_once")
         try fields.rejectUnknownKeys()
         return Automation(
             id: id,
@@ -34,11 +35,14 @@ extension Automation {
             showInInbox: showInInbox,
             agent: agent,
             model: model,
-            tools: tools
+            tools: tools,
+            tasksAtOnce: tasksAtOnce ?? defaultTasksAtOnce
         )
     }
 
     /// Writes `automation.json`, with sorted keys so that the same settings give the same bytes for Allow.
+    ///
+    /// `tasks_at_once` is written only when it is not the default, so a file from before it keeps its bytes.
     ///
     /// - Throws: `EncodingError` from `JSONEncoder`.
     package func encoded() throws -> Data {
@@ -56,6 +60,7 @@ extension Automation {
         object["run_after"] = runAfter.map(JSONValue.string)
         object["secret_from"] = secretFrom.map(JSONValue.string)
         object["model"] = model.map(JSONValue.string)
+        if tasksAtOnce != Self.defaultTasksAtOnce { object["tasks_at_once"] = .number(Double(tasksAtOnce)) }
         return try AutomationJSON.encode(JSONValue.object(object))
     }
 }
@@ -146,6 +151,18 @@ private struct AutomationFields {
             throw invalid(key, "must be a whole number of hours, from 1 to \(Self.maxMissedHours)")
         }
         return hours
+    }
+
+    mutating func tasksAtOnce(_ key: String) throws(AutomationFileError) -> Int? {
+        guard let value = value(key) else { return nil }
+        let range = Automation.tasksAtOnceRange
+        guard case .number(let number) = value, let count = Int(exactly: number), range.contains(count) else {
+            throw invalid(
+                key,
+                "must be how many tasks run at once, a whole number from \(range.lowerBound) to \(range.upperBound)"
+            )
+        }
+        return count
     }
 
     mutating func script(_ key: String) throws(AutomationFileError) -> String? {
