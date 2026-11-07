@@ -189,9 +189,14 @@ extension InboxStore {
                 endingTasks[id] = nil
                 continue
             }
-            if let tab = project.tab(for: workspace), tab.agentPane != nil {
+            if let tab = project.agentTab(of: workspace), let agent = tab.agentPane {
                 endingTasks[id] = nil
-                project.close(tab, answer: .stop)
+                // Only the agent stops: terminals the user split beside it stay, as when its pane is closed.
+                if tab.orderedPanes.count > 1 {
+                    project.removePane(agent, from: tab)
+                } else {
+                    project.close(tab, answer: .stop)
+                }
             } else if !project.agentComesLater(in: workspace) {
                 endingTasks[id] = nil
             }

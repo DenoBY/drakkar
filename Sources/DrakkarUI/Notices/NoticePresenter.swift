@@ -111,17 +111,11 @@ package final class NoticePresenter {
                 store.inbox.undoArchive(item, clearsAnswer: clearsAnswer)
             }
         case .inboxDeleted(let deletion):
-            action = self.action("Undo", .undo, of: notice, undone: true) { [store] in
-                Task { try? await store.inbox.undoDelete(deletion) }
-            }
+            action = undo(deletion.title, of: notice) { [store] in try await store.inbox.undoDelete(deletion) }
         case .deleted(let deletion):
-            action = self.action("Undo", .undo, of: notice, undone: true) { [store] in
-                Task { try? await store.automations.undoDelete(deletion) }
-            }
+            action = undo(deletion.name, of: notice) { [store] in try await store.automations.undoDelete(deletion) }
         case .filesDeleted(let deletion):
-            action = self.action("Undo", .undo, of: notice, undone: true) { [store] in
-                Task { try? await store.automations.undoDelete(deletion) }
-            }
+            action = undo(deletion.name, of: notice) { [store] in try await store.automations.undoDelete(deletion) }
         case .connectionDeleted(let name, _):
             action = self.action("Undo", .undo, of: notice, undone: true) { [store] in
                 Task { try? await store.connections.undoDelete(name) }
@@ -137,6 +131,21 @@ package final class NoticePresenter {
         }
         face.links = links([action], of: notice, inHistory)
         return face
+    }
+
+    /// An Undo the store may refuse, as when the Trash no longer holds the file: the reason follows in this window.
+    private func undo(_ name: String, of notice: Notice, _ work: @escaping () async throws -> Void) -> NoticeAction {
+        let place = NoticeStack.of(window)?.place
+        return action("Undo", .undo, of: notice, undone: true) { [center] in
+            Task {
+                do {
+                    try await work()
+                } catch {
+                    let message = NoticeMessage(.error, title: "\(name) not restored", detail: "\(error)")
+                    center.post(.message(message), category: nil, from: notice.source, in: place)
+                }
+            }
+        }
     }
 
     private static func tone(of told: AutomationNotice) -> NoticeMessage.Tone {
