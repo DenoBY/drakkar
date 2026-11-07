@@ -168,16 +168,7 @@ struct InboxItemLook: Equatable {
             )
             return
         }
-        if inbox.rerunning.contains(item.id) {
-            self.init(word: "running", color: Theme.Color.statusWorking, dot: .working, isLive: true)
-            return
-        }
-        switch item.kind {
-        case .failure: self.init(word: "failed", color: Theme.Color.statusError, dot: .error)
-        case .question: self.init(word: "question", color: Theme.Color.statusWaiting, dot: .waiting)
-        case .digest: self.init(word: "digest", color: Theme.Color.statusDone, dot: .done)
-        case .report, .started: self.init(word: "report", color: Theme.Color.statusDone, dot: .done)
-        }
+        self = inbox.rerunning.contains(item.id) ? .runningAgain : .of(item.kind)
     }
 
     private init(word: String, color: RGBA, dot: DotStyle, isLive: Bool = false) {
@@ -185,6 +176,29 @@ struct InboxItemLook: Equatable {
         self.color = color
         self.dot = dot
         self.isLive = isLive
+    }
+
+    /// A failure the user runs again.
+    static let runningAgain = Self(word: "running", color: Theme.Color.statusWorking, dot: .working, isLive: true)
+
+    /// The item's kind, when neither a session, an answer nor a run again speaks for it.
+    static func of(_ kind: InboxItem.Kind) -> Self {
+        switch kind {
+        case .failure: Self(word: "failed", color: Theme.Color.statusError, dot: .error)
+        case .question: Self(word: "question", color: Theme.Color.statusWaiting, dot: .waiting)
+        case .digest: Self(word: "digest", color: Theme.Color.statusDone, dot: .done)
+        case .report, .started: Self(word: "report", color: Theme.Color.statusDone, dot: .done)
+        }
+    }
+
+    /// The dot of the item's row: its own colour while the item asks something of the user or work goes on, a
+    /// quiet grey once it was read and asks nothing; a ring stays a ring. The word keeps its colour.
+    func rowDot(isAsking: Bool) -> DotStyle {
+        if isAsking || isLive { return dot }
+        switch dot {
+        case .error, .waiting, .done, .working: return .quiet
+        case .idle, .workingRing, .quiet, .hidden: return dot
+        }
     }
 
     /// The status of a task an automation started.
