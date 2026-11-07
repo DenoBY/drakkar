@@ -19,6 +19,8 @@ extension InboxStore {
         case .refused(let reason):
             await refuse(request, reason: reason, services)
         case .accepted(let automation, let projectPath):
+            // The version the check allowed: one saved after it may wait for Allow when the task's turn comes.
+            allowedTaskLimits[automation.id] = automation.tasksAtOnce
             let item = InboxItem(
                 id: UUID(),
                 automationID: automation.id,
@@ -66,25 +68,81 @@ extension InboxStore {
         "Can't start: \(what)"
     }
 
-    /// The tasks whose place a workspace holds: working, or waiting for the user.
-    var runningTaskCount: Int {
-        items.lazy.filter { item in
-            guard case .started(let task) = item.kind else { return false }
-            return task.status == .working || task.status == .needsYou
-        }.count
+    /// The tasks of automation `id` whose place a workspace holds: working or waiting for the user, newest first.
+    ///
+    /// - Parameter id: The automation.
+    /// - Returns: The tasks with their items.
+    package func runningTasks(of id: UUID) -> [InboxRunningTask] {
+        items.compactMap { item in
+            guard item.automationID == id, case .started(let task) = item.kind, task.holdsPlace else { return nil }
+            return InboxRunningTask(item: item.id, task: task)
+        }
     }
 
-    /// Starts what waits, up to ``taskLimit`` at once.
+    /// The places taken now, by automation: tasks that run, and deleted ones whose agent is not ended yet.
+    private var takenPlaces: [UUID: Int] {
+        var taken: [UUID: Int] = [:]
+        for item in items {
+            guard case .started(let task) = item.kind, task.holdsPlace else { continue }
+            taken[item.automationID, default: 0] += 1
+        }
+        for ending in endingTasks.values { taken[ending.automation, default: 0] += 1 }
+        return taken
+    }
+
+    /// Returns how many tasks of automation `id` go at once: what the version the user allowed says.
+    ///
+    /// A version that waits for Allow does not count: an agent may have saved it.
+    ///
+    /// - Parameter id: The automation.
+    /// - Returns: Its Tasks at once; without an allowed version known, no more than the default.
+    package func taskLimit(of id: UUID) -> Int {
+        let entry = app?.automations.entry(id: id)
+        if let entry, entry.status == .runnable, let automation = entry.automation { return automation.tasksAtOnce }
+        if let allowed = allowedTaskLimits[id] { return allowed }
+        return min(Automation.defaultTasksAtOnce, entry?.automation?.tasksAtOnce ?? Automation.defaultTasksAtOnce)
+    }
+
+    /// Remembers the Tasks at once of the versions allowed now, for when a later version waits for Allow.
+    func rememberTaskLimits() {
+        for entry in app?.automations.entries ?? [] {
+            guard entry.status == .runnable, let automation = entry.automation else { continue }
+            allowedTaskLimits[automation.id] = automation.tasksAtOnce
+        }
+    }
+
+    /// What the card of a task in the queue tells: its automation's limit and the tasks of it that hold a place.
+    ///
+    /// - Parameter item: The item.
+    /// - Returns: `nil` for anything but a task waiting in the queue.
+    package func queueWait(of item: InboxItem) -> InboxQueueWait? {
+        guard case .started(let task) = item.kind, task.status == .queued, queue.contains(item.id) else { return nil }
+        return InboxQueueWait(limit: taskLimit(of: item.automationID), running: runningTasks(of: item.automationID))
+    }
+
+    /// `Change limit` on the card of a task in the queue: the General of its automation, where Tasks at once is.
+    package func showTaskLimit(of item: InboxItem) {
+        app?.automations.show(item.automationID, page: .general)
+    }
+
+    /// Starts each task that waits whose automation has a free place; the others keep their order.
     func pumpQueue() {
-        while runningTaskCount < Self.taskLimit, !queue.isEmpty {
-            let id = queue.removeFirst()
+        var taken = takenPlaces
+        var waiting: [UUID] = []
+        for id in queue {
             guard let item = item(id), case .started(var task) = item.kind, task.status == .queued else { continue }
+            let automation = item.automationID
+            guard taken[automation, default: 0] < taskLimit(of: automation) else {
+                waiting.append(id)
+                continue
+            }
+            taken[automation, default: 0] += 1
             task.status = .working
-            // Before any await: the next turn of this loop counts it.
             let working = task
             change(id) { $0.kind = .started(working) }
             Task { [weak self] in await self?.startWorkspace(of: id) }
         }
+        queue = waiting
     }
 
     /// `Run again` of a task: back in the queue, checked once more when its turn comes.
@@ -106,6 +164,8 @@ extension InboxStore {
 
     /// Ends a task that can't start: a failure on its own card, with `Run again`.
     private func fail(_ id: UUID, title: String, reason: String, setupNotAllowedIn: String? = nil) {
+        // Deleted on its way: no agent came, and its place is free.
+        endingTasks[id] = nil
         change(id) { stored in
             stored.title = title
             stored.isSeen = false
@@ -174,7 +234,11 @@ extension InboxStore {
     }
 
     private func startWorkspace(of id: UUID) async {
-        guard let services, let app, let item = item(id), let request = item.taskRequest else { return }
+        guard let services, let app, let item = item(id), let request = item.taskRequest else {
+            // Deleted before its turn: no agent comes to end.
+            endDeleted(id, startedIn: nil, root: nil)
+            return
+        }
         let title = Self.cantStart(request.title)
         guard app.settings.agentsCanCreateWorkspaces else {
             fail(id, title: title, reason: AgentWorkspaceBroker.creationOff)
@@ -205,7 +269,11 @@ extension InboxStore {
             return
         }
         let result = await project.startTaskWorkspace(title: request.title, prompt: request.prompt)
-        // Re-check after await: the card may have been removed with its automation's records.
+        // Re-check after await: the card may have been deleted, or removed with its automation's records.
+        if endingTasks[id] != nil {
+            endDeleted(id, startedIn: try? result.get().workspace, root: root)
+            return
+        }
         guard self.item(id) != nil else { return }
         switch result {
         case .success(let child):
@@ -244,6 +312,7 @@ extension InboxStore {
             let updated = task
             change(item.id) { $0.kind = .started(updated) }
         }
+        endDeletedTasks()
         pumpQueue()
     }
 
@@ -282,5 +351,12 @@ extension InboxStore {
         // limit leaves is no Esc: the task waits to be continued.
         case .idle: return was == .working && pane.sessionID != nil && !pane.limitEnded ? .done : was
         }
+    }
+}
+
+extension InboxStartedTask {
+    /// True while the task holds a place of its automation's Tasks at once: working, or waiting for the user.
+    var holdsPlace: Bool {
+        status == .working || status == .needsYou
     }
 }

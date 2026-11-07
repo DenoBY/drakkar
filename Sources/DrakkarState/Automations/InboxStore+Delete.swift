@@ -1,0 +1,198 @@
+import DrakkarCore
+import DrakkarServices
+import Foundation
+
+/// How `Delete` went.
+package enum InboxDeleteOutcome: Sendable, Hashable {
+    case deleted
+    /// The item's session or its task's agent is working: the UI asks, and calls again with `confirmed`.
+    case asksFirst
+}
+
+/// An item deleted from the Inbox, with what its Undo puts back.
+package struct InboxDeletion: Sendable, Hashable {
+    package var item: UUID
+    package var title: String
+    /// The list it was in.
+    package var list: InboxView
+    /// It was the selected item: Undo selects it again.
+    package var wasSelected: Bool
+    /// Its place in the queue of tasks, `nil` for an item that was not waiting there.
+    package var queuePlace: Int?
+}
+
+/// A task of an automation that holds a place of its limit, for the card of a task waiting in the queue.
+package struct InboxRunningTask: Sendable, Hashable {
+    package var item: UUID
+    package var task: InboxStartedTask
+}
+
+/// Why a task waits in the queue: its automation runs as many tasks as it may.
+package struct InboxQueueWait: Sendable, Hashable {
+    /// The automation's Tasks at once.
+    package var limit: Int
+    /// The automation's tasks that hold a place now, newest first.
+    package var running: [InboxRunningTask]
+}
+
+/// A task deleted while its agent ran or was on its way, whose place stays taken until that agent is ended.
+struct EndingTask: Sendable, Hashable {
+    var automation: UUID
+    /// The task's workspace, `nil` while it is still being made.
+    var path: String?
+    var projectPath: String?
+}
+
+extension InboxStore {
+    /// `Delete`: the item's file goes to the Trash at once, with Undo.
+    ///
+    /// A session or a task's agent that works asks first, as for Archive; once confirmed, it is ended. A task in the
+    /// queue leaves it; a running task's place frees once its agent is ended.
+    ///
+    /// - Parameters:
+    ///   - id: The item, in the Inbox or in Archive.
+    ///   - confirmed: The user said to stop the working session or agent.
+    /// - Returns: Whether it went, or the UI has to ask.
+    @discardableResult
+    package func delete(_ id: UUID, confirmed: Bool = false) -> InboxDeleteOutcome {
+        guard let item = item(id), let services else { return .deleted }
+        let session = sessions?.state(ofItem: id) ?? .noSession
+        var running: InboxStartedTask?
+        if case .started(let task) = item.kind, task.holdsPlace { running = task }
+        let isBusy = session == .busy || session == .needsYou || running != nil
+        if isBusy, !confirmed { return .asksFirst }
+        if session != .noSession { sessions?.end(ofItem: id) }
+        if var running {
+            endingTasks[id] = EndingTask(
+                automation: item.automationID,
+                path: running.path,
+                projectPath: item.projectPath
+            )
+            // Its agent is ended: brought back, the card holds no place.
+            running.status = .done
+            let ended = running
+            change(id) { $0.kind = .started(ended) }
+        }
+        let queuePlace = queue.firstIndex(of: id)
+        if let queuePlace { queue.remove(at: queuePlace) }
+        let deletion = InboxDeletion(
+            item: id,
+            title: item.title,
+            list: item.archivedAt == nil ? .inbox : .archive,
+            wasSelected: selectedID == id,
+            queuePlace: queuePlace
+        )
+        removeHere(id)
+        trashedItems[id] = .some(nil)
+        let trash = services.trash
+        afterWrites { [weak self] folder in
+            do throws(PersistenceError) {
+                let trashed = try await folder.trash(id, with: trash)
+                guard let trashed else {
+                    self?.trashedItems[id] = nil
+                    return
+                }
+                self?.trashedItems[id] = trashed
+            } catch {
+                // The file stays, and the next read lists it again.
+                self?.trashedItems[id] = nil
+                Self.log.error("An Inbox item was not deleted: \(String(describing: error), privacy: .private)")
+            }
+        }
+        endDeletedTasks()
+        pumpQueue()
+        pickVisible()
+        if let app {
+            app.noticeCenter.post(
+                .automation(.inboxDeleted(deletion)),
+                category: nil,
+                in: app.appNoticeWindow,
+                actionsLastUntil: app.noticeCenter.now + Notice.actionWindow
+            )
+        }
+        return .deleted
+    }
+
+    /// Undo of ``delete(_:confirmed:)``: the file is back from the Trash, the item where it was, a task in the queue.
+    ///
+    /// - Parameter deletion: What the Delete said.
+    /// - Throws: `InboxActionError.refused` when the Trash no longer holds the file.
+    package func undoDelete(_ deletion: InboxDeletion) async throws(InboxActionError) {
+        guard let folder else { throw .refused(reason: "The Inbox is not here.") }
+        let id = deletion.item
+        let gone = InboxActionError.refused(reason: "The Trash no longer holds “\(deletion.title)”.")
+        await writesEnded()
+        guard case .some(let trashed?) = trashedItems[id] else { throw gone }
+        trashedItems[id] = nil
+        expectBack(id)
+        do throws(PersistenceError) {
+            try await folder.restore(id, from: trashed)
+        } catch {
+            throw gone
+        }
+        guard let restored = await readingFiles({ folder.item(id) }) else { throw gone }
+        // Re-check after await: a read may have listed it already.
+        putBack(restored, showingIn: deletion.wasSelected ? deletion.list : nil)
+        if let place = deletion.queuePlace, !queue.contains(id), case .started(let task)? = item(id)?.kind,
+            task.status == .queued
+        {
+            queue.insert(id, at: min(place, queue.count))
+        }
+        pumpQueue()
+    }
+
+    /// True while the Undo of a Delete has something to bring back.
+    func canUndoDelete(_ deletion: InboxDeletion) -> Bool {
+        trashedItems[deletion.item] != nil
+    }
+
+    /// The start of a task deleted on its way is over: its agent, if a workspace came, is ended once it is there.
+    ///
+    /// - Parameters:
+    ///   - id: The deleted item.
+    ///   - workspace: The workspace made for it, `nil` when none was.
+    ///   - root: The project it was made in, `nil` with no workspace.
+    func endDeleted(_ id: UUID, startedIn workspace: WorkspaceModel?, root: String?) {
+        if let workspace {
+            endingTasks[id]?.path = workspace.path.path(percentEncoded: false)
+            endingTasks[id]?.projectPath = root
+        } else {
+            endingTasks[id] = nil
+        }
+        endDeletedTasks()
+        pumpQueue()
+    }
+
+    /// Ends the agents of deleted tasks once they are there; each frees its place as it goes.
+    func endDeletedTasks() {
+        guard let app else { return }
+        for (id, ending) in endingTasks {
+            // Its workspace is still being made: its start ends it.
+            guard let path = ending.path else { continue }
+            let project = ending.projectPath.flatMap {
+                app.projectOrMember(at: URL(filePath: $0, directoryHint: .isDirectory))
+            }
+            guard let project, !project.isClosed,
+                let workspace = project.workspace(at: URL(filePath: path, directoryHint: .isDirectory))
+            else {
+                // Nothing runs there any more.
+                endingTasks[id] = nil
+                continue
+            }
+            if let tab = project.tab(for: workspace), tab.agentPane != nil {
+                endingTasks[id] = nil
+                project.close(tab, answer: .stop)
+            } else if !project.agentComesLater(in: workspace) {
+                endingTasks[id] = nil
+            }
+        }
+    }
+}
+
+extension ProjectStore {
+    /// True while the agent of a new workspace waits to start, as after its setup.
+    fileprivate func agentComesLater(in workspace: WorkspaceModel) -> Bool {
+        guard agentStage(of: workspace) == .agentStarted else { return false }
+        return agentTasks[PathKey.normalized(workspace.path)] != nil || runningSetup(at: workspace.path) != nil
+    }
+}

@@ -110,6 +110,10 @@ package final class NoticePresenter {
             action = self.action("Undo", .undo, of: notice, undone: true) { [store] in
                 store.inbox.undoArchive(item, clearsAnswer: clearsAnswer)
             }
+        case .inboxDeleted(let deletion):
+            action = self.action("Undo", .undo, of: notice, undone: true) { [store] in
+                Task { try? await store.inbox.undoDelete(deletion) }
+            }
         case .deleted(let deletion):
             action = self.action("Undo", .undo, of: notice, undone: true) { [store] in
                 Task { try? await store.automations.undoDelete(deletion) }
@@ -139,7 +143,8 @@ package final class NoticePresenter {
         switch told {
         case .changed: .waiting
         case .inboxItem(_, _, _, let tone): tone
-        case .archived, .deleted, .filesDeleted, .connectionDeleted, .foldersRenamed, .folderBound, .movedIntoBound:
+        case .archived, .inboxDeleted, .deleted, .filesDeleted, .connectionDeleted, .foldersRenamed, .folderBound,
+            .movedIntoBound:
             .done
         }
     }

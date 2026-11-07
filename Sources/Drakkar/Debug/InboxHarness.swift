@@ -38,7 +38,8 @@ enum InboxHarnessServices {
             usesStandardFolder: false,
             client: MCPClient(clientVersion: "0.0.0"),
             processes: runner,
-            home: root
+            home: root,
+            trash: trash
         )
     }
 

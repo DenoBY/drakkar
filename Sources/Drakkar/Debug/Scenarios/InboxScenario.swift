@@ -1020,13 +1020,8 @@ enum InboxScenario {
     /// and the queued one does not take its place, before the limit starts over and after.
     private static func limitedTask(_ run: InboxRun) async throws {
         let (s, project) = (run.s, run.project)
-        // Tasks of the sample's reports may hold places already: one more than the free places waits.
-        let busy = run.inbox.items.count { item in
-            guard case .started(let task) = item.kind else { return false }
-            return task.status == .working || task.status == .needsYou
-        }
-        let places = InboxStore.taskLimit - busy
-        try s.check(places > 0, "a free place for a task", got: "\(busy) tasks running")
+        // The limit is the automation's own, and the new one has no task yet: one more than its limit waits.
+        let places = Automation.defaultTasksAtOnce
         let titles = (0...places).map { "Fix part \($0 + 1)" }
         try await s.prepare(
             "An automation of billing that may start tasks runs and asks for \(titles.count) (start_task)"

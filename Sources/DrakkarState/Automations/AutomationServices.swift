@@ -22,6 +22,8 @@ package struct AutomationServices: Sendable {
     package var processes: any ProcessRunner
     /// The user's home folder, where the agent's own settings are.
     package var home: URL
+    /// Where a deleted Inbox item's file goes: the Finder's Trash, or a test's own folder.
+    package var trash: FlowTrash
     /// The current moment; tests set it.
     package var now: @Sendable () -> Date
 
@@ -36,6 +38,7 @@ package struct AutomationServices: Sendable {
         client: MCPClient,
         processes: any ProcessRunner,
         home: URL,
+        trash: @escaping FlowTrash,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.folder = folder
@@ -48,6 +51,7 @@ package struct AutomationServices: Sendable {
         self.client = client
         self.processes = processes
         self.home = home
+        self.trash = trash
         self.now = now
     }
 }
