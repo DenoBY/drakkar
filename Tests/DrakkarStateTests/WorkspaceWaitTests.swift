@@ -5,6 +5,9 @@ import Testing
 
 @testable import DrakkarState
 
+private let clearedSession = "2b8d4f60-1a3c-4e5f-8a7b-9c0d1e2f3a4b"
+private let nextSession = "3c9e5a71-2b4d-4f6a-9b8c-0d1e2f3a4b5c"
+
 /// An agent whose turn ends while the workspaces it created with `create_workspaces` still work:
 /// `waiting · N workspaces`, then done, or an error when one of them failed, with a ring and no notice of
 /// its own.
@@ -18,12 +21,14 @@ struct WorkspaceWaitTests {
         let project: ProjectStore
         let tab: TabModel
         let pane: PaneModel
+        /// The session Drakkar launched the creator's agent with.
+        let session: String
 
         var store: AppStore { harness.store }
 
         func send(
             _ name: ClaudeHookEvent.Name,
-            session: String = "s1",
+            session: String? = nil,
             source: String? = nil,
             reason: String? = nil,
             error: String? = nil,
@@ -33,7 +38,7 @@ struct WorkspaceWaitTests {
             store.handle(
                 ClaudeHookEvent(
                     name: name,
-                    sessionID: session,
+                    sessionID: session ?? (pane ?? self.pane).hookSession,
                     agentID: agentID,
                     error: error,
                     source: source,
@@ -55,7 +60,9 @@ struct WorkspaceWaitTests {
         }
 
         func sendSubagent(_ name: ClaudeHookEvent.Name, _ id: String) {
-            store.handle(ClaudeHookEvent(name: name, sessionID: "s1", agentID: pane.agentID, subagentID: id))
+            store.handle(
+                ClaudeHookEvent(name: name, sessionID: pane.hookSession, agentID: pane.agentID, subagentID: id)
+            )
         }
     }
 
@@ -65,10 +72,11 @@ struct WorkspaceWaitTests {
         let tab = project.newTab(.claude)
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
-        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
+        let session = try #require(pane.sessionID)
+        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
         project.newTab(.shell)
         harness.store.isActive = false
-        let creator = Creator(harness: harness, project: project, tab: tab, pane: pane)
+        let creator = Creator(harness: harness, project: project, tab: tab, pane: pane, session: session)
         creator.send(.userPromptSubmit, source: "user")
         return creator
     }
@@ -88,7 +96,8 @@ struct WorkspaceWaitTests {
         #expect(await eventually { creator.project.creatingWorkspaces.isEmpty })
         let workspace = try #require(creator.project.workspaces.first { !earlier.contains($0.path) })
         let pane = try #require(creator.project.tabs(for: workspace).first?.agentPane)
-        creator.send(.userPromptSubmit, session: "child-\(name)", source: "user", to: pane)
+        #expect(await eventually { pane.command != nil })
+        creator.send(.userPromptSubmit, source: "user", to: pane)
         return pane
     }
 
@@ -109,7 +118,7 @@ struct WorkspaceWaitTests {
         #expect(creator.tab.isBusy)
         #expect(!creator.store.busyPlaces.contains { $0.name == creator.project.mainName })
 
-        creator.send(.stop, session: "child-form", to: child)
+        creator.send(.stop, to: child)
         #expect(child.displayStatus == .done)
         #expect(await eventually { creator.pane.displayStatus == .done })
         #expect(creator.project.unseenEvent(of: creator.tab) == .done)
@@ -128,7 +137,7 @@ struct WorkspaceWaitTests {
         creator.send(.stop)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
 
-        creator.send(.stopFailure, session: "child-form", error: "rate_limit", to: child)
+        creator.send(.stopFailure, error: "rate_limit", to: child)
         #expect(child.displayStatus == .error)
         #expect(await eventually { creator.pane.displayStatus == .error })
         #expect(creator.pane.statusWord == "error")
@@ -151,20 +160,20 @@ struct WorkspaceWaitTests {
         let search = try await child(of: creator, name: "search")
         creator.send(.stop)
         #expect(await eventually { creator.pane.statusWord == "waiting · 2 workspaces" })
-        creator.send(.stopFailure, session: "child-form", error: "rate_limit", to: form)
+        creator.send(.stopFailure, error: "rate_limit", to: form)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
-        creator.send(.stop, session: "child-search", to: search)
+        creator.send(.stop, to: search)
         #expect(await eventually { creator.pane.displayStatus == .error })
         #expect(creator.project.unseenEvent(of: creator.tab) == .error)
 
         // The next turn's children both end well.
         creator.send(.userPromptSubmit, source: "user")
-        creator.send(.userPromptSubmit, session: "child-form", source: "user", to: form)
-        creator.send(.userPromptSubmit, session: "child-search", source: "user", to: search)
+        creator.send(.userPromptSubmit, source: "user", to: form)
+        creator.send(.userPromptSubmit, source: "user", to: search)
         creator.send(.stop)
         #expect(await eventually { creator.pane.statusWord == "waiting · 2 workspaces" })
-        creator.send(.stop, session: "child-form", to: form)
-        creator.send(.stop, session: "child-search", to: search)
+        creator.send(.stop, to: form)
+        creator.send(.stop, to: search)
         #expect(await eventually { creator.pane.displayStatus == .done })
         #expect(creator.project.unseenEvent(of: creator.tab) == .done)
     }
@@ -173,12 +182,12 @@ struct WorkspaceWaitTests {
     func earlierChildErrorIgnored() async throws {
         let creator = try await creator()
         let form = try await child(of: creator, name: "form")
-        creator.send(.stopFailure, session: "child-form", error: "rate_limit", to: form)
+        creator.send(.stopFailure, error: "rate_limit", to: form)
         #expect(await eventually { creator.pane.holdingWorkspaces == 0 })
         let search = try await child(of: creator, name: "search")
         creator.send(.stop)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
-        creator.send(.stop, session: "child-search", to: search)
+        creator.send(.stop, to: search)
         #expect(await eventually { creator.pane.displayStatus == .done })
         #expect(form.displayStatus == .error)
     }
@@ -219,11 +228,11 @@ struct WorkspaceWaitTests {
         let form = try await child(of: creator, name: "form")
         let part = try await child(of: creator, name: "part", by: form)
         creator.send(.stop)
-        creator.send(.stop, session: "child-form", to: form)
+        creator.send(.stop, to: form)
         #expect(await eventually { form.statusWord == "waiting · 1 workspace" })
         #expect(creator.pane.statusWord == "waiting · 1 workspace")
 
-        creator.send(.stopFailure, session: "child-part", error: "overloaded", to: part)
+        creator.send(.stopFailure, error: "overloaded", to: part)
         #expect(await eventually { form.displayStatus == .error })
         #expect(await eventually { creator.pane.displayStatus == .error })
     }
@@ -236,7 +245,7 @@ struct WorkspaceWaitTests {
         let child = try await child(of: creator)
         creator.send(.stop)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 agent · 1 workspace" })
-        creator.send(.stopFailure, session: "child-form", error: "rate_limit", to: child)
+        creator.send(.stopFailure, error: "rate_limit", to: child)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 agent" })
 
         creator.sendSubagent(.subagentStop, "a1")
@@ -252,7 +261,7 @@ struct WorkspaceWaitTests {
         creator.sendSubagent(.subagentStart, "a1")
         let child = try await child(of: creator)
         creator.send(.stop)
-        creator.send(.stopFailure, session: "child-form", error: "rate_limit", to: child)
+        creator.send(.stopFailure, error: "rate_limit", to: child)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 agent" })
         creator.sendSubagent(.subagentStop, "a1")
         creator.send(.userPromptSubmit, source: "system")
@@ -271,7 +280,7 @@ struct WorkspaceWaitTests {
         creator.store.handle(
             ClaudeHookEvent(
                 name: .stop,
-                sessionID: "s1",
+                sessionID: creator.session,
                 agentID: creator.pane.agentID,
                 backgroundAgents: [],
                 backgroundTasks: ["b1": .shell],
@@ -279,7 +288,7 @@ struct WorkspaceWaitTests {
             )
         )
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 shell · 1 workspace" })
-        creator.send(.stopFailure, session: "child-form", error: "rate_limit", to: child)
+        creator.send(.stopFailure, error: "rate_limit", to: child)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 shell" })
 
         creator.harness.serverProbe.serving.withLock { $0 = ["npm run dev"] }
@@ -293,7 +302,7 @@ struct WorkspaceWaitTests {
         creator.sendSubagent(.subagentStart, "a1")
         let child = try await child(of: creator)
         creator.send(.stop)
-        creator.send(.stopFailure, session: "child-form", error: "rate_limit", to: child)
+        creator.send(.stopFailure, error: "rate_limit", to: child)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 agent" })
         creator.send(.userPromptSubmit, source: "user")
         creator.send(.stop)
@@ -307,11 +316,16 @@ struct WorkspaceWaitTests {
         _ = try await child(of: creator, name: "search")
         #expect(await eventually { creator.pane.holdingWorkspaces == 2 })
         creator.store.handle(
-            ClaudeHookEvent(name: .subagentStart, sessionID: "s1", agentID: creator.pane.agentID, subagentID: "a1")
+            ClaudeHookEvent(
+                name: .subagentStart,
+                sessionID: creator.session,
+                agentID: creator.pane.agentID,
+                subagentID: "a1"
+            )
         )
         creator.send(.stop)
         #expect(creator.pane.statusWord == "waiting · 1 agent · 2 workspaces")
-        creator.send(.stop, session: "child-form", to: form)
+        creator.send(.stop, to: form)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 agent · 1 workspace" })
     }
 
@@ -321,7 +335,7 @@ struct WorkspaceWaitTests {
         let made = await creator.project.createWorkspace(
             NewWorkspaceRequest(
                 branchName: "by-user",
-                requester: AgentRequester(pane: creator.pane.agentID, session: "s1"),
+                requester: AgentRequester(pane: creator.pane.agentID, session: creator.session),
                 startsWithTask: false
             )
         )
@@ -334,7 +348,8 @@ struct WorkspaceWaitTests {
         #expect(await eventually { creator.project.creatingWorkspaces.isEmpty })
         for workspace in [byUser, old.workspace] {
             let pane = try #require(creator.project.tabs(for: workspace).first?.agentPane)
-            creator.send(.userPromptSubmit, session: "other-\(workspace.folderName)", source: "user", to: pane)
+            #expect(await eventually { pane.command != nil })
+            creator.send(.userPromptSubmit, source: "user", to: pane)
         }
         try await Task.sleep(for: .milliseconds(100))
         #expect(creator.pane.holdingWorkspaces == 0)
@@ -351,7 +366,7 @@ struct WorkspaceWaitTests {
         #expect(resumed.agentID != creator.pane.agentID)
         // Its claude starts before it reports the session it resumed.
         #expect(await eventually { resumed.command != nil })
-        creator.send(.sessionStart, source: "resume", to: resumed)
+        creator.send(.sessionStart, session: creator.session, source: "resume", to: resumed)
         creator.send(.userPromptSubmit, source: "user", to: resumed)
         #expect(await eventually { resumed.holdingWorkspaces == 1 })
         creator.send(.stop, to: resumed)
@@ -370,7 +385,7 @@ struct WorkspaceWaitTests {
         creator.store.handle(
             ClaudeHookEvent(
                 name: .stop,
-                sessionID: "child-form",
+                sessionID: child.hookSession,
                 agentID: child.agentID,
                 backgroundAgents: [],
                 backgroundTasks: ["b1": .shell, "b2": .shell],
@@ -385,7 +400,7 @@ struct WorkspaceWaitTests {
         creator.store.handle(
             ClaudeHookEvent(
                 name: .stop,
-                sessionID: "child-form",
+                sessionID: child.hookSession,
                 agentID: child.agentID,
                 backgroundAgents: [],
                 backgroundTasks: ["b1": .shell],
@@ -402,16 +417,16 @@ struct WorkspaceWaitTests {
         let creator = try await creator()
         let child = try await child(of: creator)
         creator.send(.stop)
-        creator.send(.stop, session: "child-form", to: child)
+        creator.send(.stop, to: child)
         #expect(await eventually { creator.pane.displayStatus == .done })
         creator.project.markSeen(creator.tab)
         #expect(creator.project.unseenEvent(of: creator.tab) == nil)
 
-        creator.send(.userPromptSubmit, session: "child-form", source: "user", to: child)
+        creator.send(.userPromptSubmit, source: "user", to: child)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
         #expect(creator.project.unseenEvent(of: creator.tab) == nil)
 
-        creator.send(.stop, session: "child-form", to: child)
+        creator.send(.stop, to: child)
         #expect(await eventually { creator.pane.displayStatus == .done })
         #expect(creator.project.unseenEvent(of: creator.tab) == .done)
         let childTab = try #require(creator.project.tabs.first { $0.panes[child.id] != nil })
@@ -426,10 +441,10 @@ struct WorkspaceWaitTests {
         creator.send(.stop)
         creator.project.markSeen(creator.tab)
         // The child is done for a moment, as when its background subagent hands back a result.
-        creator.send(.stop, session: "child-form", to: child)
+        creator.send(.stop, to: child)
         #expect(await eventually { creator.project.unseenEvent(of: creator.tab) == .done })
 
-        creator.send(.userPromptSubmit, session: "child-form", source: "system", to: child)
+        creator.send(.userPromptSubmit, source: "system", to: child)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
         #expect(creator.project.unseenEvent(of: creator.tab) == nil)
         #expect(creator.tab.status == .waiting(agents: 0, workspaces: 1))
@@ -440,10 +455,10 @@ struct WorkspaceWaitTests {
         let creator = try await creator()
         let child = try await child(of: creator)
         creator.send(.stop)
-        creator.send(.stop, session: "child-form", to: child)
+        creator.send(.stop, to: child)
         #expect(await eventually { creator.project.unseenEvent(of: creator.tab) == .done })
 
-        creator.send(.userPromptSubmit, session: "child-form", source: "user", to: child)
+        creator.send(.userPromptSubmit, source: "user", to: child)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
         #expect(creator.project.unseenEvent(of: creator.tab) == .done)
         #expect(creator.tab.status == .waiting(agents: 0, workspaces: 1))
@@ -457,7 +472,7 @@ struct WorkspaceWaitTests {
         creator.send(.stop)
         let wait = Task { await creator.store.waitForReports(ofAgent: creator.pane.agentID) }
         #expect(await eventually { creator.store.reportWaits[creator.pane.id] != nil })
-        creator.send(.stop, session: "child-form", to: child)
+        creator.send(.stop, to: child)
         let answer = try #require(await wait.value)
         answer.settle(true)
         creator.send(.userPromptSubmit, source: "system")
@@ -481,28 +496,28 @@ struct WorkspaceWaitTests {
             creator.project.workspaces.first { creator.project.tabs(for: $0).contains { $0.panes[form.id] != nil } }
         )
         creator.send(.sessionEnd, reason: "clear")
-        creator.send(.sessionStart, session: "s2", source: "clear")
+        creator.send(.sessionStart, session: clearedSession, source: "clear")
         #expect(
             await eventually {
-                creator.harness.worktrees.requesters.withLock { $0[workspace.path]?.sessionID } == "s2"
+                creator.harness.worktrees.requesters.withLock { $0[workspace.path]?.sessionID } == clearedSession
             }
         )
 
         // A relaunch: the pane has a new id, and its old one names nobody.
-        let resumed = try await relaunch(creator, session: "s2")
+        let resumed = try await relaunch(creator, session: clearedSession)
         // Another /clear there: the marker's pane is gone, its session finds the agent.
-        creator.send(.sessionStart, session: "s3", source: "clear", to: resumed)
+        creator.send(.sessionStart, session: nextSession, source: "clear", to: resumed)
         #expect(
             await eventually {
                 creator.harness.worktrees.requesters.withLock { $0[workspace.path]?.paneID } == resumed.agentID
             }
         )
-        #expect(creator.harness.worktrees.requesters.withLock { $0[workspace.path]?.sessionID } == "s3")
+        #expect(creator.harness.worktrees.requesters.withLock { $0[workspace.path]?.sessionID } == nextSession)
 
-        let again = try await relaunch(creator, session: "s3")
-        creator.send(.userPromptSubmit, session: "s3", source: "user", to: again)
+        let again = try await relaunch(creator, session: nextSession)
+        creator.send(.userPromptSubmit, session: nextSession, source: "user", to: again)
         #expect(await eventually { again.holdingWorkspaces == 1 })
-        creator.send(.stop, session: "s3", to: again)
+        creator.send(.stop, session: nextSession, to: again)
         #expect(again.statusWord == "waiting · 1 workspace")
     }
 
@@ -514,13 +529,13 @@ struct WorkspaceWaitTests {
             creator.project.workspaces.first { creator.project.tabs(for: $0).contains { $0.panes[form.id] != nil } }
         )
         // A relaunch with the session still open in a terminal: the resume forks it.
-        creator.harness.sessions.live.withLock { $0 = [AgentPresence(pid: 99, sessionID: "s1")] }
+        creator.harness.sessions.live.withLock { $0 = [AgentPresence(pid: 99, sessionID: creator.session)] }
         creator.project.close(creator.tab, answer: .stop)
         creator.project.reopenClosedTab()
         let resumed = try #require(creator.project.activeTab?.agentPane)
         #expect(await eventually { resumed.command?.command?.contains("--fork-session") == true })
         let fork = try #require(resumed.sessionID)
-        #expect(fork != "s1")
+        #expect(fork != creator.session)
         #expect(
             await eventually {
                 creator.harness.worktrees.requesters.withLock { $0[workspace.path]?.sessionID } == fork
@@ -541,7 +556,7 @@ struct WorkspaceWaitTests {
         creator.harness.worktrees.duringCreate.withLock {
             $0 = { @MainActor in
                 creator.send(.sessionEnd, reason: "clear")
-                creator.send(.sessionStart, session: "s2", source: "clear")
+                creator.send(.sessionStart, session: clearedSession, source: "clear")
             }
         }
         let form = try await child(of: creator)
@@ -550,13 +565,13 @@ struct WorkspaceWaitTests {
         )
         #expect(
             await eventually {
-                creator.harness.worktrees.requesters.withLock { $0[workspace.path]?.sessionID } == "s2"
+                creator.harness.worktrees.requesters.withLock { $0[workspace.path]?.sessionID } == clearedSession
             }
         )
-        #expect(workspace.requester == AgentRequester(pane: creator.pane.agentID, session: "s2"))
+        #expect(workspace.requester == AgentRequester(pane: creator.pane.agentID, session: clearedSession))
 
-        let resumed = try await relaunch(creator, session: "s2")
-        creator.send(.userPromptSubmit, session: "s2", source: "user", to: resumed)
+        let resumed = try await relaunch(creator, session: clearedSession)
+        creator.send(.userPromptSubmit, session: clearedSession, source: "user", to: resumed)
         #expect(await eventually { resumed.holdingWorkspaces == 1 })
     }
 
@@ -576,7 +591,7 @@ struct WorkspaceWaitTests {
         _ = try await child(of: creator)
         let options = try #require(creator.harness.worktrees.createdOptions.withLock { $0.last })
         #expect(options.paneID == creator.pane.agentID)
-        #expect(options.sessionID == "s1")
+        #expect(options.sessionID == creator.session)
         #expect(options.createdBy == .agent)
     }
 }

@@ -118,7 +118,9 @@ struct ProjectStoreTests {
             Issue.record("expected a workspace tab")
             return
         }
-        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
+        harness.store.handle(
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
+        )
         #expect(tab.isBusy)
         project.requestClose(tab)
         #expect(project.dialog == .close(CloseRequest(tabIDs: [tab.id])))
@@ -141,7 +143,12 @@ struct ProjectStoreTests {
         let tab = try #require(project.tab(for: workspace))
         let pane = try #require(tab.agentPane)
         harness.store.handle(
-            ClaudeHookEvent(name: .permissionRequest, sessionID: "s", agentID: pane.agentID, toolName: "Bash")
+            ClaudeHookEvent(
+                name: .permissionRequest,
+                sessionID: pane.hookSession,
+                agentID: pane.agentID,
+                toolName: "Bash"
+            )
         )
         #expect(pane.displayStatus == .needsYou)
         project.requestClose(tab)
@@ -159,12 +166,14 @@ struct ProjectStoreTests {
         await project.newWorkspace(agent: .claude)
         let workspace = try #require(project.workspaces.first)
         let pane = try #require(project.tab(for: workspace)?.agentPane)
-        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
+        harness.store.handle(
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
+        )
         #expect(project.note(for: workspace) == "working")
         #expect(project.noteNamingAgent(for: workspace) == WorkspaceNote(agent: .claude, text: "working"))
         workspace.markMerged(tip: "abc")
         #expect(project.note(for: workspace) == "working · merged")
-        harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: "s", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: pane.hookSession, agentID: pane.agentID))
         #expect(project.note(for: workspace) == "merged")
 
         await project.newWorkspace(agent: .shell)
@@ -182,7 +191,9 @@ struct ProjectStoreTests {
         let busy = project.newTab(.claude)
         #expect(await eventually { busy.agentPane?.command != nil })
         if let pane = busy.agentPane {
-            harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
+            harness.store.handle(
+                ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
+            )
         }
         project.closeOtherTabs(than: keep)
         #expect(project.tabs.count == 2)
@@ -197,10 +208,15 @@ struct ProjectStoreTests {
         let tab = project.newTab(.claude)
         let pane = try #require(tab.agentPane)
         harness.store.isActive = false
-        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: pane.hookSession, agentID: pane.agentID))
         #expect(pane.statusWord == "idle")
         harness.store.handle(
-            ClaudeHookEvent(name: .permissionRequest, sessionID: "s1", agentID: pane.agentID, toolName: "Bash")
+            ClaudeHookEvent(
+                name: .permissionRequest,
+                sessionID: pane.hookSession,
+                agentID: pane.agentID,
+                toolName: "Bash"
+            )
         )
         #expect(project.status == .needsYou)
         #expect(project.counts.needsYou == 1)
@@ -222,9 +238,11 @@ struct ProjectStoreTests {
         let tab = project.newTab(.claude)
         let pane = try #require(tab.agentPane)
         harness.store.isActive = false
-        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
-        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s1", agentID: pane.agentID))
-        harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: "s1", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: pane.hookSession, agentID: pane.agentID))
+        harness.store.handle(
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
+        )
+        harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: pane.hookSession, agentID: pane.agentID))
         #expect(await eventually { harness.notifier.posted.withLock { $0.count } == 1 })
         #expect(harness.notifier.posted.withLock { $0.first?.body } == "Finished")
         project.mode = .review
@@ -257,7 +275,8 @@ struct ProjectStoreTests {
         let tab = project.newTab(.claude)
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
-        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s9", agentID: pane.agentID))
+        let session = try #require(pane.sessionID)
+        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: session, agentID: pane.agentID))
         project.paneExited(pane, code: 1)
         #expect(pane.status == .exited(code: 1))
         #expect(pane.exit?.code == 1)
@@ -265,7 +284,7 @@ struct ProjectStoreTests {
         project.paneRequestedClose(pane)
         #expect(await eventually { pane.generation > generation })
         #expect(pane.exit == nil)
-        #expect(pane.command?.command?.contains("--resume s9") == true)
+        #expect(pane.command?.command?.contains("--resume \(session)") == true)
     }
 
     @Test("Splits add panes next to the focused one; the last pane closes the tab")
@@ -406,7 +425,8 @@ struct ProjectStoreTests {
         project.setSplitRatios([0.3], in: tab)
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
-        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "kept", agentID: pane.agentID))
+        let session = try #require(pane.sessionID)
+        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: session, agentID: pane.agentID))
         let state = harness.store.snapshot()
         #expect(state.windows.first?.projects.first?.workspaces.first?.tabs.count == 2)
 
@@ -423,7 +443,7 @@ struct ProjectStoreTests {
         let agent = restored.tabs.first { $0.agentPane != nil }
         #expect(agent?.orderedPanes.count == 2)
         #expect(agent?.tree?.ratios == [0.3])
-        #expect(await eventually { agent?.agentPane?.command?.command?.contains("--resume kept") == true })
+        #expect(await eventually { agent?.agentPane?.command?.command?.contains("--resume \(session)") == true })
     }
 
     @Test("Saved settings are handed over before the saved windows come back")

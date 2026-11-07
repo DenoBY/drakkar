@@ -271,7 +271,10 @@ struct DeleteWorkspaceToolTests {
         #expect(await eventually { fixture.project.creatingWorkspaces.isEmpty })
         let child = try #require(fixture.project.children(of: fixture.workspace).first)
         let childAgent = try #require(fixture.project.tabs(for: child).first?.agentPane)
-        fixture.disk.app.handle(ClaudeHookEvent(name: .stop, sessionID: "child", agentID: childAgent.agentID))
+        #expect(await eventually { childAgent.command != nil })
+        fixture.disk.app.handle(
+            ClaudeHookEvent(name: .stop, sessionID: childAgent.hookSession, agentID: childAgent.agentID)
+        )
         let childName = fixture.project.toolName(of: child)
         let result = await delete(fixture, ["workspace": .string(childName)], by: fixture.ownAgent)
         #expect(result.text == "Deleted \(childName) \(Self.deleted)")

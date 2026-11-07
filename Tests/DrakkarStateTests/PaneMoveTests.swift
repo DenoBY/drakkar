@@ -108,8 +108,13 @@ struct PaneMoveTests {
         project.split(.sideBySide, kind: .claude, in: tab)
         let second = try #require(tab.orderedPanes.last { $0.kind == .claude })
         #expect(first !== second)
-        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s", agentID: second.agentID))
-        harness.store.handle(ClaudeHookEvent(name: .permissionRequest, sessionID: "s", agentID: second.agentID))
+        #expect(await eventually { second.command != nil })
+        harness.store.handle(
+            ClaudeHookEvent(name: .sessionStart, sessionID: second.hookSession, agentID: second.agentID)
+        )
+        harness.store.handle(
+            ClaudeHookEvent(name: .permissionRequest, sessionID: second.hookSession, agentID: second.agentID)
+        )
         #expect(tab.statusPane === second)
         #expect(tab.status == .needsYou)
     }
@@ -121,8 +126,11 @@ struct PaneMoveTests {
         let agent = try #require(tab.agentPane)
         let shell = try #require(tab.orderedPanes.last)
         let moved = try #require(project.move(shell, to: .newTabAfter(tab.id)))
-        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s", agentID: agent.agentID))
-        harness.store.handle(ClaudeHookEvent(name: .permissionRequest, sessionID: "s", agentID: agent.agentID))
+        #expect(await eventually { agent.command != nil })
+        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: agent.hookSession, agentID: agent.agentID))
+        harness.store.handle(
+            ClaudeHookEvent(name: .permissionRequest, sessionID: agent.hookSession, agentID: agent.agentID)
+        )
         #expect(project.note(for: workspace) == "needs you · 2 tabs")
         #expect(project.status(of: workspace) == .needsYou)
         #expect(project.tab(for: workspace) === moved)
@@ -181,8 +189,11 @@ struct PaneMoveTests {
         let (harness, project, tab) = (setup.harness, setup.project, setup.tab)
         let agent = try #require(tab.agentPane)
         harness.store.isActive = false
-        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s", agentID: agent.agentID))
-        harness.store.handle(ClaudeHookEvent(name: .permissionRequest, sessionID: "s", agentID: agent.agentID))
+        #expect(await eventually { agent.command != nil })
+        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: agent.hookSession, agentID: agent.agentID))
+        harness.store.handle(
+            ClaudeHookEvent(name: .permissionRequest, sessionID: agent.hookSession, agentID: agent.agentID)
+        )
         #expect(await eventually { harness.notifier.posted.withLock { $0.count } == 1 })
         let moved = try #require(project.move(agent, to: .newTabAfter(tab.id)))
         project.openMain()

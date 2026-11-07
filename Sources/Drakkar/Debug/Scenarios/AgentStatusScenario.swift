@@ -31,6 +31,7 @@ enum AgentStatusScenario {
             "Sources/DrakkarState/Agents/AppStore+ServerShells.swift",
             "Sources/DrakkarState/Agents/AppStore+TaskDeadlines.swift",
             "Sources/DrakkarState/Tabs/PaneSubagents.swift",
+            "Sources/DrakkarState/Tabs/PaneModel.swift",
             "Sources/DrakkarServices/Claude/Hooks/BackgroundTaskOwners.swift",
             "Sources/DrakkarServices/Claude/Hooks/ClaudeHookTranslator.swift",
             "Sources/DrakkarCore/Hooks/BackgroundTasks.swift",
@@ -47,7 +48,9 @@ enum AgentStatusScenario {
             + "the rings, a click on the tab takes them off; tab 1 stops with a session cron due — 1 cron ● waiting, no "
             + "Finished; the cron fires and the agent stops with none listed — done; a failure gives claude failed · rate limit, Go to tab takes its "
             + "rings off; the claude in sight asks to run cd <repo> && swift test — its header says needs you, "
-            + "without the command; tab 1 fails on a server error out of sight and works again — its rings go by themselves; ⇧⌘[ "
+            + "without the command; tab 1 fails on a server error out of sight and works again — its rings go by themselves; "
+            + "a background copy its claude forked starts, asks, stops and ends with tab 1's id — tab 1 works on in its own "
+            + "session, no ring, no notice; ⇧⌘[ "
             + "goes back to tab 1; tab 2 stops with only a dev server running in the background, a real process "
             + "that listens on a port — done, one Finished, nothing waits; ⇧⌘] goes to tab 2, and tab 1 stops waiting "
             + "for the 3 s monitor its finished background agent a3 armed — 1 agent ● waiting, no Finished; past its "
@@ -337,6 +340,30 @@ enum AgentStatusScenario {
             try requireDot(on: stripTab(first, of: project, in: window, s: s), .working, ringed: false, s: s)
         }
         await s.shot("works-again", of: window)
+        let own = try s.found(agent.sessionID, "tab 1's session")
+        let fork = UUID().uuidString.lowercased()
+        let noticesBefore = s.app.store.notices.count
+        try await s.prepare(
+            "A background copy tab 1's claude forked reports with its id (SessionStart fork, PermissionRequest, Stop, SessionEnd)"
+        ) {
+            send(.sessionStart, source: "fork", session: fork, from: agent, s: s)
+            send(.permissionRequest, tool: "Bash", session: fork, from: agent, s: s)
+            send(.stop, session: fork, from: agent, s: s)
+            send(.sessionEnd, session: fork, from: agent, s: s)
+        }
+        try await s.step("Look at tab 1: it works on in its own session") {
+        } expect: {
+            try ScenarioCheckFailure.requireEqual(agent.sessionID, own, "tab 1's session")
+            try ScenarioCheckFailure.requireEqual(agent.status, .working, "tab 1's status")
+            try s.check(project.unseenEvent(of: first) == nil, "no unseen event of tab 1", got: "one")
+            try s.check(
+                s.app.store.notices.count <= noticesBefore,
+                "no new notice",
+                got: "\(s.app.store.notices.map(\.body))"
+            )
+            try requireRings(0, in: window, s: s)
+            try requireDot(on: stripTab(first, of: project, in: window, s: s), .working, ringed: false, s: s)
+        }
 
         try await s.step("Press ⇧⌘[ (Previous Tab)") {
             try s.user.press("{", .command, in: window)
@@ -614,17 +641,20 @@ enum AgentStatusScenario {
         startedTask: String? = nil,
         timeLimit: Duration? = nil,
         readAt: Date? = nil,
+        source: String? = nil,
+        session: String? = nil,
         from pane: PaneModel,
         s: ScenarioContext
     ) {
         var event = ClaudeHookEvent(
             name: name,
-            sessionID: pane.sessionID ?? "session",
+            sessionID: session ?? pane.sessionID ?? "session",
             agentID: pane.agentID,
             subagentID: subagent,
             toolName: tool,
             toolInput: input,
             error: error,
+            source: source,
             prompt: prompt,
             startedTaskID: startedTask,
             startedTaskTimeLimit: timeLimit,

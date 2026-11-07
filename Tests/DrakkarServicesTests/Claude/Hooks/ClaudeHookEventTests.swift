@@ -4,9 +4,12 @@ import Testing
 
 @testable import DrakkarServices
 
+private let testSession = "3a651bcb-7015-4a40-884c-756d61ef59d2"
+
 private func event(_ name: String, _ fields: String = "") throws -> ClaudeHookEvent {
     let extra = fields.isEmpty ? "" : ",\(fields)"
-    let json = #"{"session_id":"abc","transcript_path":"/t.jsonl","cwd":"/p","hook_event_name":"\#(name)"\#(extra)}"#
+    let json =
+        #"{"session_id":"\#(testSession)","transcript_path":"/t.jsonl","cwd":"/p","hook_event_name":"\#(name)"\#(extra)}"#
     return try ClaudeHookEvent(json: Data(json.utf8))
 }
 
@@ -15,14 +18,14 @@ struct HookEventTests {
     @Test("Decodes the common fields and the tool of a PreToolUse")
     func preToolUse() throws {
         let json = #"""
-            {"session_id":"5f0c2a8e","prompt_id":"550e8400","transcript_path":"/Users/dev/.claude/projects/-p/5f0c2a8e.jsonl",
+            {"session_id":"5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10","prompt_id":"550e8400","transcript_path":"/Users/dev/.claude/projects/-p/5f0c2a8e.jsonl",
              "cwd":"/Users/dev/Projects/sundial","scratchpad_dir":"/tmp/claude/scratchpad","permission_mode":"default",
              "effort":{"level":"high"},"hook_event_name":"PreToolUse","tool_name":"Bash",
              "tool_input":{"command":"npm test","timeout":120000},"tool_use_id":"toolu_01"}
             """#
         let event = try ClaudeHookEvent(json: Data(json.utf8), agentID: "pane-7")
         #expect(event.name == .preToolUse)
-        #expect(event.sessionID == "5f0c2a8e")
+        #expect(event.sessionID == "5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10")
         #expect(event.agentID == "pane-7")
         #expect(event.subagentID == nil)
         #expect(event.cwd?.path == "/Users/dev/Projects/sundial")
@@ -175,5 +178,17 @@ struct HookEventTests {
         #expect(throws: ClaudeHookEventError.missingField("session_id")) {
             try ClaudeHookEvent(json: Data(#"{"hook_event_name":"Stop","session_id":""}"#.utf8))
         }
+    }
+
+    @Test("A session id that is not a UUID is rejected: it would reach `claude --resume` as an argument")
+    func sessionIDMustBeUUID() throws {
+        for id in ["--flag", "--settings=/tmp/x.json", "abc", "../5f0c2a8e", "5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10 "] {
+            let json = #"{"hook_event_name":"SessionStart","source":"startup","session_id":"\#(id)"}"#
+            #expect(throws: ClaudeHookEventError.invalidField("session_id")) {
+                try ClaudeHookEvent(json: Data(json.utf8))
+            }
+        }
+        let json = #"{"hook_event_name":"Stop","session_id":"5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10"}"#
+        #expect(try ClaudeHookEvent(json: Data(json.utf8)).sessionID == "5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10")
     }
 }

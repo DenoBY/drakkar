@@ -252,7 +252,9 @@ struct WelcomeStoreTests {
         let tab = project.newTab(.claude)
         #expect(await eventually { tab.agentPane?.command != nil })
         let pane = try #require(tab.agentPane)
-        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
+        harness.store.handle(
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
+        )
         let places = harness.store.busyPlaces(in: project)
         let place = BusyPlace(
             project: project.project.name,
@@ -264,7 +266,7 @@ struct WelcomeStoreTests {
         )
         #expect(places == [place])
         #expect(harness.store.busyPlaces(in: other).isEmpty)
-        harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: "s", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: pane.hookSession, agentID: pane.agentID))
         #expect(harness.store.busyPlaces(in: project).isEmpty)
     }
 
@@ -275,8 +277,12 @@ struct WelcomeStoreTests {
         let tabs = [project.newTab(.claude), project.newTab(.claude)]
         #expect(await eventually { tabs.allSatisfy { $0.agentPane?.command != nil } })
         let panes = try tabs.map { try #require($0.agentPane) }
-        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "a", agentID: panes[0].agentID))
-        harness.store.handle(ClaudeHookEvent(name: .permissionRequest, sessionID: "b", agentID: panes[1].agentID))
+        harness.store.handle(
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: panes[0].hookSession, agentID: panes[0].agentID)
+        )
+        harness.store.handle(
+            ClaudeHookEvent(name: .permissionRequest, sessionID: panes[1].hookSession, agentID: panes[1].agentID)
+        )
         let places = harness.store.busyPlaces(in: project)
         #expect(places.map(\.agents) == [2])
         #expect(places.map(\.status) == [.needsYou])
@@ -367,7 +373,10 @@ struct WelcomeStoreTests {
         #expect(!harness.store.shouldConfirmQuit)
         project.newTab(.claude)
         let pane = try #require(project.tabs.last?.agentPane)
-        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s", agentID: pane.agentID))
+        #expect(await eventually { pane.command != nil })
+        harness.store.handle(
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
+        )
         #expect(harness.store.busyPlaces.map(\.status) == [.working])
         #expect(harness.store.shouldConfirmQuit)
         await harness.store.stopAskingBeforeQuit()

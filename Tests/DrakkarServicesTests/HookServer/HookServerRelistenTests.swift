@@ -4,6 +4,8 @@ import Testing
 
 @testable import DrakkarServices
 
+private let testSession = "1b6e0007-4c2d-4e8f-9a1b-2c3d4e5f6a7b"
+
 @Suite("Hook server after a failure", .hangGuard)
 struct HookServerRelistenTests {
     @Test("A listener that fails binds its port again, so the URL agents run with keeps working")
@@ -16,7 +18,7 @@ struct HookServerRelistenTests {
         #expect(try await server.start() == endpoint)
         var request = URLRequest(url: endpoint.url)
         request.httpMethod = "POST"
-        request.httpBody = Data(#"{"hook_event_name":"Stop","session_id":"s-1"}"#.utf8)
+        request.httpBody = Data(#"{"hook_event_name":"Stop","session_id":"\#(testSession)"}"#.utf8)
         request.setValue("t0k", forHTTPHeaderField: "X-Drakkar-Token")
         request.setValue("pane-1", forHTTPHeaderField: "X-Drakkar-Agent")
         let (_, response) = try await URLSession.shared.data(for: request)
@@ -48,7 +50,7 @@ struct HookServerRelistenTests {
     private func post(to url: URL, token: String) async throws -> Int? {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
-        request.httpBody = Data(#"{"hook_event_name":"Stop","session_id":"s-1"}"#.utf8)
+        request.httpBody = Data(#"{"hook_event_name":"Stop","session_id":"\#(testSession)"}"#.utf8)
         request.setValue(token, forHTTPHeaderField: "X-Drakkar-Token")
         let (_, response) = try await URLSession.shared.data(for: request)
         return (response as? HTTPURLResponse)?.statusCode

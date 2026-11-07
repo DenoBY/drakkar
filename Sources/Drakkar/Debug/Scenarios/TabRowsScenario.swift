@@ -20,7 +20,6 @@ import Foundation
 enum TabRowsScenario {
     static let owned = "agent-b2c3d4e"
     static let unowned = "agent-c3d4e5f"
-    static let session = "6e1d3f8a-4c2b-4d0a-9f7e-3b8c0a2d5e41"
     static let meterHint = "Context 53% full"
 
     static let scenario = Scenario(
@@ -99,6 +98,7 @@ enum TabRowsScenario {
         }
 
         try await s.prepare("The second claude asks for a copy, and a copy nobody in Drakkar asked for appears") {
+            let session = try s.found(second.sessionID, "the session Drakkar started the second claude with")
             s.app.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: second.agentID))
             try await makeCopy(owned, of: repo, pane: second.agentID, session: session, s: s)
             try await makeCopy(unowned, of: repo, pane: nil, session: UUID().uuidString.lowercased(), s: s)

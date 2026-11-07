@@ -6,6 +6,9 @@ import Testing
 
 @testable import DrakkarState
 
+/// The session Drakkar launches the agent with, which the hook inputs carry.
+private let session = "6a0c8da4-5e7f-4c9d-8eb1-3f4a5b6c7d8e"
+
 /// An agent's turn while its background shells, monitors or workflows run: `waiting · 1 shell`, and one
 /// "Finished" once Claude Code wakes it with their results and it ends its turn.
 @MainActor
@@ -43,9 +46,9 @@ struct BackgroundTasksTests {
         harness.store.agentWakeGrace = .milliseconds(50)
         harness.store.serverProbeInterval = .milliseconds(20)
         let project = await harness.open()
-        let tab = project.newTab(.claude)
+        let tab = project.newClaudeTab(session: session)
         let pane = try #require(tab.agentPane)
-        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
         project.newTab(.shell)
         harness.store.isActive = false
         return Agent(harness: harness, project: project, tab: tab, pane: pane)
@@ -524,7 +527,7 @@ struct BackgroundTasksTests {
 /// Hook inputs as Claude Code 2.1.309 writes them.
 private enum Payload {
     static let common =
-        #""session_id":"s1","transcript_path":"/tmp/s1.jsonl","cwd":"/tmp/repo","permission_mode":"default""#
+        #""session_id":"\#(session)","transcript_path":"/tmp/s1.jsonl","cwd":"/tmp/repo","permission_mode":"default""#
 
     static func prompt(_ text: String = "Run the checks in the background") -> String {
         #"{"hook_event_name":"UserPromptSubmit",\#(common),"prompt":"\#(text)"}"#

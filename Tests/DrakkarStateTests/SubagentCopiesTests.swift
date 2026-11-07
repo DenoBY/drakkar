@@ -446,6 +446,27 @@ struct SubagentCopiesTests {
         #expect(await eventually { !fixture.disk.exists(URL(filePath: entered)) })
     }
 
+    @Test("A background copy the agent forked keeps its subagent's copy while it runs, though the pane is not its")
+    func forkedSessionKeepsItsCopy() async throws {
+        let fixture = try await fixture()
+        let fork = "6d1e2f3a-4b5c-4d6e-8f70-8192a3b4c5d6"
+        send(fixture, .sessionStart, session: fork, source: "fork")
+        // Made before its SubagentStart, as Claude Code does.
+        let path = try await makeCopy(fixture, name: "agent-af0r4ed", session: fork)
+        await fixture.project.refreshGit()
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: path)))
+
+        send(fixture, .subagentStart, session: fork, subagent: "af0r4ed")
+        await fixture.project.refreshGit()
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: path)))
+        #expect(fixture.tab.orderedPanes.first?.sessionID == Self.session)
+
+        send(fixture, .subagentStop, session: fork, subagent: "af0r4ed")
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
+    }
+
     @Test("A copy on a branch its subagent checked out stays when it stops, and that branch is never deleted")
     func otherBranchStays() async throws {
         let fixture = try await fixture()

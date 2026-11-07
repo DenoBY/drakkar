@@ -5,6 +5,10 @@ import Testing
 
 @testable import DrakkarState
 
+private let clearedSession = "2b8d4f60-1a3c-4e5f-8a7b-9c0d1e2f3a4b"
+private let nextSession = "3c9e5a71-2b4d-4f6a-9b8c-0d1e2f3a4b5c"
+private let strangerSession = "4daf6b82-3c5e-4a7b-8c9d-1e2f3a4b5c6d"
+
 /// The reports of the workspaces an agent created with `create_workspaces`: kept when a child's work
 /// ends, handed to the agent's waiting `Stop` hook, told at the start of a resumed session and shown by
 /// `workspace_status`.
@@ -17,12 +21,14 @@ struct WorkspaceReportsTests {
         let project: ProjectStore
         let tab: TabModel
         let pane: PaneModel
+        /// The session Drakkar launched the creator's agent with.
+        let session: String
 
         var store: AppStore { harness.store }
 
         func send(
             _ name: ClaudeHookEvent.Name,
-            session: String = "s1",
+            session: String? = nil,
             source: String? = nil,
             reason: String? = nil,
             message: String? = nil,
@@ -35,7 +41,7 @@ struct WorkspaceReportsTests {
             store.handle(
                 ClaudeHookEvent(
                     name: name,
-                    sessionID: session,
+                    sessionID: session ?? (pane ?? self.pane).hookSession,
                     agentID: (pane ?? self.pane).agentID,
                     toolName: name == .permissionRequest ? "Bash" : nil,
                     error: error,
@@ -72,9 +78,10 @@ struct WorkspaceReportsTests {
         let tab = project.newTab(.claude)
         let pane = try #require(tab.agentPane)
         #expect(await eventually { pane.command != nil })
-        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s1", agentID: pane.agentID))
+        let session = try #require(pane.sessionID)
+        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
         harness.store.isActive = false
-        let creator = Creator(harness: harness, project: project, tab: tab, pane: pane)
+        let creator = Creator(harness: harness, project: project, tab: tab, pane: pane, session: session)
         creator.send(.userPromptSubmit, source: "user")
         return creator
     }
@@ -97,7 +104,8 @@ struct WorkspaceReportsTests {
         #expect(await eventually { creator.project.creatingWorkspaces.isEmpty })
         let workspace = try #require(creator.project.workspaces.first { !earlier.contains($0.path) })
         let pane = try #require(creator.project.tabs(for: workspace).first?.agentPane)
-        creator.send(.userPromptSubmit, session: "child-\(name)", source: "user", to: pane)
+        #expect(await eventually { pane.command != nil })
+        creator.send(.userPromptSubmit, source: "user", to: pane)
         return Child(pane: pane, name: creator.project.toolName(of: workspace))
     }
 
@@ -129,7 +137,6 @@ struct WorkspaceReportsTests {
 
         creator.send(
             .stop,
-            session: "child-form",
             message: "I'll go on once check.sh ends.",
             shells: ["b1": "Scripts/check.sh"],
             to: child.pane
@@ -144,9 +151,9 @@ struct WorkspaceReportsTests {
         let next = await takeUp(creator)
         #expect(creator.pane.statusWord == "waiting · 1 workspace")
         // The shell ended: Claude Code wakes the child, which finishes.
-        creator.send(.userPromptSubmit, session: "child-form", source: "system", to: child.pane)
+        creator.send(.userPromptSubmit, source: "system", to: child.pane)
         #expect(creator.pane.statusWord == "waiting · 1 workspace")
-        creator.send(.stop, session: "child-form", message: "All checks pass.", shells: [:], to: child.pane)
+        creator.send(.stop, message: "All checks pass.", shells: [:], to: child.pane)
         #expect(creator.sent(await next.value) == report("Workspace \(child.name) finished:\nAll checks pass."))
         creator.send(.userPromptSubmit, source: "system")
         creator.send(.stop)
@@ -161,22 +168,22 @@ struct WorkspaceReportsTests {
         let wait = await creator.waitForReports()
 
         let loop = ["c1": "check the deploy"]
-        creator.send(.stop, session: "child-form", message: "Looping.", shells: [:], crons: loop, to: child.pane)
+        creator.send(.stop, message: "Looping.", shells: [:], crons: loop, to: child.pane)
         #expect(child.pane.statusWord == "waiting · 1 cron")
         #expect(creator.sent(await wait.value) == paused(child, "Looping."))
         let next = await takeUp(creator)
 
         // Each fire is a turn of the child's own: only its first pause woke the creator.
-        creator.send(.userPromptSubmit, session: "child-form", prompt: "check the deploy", to: child.pane)
+        creator.send(.userPromptSubmit, prompt: "check the deploy", to: child.pane)
         #expect(child.pane.status == .working)
         let message = "Still deploying."
-        creator.send(.stop, session: "child-form", message: message, shells: [:], crons: loop, to: child.pane)
+        creator.send(.stop, message: message, shells: [:], crons: loop, to: child.pane)
         #expect(await eventually { creator.store.workspaceReports.values.first?.report.text == "Still deploying." })
         #expect(creator.store.reportWaits[creator.pane.id] != nil)
         #expect(creator.pane.holdingWorkspaces == 1)
 
-        creator.send(.userPromptSubmit, session: "child-form", prompt: "check the deploy", to: child.pane)
-        creator.send(.stop, session: "child-form", message: "Deployed.", shells: [:], to: child.pane)
+        creator.send(.userPromptSubmit, prompt: "check the deploy", to: child.pane)
+        creator.send(.stop, message: "Deployed.", shells: [:], to: child.pane)
         #expect(creator.sent(await next.value) == report("Workspace \(child.name) finished:\nDeployed."))
     }
 
@@ -186,7 +193,6 @@ struct WorkspaceReportsTests {
         let child = try await child(of: creator)
         creator.send(
             .stop,
-            session: "child-form",
             message: "Waiting for the build.",
             shells: ["b1": "make"],
             to: child.pane
@@ -198,13 +204,13 @@ struct WorkspaceReportsTests {
         #expect(creator.sent(answer) == paused(child, "Waiting for the build."))
         let next = await takeUp(creator)
         // Paused again after its wake: its result says so, but only the first pause of this work wakes the creator.
-        creator.send(.userPromptSubmit, session: "child-form", source: "system", to: child.pane)
-        creator.send(.stop, session: "child-form", message: "Build is slow.", shells: ["b1": "make"], to: child.pane)
+        creator.send(.userPromptSubmit, source: "system", to: child.pane)
+        creator.send(.stop, message: "Build is slow.", shells: ["b1": "make"], to: child.pane)
         #expect(await eventually { creator.store.workspaceReports.values.first?.report.text == "Build is slow." })
         #expect(creator.store.reportWaits[creator.pane.id] != nil)
         #expect(creator.pane.holdingWorkspaces == 1)
-        creator.send(.userPromptSubmit, session: "child-form", source: "system", to: child.pane)
-        creator.send(.stop, session: "child-form", message: "Built.", shells: [:], to: child.pane)
+        creator.send(.userPromptSubmit, source: "system", to: child.pane)
+        creator.send(.stop, message: "Built.", shells: [:], to: child.pane)
         #expect(creator.sent(await next.value) == report("Workspace \(child.name) finished:\nBuilt."))
     }
 
@@ -215,10 +221,10 @@ struct WorkspaceReportsTests {
         let child = try await child(of: creator)
         creator.send(.stop)
         let wait = await creator.waitForReports()
-        creator.send(.stop, session: "child-form", message: "Waiting for a.", shells: ["a": "test a"], to: child.pane)
+        creator.send(.stop, message: "Waiting for a.", shells: ["a": "test a"], to: child.pane)
         let answer = try #require(await wait.value)
-        creator.send(.userPromptSubmit, session: "child-form", source: "system", to: child.pane)
-        creator.send(.stop, session: "child-form", message: "Waiting for b.", shells: ["b": "test b"], to: child.pane)
+        creator.send(.userPromptSubmit, source: "system", to: child.pane)
+        creator.send(.stop, message: "Waiting for b.", shells: ["b": "test b"], to: child.pane)
         #expect(await eventually { creator.store.workspaceReports.values.first?.report.text == "Waiting for b." })
         answer.settle(false)
 
@@ -242,8 +248,8 @@ struct WorkspaceReportsTests {
             ["b": "test b", "c": "test c"], ["b": "test b", "c": "test c"], ["c": "test c"], ["c": "test c"], [:],
         ]
         for (index, shells) in turns.enumerated() {
-            if index > 0 { creator.send(.userPromptSubmit, session: "child-form", source: "system", to: child.pane) }
-            creator.send(.stop, session: "child-form", message: "Turn \(index).", shells: shells, to: child.pane)
+            if index > 0 { creator.send(.userPromptSubmit, source: "system", to: child.pane) }
+            creator.send(.stop, message: "Turn \(index).", shells: shells, to: child.pane)
             #expect(await eventually { creator.store.workspaceReports.values.first?.report.text == "Turn \(index)." })
             // Answered, the wait is gone: the creator is woken and its next Stop waits again.
             guard creator.store.reportWaits[creator.pane.id] == nil else { continue }
@@ -260,7 +266,7 @@ struct WorkspaceReportsTests {
         #expect(await eventually { child.pane.command != nil })
         creator.send(.stop)
         let wait = await creator.waitForReports()
-        creator.send(.stop, session: "child-form", message: "Paused.", shells: ["b1": "make"], to: child.pane)
+        creator.send(.stop, message: "Paused.", shells: ["b1": "make"], to: child.pane)
         #expect(creator.sent(await wait.value) == paused(child, "Paused."))
         let next = await takeUp(creator)
 
@@ -280,7 +286,7 @@ struct WorkspaceReportsTests {
         let child = try await child(of: creator)
         creator.send(.stop)
         let wait = await creator.waitForReports()
-        creator.send(.stop, session: "child-form", message: "Paused.", shells: ["b1": "make"], to: child.pane)
+        creator.send(.stop, message: "Paused.", shells: ["b1": "make"], to: child.pane)
         #expect(creator.sent(await wait.value) == paused(child, "Paused."))
         let next = await takeUp(creator)
 
@@ -299,7 +305,7 @@ struct WorkspaceReportsTests {
         child.pane.processID = 4242
         creator.send(.stop)
         let wait = await creator.waitForReports()
-        creator.send(.stop, session: "child-form", message: "Paused.", shells: ["b1": "npm run dev"], to: child.pane)
+        creator.send(.stop, message: "Paused.", shells: ["b1": "npm run dev"], to: child.pane)
         #expect(creator.sent(await wait.value) == paused(child, "Paused."))
         let next = await takeUp(creator)
 
@@ -321,7 +327,6 @@ struct WorkspaceReportsTests {
         probe.serving.withLock { $0 = ["Scripts/check.sh"] }
         creator.send(
             .stop,
-            session: "child-form",
             message: "I'll go on once check.sh ends.",
             shells: ["b1": "Scripts/check.sh"],
             to: child.pane
@@ -335,8 +340,8 @@ struct WorkspaceReportsTests {
         #expect(child.pane.statusWord == "waiting · 1 shell")
         #expect(creator.store.reportWaits[creator.pane.id] != nil)
 
-        creator.send(.userPromptSubmit, session: "child-form", source: "system", to: child.pane)
-        creator.send(.stop, session: "child-form", message: "All checks pass.", shells: [:], to: child.pane)
+        creator.send(.userPromptSubmit, source: "system", to: child.pane)
+        creator.send(.stop, message: "All checks pass.", shells: [:], to: child.pane)
         #expect(creator.sent(await next.value) == report("Workspace \(child.name) finished:\nAll checks pass."))
     }
 
@@ -347,7 +352,7 @@ struct WorkspaceReportsTests {
         creator.send(.stop)
         let wait = await creator.waitForReports()
 
-        creator.send(.stop, session: "child-form", message: "Form built.\n\nAll 12 tests pass.", to: child.pane)
+        creator.send(.stop, message: "Form built.\n\nAll 12 tests pass.", to: child.pane)
         #expect(
             creator.sent(await wait.value)
                 == report("Workspace \(child.name) finished:\nForm built.\n\nAll 12 tests pass.")
@@ -368,15 +373,15 @@ struct WorkspaceReportsTests {
         let child = try await child(of: creator)
         creator.send(.stop)
         let wait = await creator.waitForReports()
-        creator.send(.stop, session: "child-form", message: "Which colour?", to: child.pane)
+        creator.send(.stop, message: "Which colour?", to: child.pane)
         #expect(creator.sent(await wait.value) == report("Workspace \(child.name) finished:\nWhich colour?"))
         let next = await takeUp(creator)
         #expect(await eventually { creator.pane.displayStatus == .done })
 
         // The user answers the child: it works again and holds its creator, whose hook still waits.
-        creator.send(.userPromptSubmit, session: "child-form", source: "user", to: child.pane)
+        creator.send(.userPromptSubmit, source: "user", to: child.pane)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
-        creator.send(.stop, session: "child-form", message: "Blue it is.", to: child.pane)
+        creator.send(.stop, message: "Blue it is.", to: child.pane)
         #expect(creator.sent(await next.value) == report("Workspace \(child.name) finished:\nBlue it is."))
         #expect(creator.pane.displayStatus == .waiting(agents: 0, workspaces: 1))
     }
@@ -393,7 +398,7 @@ struct WorkspaceReportsTests {
         #expect(await eventually { creator.store.reportWaits.isEmpty })
         #expect(creator.pane.displayStatus == .waiting(agents: 0, workspaces: 1))
 
-        creator.send(.stop, session: "child-form", message: "Form built.", to: child.pane)
+        creator.send(.stop, message: "Form built.", to: child.pane)
         #expect(await eventually { creator.pane.displayStatus == .done })
         #expect(creator.project.unseenEvent(of: creator.tab) == .done)
     }
@@ -421,9 +426,9 @@ struct WorkspaceReportsTests {
         #expect(entry.report.outcome == .interrupted)
 
         let next = await takeUp(creator)
-        creator.send(.userPromptSubmit, session: "child-form", source: "user", to: child.pane)
+        creator.send(.userPromptSubmit, source: "user", to: child.pane)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
-        creator.send(.stop, session: "child-form", message: "Form built.", to: child.pane)
+        creator.send(.stop, message: "Form built.", to: child.pane)
         #expect(creator.sent(await next.value) == report("Workspace \(child.name) finished:\nForm built."))
     }
 
@@ -431,7 +436,7 @@ struct WorkspaceReportsTests {
     func continuedChildWithoutWake() async throws {
         let creator = try await creator()
         let child = try await child(of: creator)
-        creator.send(.stop, session: "child-form", message: "Which colour?", to: child.pane)
+        creator.send(.stop, message: "Which colour?", to: child.pane)
         #expect(await eventually { creator.pane.holdingWorkspaces == 0 })
         // Esc: the registry makes the creator idle mid-turn, with no Stop and so no hook waiting.
         let session = try #require(creator.pane.sessionID)
@@ -440,10 +445,10 @@ struct WorkspaceReportsTests {
         ])
         #expect(creator.pane.displayStatus == .idle)
 
-        creator.send(.userPromptSubmit, session: "child-form", source: "user", to: child.pane)
+        creator.send(.userPromptSubmit, source: "user", to: child.pane)
         #expect(await eventually { creator.pane.holdingWorkspaces == 1 })
         #expect(creator.pane.displayStatus == .idle)
-        creator.send(.stop, session: "child-form", message: "Blue it is.", to: child.pane)
+        creator.send(.stop, message: "Blue it is.", to: child.pane)
         #expect(await eventually { creator.pane.holdingWorkspaces == 0 })
 
         creator.send(.userPromptSubmit, source: "user")
@@ -470,17 +475,18 @@ struct WorkspaceReportsTests {
         #expect(await eventually { creator.project.creatingWorkspaces.isEmpty })
         let workspace = try #require(creator.project.workspaces.first { !earlier.contains($0.path) })
         let agent = try #require(creator.project.tabs(for: workspace).first?.agentPane)
+        #expect(await eventually { agent.command != nil })
 
-        creator.send(.sessionStart, session: "child-form", source: "startup", to: agent)
+        creator.send(.sessionStart, source: "startup", to: agent)
         try await Task.sleep(for: .milliseconds(100))
         #expect(creator.store.waitsForReports(creator.pane))
-        creator.send(.userPromptSubmit, session: "child-form", source: "user", to: agent)
-        creator.send(.stop, session: "child-form", message: "Form built.", to: agent)
+        creator.send(.userPromptSubmit, source: "user", to: agent)
+        creator.send(.stop, message: "Form built.", to: agent)
         let name = creator.project.toolName(of: workspace)
         #expect(creator.sent(await wait.value) == report("Workspace \(name) finished:\nForm built."))
     }
 
-    /// Has the agent in `pane` make workspace `name` and returns its agent, not started yet.
+    /// Has the agent in `pane` make workspace `name` and returns its agent, launched but not started yet.
     private func spawn(_ name: String, by pane: PaneModel, of creator: Creator) async throws -> PaneModel {
         let earlier = Set(creator.project.workspaces.map(\.path))
         let result = await AgentWorkspaceBroker(app: creator.store).call(
@@ -491,7 +497,9 @@ struct WorkspaceReportsTests {
         #expect(!result.isError, "\(result.text)")
         #expect(await eventually { creator.project.creatingWorkspaces.isEmpty })
         let workspace = try #require(creator.project.workspaces.first { !earlier.contains($0.path) })
-        return try #require(creator.project.tabs(for: workspace).first?.agentPane)
+        let agent = try #require(creator.project.tabs(for: workspace).first?.agentPane)
+        #expect(await eventually { agent.command != nil })
+        return agent
     }
 
     @Test("A child whose own child finishes holds its creator until it is woken with that report and ends its turn")
@@ -499,19 +507,19 @@ struct WorkspaceReportsTests {
         let creator = try await creator()
         let child = try await child(of: creator)
         let grandchild = try await spawn("grid", by: child.pane, of: creator)
-        creator.send(.userPromptSubmit, session: "child-grid", source: "user", to: grandchild)
-        creator.send(.stop, session: "child-form", message: "Made grid, waiting.", to: child.pane)
+        creator.send(.userPromptSubmit, source: "user", to: grandchild)
+        creator.send(.stop, message: "Made grid, waiting.", to: child.pane)
         let childWait = Task { await creator.store.waitForReports(ofAgent: child.pane.agentID) }
         #expect(await eventually { creator.store.reportWaits[child.pane.id] != nil })
         creator.send(.stop)
         let wait = await creator.waitForReports()
 
-        creator.send(.stop, session: "child-grid", message: "Grid built.", to: grandchild)
+        creator.send(.stop, message: "Grid built.", to: grandchild)
         #expect(creator.sent(await childWait.value)?.contains("Grid built.") == true)
         try await Task.sleep(for: .milliseconds(100))
         #expect(creator.store.waitsForReports(creator.pane))
-        creator.send(.userPromptSubmit, session: "child-form", source: "system", to: child.pane)
-        creator.send(.stop, session: "child-form", message: "Form built on the grid.", to: child.pane)
+        creator.send(.userPromptSubmit, source: "system", to: child.pane)
+        creator.send(.stop, message: "Form built on the grid.", to: child.pane)
         #expect(creator.sent(await wait.value) == report("Workspace \(child.name) finished:\nForm built on the grid."))
     }
 
@@ -524,18 +532,18 @@ struct WorkspaceReportsTests {
         creator.store.handle(
             ClaudeHookEvent(
                 name: .postToolUse,
-                sessionID: "child-form",
+                sessionID: child.pane.hookSession,
                 agentID: child.pane.agentID,
                 toolName: "Bash",
                 startedTaskID: "b1"
             )
         )
-        creator.send(.stop, session: "child-form", message: "Tests started.", shells: [:], to: child.pane)
+        creator.send(.stop, message: "Tests started.", shells: [:], to: child.pane)
         try await Task.sleep(for: .milliseconds(100))
         #expect(child.pane.status == .waiting(agents: 0))
         #expect(creator.store.waitsForReports(creator.pane))
-        creator.send(.userPromptSubmit, session: "child-form", source: "system", to: child.pane)
-        creator.send(.stop, session: "child-form", message: "All tests pass.", shells: [:], to: child.pane)
+        creator.send(.userPromptSubmit, source: "system", to: child.pane)
+        creator.send(.stop, message: "All tests pass.", shells: [:], to: child.pane)
         #expect(creator.sent(await wait.value) == report("Workspace \(child.name) finished:\nAll tests pass."))
     }
 
@@ -549,13 +557,13 @@ struct WorkspaceReportsTests {
         creator.store.handle(
             ClaudeHookEvent(
                 name: .postToolUse,
-                sessionID: "child-form",
+                sessionID: child.pane.hookSession,
                 agentID: child.pane.agentID,
                 toolName: "Bash",
                 startedTaskID: "b1"
             )
         )
-        creator.send(.stop, session: "child-form", message: "Read the tests' output.", shells: [:], to: child.pane)
+        creator.send(.stop, message: "Read the tests' output.", shells: [:], to: child.pane)
         #expect(creator.sent(await wait.value) == report("Workspace \(child.name) finished:\nRead the tests' output."))
     }
 
@@ -563,7 +571,7 @@ struct WorkspaceReportsTests {
     func deletedChildReportKept() async throws {
         let creator = try await creator()
         let child = try await child(of: creator)
-        creator.send(.stop, session: "child-form", message: "Merged and done.", to: child.pane)
+        creator.send(.stop, message: "Merged and done.", to: child.pane)
         #expect(await eventually { creator.store.workspaceReports.count == 1 })
         let workspace = try #require(creator.project.workspaces.first { $0.path == child.pane.directory })
         if let tab = creator.project.tab(of: child.pane) { creator.project.removeTab(tab) }
@@ -588,7 +596,7 @@ struct WorkspaceReportsTests {
         #expect(child.pane.status == .idle)
         // The count of the idle child, before its Stop.
         try await Task.sleep(for: .milliseconds(100))
-        creator.send(.stop, session: "child-form", message: "Form built.", to: child.pane)
+        creator.send(.stop, message: "Form built.", to: child.pane)
         #expect(creator.sent(await wait.value) == report("Workspace \(child.name) finished:\nForm built."))
     }
 
@@ -597,8 +605,7 @@ struct WorkspaceReportsTests {
         let creator = try await creator()
         creator.store.promptGrace = .milliseconds(100)
         let agent = try await spawn("form", by: creator.pane, of: creator)
-        #expect(await eventually { agent.command != nil })
-        creator.send(.sessionStart, session: "child-form", source: "startup", to: agent)
+        creator.send(.sessionStart, source: "startup", to: agent)
         #expect(creator.pane.holdingWorkspaces == 1)
         #expect(await eventually { creator.pane.holdingWorkspaces == 0 })
         #expect(!agent.isStarting)
@@ -612,15 +619,15 @@ struct WorkspaceReportsTests {
         creator.send(.stop)
         let wait = await creator.waitForReports()
 
-        creator.send(.permissionRequest, session: "child-form", to: form.pane)
+        creator.send(.permissionRequest, to: form.pane)
         #expect(form.pane.displayStatus == .needsYou)
-        creator.send(.stop, session: "child-search", message: "Search works.", to: search.pane)
+        creator.send(.stop, message: "Search works.", to: search.pane)
         // Search's report comes from a count that saw form's question too: that did not end form's work.
         #expect(creator.sent(await wait.value) == report("Workspace \(search.name) finished:\nSearch works."))
         #expect(creator.store.workspaceReports.count == 1)
 
         let next = await creator.waitForReports()
-        creator.send(.stop, session: "child-form", message: "Done after asking.", to: form.pane)
+        creator.send(.stop, message: "Done after asking.", to: form.pane)
         #expect(creator.sent(await next.value) == report("Workspace \(form.name) finished:\nDone after asking."))
     }
 
@@ -631,7 +638,7 @@ struct WorkspaceReportsTests {
         creator.send(.stop)
         let wait = await creator.waitForReports()
 
-        creator.send(.stopFailure, session: "child-form", message: "Half done.", error: "rate_limit", to: child.pane)
+        creator.send(.stopFailure, message: "Half done.", error: "rate_limit", to: child.pane)
         #expect(
             creator.sent(await wait.value)
                 == report("Workspace \(child.name) ended in error:\nHalf done.\n\nError: rate_limit details")
@@ -647,7 +654,7 @@ struct WorkspaceReportsTests {
         let child = try await child(of: creator)
         creator.send(.stop)
         let wait = await creator.waitForReports()
-        creator.send(.stopFailure, session: "child-form", message: "Half done.", error: "rate_limit", to: child.pane)
+        creator.send(.stopFailure, message: "Half done.", error: "rate_limit", to: child.pane)
         #expect(creator.sent(await wait.value) != nil)
 
         creator.send(.userPromptSubmit, source: "system")
@@ -662,9 +669,9 @@ struct WorkspaceReportsTests {
         let creator = try await creator()
         let form = try await child(of: creator, name: "form")
         let search = try await child(of: creator, name: "search")
-        creator.send(.stop, session: "child-search", message: "Search works.", to: search.pane)
+        creator.send(.stop, message: "Search works.", to: search.pane)
         #expect(await eventually { creator.store.workspaceReports.count == 1 })
-        creator.send(.stop, session: "child-form", message: "Form built.", to: form.pane)
+        creator.send(.stop, message: "Form built.", to: form.pane)
         #expect(await eventually { creator.pane.holdingWorkspaces == 0 })
 
         creator.send(.stop)
@@ -690,7 +697,7 @@ struct WorkspaceReportsTests {
         #expect(creator.sent(await wait.value) == nil)
         #expect(creator.store.reportWaits.isEmpty)
 
-        creator.send(.stop, session: "child-form", message: "Form built.", to: child.pane)
+        creator.send(.stop, message: "Form built.", to: child.pane)
         #expect(await eventually { creator.store.workspaceReports.count == 1 })
         creator.send(.stop)
         #expect(
@@ -720,20 +727,20 @@ struct WorkspaceReportsTests {
         let search = try await child(of: creator, name: "search")
         creator.send(.stop)
         creator.send(.sessionEnd, reason: "clear")
-        creator.send(.sessionStart, session: "s2", source: "clear")
-        #expect(creator.pane.sessionID == "s2")
+        creator.send(.sessionStart, session: clearedSession, source: "clear")
+        #expect(creator.pane.sessionID == clearedSession)
         let wait = await creator.waitForReports()
-        creator.send(.stop, session: "child-form", message: "Form built.", to: form.pane)
+        creator.send(.stop, message: "Form built.", to: form.pane)
         #expect(creator.sent(await wait.value) == report("Workspace \(form.name) finished:\nForm built."))
 
         // Search finishes while the creator works; a /clear then starts a session that gets it.
-        creator.send(.userPromptSubmit, session: "s2", source: "user")
-        creator.send(.stop, session: "child-search", message: "Search works.", to: search.pane)
+        creator.send(.userPromptSubmit, session: clearedSession, source: "user")
+        creator.send(.stop, message: "Search works.", to: search.pane)
         #expect(await eventually { creator.store.workspaceReports.values.contains { $0.delivery == .pending } })
         let context = await creator.store.sessionStartContext(
             forAgent: creator.pane.agentID,
             event: .sessionStart,
-            session: "s3",
+            session: nextSession,
             reason: .clear
         )
         #expect(context == report("Workspace \(search.name) finished:\nSearch works."))
@@ -746,21 +753,21 @@ struct WorkspaceReportsTests {
         let child = try await child(of: creator)
         creator.send(.stop)
         creator.project.removeTab(creator.tab)
-        creator.send(.stop, session: "child-form", message: "Form built.", to: child.pane)
+        creator.send(.stop, message: "Form built.", to: child.pane)
         #expect(await eventually { creator.store.workspaceReports.count == 1 })
 
         let resumed = try #require(creator.project.newTab(.claude).agentPane)
         let startup = await creator.store.sessionStartContext(
             forAgent: resumed.agentID,
             event: .sessionStart,
-            session: "s9",
+            session: strangerSession,
             reason: .startup
         )
         #expect(startup == nil)
         let context = await creator.store.sessionStartContext(
             forAgent: resumed.agentID,
             event: .sessionStart,
-            session: "s1",
+            session: creator.session,
             reason: .resume
         )
         #expect(context == report("Workspace \(child.name) finished:\nForm built."))
@@ -768,7 +775,7 @@ struct WorkspaceReportsTests {
         let again = await creator.store.sessionStartContext(
             forAgent: resumed.agentID,
             event: .sessionStart,
-            session: "s1",
+            session: creator.session,
             reason: .compact
         )
         #expect(again == nil)
@@ -788,7 +795,7 @@ struct WorkspaceReportsTests {
         )
         #expect(!before.text.contains("\"result\""), "\(before.text)")
 
-        creator.send(.stop, session: "child-form", message: "Form built.", to: child.pane)
+        creator.send(.stop, message: "Form built.", to: child.pane)
         #expect(await eventually { creator.store.workspaceReports.count == 1 })
         let status = await broker.call(
             tool: DrakkarMCPTools.workspaceStatus,
@@ -822,17 +829,18 @@ struct WorkspaceReportsTests {
         let workspace = try #require(creator.project.workspaces.first { !earlier.contains($0.path) })
         let tab = try #require(creator.project.tabs(for: workspace).first)
         let agent = try #require(tab.agentPane)
+        #expect(await eventually { agent.command != nil })
         // Up, its prompt not submitted yet: it still starts.
-        creator.send(.sessionStart, session: "child-form", to: agent)
+        creator.send(.sessionStart, to: agent)
         try await Task.sleep(for: .milliseconds(100))
         #expect(creator.pane.holdingWorkspaces == 1)
         // Gone idle without a turn.
-        creator.send(.sessionEnd, session: "child-form", to: agent)
+        creator.send(.sessionEnd, to: agent)
         // The count that released the creator made the reports first.
         #expect(await eventually { creator.pane.holdingWorkspaces == 0 })
         #expect(creator.store.workspaceReports.isEmpty)
 
-        creator.send(.userPromptSubmit, session: "child-form", source: "user", to: agent)
+        creator.send(.userPromptSubmit, source: "user", to: agent)
         #expect(await eventually { creator.pane.holdingWorkspaces == 1 })
         creator.project.removeTab(tab)
         #expect(await eventually { creator.store.workspaceReports.count == 1 })
@@ -959,7 +967,7 @@ struct WorkspaceReportsTests {
         let child = try await child(of: creator)
         creator.send(.stop)
         let wait = await creator.waitForReports()
-        creator.send(.stop, session: "child-form", message: "Form built.", to: child.pane)
+        creator.send(.stop, message: "Form built.", to: child.pane)
         let answer = try #require(await wait.value)
         // On its way: no other request gets it meanwhile.
         #expect(creator.store.takeReports(for: creator.pane) == nil)
@@ -969,7 +977,7 @@ struct WorkspaceReportsTests {
         let context = await creator.store.sessionStartContext(
             forAgent: creator.pane.agentID,
             event: .sessionStart,
-            session: "s1",
+            session: creator.session,
             reason: .resume
         )
         #expect(context == report("Workspace \(child.name) finished:\nForm built."))
@@ -982,7 +990,7 @@ struct WorkspaceReportsTests {
         let child = try await child(of: creator)
         creator.send(.stop)
         let wait = await creator.waitForReports()
-        creator.send(.stop, session: "child-form", message: "Form built.", to: child.pane)
+        creator.send(.stop, message: "Form built.", to: child.pane)
         #expect(creator.sent(await wait.value) != nil)
         // The count that answered the wait kept the release from making it done.
         #expect(creator.pane.displayStatus == .waiting(agents: 0, workspaces: 1))
@@ -1001,7 +1009,7 @@ struct WorkspaceReportsTests {
         let child = try await child(of: creator)
         creator.send(.stop)
         let wait = await creator.waitForReports()
-        creator.send(.stop, session: "child-form", message: "Form built.", to: child.pane)
+        creator.send(.stop, message: "Form built.", to: child.pane)
         #expect(creator.sent(await wait.value) != nil)
         #expect(await eventually { creator.pane.displayStatus == .done })
         #expect(creator.project.unseenEvent(of: creator.tab) == .done)
@@ -1009,11 +1017,11 @@ struct WorkspaceReportsTests {
         // The next turn's report never reaches the hook: the creator is done at once.
         creator.store.agentWakeGrace = .seconds(60)
         creator.send(.userPromptSubmit, source: "user")
-        creator.send(.userPromptSubmit, session: "child-form", source: "user", to: child.pane)
+        creator.send(.userPromptSubmit, source: "user", to: child.pane)
         #expect(await eventually { creator.pane.holdingWorkspaces == 1 })
         creator.send(.stop)
         let again = await creator.waitForReports()
-        creator.send(.stop, session: "child-form", message: "Form fixed.", to: child.pane)
+        creator.send(.stop, message: "Form fixed.", to: child.pane)
         let answer = try #require(await again.value)
         answer.settle(false)
         #expect(await eventually { creator.pane.displayStatus == .done })

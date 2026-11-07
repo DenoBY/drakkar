@@ -137,7 +137,9 @@ struct ClosePaneTests {
         let tab = project.newTab(.shell)
         let agent = try #require(project.split(.sideBySide, kind: .claude, in: tab))
         #expect(await eventually { agent.command != nil })
-        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s", agentID: agent.agentID))
+        harness.store.handle(
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: agent.hookSession, agentID: agent.agentID)
+        )
         var settings = harness.store.settings
         settings.askBeforeClosingRunningPane = false
         await harness.store.saveSettings(settings)
@@ -155,7 +157,9 @@ struct ClosePaneTests {
         let tab = project.newTab(.shell)
         let agent = try #require(project.split(.sideBySide, kind: .claude, in: tab))
         #expect(await eventually { agent.command != nil })
-        harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "s", agentID: agent.agentID))
+        harness.store.handle(
+            ClaudeHookEvent(name: .userPromptSubmit, sessionID: agent.hookSession, agentID: agent.agentID)
+        )
         project.requestCloseFocusedPane(.prompt)
         #expect(project.dialog == .close(CloseRequest(tabIDs: [tab.id], paneID: agent.id)))
         let moved = try #require(project.move(agent, to: .newTabAfter(tab.id)))
@@ -207,7 +211,7 @@ struct ClosePaneTests {
         let tab = project.newTab(.shell)
         let agent = try #require(project.split(.sideBySide, kind: .claude, in: tab))
         #expect(await eventually { agent.command != nil })
-        harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: "s", agentID: agent.agentID))
+        harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: agent.hookSession, agentID: agent.agentID))
         #expect(await eventually { !agent.displayStatus.isBusy })
         project.requestCloseFocusedPane(.program(pid: nil))
         #expect(project.dialog == nil)

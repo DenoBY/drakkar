@@ -450,7 +450,8 @@ enum ConflictChoicesScenario {
         )
         let name = workspace.name
         try await s.prepare("claude in \(name) starts and waits (SessionStart)") {
-            s.app.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "choices", agentID: pane.agentID))
+            let session = try s.found(pane.sessionID, "the session Drakkar started claude with")
+            s.app.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
         }
         let main = try await s.prepare(
             "claude deletes \(oldDocs) and changes \(notes) in \(name); main changes \(oldDocs) and deletes \(notes)"

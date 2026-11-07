@@ -1,5 +1,6 @@
 import DrakkarCore
 import DrakkarServices
+import Foundation
 
 @testable import DrakkarState
 
@@ -40,5 +41,19 @@ extension SubagentActivity {
     func unstartedAgent(of marker: DrakkarWorktreeMarker, endingTurn hook: ClaudeHookEvent) -> String? {
         var translator = ClaudeHookTranslator()
         return translator.translate(hook).flatMap { unstartedAgent(of: marker, endingTurn: $0) }
+    }
+}
+
+extension PaneModel {
+    /// The session the pane's agent runs, which its hooks carry: the one Drakkar launched it with, or the one
+    /// a `/clear` or a resume moved it to; empty while it has none.
+    var hookSession: String { sessionID ?? "" }
+}
+
+extension ProjectStore {
+    /// A claude tab on the main checkout whose agent Drakkar launches on the new session `session`, a
+    /// lowercase UUID as Drakkar writes it: hook inputs written ahead of time carry it.
+    func newClaudeTab(session: String) -> TabModel {
+        addTab(in: main.path, kind: .claude, start: .new(sessionID: UUID(uuidString: session) ?? UUID()))
     }
 }

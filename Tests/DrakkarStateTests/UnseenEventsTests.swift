@@ -103,16 +103,19 @@ struct UnseenRingTests {
         let second = project.newTab(.claude)
         let shell = project.newTab(.shell)
         harness.store.keyWindowID = harness.store.window(of: project)?.id
-        for (index, tab) in [first, second].enumerated() {
+        for tab in [first, second] {
             let pane = try #require(tab.agentPane)
-            harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s\(index)", agentID: pane.agentID))
+            #expect(await eventually { pane.command != nil })
+            harness.store.handle(
+                ClaudeHookEvent(name: .sessionStart, sessionID: pane.hookSession, agentID: pane.agentID)
+            )
         }
         return Agents(project: project, first: first, second: second, shell: shell)
     }
 
     private func send(_ harness: Harness, _ name: ClaudeHookEvent.Name, to pane: PaneModel, error: String? = nil) {
         harness.store.handle(
-            ClaudeHookEvent(name: name, sessionID: pane.sessionID ?? "s", agentID: pane.agentID, error: error)
+            ClaudeHookEvent(name: name, sessionID: pane.hookSession, agentID: pane.agentID, error: error)
         )
     }
 
@@ -262,7 +265,8 @@ struct UnseenRingTests {
         let project = await harness.open()
         let tab = project.newTab(.claude)
         let pane = try #require(tab.agentPane)
-        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "s", agentID: pane.agentID))
+        #expect(await eventually { pane.command != nil })
+        harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: pane.hookSession, agentID: pane.agentID))
         // The window is not key: the user does not see the tab in front.
         harness.store.keyWindowID = nil
         finish(harness, pane)
@@ -288,7 +292,7 @@ struct UnseenRingTests {
         harness.store.handle(
             ClaudeHookEvent(
                 name: .userPromptSubmit,
-                sessionID: "s1",
+                sessionID: pane.hookSession,
                 agentID: pane.agentID,
                 sessionTitle: "Token refresh"
             )
