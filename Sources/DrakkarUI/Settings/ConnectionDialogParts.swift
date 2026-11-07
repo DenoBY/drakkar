@@ -426,14 +426,18 @@ final class ConnectionFingerprint: Surface, DialogBody {
 final class ConnectionNamesList: FlippedView, DialogBody {
     private var rows: [Surface] = []
 
-    /// Creates the list of `names`.
-    init(names: [String]) {
+    /// Creates the list of `names`, each with its muted detail at the right when `details` gives one.
+    init(names: [String], details: [String] = []) {
         super.init(frame: .zero)
-        for name in names {
+        for (index, name) in names.enumerated() {
             let row = Surface()
             row.dividers = [.top]
-            let label = TextLabel(name, font: Typography.row, color: Theme.Color.textPrimary)
-            row.addSubview(label)
+            row.addSubview(TextLabel(name, font: Typography.row, color: Theme.Color.textPrimary))
+            if details.indices.contains(index) {
+                let detail = TextLabel(details[index], font: Typography.row, color: Theme.Color.textMuted)
+                detail.alignment = .right
+                row.addSubview(detail)
+            }
             addSubview(row)
             rows.append(row)
         }
@@ -453,9 +457,16 @@ final class ConnectionNamesList: FlippedView, DialogBody {
         for (index, row) in rows.enumerated() {
             let height = ConnectionDialogMetrics.listRowHeight
             row.frame = NSRect(x: 0, y: CGFloat(index) * height, width: bounds.width, height: height)
-            if let label = row.subviews.compactMap({ $0 as? TextLabel }).first {
-                row.place(label, x: 0, height: height, width: bounds.width)
+            let labels = row.subviews.compactMap { $0 as? TextLabel }
+            guard let name = labels.first else { continue }
+            guard let detail = labels.dropFirst().first else {
+                row.place(name, x: 0, height: height, width: bounds.width)
+                continue
             }
+            let detailWidth = min(ceil(detail.fittingSize.width), bounds.width / 2)
+            let gap = DesignTokens.Space.s8
+            row.place(name, x: 0, height: height, width: bounds.width - detailWidth - gap)
+            row.place(detail, x: bounds.width - detailWidth, height: height, width: detailWidth)
         }
     }
 }

@@ -135,7 +135,8 @@ package enum AutomationMCPTools {
             MCPTool(
                 name: connectionSave,
                 description: "Propose a connection for automations: an MCP server, an SSH host or a named secret. "
-                    + "Connections are shared by every project, so it is only a proposal: it is saved in a file on "
+                    + "Connections are shared by every project, but for a folder the user bound to one project, so it "
+                    + "is only a proposal: it is saved in a file on "
                     + "this Mac and neither its new nor its old version changes anything until the user clicks Allow "
                     + "in Settings › Connections. A secret's value never goes through you, the agent: write "
                     + "${NAME} in its place and ask the user to set the value there; anything else in `env` or "
@@ -151,7 +152,8 @@ package enum AutomationMCPTools {
             MCPTool(
                 name: connectionList,
                 description: "List the connections automations can use, in the order of the user's list in Settings › "
-                    + "Connections: name, kind, where it points, whether it waits "
+                    + "Connections; a folder the user bound to another project than yours is not there for you, the "
+                    + "agent. For each: name, kind, where it points, whether it waits "
                     + "for the user's Allow, the names of its secrets and whether each has a value; `folder` is the "
                     + "folder it is in, if any, and then its name is <folder>.<name>. `tools` lists what "
                     + "it last offered and is there only for a connection checked since Drakkar started; this call "

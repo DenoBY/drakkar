@@ -93,6 +93,8 @@ enum ConnectionsMetrics {
     static let emptyButtonsTop = Scale.length(10)
     static let nameTop = Scale.length(4)
     static let actionButtonPadding = Scale.length(10)
+    /// The sides of a folder's project chip, `padding: 0 5px`.
+    static let chipInset = Scale.length(5)
 }
 
 enum ConnectionMenu {
@@ -241,7 +243,14 @@ struct SettingsConnectionsPage: View {
             if let naming = state.folderNaming, naming.folder == name {
                 ConnectionFolderNameRow(model: model, naming: naming)
             } else {
-                ConnectionFolderRow(model: model, name: name, count: count, isExpanded: isExpanded, drag: dragHandlers)
+                ConnectionFolderRow(
+                    model: model,
+                    name: name,
+                    count: count,
+                    project: store.snapshot.project(ofFolder: name).map(store.projectName(at:)),
+                    isExpanded: isExpanded,
+                    drag: dragHandlers
+                )
             }
         case .newFolder:
             if let naming = state.folderNaming { ConnectionFolderNameRow(model: model, naming: naming) }
@@ -452,7 +461,11 @@ struct SettingsConnectionsPage: View {
                 folder: store.snapshot.folder(of: name)
             )
         case .folder(let name):
-            return folders.contains { $0.name == name } ? Self.folderMenuItems : nil
+            guard folders.contains(where: { $0.name == name }) else { return nil }
+            return Self.folderMenuItems(
+                projects: model.folderProjects(of: name),
+                bound: store.snapshot.project(ofFolder: name)
+            )
         }
     }
 
@@ -504,17 +517,39 @@ struct SettingsConnectionsPage: View {
     private static let moveItemPrefix = "move:"
     private static let unfileItem = "unfile"
 
-    /// The items of a folder's menu: what it holds stays when it goes, so it goes without asking.
-    static let folderMenuItems = [
-        SettingsMenuItem(id: "renameFolder", label: "Rename", icon: Icon.pencil.pathData),
-        SettingsMenuItem(
-            id: "deleteFolder",
-            label: "Delete",
-            isDanger: true,
-            startsSection: true,
-            icon: Icon.trash.pathData
-        ),
-    ]
+    /// The items of a folder's menu: the projects it can be bound to, the current one ticked; what it holds stays when
+    /// it goes, so it goes without asking.
+    ///
+    /// - Parameters:
+    ///   - projects: The projects the menu offers, in its order.
+    ///   - bound: The folder of the project it is bound to, `nil` for every project.
+    /// - Returns: The items.
+    static func folderMenuItems(projects: [ConnectionFolderProject], bound: String?) -> [SettingsMenuItem] {
+        var items = [
+            SettingsMenuItem(id: "renameFolder", label: "Rename", icon: Icon.pencil.pathData),
+            SettingsMenuItem(id: "projectHead", label: "Project", startsSection: true, isHeader: true),
+            SettingsMenuItem(id: Self.projectItemPrefix, label: "All projects", isCurrent: bound == nil),
+        ]
+        items += projects.map { project in
+            SettingsMenuItem(
+                id: Self.projectItemPrefix + project.path,
+                label: project.name,
+                isCurrent: project.path == bound
+            )
+        }
+        items.append(
+            SettingsMenuItem(
+                id: "deleteFolder",
+                label: "Delete",
+                isDanger: true,
+                startsSection: true,
+                icon: Icon.trash.pathData
+            )
+        )
+        return items
+    }
+
+    private static let projectItemPrefix = "project:"
 
     private func pick(_ id: String, on target: ConnectionContextMenu.Target) {
         model.openMenu = nil
@@ -524,6 +559,11 @@ struct SettingsConnectionsPage: View {
             guard let entry = store.entry(named: name) else { return }
             pick(id, on: entry)
         case .folder(let name):
+            if id.hasPrefix(Self.projectItemPrefix) {
+                let path = String(id.dropFirst(Self.projectItemPrefix.count))
+                model.bindConnectionFolder(name, to: path.isEmpty ? nil : path)
+                return
+            }
             switch id {
             case "renameFolder": state.folderNaming = ConnectionFolderNaming(folder: name, name: name)
             case "deleteFolder": model.deleteConnectionFolder(name)
@@ -773,6 +813,15 @@ extension SettingsModel {
         connectionsPage.contextMenu = ConnectionContextMenu(
             target: .connection(name),
             point: CGPoint(x: ConnectionsMetrics.listWidth / 2, y: ConnectionsMetrics.rowHeight * 4)
+        )
+        openMenu = ConnectionMenu.row
+    }
+
+    /// Opens the menu of a folder as a right click on its header does.
+    package func openConnectionFolderMenu(of folder: String) {
+        connectionsPage.contextMenu = ConnectionContextMenu(
+            target: .folder(folder),
+            point: CGPoint(x: ConnectionsMetrics.listWidth / 2, y: ConnectionsMetrics.rowHeight * 2)
         )
         openMenu = ConnectionMenu.row
     }

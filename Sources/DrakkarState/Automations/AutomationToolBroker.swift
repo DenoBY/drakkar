@@ -27,6 +27,11 @@ final class AutomationToolBroker {
         let author: AgentKind
         /// How the yellow block names where it runs.
         let place: String
+
+        /// The connections it reaches: those of its project's folders and the shared ones; all of them for Scratch.
+        var reach: ConnectionReach {
+            root.map(ConnectionReach.project(at:)) ?? .everything
+        }
     }
 
     /// Why a call does nothing; the message goes to the agent.
@@ -68,8 +73,8 @@ final class AutomationToolBroker {
         case AutomationMCPTools.automationResult: try await result(arguments, for: caller)
         case AutomationMCPTools.automationRuns: try await runs(arguments, for: caller)
         case AutomationMCPTools.connectionSave: try await saveConnection(arguments, for: caller)
-        case AutomationMCPTools.connectionList: await listConnections()
-        case AutomationMCPTools.connectionDelete: try await deleteConnection(arguments)
+        case AutomationMCPTools.connectionList: await listConnections(for: caller)
+        case AutomationMCPTools.connectionDelete: try await deleteConnection(arguments, for: caller)
         default: .error("Drakkar has no tool \(tool).")
         }
     }
@@ -182,6 +187,7 @@ final class AutomationToolBroker {
             )
         }
         let automation = try settings(from: arguments, replacing: shown?.automation, for: caller)
+        try checkReach(of: automation, given: arguments)
         if let problem = automations.nameProblem(automation.name, renaming: shown?.slug) { throw Refusal(problem) }
         let files = try fileEdits(from: arguments)
         let author = AgentChangeAuthor(agent: caller.author, place: caller.place, savedAt: automations.currentMoment)
@@ -263,6 +269,24 @@ final class AutomationToolBroker {
     private func checkTools(_ value: JSONValue?) throws(Refusal) {
         let names = value?.arrayValue?.compactMap(\.stringValue) ?? []
         if let problem = AutomationToolName.problem(in: names) { throw Refusal(problem) }
+    }
+
+    /// Refuses tools and a `secret_from` the call names of a folder bound to another project than the automation's.
+    ///
+    /// Only these, as in ``checkTools(_:)``, unless the call moves it to another project: then all it takes. One saved
+    /// earlier stands with its reason in Settings.
+    private func checkReach(of automation: Automation, given arguments: [String: JSONValue]) throws(Refusal) {
+        guard let snapshot = app?.connections.snapshot else { throw Refusal(Self.gone) }
+        let isMoved = arguments[AutomationMCPTools.projectKey] != nil
+        let tools = arguments["tools"] == nil && !isMoved ? [] : automation.tools
+        let secret = arguments["secret_from"] == nil && !isMoved ? nil : automation.secretFrom
+        guard let refused = snapshot.unreachable(tools: tools, secretFrom: secret, projectPath: automation.projectPath),
+            let folder = ConnectionName.folder(of: refused.connection)
+        else { return }
+        throw Refusal(
+            "\(refused.connection) can't be used by this automation: its folder \(folder) is bound to another "
+                + "project. Leave it out."
+        )
     }
 
     /// The fields of `automation_save` that go to `automation.json` as they are.
@@ -466,9 +490,15 @@ final class AutomationToolBroker {
     // MARK: - Connections
 
     /// Deletes a connection nothing uses: the agent's word alone may not stop the user's automations.
-    private func deleteConnection(_ arguments: [String: JSONValue]) async throws(Refusal) -> MCPToolResult {
+    private func deleteConnection(
+        _ arguments: [String: JSONValue],
+        for caller: Caller
+    ) async throws(Refusal) -> MCPToolResult {
         guard let app else { throw Refusal(Self.gone) }
-        guard let name = arguments["name"]?.stringValue, app.connections.entry(named: name) != nil else {
+        // Another project's connection is not there for the caller, so it is refused as if it were not.
+        guard let name = arguments["name"]?.stringValue, app.connections.entry(named: name) != nil,
+            app.connections.reaches(name, as: caller.reach)
+        else {
             throw Refusal("There is no such connection: connection_list shows them.")
         }
         let users = app.connections.automations(using: name)
@@ -499,6 +529,7 @@ final class AutomationToolBroker {
         var arguments = arguments
         let folder = try Self.folder(in: arguments.removeValue(forKey: AutomationMCPTools.folderKey))
         let renamed = try Self.renaming(in: &arguments)
+        try checkReach(of: renamed, name: arguments["name"]?.stringValue, folder: folder, for: caller)
         // Checked before the rename, so a refused proposal leaves the connection as it was.
         let connection: Connection?
         do throws(ConnectionProposalError) {
@@ -506,6 +537,15 @@ final class AutomationToolBroker {
         } catch {
             throw Refusal(error.message)
         }
+        try checkHiddenNames(
+            of: ConnectionSaveRequest(
+                renamed: renamed,
+                name: arguments["name"]?.stringValue,
+                folder: folder,
+                kind: connection?.kind
+            ),
+            for: caller
+        )
         var name = arguments["name"]?.stringValue ?? ""
         if let from = renamed.from { try await rename(from, to: name) }
         let waits: Bool
@@ -541,6 +581,108 @@ final class AutomationToolBroker {
         if let from = renamed.from { json["renamed_from"] = .string(from) }
         if let filed = app.connections.snapshot.folder(of: name) { json["folder"] = .string(filed) }
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(json)))
+    }
+
+    /// Refuses what `connection_save` asks of a folder bound to another project.
+    ///
+    /// That is its connections, a rename into it and a move into it; the words name the folder alone, nothing in it.
+    private func checkReach(
+        of renamed: Renaming,
+        name: String?,
+        folder: String?,
+        for caller: Caller
+    ) throws(Refusal) {
+        guard let store = app?.connections else { throw Refusal(Self.gone) }
+        if let from = renamed.from, !store.reaches(from, as: caller.reach) {
+            throw Refusal("There is no connection \(from) to rename: connection_list shows them.")
+        }
+        if let name, let named = ConnectionName.folder(of: name),
+            !store.snapshot.reaches(folder: named, as: caller.reach)
+        {
+            throw Refusal("\(Self.foreignFolder(named)) Choose another folder.")
+        }
+        let target = target(of: folder, store: store)
+        if let target: String? = target, let target, !store.snapshot.reaches(folder: target, as: caller.reach) {
+            throw Refusal("\(Self.foreignFolder(target)) Choose another folder.")
+        }
+        try checkBinding(of: renamed, name: name, target: target, store: store)
+    }
+
+    /// The folder `connection_save` files into: the folder of that name in any case, `nil` inside for the top level,
+    /// `nil` for staying where it is.
+    private func target(of folder: String?, store: ConnectionsStore) -> String?? {
+        folder.map { folder -> String? in
+            guard !folder.isEmpty else { return nil }
+            let existing = store.snapshot.folders.first { $0.name.caseInsensitiveCompare(folder) == .orderedSame }
+            return existing?.name ?? folder
+        }
+    }
+
+    /// What one `connection_save` asks for, as the checks before it see it.
+    private struct ConnectionSaveRequest {
+        var renamed: Renaming
+        /// The name it is saved under, the new one of a rename.
+        var name: String?
+        /// The folder it goes to: `""` for none, `nil` to stay.
+        var folder: String?
+        /// What it proposes to be, `nil` for a rename alone.
+        var kind: ConnectionKind?
+    }
+
+    /// Refuses a rename or a move between folders bound differently, Scratch's too: it would carry the connection's
+    /// Allow and values to agents and automations the user did not give them to.
+    ///
+    /// A new connection is not moved: it starts where it is filed.
+    private func checkBinding(
+        of renamed: Renaming,
+        name: String?,
+        target: String??,
+        store: ConnectionsStore
+    ) throws(Refusal) {
+        func bindings(_ folder: String?) -> Set<String> {
+            Set(folder.map { store.snapshot.bindings(ofFolder: $0).compactMap(ConnectionReach.key) } ?? [])
+        }
+        let existing = renamed.from ?? name.flatMap { store.entry(named: $0) == nil ? nil : $0 }
+        guard let existing else { return }
+        let source = ConnectionName.folder(of: existing)
+        let renamedInto = name.flatMap(ConnectionName.folder(of:))
+        let destination = target ?? renamedInto
+        // The rename runs before the move, each on its own: the name it takes on the way counts too.
+        let isSame = bindings(source) == bindings(destination) && bindings(source) == bindings(renamedInto)
+        guard !isSame else { return }
+        throw Refusal(
+            "Only the user moves a connection between a folder bound to a project and another folder: ask them to "
+                + "move it in Settings › Connections."
+        )
+    }
+
+    /// Refuses a name that would clash with a connection the caller doesn't reach, without naming that connection.
+    private func checkHiddenNames(of request: ConnectionSaveRequest, for caller: Caller) throws(Refusal) {
+        guard let store = app?.connections else { throw Refusal(Self.gone) }
+        guard let name = request.name else { return }
+        let target = target(of: request.folder, store: store)
+        let hidden = store.snapshot.shownConnections.filter { !store.reaches($0.name, as: caller.reach) }
+        guard !hidden.isEmpty else { return }
+        let kind = request.kind ?? store.entry(named: request.renamed.from ?? name)?.shown?.kind
+        var candidates = [name]
+        if let target { candidates.append(ConnectionName.full(ConnectionName.short(of: name), in: target)) }
+        // A name there is takes no new name: nothing to clash.
+        for candidate in candidates where store.entry(named: candidate) == nil {
+            // A kind not known yet is checked both ways: a server's name and a plain secret's env name.
+            for each in kind.map({ [$0] }) ?? [.secret, .ssh(SSHServer(host: "h", user: "u", key: .stored))] {
+                guard ConnectionName.problem(naming: candidate, kind: each, among: hidden, folders: []) != nil else {
+                    continue
+                }
+                throw Refusal(
+                    "Couldn’t save: the name is taken by a connection in another project's folder. Choose another name."
+                )
+            }
+        }
+    }
+
+    /// Why a folder bound to another project is closed to the caller, naming nothing in it.
+    private static func foreignFolder(_ folder: String) -> String {
+        "\(folder) is a folder of another project, which you, the agent, can't see or change."
     }
 
     private func rename(_ name: String, to newName: String) async throws(Refusal) {
@@ -647,11 +789,11 @@ final class AutomationToolBroker {
         return missing
     }
 
-    private func listConnections() async -> MCPToolResult {
+    private func listConnections(for caller: Caller) async -> MCPToolResult {
         guard let store = app?.connections else { return .error(Self.gone) }
         var items: [JSONValue] = []
         // In the order of the user's list, so the agent names them as the user sees them.
-        for entry in store.snapshot.listed {
+        for entry in store.snapshot.listed where store.reaches(entry.name, as: caller.reach) {
             items.append(await json(of: entry, in: store))
         }
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: ["connections": .array(items)]))

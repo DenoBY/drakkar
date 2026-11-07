@@ -20,6 +20,10 @@ package enum AutomationNotice: Sendable, Hashable {
     /// tool's new name, and `automationsFollowed` whether every automation took the new names. `Open Connections`
     /// shows them.
     case foldersRenamed([ConnectionRename], example: String?, automationsFollowed: Bool)
+    /// A folder of connections was bound to a project, or shared with every project again; `Undo` binds it back.
+    case folderBound(ConnectionFolderBinding)
+    /// A connection moved into a folder bound to a project, which stopped automations of others; `Undo` moves it back.
+    case movedIntoBound(ConnectionBoundMove)
 
     /// The notice's two lines.
     package var words: (title: String, detail: String?) {
@@ -38,6 +42,17 @@ package enum AutomationNotice: Sendable, Hashable {
                     + "Their tools now start with the folder\(example.map { ", like \($0)" } ?? "")"
                     + (automationsFollowed ? "; automations were updated." : ".")
             )
+        case .folderBound(let binding):
+            (
+                binding.projectName.map { "Bound \(binding.folder) to \($0)" }
+                    ?? "\(binding.folder) is for all projects again",
+                binding.stopped.isEmpty ? nil : "\(binding.stopped.joined(separator: ", ")) stopped."
+            )
+        case .movedIntoBound(let move):
+            (
+                "Moved \(ConnectionName.short(of: move.connection)) to \(move.folder)",
+                "\(move.stopped.joined(separator: ", ")) stopped."
+            )
         }
     }
 
@@ -45,8 +60,48 @@ package enum AutomationNotice: Sendable, Hashable {
     var awaitsReaction: Bool {
         switch self {
         case .changed, .inboxItem: true
-        case .archived, .deleted, .filesDeleted, .connectionDeleted, .foldersRenamed: false
+        case .archived, .deleted, .filesDeleted, .connectionDeleted, .foldersRenamed, .folderBound, .movedIntoBound:
+            false
         }
+    }
+}
+
+/// A folder of connections bound to a project, or shared again, with what binds it back.
+package struct ConnectionFolderBinding: Sendable, Hashable {
+    package var folder: String
+    /// The project's folder, `nil` for every project.
+    package var project: String?
+    /// The project's name as its tab shows it.
+    package var projectName: String?
+    /// The project it was bound to before, `nil` for every project.
+    package var was: String?
+    /// The automations it stopped, by name.
+    package var stopped: [String]
+
+    package init(folder: String, project: String?, projectName: String?, was: String?, stopped: [String]) {
+        self.folder = folder
+        self.project = project
+        self.projectName = projectName
+        self.was = was
+        self.stopped = stopped
+    }
+}
+
+/// A connection the user moved into a folder bound to a project, with where it stood before.
+package struct ConnectionBoundMove: Sendable, Hashable {
+    /// Its full name in the folder.
+    package var connection: String
+    package var folder: String
+    /// Where it stood, which Undo takes it back to.
+    package var back: ConnectionListPlace
+    /// The automations it stopped, by name.
+    package var stopped: [String]
+
+    package init(connection: String, folder: String, back: ConnectionListPlace, stopped: [String]) {
+        self.connection = connection
+        self.folder = folder
+        self.back = back
+        self.stopped = stopped
     }
 }
 

@@ -9,7 +9,9 @@ import Foundation
 /// `-changesecret`, `-allow`, `-allowout`, `-addssh`, `-addsshpaste`, `-trust`, `-ssh`, `-sshchanged`, `-rowmenu`,
 /// `-rename`, `-renamedup`, `-delused`, `-import`, `-empty`; with the folder primrose, `-folder` (its landing waits
 /// for Allow), `-folderenv` (its secret's env name), `-foldermove` (a move refused), `-foldername` (Drakkar's own
-/// name typed for a folder), `-movesecret`, `-renamefolder` and `-foldersrenamed` (the notice of folders renamed once).
+/// name typed for a folder), `-movesecret`, `-renamefolder`, `-foldersrenamed` (the notice of folders renamed once),
+/// `-folderbound` (primrose bound to the project Primrose, with its notice), `-folderbind` (the question before it) and
+/// `-foldermenu` (the bound folder's menu).
 ///
 /// Files stay in the harness's folder, values in memory, launchd untouched, and no server is asked: what a check
 /// would say is set directly.
@@ -100,6 +102,17 @@ final class ConnectionsHarnessFixture {
         await store.automations.refresh()
         showStatuses(of: store.connections)
         applyState(to: store.connections, page: page)
+        if variant == "folderbound" {
+            let binding = ConnectionFolderBinding(
+                folder: "primrose",
+                project: Self.primroseProject,
+                projectName: "Primrose",
+                was: nil,
+                stopped: ["Landing deploy", "Weekly report"]
+            )
+            store.noticeCenter.post(.automation(.folderBound(binding)), category: nil, in: .settings)
+            store.noticeCenter.hold(.settings)
+        }
         guard variant == "foldersrenamed" else { return }
         // The app tells it in the main window; here its card shows over Settings.
         let renames = [
@@ -218,7 +231,12 @@ final class ConnectionsHarnessFixture {
         try? await config.secrets.set("example", for: "API_KEY", in: "primrose.API_KEY")
         let landing = SSHServer(host: "landing.primrose.example", user: "deploy", key: key)
         try? await config.propose(Connection(name: "primrose.landing", kind: .ssh(landing)))
+        if ["folderbound", "foldermenu"].contains(variant) {
+            try? await config.bind(folder: "primrose", to: Self.primroseProject)
+        }
     }
+
+    private static let primroseProject = "/Users/dev/Projects/Primrose"
 
     /// The change from outside that the Allow states show.
     private func proposeChange() async {
@@ -289,7 +307,8 @@ final class ConnectionsHarnessFixture {
         "plain": "TELEGRAM_TOKEN", "ssh": "prod-logs", "sshchanged": "prod-logs", "allow": "logs", "import": "logs",
         "delused": "browser", "folder": "primrose.landing", "folderenv": "primrose.API_KEY", "foldermove": "prod",
         "movesecret": "primrose.API_KEY", "renamefolder": "primrose.API_KEY", "foldername": "prod",
-        "foldersrenamed": "prod",
+        "foldersrenamed": "prod", "folderbound": "primrose.prod", "folderbind": "primrose.prod",
+        "foldermenu": "primrose.prod",
     ]
 
     private func applyState(to store: ConnectionsStore, page: ConnectionsPageState) {
@@ -345,6 +364,7 @@ final class ConnectionsHarnessFixture {
         switch variant {
         case "rowmenu": model.openConnectionMenu(of: "chats")
         case "import": model.openConnectionsImport()
+        case "foldermenu": model.openConnectionFolderMenu(of: "primrose")
 
         default: model.connectionsPage.dialog = Self.dialogs[variant]
         }
@@ -376,6 +396,18 @@ final class ConnectionsHarnessFixture {
             )
         ),
         "renamefolder": .renameFolder(folder: "primrose", to: "acme", used: ["Landing deploy", "Weekly report"]),
+        "folderbind": .bindFolder(
+            ConnectionFolderBindQuestion(
+                folder: "primrose",
+                project: primroseProject,
+                projectName: "Primrose",
+                count: 3,
+                users: [
+                    ConnectionFolderBindQuestion.User(name: "Landing deploy", project: "Drakkar"),
+                    ConnectionFolderBindQuestion.User(name: "Weekly report", project: "No project"),
+                ]
+            )
+        ),
     ]
 
     // MARK: - Files

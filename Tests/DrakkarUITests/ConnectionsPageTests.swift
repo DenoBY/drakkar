@@ -307,6 +307,23 @@ struct ConnectionFoldersListTests {
         #expect(!outside.contains { $0.label == "Remove from Folder" })
         #expect(outside.filter(\.isCurrent).isEmpty)
     }
+
+    @Test("A folder's menu offers All projects and each project, its own ticked, between Rename and Delete")
+    func folderProjectItems() {
+        let projects = [
+            ConnectionFolderProject(path: "/p/drakkar", name: "Drakkar"),
+            ConnectionFolderProject(path: "/p/primrose", name: "Primrose"),
+        ]
+        let shared = SettingsConnectionsPage.folderMenuItems(projects: projects, bound: nil)
+        #expect(shared.map(\.label) == ["Rename", "Project", "All projects", "Drakkar", "Primrose", "Delete"])
+        #expect(shared.first { $0.label == "Project" }?.isHeader == true)
+        #expect(shared.filter(\.isCurrent).map(\.label) == ["All projects"])
+        #expect(shared.filter(\.startsSection).map(\.label) == ["Project", "Delete"])
+
+        let bound = SettingsConnectionsPage.folderMenuItems(projects: projects, bound: "/p/primrose")
+        #expect(bound.filter(\.isCurrent).map(\.label) == ["Primrose"])
+        #expect(bound.allSatisfy { !$0.isCurrent || $0.icon == nil })
+    }
 }
 
 @MainActor

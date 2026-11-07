@@ -65,7 +65,9 @@ enum ConnectionsSettingsScenario {
             "Settings › Connections: only the row shown is checked; JSON with ${NAME} waits for its value; invalid "
             + "JSON gives the reason; a change "
             + "from outside waits for Allow, read-only; Secret, SSH, delete in use with Undo, Import; folders in "
-            + "names, dragging rows and folders, clashes refused, a secret's env name"
+            + "names, dragging rows and folders, clashes refused, a secret's env name; a folder bound to an open project "
+            + "from its menu, asking first while automations of none use it, its chip, the panel's line and Undo; a "
+            + "move into a bound folder asks the same and has Undo"
     ) { s in
         let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
         let live = support.appending(path: "connections.json", directoryHint: .notDirectory)
@@ -84,6 +86,7 @@ enum ConnectionsSettingsScenario {
         try await deleteUsed(s, settings: settings, connections: connections, live: live)
         try await importFromAgent(s, settings: settings, connections: connections, live: live)
         try await folders(s, settings: settings, connections: connections, live: live)
+        try await bindFolder(s, settings: settings, connections: connections, live: live)
     }
 
     private static func openPage(_ s: ScenarioContext) async throws -> NSWindow {
@@ -780,6 +783,144 @@ enum ConnectionsSettingsScenario {
             try s.check(connections.entry(named: "prod.tracker") != nil, "the rest stays", got: "gone")
         }
         await s.shot("folder-collapsed", of: settings)
+    }
+
+    // MARK: - A folder of one project
+
+    /// The folder prod, which the automations of no project use, bound to the open project primrose from its menu:
+    /// it asks first, shows the project's chip and the panel's line, and Undo shares it again.
+    private static func bindFolder(
+        _ s: ScenarioContext,
+        settings: NSWindow,
+        connections: ConnectionsStore,
+        live: URL
+    ) async throws {
+        let repo = try await s.prepare("Make the repository primrose") {
+            try await s.disk.makeGitRepository("primrose")
+        }
+        _ = try await s.openProject(repo)
+        try await s.prepare("The user comes back to Settings, over the project's window") {
+            // Under the project's window AppKit would lay out none of what changes in it.
+            settings.orderFront(nil)
+            s.app.store.isSettingsInFront = true
+        }
+        let project = try s.ui.project(at: repo)
+        let path = try s.found(ConnectionReach.key(project.project.root.path(percentEncoded: false)), "its path")
+        let name = project.project.name
+        let users = ["Morning logs", "Server logs", "Deploy"]
+
+        try await s.step("Right-click the folder prod") {
+            try s.user.showMenu(of: try rowMenu("prod", s, in: settings))
+        } expect: {
+            try s.check(s.ui.showsText("PROJECT", in: settings), "the Project heading", got: "not shown")
+            let all = try s.ui.accessibleButton("All projects", in: settings)
+            try s.check(all.isSelected, "All projects ticked", got: "not ticked")
+            let item = try s.ui.accessibleButton(name, in: settings)
+            try s.check(!item.isSelected, "\(name) not ticked", got: "ticked")
+        }
+        await s.shot("folder-project-menu", of: settings)
+        try await s.step("Choose \(name)") {
+            try s.user.press(try s.ui.accessibleButton(name, in: settings))
+        } expect: {
+            _ = try s.ui.requireDialog("Bind prod to \(name)?", in: settings)
+            for user in users {
+                try s.check(!s.ui.labels(user, in: settings).isEmpty, "\(user) named", got: "not named")
+            }
+            try s.check(!s.ui.labels("No project", in: settings).isEmpty, "their project named", got: "not named")
+            try s.check(connections.snapshot.project(ofFolder: "prod") == nil, "not bound yet", got: "bound")
+        }
+        await s.shot("bind-used", of: settings)
+        var undo: NoticeView?
+        try await s.step("Click Bind") {
+            try s.user.press(try s.ui.button("Bind", in: settings))
+        } expect: {
+            let notice = try s.notice("Bound prod to \(name)", in: settings)
+            undo = notice
+            let texts = UIProbe.subtree(notice).compactMap { ($0 as? NSTextField)?.stringValue }
+            let stopped = texts.first { $0.hasSuffix(" stopped.") } ?? ""
+            try s.check(users.allSatisfy(stopped.contains), "the automations it stopped", got: stopped)
+            let bound = connections.snapshot.project(ofFolder: "prod")
+            try s.check(bound == path, "prod bound to \(path)", got: "\(bound ?? "every project")")
+            let file = try String(contentsOf: live, encoding: .utf8)
+            try s.check(file.contains("\"project\""), "the project in connections.json", got: file)
+        }
+        try await s.prepare("The pointer rests on the notice, which keeps it") {
+            s.app.store.noticeCenter.hold(.settings)
+        }
+        try await s.step("Look at the folder prod") {
+        } expect: {
+            let row = try folderRow("prod", s, in: settings)
+            try s.check(row.value?.hasSuffix(", \(name) only") == true, "the chip \(name)", got: "\(row.value ?? "")")
+        }
+        await s.shot("folder-bound", of: settings)
+        try await s.step("Click prod") {
+            try s.user.press(try folderRow("prod", s, in: settings))
+        } expect: {
+            let row = try folderRow("prod", s, in: settings)
+            try s.check(row.value?.hasPrefix("expanded") == true, "prod open", got: "\(row.value ?? "")")
+            _ = try rowMenu("prod.edge-logs", s, in: settings)
+        }
+        try await s.step("Click prod.edge-logs") {
+            try s.user.press(try s.ui.accessibleButton("prod.edge-logs", in: settings))
+        } expect: {
+            try s.check(s.ui.showsText("· \(name) only", in: settings), "“· \(name) only”", got: "not said")
+        }
+        await s.shot("pane-bound", of: settings)
+        try await s.step("Click Undo") {
+            let notice = try s.found(undo, "the notice")
+            try s.user.press(try s.ui.button("Undo", in: settings, inside: notice))
+        } expect: {
+            let bound = connections.snapshot.project(ofFolder: "prod")
+            try s.check(bound == nil, "prod shared again", got: "\(bound ?? "")")
+            let row = try folderRow("prod", s, in: settings)
+            try s.check(row.value?.contains(" only") == false, "no chip", got: "\(row.value ?? "")")
+            try s.check(!s.ui.showsText("· \(name) only", in: settings), "no line in the panel", got: "still said")
+        }
+        try await s.prepare("The pointer leaves the notices") {
+            s.app.store.noticeCenter.release(.settings)
+        }
+        try await moveIntoBound(s, settings: settings, connections: connections, path: path, name: name)
+    }
+
+    /// A connection the automations of no project use, moved into a folder bound to a project, asks first and tells
+    /// it with Undo.
+    private static func moveIntoBound(
+        _ s: ScenarioContext,
+        settings: NSWindow,
+        connections: ConnectionsStore,
+        path: String,
+        name: String
+    ) async throws {
+        try await s.prepare("The folder empty is bound to \(name)") {
+            _ = try await connections.bind(folder: "empty", to: path, notifying: false)
+        }
+        try await s.step("Right-click prod.edge-logs") {
+            try s.user.showMenu(of: try rowMenu("prod.edge-logs", s, in: settings))
+        } expect: {
+            try s.check(s.ui.showsText("MOVE TO", in: settings), "the Move to heading", got: "not shown")
+        }
+        try await s.step("Choose empty") {
+            // The folder's own row reads empty too, and the menu lies over the page after it.
+            try s.user.press(try s.found(s.ui.accessibleButtons("empty", in: settings).last, "empty in the menu"))
+        } expect: {
+            _ = try s.ui.requireDialog("Move edge-logs to empty?", in: settings)
+            try s.check(!s.ui.labels("Server logs", in: settings).isEmpty, "Server logs named", got: "not named")
+            try s.check(connections.entry(named: "prod.edge-logs") != nil, "not moved yet", got: "moved")
+        }
+        await s.shot("move-into-bound", of: settings)
+        var undo: NoticeView?
+        try await s.step("Click Move") {
+            try s.user.press(try s.ui.button("Move", in: settings))
+        } expect: {
+            undo = try s.notice("Moved edge-logs to empty", saying: "Server logs stopped.", in: settings)
+            try s.check(connections.entry(named: "empty.edge-logs") != nil, "in empty", got: "not moved")
+        }
+        try await s.step("Click Undo") {
+            let notice = try s.found(undo, "the notice")
+            try s.user.press(try s.ui.button("Undo", in: settings, inside: notice))
+        } expect: {
+            try s.check(connections.entry(named: "prod.edge-logs") != nil, "back in prod", got: "not back")
+        }
     }
 
     /// A connection an agent adds to a folder shows the folder before its name and in the tool Allow names; one that

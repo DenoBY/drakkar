@@ -10,7 +10,8 @@ import Foundation
 /// a taken name, a file in a folder shown alone, a folder that collapses with the file still shown, the arrows and ↵,
 /// Run now from a row's menu with the file still shown, a skill's form and its file; a field of General; a file changed from outside waits for Allow with its tick inactive, the yellow block in groups Added, Removed and Changed; the prompt in
 /// Split, Preview and Editor; a long prompt of wrapped lines keeps still as it scrolls; the mode; the servers asked
-/// only on entering Tools; Built-in in Tools: the commands the agent listed, × and the Commands box; Delete and its
+/// only on entering Tools; a tool of a folder bound to another project, marked, with the automation standing until it
+/// is off; Built-in in Tools: the commands the agent listed, × and the Commands box; Delete and its
 /// Undo; with a project open, a run's report opens in the Inbox or Archive, a
 /// run with none shows its page, and Show output shows the page of any.
 ///
@@ -66,7 +67,8 @@ enum AutomationsSettingsScenario {
         ),
         summary: "Settings › Automations: + Add, rename in place, the tick, Run now with the fake agent, Runs, the "
             + "file tree, a file changed from outside waits for Allow with the tick inactive, the prompt in Split, "
-            + "Preview and Editor, a long wrapped prompt keeps still as it scrolls, the mode, Tools, Delete and Undo, "
+            + "Preview and Editor, a long wrapped prompt keeps still as it scrolls, the mode, Tools with a tool of a "
+            + "folder bound to another project, Delete and Undo, "
             + "a run's report in the Inbox"
     ) { s in
         let support = s.root.url.appending(path: "support", directoryHint: .isDirectory)
@@ -872,6 +874,61 @@ enum AutomationsSettingsScenario {
             try s.check(connections.statuses["prod-logs"] == nil, "SSH not asked", got: "\(connections.statuses)")
         }
         await s.shot("tools", of: settings)
+        try await boundElsewhere(s, settings: settings)
+    }
+
+    /// A tool still on of a folder bound to a project, which this automation of no project may not reach: its group
+    /// says whose it is, the automation stands with the reason, and turning it off lets it go on.
+    private static func boundElsewhere(_ s: ScenarioContext, settings: NSWindow) async throws {
+        let automations = s.app.store.automations
+        let connections = s.app.store.connections
+        let project = "/Users/dev/Projects/primrose"
+        let reason = "failed: primrose.landing is bound to primrose"
+        try await s.prepare("The automation has primrose.landing.exec on, and primrose is bound to its project") {
+            let entry = try s.found(automations.entry(slug: slug), "the automation’s row")
+            var automation = try s.found(entry.automation, "the automation")
+            automation.tools.append("primrose.landing.exec")
+            _ = try await automations.edit(slug, shown: entry.hash, edits: [.settings(automation)])
+            _ = try await connections.bind(folder: "primrose", to: project, notifying: false)
+        }
+        try await s.step("Look at the automation's status") {
+        } expect: {
+            try s.check(s.ui.showsText(reason, in: settings), "“\(reason)”", got: "not said")
+        }
+        try await s.step("Scroll Tools down to the connections in folders") {
+            // The tab's list is the smallest scroll view around Built-in's box.
+            let box = try s.ui.accessibleSwitch("Built-in", in: settings)
+            let frame = try s.found(box.object.accessibilityFrame?(), "the frame of Built-in")
+            let point = settings.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.midY))
+            let list = s.ui.views(in: settings).compactMap { $0 as? NSScrollView }
+                .filter { scroll in
+                    let document = scroll.documentView?.frame.height ?? 0
+                    return scroll.convert(scroll.bounds, to: nil).contains(point) && document > scroll.bounds.height
+                }
+                .min { $0.bounds.height < $1.bounds.height }
+            let scroll = try s.found(list, "the list of Tools")
+            let middle = scroll.convert(NSPoint(x: scroll.bounds.midX, y: scroll.bounds.midY), to: nil)
+            try s.user.scroll(at: middle, by: NSSize(width: 0, height: 2000), in: settings)
+        } expect: {
+            let group = try s.ui.accessibleSwitch("primrose.landing", in: settings)
+            try ScenarioCheckFailure.requireEqual(group.name, "primrose.landing, primrose only", "the group’s words")
+            try s.check(!s.ui.showsText("primrose.prod.exec", in: settings), "primrose.prod gone", got: "still there")
+            let tool = try s.ui.accessibleSwitch("primrose.landing.exec", in: settings)
+            try ScenarioCheckFailure.requireEqual(tool.isOn, true, "primrose.landing.exec")
+        }
+        await s.shot("tools-bound-elsewhere", of: settings)
+        try await s.step("Click primrose.landing.exec") {
+            try s.user.press(try s.ui.accessibleSwitch("primrose.landing.exec", in: settings))
+        } expect: {
+            let tools = try s.found(automations.entry(slug: slug)?.automation?.tools, "the automation’s tools")
+            try s.check(!tools.contains("primrose.landing.exec"), "the tool off", got: "\(tools)")
+            let group = try? s.ui.accessibleSwitch("primrose.landing", in: settings)
+            try s.check(group == nil, "the group gone", got: "still there")
+            try s.check(!s.ui.showsText(reason, in: settings), "the reason gone", got: "still said")
+        }
+        try await s.prepare("primrose is for every project again") {
+            _ = try await connections.bind(folder: "primrose", to: nil, notifying: false)
+        }
     }
 
     /// Built-in over Drakkar in Tools: the commands the agent listed show as chips, × takes one out, a click on the

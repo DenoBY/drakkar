@@ -230,4 +230,91 @@ struct AutomationsPageActionsTests {
         try await rig.automations.undoDelete(deletion)
         #expect(await rig.text("notes.md") == "typed")
     }
+
+    @Test("Binding a folder that automations of other projects use asks first; one nobody else uses binds at once")
+    func bindingAsks() async throws {
+        let rig = try await PageRig()
+        defer { rig.bench.remove() }
+        let model = rig.ui.model
+        let store = rig.app.connections
+        let drakkar = "/Users/dev/Projects/drakkar"
+        let primrose = "/Users/dev/Projects/primrose"
+        try await store.save(try Connection.secret(name: "API_KEY"), replacing: nil)
+        try await store.addFolder("primrose", moving: "API_KEY")
+        _ = try await rig.automations.create(
+            Automation(id: UUID(), name: "Morning logs", projectPath: drakkar, secretFrom: "primrose.API_KEY"),
+            prompt: "Read."
+        )
+
+        model.bindConnectionFolder("primrose", to: drakkar)
+        #expect(await eventually { store.snapshot.project(ofFolder: "primrose") == drakkar })
+        #expect(model.connectionsPage.dialog == nil)
+
+        model.bindConnectionFolder("primrose", to: primrose)
+        let question = ConnectionFolderBindQuestion(
+            folder: "primrose",
+            project: primrose,
+            projectName: "primrose",
+            count: 1,
+            users: [ConnectionFolderBindQuestion.User(name: "Morning logs", project: "drakkar")]
+        )
+        #expect(model.connectionsPage.dialog == .bindFolder(question))
+        #expect(store.snapshot.project(ofFolder: "primrose") == drakkar)
+
+        model.connectionsPage.dialog = nil
+        model.bindConnectionFolder("primrose", to: nil)
+        #expect(await eventually { store.snapshot.project(ofFolder: "primrose") == nil })
+        #expect(model.connectionsPage.dialog == nil)
+    }
+
+    @Test("A move into a folder bound to a project asks while automations of others use it, and tells it with Undo")
+    func moveIntoBoundAsks() async throws {
+        let rig = try await PageRig()
+        defer { rig.bench.remove() }
+        let model = rig.ui.model
+        let store = rig.app.connections
+        let primrose = "/Users/dev/Projects/primrose"
+        try await store.save(try Connection.secret(name: "API_KEY"), replacing: nil)
+        try await store.save(try Connection.secret(name: "FREE"), replacing: nil)
+        try await store.addFolder("primrose")
+        try await store.bind(folder: "primrose", to: primrose, notifying: false)
+        _ = try await rig.automations.create(
+            Automation(id: UUID(), name: "Morning logs", secretFrom: "API_KEY"),
+            prompt: "Read."
+        )
+
+        model.moveConnection("FREE", to: "primrose")
+        #expect(await eventually { store.entry(named: "primrose.FREE") != nil })
+        #expect(model.connectionsPage.dialog == nil)
+
+        model.moveConnection("API_KEY", to: "primrose")
+        guard case .moveIntoBound(let question) = model.connectionsPage.dialog else {
+            Issue.record("No question: \(String(describing: model.connectionsPage.dialog))")
+            return
+        }
+        #expect(question.users == [ConnectionFolderBindQuestion.User(name: "Morning logs", project: "No project")])
+        #expect(store.entry(named: "API_KEY") != nil)
+
+        // Move: the secret's env name changes too, which asks next; its yes moves it.
+        model.connectionsPage.dialog = nil
+        model.askOrMove(question.move, stopping: question.users.map(\.name))
+        guard case .moveSecret(let secret) = model.connectionsPage.dialog else {
+            Issue.record("No question about the env name")
+            return
+        }
+        model.performMove(secret)
+        let isMove = { (content: NoticeContent) in
+            if case .automation(.movedIntoBound) = content { true } else { false }
+        }
+        #expect(await eventually { rig.app.noticeCenter.firstNotice(where: isMove) != nil })
+        let notice = rig.app.noticeCenter.firstNotice(where: isMove)
+        guard case .automation(.movedIntoBound(let move)) = notice?.content else {
+            Issue.record("No notice of the move")
+            return
+        }
+        #expect(move.stopped == ["Morning logs"])
+        try await store.move(.connection(move.connection), to: move.back)
+        #expect(store.entry(named: "API_KEY") != nil)
+    }
+
 }

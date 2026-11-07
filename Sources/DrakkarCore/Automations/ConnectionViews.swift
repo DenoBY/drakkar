@@ -49,19 +49,24 @@ package struct ConnectionsSnapshot: Sendable, Hashable {
     package var folders: [ConnectionFolder]
     /// The top level of the list as the user ordered it, connections outside folders and folders mixed.
     package var order: [ConnectionListItem]
+    /// The projects folders are bound to in what the user allowed, by folder; ``ConnectionFolder/project`` is what
+    /// `connections.json` says.
+    package var allowedProjects: [String: String]
 
     package init(
         entries: [ConnectionEntry] = [],
         fileProblem: ConnectionConfigError? = nil,
         fileChanged: Date? = nil,
         folders: [ConnectionFolder] = [],
-        order: [ConnectionListItem] = []
+        order: [ConnectionListItem] = [],
+        allowedProjects: [String: String] = [:]
     ) {
         self.entries = entries
         self.fileProblem = fileProblem
         self.fileChanged = fileChanged
         self.folders = folders
         self.order = order
+        self.allowedProjects = allowedProjects
     }
 
     /// The list's order, holding every entry: one the order does not name yet comes last.
@@ -98,14 +103,18 @@ package struct ConnectionsSnapshot: Sendable, Hashable {
 /// A folder of Settings › Connections: a name and the connections filed in it, by full name.
 ///
 /// The folder is part of the name of each connection in it (``ConnectionName``); `connections.json` keeps the folders
-/// beside the connections for the order inside each and for the empty ones.
+/// beside the connections for the order inside each, for the empty ones and for the project each is bound to.
 package struct ConnectionFolder: Sendable, Hashable, Codable {
     package var name: String
     package var connections: [String]
+    /// The folder of the project whose agents and automations alone reach it, as `connections.json` says; `nil` for a
+    /// folder every project shares.
+    package var project: String?
 
-    package init(name: String, connections: [String] = []) {
+    package init(name: String, connections: [String] = [], project: String? = nil) {
         self.name = name
         self.connections = connections
+        self.project = project
     }
 
     /// Returns the name a folder takes for what was typed, `nil` for one that is blank.
@@ -132,7 +141,8 @@ package struct ConnectionFolder: Sendable, Hashable, Codable {
             let name = folder.name.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !name.isEmpty, !isTaken(name, in: kept) else { continue }
             let connections = folder.connections.filter { filed.insert($0).inserted }
-            kept.append(ConnectionFolder(name: name, connections: connections))
+            let project = folder.project.flatMap(ConnectionReach.key)
+            kept.append(ConnectionFolder(name: name, connections: connections, project: project))
         }
         return kept
     }
@@ -153,7 +163,8 @@ package struct ConnectionFolder: Sendable, Hashable, Codable {
         var result = normalized(folders).filter { !top.contains($0.name.lowercased()) }.map { folder in
             ConnectionFolder(
                 name: folder.name,
-                connections: folder.connections.filter { ConnectionName.folder(of: $0) == folder.name }
+                connections: folder.connections.filter { ConnectionName.folder(of: $0) == folder.name },
+                project: folder.project
             )
         }
         var filed = Set(result.flatMap(\.connections))

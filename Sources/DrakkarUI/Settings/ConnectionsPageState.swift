@@ -74,6 +74,53 @@ package enum ConnectionsDialog: Sendable, Hashable {
     case moveSecret(ConnectionSecretMove)
     /// The question before a rename of a folder gives its plain secrets that automations take other env names.
     case renameFolder(folder: String, to: String, used: [String])
+    /// The question before a folder is bound to a project while automations of others use it.
+    case bindFolder(ConnectionFolderBindQuestion)
+    /// The question before a connection moves into a folder bound to a project while automations of others use it.
+    case moveIntoBound(ConnectionBoundMoveQuestion)
+}
+
+/// A move into a folder bound to a project that stops automations of others, waiting for the user's yes.
+package struct ConnectionBoundMoveQuestion: Sendable, Hashable {
+    package var move: ConnectionSecretMove
+    /// The automations that stop, with the names of their projects.
+    package var users: [ConnectionFolderBindQuestion.User]
+
+    package init(move: ConnectionSecretMove, users: [ConnectionFolderBindQuestion.User]) {
+        self.move = move
+        self.users = users
+    }
+}
+
+/// A binding of a folder to a project that stops automations of others, waiting for the user's yes.
+package struct ConnectionFolderBindQuestion: Sendable, Hashable {
+    /// An automation that stops, with the name of its project, `No project` for none.
+    package struct User: Sendable, Hashable {
+        package var name: String
+        package var project: String
+
+        package init(name: String, project: String) {
+            self.name = name
+            self.project = project
+        }
+    }
+
+    package var folder: String
+    /// The project's folder.
+    package var project: String
+    /// The project's name, as its tab shows it.
+    package var projectName: String
+    /// How many connections the folder holds.
+    package var count: Int
+    package var users: [User]
+
+    package init(folder: String, project: String, projectName: String, count: Int, users: [User]) {
+        self.folder = folder
+        self.project = project
+        self.projectName = projectName
+        self.count = count
+        self.users = users
+    }
 }
 
 /// A move of a plain secret that automations take, waiting for the user's yes.
@@ -88,6 +135,8 @@ package struct ConnectionSecretMove: Sendable, Hashable {
     package var makesFolder = false
     /// The automations that take it, by name.
     package var used: [String]
+    /// The automations of other projects the user already let it stop, going into a folder bound to a project.
+    package var stopping: [String] = []
 
     package init(
         connection: String,

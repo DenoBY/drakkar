@@ -131,6 +131,7 @@ struct AutomationRunSteps: Sendable {
         onSession: @escaping @Sendable (String) async -> Void
     ) async throws {
         var automation = try await checked(context, before: "This run", into: &outcome)
+        try await checkReach(of: automation)
         var resume: (session: String, prompt: String)?
         if case .resume(let session, let prompt) = context.trigger { resume = (session, prompt) }
 
@@ -184,6 +185,15 @@ struct AutomationRunSteps: Sendable {
             throw StepEnd.waits("\(context.name) changed during the run. \(step) did not run: it waits for Allow.")
         case .refused(let reason):
             throw StepEnd.failed(reason)
+        }
+    }
+
+    /// Refuses the run when it takes a connection of a folder bound to another project: nothing of it starts.
+    private func checkReach(of automation: Automation) async throws {
+        do throws(ConnectionRefusal) {
+            try await AutomationAgentServers.checkReach(of: automation, connections: services.connections)
+        } catch {
+            throw StepEnd.failed(error.description)
         }
     }
 

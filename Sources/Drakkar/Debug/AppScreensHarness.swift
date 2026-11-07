@@ -33,7 +33,7 @@ import os
 /// a Trash inside the harness's folder.
 /// settings-automations (Morning logs, General; the page's sample automations in
 /// `AutomationsHarnessFixture`), -skill, -skill-file, -file-menu, -data, -run-first, -run-after, -folder, -rename,
-/// -new-file, -new-file-error, -auto-menu, -skill-menu, -new, -tools, -tools-folders, -tools-start,
+/// -new-file, -new-file-error, -auto-menu, -skill-menu, -new, -tools, -tools-folders, -tools-bound, -tools-start,
 /// -tools-start-no-project, -warn,
 /// -no-connections, -runs, -runs-tasks, -run-open, -waiting, -waiting-outside, -waiting-file, -allowed, -notice,
 /// -mode-menu, -open, -off, -empty, -login-items.

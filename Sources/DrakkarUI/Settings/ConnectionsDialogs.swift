@@ -79,6 +79,8 @@ final class ConnectionsDialogs {
         case .importing(let offer, let problem): showImport(offer, problem: problem, dialog)
         case .moveSecret(let move): showMoveSecret(move, dialog)
         case .renameFolder(let folder, let name, let used): showRenameFolder(folder, to: name, used: used, dialog)
+        case .bindFolder(let question): showBindFolder(question, dialog)
+        case .moveIntoBound(let question): showMoveIntoBound(question, dialog)
         }
     }
 
@@ -455,6 +457,49 @@ final class ConnectionsDialogs {
                         }
                     }
                 },
+                requiresCommand: false
+            ),
+            as: dialog
+        )
+    }
+
+    // MARK: - Binding
+
+    private func showBindFolder(_ question: ConnectionFolderBindQuestion, _ dialog: ConnectionsDialog) {
+        let what = question.count == 1 ? "its connection" : "its \(question.count) connections"
+        let them = question.count == 1 ? "it" : "them"
+        let who = question.users.count == 1 ? "This automation uses" : "These automations use"
+        let words =
+            "Only \(question.projectName)’s agents and automations will see \(what). \(who) \(them) and will stop:"
+        present(
+            Question(
+                title: "Bind \(question.folder) to \(question.projectName)?",
+                parts: [
+                    Self.note(words),
+                    ConnectionNamesList(names: question.users.map(\.name), details: question.users.map(\.project)),
+                ],
+                actionWord: "bind",
+                action: ChromeButton("Bind", style: .primary),
+                run: { [model] in model.performBind(question.folder, to: question.project) },
+                requiresCommand: false
+            ),
+            as: dialog
+        )
+    }
+
+    private func showMoveIntoBound(_ question: ConnectionBoundMoveQuestion, _ dialog: ConnectionsDialog) {
+        let move = question.move
+        let what = store.entry(named: move.connection)?.shown?.kind == .secret ? "its secret" : "its tools"
+        present(
+            Question(
+                title: "Move \(ConnectionName.short(of: move.connection)) to \(move.folder ?? "")?",
+                parts: [
+                    Self.note("Automations of other projects lose \(what):"),
+                    ConnectionNamesList(names: question.users.map(\.name), details: question.users.map(\.project)),
+                ],
+                actionWord: "move",
+                action: ChromeButton("Move", style: .primary),
+                run: { [model] in model.askOrMove(move, stopping: question.users.map(\.name)) },
                 requiresCommand: false
             ),
             as: dialog

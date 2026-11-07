@@ -515,6 +515,34 @@ struct AutomationsPageTests {
         #expect(failed.first?.failed == true)
     }
 
+    @Test("A connection of a folder bound to another project offers nothing; one still on shows, marked as its")
+    func toolGroupsBoundElsewhere() {
+        let landing = Connection(name: "primrose.landing", kind: .ssh(SSHServer(host: "l", user: "u", key: .stored)))
+        let prod = Connection(name: "primrose.prod", kind: .ssh(SSHServer(host: "p", user: "u", key: .stored)))
+        let tracker = Connection(name: "tracker", kind: .ssh(SSHServer(host: "t", user: "u", key: .stored)))
+        let groups = AutomationsPage.toolGroups(
+            connections: [tracker, landing, prod],
+            statuses: [:],
+            turnedOn: ["primrose.landing.exec"],
+            folders: ["primrose"],
+            boundElsewhere: ["primrose.landing": "Primrose", "primrose.prod": "Primrose"]
+        )
+        #expect(groups.map(\.name) == ["tracker", "primrose.landing"])
+        #expect(groups[0].onlyFor == nil)
+        #expect(groups[1].onlyFor == "Primrose")
+        #expect(groups[1].tools.map(\.name) == ["primrose.landing.exec"])
+        #expect(groups[1].tools[0].about == "Run a command on l")
+
+        let off = AutomationsPage.toolGroups(
+            connections: [tracker, landing],
+            statuses: [:],
+            turnedOn: [],
+            folders: ["primrose"],
+            boundElsewhere: ["primrose.landing": "Primrose"]
+        )
+        #expect(off.map(\.name) == ["tracker"])
+    }
+
     @Test("Commands reads off, any command, or only a list, in the order the automation names them")
     func commandsState() {
         #expect(AutomationsPage.commands(in: ["logs.search"]) == .off)

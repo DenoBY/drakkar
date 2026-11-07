@@ -110,9 +110,20 @@ struct ConnectionPane: View {
             if case .mcpStdio = connection?.kind { toolCount }
             if case .mcpHTTP = connection?.kind { toolCount }
             Text("· \(usedText)").lineLimit(1).truncationMode(.tail)
+            // Seen here when its folder is closed or far up the list.
+            if let project = boundProject {
+                Text("· \(project) only").foregroundStyle(Theme.Color.textBody.color).lineLimit(1).fixedSize()
+            }
         }
         .font(fonts.small)
         .foregroundStyle(Theme.Color.textMuted.color)
+    }
+
+    /// The name of the project the connection's folder is bound to, `nil` for a shared one.
+    private var boundProject: String? {
+        ConnectionName.folder(of: entry.name)
+            .flatMap(store.snapshot.project(ofFolder:))
+            .map(store.projectName(at:))
     }
 
     private var toolCount: some View {

@@ -94,11 +94,20 @@ struct AutomationToolsTab: View {
 
     private var groups: [AutomationToolGroup] {
         // In the order of the list in Settings › Connections, where the folders are.
-        AutomationsPage.toolGroups(
-            connections: connections.snapshot.listed.compactMap { $0.allowed ?? $0.current },
+        let listed = connections.snapshot.listed.compactMap { $0.allowed ?? $0.current }
+        let reach = ConnectionReach.project(automation.projectPath)
+        var boundElsewhere: [String: String] = [:]
+        for connection in listed {
+            if let project = connections.snapshot.boundProject(of: connection.name, against: reach) {
+                boundElsewhere[connection.name] = connections.projectName(at: project)
+            }
+        }
+        return AutomationsPage.toolGroups(
+            connections: listed,
             statuses: connections.statuses,
             turnedOn: automation.tools.filter { $0 != Self.startTask },
-            folders: connections.snapshot.folderNames
+            folders: connections.snapshot.folderNames,
+            boundElsewhere: boundElsewhere
         )
     }
 
@@ -282,7 +291,13 @@ struct AutomationToolsTab: View {
         let names = group.tools.map(\.name)
         let onCount = names.count { automation.tools.contains($0) }
         let mark: AutomationToolBox.Mark = onCount == 0 ? .off : onCount == names.count ? .on : .mixed
-        groupRow(name: group.name, mark: mark, count: "\(onCount) of \(names.count)", failed: group.failed) {
+        groupRow(
+            name: group.name,
+            mark: mark,
+            count: "\(onCount) of \(names.count)",
+            failed: group.failed,
+            only: group.onlyFor
+        ) {
             toggle(names)
         }
         ForEach(group.tools, id: \.name) { tool in
@@ -312,6 +327,7 @@ struct AutomationToolsTab: View {
         mark: AutomationToolBox.Mark,
         count: String,
         failed: Bool,
+        only project: String? = nil,
         toggle: @escaping () -> Void
     ) -> some View {
         Button(action: toggle) {
@@ -319,7 +335,11 @@ struct AutomationToolsTab: View {
                 AutomationToolBox(mark: mark)
                 Text(name).font(fonts.field).foregroundStyle(Theme.Color.textPrimary.color)
                 Spacer(minLength: 0)
-                if failed {
+                if let project {
+                    Text("\(project) only")
+                        .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize))
+                        .foregroundStyle(Theme.Color.statusError.color)
+                } else if failed {
                     Text("failed")
                         .font(fonts.font(DesignTokens.Text.caption, size: FlowsSettingsMetrics.captionSize))
                         .foregroundStyle(Theme.Color.statusError.color)
@@ -331,7 +351,7 @@ struct AutomationToolsTab: View {
             .contentShape(Rectangle())
         }
         .settingsButtonStyle()
-        .accessibilityLabel(name)
+        .accessibilityLabel(project.map { "\(name), \($0) only" } ?? name)
         .accessibilityAddTraits(.isToggle)
         .accessibilityValue(mark == .on ? "on" : mark == .off ? "off" : "mixed")
     }

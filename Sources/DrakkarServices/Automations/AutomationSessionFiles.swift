@@ -13,7 +13,36 @@ package enum AutomationAgentServers {
         AutomationInboxTools.always + automation.tools.compactMap { AgentHeadlessTool(name: $0, folders: folders) }
     }
 
+    /// Fails when the automation takes a connection its project may not reach, by a tool or by `secret_from`.
+    ///
+    /// - Parameters:
+    ///   - automation: The automation.
+    ///   - connections: The connections.
+    /// - Throws: `ConnectionRefusal.boundElsewhere` for the first one.
+    package static func checkReach(
+        of automation: Automation,
+        connections: ConnectionsConfig
+    ) async throws(ConnectionRefusal) {
+        var names = await serverNames(of: automation, connections: connections)
+        if let secret = automation.secretFrom { names.append(secret) }
+        try await connections.checkReach(of: names, from: automation.projectPath)
+    }
+
+    /// The connections the automation has tools of, each once.
+    private static func serverNames(of automation: Automation, connections: ConnectionsConfig) async -> [String] {
+        var names: [String] = []
+        let folders = await connections.snapshot().folderNames
+        for tool in automation.tools.compactMap({ AgentHeadlessTool(name: $0, folders: folders) }) {
+            if case .mcp(let server, _) = tool, server != AutomationInboxTools.serverName, !names.contains(server) {
+                names.append(server)
+            }
+        }
+        return names
+    }
+
     /// Returns the servers the agent gets: Drakkar's own for this run, and the connections it has tools of.
+    ///
+    /// None of a folder bound to another project than the automation's.
     ///
     /// - Parameters:
     ///   - automation: The automation.
@@ -30,13 +59,8 @@ package enum AutomationAgentServers {
         connections: ConnectionsConfig,
         program: String
     ) async throws(ConnectionRefusal) -> [AgentMCPServer] {
-        var names: [String] = []
-        let folders = await connections.snapshot().folderNames
-        for tool in automation.tools.compactMap({ AgentHeadlessTool(name: $0, folders: folders) }) {
-            if case .mcp(let server, _) = tool, server != AutomationInboxTools.serverName, !names.contains(server) {
-                names.append(server)
-            }
-        }
+        let names = await serverNames(of: automation, connections: connections)
+        try await connections.checkReach(of: names, from: automation.projectPath)
         let servers = try await connections.agentServers(named: names, program: program)
         // The agent's environment drops Drakkar's variables, and a subcommand must find this data folder.
         let folderVariable = [DrakkarEnvironment.supportFolder: FilePaths.plainPath(of: folder.url)]

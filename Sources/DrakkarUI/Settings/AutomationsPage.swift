@@ -48,6 +48,9 @@ struct AutomationToolGroup: Equatable {
     var name: String
     var tools: [Tool]
     var failed = false
+    /// The name of the project whose folder holds the connection, when that is another one than the automation's:
+    /// only its tools still on show, to be turned off.
+    var onlyFor: String?
 }
 
 /// What the Commands row of the Tools tab turns on.
@@ -466,17 +469,33 @@ package enum AutomationsPage {
     ///   - turnedOn: The tools turned on, except Drakkar's own; the agent's own, which Built-in shows, are left
     ///     out.
     ///   - folders: The folders of the connections, which the name of a tool turned on may start with.
+    ///   - boundElsewhere: The names of the projects of the connections in folders bound to another project than the
+    ///     automation's, by connection.
     /// - Returns: The groups, those with no tools left out.
     static func toolGroups(
         connections: [Connection],
         statuses: [String: MCPServerStatus],
         turnedOn: [String],
-        folders: Set<String> = []
+        folders: Set<String> = [],
+        boundElsewhere: [String: String] = [:]
     ) -> [AutomationToolGroup] {
         var left = turnedOn.filter { !isBuiltIn($0) }
         var groups: [AutomationToolGroup] = []
         for connection in connections {
             let prefix = "\(connection.name)."
+            if let project = boundElsewhere[connection.name] {
+                let about = Dictionary(
+                    offered(by: connection, status: statuses[connection.name]).map { ($0.name, $0.about) }
+                ) { first, _ in first }
+                let on = left.filter { $0.hasPrefix(prefix) }.map {
+                    AutomationToolGroup.Tool(name: $0, about: about[$0] ?? "")
+                }
+                left.removeAll { $0.hasPrefix(prefix) }
+                if !on.isEmpty {
+                    groups.append(AutomationToolGroup(name: connection.name, tools: on, onlyFor: project))
+                }
+                continue
+            }
             var tools = offered(by: connection, status: statuses[connection.name])
             let shown = Set(tools.map(\.name))
             tools += left.filter { $0.hasPrefix(prefix) && !shown.contains($0) }

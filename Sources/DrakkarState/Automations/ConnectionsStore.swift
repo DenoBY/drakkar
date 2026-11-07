@@ -100,10 +100,43 @@ package final class ConnectionsStore {
     /// the automation no longer uses it.
     ///
     /// - Parameter automation: The automation.
-    /// - Returns: `connection tracker deleted`.
+    /// - Returns: `connection tracker deleted`, or `primrose.landing is bound to Primrose`.
     package func stopReason(of automation: Automation) -> String? {
         guard isRead else { return nil }
-        return missingConnection(of: automation).map { "connection \($0) deleted" }
+        if let missing = missingConnection(of: automation) { return "connection \(missing) deleted" }
+        let bound = snapshot.unreachable(
+            tools: automation.tools,
+            secretFrom: automation.secretFrom,
+            projectPath: automation.projectPath
+        )
+        return bound.map { "\($0.connection) is bound to \(projectName(at: $0.project))" }
+    }
+
+    /// The name of the project at `path`, as its tab shows it.
+    package func projectName(at path: String) -> String {
+        let root = URL(filePath: path, directoryHint: .isDirectory)
+        return app?.knownProject(at: root)?.name ?? root.lastPathComponent
+    }
+
+    /// Whether an agent or an automation of `reach` reaches the connection `name`.
+    package func reaches(_ name: String, as reach: ConnectionReach) -> Bool {
+        snapshot.reaches(name, as: reach)
+    }
+
+    /// The automations that lose the folder `folder` once it is bound to the project at `project`: those of other
+    /// projects or of none with a tool of one of its connections on, or taking its secret.
+    ///
+    /// - Parameters:
+    ///   - folder: The folder.
+    ///   - project: The project it would be bound to, `nil` for every project, which no automation loses.
+    /// - Returns: The automations.
+    package func automations(losing folder: String, boundTo project: String?) -> [Automation] {
+        guard let project = project.flatMap(ConnectionReach.key) else { return [] }
+        let members = snapshot.shownConnections.filter { $0.folder == folder }.map(\.name)
+        var seen = Set<UUID>()
+        return members.flatMap(users(of:)).filter { automation in
+            automation.projectPath.flatMap(ConnectionReach.key) != project && seen.insert(automation.id).inserted
+        }
     }
 
     private func missingConnection(of automation: Automation) -> String? {
@@ -716,6 +749,57 @@ package final class ConnectionsStore {
         }
         await apply(renames, from: before) { whenRenamed(renames) }
         return renames
+    }
+
+    /// The automations that lose the connection `name` once it moves to `folder`: those it reaches now and the folder,
+    /// bound to another project, keeps out.
+    ///
+    /// - Parameters:
+    ///   - name: The connection.
+    ///   - folder: The folder it goes to, `nil` for the top level, which every project shares.
+    /// - Returns: The automations.
+    package func automations(losing name: String, movingTo folder: String?) -> [Automation] {
+        let bound = folder.map(snapshot.bindings(ofFolder:)) ?? []
+        return users(of: name).filter { automation in
+            let reach = ConnectionReach.project(automation.projectPath)
+            return snapshot.reaches(name, as: reach) && !reach.reaches(boundTo: bound)
+        }
+    }
+
+    /// Binds a folder to the project at `project`, or with `nil` shares it with every project, from the next call of
+    /// an agent and the next run on; a run under way ends with what it started with.
+    ///
+    /// - Parameters:
+    ///   - folder: The folder.
+    ///   - project: The project's folder.
+    ///   - notifying: Whether a notice with Undo tells of it; Undo itself tells nothing.
+    /// - Returns: The automations it stopped, by name.
+    /// - Throws: `AutomationActionError.refused`.
+    @discardableResult
+    package func bind(
+        folder: String,
+        to project: String?,
+        notifying: Bool = true
+    ) async throws(AutomationActionError) -> [String] {
+        guard let config = services?.connections else { throw .noSuchAutomation }
+        let was = snapshot.project(ofFolder: folder)
+        let stopped = automations(losing: folder, boundTo: project).map(\.name)
+        do throws(ConnectionsConfigError) {
+            try await config.bind(folder: folder, to: project)
+        } catch {
+            throw .refused(reason: error.description)
+        }
+        await refresh()
+        guard notifying else { return stopped }
+        let binding = ConnectionFolderBinding(
+            folder: folder,
+            project: project.flatMap(ConnectionReach.key),
+            projectName: project.map(projectName(at:)),
+            was: was,
+            stopped: stopped
+        )
+        app?.noticeCenter.post(.automation(.folderBound(binding)), category: nil, in: .settings)
+        return stopped
     }
 
     // MARK: - Secrets

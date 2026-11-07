@@ -392,7 +392,11 @@ struct AutomationGeneralFields: View {
     }
 
     private var secretOptions: [SettingsOption] {
-        let connections = model.app.connections.snapshot.entries.compactMap { $0.current ?? $0.allowed }
+        let store = model.app.connections
+        let reach = ConnectionReach.project(automation.projectPath)
+        // A folder bound to another project is not this automation's to take; one taken before stays shown.
+        let connections = store.snapshot.entries.compactMap { $0.current ?? $0.allowed }
+            .filter { store.reaches($0.name, as: reach) }
         var options = connections.filter { !$0.secretNames.isEmpty }.map { connection -> SettingsOption in
             if case .secret = connection.kind { return SettingsOption(id: connection.name, label: connection.name) }
             return SettingsOption(id: connection.name, label: connection.name, note: connection.secretNames.first)

@@ -964,6 +964,38 @@ struct AutomationRunnerTests {
         #expect(!env.contains("\nAPI_KEY="))
     }
 
+    @Test("A run of another project takes nothing of a folder bound to one: no script, no agent, the reason why")
+    func boundFolderRefused() async throws {
+        let fixture = try AutomationRunnerFixture()
+        let primrose = try fixture.temp.folder("primrose").path(percentEncoded: false)
+        let drakkar = try fixture.temp.folder("drakkar").path(percentEncoded: false)
+        let entry = try await fixture.make { $0.projectPath = drakkar }
+        _ = try await fixture.connections.saveFromForm(try Connection.secret(name: "API_KEY"), replacing: nil)
+        try await fixture.connections.addFolder("primrose", moving: "API_KEY")
+        try await fixture.connections.bind(folder: "primrose", to: primrose)
+        try await fixture.addScript("#!/bin/sh\ntouch \"$DRAKKAR_DATA/ran\"\necho data\n", as: "first.sh", to: entry)
+        try await fixture.editSettings(entry) {
+            $0.runFirst = "first.sh"
+            $0.secretFrom = "primrose.API_KEY"
+        }
+        let runner = fixture.runner()
+
+        // On its schedule it stands, as Settings says why.
+        await fixture.tickUntilFiring(runner)
+        await runner.waitForRuns()
+        #expect(try fixture.records(of: entry).isEmpty)
+
+        try fixture.requests.submit(.runNow(automationID: fixture.id(of: entry)), now: fixture.clock.now)
+        await runner.tick()
+        await runner.waitForRuns()
+        let record = try #require(try fixture.records(of: entry).first)
+        #expect(record.status == .failed)
+        #expect(record.reason == "primrose.API_KEY is bound to another project", "\(record.reason ?? "")")
+        #expect(fixture.agent.requests.isEmpty)
+        let data = fixture.folder(of: entry).appending(path: "data/ran", directoryHint: .notDirectory)
+        #expect(!FileManager.default.fileExists(atPath: data.path(percentEncoded: false)))
+    }
+
     @Test("Run first with no secret_from sees no secret; one with no value fails and the agent doesn't start")
     func runFirstNoSecret() async throws {
         let fixture = try AutomationRunnerFixture()

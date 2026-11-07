@@ -117,6 +117,7 @@ enum AutomationsHarnessFixture {
         var tools = state == "settings-automations-no-connections" ? [] : ["logs.search", "metrics.query"]
         if state == "settings-automations-tools-start" { tools.append(AutomationsStore.startTaskTool) }
         if state == "settings-automations-tools" { tools += ["bash(git log)", "bash(git show)"] }
+        if state == "settings-automations-tools-bound" { tools.append("primrose.landing.exec") }
         return Automation(
             id: morningLogs,
             name: "Morning logs",
@@ -351,7 +352,9 @@ enum AutomationsHarnessFixture {
             Connection(name: "TELEGRAM_TOKEN", kind: .secret),
             replacing: nil
         )
-        guard state == "settings-automations-tools-folders" else { return }
+        guard ["settings-automations-tools-folders", "settings-automations-tools-bound"].contains(state) else {
+            return
+        }
         try await services.connections.addFolder("primrose")
         for (name, host) in [
             ("primrose.landing", "landing.primrose.example"), ("primrose.prod", "10.0.4.12"), ("prod", "prod.drakkar.dev"),
@@ -363,6 +366,9 @@ enum AutomationsHarnessFixture {
                 ),
                 replacing: nil
             )
+        }
+        if state == "settings-automations-tools-bound" {
+            try await services.connections.bind(folder: "primrose", to: Self.path(of: "Primrose", in: services.folder))
         }
     }
 
@@ -544,6 +550,7 @@ enum AutomationsHarnessFixture {
         },
         "settings-automations-tools": { $0.section = .tools },
         "settings-automations-tools-folders": { $0.section = .tools },
+        "settings-automations-tools-bound": { $0.section = .tools },
         "settings-automations-tools-start": { $0.section = .tools },
         "settings-automations-no-connections": { $0.section = .tools },
         "settings-automations-warn": {

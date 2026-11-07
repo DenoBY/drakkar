@@ -79,7 +79,8 @@ package struct ConnectionLayout: Sendable, Hashable {
         var kept = ConnectionFolder.normalized(folders).map { folder in
             ConnectionFolder(
                 name: folder.name,
-                connections: folder.connections.filter { seen.contains($0) && filed.insert($0).inserted }
+                connections: folder.connections.filter { seen.contains($0) && filed.insert($0).inserted },
+                project: folder.project
             )
         }
         let unfiled = known.filter { !filed.contains($0.name) }
@@ -209,6 +210,11 @@ package struct ConnectionLayout: Sendable, Hashable {
     package mutating func addFolder(_ name: String) {
         folders.append(ConnectionFolder(name: name))
         order.append(.folder(name))
+    }
+
+    /// Binds the folder `name` to the project at `project`, or with `nil` shares it with every project.
+    package mutating func bind(folder name: String, to project: String?) {
+        for index in folders.indices where folders[index].name == name { folders[index].project = project }
     }
 
     /// Gives a connection or a folder a new name where it stands.
