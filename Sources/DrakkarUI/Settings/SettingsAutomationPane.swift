@@ -125,30 +125,53 @@ private struct AutomationNameLine: View {
         Task { state.focusesName = false }
     }
 
+    /// `▶` with the tooltip `Run now`; `■ Stop` in its place while a run goes.
     @ViewBuilder private var runButton: some View {
         if let run {
-            FlowBorderedButton {
-                ui.stop(run)
-            } label: {
-                buttonWords("Stop", isEnabled: true)
-            }
-            .accessibilityLabel("Stop")
+            SettingsIconButton(icon: .stop, name: "Stop") { ui.stop(run) }
         } else {
-            let canRun = automations.canRunNow(entry)
-            FlowBorderedButton(isEnabled: canRun) {
+            SettingsIconButton(icon: .play, name: "Run now", isEnabled: automations.canRunNow(entry)) {
                 ui.runNow(entry)
-            } label: {
-                buttonWords("Run now", isEnabled: canRun)
             }
-            .accessibilityLabel("Run now")
         }
     }
+}
 
-    private func buttonWords(_ title: String, isEnabled: Bool) -> some View {
-        Text(title)
-            .font(fonts.field)
-            .foregroundStyle((isEnabled ? Theme.Color.textBody : Theme.Color.textDisabled).color)
+/// An icon button with no frame, named by its tooltip: muted, body-coloured on a selected square under the pointer.
+struct SettingsIconButton: View {
+    var icon: Icon
+    /// The tooltip and what VoiceOver reads.
+    var name: String
+    var isEnabled = true
+    var action: () -> Void
+    @State private var isHovered = false
+
+    private var color: RGBA {
+        guard isEnabled else { return Theme.Color.textDisabled }
+        return isHovered ? Theme.Color.textBody : Theme.Color.textMuted
     }
+
+    var body: some View {
+        Button(action: action) {
+            SettingsIcon(data: icon.pathData)
+                .icon(size: SettingsIconButtonMetrics.icon, color: color.color, lineWidth: icon.strokeWidth)
+                .frame(width: DesignTokens.Size.controlSm, height: DesignTokens.Size.controlSm)
+                .background(
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                        .fill(isHovered && isEnabled ? Theme.Color.surfaceSelected.color : Color.clear)
+                )
+                .contentShape(Rectangle())
+        }
+        .settingsButtonStyle(enabled: isEnabled)
+        .disabled(!isEnabled)
+        .onHover { isHovered = $0 }
+        .help(name)
+        .accessibilityLabel(name)
+    }
+}
+
+private enum SettingsIconButtonMetrics {
+    static let icon: CGFloat = 16
 }
 
 /// A file open in the place of the settings: its editor from the top of the panel, under only the yellow block while

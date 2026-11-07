@@ -100,6 +100,7 @@ struct AutomationGeneralFields: View {
             runAfterRow
             showRow
             agentRow
+            tasksAtOnceRow
         }
         .padding(
             EdgeInsets(
@@ -498,6 +499,24 @@ struct AutomationGeneralFields: View {
                 }
             }
             .frame(minHeight: DesignTokens.Size.control)
+        }
+    }
+
+    // MARK: - Tasks at once
+
+    private var tasksAtOnceRow: some View {
+        AutomationFieldRow(label: "Tasks at once") {
+            select(
+                "Tasks at once",
+                options: AutomationsPage.tasksAtOnceOptions,
+                selected: "\(automation.tasksAtOnce)",
+                width: AutomationsMetrics.tasksAtOnceWidth,
+                listWidth: AutomationsMetrics.tasksAtOnceListWidth
+            ) { id in
+                guard let count = Int(id) else { return }
+                ui.change(slug) { $0.tasksAtOnce = count }
+            }
+            AutomationHint(text: "Tasks this automation starts run this many at a time; the rest wait in the Inbox.")
         }
     }
 }
