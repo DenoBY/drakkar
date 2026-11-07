@@ -58,7 +58,8 @@ package struct ClaudeShim: Sendable, Hashable {
     ///
     /// The real `claude` is the first one on `PATH` that is not a Drakkar shim, as the shell would
     /// have found it, then the install folders `LoginShellClaudeLocator` knows. Hooks are added only
-    /// to runs that can be a session in this pane: not to `-p`/`--print`, not when the user passes
+    /// to runs that can be a session in this pane: not to `-p`/`--print`, not to `--bg`/`--background` (the
+    /// session runs on in Claude Code's background service, not in the pane), not when the user passes
     /// `--settings` (several are not merged), not outside a Drakkar pane, and not inside a `claude`
     /// that already reports. A `claude` that Claude Code runs (an agent calling `claude -p` through its
     /// Bash tool) gets only the user's arguments and no pane id, so its events never reach the pane of
@@ -110,7 +111,7 @@ package struct ClaudeShim: Sendable, Hashable {
             for arg in "$@"; do
               case $arg in
                 --) break ;;
-                --settings | --settings=* | -p | --print) exec "$real" "$@" ;;
+                --settings | --settings=* | -p | --print | --bg | --background) exec "$real" "$@" ;;
                 \(addDir) | \(addDir)=*) add_dirs= ;;
               esac
             done

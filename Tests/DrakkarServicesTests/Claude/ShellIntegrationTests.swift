@@ -89,6 +89,16 @@ struct ShellIntegrationTests {
         #expect(outside.arguments == ["x"])
     }
 
+    @Test("A background session (--bg) is not the pane's: the shim adds no hooks and no pane id (claude 2.1.319)")
+    func backgroundUntouched() async throws {
+        let setup = try ShimSetup()
+        for arguments in [["--bg"], ["--background", "hi"], ["--resume", "x", "--bg"]] {
+            let run = try await setup.run(arguments)
+            #expect(run.arguments == arguments)
+            #expect(run.environment["DRAKKAR_AGENT_ID"] == nil)
+        }
+    }
+
     @Test("A claude that Claude Code runs gets only the user's arguments and no pane id")
     func insideClaude() async throws {
         let setup = try ShimSetup(mcpConfig: "/support/mcp.json")
