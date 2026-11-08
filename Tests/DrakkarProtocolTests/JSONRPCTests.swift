@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarProtocol
 import Foundation
 import Testing
@@ -83,7 +84,7 @@ struct JSONRPCTests {
 
     static let hostErrors: [HostError] = [
         .notFound, .conflict, .busy(.agentRunning), .busy(.setupRunning), .needsApproval,
-        .refused(RefusalReason(rawValue: "liveAgents")), .offline, .versionMismatch, .unauthorized, .cancelled,
+        .refused(.init(rawValue: "liveAgents")), .offline, .versionMismatch, .unauthorized, .cancelled,
         .internal,
     ]
 

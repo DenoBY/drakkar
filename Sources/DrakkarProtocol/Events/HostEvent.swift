@@ -1,3 +1,5 @@
+import DrakkarModel
+
 /// A topic of the host's event journal; a topic this build does not know still decodes.
 package struct EventTopic: RawRepresentable, Codable, Hashable, Sendable {
     package let rawValue: String

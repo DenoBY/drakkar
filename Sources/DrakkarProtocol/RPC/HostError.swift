@@ -90,26 +90,29 @@ extension HostError: Codable {
     }
 }
 
-/// What keeps a thing busy; a reason this build does not know still decodes.
-package struct BusyReason: RawRepresentable, Codable, Hashable, Sendable {
-    package let rawValue: String
+// Nested, so they do not clash with the model's `BusyReason` of a worktree in a file that imports both.
+extension HostError {
+    /// What keeps a thing busy; a reason this build does not know still decodes.
+    package struct BusyReason: RawRepresentable, Codable, Hashable, Sendable {
+        package let rawValue: String
 
-    package init(rawValue: String) {
-        self.rawValue = rawValue
+        package init(rawValue: String) {
+            self.rawValue = rawValue
+        }
+
+        /// An agent is working there.
+        package static let agentRunning = BusyReason(rawValue: "agentRunning")
+        /// The workspace's setup is running.
+        package static let setupRunning = BusyReason(rawValue: "setupRunning")
     }
 
-    /// An agent is working there.
-    package static let agentRunning = BusyReason(rawValue: "agentRunning")
-    /// The workspace's setup is running.
-    package static let setupRunning = BusyReason(rawValue: "setupRunning")
-}
+    /// Why the host refused; the methods that refuse bring their reasons, and one this build does not
+    /// know still decodes.
+    package struct RefusalReason: RawRepresentable, Codable, Hashable, Sendable {
+        package let rawValue: String
 
-/// Why the host refused; the methods that refuse bring their reasons, and one this build does not
-/// know still decodes.
-package struct RefusalReason: RawRepresentable, Codable, Hashable, Sendable {
-    package let rawValue: String
-
-    package init(rawValue: String) {
-        self.rawValue = rawValue
+        package init(rawValue: String) {
+            self.rawValue = rawValue
+        }
     }
 }

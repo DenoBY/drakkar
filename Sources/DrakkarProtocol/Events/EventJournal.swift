@@ -1,3 +1,5 @@
+import DrakkarModel
+
 /// The recent part of a host's event journal, which replays what a reconnecting client missed.
 ///
 /// `seq` grows by one with every event of any topic. The journal keeps the last `capacity`
