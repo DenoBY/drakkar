@@ -81,7 +81,10 @@ let hostPackages: [Package.Dependency] = [
 #if os(macOS)
     let hostTestDependencies: [Target.Dependency] = [
         "DrakkarModel", "DrakkarProtocol", "DrakkarHost", "DrakkarHostDarwin",
-        // Never built on macOS: it marks swift-nio as used, so SwiftPM does not call it an unused dependency.
+        // Workaround: never built on macOS, it only marks swift-nio as used. Without it every macOS build warns
+        // "dependency 'swift-nio' is not used by any target" (checkAllDependenciesAreUsed in SwiftPM's
+        // Sources/PackageGraph/ModulesGraph+Loading.swift). swift-log needs none: SwiftPM skips the check for a
+        // package with traits. Remove when a macOS target uses swift-nio.
         .product(name: "NIOCore", package: "swift-nio", condition: .when(platforms: [.linux])),
     ]
 #else
