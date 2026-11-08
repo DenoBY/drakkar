@@ -22,8 +22,10 @@ enum SSHArguments {
         common(target, options) + ["-G", "--", target.host]
     }
 
-    /// A master of Drakkar's own: in the foreground (`-N`, `ControlPersist=no`), so it lives exactly
-    /// as long as the process Drakkar holds.
+    /// A master of Drakkar's own: in the foreground (`-N`, `ControlPersist=no`, no fork after
+    /// sign-in), so Drakkar holds its process and stops it with the machine's link, and on quit.
+    ///
+    /// A Drakkar that crashed leaves it running; the next launch on the same data folder uses it again.
     static func controlConnection(
         _ target: SSHTarget,
         _ options: SSHOptions,
@@ -32,6 +34,7 @@ enum SSHArguments {
     ) -> [String] {
         var arguments = common(target, options) + ["-N"]
         arguments += option("ControlMaster", "yes") + option("ControlPersist", "no")
+        arguments += option("ForkAfterAuthentication", "no")
         arguments += option("ControlPath", quotedPath(controlPath))
         arguments += sessionOptions
         arguments += option("ServerAliveInterval", String(options.serverAliveInterval))
@@ -61,6 +64,8 @@ enum SSHArguments {
         var arguments = common(target, options) + ["-T"]
         arguments += option("ControlMaster", "no") + option("ControlPath", quotedPath(controlPath))
         arguments += option("BatchMode", "yes") + option("RequestTTY", "no")
+        // The config may make sessions read nothing or run no command: the channel needs both.
+        arguments += option("StdinNull", "no") + option("SessionType", "default")
         arguments += sessionOptions
         return arguments + ["--", target.host, command.line]
     }

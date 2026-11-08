@@ -29,5 +29,6 @@ struct SSHTargetTests {
         #expect(throws: SSHTargetError.invalidPort("70000")) { try SSHTarget(host: "h", port: 70000) }
         #expect(throws: SSHTargetError.invalidPort("")) { try SSHTarget(address: "host:") }
         #expect(throws: SSHTargetError.invalidHost("")) { try SSHTarget(address: "user@") }
+        #expect(throws: SSHTargetError.invalidIdentityFile) { try SSHTarget(host: "h", identityFile: "/k/${HOME}/id") }
     }
 }

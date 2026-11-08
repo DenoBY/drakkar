@@ -48,6 +48,8 @@ struct SSHArgumentsTests {
         #expect(options["ConnectTimeout"] == "15")
         #expect(options["ForwardAgent"] == "no" && options["ClearAllForwardings"] == "yes")
         #expect(options["RemoteCommand"] == "none")
+        // A config with ForkAfterAuthentication would take the master out of Drakkar's hands.
+        #expect(options["ForkAfterAuthentication"] == "no")
     }
 
     @Test func theConfigsOwnConnectTimeoutStays() throws {
@@ -72,6 +74,7 @@ struct SSHArgumentsTests {
         let options = Self.options(arguments)
         #expect(options["ControlMaster"] == "no" && options["BatchMode"] == "yes")
         #expect(options["RequestTTY"] == "no" && options["RemoteCommand"] == "none")
+        #expect(options["StdinNull"] == "no" && options["SessionType"] == "default")
     }
 
     @Test func chosenKeyFileIsTheOnlyOneOffered() throws {

@@ -131,6 +131,8 @@ package actor RemoteHostClient {
     }
 
     /// Disconnects for good and stops Drakkar's ssh master; pending calls fail with `offline`.
+    ///
+    /// The app calls it for every machine when it quits, so no master of Drakkar's stays signed in.
     package func stop() async {
         guard !stopped else { return }
         stopped = true

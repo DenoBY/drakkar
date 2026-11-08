@@ -10,7 +10,7 @@ package struct SSHTarget: Sendable, Hashable {
     /// The port; `nil` leaves it to `~/.ssh/config` and 22.
     package let port: Int?
     /// The key file chosen with "Use another key file…": the only key ssh offers this machine.
-    package var identityFile: String?
+    package let identityFile: String?
 
     /// Creates a target from its parts.
     ///
@@ -21,7 +21,10 @@ package struct SSHTarget: Sendable, Hashable {
         guard Self.isWord(host) else { throw .invalidHost(host) }
         if let user, !Self.isWord(user) { throw .invalidUser(user) }
         if let port, !(1...65535).contains(port) { throw .invalidPort(String(port)) }
-        if let identityFile, identityFile.isEmpty || identityFile.contains(where: \.isNewline) {
+        // ssh expands `${NAME}` in key file paths and has no escape for it.
+        if let identityFile,
+            identityFile.isEmpty || identityFile.contains(where: \.isNewline) || identityFile.contains("${")
+        {
             throw .invalidIdentityFile
         }
         self.host = host
