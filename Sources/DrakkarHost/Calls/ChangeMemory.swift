@@ -15,9 +15,14 @@ import DrakkarProtocol
 actor ChangeMemory {
     private var entries: [UUID: Entry] = [:]
     private let lifetime: Duration
+    private let now: @Sendable () -> ContinuousClock.Instant
 
-    init(lifetime: Duration = RequestKeyMemory.lifetime) {
+    init(
+        lifetime: Duration = RequestKeyMemory.lifetime,
+        now: @escaping @Sendable () -> ContinuousClock.Instant = { .now }
+    ) {
         self.lifetime = lifetime
+        self.now = now
     }
 
     /// The outcome of the change `key` names: run now by `run`, or the one its first run had.
@@ -37,11 +42,11 @@ actor ChangeMemory {
     var count: Int { entries.count }
 
     private func finished(_ key: UUID) {
-        entries[key]?.readyAt = .now
+        entries[key]?.readyAt = now()
     }
 
     private func forgetOld() {
-        let now = ContinuousClock.now
+        let now = now()
         entries = entries.filter { _, entry in
             guard let readyAt = entry.readyAt else { return true }
             return now - readyAt < lifetime

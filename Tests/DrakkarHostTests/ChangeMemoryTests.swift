@@ -34,17 +34,30 @@ struct ChangeMemoryTests {
     }
 
     @Test func outcomeIsForgottenOnlyAfterItsLifetime() async throws {
-        let memory = ChangeMemory(lifetime: .milliseconds(100))
+        let clock = Clock()
+        let memory = ChangeMemory(lifetime: .seconds(600)) { clock.now }
         let key = UUID()
         _ = await memory.outcome(of: key) { .value("first") }
+        clock.advance(by: .seconds(599))
         #expect(Self.text(await memory.outcome(of: key) { .value("second") }) == "first")
-        try await Task.sleep(for: .milliseconds(150))
+        clock.advance(by: .seconds(2))
         #expect(Self.text(await memory.outcome(of: key) { .value("third") }) == "third")
     }
 
     static func text(_ outcome: CallOutcome) -> String? {
         guard case .value(let value) = outcome else { return nil }
         return value as? String
+    }
+}
+
+/// A clock the test moves by hand.
+private final class Clock: Sendable {
+    private let instant = Mutex(ContinuousClock.now)
+
+    var now: ContinuousClock.Instant { instant.withLock { $0 } }
+
+    func advance(by duration: Duration) {
+        instant.withLock { $0 += duration }
     }
 }
 
