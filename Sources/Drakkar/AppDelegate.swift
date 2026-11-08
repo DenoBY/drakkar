@@ -610,6 +610,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// This Mac's host: its engine runs in the app on the macOS platform and is reached in memory.
     ///
     /// - Parameter build: The app's build, which the host runs too.
+    /// - Returns: The host, for ``AppStore``.
     static func makeThisMac(build: String = build) -> LocalHost {
         // A new id each launch: nothing kept on disk names this Mac's host yet.
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: build)
