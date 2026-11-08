@@ -34,6 +34,21 @@ custom_rules:
     regex: "(?<!#else\\n)^\\s*import\\s+Foundation\\b"
     message: "ARCH-11: DrakkarModel takes Foundation only in the #else of #if canImport(FoundationEssentials)"
     severity: error
+  host_imports:
+    included: "Sources/DrakkarHost/.*\\.swift"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|os|Dispatch|Network|Markdown|SwiftTreeSitter|FoundationXML|FoundationNetworking|CoreFoundation|DrakkarCore|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI|DrakkarHost[A-Za-z]+)\\b"
+    message: "ARCH-14: DrakkarHost builds on Linux and reaches the machine through HostPlatform: DrakkarModel, DrakkarProtocol, FoundationEssentials, Synchronization"
+    severity: error
+  host_foundation:
+    included: "Sources/DrakkarHost/.*\\.swift"
+    regex: "(?<!#else\\n)^\\s*import\\s+Foundation\\b"
+    message: "ARCH-14: DrakkarHost takes Foundation only in the #else of #if canImport(FoundationEssentials)"
+    severity: error
+  host_darwin_imports:
+    included: "Sources/DrakkarHostDarwin/.*\\.swift"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarCore|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI)\\b"
+    message: "ARCH-15: DrakkarHostDarwin is the host's macOS platform: DrakkarHost and system frameworks, no app layer"
+    severity: error
   core_imports:
     included: "Sources/DrakkarCore/.*\\.swift"
     regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI)\\b"
@@ -56,12 +71,12 @@ custom_rules:
     severity: error
   state_imports:
     included: "Sources/DrakkarState/.*\\.swift"
-    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarTerminal|DrakkarUI)\\b"
-    message: "ARCH-3: DrakkarState does not import UI or GhosttyKit"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarTerminal|DrakkarUI|DrakkarHost[A-Za-z]*)\\b"
+    message: "ARCH-3: DrakkarState does not import UI, GhosttyKit or the host's engine: machines only through HostClient"
     severity: error
   ui_imports:
     included: "Sources/DrakkarUI/.*\\.swift"
-    regex: "^\\s*import\\s+(DrakkarServices|GhosttyKit)\\b"
+    regex: "^\\s*import\\s+(DrakkarServices|GhosttyKit|DrakkarHost[A-Za-z]*)\\b"
     message: "ARCH-4/ARCH-5: UI goes through DrakkarState and DrakkarTerminal"
     severity: error
   ghostty_outside_terminal:

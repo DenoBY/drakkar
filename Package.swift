@@ -70,7 +70,16 @@ let grammarTargets: [Target] = grammars.map { grammar in
     )
 }
 
-// What the app shares with a Linux host, the model and the host protocol: FoundationEssentials,
+// On macOS the host's tests also run it on the platform the app gives it.
+#if os(macOS)
+    let hostTestDependencies: [Target.Dependency] = [
+        "DrakkarModel", "DrakkarProtocol", "DrakkarHost", "DrakkarHostDarwin",
+    ]
+#else
+    let hostTestDependencies: [Target.Dependency] = ["DrakkarModel", "DrakkarProtocol", "DrakkarHost"]
+#endif
+
+// What the app shares with a Linux host, the model, the host protocol and the host's engine: FoundationEssentials,
 // Synchronization and libc only.
 let sharedTargets: [Target] = [
     .target(name: "DrakkarModel", swiftSettings: strict),
@@ -81,6 +90,8 @@ let sharedTargets: [Target] = [
         dependencies: ["DrakkarModel", "DrakkarProtocol"],
         swiftSettings: strict
     ),
+    .target(name: "DrakkarHost", dependencies: ["DrakkarModel", "DrakkarProtocol"], swiftSettings: strict),
+    .testTarget(name: "DrakkarHostTests", dependencies: hostTestDependencies, swiftSettings: strict),
 ]
 
 let appTargets: [Target] = [
@@ -120,6 +131,7 @@ let appTargets: [Target] = [
         dependencies: ["DrakkarCore", "DrakkarModel", "DrakkarServices"],
         swiftSettings: mainActor
     ),
+    .target(name: "DrakkarHostDarwin", dependencies: ["DrakkarHost"], swiftSettings: strict),
     .binaryTarget(name: "GhosttyKit", path: ghosttyKitPath),
     .target(
         name: "DrakkarTerminal",
