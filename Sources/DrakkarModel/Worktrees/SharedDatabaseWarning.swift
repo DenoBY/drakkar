@@ -1,8 +1,14 @@
-import Darwin
 #if canImport(FoundationEssentials)
     import FoundationEssentials
 #else
     import Foundation
+#endif
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
 #endif
 
 /// Decides whether a new workspace would silently share the main checkout's database.
@@ -44,7 +50,7 @@ package enum SharedDatabaseWarning {
         var matched = false
         for pattern in patterns {
             let negated = pattern.hasPrefix("!")
-            var body = (negated ? String(pattern.dropFirst()) : pattern).trimmingCharacters(in: .whitespaces)
+            var body = (negated ? String(pattern.dropFirst()) : pattern).trimming(.whitespaces)
             // A folder-only pattern never matches a file.
             if body.hasSuffix("/") { continue }
             // In gitignore syntax `**/` and a leading `/` both match in the root too.
@@ -70,22 +76,22 @@ package enum SharedDatabaseWarning {
 
     /// The key and the unquoted value of a dotenv line; `nil` for a comment, a blank or a malformed line.
     private static func assignment(_ raw: String) -> (key: String, value: String)? {
-        var line = Substring(raw.trimmingCharacters(in: CharacterSet.whitespaces.union(["\u{FEFF}"])))
+        var line = Substring(raw.trimming(ScalarSet.whitespaces.union(ScalarSet(charactersIn: "\u{FEFF}"))))
         guard !line.hasPrefix("#") else { return nil }
         if line.hasPrefix("export"), line.dropFirst(6).first?.isWhitespace == true {
             line = line.dropFirst(6).drop(while: \.isWhitespace)
         }
         guard let equals = line.firstIndex(of: "=") else { return nil }
-        let key = line[..<equals].trimmingCharacters(in: .whitespaces)
-        var value = line[line.index(after: equals)...].trimmingCharacters(in: .whitespaces)
+        let key = line[..<equals].trimming(.whitespaces)
+        var value = line[line.index(after: equals)...].trimming(.whitespaces)
         if let quote = value.first, quote == "\"" || quote == "'" {
             let rest = value.dropFirst()
             value = String(rest[..<(rest.firstIndex(of: quote) ?? rest.endIndex)])
         } else {
             // An unquoted value ends where an inline comment starts; `KEY= # note` has none.
             let spaced = " " + value
-            if let comment = spaced.range(of: " #") {
-                value = spaced[..<comment.lowerBound].trimmingCharacters(in: .whitespaces)
+            if let comment = spaced.firstRange(of: " #") {
+                value = spaced[..<comment.lowerBound].trimming(.whitespaces)
             }
         }
         return (key, value)

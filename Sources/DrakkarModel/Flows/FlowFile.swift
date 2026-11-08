@@ -159,7 +159,7 @@ package enum FlowFile {
             text += "\(key): \(headerValue(value))\n"
         }
         text += "---\n"
-        let trimmed = body.trimmingCharacters(in: .newlines)
+        let trimmed = body.trimming(.newlines)
         if !trimmed.isEmpty {
             text += "\n\(trimmed)\n"
         }
@@ -203,22 +203,18 @@ package enum FlowFile {
         skipped: inout [FlowFileError],
         reserved: [String]
     ) throws(FlowFileError) -> FlowManifest {
-        let object: Any
-        do {
-            object = try JSONSerialization.jsonObject(with: data)
-        } catch {
-            throw manifestError("not valid JSON")
-        }
-        guard let fields = object as? [String: Any] else { throw manifestError("not a JSON object") }
-        guard let name = fields["name"] as? String else { throw manifestError("missing \"name\"") }
+        let fields = try manifestFields(data)
+        guard case .string(let name)? = fields["name"] else { throw manifestError("missing \"name\"") }
         var ids: [String] = []
         if let lines = fields["lines"] {
-            guard let list = lines as? [String] else { throw manifestError("\"lines\" is not a list of line names") }
-            ids = list
+            guard let list = lines.arrayValue, list.allSatisfy({ $0.stringValue != nil }) else {
+                throw manifestError("\"lines\" is not a list of line names")
+            }
+            ids = list.compactMap(\.stringValue)
         }
         var sets: [FlowSet] = []
         if let records = fields["sets"] {
-            guard let list = records as? [Any] else { throw manifestError("\"sets\" is not a list of sets") }
+            guard case .array(let list) = records else { throw manifestError("\"sets\" is not a list of sets") }
             for (index, record) in list.enumerated() {
                 do throws(FlowFileError) {
                     let set = try parseSet(record, number: index + 1, reserved: reserved)
@@ -232,6 +228,16 @@ package enum FlowFile {
             }
         }
         return FlowManifest(name: name, lines: ids, sets: sets)
+    }
+
+    /// The members of the object `flow.json` holds.
+    private static func manifestFields(_ data: Data) throws(FlowFileError) -> [String: JSONValue] {
+        switch try? JSONDecoder().decode(JSONValue.self, from: data) {
+        case .object(let fields): fields
+        case .array: throw manifestError("not a JSON object")
+        // A file of one bare value, such as `5`, is not a JSON document here.
+        default: throw manifestError("not valid JSON")
+        }
     }
 
     /// The contents of `flow.json` for `manifest`; `sets` only when it has any, so a flow without
@@ -260,27 +266,29 @@ package enum FlowFile {
     }
 
     /// One entry of `sets`; `number` counts from 1 and names an entry without an id.
-    private static func parseSet(_ record: Any, number: Int, reserved: [String]) throws(FlowFileError) -> FlowSet {
-        guard let fields = record as? [String: Any] else { throw setError("set \(number) is not a JSON object") }
-        guard let id = fields["id"] as? String else { throw setError("set \(number) has no \"id\"") }
+    private static func parseSet(
+        _ record: JSONValue,
+        number: Int,
+        reserved: [String]
+    ) throws(FlowFileError) -> FlowSet {
+        guard case .object(let fields) = record else { throw setError("set \(number) is not a JSON object") }
+        guard case .string(let id)? = fields["id"] else { throw setError("set \(number) has no \"id\"") }
         guard FlowSlug.isValid(id, reserved: reserved) else {
             throw setError("set id \"\(id)\" is not kebab-case, like my-set")
         }
-        guard let name = fields["name"] as? String,
-            !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard case .string(let name)? = fields["name"], !name.trimming(.whitespacesAndNewlines).isEmpty
         else { throw setError("set \"\(id)\" has no \"name\"") }
         var about = ""
         if let value = fields["about"] {
-            guard let text = value as? String else { throw setError("set \"\(id)\": \"about\" is not text") }
+            guard case .string(let text) = value else { throw setError("set \"\(id)\": \"about\" is not text") }
             about = text
         }
         var enabled = true
         if let value = fields["enabled"] {
-            // JSONSerialization reads 0 and 1 as numbers that also cast to Bool; only true and false count.
-            guard let flag = value as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() else {
+            guard case .bool(let flag) = value else {
                 throw setError("set \"\(id)\": \"enabled\" must be true or false")
             }
-            enabled = flag.boolValue
+            enabled = flag
         }
         return FlowSet(id: id, name: name, about: about, enabled: enabled)
     }
@@ -357,8 +365,9 @@ package enum FlowFile {
         case KindName.rawHook:
             let event = try header.required("event")
             let matcher = header.optional("matcher") ?? ""
-            let isObject = (try? JSONSerialization.jsonObject(with: Data(body.utf8))) is [String: Any]
-            guard isObject else { throw FlowFileError(file: header.file, problem: .invalidHookJSON) }
+            guard case .object? = try? JSONDecoder().decode(JSONValue.self, from: Data(body.utf8)) else {
+                throw FlowFileError(file: header.file, problem: .invalidHookJSON)
+            }
             return .rawHook(FlowRawHook(event: event, matcher: matcher, handler: body))
         case KindName.plugin:
             let plugin = try header.required("plugin")
@@ -472,17 +481,17 @@ package enum FlowFile {
 
     /// Splits a line file into header pairs and the trimmed text below the header.
     private static func split(_ text: String, file: String) throws(FlowFileError) -> ([(String, String)], String) {
-        var normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
+        var normalized = text.replacing("\r\n", with: "\n")
         if normalized.hasPrefix("\u{FEFF}") {
             normalized.removeFirst()
         }
         let lines = normalized.split(separator: "\n", omittingEmptySubsequences: false)
-        guard let first = lines.first, first.trimmingCharacters(in: .whitespaces) == "---" else {
+        guard let first = lines.first, first.trimming(.whitespaces) == "---" else {
             throw FlowFileError(file: file, problem: .noHeader)
         }
         guard
             let close = lines.indices.dropFirst().first(where: {
-                lines[$0].trimmingCharacters(in: .whitespaces) == "---"
+                lines[$0].trimming(.whitespaces) == "---"
             })
         else {
             throw FlowFileError(file: file, problem: .unclosedHeader)
@@ -490,17 +499,17 @@ package enum FlowFile {
         var pairs: [(String, String)] = []
         for index in 1..<close {
             let line = lines[index]
-            guard !line.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
+            guard !line.trimming(.whitespaces).isEmpty else { continue }
             guard let colon = line.firstIndex(of: ":") else {
                 throw FlowFileError(file: file, problem: .malformedLine(number: index + 1, text: String(line)))
             }
-            let key = line[..<colon].trimmingCharacters(in: .whitespaces)
+            let key = line[..<colon].trimming(.whitespaces)
             guard isKey(key) else {
                 throw FlowFileError(file: file, problem: .malformedLine(number: index + 1, text: String(line)))
             }
-            pairs.append((key, unquoted(line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces))))
+            pairs.append((key, unquoted(line[line.index(after: colon)...].trimming(.whitespaces))))
         }
-        let body = lines[(close + 1)...].joined(separator: "\n").trimmingCharacters(in: .newlines)
+        let body = lines[(close + 1)...].joined(separator: "\n").trimming(.newlines)
         return (pairs, body)
     }
 
@@ -516,9 +525,9 @@ package enum FlowFile {
 
     /// `value` as one header line, quoted when reading it back would otherwise change it.
     private static func headerValue(_ value: String) -> String {
-        let single = value.replacingOccurrences(of: "\r\n", with: " ").replacingOccurrences(of: "\n", with: " ")
+        let single = value.replacing("\r\n", with: " ").replacing("\n", with: " ")
         let needsQuotes =
-            single.isEmpty || single != single.trimmingCharacters(in: .whitespaces)
+            single.isEmpty || single != single.trimming(.whitespaces)
             || (single.count >= 2 && single.hasPrefix("\"") && single.hasSuffix("\""))
         return needsQuotes ? "\"\(single)\"" : single
     }

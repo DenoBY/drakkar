@@ -406,6 +406,8 @@ struct FlowFileTests {
             ("[]", "flow.json: not a JSON object"),
             (#"{"lines": []}"#, #"flow.json: missing "name""#),
             (#"{"name": "a", "lines": [1]}"#, #"flow.json: "lines" is not a list of line names"#),
+            ("5", "flow.json: not valid JSON"),
+            (#""Work""#, "flow.json: not valid JSON"),
         ]
     )
     func brokenManifest(json: String, message: String) {
@@ -414,6 +416,27 @@ struct FlowFileTests {
         } throws: { error in
             (error as? FlowFileError)?.description == message
         }
+    }
+
+    @Test("A set is on or off only by true or false: 1, 0, \"true\" and null leave it out")
+    func setEnabledIsBoolean() throws {
+        let json = #"""
+            {"name": "Work", "sets": [
+                {"id": "on", "name": "On", "enabled": true}, {"id": "off", "name": "Off", "enabled": false},
+                {"id": "one", "name": "One", "enabled": 1}, {"id": "zero", "name": "Zero", "enabled": 0},
+                {"id": "text", "name": "Text", "enabled": "true"}, {"id": "none", "name": "None", "enabled": null}
+            ]}
+            """#
+        var skipped: [FlowFileError] = []
+        let manifest = try FlowFile.parseManifest(Data(json.utf8), skipped: &skipped, reserved: reservedFlowNames)
+        #expect(manifest.sets.map(\.id) == ["on", "off"])
+        #expect(manifest.sets.map(\.enabled) == [true, false])
+        #expect(
+            skipped.map(\.description)
+                == ["one", "zero", "text", "none"].map {
+                    "flow.json: set \"\($0)\": \"enabled\" must be true or false"
+                }
+        )
     }
 
     @Test("A line's set is written after enabled, only when it has one, and reads back")
