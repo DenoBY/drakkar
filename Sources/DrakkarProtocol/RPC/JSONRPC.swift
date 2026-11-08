@@ -4,7 +4,7 @@
     import Foundation
 #endif
 
-/// The id of a JSON-RPC request: monotonic within a connection.
+/// The id of a JSON-RPC request: unique within a connection. A request sent again after a reconnect keeps its id.
 package struct RequestID: RawRepresentable, Codable, Hashable, Comparable, Sendable {
     package let rawValue: Int64
 

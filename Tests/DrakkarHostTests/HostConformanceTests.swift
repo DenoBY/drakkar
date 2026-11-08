@@ -21,7 +21,7 @@ struct HostConformanceTests {
 
     /// The first message the host sends after `json` on a new connection made without a handshake.
     func reply(to json: String, from host: any HostUnderTest) async throws -> RPCEnvelope {
-        let connection = FrameConnection(transport: try await host.connect())
+        let connection = FrameConnection(transport: try await host.connect(), role: .client)
         await connection.start()
         defer { Task { await connection.close() } }
         try connection.sendRPC(Array(json.utf8))

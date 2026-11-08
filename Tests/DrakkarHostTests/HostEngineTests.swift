@@ -25,7 +25,7 @@ struct HostEngineTests {
     @Test func clientThatAnswersIsDisconnectedAndLogged() async throws {
         let platform = RecordingPlatform()
         let host = InProcessHost(platform: platform)
-        let connection = FrameConnection(transport: await host.connect())
+        let connection = FrameConnection(transport: await host.connect(), role: .client)
         await connection.start()
         try connection.sendRPC(Array(#"{"jsonrpc":"2.0","id":1,"result":{}}"#.utf8))
         #expect(await connection.ended() == .transportClosed)

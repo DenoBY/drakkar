@@ -28,6 +28,8 @@ package actor HostEngine {
     }
 
     package nonisolated let identity: Identity
+    /// The run of this engine: it keeps no `requestKey` results from an earlier one.
+    private let runId = UUID()
     private let platform: any HostPlatform
     private let configuration: FrameConnection.Configuration
     private var clients: [ObjectIdentifier: Client] = [:]
@@ -49,7 +51,7 @@ package actor HostEngine {
     ///
     /// - Parameter transport: A fresh transport from a client.
     package func accept(_ transport: any HostTransport) async {
-        let connection = FrameConnection(transport: transport, configuration: configuration)
+        let connection = FrameConnection(transport: transport, role: .host, configuration: configuration)
         let key = ObjectIdentifier(connection)
         clients[key] = Client(connection: connection)
         await connection.start()
@@ -126,7 +128,8 @@ package actor HostEngine {
             capabilities: Capability.current,
             os: platform.system.os,
             arch: platform.system.arch,
-            hostTime: Timestamp(Date())
+            hostTime: Timestamp(Date()),
+            runId: runId
         )
     }
 
@@ -151,7 +154,7 @@ package actor HostEngine {
         switch end {
         case .closed, .transportClosed:
             break
-        case .timedOut, .violation, .creditViolation:
+        case .timedOut, .violation, .creditViolation, .misdirectedInput:
             platform.log.error("A client connection broke: \(end)")
         }
     }

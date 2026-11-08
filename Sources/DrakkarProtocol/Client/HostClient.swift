@@ -14,7 +14,9 @@ import DrakkarModel
 ///   handshake.
 /// - A call in flight when the connection drops stays pending and goes out again after the next
 ///   handshake: a call that changes something carries the same `requestKey`, so the host answers
-///   it from memory instead of running it twice. `abandonPending()` gives up on them.
+///   it from memory instead of running it twice. A change the host may have forgotten (first sent
+///   longer than `changeRetryLimit` ago, or to another run of the host) fails with
+///   `outcomeUnknown` instead. `abandonPending()` gives up on them all.
 /// - A host of another build allows only `host.*` calls until it is updated.
 /// - Event subscriptions survive reconnects: each resumes from the last `seq` it delivered.
 package actor HostClient {
@@ -44,6 +46,9 @@ package actor HostClient {
         package var connection = FrameConnection.Configuration()
         /// How long `connect(over:)` waits for the handshake.
         package var handshakeTimeout: Duration = .seconds(15)
+        /// How long after its first send a change may still go out again: the host's memory of
+        /// `requestKey` results less a margin for clock and transit.
+        package var changeRetryLimit: Duration = RequestKeyMemory.lifetime - .seconds(60)
 
         package init() {}
     }
@@ -60,8 +65,13 @@ package actor HostClient {
     /// Where the client is with its host.
     package private(set) var state = State.disconnected
     private var connection: FrameConnection?
+    /// The run of the host behind the connection, once the handshake is done.
+    private var run: UUID?
     private var nextID: Int64 = 1
     private var pending: [RequestID: PendingCall] = [:]
+    /// Calls that open a stream, given up on before their answer: the answer's stream is discarded.
+    private var abandonedStreams: [RequestID: AbandonedStream] = [:]
+    private var expiry: Task<Void, Never>?
     private var subscriptions: [UUID: Subscription] = [:]
     private let stateContinuation: AsyncStream<State>.Continuation
 
@@ -77,6 +87,7 @@ package actor HostClient {
     deinit {
         // A client nobody holds ends its connection, so the host forgets it.
         if let connection { Task { await connection.close() } }
+        expiry?.cancel()
         stateContinuation.finish()
         for subscription in subscriptions.values { subscription.continuation.finish() }
     }
@@ -91,13 +102,15 @@ package actor HostClient {
     ///   within `handshakeTimeout`; the host's error when it refuses the handshake.
     @discardableResult
     package func connect(over transport: any HostTransport) async throws(HostError) -> InitializeResult {
-        if let old = connection {
-            connection = nil
-            await old.close()
-        }
-        let connection = FrameConnection(transport: transport, configuration: configuration.connection)
+        let connection = FrameConnection(transport: transport, role: .client, configuration: configuration.connection)
+        let old = self.connection
         self.connection = connection
+        run = nil
         setState(.connecting)
+        if let old {
+            await old.close()
+            ended(old)
+        }
         await connection.start()
         Task { [weak self] in
             for await message in connection.rpcMessages {
@@ -129,6 +142,8 @@ package actor HostClient {
         // Re-check after await: the connection may have dropped or been replaced meanwhile.
         guard self.connection === connection else { throw .offline }
         let compatibility = Compatibility.judge(result, for: params, requiresExactBuild: identity.requiresExactBuild)
+        run = result.runId
+        expiry?.cancel()
         setState(.connected(result, compatibility))
         resend(on: connection, compatibility: compatibility)
         if case .compatible = compatibility {
@@ -151,6 +166,7 @@ package actor HostClient {
         for id in pending.keys {
             resolve(id, with: .failure(.offline))
         }
+        expiry?.cancel()
     }
 
     /// The smallest round trip of the connection, measured by PING.
@@ -204,7 +220,7 @@ package actor HostClient {
     /// - Throws: `offline` while disconnected.
     package func inboundStream(_ stream: UInt32) async throws(HostError) -> InboundStream {
         guard let connection else { throw .offline }
-        return InboundStream(chunks: await connection.inboundStream(stream), connection: connection)
+        return await connection.inboundStream(stream)
     }
 
     private func perform<Params, Result>(
@@ -212,6 +228,17 @@ package actor HostClient {
         _ params: Params,
         boundTo bound: FrameConnection?
     ) async throws(HostError) -> Result {
+        let id = try register(method, params, boundTo: bound)
+        return try await reply(to: id, as: Result.self)
+    }
+
+    /// Records a call and sends it if a connection is ready, without suspending: calls registered
+    /// one after another go out in that order.
+    private func register<Params, Result>(
+        _ method: RPCMethod<Params, Result>,
+        _ params: Params,
+        boundTo bound: FrameConnection?
+    ) throws(HostError) -> RequestID {
         let id = RequestID(rawValue: nextID)
         nextID += 1
         let request = RPCRequest(
@@ -221,15 +248,46 @@ package actor HostClient {
             requestKey: method.changesState ? UUID() : nil
         )
         let json = try RPCCoding.encode(request)
-        let reply = await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                pending[id] = PendingCall(group: method.group, json: json, bound: bound, continuation: continuation)
-                if let target = bound ?? readyConnection { transmit(id, json, on: target) }
+        let streamOf: (@Sendable ([UInt8]) -> UInt32?)? =
+            Result.self is any OpensStream.Type
+            ? { @Sendable json in
+                let answer = try? RPCCoding.decode(RPCSuccess<Result>.self, from: json)
+                return (answer?.result as? any OpensStream)?.streamId
+            } : nil
+        pending[id] = PendingCall(
+            group: method.group,
+            json: json,
+            bound: bound,
+            changesState: method.changesState,
+            streamOf: streamOf
+        )
+        if let target = bound ?? readyConnection { transmit(id, on: target) }
+        return id
+    }
+
+    /// Waits for the answer of a registered call; cancelling the task fails it with `cancelled`.
+    private func reply<Result: Codable & Sendable>(
+        to id: RequestID,
+        as type: Result.Type
+    ) async throws(HostError) -> Result {
+        let outcome = await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Swift.Result<[UInt8], HostError>, Never>) in
+                guard var call = pending[id] else {
+                    continuation.resume(returning: .failure(.internal))
+                    return
+                }
+                if let outcome = call.outcome {
+                    pending[id] = nil
+                    continuation.resume(returning: outcome)
+                } else {
+                    call.continuation = continuation
+                    pending[id] = call
+                }
             }
         } onCancel: {
             Task { await self.cancel(id) }
         }
-        let message = try reply.get()
+        let message = try outcome.get()
         do {
             return try RPCCoding.decode(RPCSuccess<Result>.self, from: message).result
         } catch {
@@ -242,39 +300,89 @@ package actor HostClient {
         return connection
     }
 
-    private func transmit(_ id: RequestID, _ json: [UInt8], on connection: FrameConnection) {
+    private func transmit(_ id: RequestID, on connection: FrameConnection) {
+        guard var call = pending[id] else { return }
         do {
-            try connection.sendRPC(json)
+            try connection.sendRPC(call.json)
+            call.sentOn = connection
+            if call.changesState {
+                call.firstSentAt = call.firstSentAt ?? .now
+                call.sentToRun = run
+            }
+            pending[id] = call
         } catch {
             // The connection is gone: a call bound to it fails, any other waits for the next one.
-            if pending[id]?.bound != nil { resolve(id, with: .failure(.offline)) }
+            if call.bound != nil { resolve(id, with: .failure(.offline)) }
         }
     }
 
-    /// Sends the calls that wait for a connection, oldest first.
+    /// Sends the calls that wait for a connection, oldest first; a change the host may have
+    /// forgotten fails instead.
     private func resend(on connection: FrameConnection, compatibility: Compatibility) {
-        for (id, call) in pending.sorted(by: { $0.key < $1.key }) where call.bound == nil {
-            if compatibility.allows(group: call.group) {
-                transmit(id, call.json, on: connection)
+        let waiting = pending.filter { $0.value.bound == nil && $0.value.outcome == nil }
+        for (id, call) in waiting.sorted(by: { $0.key < $1.key }) {
+            if isForgotten(call) {
+                resolve(id, with: .failure(.outcomeUnknown))
+            } else if compatibility.allows(group: call.group) {
+                transmit(id, on: connection)
             } else {
                 resolve(id, with: .failure(.versionMismatch))
             }
         }
     }
 
+    /// Whether the host may no longer remember the `requestKey` of a change that went out.
+    private func isForgotten(_ call: PendingCall) -> Bool {
+        guard call.changesState, let firstSentAt = call.firstSentAt else { return false }
+        return ContinuousClock.now - firstSentAt > configuration.changeRetryLimit || call.sentToRun != run
+    }
+
+    /// Fails the changes the host may have forgotten while no connection is up, and waits for the next.
+    private func scheduleExpiry() {
+        expiry?.cancel()
+        let sent = pending.values.filter { $0.changesState && $0.outcome == nil }.compactMap(\.firstSentAt)
+        guard let first = sent.min() else { return }
+        let deadline = first + configuration.changeRetryLimit
+        expiry = Task { [weak self] in
+            try? await Task.sleep(until: deadline, clock: .continuous)
+            guard !Task.isCancelled else { return }
+            await self?.expireChanges()
+        }
+    }
+
+    private func expireChanges() {
+        guard case .disconnected = state else { return }
+        for (id, call) in pending where call.changesState && call.outcome == nil {
+            guard let firstSentAt = call.firstSentAt, ContinuousClock.now - firstSentAt > configuration.changeRetryLimit
+            else { continue }
+            resolve(id, with: .failure(.outcomeUnknown))
+        }
+        scheduleExpiry()
+    }
+
     private func cancel(_ id: RequestID) {
-        guard pending[id] != nil else { return }
+        guard let call = pending[id], call.outcome == nil else { return }
         resolve(id, with: .failure(.cancelled))
-        guard let connection = readyConnection,
+        guard let sentOn = call.sentOn else { return }
+        if let streamOf = call.streamOf { abandonedStreams[id] = AbandonedStream(connection: sentOn, streamOf: streamOf) }
+        guard sentOn === readyConnection,
             let json = try? RPCCoding.encode(
                 RPCNotification(method: RPCNotificationMethod.cancel.name, params: CancelParams(id: id))
             )
         else { return }
-        try? connection.sendRPC(json)
+        try? sentOn.sendRPC(json)
     }
 
     private func resolve(_ id: RequestID, with outcome: Swift.Result<[UInt8], HostError>) {
-        pending.removeValue(forKey: id)?.continuation.resume(returning: outcome)
+        guard var call = pending[id], call.outcome == nil else { return }
+        if let continuation = call.continuation {
+            pending[id] = nil
+            continuation.resume(returning: outcome)
+        } else {
+            // Registered without a waiter yet: `reply(to:as:)` picks the outcome up.
+            call.outcome = outcome
+            pending[id] = call
+        }
     }
 
     // MARK: - Reading
@@ -283,8 +391,13 @@ package actor HostClient {
         guard connection === self.connection else { return }
         switch try? RPCEnvelope(json: message) {
         case .success(let id):
+            if let abandoned = abandonedStreams.removeValue(forKey: id) {
+                if let stream = abandoned.streamOf(message) { await abandoned.connection.discard(stream) }
+                return
+            }
             resolve(id, with: .success(message))
         case .failure(let id?, let error):
+            abandonedStreams[id] = nil
             resolve(id, with: .failure(error.hostError))
         case .notification(let method) where method == RPCNotificationMethod.event.name:
             guard let notification = try? RPCCoding.decode(RPCNotification<HostEvent>.self, from: message) else {
@@ -312,9 +425,13 @@ package actor HostClient {
         for (id, call) in pending where call.bound === connection {
             resolve(id, with: .failure(.offline))
         }
+        // The connection's streams ended with it.
+        abandonedStreams = abandonedStreams.filter { $0.value.connection !== connection }
         guard connection === self.connection else { return }
         self.connection = nil
+        run = nil
         setState(.disconnected)
+        scheduleExpiry()
     }
 
     private func setState(_ state: State) {
@@ -331,10 +448,12 @@ package actor HostClient {
     /// in between or is another host. Ending the sequence unsubscribes.
     ///
     /// - Parameter topics: The topics.
-    /// - Returns: The deliveries, in the host's order.
-    package func events(_ topics: Set<EventTopic>) -> AsyncStream<EventDelivery> {
+    /// - Returns: The deliveries, in the host's order. The sequence throws the host's `HostError`
+    ///   when the host refuses `events.subscribe`, such as `versionMismatch` from a host without
+    ///   it; the subscription is over then, and subscribing again is the caller's choice.
+    package func events(_ topics: Set<EventTopic>) -> AsyncThrowingStream<EventDelivery, any Error> {
         let id = UUID()
-        let (deliveries, continuation) = AsyncStream.makeStream(of: EventDelivery.self)
+        let (deliveries, continuation) = AsyncThrowingStream.makeStream(of: EventDelivery.self)
         subscriptions[id] = Subscription(topics: topics, continuation: continuation)
         continuation.onTermination = { [weak self] _ in
             Task { await self?.unsubscribe(id) }
@@ -351,17 +470,36 @@ package actor HostClient {
         subscription.cursor.replayRequested()
         subscriptions[id] = subscription
         let params = EventsSubscribeParams(topics: subscription.topics, since: subscription.cursor.since)
+        // Bound to this connection: after a reconnect the subscription asks again from its own `since`.
+        // Registered here, not in the task, so it goes out before any later unsubscribe.
+        guard let call = try? register(.eventsSubscribe, params, boundTo: connection) else {
+            fail(id, with: .internal)
+            return
+        }
         Task {
-            // Bound to this connection: after a reconnect the subscription asks again from its own `since`.
-            let result = try? await perform(.eventsSubscribe, params, boundTo: connection)
+            let result: EventsSubscribeResult
+            do throws(HostError) {
+                result = try await reply(to: call, as: EventsSubscribeResult.self)
+            } catch .offline {
+                // The connection dropped; the next handshake asks again and releases the held events.
+                return
+            } catch {
+                fail(id, with: error)
+                return
+            }
             // Re-check after await: the subscriber may have gone.
-            guard let result, var subscription = subscriptions[id] else { return }
+            guard var subscription = subscriptions[id] else { return }
             let deliveries = subscription.cursor.apply(result)
             subscriptions[id] = subscription
             for delivery in deliveries {
                 subscription.continuation.yield(delivery)
             }
         }
+    }
+
+    /// Ends a subscription the host refused: live events it held back for the replay go with it.
+    private func fail(_ id: UUID, with error: HostError) {
+        subscriptions.removeValue(forKey: id)?.continuation.finish(throwing: error)
     }
 
     private func deliver(_ event: HostEvent) {
@@ -378,27 +516,10 @@ package actor HostClient {
         guard let subscription = subscriptions.removeValue(forKey: id) else { return }
         let stillWanted = subscriptions.values.reduce(into: Set<EventTopic>()) { $0.formUnion($1.topics) }
         let topics = subscription.topics.subtracting(stillWanted)
-        guard !topics.isEmpty, case .connected(_, .compatible) = state else { return }
-        Task { _ = try? await call(.eventsUnsubscribe, EventsUnsubscribeParams(topics: topics)) }
-    }
-}
-
-/// The chunks of a stream the host sends, on the connection that carries it.
-package struct InboundStream: Sendable {
-    /// The chunks; the sequence finishes after the chunk flagged `end` or when the connection ends.
-    package let chunks: AsyncStream<DataChunk>
-    private let connection: FrameConnection
-
-    init(chunks: AsyncStream<DataChunk>, connection: FrameConnection) {
-        self.chunks = chunks
-        self.connection = connection
-    }
-
-    /// Confirms a chunk as processed, which lets the host send more.
-    ///
-    /// Call it when the chunk is done with (parsed by the terminal, written out), not when it is read.
-    package func processed(_ chunk: DataChunk) async {
-        await connection.processed(chunk)
+        guard !topics.isEmpty, case .connected(_, .compatible) = state,
+            let call = try? register(.eventsUnsubscribe, EventsUnsubscribeParams(topics: topics), boundTo: nil)
+        else { return }
+        Task { _ = try? await reply(to: call, as: Empty.self) }
     }
 }
 
@@ -408,11 +529,26 @@ private struct PendingCall {
     var json: [UInt8]
     /// The connection the call belongs to: the handshake and replays are not repeated on another.
     var bound: FrameConnection?
-    var continuation: CheckedContinuation<Result<[UInt8], HostError>, Never>
+    var changesState: Bool
+    /// The stream id in the call's answer, for a method that opens a stream.
+    var streamOf: (@Sendable ([UInt8]) -> UInt32?)?
+    /// The connection the call last went out on.
+    var sentOn: FrameConnection?
+    /// When a change first went out, and the run of the host it last went to.
+    var firstSentAt: ContinuousClock.Instant?
+    var sentToRun: UUID?
+    var continuation: CheckedContinuation<Swift.Result<[UInt8], HostError>, Never>?
+    /// The outcome of a call nobody waits for yet.
+    var outcome: Swift.Result<[UInt8], HostError>?
+}
+
+private struct AbandonedStream {
+    var connection: FrameConnection
+    var streamOf: @Sendable ([UInt8]) -> UInt32?
 }
 
 private struct Subscription {
     var topics: Set<EventTopic>
     var cursor = EventCursor()
-    var continuation: AsyncStream<EventDelivery>.Continuation
+    var continuation: AsyncThrowingStream<EventDelivery, any Error>.Continuation
 }

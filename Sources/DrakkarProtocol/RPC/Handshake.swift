@@ -101,6 +101,9 @@ package struct InitializeResult: Codable, Hashable, Sendable {
     package var arch: String
     /// The host's wall clock when it answered, to judge the skew between machines.
     package var hostTime: Timestamp
+    /// The run of the host's memory of `requestKey` results: another run has forgotten them, so a
+    /// change sent to an earlier one is not sent again.
+    package var runId: UUID
 
     package init(
         hostId: HostID,
@@ -109,7 +112,8 @@ package struct InitializeResult: Codable, Hashable, Sendable {
         capabilities: Set<Capability>,
         os: String,
         arch: String,
-        hostTime: Timestamp
+        hostTime: Timestamp,
+        runId: UUID
     ) {
         self.hostId = hostId
         self.build = build
@@ -118,6 +122,7 @@ package struct InitializeResult: Codable, Hashable, Sendable {
         self.os = os
         self.arch = arch
         self.hostTime = hostTime
+        self.runId = runId
     }
 }
 

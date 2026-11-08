@@ -15,6 +15,21 @@ package struct RPCMethod<Params: Codable & Sendable, Result: Codable & Sendable>
     package var group: Substring { name.prefix { $0 != "." } }
 }
 
+/// How long a host remembers the result of a change by its `requestKey`.
+package enum RequestKeyMemory {
+    /// The span; a repeat after it may run the change again.
+    package static let lifetime: Duration = .seconds(10 * 60)
+}
+
+/// The result of a method that opens a stream the host sends.
+///
+/// A client that gives up on such a call before its answer comes discards the stream the late
+/// answer names, so the host's bytes do not wait for a reader who is gone.
+package protocol OpensStream {
+    /// The stream the host sends the bytes on.
+    var streamId: UInt32 { get }
+}
+
 /// A notification: a message that gets no response.
 package struct RPCNotificationMethod<Params: Codable & Sendable>: Sendable {
     package let name: String

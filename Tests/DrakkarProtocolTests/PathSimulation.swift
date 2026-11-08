@@ -31,16 +31,19 @@ struct SimulationReport {
     var screenStopped: Duration = .zero
     var inFlightAtEnd = 0
     var windowSizes: [Duration: Int] = [:]
+    var parsedTotal = 0
+    /// Terminal bytes parsed in each whole second of the run.
+    var parsedAfter: [Int: Int] = [:]
 }
 
 /// A terminal flood from a host to a client over a `Path`, stepped in fixed time.
 ///
-/// The host's PTY writes `producerRate` into a terminal stream through `OutboundQueue` and
-/// `AdaptiveWindow`; when the stream lags, its owner queues a snapshot of a new epoch. The link
-/// serializes at `bandwidth` with an unbounded buffer, as ssh and TCP buffers do. The client's
-/// terminal parses at `terminalRate` and confirms each parsed chunk through `CreditReporter`,
-/// with the timer flush. The client sends an RPC every 100 ms and Ctrl-C at `ctrlCAt`; Ctrl-C
-/// stops the PTY when it reaches the host.
+/// Both sides are `ConnectionCore`, as in `FrameConnection`: the host's PTY writes `producerRate`
+/// into a terminal stream, and when the stream lags its owner queues a snapshot of a new epoch.
+/// The link serializes at `bandwidth` with an unbounded buffer, as ssh and TCP buffers do. The
+/// client's terminal parses at `terminalRate` and confirms each parsed chunk. Each side ticks
+/// every `creditInterval` and pings every `pingInterval`. The client sends an RPC every 100 ms,
+/// which the host echoes, and Ctrl-C at `ctrlCAt`; Ctrl-C stops the PTY when it reaches the host.
 struct Simulation {
     var path: Path
     var window = AdaptiveWindow.Configuration()
@@ -56,17 +59,28 @@ struct Simulation {
     /// When the path's bandwidth changes, and to what.
     var bandwidthChange: (at: Duration, bandwidth: Double)?
     var sampleWindowEvery: Duration = .milliseconds(500)
+    /// The numbers of parsed chunks that are never confirmed, from 1: a consumer that loses credits.
+    var unconfirmedChunks: Set<Int> = []
 
-    // swiftlint:disable:next cyclomatic_complexity
+    var configuration: FrameConnection.Configuration {
+        var configuration = FrameConnection.Configuration()
+        configuration.window = window
+        configuration.creditInterval = creditInterval
+        configuration.pingInterval = pingInterval
+        return configuration
+    }
+
+    // swiftlint:disable:next cyclomatic_complexity function_body_length
     func run() -> SimulationReport {
         var report = SimulationReport()
-        var host = HostSide(window: AdaptiveWindow(configuration: window), policy: policy)
-        var client = ClientSide()
+        var host = HostSide(core: ConnectionCore(role: .host, configuration: configuration), policy: policy)
+        var client = ClientSide(core: ConnectionCore(role: .client, configuration: configuration))
+        client.unconfirmedChunks = unconfirmedChunks
         var down = Link(bandwidth: path.bandwidth, delay: path.rtt / 2)
         var up = Link(bandwidth: .infinity, delay: path.rtt / 2)
         var producerDebt = 0.0
         var nextPing = Duration.zero
-        var nextCredit = creditInterval
+        var nextTick = creditInterval
         var nextRPC = Duration.zero
         var nextSample = Duration.zero
         var processedAtWarmup: (at: Duration, total: Int)?
@@ -75,23 +89,13 @@ struct Simulation {
             if let change = bandwidthChange, now >= change.at { down.bandwidth = change.bandwidth }
             // Host: what arrived from the client.
             for frame in up.arrived(by: now) {
-                switch frame {
-                case .credit(let credit):
-                    precondition(host.window.credited(credit.consumed, at: now))
-                case .pong(let pong):
-                    let inFlight = host.pings.removeValue(forKey: pong.nonce) ?? .max
-                    if inFlight == 0 { host.probing = false }
-                    host.window.rttSample(
-                        now - .nanoseconds(Int64(pong.sentAtMonotonicNanos)),
-                        inFlightAtSend: inFlight,
-                        at: now
-                    )
+                switch try? host.core.receive(frame, at: now) {
                 case .rpc(let json):
-                    host.queue.enqueue(.rpc(json), at: now)
-                case .data:
+                    host.core.enqueue(.rpc(json), at: now)
+                case .chunk:
                     host.childAlive = false
                     report.ctrlCReachedHost = now - ctrlCAt
-                case .ping:
+                case nil:
                     break
                 }
             }
@@ -102,78 +106,79 @@ struct Simulation {
                     host.write(DataChunk.maximumBytes, at: now)
                 }
             }
-            for _ in host.queue.dropLagging(windowSize: host.window.size, at: now) {
-                host.epoch += 1
-                host.queue.enqueue(.data(host.chunk(snapshotSize, flags: .snapshot)), at: now)
-            }
             if now >= nextPing {
-                host.ping(at: now)
+                _ = host.core.heartbeat(at: now)
+                _ = client.core.heartbeat(at: now)
                 nextPing += pingInterval
             }
-            if host.window.needsRTTProbe(at: now), host.window.inFlight == 0, !host.probing {
-                host.probing = true
-                host.ping(at: now)
+            if now >= nextTick {
+                host.core.tick(at: now)
+                client.core.tick(at: now)
+                nextTick += creditInterval
             }
-            while let frame = host.queue.next(window: &host.window, at: now) {
+            for _ in host.core.prepare(at: now) {
+                host.epoch += 1
+                host.core.enqueue(.data(host.chunk(snapshotSize, flags: .snapshot)), at: now)
+            }
+            while let frame = host.core.next(at: now) {
                 down.send(frame, at: now)
             }
             // Client: what arrived from the host, then the terminal.
             for frame in down.arrived(by: now) {
-                switch frame {
-                case .data(let chunk): client.terminal.append(chunk.bytes.count)
+                switch try? client.core.receive(frame, at: now) {
+                case .chunk(let chunk, _):
+                    client.terminal.append(chunk)
                 case .rpc(let json):
                     let sentAt = Duration.nanoseconds(Int64(String(bytes: json, encoding: .utf8) ?? "") ?? 0)
                     if sentAt >= .seconds(1), sentAt < ctrlCAt { report.rpcLatencies.append(now - sentAt) }
-                case .ping(let ping): up.send(.pong(ping), at: now)
-                case .pong, .credit: break
+                case nil:
+                    break
                 }
             }
-            for credit in client.parse(budget: path.terminalRate * step.seconds) {
-                up.send(.credit(credit), at: now)
-            }
+            client.parse(budget: path.terminalRate * step.seconds, at: now)
             if client.parsedThisStep, now >= ctrlCAt { report.screenStopped = now - ctrlCAt }
-            if now >= nextCredit {
-                if let credit = client.reporter.flush() { up.send(.credit(credit), at: now) }
-                nextCredit += creditInterval
-            }
             if now >= nextRPC, now < ctrlCAt {
-                up.send(.rpc(Array(String(now.nanosecondsValue).utf8)), at: now)
+                client.core.enqueue(.rpc(Array(String(now.nanosecondsValue).utf8)), at: now)
                 nextRPC += .milliseconds(100)
             }
             if now >= ctrlCAt, !client.sentCtrlC {
                 client.sentCtrlC = true
-                up.send(.data(DataChunk(stream: 1, offset: 0, flags: .input, bytes: [0x03])), at: now)
-                report.windowAtCtrlC = host.window.size
+                client.core.enqueue(.data(DataChunk(stream: 1, offset: 0, flags: .input, bytes: [0x03])), at: now)
+                report.windowAtCtrlC = host.core.window.size
                 if let warmup = processedAtWarmup {
                     report.throughput = Double(client.parsedTotal - warmup.total) / (now - warmup.at).seconds
                 }
             }
+            _ = client.core.prepare(at: now)
+            while let frame = client.core.next(at: now) {
+                up.send(frame, at: now)
+            }
             if processedAtWarmup == nil, now >= ctrlCAt - .seconds(1) { processedAtWarmup = (now, client.parsedTotal) }
             if now >= nextSample {
-                report.windowSizes[now] = host.window.size
+                report.windowSizes[now] = host.core.window.size
                 nextSample += sampleWindowEvery
             }
             now += step
         }
-        report.minRTT = host.window.minRTT
-        report.inFlightAtEnd = host.window.inFlight
+        report.minRTT = host.core.window.minRTT
+        report.inFlightAtEnd = host.core.window.inFlight
+        report.parsedTotal = client.parsedTotal
+        report.parsedAfter = client.parsedAfter
         return report
     }
 }
 
 private struct HostSide {
-    var window: AdaptiveWindow
-    var queue = OutboundQueue()
+    var core: ConnectionCore
     var epoch: UInt32 = 0
     var offset: UInt64 = 0
     var childAlive = true
-    var pings: [UInt64: Int] = [:]
-    var nonce: UInt64 = 0
-    var probing = false
 
-    init(window: AdaptiveWindow, policy: OutboundQueue.StreamPolicy) {
-        self.window = window
-        queue.open(1, policy: policy)
+    init(core: ConnectionCore, policy: OutboundQueue.StreamPolicy) {
+        self.core = core
+        self.core.open(1, policy: policy)
+        // Terminal input comes on the client's stream 1.
+        _ = self.core.openInbound(1, at: .zero)
     }
 
     func chunk(_ size: Int, flags: DataFlags = []) -> DataChunk {
@@ -181,44 +186,53 @@ private struct HostSide {
     }
 
     mutating func write(_ size: Int, at now: Duration) {
-        queue.enqueue(.data(chunk(size)), at: now)
+        core.enqueue(.data(chunk(size)), at: now)
         offset += UInt64(size)
-    }
-
-    mutating func ping(at now: Duration) {
-        nonce += 1
-        pings[nonce] = window.inFlight
-        queue.enqueue(.ping(Ping(nonce: nonce, sentAtMonotonicNanos: UInt64(now.nanosecondsValue))), at: now)
     }
 }
 
 private struct ClientSide {
-    var terminal: [Int] = []
+    var core: ConnectionCore
+    let lease: UInt64
+    var terminal: [DataChunk] = []
     var terminalHead = 0
     var parsedOfFirst = 0
-    var reporter = CreditReporter()
     var parsedTotal = 0
     var parsedThisStep = false
     var sentCtrlC = false
+    var unconfirmedChunks: Set<Int> = []
+    var parsedChunks = 0
+    /// Bytes parsed per second of simulated time, by the second.
+    var parsedAfter: [Int: Int] = [:]
+
+    init(core: ConnectionCore) {
+        self.core = core
+        lease = self.core.openInbound(1, at: .zero).lease
+    }
 
     /// Parses up to `budget` bytes; a chunk is confirmed once it is parsed whole.
-    mutating func parse(budget: Double) -> [Credit] {
+    mutating func parse(budget: Double, at now: Duration) {
         var budget = Int(budget.rounded())
-        var credits: [Credit] = []
         parsedThisStep = false
         while budget > 0, terminalHead < terminal.count {
-            let size = terminal[terminalHead]
-            let take = min(budget, size - parsedOfFirst)
+            let chunk = terminal[terminalHead]
+            let take = min(budget, chunk.bytes.count - parsedOfFirst)
             budget -= take
             parsedOfFirst += take
             parsedTotal += take
+            parsedAfter[Int(now.seconds), default: 0] += take
             parsedThisStep = true
-            guard parsedOfFirst == size else { break }
+            guard parsedOfFirst == chunk.bytes.count else { break }
             terminalHead += 1
             parsedOfFirst = 0
-            if let credit = reporter.consume(size) { credits.append(credit) }
+            parsedChunks += 1
+            if terminalHead >= 1024 {
+                terminal.removeFirst(terminalHead)
+                terminalHead = 0
+            }
+            if unconfirmedChunks.contains(parsedChunks) { continue }
+            core.processed(chunk, lease: lease, at: now)
         }
-        return credits
     }
 }
 

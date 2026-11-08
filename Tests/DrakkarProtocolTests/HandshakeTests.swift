@@ -19,7 +19,8 @@ struct HandshakeTests {
             capabilities: [Capability(rawValue: "b"), Capability(rawValue: "c")],
             os: "linux",
             arch: "aarch64",
-            hostTime: Timestamp(rawValue: 1_700_000_000_000)
+            hostTime: Timestamp(rawValue: 1_700_000_000_000),
+            runId: UUID(uuidString: "3F02CB54-DDE5-45BB-9DBB-6B860F019E83") ?? UUID()
         )
     }
 

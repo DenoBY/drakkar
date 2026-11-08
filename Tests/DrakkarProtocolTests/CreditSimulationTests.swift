@@ -112,6 +112,21 @@ struct CreditSimulationTests {
         #expect(report.rpcLatencies.allSatisfy { $0 <= bound })
     }
 
+    @Test func floodGoesOnPastProbesWhenAChunkIsNeverConfirmed() {
+        var simulation = Simulation(path: .wan)
+        // One lost confirmation keeps the flight from draining for every later probe.
+        simulation.unconfirmedChunks = [10]
+        simulation.ctrlCAt = .seconds(25)
+        simulation.end = .seconds(25)
+        let report = simulation.run()
+        // Each probe holds DATA for at most a second of the ten: the flood never stops.
+        for second in 1..<25 {
+            #expect(report.parsedAfter[second] ?? 0 > 0, "nothing parsed in second \(second)")
+        }
+        let parsed = Double((1..<25).reduce(0) { $0 + (report.parsedAfter[$1] ?? 0) })
+        #expect(parsed >= 0.8 * 24 * Path.wan.bandwidth, "parsed \(parsed)")
+    }
+
     static func fixedWindow(_ size: Int) -> AdaptiveWindow.Configuration {
         var configuration = AdaptiveWindow.Configuration()
         configuration.minimum = size
@@ -164,6 +179,27 @@ struct AdaptiveWindowTests {
         window.rttSample(.milliseconds(70), inFlightAtSend: 0, at: .seconds(11))
         #expect(window.minRTT == .milliseconds(70))
         #expect(!window.needsRTTProbe(at: .seconds(11)))
+    }
+
+    @Test func probeHoldEndsWhenTheFlightDoesNotDrain() {
+        var window = AdaptiveWindow()
+        window.rttSample(.milliseconds(50), inFlightAtSend: 0, at: .zero)
+        window.sent(1000, at: .zero)
+        #expect(window.needsRTTProbe(at: .seconds(10.5)))
+        // The hold lasts max(2 × minRTT, 1 s) past the span.
+        #expect(!window.needsRTTProbe(at: .seconds(11.1)))
+        #expect(window.allows(1000, at: .seconds(11.1)))
+        window.settleProbe(at: .seconds(11.1))
+        #expect(window.minRTT == .milliseconds(50))
+        #expect(!window.needsRTTProbe(at: .seconds(21)))
+        #expect(window.needsRTTProbe(at: .seconds(21.2)))
+    }
+
+    @Test func probeHoldOfALongPathIsTwiceItsRoundTrip() {
+        var window = AdaptiveWindow()
+        window.rttSample(.milliseconds(800), inFlightAtSend: 0, at: .zero)
+        #expect(window.needsRTTProbe(at: .seconds(11.5)))
+        #expect(!window.needsRTTProbe(at: .seconds(11.7)))
     }
 
     @Test func windowStaysWithinItsBounds() {
