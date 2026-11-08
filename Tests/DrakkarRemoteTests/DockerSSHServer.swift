@@ -1,0 +1,181 @@
+import DrakkarProtocol
+import DrakkarRemote
+import Foundation
+import Testing
+
+/// An sshd in a Docker container on this Mac, for the integration tests: a user with a key and a
+/// password, and `fake-drakkar-host` in place of `drakkar-host proxy --stdio`.
+///
+/// The container listens on 127.0.0.1:41000, a port of this workspace, and is removed when the
+/// suite ends. ssh runs with a config file of its own (`-F`), so `~/.ssh` and the user's agent are
+/// never read or written.
+struct DockerSSHServer: Sendable {
+    static let port = 41000
+    /// A port nothing listens on.
+    static let closedPort = 41009
+    static let containerName = "drakkar-remote-tests-sshd"
+    static let image = "drakkar-remote-tests-sshd:1"
+    static let password = "correct horse battery"
+    static let fixtures = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Fixtures/sshd")
+
+    /// The `Host` with the test key and the server's key already known.
+    static let keyHost = "drakkar-test"
+    /// The `Host` whose key ssh has not seen: its `known_hosts` is emptied by `forgetNewKeyHost()`.
+    static let newKeyHost = "drakkar-test-newkey"
+    /// The `Host` that signs in with the password only.
+    static let passwordHost = "drakkar-test-password"
+    /// The `Host` whose config names a control socket, as a user's own master would.
+    static let userControlHost = "drakkar-test-usercontrol"
+
+    /// The folder of the key, the config and the `known_hosts` files.
+    let folder: String
+
+    @TaskLocal static var current: DockerSSHServer?
+
+    /// The options that point ssh at this server's config.
+    var options: SSHOptions {
+        var options = SSHOptions()
+        options.configFile = folder + "/ssh_config"
+        return options
+    }
+
+    var userControlSocket: String { folder + "/um" }
+
+    /// `fake-drakkar-host` of build 100.
+    static let command = RemoteCommand(["/usr/local/bin/fake-drakkar-host", "100", "fixture-host"])
+
+    func forgetNewKeyHost() throws {
+        try Data().write(to: URL(filePath: folder + "/known_hosts_new"))
+    }
+
+    // MARK: - Docker
+
+    static let docker = [
+        "/usr/local/bin/docker", "/opt/homebrew/bin/docker", "/Applications/Docker.app/Contents/Resources/bin/docker",
+    ]
+    .first { FileManager.default.isExecutableFile(atPath: $0) }
+
+    /// Whether Docker runs here: without it the integration tests are skipped.
+    static func dockerAvailable() async -> Bool {
+        guard let docker else { return false }
+        return
+            (try? await runToEnd(docker, ["info", "--format", "{{.ServerVersion}}"], environment: environment).status)
+            == 0
+    }
+
+    static var environment: [String: String] {
+        var environment = ProcessInfo.processInfo.environment
+        environment["PATH"] = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+        return environment
+    }
+
+    @discardableResult
+    static func run(_ program: String, _ arguments: [String]) async throws -> String {
+        let result = try await runToEnd(program, arguments, environment: environment)
+        guard result.status == 0 else {
+            throw FixtureError(description: "\(program) \(arguments.joined(separator: " ")) exited \(result.status)")
+        }
+        return result.output
+    }
+
+    /// Builds the image, starts the container and writes the ssh config.
+    static func start() async throws -> DockerSSHServer {
+        let docker = try #require(docker)
+        let folder = FileManager.default.temporaryDirectory.path + "/drs-" + UUID().uuidString.prefix(8)
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        try await run(
+            "/usr/bin/ssh-keygen",
+            ["-q", "-t", "ed25519", "-N", "", "-C", "drakkar-test", "-f", folder + "/id"]
+        )
+        let publicKey = try String(contentsOfFile: folder + "/id.pub", encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        try await run(docker, ["build", "-q", "-t", image, fixtures.path])
+        // Only this suite's own container, left by a run that was killed.
+        _ = try? await runToEnd(docker, ["rm", "-f", containerName], environment: environment)
+        try await run(
+            docker,
+            [
+                "run", "-d", "--rm", "--name", containerName, "-p", "127.0.0.1:\(port):22",
+                "-e", "AUTHORIZED_KEY=\(publicKey)", "-e", "PASSWORD=\(password)", image,
+            ]
+        )
+        var keys = ""
+        for _ in 0..<100 {
+            let scan = try await runToEnd(
+                "/usr/bin/ssh-keyscan",
+                ["-p", String(port), "-t", "ed25519", "127.0.0.1"],
+                environment: environment
+            )
+            keys = scan.output
+            if !keys.isEmpty { break }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        guard !keys.isEmpty else { throw FixtureError(description: "sshd in the container did not start") }
+        try keys.write(toFile: folder + "/known_hosts", atomically: true, encoding: .utf8)
+        try Data().write(to: URL(filePath: folder + "/known_hosts_new"))
+        let config = """
+            Host \(keyHost) \(userControlHost)
+              IdentityFile \(folder)/id
+              IdentitiesOnly yes
+              UserKnownHostsFile \(folder)/known_hosts
+            Host \(userControlHost)
+              ControlPath \(folder)/um
+            Host \(newKeyHost)
+              IdentityFile \(folder)/id
+              IdentitiesOnly yes
+              UserKnownHostsFile \(folder)/known_hosts_new
+              StrictHostKeyChecking ask
+            Host \(passwordHost)
+              PubkeyAuthentication no
+              PreferredAuthentications password
+              NumberOfPasswordPrompts 1
+              UserKnownHostsFile \(folder)/known_hosts
+            Host *
+              HostName 127.0.0.1
+              Port \(port)
+              User drakkar
+              IdentityAgent none
+              GlobalKnownHostsFile /dev/null
+              UpdateHostKeys no
+            """
+        try config.write(toFile: folder + "/ssh_config", atomically: true, encoding: .utf8)
+        return DockerSSHServer(folder: folder)
+    }
+
+    /// Removes the container and the folder.
+    func stop() async {
+        if let docker = Self.docker {
+            _ = try? await runToEnd(docker, ["rm", "-f", Self.containerName], environment: Self.environment)
+        }
+        try? FileManager.default.removeItem(atPath: folder)
+    }
+}
+
+struct FixtureError: Error, CustomStringConvertible {
+    let description: String
+}
+
+/// Runs a suite with the container up, once for the whole suite, and removes it afterwards.
+struct DockerSSHServerTrait: SuiteTrait, TestScoping {
+    var isRecursive: Bool { false }
+
+    func provideScope(
+        for test: Test,
+        testCase: Test.Case?,
+        performing function: @Sendable () async throws -> Void
+    ) async throws {
+        let server = try await DockerSSHServer.start()
+        do {
+            try await DockerSSHServer.$current.withValue(server) { try await function() }
+        } catch {
+            await server.stop()
+            throw error
+        }
+        await server.stop()
+    }
+}
+
+extension Trait where Self == DockerSSHServerTrait {
+    /// Starts the sshd container for the suite.
+    static var dockerSSHServer: Self { DockerSSHServerTrait() }
+}
