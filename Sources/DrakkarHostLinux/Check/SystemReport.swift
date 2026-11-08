@@ -1,0 +1,99 @@
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+#if canImport(Musl)
+    import Musl
+#elseif canImport(Glibc)
+    import Glibc
+#endif
+
+/// What `drakkar-host check` finds on a server: the facts the Mac's setup needs and what of them falls
+/// short.
+package struct SystemReport: Codable, Hashable, Sendable {
+    /// What a server needs and lacks.
+    package enum Problem: String, Codable, Hashable, Sendable {
+        /// `~/.drakkar-host` cannot be created or written.
+        case hostFolderUnwritable
+        /// Less memory than Claude Code needs.
+        case tooLittleMemory
+        /// No `git` on `PATH`.
+        case noGit
+    }
+
+    /// The memory Claude Code needs.
+    package static let minimumMemoryBytes: UInt64 = 4 * 1024 * 1024 * 1024
+    /// The programs looked up on `PATH`.
+    package static let tools = ["bash", "bwrap", "curl", "git", "rg"]
+
+    package var os: String
+    package var arch: String
+    package var kernel: String
+    package var hostFolder: String
+    package var hostFolderWritable: Bool
+    /// Bytes free to the user on the home folder's file system.
+    package var diskFreeBytes: UInt64?
+    package var memoryBytes: UInt64?
+    /// Whether systemd runs the system, so a user unit can keep the daemon.
+    package var systemd: Bool
+    /// Each program of ``tools`` found on `PATH`, with its path.
+    package var tools: [String: String]
+    package var problems: [Problem]
+
+    /// Looks at this machine.
+    ///
+    /// - Parameter folder: The host's folder, which the check creates if it can.
+    /// - Returns: The report.
+    package static func current(folder: HostFolder) -> SystemReport {
+        let uname = Uname.current
+        let writable = (try? folder.subfolder("state")) != nil
+        let found = Dictionary(uniqueKeysWithValues: tools.compactMap { tool in onPath(tool).map { (tool, $0) } })
+        let memory = memoryBytes()
+        var problems: [Problem] = []
+        if !writable { problems.append(.hostFolderUnwritable) }
+        if let memory, memory < minimumMemoryBytes { problems.append(.tooLittleMemory) }
+        if found["git"] == nil { problems.append(.noGit) }
+        return SystemReport(
+            os: "linux",
+            arch: uname.machine,
+            kernel: uname.release,
+            hostFolder: folder.path,
+            hostFolderWritable: writable,
+            diskFreeBytes: freeBytes(folder.home),
+            memoryBytes: memory,
+            systemd: access("/run/systemd/system", F_OK) == 0,
+            tools: found,
+            problems: problems
+        )
+    }
+
+    private static func freeBytes(_ path: String) -> UInt64? {
+        var status = statvfs()
+        guard statvfs(path, &status) == 0 else { return nil }
+        return UInt64(status.f_bavail) * UInt64(status.f_frsize)
+    }
+
+    /// The machine's memory, from the `MemTotal:  <n> kB` line of `/proc/meminfo`: Glibc's module has no
+    /// `sysinfo`.
+    private static func memoryBytes() -> UInt64? {
+        guard let bytes = try? POSIX.readAll("/proc/meminfo"), let text = String(validating: bytes, as: UTF8.self)
+        else { return nil }
+        let line = text.split(separator: "\n").first { $0.hasPrefix("MemTotal:") }
+        let kibibytes = line?.split(separator: " ").dropFirst().first.flatMap { UInt64($0) }
+        return kibibytes.map { $0 * 1024 }
+    }
+
+    /// The first executable named `name` in the directories of `PATH`.
+    private static func onPath(_ name: String) -> String? {
+        let path = getenv("PATH").map { String(cString: $0) } ?? "/usr/local/bin:/usr/bin:/bin"
+        for directory in path.split(separator: ":") where directory.hasPrefix("/") {
+            let candidate = directory + "/" + name
+            var status = stat()
+            if stat(candidate, &status) == 0, status.st_mode & S_IFMT == S_IFREG, access(candidate, X_OK) == 0 {
+                return candidate
+            }
+        }
+        return nil
+    }
+}
