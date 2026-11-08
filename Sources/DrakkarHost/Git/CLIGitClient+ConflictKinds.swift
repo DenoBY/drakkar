@@ -1,5 +1,10 @@
 import DrakkarModel
-import Foundation
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 extension CLIGitClient {
     private static let linkMode = "120000"
@@ -73,7 +78,7 @@ extension CLIGitClient {
 
     /// True when the blob `object` reads as text, as the editor would open it.
     private func isText(_ object: String, in repository: URL) async throws -> Bool {
-        guard try await objectSize(object, in: repository) <= DiskSnapshot.largestRead else { return false }
+        guard try await objectSize(object, in: repository) <= TextReadLimit.bytes else { return false }
         return Self.readsAsText(try await git(["cat-file", "blob", object], in: repository).stdout)
     }
 
@@ -134,7 +139,7 @@ extension CLIGitClient {
             return .link(target: try await git(["cat-file", "blob", object], in: repository).stdoutText)
         default:
             let size = try await objectSize(object, in: repository)
-            guard size <= DiskSnapshot.largestRead else { return .whole(bytes: size) }
+            guard size <= TextReadLimit.bytes else { return .whole(bytes: size) }
             let data = try await git(["cat-file", "blob", object], in: repository).stdout
             guard Self.readsAsText(data) else { return .whole(bytes: size) }
             guard entry.has(stage: 1) else { return .changed(added: Self.lineCount(data), removed: 0) }
@@ -153,7 +158,7 @@ extension CLIGitClient {
         guard entry.has(stage: stage) else { return .deleted }
         let object = entry.object(at: stage)
         let size = try await objectSize(object, in: repository)
-        guard size <= DiskSnapshot.largestRead else { return .file(lines: nil, bytes: size) }
+        guard size <= TextReadLimit.bytes else { return .file(lines: nil, bytes: size) }
         let data = try await git(["cat-file", "blob", object], in: repository).stdout
         return .file(lines: Self.readsAsText(data) ? Self.lineCount(data) : nil, bytes: size)
     }

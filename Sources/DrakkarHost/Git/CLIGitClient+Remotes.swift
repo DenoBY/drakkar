@@ -1,5 +1,10 @@
 import DrakkarModel
-import Foundation
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 extension GitClient {
     /// Returns no remote: clients that know nothing about remotes, such as test fakes, have none.

@@ -1,5 +1,10 @@
 import DrakkarModel
-import Foundation
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 extension CLIGitClient {
     /// What git's state files say stopped, before the work tree is looked at.
@@ -122,7 +127,7 @@ extension CLIGitClient {
     private static func trimmedText(atPath path: String) -> String? {
         FileManager.default.contents(atPath: path)
             .flatMap { String(bytes: $0, encoding: .utf8) }?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimming(.whitespacesAndNewlines)
     }
 
     /// How far back HEAD's reflog is read for the rebase's last step.
@@ -198,7 +203,7 @@ extension CLIGitClient {
             return try await snapshot(of: try await stopFiles(of: operation, in: repository), in: repository)
         } catch {
             // Without it Abort names only the changes beyond the stop's own files.
-            Self.log.error("Snapshot of a stop failed: \(String(describing: error), privacy: .private)")
+            log.error("Snapshot of a stop failed")
             return nil
         }
     }
@@ -289,7 +294,7 @@ extension CLIGitClient {
             return ReplayedCommit(hash: hash, subject: subject)
         }
         let printed = try await git(["log", "-1", "-z", "--format=%s", hash, "--"], in: repository)
-        let subject = printed.stdoutText.trimmingCharacters(in: CharacterSet(charactersIn: "\u{0}\n"))
+        let subject = printed.stdoutText.trimming(ScalarSet(charactersIn: "\u{0}\n"))
         operationCache.setSubject(subject, of: repository, commit: hash)
         return ReplayedCommit(hash: hash, subject: subject)
     }
@@ -382,7 +387,7 @@ extension CLIGitClient {
         func read(_ name: String) -> String? {
             manager.contents(atPath: folder + "/" + name)
                 .flatMap { String(bytes: $0, encoding: .utf8) }?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .trimming(.whitespacesAndNewlines)
         }
         return Stopped(
             kind: .rebase(step: read(step).flatMap(Int.init) ?? 0, total: read(total).flatMap(Int.init) ?? 0),

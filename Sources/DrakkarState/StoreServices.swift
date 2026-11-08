@@ -138,7 +138,8 @@ package struct StoreServices: Sendable {
         self.leftBehind = leftBehind ?? SystemLeftBehindProcesses(commandLines: commandLines)
         self.serverProbe = serverProbe
         self.agentFiles = agentFiles ?? AgentFilesSync(git: git, agents: agents)
-        self.workspaceFiles = workspaceFiles ?? LocalWorkspaceFileTools(runner: SystemProcessRunner(), agents: agents)
+        self.workspaceFiles =
+            workspaceFiles ?? LocalWorkspaceFileTools(runner: SystemProcessRunner(), git: git, agents: agents)
         self.asksFirstWorkspaceSetup = asksFirstWorkspaceSetup
         self.workspaceRuns = workspaceRuns
         self.supportFolder = supportFolder

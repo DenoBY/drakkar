@@ -13,6 +13,9 @@ import DrakkarProtocol
 /// - A connection starts with `host.initialize`; any other call before it is refused with `unauthorized`.
 /// - A method the engine does not know gets JSON-RPC `methodNotFound`, which a client reads as a host of
 ///   another build.
+/// - Calls run side by side. A read listens to `$/cancel`; a change that carries a `requestKey` runs once
+///   for all its repeats (``ChangeMemory``) and runs to its end.
+/// - A result that can outgrow an RPC frame goes on a stream the answer names (`StreamedAnswer`).
 /// - The machine it runs on comes in through `HostPlatform`.
 package actor HostEngine {
     /// Who the host is in the handshake.
@@ -33,6 +36,8 @@ package actor HostEngine {
     private let platform: any HostPlatform
     private let configuration: FrameConnection.Configuration
     private var clients: [ObjectIdentifier: Client] = [:]
+    private let services: [String: any CallService]
+    private let changes = ChangeMemory()
 
     package init(
         identity: Identity,
@@ -42,6 +47,14 @@ package actor HostEngine {
         self.identity = identity
         self.platform = platform
         self.configuration = configuration
+        let git = CLIGitClient(runner: platform.processes, trash: { try platform.trash($0) }, log: platform.log)
+        let services: [any CallService] = [GitService(git: git)]
+        self.services = Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })
+    }
+
+    /// How many outcomes of changes the engine keeps for repeats.
+    var rememberedChanges: Int {
+        get async { await changes.count }
     }
 
     /// How many connections the engine serves: one ends when either side closes it.
@@ -89,8 +102,11 @@ package actor HostEngine {
         switch envelope {
         case .request(let id, let method):
             answer(id, method, message, from: key)
+        case .notification(let method) where method == RPCNotificationMethod.cancel.name:
+            guard let cancel = try? RPCCoding.decode(RPCNotification<CancelParams>.self, from: message) else { return }
+            clients[key]?.running[cancel.params.id]?.cancel()
         case .notification:
-            // Only long calls listen to `$/cancel`, and a newer client's other notifications are additive.
+            // A newer client's other notifications are additive.
             break
         case .success, .failure:
             // The host calls no client: a client that answers one disagrees with it about the protocol.
@@ -117,10 +133,79 @@ package actor HostEngine {
             send(RPCFailure(id: id, error: RPCErrorObject(.unauthorized)), on: client.connection)
             return
         }
-        send(
-            RPCFailure(id: id, error: RPCErrorObject(code: RPCErrorObject.methodNotFound, message: method)),
-            on: client.connection
-        )
+        guard let service = services[String(method.prefix { $0 != "." })] else {
+            send(
+                RPCFailure(id: id, error: RPCErrorObject(code: RPCErrorObject.methodNotFound, message: method)),
+                on: client.connection
+            )
+            return
+        }
+        let requestKey: UUID?
+        do {
+            requestKey = try RPCCoding.decode(RequestKeyField.self, from: message).requestKey
+        } catch {
+            send(RPCFailure(id: id, error: error), on: client.connection)
+            return
+        }
+        let call = HostCall(method: method, message: message, connection: client.connection)
+        let log = platform.log
+        let changes = changes
+        let task = Task {
+            let outcome: CallOutcome
+            if let requestKey {
+                outcome = await changes.outcome(of: requestKey) { await Self.run(call, on: service, log: log) }
+            } else {
+                outcome = await Self.run(call, on: service, log: log)
+            }
+            self.deliver(outcome, to: id, from: key)
+        }
+        // A change runs to its end: a repeat of it on another connection may be waiting for its outcome.
+        if requestKey == nil { clients[key]?.running[id] = task }
+    }
+
+    private static func run(_ call: HostCall, on service: any CallService, log: any HostLog) async -> CallOutcome {
+        do {
+            switch try await service.answer(call) {
+            case .value(let value):
+                return .value(value)
+            case .streamed(let value):
+                return .streamed(Array(try RPCCoding.encoder.encode(value)))
+            }
+        } catch let error as HostError {
+            return .failure(RPCErrorObject(error))
+        } catch let error as RPCErrorObject {
+            return .failure(error)
+        } catch is CancellationError {
+            return .failure(RPCErrorObject(.cancelled))
+        } catch {
+            log.error("\(call.method) failed: \(type(of: error))")
+            return .failure(RPCErrorObject(.internal))
+        }
+    }
+
+    private func deliver(_ outcome: CallOutcome, to id: RequestID, from key: ObjectIdentifier) {
+        guard var client = clients[key] else { return }
+        client.running[id] = nil
+        let connection = client.connection
+        switch outcome {
+        case .value(let value):
+            clients[key] = client
+            reply(id, value, on: connection)
+        case .failure(let error):
+            clients[key] = client
+            send(RPCFailure(id: id, error: error), on: connection)
+        case .streamed(let bytes):
+            let stream = client.nextStream
+            client.nextStream += 1
+            clients[key] = client
+            reply(id, StreamedAnswer(streamId: stream), on: connection)
+            Task {
+                for chunk in StreamedAnswer.chunks(of: bytes, on: stream) {
+                    // The connection ended: nobody is left to read the rest.
+                    guard (try? await connection.write(chunk)) != nil else { return }
+                }
+            }
+        }
     }
 
     private func handshake() -> InitializeResult {
@@ -140,6 +225,7 @@ package actor HostEngine {
         do {
             try connection.sendRPC(try RPCCoding.encode(RPCSuccess(id: id, result: result)))
         } catch is HostError {
+            platform.log.error("An answer did not fit an RPC frame or did not encode")
             send(RPCFailure(id: id, error: RPCErrorObject(.internal)), on: connection)
         } catch {
             // The connection ended: nobody is left to answer.
@@ -153,6 +239,9 @@ package actor HostEngine {
 
     private func ended(_ key: ObjectIdentifier) async {
         guard let client = clients.removeValue(forKey: key) else { return }
+        for task in client.running.values {
+            task.cancel()
+        }
         let end = await client.connection.ended()
         switch end {
         case .closed, .transportClosed:
@@ -168,4 +257,13 @@ private struct Client {
     let connection: FrameConnection
     /// Whether the client made the handshake, which every other call waits for.
     var isIntroduced = false
+    /// The id of the next stream the host sends; never used twice on a connection.
+    var nextStream: UInt32 = 1
+    /// Reads under way, which `$/cancel` stops.
+    var running: [RequestID: Task<Void, Never>] = [:]
+}
+
+/// The `requestKey` of a request, read without its params.
+private struct RequestKeyField: Codable, Sendable {
+    var requestKey: UUID?
 }

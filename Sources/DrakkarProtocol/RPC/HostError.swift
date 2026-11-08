@@ -1,3 +1,5 @@
+import DrakkarModel
+
 /// Why a host call failed: the `data` of a JSON-RPC error with a code in `-32000…-32099`.
 ///
 /// The host sends kinds and fields, never text: the client builds what the user reads from them.
@@ -25,6 +27,8 @@ package enum HostError: Error, Hashable, Sendable {
     /// A change went out and its answer did not come back, and the host no longer remembers its
     /// `requestKey`: it may or may not have run, so it is not sent again. Only the client reports it.
     case outcomeUnknown
+    /// Git refused or failed on the host, as `GitError` tells: the client shows it as it would a local one.
+    case git(GitError)
 
     /// The kind on the wire.
     package var kind: String {
@@ -40,6 +44,7 @@ package enum HostError: Error, Hashable, Sendable {
         case .cancelled: "cancelled"
         case .internal: "internal"
         case .outcomeUnknown: "outcomeUnknown"
+        case .git: "git"
         }
     }
 
@@ -57,13 +62,14 @@ package enum HostError: Error, Hashable, Sendable {
         case .cancelled: -32008
         case .internal: -32009
         case .outcomeUnknown: -32010
+        case .git: -32011
         }
     }
 }
 
 extension HostError: Codable {
     private enum CodingKeys: String, CodingKey {
-        case kind, reason
+        case kind, reason, git
     }
 
     package init(from decoder: any Decoder) throws {
@@ -72,6 +78,7 @@ extension HostError: Codable {
         switch kind {
         case "busy": self = .busy(try container.decode(BusyReason.self, forKey: .reason))
         case "refused": self = .refused(try container.decode(RefusalReason.self, forKey: .reason))
+        case "git": self = .git(try container.decode(GitError.self, forKey: .git))
         default:
             guard let error = Self.withoutFields.first(where: { $0.kind == kind }) else {
                 throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "kind \(kind)")
@@ -91,6 +98,7 @@ extension HostError: Codable {
         switch self {
         case .busy(let reason): try container.encode(reason, forKey: .reason)
         case .refused(let reason): try container.encode(reason, forKey: .reason)
+        case .git(let error): try container.encode(error, forKey: .git)
         default: break
         }
     }

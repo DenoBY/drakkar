@@ -4,6 +4,7 @@ import Foundation
 import Synchronization
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 /// A workspace's own agent files go into the main checkout when git says its branch was merged there,

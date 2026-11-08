@@ -1,33 +1,36 @@
 import DrakkarModel
-import Foundation
-import os
 
-/// `GitClient` that runs the `git` command line through a `ProcessRunner`.
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// `GitClient` that runs the `git` command line through a `ProcessRunner`: the host's git, which its
+/// clients reach through `git.*` calls.
 package struct CLIGitClient: GitClient {
     /// Limit for commands that talk to a remote.
     static let networkTimeout: Duration = .seconds(120)
 
-    static let log = Logger(subsystem: "dev.drakkar", category: "git")
-
     let runner: any ProcessRunner
     /// Where a choice that resolves a conflict moves what it removes from the work tree.
     let trash: Trash
+    let log: any HostLog
     /// What reads of a stopped merge or rebase keep between refreshes; copies of the client share it.
     let operationCache = OperationCache()
 
     /// Moves an item of the work tree to the Trash.
     package typealias Trash = @Sendable (URL) throws -> Void
 
-    /// The Finder's Trash of the item's volume.
-    package static let systemTrash: Trash = { item in
-        try FileManager.default.trashItem(at: item, resultingItemURL: nil)
-    }
+    /// A Trash that takes nothing: a choice that would remove an item fails with `GitError.trashFailed`.
+    package static let noTrash: Trash = { _ in throw CocoaError(.featureUnsupported) }
 
-    /// Creates a client that starts `git` (looked up in `PATH`) through `runner` and moves what a
-    /// conflict's choice removes to `trash`.
-    package init(runner: any ProcessRunner, trash: @escaping Trash = systemTrash) {
+    /// Creates a client that starts `git` (looked up in `PATH`) through `runner`, moves what a conflict's
+    /// choice removes to `trash` and writes what went wrong to `log`.
+    package init(runner: any ProcessRunner, trash: @escaping Trash = noTrash, log: any HostLog = SilentLog()) {
         self.runner = runner
         self.trash = trash
+        self.log = log
     }
 
     // MARK: - Running git
@@ -60,7 +63,7 @@ package struct CLIGitClient: GitClient {
                 message: stderr.isEmpty ? stdout : stderr,
                 output: result.stderrText
             )
-            Self.log.error("git \(Self.commandName(arguments), privacy: .public) failed: \(result.stderrText)")
+            log.error("git \(command) failed with exit status \(result.status)")
             throw error
         }
         return result
@@ -121,12 +124,12 @@ package struct CLIGitClient: GitClient {
 
     private static func messageLines(_ text: String) -> [String] {
         text.split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .map { $0.trimming(.whitespaces) }
             .filter { !$0.isEmpty && !$0.hasPrefix("hint:") }
     }
 
     static func trimmed(_ result: ProcessResult) -> String {
-        result.stdoutText.trimmingCharacters(in: .whitespacesAndNewlines)
+        result.stdoutText.trimming(.whitespacesAndNewlines)
     }
 
     /// Ends options so paths starting with `-` are not read as flags, and marks each path literal.
@@ -673,7 +676,7 @@ package struct CLIGitClient: GitClient {
         let abort = mode == .rebase ? ["rebase", "--abort"] : ["merge", "--abort"]
         let undo = try await git(abort, in: repository, accepting: [0, 1, 128])
         guard undo.succeeded else {
-            Self.log.error("git \(abort.joined(separator: " "), privacy: .public) after a stopped pull failed")
+            log.error("git \(abort.joined(separator: " ")) after a stopped pull failed")
             return
         }
         throw GitError.updateConflicted(paths: conflicted)
@@ -689,7 +692,7 @@ package struct CLIGitClient: GitClient {
         for folder in ["rebase-merge", "rebase-apply"] {
             let file = try await gitPath("\(folder)/onto", in: repository).path(percentEncoded: false)
             if let data = FileManager.default.contents(atPath: file), let text = String(bytes: data, encoding: .utf8) {
-                return text.trimmingCharacters(in: .whitespacesAndNewlines)
+                return text.trimming(.whitespacesAndNewlines)
             }
         }
         return nil
@@ -823,7 +826,7 @@ package struct CLIGitClient: GitClient {
 
     /// `path` as one entry of `GIT_ALTERNATE_OBJECT_DIRECTORIES`: C-quoted, so a `:` in it does not split it.
     static func quotedAlternate(_ path: String) -> String {
-        let escaped = path.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        let escaped = path.replacing("\\", with: "\\\\").replacing("\"", with: "\\\"")
         return "\"\(escaped)\""
     }
 }

@@ -1,4 +1,5 @@
 import Darwin
+import DrakkarModel
 import Foundation
 import os
 

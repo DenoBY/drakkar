@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 @Suite("Branches that hold a commit", .enabled(if: TempRepository.gitAvailable, "git is not installed"))

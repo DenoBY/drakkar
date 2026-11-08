@@ -1,4 +1,8 @@
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// A program to run, with its arguments, folder and environment.
 package struct ProcessRequest: Sendable, Hashable {
@@ -74,7 +78,7 @@ package struct ProcessResult: Sendable, Hashable {
 
 extension Data {
     /// The bytes decoded as UTF-8, invalid sequences replaced with U+FFFD.
-    var lossyUTF8: String {
+    package var lossyUTF8: String {
         // Tool output may carry bytes that are not UTF-8 (file names, binary diffs);
         // they must not cost the rest of the text.
         // swiftlint:disable:next optional_data_string_conversion
@@ -98,7 +102,7 @@ package enum ProcessError: Error, Sendable, Hashable {
     case timedOut(executable: String)
 }
 
-/// Runs external programs; the only way the app starts a non-terminal process.
+/// Runs external programs; the only way the app and a host's engine start a non-terminal process.
 package protocol ProcessRunner: Sendable {
     /// Runs a process to the end and collects its output.
     ///

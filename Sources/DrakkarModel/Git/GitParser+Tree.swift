@@ -5,7 +5,7 @@
 #endif
 
 /// How much a commit's tree holds, as `git ls-tree -r -l -z` lists it.
-package struct GitTreeSize: Sendable, Hashable {
+package struct GitTreeSize: Codable, Sendable, Hashable {
     /// Entries: files, links and submodules.
     package var files: Int
     /// Bytes of the files; a submodule adds none.

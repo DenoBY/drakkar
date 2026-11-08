@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarTerminal
@@ -39,7 +40,8 @@ final class GitHarness {
         let runner = SystemProcessRunner()
         // What a conflict's choice removes goes to a Trash in the demo folder, never the user's.
         let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
-        let git = CLIGitClient(runner: runner) { _ = try trash($0) }
+        let thisMac = AppDelegate.makeThisMac { _ = try trash($0) }
+        let git = HostGitClient(client: thisMac.client)
         let watcher = SystemFileWatcher()
         let homes = SandboxHomes(root: root)
         store = AppStore(
@@ -64,7 +66,7 @@ final class GitHarness {
                 files: SystemFileProbe(),
                 inventory: homes.inventory(git: git),
             ),
-            thisMac: AppDelegate.makeThisMac()
+            thisMac: thisMac
         )
         feature = GitFeature(services: GitScreenServices(details: git, files: SystemFileReader()))
         feature.install(in: hooks)

@@ -3,6 +3,7 @@ import DrakkarModel
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 /// Edge cases of the inventory, the removal and the layout on real repositories.

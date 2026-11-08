@@ -2,6 +2,7 @@ import DrakkarModel
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 /// Merging the target into a workspace's branch, or rebasing it there, and resolving the files one side at a time.

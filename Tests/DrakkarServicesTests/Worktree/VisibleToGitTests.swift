@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 @Suite(
@@ -8,7 +9,7 @@ import Testing
     .enabled(if: TempRepository.gitAvailable, "git is not installed")
 )
 struct VisibleToGitTests {
-    private let tools = LocalWorkspaceFileTools(runner: TempRepository.runner)
+    private let tools = LocalWorkspaceFileTools(runner: TempRepository.runner, git: TempRepository.client)
 
     /// A repository that ignores `CLAUDE.md` and commits `AGENTS.md` and `.claude/settings.json`.
     private func project() async throws -> TempRepository {

@@ -2,6 +2,7 @@ import DrakkarModel
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 /// A file against a folder or a link of the same name, and what keeps a choice from acting on a conflict that

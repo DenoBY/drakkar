@@ -1,5 +1,10 @@
 import DrakkarModel
-import Foundation
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 extension CLIGitClient {
     /// git's own name for a side of a stopped merge or rebase.

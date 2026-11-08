@@ -3,6 +3,7 @@ import DrakkarCore
 import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarTerminal
@@ -38,10 +39,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let hooks = WindowHooks()
     /// Plays notification sounds, and the one picked in Settings › Notifications.
     private let sounds = NotificationSoundPlayer()
-    /// Commit, branch actions, the Git log and commit diffs.
-    private let git = GitFeature(
-        services: GitScreenServices(details: CLIGitClient(runner: SystemProcessRunner()), files: SystemFileReader())
-    )
+    /// Commit, branch actions, the Git log and commit diffs; made with the stores, on this Mac's git.
+    private var git: GitFeature?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Before libghostty spawns anything: terminals inherit this process environment.
@@ -169,16 +168,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let folder = environment.folder
         keepBehindIfWokenForTask(folder: folder)
         let build = Self.build
+        let thisMac = Self.makeThisMac(build: build, trash: environment.gitTrash)
+        // This Mac's git runs in its host: every git call of the stores and services goes through its client.
+        let thisMacGit = HostGitClient(client: thisMac.client)
         let store = AppStore(
             services: Self.makeServices(
                 environment: environment,
                 settings: settingsStore,
                 sounds: sounds,
-                build: build
+                build: build,
+                git: thisMacGit
             ),
-            thisMac: Self.makeThisMac(build: build)
+            thisMac: thisMac
         )
+        let git = GitFeature(services: GitScreenServices(details: thisMacGit, files: SystemFileReader()))
         git.install(in: hooks)
+        self.git = git
         let pool = TerminalPool(app: terminalApp, store: store)
         if !environment.playsSounds { pool.ringBell = {} }
         hooks.sessions = SessionsMode()
@@ -199,7 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hooks.installInTerminal = { [weak coordinator] project, command in
             coordinator?.installInTerminal(command, in: project)
         }
-        let reviews = ReviewCenter(services: Self.makeReviewServices(folder: folder))
+        let reviews = ReviewCenter(services: Self.makeReviewServices(folder: folder, git: thisMacGit))
         store.reviews = reviews
         let review = ReviewCoordinator(center: reviews, pool: pool)
         review.install(in: hooks)
@@ -530,7 +535,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         environment: LaunchEnvironment,
         settings: FileSettingsStore,
         sounds: NotificationSoundPlayer,
-        build: String
+        build: String,
+        git: any GitClient
     ) -> StoreServices {
         let folder = environment.folder
         // The claude a shell pane falls back to is looked for in this launch's home.
@@ -538,7 +544,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // A scenario's claude typed in a shell is its stand-in, whatever claude is on PATH.
         let shellClaude = environment.fakeClaude
         let runner = SystemProcessRunner()
-        let git = CLIGitClient(runner: runner, trash: environment.gitTrash)
         let watcher = SystemFileWatcher()
         let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
         let integration = ShellIntegration(folder: folder)
@@ -609,12 +614,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// This Mac's host: its engine runs in the app on the macOS platform and is reached in memory.
     ///
-    /// - Parameter build: The app's build, which the host runs too.
+    /// - Parameters:
+    ///   - build: The app's build, which the host runs too.
+    ///   - trash: Where the host's git moves what a conflict's choice removes: the Finder's Trash, or a
+    ///     scenario's own.
     /// - Returns: The host, for ``AppStore``.
-    static func makeThisMac(build: String = build) -> LocalHost {
+    static func makeThisMac(
+        build: String = build,
+        trash: @escaping DarwinPlatform.Trash = DarwinPlatform.finderTrash
+    ) -> LocalHost {
         // A new id each launch: nothing kept on disk names this Mac's host yet.
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: build)
-        let engine = HostEngine(identity: identity, platform: DarwinPlatform())
+        // The engine starts its programs as the rest of the app does, with the user's shell environment.
+        let platform = DarwinPlatform(processes: SystemProcessRunner(), trash: trash)
+        let engine = HostEngine(identity: identity, platform: platform)
         return LocalHost(
             hostId: identity.hostId,
             build: build,
@@ -679,10 +692,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return path.hasPrefix(home) ? "~/" + path.dropFirst(home.count) : path
     }
 
-    private static func makeReviewServices(folder: AppSupportFolder) -> ReviewServices {
+    private static func makeReviewServices(folder: AppSupportFolder, git: any GitClient) -> ReviewServices {
         let runner = SystemProcessRunner()
         let files = SystemProjectFiles(runner: runner)
-        let blocks = BlockRollbacker(git: CLIGitClient(runner: runner), files: files)
+        let blocks = BlockRollbacker(git: git, files: files)
         return ReviewServices(
             github: CLIGitHubClient(runner: runner),
             trash: { try await files.trash($0) },

@@ -1,6 +1,11 @@
 import DrakkarModel
-import Foundation
 import Synchronization
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// What ``CLIGitClient`` keeps between reads of a stopped merge or rebase, by working copy: a refresh while
 /// nothing stopped costs one file check, and one while a stop waits reads the refs and attributes once.
@@ -45,7 +50,7 @@ final class OperationCache: Sendable {
     func statePaths(of repository: URL) -> [String]? {
         let slot = Self.slot(repository)
         guard let paths = statePaths.withLock({ $0[slot] }) else { return nil }
-        let gitDirectory = (paths[2] as NSString).deletingLastPathComponent
+        let gitDirectory = paths[2].lastIndex(of: "/").map { String(paths[2][..<$0]) } ?? paths[2]
         guard FileManager.default.fileExists(atPath: gitDirectory) else {
             statePaths.withLock { $0[slot] = nil }
             return nil

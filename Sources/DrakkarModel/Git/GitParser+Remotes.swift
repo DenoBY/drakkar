@@ -5,7 +5,7 @@
 #endif
 
 /// A `git branch -m` of a local branch, as its reflog records it.
-package struct BranchRename: Sendable, Hashable {
+package struct BranchRename: Codable, Sendable, Hashable {
     /// The name the branch had before.
     package var from: String
     /// When it was renamed, to the second.
@@ -18,7 +18,7 @@ package struct BranchRename: Sendable, Hashable {
 }
 
 /// Where a local branch pushes and pulls: a remote and the branch there.
-package struct UpstreamRef: Sendable, Hashable {
+package struct UpstreamRef: Codable, Sendable, Hashable {
     /// Remote name, such as `origin`; it may contain slashes.
     package var remote: String
     /// Branch name on the remote without `refs/heads/`, such as `feature/x`.

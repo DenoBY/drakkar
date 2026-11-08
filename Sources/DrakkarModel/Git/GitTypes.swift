@@ -45,7 +45,7 @@ package struct FileChange: Sendable, Hashable, Codable {
 }
 
 /// Branch and file state of a working copy (`git status --porcelain=v2 --branch`).
-package struct StatusSnapshot: Sendable, Hashable {
+package struct StatusSnapshot: Codable, Sendable, Hashable {
     /// `nil` when HEAD is detached.
     package var branch: String?
     /// `nil` before the first commit.
@@ -93,7 +93,7 @@ package struct StatusSnapshot: Sendable, Hashable {
 }
 
 /// An unmerged path as `git status --porcelain=v2` prints it: a `u` record.
-package struct UnmergedEntry: Sendable, Hashable {
+package struct UnmergedEntry: Codable, Sendable, Hashable {
     /// Mode git writes for a stage the path is absent from.
     private static let absent = "000000"
     /// Modes of a regular file, plain and executable.
@@ -255,7 +255,7 @@ package struct Commit: Sendable, Hashable, Codable, Identifiable {
 }
 
 /// Added and removed line counts of one file (`git diff --numstat`).
-package struct DiffStat: Sendable, Hashable {
+package struct DiffStat: Codable, Sendable, Hashable {
     /// Path relative to the repository root; the new path for renames.
     package var path: String
     /// Previous path for renames and copies.
@@ -277,9 +277,9 @@ package struct DiffStat: Sendable, Hashable {
 }
 
 /// Outcome of a trial merge (`git merge-tree --write-tree`), made without touching the work tree.
-package struct MergeTreeResult: Sendable, Hashable {
+package struct MergeTreeResult: Codable, Sendable, Hashable {
     /// An informational message of the merge, such as a conflict or an auto-merge note.
-    package struct Message: Sendable, Hashable {
+    package struct Message: Codable, Sendable, Hashable {
         /// Files the message is about.
         package var paths: [String]
         /// Stable machine-readable kind, for example `CONFLICT (contents)`.
@@ -310,7 +310,7 @@ package struct MergeTreeResult: Sendable, Hashable {
 }
 
 /// How far `git worktree remove` may go.
-package enum WorktreeRemovalForce: Sendable, Equatable {
+package enum WorktreeRemovalForce: Codable, Sendable, Equatable {
     /// Refuses a worktree with uncommitted changes or a lock.
     case none
     /// Removes a worktree with uncommitted changes (`--force`).
@@ -320,7 +320,7 @@ package enum WorktreeRemovalForce: Sendable, Equatable {
 }
 
 /// An entry of `git worktree list --porcelain`.
-package struct Worktree: Sendable, Hashable {
+package struct Worktree: Codable, Sendable, Hashable {
     package var path: URL
     package var head: String?
     /// Short branch name, `nil` when detached.
@@ -355,7 +355,7 @@ package struct Worktree: Sendable, Hashable {
 }
 
 /// One line of a diff hunk.
-package struct DiffLine: Sendable, Hashable {
+package struct DiffLine: Codable, Sendable, Hashable {
     package enum Kind: String, Sendable, Hashable, Codable {
         case context
         case added
@@ -389,7 +389,7 @@ package struct DiffLine: Sendable, Hashable {
 }
 
 /// A contiguous block of changes with its context.
-package struct Hunk: Sendable, Hashable {
+package struct Hunk: Codable, Sendable, Hashable {
     package var oldStart: Int
     package var oldCount: Int
     package var newStart: Int
@@ -409,7 +409,7 @@ package struct Hunk: Sendable, Hashable {
 }
 
 /// The diff of one file.
-package struct FileDiff: Sendable, Hashable {
+package struct FileDiff: Codable, Sendable, Hashable {
     package var change: FileChange
     package var hunks: [Hunk]
     /// Why the file has no lines to show; `nil` for text.

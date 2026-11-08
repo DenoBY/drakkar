@@ -5,9 +5,9 @@
 #endif
 
 /// A merge or rebase that stopped halfway in a working copy and waits to be continued or aborted.
-package struct GitOperation: Sendable, Hashable {
+package struct GitOperation: Codable, Sendable, Hashable {
     /// Which one stopped.
-    package enum Kind: Sendable, Hashable {
+    package enum Kind: Codable, Sendable, Hashable {
         case merge
         /// Stopped at commit `step` of `total`, the one being replayed now.
         case rebase(step: Int, total: Int)
@@ -123,7 +123,7 @@ package struct GitOperation: Sendable, Hashable {
 }
 
 /// The commit a stopped rebase is replaying: what Skip names and leaves out.
-package struct ReplayedCommit: Sendable, Hashable {
+package struct ReplayedCommit: Codable, Sendable, Hashable {
     /// The full hash.
     package var hash: String
     /// The first line of its message.

@@ -1,5 +1,8 @@
-import DrakkarModel
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// Git operations on a repository folder.
 ///
@@ -532,37 +535,38 @@ package protocol GitClient: Sendable {
 }
 
 extension GitClient {
-    /// None: clients without a stash, such as test fakes, never left one.
-    package func mergeStashes(in repository: URL) async throws -> [MergeStash] { [] }
-
-    /// No links: clients without a tree listing, such as test fakes, see plain files.
-    package func symbolicLinks(_ paths: [String], at revision: String, in repository: URL) async throws
-        -> Set<String>
-    { [] }
-
-    /// No reflog: clients without one, such as test fakes, never show a commit made in a copy.
-    package func headReflog(depth: Int, in repository: URL) async throws -> [ReflogEntry] { [] }
-
-    /// No reflog: clients without one, such as test fakes, never saw a branch renamed.
-    package func renames(of name: String, in repository: URL) async throws -> [BranchRename] { [] }
-
-    /// The commit of `name` as its merge base with itself: clients without a cheaper way, such as test fakes.
-    package func revision(_ name: String, in repository: URL) async throws -> String? {
-        try await mergeBase(name, name, in: repository)
+    /// Merges `branch` into the branch checked out in `repository`, its uncommitted changes put aside
+    /// in the stash meanwhile when the merge meets them (``MergeStashReason``).
+    package func merge(_ branch: String, strategy: MergeStrategy, in repository: URL) async throws -> MergeOutcome {
+        try await merge(branch, named: branch, strategy: strategy, uncommitted: .stashed, in: repository)
     }
 
-    /// Never joins: clients without `git merge-file`, such as test fakes, report every overlap.
-    package func mergeFile(current: URL, base: URL, other: URL, in repository: URL) async throws -> Data? { nil }
-
-    /// Keeps `current` as it is: clients without `git merge-file`, such as test fakes, join nothing.
-    package func joinFile(current: URL, base: URL, other: URL, labels: [String], in repository: URL) async throws
-        -> Data
-    {
-        try Data(contentsOf: current)
+    /// Returns the merge or rebase that stopped halfway in the working copy, reading its status;
+    /// `nil` when none did.
+    package func operationInProgress(in repository: URL) async throws -> GitOperation? {
+        try await operationInProgress(in: repository, status: nil)
     }
 
-    /// Returns the changes of the parsed diff: clients without a cheaper way, such as test fakes, read it.
-    package func changedFiles(_ target: DiffTarget, in repository: URL) async throws -> [FileChange] {
-        try await diff(target, paths: [], contextLines: 0, in: repository).map(\.change)
+    /// Returns true when `target` holds everything of `revision`.
+    ///
+    /// It does when `revision` is in its history, or when merging `revision` into it would change no
+    /// file, as after a squash.
+    package func holds(_ target: String, _ revision: String, in repository: URL) async throws -> Bool {
+        if try await commitCount("\(target)..\(revision)", in: repository) == 0 { return true }
+        return try await holdsChanges(target, of: revision, in: repository)
+    }
+
+    /// Returns true when `target` has the changes of the commits missing from its history anyway: merging
+    /// `revision` into it would change no file, as after a squash or a cherry-pick, or it has those commits by
+    /// their content (``holdsPatches(_:of:in:)``), as after a cherry-pick whose files it changed again.
+    package func holdsChanges(_ target: String, of revision: String, in repository: URL) async throws -> Bool {
+        let merged = try await checkMerge(revision, into: target, in: repository)
+        // A branch merged into itself writes its own tree: the tree `target` has now.
+        if merged.isClean, let tree = merged.tree,
+            try await checkMerge(target, into: target, in: repository).tree == tree
+        {
+            return true
+        }
+        return try await holdsPatches(target, of: revision, in: repository)
     }
 }

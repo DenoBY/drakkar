@@ -82,7 +82,7 @@ package enum DiskSnapshot: Sendable, Hashable {
     case tooLarge(bytes: Int)
 
     /// Bytes a snapshot reads at most by default: the editor opens nothing larger.
-    package static let largestRead = 8 * 1024 * 1024
+    package static let largestRead = TextReadLimit.bytes
 }
 
 /// How a conditional write ended.

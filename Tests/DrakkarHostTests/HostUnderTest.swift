@@ -48,25 +48,31 @@ struct InProcessHost: HostUnderTest {
         await engine.connectInMemory()
     }
 
-    /// The platform the app gives the engine on this system.
+    /// The platform the app gives the engine on this system, with the tests' programs and a Trash that
+    /// takes nothing.
     static var systemPlatform: any HostPlatform {
         #if canImport(DrakkarHostDarwin)
-            DarwinPlatform()
+            DarwinPlatform(processes: TestProcesses(), trash: { _ in throw CocoaError(.featureUnsupported) })
         #else
             RecordingPlatform()
         #endif
     }
 }
 
-/// A platform that keeps what the engine logs.
+/// A platform that keeps what the engine logs; its programs run as the tests run them.
 final class RecordingPlatform: HostPlatform {
     let system = HostSystem(os: "linux", arch: "aarch64")
+    let processes: any ProcessRunner = TestProcesses()
     private let lines = Lines()
 
     var log: any HostLog { lines }
 
     /// The errors logged so far.
     var errors: [String] { lines.errors.withLock { $0 } }
+
+    func trash(_ item: URL) throws {
+        throw CocoaError(.featureUnsupported)
+    }
 }
 
 private final class Lines: HostLog {

@@ -5,7 +5,7 @@
 #endif
 
 /// One entry of the index, as `git ls-files --stage -z` lists it.
-package struct IndexEntry: Sendable, Hashable {
+package struct IndexEntry: Codable, Sendable, Hashable {
     /// File mode in octal: `100644`, `100755`, `120000` for a symbolic link.
     package var mode: String
     package var object: String

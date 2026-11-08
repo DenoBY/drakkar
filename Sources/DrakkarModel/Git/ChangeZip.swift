@@ -5,7 +5,7 @@
 #endif
 
 /// The files one commit changes against its first parent, as a push lists them.
-package struct CommitChanges: Sendable, Hashable {
+package struct CommitChanges: Codable, Sendable, Hashable {
     package var hash: String
     /// The first parent; `nil` for a root commit, whose changes are against the empty tree.
     package var parent: String?
@@ -19,7 +19,7 @@ package struct CommitChanges: Sendable, Hashable {
 }
 
 /// The two ends of the diff that shows what several commits did to a file together.
-package struct CommitSpan: Sendable, Hashable {
+package struct CommitSpan: Codable, Sendable, Hashable {
     /// The first parent of the earliest commit; `nil` for the empty tree, before a root commit.
     package var base: String?
     /// The latest commit.
@@ -32,7 +32,7 @@ package struct CommitSpan: Sendable, Hashable {
 }
 
 /// One file as a run of commits changes it, followed through its renames.
-package struct ZippedChange: Sendable, Hashable {
+package struct ZippedChange: Codable, Sendable, Hashable {
     /// The path before the first commit that touched the file; `nil` when one of them added it.
     package var before: String?
     /// The path after the last; `nil` when one of them deleted it.

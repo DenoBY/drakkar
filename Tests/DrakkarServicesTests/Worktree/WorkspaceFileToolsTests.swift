@@ -2,11 +2,12 @@ import DrakkarModel
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 @Suite("Workspace file tools", .enabled(if: TempRepository.gitAvailable, "git is not installed"))
 struct WorkspaceFileToolsTests {
-    private let tools = LocalWorkspaceFileTools(runner: TempRepository.runner)
+    private let tools = LocalWorkspaceFileTools(runner: TempRepository.runner, git: TempRepository.client)
 
     /// A repository that ignores the usual heavy folders, with `Vendor/` (150 bytes and a link out),
     /// `node_modules/`, `.env` and an unignored `.venv/` on disk.
@@ -107,7 +108,11 @@ struct WorkspaceFileToolsTests {
     @Test("Sizes not counted within the budget are left out, the entries stay")
     func sizeBudget() async throws {
         let repo = try await project()
-        let hurried = LocalWorkspaceFileTools(runner: TempRepository.runner, sizeBudget: .zero)
+        let hurried = LocalWorkspaceFileTools(
+            runner: TempRepository.runner,
+            git: TempRepository.client,
+            sizeBudget: .zero
+        )
         let missed = await hurried.notCopied(in: repo.url, copy: [])
         #expect(missed.map(\.name) == ["Vendor", "node_modules", ".env"])
         #expect(missed.allSatisfy { $0.bytes == nil })
@@ -384,7 +389,7 @@ struct WorkspaceFileToolsTests {
         try repo.write(".claude/settings.local.json", "{}\n")
         let copy = try await worktree("agent-1", of: repo)
         try await markCopy(copy, parent: repo.url, of: repo)
-        let tools = LocalWorkspaceFileTools(runner: NoShellRunner(TempRepository.runner))
+        let tools = LocalWorkspaceFileTools(runner: NoShellRunner(TempRepository.runner), git: TempRepository.client)
 
         for reused in [false, true] {
             await #expect(throws: WorktreeError.syncedFilesNotLinked(copy)) {

@@ -1,4 +1,8 @@
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// Arguments whose output the parsers in `DrakkarCore/Git` read.
 enum GitOutput {

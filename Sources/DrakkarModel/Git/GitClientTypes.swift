@@ -1,8 +1,11 @@
-import DrakkarModel
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// Why a git command failed.
-package enum GitError: Error, Sendable, Hashable {
+package enum GitError: Error, Codable, Sendable, Hashable {
     /// The `git` program is not installed or not in `PATH`.
     case gitNotFound
     /// The repository has no commits yet, so there is no HEAD to work from.
@@ -43,7 +46,7 @@ package enum GitError: Error, Sendable, Hashable {
 }
 
 /// What a diff compares.
-package enum DiffTarget: Sendable, Hashable {
+package enum DiffTarget: Codable, Sendable, Hashable {
     /// Working tree (staged and unstaged) against HEAD; untracked files are not included.
     case workingTree
     /// Working tree against the point where HEAD forked from `base`: all the work of a branch. After
@@ -60,7 +63,7 @@ package enum DiffTarget: Sendable, Hashable {
 }
 
 /// Where a file's content is read from.
-package enum Revision: Sendable, Hashable {
+package enum Revision: Codable, Sendable, Hashable {
     /// The staged version.
     case index
     /// A commit, branch or tag.
@@ -70,9 +73,9 @@ package enum Revision: Sendable, Hashable {
 }
 
 /// Which commits `git log` walks and how they are filtered.
-package struct LogQuery: Sendable, Hashable {
+package struct LogQuery: Codable, Sendable, Hashable {
     /// Starting points of the walk.
-    package enum Scope: Sendable, Hashable {
+    package enum Scope: Codable, Sendable, Hashable {
         case head
         /// Every branch, remote branch and tag except the stash.
         case all
@@ -110,7 +113,7 @@ package struct LogQuery: Sendable, Hashable {
 }
 
 /// What to push and where.
-package struct PushRequest: Sendable, Hashable {
+package struct PushRequest: Codable, Sendable, Hashable {
     package var remote: String
     /// Local branch to send.
     package var branch: String
@@ -138,13 +141,13 @@ package struct PushRequest: Sendable, Hashable {
 }
 
 /// How `pull` combines the remote branch with local commits.
-package enum PullMode: Sendable, Hashable {
+package enum PullMode: Codable, Sendable, Hashable {
     case merge
     case rebase
 }
 
 /// How a branch goes into the checked-out branch.
-package enum MergeStrategy: Sendable, Hashable {
+package enum MergeStrategy: Codable, Sendable, Hashable {
     /// Keeps the commits and adds a merge commit, `nil` message for git's default.
     case mergeCommit(message: String?)
     /// Turns the branch into one new commit with `message`.
@@ -157,7 +160,7 @@ package enum MergeStrategy: Sendable, Hashable {
 }
 
 /// What became of the uncommitted changes put aside for a merge or a pull.
-package enum UncommittedRestore: Sendable, Hashable {
+package enum UncommittedRestore: Codable, Sendable, Hashable {
     /// The working tree was clean.
     case nothingToRestore
     case restored
@@ -168,7 +171,7 @@ package enum UncommittedRestore: Sendable, Hashable {
 }
 
 /// What a merge does with the uncommitted changes of the folder it merges in.
-package enum MergeUncommitted: Sendable, Hashable {
+package enum MergeUncommitted: Codable, Sendable, Hashable {
     /// They stay where they are and git's own checks guard them, for a folder where an agent works.
     case leftInPlace
     /// They go into the stash for the merge and come back right after it, when the merge needs that
@@ -182,7 +185,7 @@ package enum MergeUncommitted: Sendable, Hashable {
 }
 
 /// Why a merge into a checked-out branch puts every uncommitted change of its folder into the stash.
-package enum MergeStashReason: Sendable, Hashable {
+package enum MergeStashReason: Codable, Sendable, Hashable {
     /// The merge changes these uncommitted paths, untracked ones included.
     case changes(paths: [String])
     /// These paths are staged: git merges only over an index that matches HEAD.
@@ -190,7 +193,7 @@ package enum MergeStashReason: Sendable, Hashable {
 }
 
 /// Result of `undoMerge`.
-package enum MergeUndo: Sendable, Hashable {
+package enum MergeUndo: Codable, Sendable, Hashable {
     /// The branch is back on the commit it had before the merge, the files of the folder it is checked out
     /// in with it.
     case undone
@@ -199,7 +202,7 @@ package enum MergeUndo: Sendable, Hashable {
 }
 
 /// Why `undoMerge` left a branch as it is.
-package enum MergeKeptReason: Sendable, Hashable {
+package enum MergeKeptReason: Codable, Sendable, Hashable {
     /// The branch is no longer on the merge: it moved on to `head`, or is gone (`nil`).
     case moved(head: String?)
     /// The folder where the branch is checked out has uncommitted changes, at these paths.
@@ -212,7 +215,7 @@ package enum MergeKeptReason: Sendable, Hashable {
 }
 
 /// Result of `merge`.
-package enum MergeOutcome: Sendable, Hashable {
+package enum MergeOutcome: Codable, Sendable, Hashable {
     /// The branch is in; `head` is the new commit of the target branch.
     case merged(head: String, uncommitted: UncommittedRestore)
     /// Nothing changed: the merge would conflict on these paths, or the rebase stopped on them at one of the
@@ -224,7 +227,7 @@ package enum MergeOutcome: Sendable, Hashable {
 }
 
 /// How a merge or rebase started in a working copy ended up.
-package enum OperationStart: Sendable, Hashable {
+package enum OperationStart: Codable, Sendable, Hashable {
     /// git stopped, conflicted or not: the merge before its commit, the rebase at one of the commits it replays.
     case stopped(GitOperation)
     /// It went through without stopping: the rebase replayed every commit, or the merge had nothing to bring.
@@ -232,14 +235,14 @@ package enum OperationStart: Sendable, Hashable {
 }
 
 /// What came of a choice that resolved a conflict, beyond the resolution itself.
-package enum ConflictChoiceOutcome: Sendable, Hashable {
+package enum ConflictChoiceOutcome: Codable, Sendable, Hashable {
     case resolved
     /// The submodule at `path` records the chosen commit, while its folder stays where it was, for `reason`.
     case submoduleLeft(path: String, reason: SubmoduleLeft)
 }
 
 /// Why a submodule's folder was not moved to the commit chosen for it.
-package enum SubmoduleLeft: Sendable, Hashable {
+package enum SubmoduleLeft: Codable, Sendable, Hashable {
     /// The folder is not checked out.
     case notCheckedOut
     /// The folder holds changes or files git does not track.
@@ -251,7 +254,7 @@ package enum SubmoduleLeft: Sendable, Hashable {
 }
 
 /// What a side of a stopped merge or rebase did to a file it could not merge.
-package enum ConflictChange: Sendable, Hashable {
+package enum ConflictChange: Codable, Sendable, Hashable {
     case modified
     case added
     /// Deleted, or not there at all: as when the other side added the file under a name of its own.
@@ -259,7 +262,7 @@ package enum ConflictChange: Sendable, Hashable {
 }
 
 /// A file a stopped merge or rebase could not merge, with what each side did to it.
-package struct UnmergedFile: Sendable, Hashable {
+package struct UnmergedFile: Codable, Sendable, Hashable {
     package var path: String
     package var branch: ConflictChange
     package var incoming: ConflictChange
@@ -283,7 +286,7 @@ package struct UnmergedFile: Sendable, Hashable {
 ///
 /// Kept as written rather than as an ``UpstreamRef``: put back after the branch and its remote branch are both
 /// deleted, it must not need `refs/remotes/<remote>/<branch>` to exist, as `--set-upstream-to` does.
-package struct BranchTracking: Sendable, Hashable {
+package struct BranchTracking: Codable, Sendable, Hashable {
     /// `branch.<name>.remote`: a remote, such as `origin`, or `.` for a local upstream.
     package var remote: String
     /// `branch.<name>.merge`: the branch there, a full ref name such as `refs/heads/x`.

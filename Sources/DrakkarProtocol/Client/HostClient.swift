@@ -63,11 +63,13 @@ package actor HostClient {
     private let identity: Identity
     private let configuration: Configuration
     /// Where the client is with its host.
-    package private(set) var state = State.disconnected
+    package private(set) var state: State
     private var connection: FrameConnection?
     /// The run of the host behind the connection, once the handshake is done.
     private var run: UUID?
     private var nextID: Int64 = 1
+    /// The id of the next stream the client sends; never used twice on a connection.
+    private var nextUploadStream: UInt32 = 1
     private var pending: [RequestID: PendingCall] = [:]
     /// Calls that open a stream, given up on before their answer: the answer's stream is discarded.
     private var abandonedStreams: [RequestID: AbandonedStream] = [:]
@@ -78,9 +80,22 @@ package actor HostClient {
     /// Every change of `state`, for the one owner that reconnects and shows the machine's status.
     package nonisolated let stateChanges: AsyncStream<State>
 
-    package init(identity: Identity, configuration: Configuration = Configuration()) {
+    /// Creates a client, not yet connected.
+    ///
+    /// - Parameters:
+    ///   - identity: Who the client is in the handshake.
+    ///   - configuration: Its timings.
+    ///   - waitsForFirstConnection: True when the client's owner connects it as it starts, as the app does
+    ///     with this Mac's host: calls made before then wait for that handshake instead of failing with
+    ///     `offline`.
+    package init(
+        identity: Identity,
+        configuration: Configuration = Configuration(),
+        waitsForFirstConnection: Bool = false
+    ) {
         self.identity = identity
         self.configuration = configuration
+        state = waitsForFirstConnection ? .connecting : .disconnected
         (stateChanges, stateContinuation) = AsyncStream.makeStream(of: State.self)
     }
 
@@ -225,6 +240,34 @@ package actor HostClient {
         let result = try Self.decode(answer.json, as: Result.self)
         guard let stream = answer.stream else { throw .internal }
         return (result, stream)
+    }
+
+    /// Calls a host method with bytes too large for an RPC frame: they go up on a stream of the client's,
+    /// which the call's params name.
+    ///
+    /// The call belongs to the connection it went out on, since its stream does not outlive it: when that
+    /// connection drops the call fails, with `outcomeUnknown` for a change, rather than going out again.
+    ///
+    /// - Parameters:
+    ///   - bytes: What to upload.
+    ///   - make: The method and its params, given the id of the stream the bytes go on.
+    /// - Returns: The method's result.
+    /// - Throws: `offline` while not connected, otherwise as ``call(_:_:)``.
+    package func call<Params, Result>(
+        uploading bytes: [UInt8],
+        _ make: (UInt32) -> (RPCMethod<Params, Result>, Params)
+    ) async throws(HostError) -> Result {
+        guard case .connected(_, let compatibility) = state, let connection else { throw .offline }
+        let stream = nextUploadStream
+        nextUploadStream += 1
+        let (method, params) = make(stream)
+        guard compatibility.allows(group: method.group) else { throw .versionMismatch }
+        let id = try register(method, params, boundTo: connection)
+        for chunk in StreamedAnswer.chunks(of: bytes, on: stream) {
+            // A connection that ended fails the call, which is bound to it.
+            guard (try? await connection.write(chunk)) != nil else { break }
+        }
+        return try await reply(to: id, as: Result.self)
     }
 
     /// Sends a chunk of a stream the client writes: terminal input or an upload.

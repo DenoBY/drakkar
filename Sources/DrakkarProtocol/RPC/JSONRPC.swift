@@ -208,15 +208,24 @@ private struct EnvelopeFields: Decodable {
 
 /// The JSON coders of the protocol, the same on every side.
 package enum RPCCoding {
-    /// The encoder: no pretty printing, and slashes are not escaped.
+    /// The encoder: no pretty printing, slashes are not escaped, and a `Date` is whole milliseconds since
+    /// 1970, as a `Timestamp`.
     package static var encoder: JSONEncoder {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .custom { date, encoder in
+            var container = encoder.singleValueContainer()
+            try container.encode(Timestamp(date))
+        }
         return encoder
     }
 
     /// The decoder.
-    package static var decoder: JSONDecoder { JSONDecoder() }
+    package static var decoder: JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .millisecondsSince1970
+        return decoder
+    }
 
     /// Encodes `value` as the payload of an `rpc` frame.
     ///

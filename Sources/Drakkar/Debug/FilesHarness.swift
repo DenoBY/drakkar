@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarTerminal
@@ -38,7 +39,8 @@ final class FilesHarness {
             url: URL(filePath: environment["DRAKKAR_SUPPORT_DIR"] ?? NSTemporaryDirectory() + "drakkar-files-support")
         )
         let runner = SystemProcessRunner()
-        let git = CLIGitClient(runner: runner)
+        let thisMac = AppDelegate.makeThisMac()
+        let git = HostGitClient(client: thisMac.client)
         let watcher = SystemFileWatcher()
         // The demo root is the repository the window shows: homes there would turn up in its tree and changes.
         let homes = SandboxHomes(root: support.url)
@@ -63,7 +65,7 @@ final class FilesHarness {
             files: SystemFileProbe(),
             inventory: homes.inventory(git: git),
         )
-        store = AppStore(services: services, thisMac: AppDelegate.makeThisMac())
+        store = AppStore(services: services, thisMac: thisMac)
         let pool = TerminalPool(app: terminalApp, store: store)
         let locator = LanguageServerLocator.standard()
         provider = FilesWorkAreaProvider(

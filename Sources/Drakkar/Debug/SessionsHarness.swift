@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarTerminal
@@ -38,7 +39,8 @@ final class SessionsHarness {
         isReal = realRoot != nil
         let support = AppSupportFolder(url: base.appending(path: "support", directoryHint: .isDirectory))
         let runner = SystemProcessRunner()
-        let git = CLIGitClient(runner: runner)
+        let thisMac = AppDelegate.makeThisMac()
+        let git = HostGitClient(client: thisMac.client)
         let watcher = SystemFileWatcher()
         let sample = TranscriptBoardSample.items + (state == "notices" ? TranscriptBoardSample.notices : [])
         let sessions: any SessionStore =
@@ -68,7 +70,7 @@ final class SessionsHarness {
             files: SystemFileProbe(),
             inventory: homes.inventory(git: git),
         )
-        store = AppStore(services: services, thisMac: AppDelegate.makeThisMac())
+        store = AppStore(services: services, thisMac: thisMac)
         hooks.sessions = mode
         coordinator = WindowCoordinator(
             store: store,

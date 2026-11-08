@@ -1,5 +1,10 @@
 import DrakkarModel
-import Foundation
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// How a merge into the checked-out branch would go, as git's trial merge finds it before anything changes.
 private enum MergePlan {
@@ -7,43 +12,6 @@ private enum MergePlan {
     case conflicted(paths: [String], withUncommittedChanges: Bool)
     /// It goes in cleanly; `stash` says why it puts the uncommitted changes aside, `nil` when it need not.
     case clean(stash: MergeStashReason?)
-}
-
-extension GitClient {
-    /// Merges `branch` into the branch checked out in `repository`, its uncommitted changes put aside
-    /// in the stash meanwhile when the merge meets them (``MergeStashReason``).
-    package func merge(_ branch: String, strategy: MergeStrategy, in repository: URL) async throws -> MergeOutcome {
-        try await merge(branch, named: branch, strategy: strategy, uncommitted: .stashed, in: repository)
-    }
-
-    /// Returns the merge or rebase that stopped halfway in the working copy, reading its status;
-    /// `nil` when none did.
-    package func operationInProgress(in repository: URL) async throws -> GitOperation? {
-        try await operationInProgress(in: repository, status: nil)
-    }
-
-    /// Returns true when `target` holds everything of `revision`.
-    ///
-    /// It does when `revision` is in its history, or when merging `revision` into it would change no
-    /// file, as after a squash.
-    package func holds(_ target: String, _ revision: String, in repository: URL) async throws -> Bool {
-        if try await commitCount("\(target)..\(revision)", in: repository) == 0 { return true }
-        return try await holdsChanges(target, of: revision, in: repository)
-    }
-
-    /// Returns true when `target` has the changes of the commits missing from its history anyway: merging
-    /// `revision` into it would change no file, as after a squash or a cherry-pick, or it has those commits by
-    /// their content (``holdsPatches(_:of:in:)``), as after a cherry-pick whose files it changed again.
-    package func holdsChanges(_ target: String, of revision: String, in repository: URL) async throws -> Bool {
-        let merged = try await checkMerge(revision, into: target, in: repository)
-        // A branch merged into itself writes its own tree: the tree `target` has now.
-        if merged.isClean, let tree = merged.tree,
-            try await checkMerge(target, into: target, in: repository).tree == tree
-        {
-            return true
-        }
-        return try await holdsPatches(target, of: revision, in: repository)
-    }
 }
 
 extension CLIGitClient {
@@ -358,7 +326,7 @@ extension CLIGitClient {
             _ = try await restore(stash, in: repository)
         } catch {
             // What stopped the merge is the one to report; the changes are still in the stash.
-            Self.log.error("Restoring stash after a failed merge: \(String(describing: error))")
+            log.error("Restoring the stash after a failed merge failed")
         }
     }
 
@@ -432,9 +400,7 @@ extension CLIGitClient {
         } catch {
             let undo = try? await git(cleanup, in: folder, accepting: [0, 1, 128])
             if undo?.succeeded != true {
-                Self.log.error(
-                    "git \(cleanup.joined(separator: " "), privacy: .public) after a failed merge did not succeed"
-                )
+                log.error("git \(cleanup.joined(separator: " ")) after a failed merge did not succeed")
             }
             throw error
         }

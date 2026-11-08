@@ -3,6 +3,7 @@ import DrakkarModel
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 @Suite("Worktree trash", .enabled(if: TempRepository.gitAvailable, "git is not installed"))

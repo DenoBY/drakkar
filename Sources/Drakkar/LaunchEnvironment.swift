@@ -1,4 +1,6 @@
 import DrakkarCore
+import DrakkarHostDarwin
+import DrakkarModel
 import DrakkarServices
 import DrakkarState
 import Foundation
@@ -33,7 +35,7 @@ struct LaunchEnvironment {
     var flowTrash: FlowTrash = FileFlowStore.systemTrash
     /// Where a choice that resolves a conflict (Delete, Keep folder, Accept over an edit) moves what it takes
     /// off the disk: the Finder's Trash, or a scenario's own folder.
-    var gitTrash: CLIGitClient.Trash = CLIGitClient.systemTrash
+    var gitTrash: DarwinPlatform.Trash = DarwinPlatform.finderTrash
     /// Where the values of connections go: the user's Keychain, or a scenario's memory.
     var connectionsKeychain: any KeychainStore = SystemKeychain.connections(interaction: .allowed)
 

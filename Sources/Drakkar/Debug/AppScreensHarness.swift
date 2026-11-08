@@ -1,6 +1,7 @@
 import AppKit
 import DrakkarCore
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarTerminal
@@ -63,7 +64,8 @@ final class AppScreensHarness {
         )
         folder = AppSupportFolder(url: url)
         let runner = SystemProcessRunner()
-        let git = CLIGitClient(runner: runner)
+        let thisMac = AppDelegate.makeThisMac()
+        let git = HostGitClient(client: thisMac.client)
         let watcher = SystemFileWatcher()
         let locator: any AgentLocator =
             state == "firstrun-missing" ? MissingClaude() : LoginShellClaudeLocator(runner: runner)
@@ -117,7 +119,7 @@ final class AppScreensHarness {
                 flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: homes.claude.root),
                 automations: connections?.services ?? automations
             ),
-            thisMac: AppDelegate.makeThisMac()
+            thisMac: thisMac
         )
         welcome = WelcomeStore(app: store, finder: ClaudeProjectScanner(home: ClaudeHome()))
         let updates = UpdateChecker(

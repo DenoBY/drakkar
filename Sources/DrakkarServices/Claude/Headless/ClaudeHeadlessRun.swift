@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// Runs `claude` once without a terminal.

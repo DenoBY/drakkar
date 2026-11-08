@@ -5,7 +5,7 @@
 #endif
 
 /// An entry of the stash that a merge into the main checkout made and did not put back.
-package struct MergeStash: Sendable, Hashable {
+package struct MergeStash: Codable, Sendable, Hashable {
     /// The message a merge gives the entry, followed by what it merged.
     package static let message = "Drakkar: before merging "
 

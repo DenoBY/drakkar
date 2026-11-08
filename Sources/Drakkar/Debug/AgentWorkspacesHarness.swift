@@ -1,5 +1,7 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarTerminal
@@ -30,7 +32,8 @@ final class AgentWorkspacesHarness {
         let environment = ProcessInfo.processInfo.environment
         root = URL(filePath: environment["DRAKKAR_DEMO_ROOT"] ?? NSTemporaryDirectory() + "drakkar-agents-demo")
         state = environment["DRAKKAR_HARNESS_STATE"] ?? "nested"
-        let git = CLIGitClient(runner: runner)
+        let thisMac = AppDelegate.makeThisMac()
+        let git = HostGitClient(client: thisMac.client)
         var settings = Settings()
         settings.worktreesFolder = root.appending(path: "wt").path(percentEncoded: false)
         let homes = SandboxHomes(root: root)
@@ -53,7 +56,7 @@ final class AgentWorkspacesHarness {
             files: SystemFileProbe(),
             inventory: homes.inventory(git: git),
         )
-        store = AppStore(services: services, thisMac: AppDelegate.makeThisMac())
+        store = AppStore(services: services, thisMac: thisMac)
         let pool = TerminalPool(app: terminalApp, store: store)
         hooks = WindowHooks()
         coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)

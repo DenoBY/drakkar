@@ -2,6 +2,7 @@ import DrakkarModel
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 /// Conflicts no edit resolves, resolved by a choice: what each kind reads as, what each choice leaves in the work

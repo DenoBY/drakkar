@@ -1,6 +1,17 @@
-import DrakkarCore
 import DrakkarModel
-import Foundation
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
+#endif
 
 /// Reads a file of the work tree that git could not merge, without following a link and in bounded memory;
 /// writes its resolution the same way, only over the file it was made against.
@@ -28,7 +39,7 @@ enum WorkTreeFile {
         while true {
             let piece: Data
             do {
-                piece = try handle.read(upToCount: pieceSize) ?? Data()
+                piece = try handle.piece(upTo: pieceSize)
             } catch {
                 return .unreadable
             }
@@ -46,12 +57,9 @@ enum WorkTreeFile {
     /// Returns true when the regular file at `path`, no larger than `limit`, holds conflict markers; a
     /// link, a folder, a missing or a larger file holds none.
     static func hasMarkers(at path: String, limit: Int) -> Bool {
-        guard let handle = openRegular(path) else { return false }
-        guard let size = try? handle.seekToEnd(), size <= UInt64(limit), (try? handle.seek(toOffset: 0)) != nil else {
-            return false
-        }
+        guard let handle = openRegular(path), handle.size <= limit else { return false }
         var scanner = ConflictMarkers.Scanner()
-        while let piece = try? handle.read(upToCount: pieceSize), !piece.isEmpty {
+        while let piece = try? handle.piece(upTo: pieceSize), !piece.isEmpty {
             scanner.feed(piece)
             if scanner.found { return true }
         }
@@ -62,7 +70,7 @@ enum WorkTreeFile {
     /// a missing one or one that cannot be read.
     static func contents(at path: String) -> Data? {
         guard let handle = openRegular(path) else { return nil }
-        return try? handle.readToEnd() ?? Data()
+        return try? handle.rest()
     }
 
     /// Writes `contents` over the regular file at `path`, keeping its mode, only while it still holds
@@ -79,15 +87,14 @@ enum WorkTreeFile {
         guard descriptor >= 0 else {
             // Gone, or a link or a folder in its place.
             if [ENOENT, ELOOP, EISDIR].contains(errno) { return false }
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            throw Descriptor.lastError
         }
-        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        let handle = Descriptor(descriptor)
         var info = stat()
-        guard fstat(descriptor, &info) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        guard info.st_mode & S_IFMT == S_IFREG, try handle.readToEnd() ?? Data() == expected else { return false }
-        guard ftruncate(descriptor, 0) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
-        try handle.seek(toOffset: 0)
-        try handle.write(contentsOf: contents)
+        guard fstat(descriptor, &info) == 0 else { throw Descriptor.lastError }
+        guard info.st_mode & S_IFMT == S_IFREG, try handle.rest() == expected else { return false }
+        guard ftruncate(descriptor, 0) == 0, lseek(descriptor, 0, SEEK_SET) == 0 else { throw Descriptor.lastError }
+        try handle.writeAll(contents)
         return true
     }
 
@@ -96,15 +103,15 @@ enum WorkTreeFile {
         let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o644)
         guard descriptor >= 0 else {
             if errno == EEXIST { return false }
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            throw Descriptor.lastError
         }
-        try FileHandle(fileDescriptor: descriptor, closeOnDealloc: true).write(contentsOf: contents)
+        try Descriptor(descriptor).writeAll(contents)
         return true
     }
 
     /// Opens `path` for reading when it is a regular file; the check is made on the opened file, so a
     /// link swapped in meanwhile is not followed.
-    private static func openRegular(_ path: String) -> FileHandle? {
+    private static func openRegular(_ path: String) -> Descriptor? {
         let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard descriptor >= 0 else { return nil }
         var info = stat()
@@ -112,6 +119,63 @@ enum WorkTreeFile {
             close(descriptor)
             return nil
         }
-        return FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+        return Descriptor(descriptor, size: Int(info.st_size))
+    }
+}
+
+/// An open file, closed when the value goes: reads and writes on the descriptor itself, as FoundationEssentials
+/// has no `FileHandle`.
+private final class Descriptor {
+    let descriptor: Int32
+    /// The size `fstat` gave when it was opened.
+    let size: Int
+
+    init(_ descriptor: Int32, size: Int = 0) {
+        self.descriptor = descriptor
+        self.size = size
+    }
+
+    deinit {
+        close(descriptor)
+    }
+
+    /// The error `errno` names.
+    static var lastError: POSIXError {
+        POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+    }
+
+    /// Reads up to `count` bytes; empty at the end of the file.
+    func piece(upTo count: Int) throws -> Data {
+        var bytes = [UInt8](repeating: 0, count: count)
+        while true {
+            let taken = bytes.withUnsafeMutableBytes { read(descriptor, $0.baseAddress, count) }
+            if taken >= 0 { return Data(bytes.prefix(taken)) }
+            guard errno == EINTR else { throw Self.lastError }
+        }
+    }
+
+    /// Reads the rest of the file.
+    func rest() throws -> Data {
+        var data = Data()
+        while true {
+            let piece = try piece(upTo: 1 << 16)
+            if piece.isEmpty { return data }
+            data.append(piece)
+        }
+    }
+
+    /// Writes all of `data`.
+    func writeAll(_ data: Data) throws {
+        var offset = 0
+        while offset < data.count {
+            let written = data.withUnsafeBytes { buffer in
+                write(descriptor, buffer.baseAddress.map { $0 + offset }, data.count - offset)
+            }
+            if written < 0 {
+                guard errno == EINTR else { throw Self.lastError }
+                continue
+            }
+            offset += written
+        }
     }
 }

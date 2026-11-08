@@ -1,15 +1,39 @@
 import Darwin
 import DrakkarHost
+import DrakkarModel
+import Foundation
 import os
 
 /// The engine's platform on macOS.
 package struct DarwinPlatform: HostPlatform {
+    /// Moves an item to a trash.
+    package typealias Trash = @Sendable (URL) throws -> Void
+
     package let system: HostSystem
     package let log: any HostLog
+    package let processes: any ProcessRunner
+    private let moveToTrash: Trash
 
-    package init() {
+    /// The Finder's Trash of the item's volume.
+    package static let finderTrash: Trash = { item in
+        try FileManager.default.trashItem(at: item, resultingItemURL: nil)
+    }
+
+    /// Creates the platform.
+    ///
+    /// - Parameters:
+    ///   - processes: The app's process runner, which the engine shares: the same environment and the same
+    ///     way of stopping what it starts.
+    ///   - trash: Where removed items go; a scenario passes its own.
+    package init(processes: any ProcessRunner, trash: @escaping Trash = finderTrash) {
         system = HostSystem(os: "macos", arch: Self.machine())
         log = DarwinLog(logger: Logger(subsystem: "dev.drakkar", category: "host"))
+        self.processes = processes
+        moveToTrash = trash
+    }
+
+    package func trash(_ item: URL) throws {
+        try moveToTrash(item)
     }
 
     /// The CPU `uname` reports, named as Linux names it: `aarch64` for Apple silicon.

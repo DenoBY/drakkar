@@ -3,6 +3,7 @@ import Foundation
 import Synchronization
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 /// The path as git prints it: not standardized, as Foundation drops `/private` only once the folder exists.
@@ -719,7 +720,7 @@ struct WorktreeHooksTests {
         let server = LocalHookServer(token: "t0k")
         let endpoint = try await server.start()
         let asked = Mutex<[AgentCopyRequest]>([])
-        let tools = LocalWorkspaceFileTools(runner: setup.runner)
+        let tools = LocalWorkspaceFileTools(runner: setup.runner, git: CLIGitClient(runner: setup.runner))
         let repo = setup.repo
         await server.provideAgentCopyFiles { request in
             asked.withLock { $0.append(request) }
@@ -781,7 +782,10 @@ struct WorktreeHooksTests {
         try await Self.ignoreClaudeFiles(in: setup)
         let server = LocalHookServer(token: "t0k")
         let endpoint = try await server.start()
-        let tools = LocalWorkspaceFileTools(runner: NoShellRunner(setup.runner))
+        let tools = LocalWorkspaceFileTools(
+            runner: NoShellRunner(setup.runner),
+            git: CLIGitClient(runner: setup.runner)
+        )
         let repo = setup.repo
         // As the app's provider: a copy that throws is one Drakkar did not do.
         await server.provideAgentCopyFiles { request in
@@ -874,7 +878,7 @@ struct WorktreeHooksTests {
         try setup.temp.write("todo\n", to: "my repo/notes/todo.md")
         let server = LocalHookServer(token: "t0k")
         let endpoint = try await server.start()
-        let tools = LocalWorkspaceFileTools(runner: setup.runner)
+        let tools = LocalWorkspaceFileTools(runner: setup.runner, git: CLIGitClient(runner: setup.runner))
         let repo = setup.repo
         await server.provideAgentCopyFiles { request in
             _ = try? await tools.copyIntoAgentCopy(

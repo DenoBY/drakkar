@@ -1,6 +1,7 @@
 import AppKit
 import DrakkarCore
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarTerminal
@@ -66,7 +67,8 @@ final class ReviewHarness {
         state = environment["DRAKKAR_HARNESS_STATE"] ?? "review"
         // What a conflict's choice removes goes to a Trash in the demo folder, never the user's.
         let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
-        let git = CLIGitClient(runner: runner) { _ = try trash($0) }
+        let thisMac = AppDelegate.makeThisMac { _ = try trash($0) }
+        let git = HostGitClient(client: thisMac.client)
         let claude = root.appending(path: "fake-claude.sh")
         let homes = SandboxHomes(root: root)
         let services = StoreServices(
@@ -88,7 +90,7 @@ final class ReviewHarness {
             files: SystemFileProbe(),
             inventory: homes.inventory(git: git),
         )
-        store = AppStore(services: services, thisMac: AppDelegate.makeThisMac())
+        store = AppStore(services: services, thisMac: thisMac)
         let pool = TerminalPool(app: terminalApp, store: store)
         hooks = WindowHooks()
         // The Git log of the gitlog state, and Commit for your branch.

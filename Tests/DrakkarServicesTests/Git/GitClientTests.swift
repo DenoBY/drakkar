@@ -2,6 +2,7 @@ import DrakkarModel
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 @Suite("CLIGitClient", .enabled(if: TempRepository.gitAvailable, "git is not installed"))

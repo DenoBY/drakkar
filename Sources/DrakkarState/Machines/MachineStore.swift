@@ -29,19 +29,7 @@ package final class MachineStore {
     private static let longestRetryDelay = Duration.seconds(5)
 
     package init(thisMac host: LocalHost) {
-        var configuration = HostClient.Configuration()
-        // In memory nothing can drop silently: a heartbeat would only wake the Mac for nothing.
-        configuration.connection = .inMemory
-        // This Mac's client goes by its machine's id.
-        let client = HostClient(
-            identity: HostClient.Identity(
-                build: host.build,
-                client: ClientInfo(kind: .mac, id: host.hostId.rawValue, name: "This Mac"),
-                requiresExactBuild: true
-            ),
-            configuration: configuration
-        )
-        thisMac = Machine(id: host.hostId, client: client)
+        thisMac = Machine(id: host.hostId, client: host.client)
         connectToThisMac = host.connect
     }
 

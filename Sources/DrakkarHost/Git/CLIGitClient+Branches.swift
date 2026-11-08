@@ -1,5 +1,10 @@
 import DrakkarModel
-import Foundation
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 extension GitClient {
     /// None merged: clients without branch history, such as test fakes, keep every branch's commits apart.
