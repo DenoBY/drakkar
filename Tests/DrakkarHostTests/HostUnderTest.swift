@@ -21,13 +21,31 @@ protocol HostUnderTest: Sendable {
 enum HostKind: String, CaseIterable, Sendable, CustomStringConvertible {
     /// The engine in this process over a transport in memory, as the app runs this Mac's host.
     case inProcess
+    /// `drakkar-host proxy --stdio` of a Linux build, over its stdin and stdout as over ssh: in a Docker
+    /// container on macOS, a child process on Linux.
+    case linuxStdio
 
     var description: String { rawValue }
 
-    func start() -> any HostUnderTest {
+    /// The host of this kind.
+    ///
+    /// - Throws: Cancels the test, which is then skipped, when there is no Linux host here.
+    func start() throws -> any HostUnderTest {
         switch self {
         case .inProcess: InProcessHost()
+        case .linuxStdio: LinuxStdioHost(machine: try LinuxMachines.require()[0])
         }
+    }
+}
+
+/// `drakkar-host proxy --stdio` on a Linux machine: each connection is a process of its own.
+struct LinuxStdioHost: HostUnderTest {
+    let machine: LinuxMachine
+
+    var identity: HostEngine.Identity { machine.identity }
+
+    func connect() throws -> any HostTransport {
+        try machine.proxy()
     }
 }
 

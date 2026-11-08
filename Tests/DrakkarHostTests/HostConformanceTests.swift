@@ -6,7 +6,7 @@ import Testing
 
 /// What every host does the same, whatever its machine and transport: each test runs against every
 /// ``HostKind``.
-@Suite(.hangGuard)
+@Suite(.linuxMachines, .hangGuard)
 struct HostConformanceTests {
     /// A client of the host's own build.
     func client(of host: any HostUnderTest) -> HostClient {
@@ -32,7 +32,7 @@ struct HostConformanceTests {
 
     @Test(arguments: HostKind.allCases)
     func handshakeTellsWhoTheHostIs(kind: HostKind) async throws {
-        let host = kind.start()
+        let host = try kind.start()
         let client = client(of: host)
         let before = Timestamp(Date())
         let result = try await client.connect(over: try await host.connect())
@@ -49,7 +49,7 @@ struct HostConformanceTests {
 
     @Test(arguments: HostKind.allCases)
     func everyConnectionMeetsTheSameHost(kind: HostKind) async throws {
-        let host = kind.start()
+        let host = try kind.start()
         let first = try await client(of: host).connect(over: try await host.connect())
         let second = try await client(of: host).connect(over: try await host.connect())
         #expect(first.hostId == second.hostId)
@@ -57,7 +57,7 @@ struct HostConformanceTests {
 
     @Test(arguments: HostKind.allCases)
     func hostAnswersPings(kind: HostKind) async throws {
-        let host = kind.start()
+        let host = try kind.start()
         let client = client(of: host)
         try await client.connect(over: try await host.connect())
         #expect(await eventually { await client.minRTT() != nil })
@@ -65,7 +65,7 @@ struct HostConformanceTests {
 
     @Test(arguments: HostKind.allCases)
     func methodTheHostLacksIsAVersionMismatch(kind: HostKind) async throws {
-        let host = kind.start()
+        let host = try kind.start()
         let client = client(of: host)
         try await client.connect(over: try await host.connect())
         let missing = RPCMethod<Empty, Empty>("conformance.missing", changesState: false)
@@ -76,7 +76,7 @@ struct HostConformanceTests {
     func callBeforeTheHandshakeIsRefused(kind: HostKind) async throws {
         let envelope = try await reply(
             to: #"{"jsonrpc":"2.0","id":7,"method":"conformance.missing","params":{}}"#,
-            from: kind.start()
+            from: try kind.start()
         )
         guard case .failure(let id, let error) = envelope else {
             Issue.record("expected a failure, got \(envelope)")
@@ -88,7 +88,7 @@ struct HostConformanceTests {
 
     @Test(arguments: HostKind.allCases)
     func unreadableMessageIsAnsweredWithoutAnID(kind: HostKind) async throws {
-        let envelope = try await reply(to: "{", from: kind.start())
+        let envelope = try await reply(to: "{", from: try kind.start())
         guard case .failure(let id, let error) = envelope else {
             Issue.record("expected a failure, got \(envelope)")
             return

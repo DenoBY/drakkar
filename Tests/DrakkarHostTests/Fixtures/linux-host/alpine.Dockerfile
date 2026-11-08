@@ -1,0 +1,12 @@
+# A Linux server for tests and scenarios: sshd, the user drakkar, and drakkar-host where a Mac installs it,
+# ~/.drakkar-host/bin/<build>/drakkar-host. The context holds this folder and drakkar-host, a static build for
+# the image's CPU (Scripts/build_host.sh).
+FROM alpine:3.24
+RUN apk add --no-cache openssh-server \
+    && adduser -D -s /bin/sh drakkar
+COPY sshd_config /etc/ssh/sshd_config
+COPY entrypoint.sh install-host.sh /usr/local/bin/
+COPY drakkar-host /tmp/drakkar-host
+RUN chmod 755 /usr/local/bin/entrypoint.sh /usr/local/bin/install-host.sh && /usr/local/bin/install-host.sh
+EXPOSE 22
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

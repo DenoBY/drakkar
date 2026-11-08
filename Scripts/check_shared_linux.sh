@@ -1,8 +1,9 @@
 #!/bin/sh
 # Builds and tests what the app shares with a Linux host, DrakkarModel, DrakkarProtocol and DrakkarHost, on
-# Linux, then links them alone into a static musl executable and stops when that executable pulls in full
-# Foundation or ICU: only a Linux build sees an `import Foundation` or an API FoundationEssentials lacks, since
-# on macOS they compile against Foundation.
+# Linux, with the Linux host itself, whose tests run drakkar-host from this build; then links the shared modules
+# alone into a static musl executable and stops when that executable pulls in full Foundation or ICU: only a
+# Linux build sees an `import Foundation` or an API FoundationEssentials lacks, since on macOS they compile
+# against Foundation. Scripts/build_host.sh checks the release drakkar-host the same way.
 #
 # Runs on Linux with the Static Linux SDK of the toolchain's version installed: CI's linux job, or locally
 #   docker run --rm -v "$PWD":/src -w /src swift:<version>-noble sh -c \
