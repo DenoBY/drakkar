@@ -39,6 +39,11 @@ custom_rules:
     regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI)\\b"
     message: "ARCH-2: DrakkarCore imports no UI, terminal or outer layer"
     severity: error
+  protocol_imports:
+    included: "Sources/DrakkarProtocol/.*\\.swift"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|os|Dispatch|Network|Markdown|FoundationXML|FoundationNetworking|DrakkarCore|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI|DrakkarHost[A-Za-z]*)\\b"
+    message: "DrakkarProtocol has no I/O and builds on Linux: FoundationEssentials, Synchronization, the standard library"
+    severity: error
   services_imports:
     included: "Sources/DrakkarServices/.*\\.swift"
     regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarState|DrakkarTerminal|DrakkarUI)\\b"

@@ -183,6 +183,15 @@ struct HostClientTests {
         #expect(await eventually { await host.connection?.window.inFlight == 0 })
     }
 
+    @Test func refusedHandshakeLeavesTheClientDisconnected() async throws {
+        let host = TestHost()
+        await host.setRefusesClients(true)
+        let client = HostClient(identity: Self.identity)
+        await #expect(throws: HostError.unauthorized) { try await reconnect(client, to: host) }
+        #expect(await client.state == .disconnected)
+        await #expect(throws: HostError.offline) { try await client.call(.echo, Echo(text: "")) }
+    }
+
     @Test func handshakeThatNeverAnswersIsOffline() async throws {
         var configuration = HostClient.Configuration()
         configuration.handshakeTimeout = .milliseconds(100)

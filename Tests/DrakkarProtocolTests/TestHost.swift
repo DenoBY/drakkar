@@ -21,7 +21,7 @@ extension RPCMethod where Params == Echo, Result == Echo {
 }
 
 extension RPCMethod where Params == Echo, Result == UInt32 {
-    /// Opens a stream of `text.count` KiB from the host and returns its id.
+    /// Returns the id of a stream the test then fills with `TestHost.stream(_:kibibytes:)`.
     static var download: Self { Self("test.download", changesState: false) }
 }
 
@@ -39,6 +39,8 @@ actor TestHost {
     private(set) var cancelled: [RequestID] = []
     /// Answers to changes are lost, as if the connection dropped right after the change ran.
     var losesChangeAnswers = false
+    /// The handshake fails with `unauthorized`.
+    var refusesClients = false
     private var results: [UUID: Echo] = [:]
 
     init(hostId: HostID = HostID(rawValue: "host-1"), build: String = "100", journalCapacity: Int = 100) {
@@ -49,6 +51,10 @@ actor TestHost {
 
     func setLosesChangeAnswers(_ loses: Bool) {
         losesChangeAnswers = loses
+    }
+
+    func setRefusesClients(_ refuses: Bool) {
+        refusesClients = refuses
     }
 
     /// Serves a new connection; the journal and the change results stay from earlier ones.
@@ -130,6 +136,8 @@ actor TestHost {
 
     private func answerProtocol(_ id: RequestID, _ method: String, _ message: [UInt8]) {
         switch method {
+        case RPCMethod.initialize.name where refusesClients:
+            send(RPCFailure(id: id, error: RPCErrorObject(.unauthorized)))
         case RPCMethod.initialize.name:
             reply(
                 id,

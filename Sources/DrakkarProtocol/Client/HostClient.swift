@@ -108,7 +108,15 @@ package actor HostClient {
             client: identity.client,
             capabilities: identity.capabilities
         )
-        let result = try await perform(.initialize, params, boundTo: connection)
+        let result: InitializeResult
+        do {
+            result = try await perform(.initialize, params, boundTo: connection)
+        } catch {
+            // A refused handshake leaves nothing to use the connection for.
+            await connection.close()
+            ended(connection)
+            throw error
+        }
         // Re-check after await: the connection may have dropped or been replaced meanwhile.
         guard self.connection === connection else { throw .offline }
         let compatibility = Compatibility.judge(result, for: params, requiresExactBuild: identity.requiresExactBuild)
