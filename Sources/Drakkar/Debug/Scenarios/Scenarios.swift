@@ -220,6 +220,29 @@ enum Scenarios {
         "Sources/DrakkarModel/Process/ProcessRunner.swift",
     ]
 
+    /// The way to this Mac's files: their client, the `files.*` and `search.text` calls, the disk they run on and the
+    /// folder watcher of the platform.
+    static let hostFiles = [
+        "Sources/DrakkarProtocol/Files/",
+        "Sources/DrakkarProtocol/RPC/StreamedAnswer.swift",
+        "Sources/DrakkarProtocol/RPC/HostError.swift",
+        "Sources/DrakkarHost/Calls/",
+        "Sources/DrakkarHost/Files/",
+        "Sources/DrakkarHost/Platform/HostPlatform.swift",
+        "Sources/DrakkarHostDarwin/DarwinPlatform.swift",
+        "Sources/DrakkarHostDarwin/FSEventsWatcher.swift",
+        "Sources/DrakkarModel/Files/",
+        "Sources/DrakkarModel/Text/SHA256Digest.swift",
+        "Sources/DrakkarModel/Git/GrepParser.swift",
+    ]
+
+    /// Review's rollback of blocks on the host: `review.rollbackHunk` and what it runs.
+    static let hostReview = [
+        "Sources/DrakkarHost/Review/",
+        "Sources/DrakkarModel/Review/BlockRollbackRequest.swift",
+        "Sources/DrakkarModel/Git/ChangeBlock.swift",
+    ]
+
     static let notices = [
         "Sources/DrakkarState/Notices/",
         "Sources/DrakkarUI/Notices/",
