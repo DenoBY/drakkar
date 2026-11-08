@@ -4,6 +4,8 @@
     import Foundation
 #endif
 
+import DrakkarModel
+
 /// The client of one host, the only way the app reaches a machine: this Mac's own host in memory
 /// or a server over ssh, through the same calls.
 ///

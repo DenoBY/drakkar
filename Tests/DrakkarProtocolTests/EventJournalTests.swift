@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarProtocol
 import Testing
 

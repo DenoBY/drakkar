@@ -4,6 +4,8 @@
     import Foundation
 #endif
 
+import DrakkarModel
+
 /// The protocol version: grows with an incompatible change, which additive changes are not.
 package enum ProtocolVersion {
     /// The version this build speaks.
@@ -23,15 +25,6 @@ package struct Capability: RawRepresentable, Codable, Hashable, Sendable {
 
     /// The capabilities of this build: version 1 needs none.
     package static let current: Set<Capability> = []
-}
-
-/// The stable id of a host: events are ordered by `(hostId, seq)`.
-package struct HostID: RawRepresentable, Codable, Hashable, Sendable {
-    package let rawValue: String
-
-    package init(rawValue: String) {
-        self.rawValue = rawValue
-    }
 }
 
 /// Wall-clock time on the wire: whole milliseconds since 1970, the same on every platform.

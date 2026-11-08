@@ -1,3 +1,5 @@
+import DrakkarModel
+
 /// What a subscriber gets from a host's journal, in order.
 package enum EventDelivery: Hashable, Sendable {
     /// The topics' state as of `head`: the subscriber replaces what it knew of them.
