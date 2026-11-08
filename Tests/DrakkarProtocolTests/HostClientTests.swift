@@ -59,6 +59,15 @@ struct HostClientTests {
         await #expect(throws: HostError.versionMismatch) { try await client.call(.unknown, Echo(text: "")) }
     }
 
+    @Test func clientNobodyHoldsEndsItsConnection() async throws {
+        let host = TestHost()
+        var client: HostClient? = try await connected(to: host)
+        let states = try #require(client).stateChanges
+        client = nil
+        #expect(await eventually { await host.connection?.end != nil })
+        for await _ in states {}
+    }
+
     @Test func callWhileDisconnectedFailsAtOnce() async throws {
         let client = HostClient(identity: Self.identity)
         await #expect(throws: HostError.offline) { try await client.call(.echo, Echo(text: "")) }

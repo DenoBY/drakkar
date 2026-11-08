@@ -74,6 +74,13 @@ package actor HostClient {
         (stateChanges, stateContinuation) = AsyncStream.makeStream(of: State.self)
     }
 
+    deinit {
+        // A client nobody holds ends its connection, so the host forgets it.
+        if let connection { Task { await connection.close() } }
+        stateContinuation.finish()
+        for subscription in subscriptions.values { subscription.continuation.finish() }
+    }
+
     // MARK: - Connection
 
     /// Connects over a transport and runs the handshake; an earlier connection is closed first.
