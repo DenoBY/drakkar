@@ -47,8 +47,8 @@ struct HostCall: Sendable {
 
     /// Reads what the client uploads for the call on `stream`, to its `end`, and decodes it.
     ///
-    /// - Throws: `HostError.offline` when the connection ends first, `RPCErrorObject` with `invalidParams` when
-    ///   the bytes do not decode as `type`.
+    /// - Throws: `HostError.offline` when the connection ends first, `CancellationError` when the call is
+    ///   cancelled, `RPCErrorObject` with `invalidParams` when the bytes do not decode as `type`.
     func upload<Upload: Decodable>(_ stream: UInt32, as type: Upload.Type) async throws -> Upload {
         let bytes = try await upload(stream)
         do {
@@ -61,18 +61,23 @@ struct HostCall: Sendable {
     /// Reads the bytes the client uploads for the call on `stream`, to its `end`, as they are: the bytes of a
     /// file go up raw.
     ///
-    /// - Throws: `HostError.offline` when the connection ends first.
+    /// - Throws: `HostError.offline` when the connection ends first, `CancellationError` when the call is cancelled.
     func upload(_ stream: UInt32) async throws -> [UInt8] {
         let inbound = await connection.inboundStream(stream)
         var bytes: [UInt8] = []
+        var ended = false
         do {
             for try await chunk in inbound {
                 bytes += chunk.bytes
                 await inbound.processed(chunk)
+                if chunk.flags.contains(.end) { ended = true }
             }
         } catch {
             throw HostError.offline
         }
+        // An iteration cancelled stops early without throwing: what came is not the whole upload.
+        try Task.checkCancellation()
+        guard ended else { throw HostError.offline }
         return bytes
     }
 }

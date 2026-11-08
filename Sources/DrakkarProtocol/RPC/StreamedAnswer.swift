@@ -19,20 +19,25 @@ package struct StreamedAnswer: Codable, Hashable, Sendable, OpensStream {
     ///   - type: The result's type.
     ///   - stream: The stream the answer opened.
     /// - Returns: The result.
-    /// - Throws: `HostError.offline` when the connection ends first, `internal` when the bytes do not
-    ///   decode as `type`.
+    /// - Throws: `HostError.offline` when the connection ends first, `cancelled` when the task is cancelled,
+    ///   `internal` when the bytes do not decode as `type`.
     package static func read<Result: Decodable>(_ type: Result.Type, from stream: InboundStream)
         async throws(HostError) -> Result
     {
         var bytes: [UInt8] = []
+        var ended = false
         do {
             for try await chunk in stream {
                 bytes += chunk.bytes
                 await stream.processed(chunk)
+                if chunk.flags.contains(.end) { ended = true }
             }
         } catch {
             throw .offline
         }
+        // An iteration cancelled stops early without throwing: what came is not the whole result.
+        if Task.isCancelled { throw .cancelled }
+        guard ended else { throw .offline }
         do {
             return try RPCCoding.decoder.decode(type, from: Data(bytes))
         } catch {

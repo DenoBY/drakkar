@@ -87,8 +87,9 @@ package struct HostFolderWatcher: FolderWatcher {
                     line = []
                 }
                 line += chunk.bytes[start...]
+                if chunk.flags.contains(.end) { return true }
             }
-            return true
+            return false
         } catch {
             return false
         }
