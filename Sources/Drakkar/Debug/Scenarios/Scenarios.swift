@@ -205,10 +205,6 @@ enum Scenarios {
         "Sources/DrakkarUI/Components/Dialog.swift",
     ]
 
-    /// The notice center, the stack of a window, what its notices show and the sounds they play.
-    ///
-    /// Copied posts there too; a scenario copies only where it can give a pasteboard of its own, as the general one
-    /// is the user's.
     /// The way to this Mac's git: its client, the `git.*` calls the engine serves and the git it runs them on.
     static let hostGit = [
         "Sources/DrakkarProtocol/Git/",
@@ -243,6 +239,10 @@ enum Scenarios {
         "Sources/DrakkarModel/Git/ChangeBlock.swift",
     ]
 
+    /// The notice center, the stack of a window, what its notices show and the sounds they play.
+    ///
+    /// Copied posts there too; a scenario copies only where it can give a pasteboard of its own, as the general one
+    /// is the user's.
     static let notices = [
         "Sources/DrakkarState/Notices/",
         "Sources/DrakkarUI/Notices/",
