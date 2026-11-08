@@ -6,14 +6,21 @@ import Testing
 /// An sshd in a Docker container on this Mac, for the integration tests: a user with a key and a
 /// password, and `fake-drakkar-host` in place of `drakkar-host proxy --stdio`.
 ///
-/// The container listens on 127.0.0.1:41000, a port of this workspace, and is removed when the
-/// suite ends. ssh runs with a config file of its own (`-F`), so `~/.ssh` and the user's agent are
+/// The container listens on 127.0.0.1 at the first port of this workspace (`DRAKKAR_PORT_BASE`, else
+/// `PORT`, else 41000). It has a name of its own and a label, is removed when the suite ends, and
+/// exits by itself after half an hour if a run is killed first. ssh runs with a config file of its own (`-F`), so `~/.ssh` and the user's agent are
 /// never read or written.
 struct DockerSSHServer: Sendable {
-    static let port = 41000
-    /// A port nothing listens on.
-    static let closedPort = 41009
-    static let containerName = "drakkar-remote-tests-sshd"
+    /// The workspace's first port: the container's.
+    static let port: Int = {
+        let environment = ProcessInfo.processInfo.environment
+        return (environment["DRAKKAR_PORT_BASE"] ?? environment["PORT"]).flatMap { Int($0) } ?? 41000
+    }()
+    /// The workspace's last port, which nothing listens on.
+    static var closedPort: Int { port + 9 }
+    static let label = "dev.drakkar.remote-tests"
+    /// Seconds the container lives at most.
+    static let lifetime = 1800
     static let image = "drakkar-remote-tests-sshd:1"
     static let password = "correct horse battery"
     static let fixtures = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "Fixtures/sshd")
@@ -29,6 +36,8 @@ struct DockerSSHServer: Sendable {
 
     /// The folder of the key, the config and the `known_hosts` files.
     let folder: String
+    /// This run's container.
+    let container: String
 
     @TaskLocal static var current: DockerSSHServer?
 
@@ -90,13 +99,12 @@ struct DockerSSHServer: Sendable {
         let publicKey = try String(contentsOfFile: folder + "/id.pub", encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         try await run(docker, ["build", "-q", "-t", image, fixtures.path])
-        // Only this suite's own container, left by a run that was killed.
-        _ = try? await runToEnd(docker, ["rm", "-f", containerName], environment: environment)
+        let container = "drakkar-remote-tests-" + UUID().uuidString.prefix(8).lowercased()
         try await run(
             docker,
             [
-                "run", "-d", "--rm", "--name", containerName, "-p", "127.0.0.1:\(port):22",
-                "-e", "AUTHORIZED_KEY=\(publicKey)", "-e", "PASSWORD=\(password)", image,
+                "run", "-d", "--rm", "--name", container, "--label", label, "-p", "127.0.0.1:\(port):22",
+                "-e", "AUTHORIZED_KEY=\(publicKey)", "-e", "PASSWORD=\(password)", "-e", "LIFETIME=\(lifetime)", image,
             ]
         )
         var keys = ""
@@ -110,7 +118,10 @@ struct DockerSSHServer: Sendable {
             if !keys.isEmpty { break }
             try await Task.sleep(for: .milliseconds(100))
         }
-        guard !keys.isEmpty else { throw FixtureError(description: "sshd in the container did not start") }
+        guard !keys.isEmpty else {
+            _ = try? await runToEnd(docker, ["rm", "-f", container], environment: environment)
+            throw FixtureError(description: "sshd in the container did not start")
+        }
         try keys.write(toFile: folder + "/known_hosts", atomically: true, encoding: .utf8)
         try Data().write(to: URL(filePath: folder + "/known_hosts_new"))
         let config = """
@@ -138,13 +149,13 @@ struct DockerSSHServer: Sendable {
               UpdateHostKeys no
             """
         try config.write(toFile: folder + "/ssh_config", atomically: true, encoding: .utf8)
-        return DockerSSHServer(folder: folder)
+        return DockerSSHServer(folder: folder, container: container)
     }
 
     /// Removes the container and the folder.
     func stop() async {
         if let docker = Self.docker {
-            _ = try? await runToEnd(docker, ["rm", "-f", Self.containerName], environment: Self.environment)
+            _ = try? await runToEnd(docker, ["rm", "-f", container], environment: Self.environment)
         }
         try? FileManager.default.removeItem(atPath: folder)
     }
