@@ -51,6 +51,43 @@ package enum POSIX {
         }
     }
 
+    /// The target of a symbolic link, such as `/proc/<pid>/exe`.
+    ///
+    /// - Returns: The target, `nil` when `path` cannot be read as a link.
+    package static func readLink(_ path: String) -> String? {
+        // PATH_MAX on Linux.
+        var buffer = [CChar](repeating: 0, count: 4096 + 1)
+        let count = readlink(path, &buffer, buffer.count - 1)
+        guard count > 0 else { return nil }
+        return String(validating: buffer[..<count].map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    }
+
+    /// Whether the process `pid` runs: one that ended and that its parent has not reaped yet does not.
+    static func isRunning(_ pid: Int32) -> Bool {
+        guard let bytes = try? readAll("/proc/\(pid)/stat") else { return false }
+        // `<pid> (<name>) <state> …`, where the name may hold spaces and parentheses.
+        guard let close = bytes.lastIndex(of: UInt8(ascii: ")")), close + 2 < bytes.count else { return false }
+        let state = bytes[close + 2]
+        return state != UInt8(ascii: "Z") && state != UInt8(ascii: "X")
+    }
+
+    /// The names in a folder, without `.` and `..`.
+    ///
+    /// - Returns: The names, empty when the folder cannot be read.
+    static func names(in folder: String) -> [String] {
+        guard let directory = opendir(folder) else { return [] }
+        defer { closedir(directory) }
+        var names: [String] = []
+        while let entry = readdir(directory) {
+            let name = withUnsafeBytes(of: entry.pointee.d_name) { bytes in
+                String(validating: bytes.prefix { $0 != 0 }, as: UTF8.self)
+            }
+            guard let name, name != ".", name != ".." else { continue }
+            names.append(name)
+        }
+        return names
+    }
+
     /// Reads a whole small file.
     ///
     /// - Parameter path: The file.
@@ -103,6 +140,13 @@ package struct SystemError: Error, Hashable, Sendable, CustomStringConvertible {
         code = errno
     }
 
+    /// A call that failed with `code`, a call that returns its error rather than setting `errno`.
+    init(_ call: String, path: String?, code: Int32) {
+        self.call = call
+        self.path = path
+        self.code = code
+    }
+
     /// A call that succeeded with a result the host refuses.
     init(_ call: String, path: String?, reason: String) {
         self.call = call
@@ -115,5 +159,19 @@ package struct SystemError: Error, Hashable, Sendable, CustomStringConvertible {
         let reason = reason ?? String(cString: strerror(code))
         guard let path else { return "\(call): \(reason)" }
         return "\(call) \(path): \(reason)"
+    }
+}
+
+/// Which file a path named once: its device and inode, to tell later whether the path still names it.
+struct FileIdentity: Hashable, Sendable {
+    var device: UInt64
+    var inode: UInt64
+
+    /// The file at `path`, not following a link; `nil` when there is none.
+    init?(of path: String) {
+        var status = stat()
+        guard lstat(path, &status) == 0 else { return nil }
+        device = UInt64(status.st_dev)
+        inode = UInt64(status.st_ino)
     }
 }

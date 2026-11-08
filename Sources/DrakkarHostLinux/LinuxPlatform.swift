@@ -11,16 +11,25 @@ import Logging
 package struct LinuxPlatform: HostPlatform {
     package let system: HostSystem
     package let log: any HostLog
+    /// The same log, for what the host's processes tell besides the engine's failures: starts, handovers, stops.
+    package let logger: Logger
 
     /// Creates the platform of this machine.
     ///
     /// A log file that cannot be written leaves the log to stderr and says so there.
     ///
-    /// - Parameter logFile: The file the log also goes to, besides stderr; `nil` for stderr alone.
-    package init(logFile: String?) {
+    /// - Parameters:
+    ///   - logFile: The file the log also goes to, besides stderr; `nil` for stderr alone.
+    ///   - process: The command of this process, `proxy`, `daemon` or `session`: every process of the host
+    ///     writes to the same file, and each line names its own.
+    package init(logFile: String?, process: String) {
         system = Self.currentSystem
         let sink = LogSink(file: logFile)
-        log = LinuxLog(logger: Logger(label: "drakkar-host") { label in JSONLinesLogHandler(label: label, sink: sink) })
+        var logger = Logger(label: "drakkar-host") { label in JSONLinesLogHandler(label: label, sink: sink) }
+        logger[metadataKey: "process"] = "\(process)"
+        logger[metadataKey: "pid"] = "\(getpid())"
+        self.logger = logger
+        log = LinuxLog(logger: logger)
         if let failure = sink.failure { log.error("The log file cannot be written: \(failure)") }
     }
 

@@ -16,8 +16,11 @@ import DrakkarProtocol
 
 /// `drakkar-host`, the host a server runs.
 ///
-/// - `proxy --stdio`: serves one client on stdin and stdout, the channel `ssh` opens from the Mac;
-///   it ends when the client does.
+/// - `proxy --stdio`: relays one client on stdin and stdout, the channel `ssh` opens from the Mac, to the
+///   daemon, which it starts when none of this build runs; it ends when the client does.
+/// - `daemon [--replace] [--detach]`: the host itself, long-lived; `--replace` takes over from a daemon of this
+///   same build too, `--detach` starts it in the background and returns.
+/// - `session <id> -- <program> [arguments…]`: one session, which the daemon meets on its socket.
 /// - `version`: the build and protocol version, for the Mac to check after installing the binary.
 /// - `check`: what the machine has and lacks for Drakkar.
 @main
@@ -27,7 +30,20 @@ enum DrakkarHostCommand {
         let status: Int32
         switch arguments {
         case ["proxy", "--stdio"]:
-            status = await proxy()
+            status = await Proxy.run(build: hostBuild)
+        case let arguments where arguments.first == "daemon" && daemonOptions(arguments.dropFirst()) != nil:
+            let options = daemonOptions(arguments.dropFirst()) ?? []
+            status =
+                options.contains("--detach")
+                ? detach(replace: options.contains("--replace"))
+                : await HostDaemon.run(build: hostBuild, replace: options.contains("--replace"))
+        case let arguments where arguments.first == "session" && arguments.count >= 4 && arguments[2] == "--":
+            guard let id = SessionID(arguments[1]) else {
+                Output.write("drakkar-host: a session id is 1 to 36 of a-z, 0-9 and -\n", to: STDERR_FILENO)
+                status = 64
+                break
+            }
+            status = await SessionProcess.run(id: id, program: Array(arguments.dropFirst(3)), build: hostBuild)
         case ["version"]:
             status = printJSON(Version.current, pretty: false)
         case ["check"]:
@@ -44,39 +60,38 @@ enum DrakkarHostCommand {
 
     static let usage = """
         Usage: drakkar-host <command>
-          proxy --stdio   serve one Drakkar client on stdin and stdout
+          proxy --stdio   relay one Drakkar client on stdin and stdout to the daemon
+          daemon [--replace] [--detach]
+                          run the host; --replace takes over from a daemon of this build too,
+                          --detach runs it in the background
+          session <id> -- <program> [arguments...]
+                          run a program as a session the daemon finds
           version         print the build and protocol version as JSON
           check           print what this machine has and lacks for Drakkar as JSON
 
         """
 
-    /// Serves one client on stdin and stdout, with the engine in this process.
-    private static func proxy() async -> Int32 {
-        // A client gone mid-write must end the write with an error, not the process with a signal.
-        signal(SIGPIPE, SIG_IGN)
-        let folder: HostFolder
+    /// The options of `daemon`, `nil` for an unknown one.
+    private static func daemonOptions(_ arguments: ArraySlice<String>) -> Set<String>? {
+        let options = Set(arguments)
+        return options.isSubset(of: ["--replace", "--detach"]) && options.count == arguments.count ? options : nil
+    }
+
+    /// Starts the daemon in a session of its own, with no terminal, and returns at once; the daemon is then
+    /// nobody's child.
+    private static func detach(replace: Bool) -> Int32 {
+        setsid()
+        guard let program = Spawn.ownProgram else {
+            Output.write("drakkar-host: /proc/self/exe does not read\n", to: STDERR_FILENO)
+            return 1
+        }
         do {
-            folder = try HostFolder.ofCurrentUser()
+            _ = try Spawn.start([program, "daemon"] + (replace ? ["--replace"] : []))
+            return 0
         } catch {
             Output.write("drakkar-host: \(error)\n", to: STDERR_FILENO)
             return 1
         }
-        let logFile: Result<String, HostFolderError> = Result { () throws(HostFolderError) in try folder.logFile() }
-        let platform = LinuxPlatform(logFile: try? logFile.get())
-        if case .failure(let error) = logFile { platform.log.error("The log file cannot be written: \(error)") }
-        let transport: PipeTransport
-        let hostId: HostID
-        do {
-            transport = try await PipeTransport.standardIO()
-            hostId = try folder.hostID()
-        } catch {
-            platform.log.error("proxy --stdio: \(error)")
-            return 1
-        }
-        let engine = HostEngine(identity: HostEngine.Identity(hostId: hostId, build: hostBuild), platform: platform)
-        await engine.accept(transport)
-        await transport.closed()
-        return 0
     }
 
     /// Prints the machine's report: 0 when it lacks nothing, 1 otherwise.

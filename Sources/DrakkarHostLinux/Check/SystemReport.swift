@@ -20,6 +20,9 @@ package struct SystemReport: Encodable, Sendable {
         case tooLittleMemory
         /// No `git` on `PATH`.
         case noGit
+        /// systemd runs the system but stops the user's daemon and sessions at logout: lingering is off, and
+        /// turning it on needs `sudo loginctl enable-linger <user>`.
+        case noLinger
     }
 
     /// The memory Claude Code needs.
@@ -37,6 +40,8 @@ package struct SystemReport: Encodable, Sendable {
     package var memoryBytes: UInt64?
     /// Whether systemd runs the system, so a user unit can keep the daemon.
     package var systemd: Bool
+    /// Whether logind keeps the user's systemd after logout; `nil` without systemd.
+    package var linger: Bool?
     /// Each program of ``tools`` found on `PATH`, with its path.
     package var tools: [String: String]
     package var problems: [Problem]
@@ -48,12 +53,17 @@ package struct SystemReport: Encodable, Sendable {
     package static func current(folder: HostFolder) -> SystemReport {
         let uname = Uname.current
         let writable = (try? folder.subfolder("state")) != nil
-        let found = Dictionary(uniqueKeysWithValues: tools.compactMap { tool in onPath(tool).map { (tool, $0) } })
+        let found = Dictionary(
+            uniqueKeysWithValues: tools.compactMap { tool in Executables.find(tool).map { (tool, $0) } }
+        )
+        let systemd = access("/run/systemd/system", F_OK) == 0
+        let linger = systemd ? Linger.isEnabled : nil
         let memory = memoryBytes()
         var problems: [Problem] = []
         if !writable { problems.append(.hostFolderUnwritable) }
         if let memory, memory < minimumMemoryBytes { problems.append(.tooLittleMemory) }
         if found["git"] == nil { problems.append(.noGit) }
+        if linger == false { problems.append(.noLinger) }
         return SystemReport(
             os: "linux",
             arch: uname.machine,
@@ -62,7 +72,8 @@ package struct SystemReport: Encodable, Sendable {
             hostFolderWritable: writable,
             diskFreeBytes: freeBytes(folder.home),
             memoryBytes: memory,
-            systemd: access("/run/systemd/system", F_OK) == 0,
+            systemd: systemd,
+            linger: linger,
             tools: found,
             problems: problems
         )
@@ -82,18 +93,5 @@ package struct SystemReport: Encodable, Sendable {
         let line = text.split(separator: "\n").first { $0.hasPrefix("MemTotal:") }
         let kibibytes = line?.split(separator: " ").dropFirst().first.flatMap { UInt64($0) }
         return kibibytes.map { $0 * 1024 }
-    }
-
-    /// The first executable named `name` in the directories of `PATH`.
-    private static func onPath(_ name: String) -> String? {
-        let path = getenv("PATH").map { String(cString: $0) } ?? "/usr/local/bin:/usr/bin:/bin"
-        for directory in path.split(separator: ":") where directory.hasPrefix("/") {
-            let candidate = directory + "/" + name
-            var status = stat()
-            if stat(candidate, &status) == 0, status.st_mode & S_IFMT == S_IFREG, access(candidate, X_OK) == 0 {
-                return candidate
-            }
-        }
-        return nil
     }
 }

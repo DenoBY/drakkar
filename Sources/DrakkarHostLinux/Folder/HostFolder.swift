@@ -77,16 +77,75 @@ package struct HostFolder: Sendable {
         defer { POSIX.closeDescriptor(lock) }
         if let kept = try Self.readID(file), kept.machine == machine { return kept.id }
         let id = HostID(rawValue: UUID().uuidString.lowercased())
-        let draft = state + "/host-id.\(UUID().uuidString.lowercased()).tmp"
+        try Self.replaceFile(file, with: Array("\(id.rawValue)\n\(machine)\n".utf8))
+        return id
+    }
+
+    /// The folder of the binaries, `bin/<build>/drakkar-host`; not created here, the Mac installs into it.
+    package var binFolder: String { path + "/bin" }
+
+    /// The longest socket path: `sun_path` holds 108 bytes with the closing zero.
+    static let socketPathLimit = 107
+    /// The longest socket name in the run folder, a session's: `sessions/<36-character id>.sock`.
+    static let longestSocketName = "sessions/".utf8.count + SessionID.maximumLength + ".sock".utf8.count
+
+    /// The folder of the host's sockets and their lock, which this creates with its `sessions` subfolder.
+    ///
+    /// It is `run/` in the host's folder, unless the home is too long for socket paths there: then the user's
+    /// runtime folder `/run/user/<uid>/drakkar-host`, else `/tmp/drakkar-host-<uid>`, each the user's own and
+    /// 0700.
+    ///
+    /// - Returns: The folder's path.
+    /// - Throws: `HostFolderError.unwritable` when the folder cannot be created or is not the user's own.
+    package func runFolder() throws(HostFolderError) -> String {
+        let run: String
+        if (path + "/run/").utf8.count + Self.longestSocketName <= Self.socketPathLimit {
+            run = try subfolder("run")
+        } else {
+            let runtime = "/run/user/\(getuid())"
+            var status = stat()
+            let ownRuntime =
+                lstat(runtime, &status) == 0 && status.st_mode & S_IFMT == S_IFDIR && status.st_uid == geteuid()
+            run = ownRuntime ? runtime + "/drakkar-host" : "/tmp/drakkar-host-\(getuid())"
+            try Self.makeDirectory(run)
+        }
+        try Self.makeDirectory(run + "/sessions")
+        return run
+    }
+
+    /// Replaces `path` with a file of `bytes`, 0600, whole or not at all: a reader sees the old file or the new.
+    ///
+    /// - Throws: `HostFolderError.unwritable` when the file cannot be written.
+    static func replaceFile(_ path: String, with bytes: [UInt8]) throws(HostFolderError) {
+        let draft = path + ".\(UUID().uuidString.lowercased()).tmp"
         let descriptor = POSIX.openDescriptor(draft, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard descriptor >= 0 else { throw .unwritable(SystemError("open", path: draft)) }
-        let written = POSIX.writeAll(descriptor, Array("\(id.rawValue)\n\(machine)\n".utf8))
+        let written = POSIX.writeAll(descriptor, bytes)
         let failure = written && fsync(descriptor) == 0 ? nil : SystemError("write", path: draft)
         POSIX.closeDescriptor(descriptor)
-        if failure == nil, rename(draft, file) == 0 { return id }
-        let error = failure ?? SystemError("rename", path: file)
+        if failure == nil, rename(draft, path) == 0 { return }
+        let error = failure ?? SystemError("rename", path: path)
         unlink(draft)
         throw .unwritable(error)
+    }
+
+    /// Reads a small file of this user's that may be missing.
+    ///
+    /// - Returns: Its bytes, `nil` when there is no file.
+    /// - Throws: `HostFolderError.unreadable` when it cannot be read, is a link or another user's.
+    static func readOwnFile(_ path: String) throws(HostFolderError) -> [UInt8]? {
+        let descriptor = POSIX.openDescriptor(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW, 0)
+        guard descriptor >= 0 else {
+            if errno == ENOENT { return nil }
+            throw .unreadable(SystemError("open", path: path))
+        }
+        defer { POSIX.closeDescriptor(descriptor) }
+        do {
+            try POSIX.requireOwnFile(descriptor, path: path)
+            return try POSIX.readAll(descriptor, path: path)
+        } catch {
+            throw .unreadable(error)
+        }
     }
 
     /// The id systemd or D-Bus gave this machine; empty where there is none, as in many containers.
@@ -103,19 +162,7 @@ package struct HostFolder: Sendable {
 
     /// The kept id and the machine it was made on: a lowercase UUID, then the machine's id, a line each.
     private static func readID(_ file: String) throws(HostFolderError) -> (id: HostID, machine: String)? {
-        let descriptor = POSIX.openDescriptor(file, O_RDONLY | O_CLOEXEC | O_NOFOLLOW, 0)
-        guard descriptor >= 0 else {
-            if errno == ENOENT { return nil }
-            throw .unreadable(SystemError("open", path: file))
-        }
-        defer { POSIX.closeDescriptor(descriptor) }
-        let bytes: [UInt8]
-        do {
-            try POSIX.requireOwnFile(descriptor, path: file)
-            bytes = try POSIX.readAll(descriptor, path: file)
-        } catch {
-            throw .unreadable(error)
-        }
+        guard let bytes = try readOwnFile(file) else { return nil }
         let text = String(validating: bytes, as: UTF8.self) ?? ""
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
         let id = lines.first.map(String.init) ?? ""
@@ -126,8 +173,9 @@ package struct HostFolder: Sendable {
         return (HostID(rawValue: id), machine)
     }
 
-    /// Takes the lock at `path`, a file of its own; closing the descriptor lets it go.
-    private static func lock(_ path: String) throws(HostFolderError) -> Int32 {
+    /// Takes the lock at `path`, a file of its own, waiting for another process that holds it; closing the
+    /// descriptor lets it go.
+    static func lock(_ path: String) throws(HostFolderError) -> Int32 {
         let descriptor = POSIX.openDescriptor(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard descriptor >= 0 else { throw .unwritable(SystemError("open", path: path)) }
         do {
@@ -147,7 +195,7 @@ package struct HostFolder: Sendable {
     }
 
     /// Creates `path` 0700, or takes the folder there if it is this user's own.
-    private static func makeDirectory(_ path: String) throws(HostFolderError) {
+    static func makeDirectory(_ path: String) throws(HostFolderError) {
         if mkdir(path, 0o700) != 0, errno != EEXIST { throw .unwritable(SystemError("mkdir", path: path)) }
         var status = stat()
         guard lstat(path, &status) == 0 else { throw .unwritable(SystemError("lstat", path: path)) }

@@ -13,7 +13,8 @@ import DrakkarProtocol
 /// - A connection starts with `host.initialize`; any other call before it is refused with `unauthorized`.
 /// - A method the engine does not know gets JSON-RPC `methodNotFound`, which a client reads as a host of
 ///   another build.
-/// - The machine it runs on comes in through `HostPlatform`.
+/// - The machine it runs on comes in through `HostPlatform`; a daemon of its own, on a server, through
+///   `HostDaemonControl`.
 package actor HostEngine {
     /// Who the host is in the handshake.
     package struct Identity: Sendable, Hashable {
@@ -28,17 +29,26 @@ package actor HostEngine {
     }
 
     package nonisolated let identity: Identity
+    /// The run of this engine: it keeps no `requestKey` results from an earlier one.
+    private let runId = UUID()
     private let platform: any HostPlatform
+    private let daemon: (any HostDaemonControl)?
     private let configuration: FrameConnection.Configuration
     private var clients: [ObjectIdentifier: Client] = [:]
 
+    /// How long a daemon that gave way waits for its caller to hang up on the answer before it ends anyway.
+    static let hangUpWait: Duration = .seconds(10)
+
+    /// - Parameter daemon: The daemon the engine runs in, `nil` inside the app.
     package init(
         identity: Identity,
         platform: any HostPlatform,
+        daemon: (any HostDaemonControl)? = nil,
         configuration: FrameConnection.Configuration = FrameConnection.Configuration()
     ) {
         self.identity = identity
         self.platform = platform
+        self.daemon = daemon
         self.configuration = configuration
     }
 
@@ -112,6 +122,20 @@ package actor HostEngine {
             send(RPCFailure(id: id, error: RPCErrorObject(.unauthorized)), on: client.connection)
             return
         }
+        switch method {
+        case RPCMethod.handover.name:
+            stop(id, message, on: client.connection) { (daemon, params: HandoverParams) async throws(HostError) in
+                try await daemon.handOver(to: params.build)
+            }
+            return
+        case RPCMethod.shutdown.name:
+            stop(id, message, on: client.connection) { (daemon, _: Empty) async throws(HostError) in
+                try await daemon.shutDown()
+            }
+            return
+        default:
+            break
+        }
         send(
             RPCFailure(id: id, error: RPCErrorObject(code: RPCErrorObject.methodNotFound, message: method)),
             on: client.connection
@@ -126,8 +150,57 @@ package actor HostEngine {
             capabilities: Capability.current,
             os: platform.system.os,
             arch: platform.system.arch,
-            hostTime: Timestamp(Date())
+            hostTime: Timestamp(Date()),
+            runId: runId
         )
+    }
+
+    /// Answers `host.handover` or `host.shutdown`: the daemon lets go, the caller gets the answer, and the
+    /// process ends once the caller hangs up on it, since the answer may still be queued until then.
+    private func stop<Params: Codable & Sendable>(
+        _ id: RequestID,
+        _ message: [UInt8],
+        on connection: FrameConnection,
+        _ body: @escaping @Sendable (any HostDaemonControl, Params) async throws(HostError) -> Void
+    ) {
+        let params: Params
+        do {
+            params = try RPCCoding.decode(RPCRequest<Params>.self, from: message).params
+        } catch {
+            send(RPCFailure(id: id, error: error), on: connection)
+            return
+        }
+        guard let daemon else {
+            send(RPCFailure(id: id, error: RPCErrorObject(.refused(.notADaemon))), on: connection)
+            return
+        }
+        Task {
+            do throws(HostError) {
+                try await body(daemon, params)
+            } catch {
+                send(RPCFailure(id: id, error: RPCErrorObject(error)), on: connection)
+                return
+            }
+            reply(id, Empty(), on: connection)
+            await Self.waitForEnd(of: connection, upTo: Self.hangUpWait)
+            await daemon.exit()
+        }
+    }
+
+    /// Waits until `connection` ends, or `limit` passes.
+    private static func waitForEnd(of connection: FrameConnection, upTo limit: Duration) async {
+        let (signal, continuation) = AsyncStream.makeStream(of: Void.self)
+        let ended = Task {
+            _ = await connection.ended()
+            continuation.yield()
+        }
+        let timer = Task {
+            try? await Task.sleep(for: limit)
+            continuation.yield()
+        }
+        for await _ in signal { break }
+        ended.cancel()
+        timer.cancel()
     }
 
     private func reply(_ id: RequestID, _ result: some Codable & Sendable, on connection: FrameConnection) {
