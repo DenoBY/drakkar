@@ -101,7 +101,11 @@ package actor SSHConnection: RemoteLink {
             return .timedOut
         }
         if status == 0 { return nil }
-        return SSHFailure.classify(status: status, stderr: transport.process.stderrText, promptCancelled: false)
+        return SSHFailure.classify(
+            status: status,
+            stderr: await transport.process.stderrText(waitingUpTo: .seconds(1)),
+            promptCancelled: false
+        )
     }
 
     package func close() async {
@@ -173,7 +177,7 @@ package actor SSHConnection: RemoteLink {
                 let status = await control.status()
                 throw SSHFailure.classify(
                     status: status,
-                    stderr: control.stderrText,
+                    stderr: await control.stderrText(waitingUpTo: .seconds(1)),
                     promptCancelled: session.promptCancelled
                 )
             }
@@ -240,7 +244,11 @@ package actor SSHConnection: RemoteLink {
             output += chunk
         }
         let status = await process.status()
-        return ShortRun(status: status, output: String(printed: output), errors: process.stderrText)
+        return ShortRun(
+            status: status,
+            output: String(printed: output),
+            errors: await process.stderrText(waitingUpTo: .seconds(1))
+        )
     }
 }
 

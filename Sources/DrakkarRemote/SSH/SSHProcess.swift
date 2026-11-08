@@ -71,6 +71,14 @@ final class SSHProcess: Sendable {
             let data = handle.availableData
             if data.isEmpty {
                 handle.readabilityHandler = nil
+                let waiters = tail.withLock { tail in
+                    tail.closed = true
+                    defer { tail.waiters = [] }
+                    return tail.waiters
+                }
+                for waiter in waiters {
+                    waiter.resume()
+                }
             } else {
                 tail.withLock { $0.append(data) }
             }
@@ -190,9 +198,34 @@ final class SSHProcess: Sendable {
         return nil
     }
 
-    /// The end of what ssh wrote to stderr.
+    /// The end of what ssh wrote to stderr so far.
     var stderrText: String {
         String(printed: stderr.withLock { $0.bytes })
+    }
+
+    /// The end of what ssh wrote to stderr, once ssh closed it or `limit` passed.
+    ///
+    /// The exit can come before the last of stderr is read: its reason would be lost.
+    func stderrText(waitingUpTo limit: Duration) async -> String {
+        let (closed, close) = AsyncStream.makeStream(of: Never.self)
+        let tail = stderr
+        let timer = Task {
+            try? await Task.sleep(for: limit)
+            close.finish()
+        }
+        Task {
+            await withCheckedContinuation { continuation in
+                let done = tail.withLock { tail in
+                    if !tail.closed { tail.waiters.append(continuation) }
+                    return tail.closed
+                }
+                if done { continuation.resume() }
+            }
+            close.finish()
+        }
+        for await _ in closed {}
+        timer.cancel()
+        return stderrText
     }
 
     private static func stop(_ process: Process, grace: Duration) {
@@ -221,6 +254,8 @@ private struct ExitState: Sendable {
 private struct StderrTail: Sendable {
     static let limit = 8 * 1024
     var bytes: [UInt8] = []
+    var closed = false
+    var waiters: [CheckedContinuation<Void, Never>] = []
 
     mutating func append(_ data: Data) {
         bytes.append(contentsOf: data)
