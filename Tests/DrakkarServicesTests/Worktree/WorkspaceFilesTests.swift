@@ -103,6 +103,24 @@ struct WorkspaceFilesTests {
         #expect(!FileManager.default.fileExists(atPath: exclude.path(percentEncoded: false)))
     }
 
+    @Test("An edit of info/exclude after its repository was deleted fails and brings no folder back")
+    func excludeOfDeletedRepository() async throws {
+        let base = try folder()
+        let repository = base.appending(path: "api", directoryHint: .isDirectory)
+        // Git named the file while the repository was there; it was deleted before the edit.
+        let exclude = repository.appending(path: ".git/info/exclude")
+        await #expect(throws: WorkspaceFilesError.self) {
+            try await WorkspaceFiles.excludeAgentCopyFolders(of: AgentAdapters.registry, excludeFile: exclude)
+        }
+        #expect(!FileManager.default.fileExists(atPath: repository.path(percentEncoded: false)))
+
+        // A git directory without `info` gets one.
+        let gitDirectory = exclude.deletingLastPathComponent().deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: gitDirectory, withIntermediateDirectories: true)
+        try await WorkspaceFiles.excludeAgentCopyFolders(of: AgentAdapters.registry, excludeFile: exclude)
+        #expect(try String(contentsOf: exclude, encoding: .utf8) == "/.claude/worktrees/\n")
+    }
+
     @Test("Edits of info/exclude made at once all land, one after another")
     func excludeEditsInTurn() async throws {
         let exclude = try folder().appending(path: "info/exclude")
