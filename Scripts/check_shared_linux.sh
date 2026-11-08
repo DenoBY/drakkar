@@ -1,8 +1,8 @@
 #!/bin/sh
-# Builds and tests what the app shares with a Linux host, DrakkarModel and DrakkarProtocol, on Linux, then
-# links them alone into a static musl executable and stops when that executable pulls in full Foundation or
-# ICU: only a Linux build sees an `import Foundation` or an API FoundationEssentials lacks, since on macOS
-# they compile against Foundation.
+# Builds and tests what the app shares with a Linux host, DrakkarModel, DrakkarProtocol and DrakkarHost, on
+# Linux, then links them alone into a static musl executable and stops when that executable pulls in full
+# Foundation or ICU: only a Linux build sees an `import Foundation` or an API FoundationEssentials lacks, since
+# on macOS they compile against Foundation.
 #
 # Runs on Linux with the Static Linux SDK of the toolchain's version installed: CI's linux job, or locally
 #   docker run --rm -v "$PWD":/src -w /src swift:<version>-noble sh -c \
@@ -27,7 +27,8 @@ if [ -z "$autolink" ]; then
 fi
 echo "Libraries the probe links: $(sort -u "$autolink" | tr '\n' ' ')"
 if grep -qxE -- '-l(Foundation|FoundationInternationalization|_FoundationICU)' "$autolink"; then
-    echo "DrakkarModel or DrakkarProtocol pulls in full Foundation or ICU; they may use FoundationEssentials only." >&2
+    echo "DrakkarModel, DrakkarProtocol or DrakkarHost pulls in full Foundation or ICU;" \
+        "they may use FoundationEssentials only." >&2
     exit 1
 fi
 

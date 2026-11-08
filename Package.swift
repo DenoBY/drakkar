@@ -204,7 +204,7 @@ let appTargets: [Target] = [
             // Links the shared modules alone into a static executable, so CI can see what they pull in.
             .executableTarget(
                 name: "DrakkarSharedProbe",
-                dependencies: ["DrakkarModel", "DrakkarProtocol"],
+                dependencies: ["DrakkarModel", "DrakkarProtocol", "DrakkarHost"],
                 swiftSettings: strict
             )
         ],

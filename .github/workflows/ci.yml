@@ -111,9 +111,9 @@ jobs:
           retention-days: 7
 
   shared-linux:
-    # What the app shares with a Linux host, the model and the host protocol, built and tested on Linux and
-    # linked alone into a static executable whose libraries are checked: on macOS they compile against all of
-    # Foundation. A plain checkout, without Vendor: on Linux the manifest leaves out the app.
+    # What the app shares with a Linux host, the model, the host protocol and the host's engine, built and tested
+    # on Linux and linked alone into a static executable whose libraries are checked: on macOS they compile
+    # against all of Foundation. A plain checkout, without Vendor: on Linux the manifest leaves out the app.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
