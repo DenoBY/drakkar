@@ -1,6 +1,7 @@
 extension Double {
-    /// The number with two digits after the point, as `String(format: "%.2f")` writes it on macOS: the shortest
-    /// decimal that reads back as this number, rounded half to even, so `1.015` is `1.02` and `0.125` is `0.12`.
+    /// The number with two digits after the point, as `String(format: "%.2f", locale: en_US_POSIX)` writes it on
+    /// macOS: the shortest decimal that reads back as this number, rounded half to even, so `1.015` is `1.02` and
+    /// `0.125` is `0.12`.
     ///
     /// Infinities and NaN read `INF`, `-INF` and `NaN`, as they do there.
     package var twoPlaces: String {
