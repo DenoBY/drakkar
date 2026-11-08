@@ -128,7 +128,6 @@ struct DockerSSHServer: Sendable {
             Host \(passwordHost)
               PubkeyAuthentication no
               PreferredAuthentications password
-              NumberOfPasswordPrompts 1
               UserKnownHostsFile \(folder)/known_hosts
             Host *
               HostName 127.0.0.1

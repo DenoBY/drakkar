@@ -162,6 +162,10 @@ package actor SSHConnection: RemoteLink {
         } catch {
             throw .local(error)
         }
+        session.onCancel {
+            control.terminate()
+            _ = await control.status(waitingUpTo: .seconds(3))
+        }
         // No deadline: the user may take a while over a password; ConnectTimeout bounds the network
         // and the server bounds the sign-in.
         while true {

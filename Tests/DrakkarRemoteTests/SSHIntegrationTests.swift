@@ -156,6 +156,13 @@ struct SSHIntegrationTests {
         await link.close()
     }
 
+    @Test func dismissedPasswordIsAskedOnce() async throws {
+        // The server allows three tries: a dismissed prompt must not come back for the other two.
+        let link = try connection(DockerSSHServer.passwordHost) { _ in .cancel }
+        await #expect(throws: SSHFailure.cancelled) { try await link.open() }
+        #expect(prompts.all.map(\.kind) == [.password])
+    }
+
     @Test func wrongPasswordFailsWithoutRetrying() async throws {
         let link = try connection(DockerSSHServer.passwordHost) { _ in .text("wrong") }
         await #expect(throws: SSHFailure.authenticationFailed) { try await link.open() }

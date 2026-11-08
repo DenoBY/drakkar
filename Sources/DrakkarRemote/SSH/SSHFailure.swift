@@ -35,16 +35,18 @@ package enum SSHFailure: Error, Sendable, Hashable {
     /// OpenSSH's messages are not translated, so the words are stable.
     ///
     /// - Parameters:
-    ///   - status: The exit status: 255 is ssh's own error, anything else is the remote command's.
+    ///   - status: The exit status: 255 is ssh's own error, anything else is the remote command's or a
+    ///     signal's.
     ///   - stderr: The last lines ssh wrote.
     ///   - promptCancelled: Whether the user dismissed one of this launch's prompts.
     /// - Returns: The failure.
     package static func classify(status: Int32, stderr: String, promptCancelled: Bool) -> SSHFailure {
         let lastLines = stderr.split(whereSeparator: \.isNewline).suffix(3).joined(separator: "\n")
         if status == 127 { return .commandNotFound }
-        guard status == 255 else { return .failed(lastLines) }
         if stderr.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") { return .hostKeyChanged }
+        // A dismissed prompt stops ssh with a signal before it prints why.
         if promptCancelled { return .cancelled }
+        guard status == 255 else { return .failed(lastLines) }
         if stderr.contains("Host key verification failed") { return .hostKeyNotTrusted }
         if stderr.contains("Permission denied") || stderr.contains("Too many authentication failures") {
             return .authenticationFailed

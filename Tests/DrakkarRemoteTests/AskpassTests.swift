@@ -145,6 +145,28 @@ struct AskpassServerTests {
         session.end()
     }
 
+    @Test func dismissingStopsSSHBeforeItGetsTheRefusal() async throws {
+        let events = Mutex<[String]>([])
+        let asked = Mutex(0)
+        let session = server.register { _ in
+            asked.withLock { $0 += 1 }
+            return .cancel
+        }
+        session.onCancel {
+            try? await Task.sleep(for: .milliseconds(200))
+            events.withLock { $0.append("stopped") }
+        }
+        let first = try await ask("deno@box's password: ", with: session)
+        events.withLock { $0.append("refused") }
+        #expect(first.status == 1)
+        #expect(events.withLock { $0 } == ["stopped", "refused"])
+        // ssh would take the refusal for an empty password and ask again: the window does not come back.
+        let second = try await ask("deno@box's password: ", with: session)
+        #expect(second.status == 1)
+        #expect(asked.withLock { $0 } == 1)
+        session.end()
+    }
+
     @Test func hintComesWithThePrompt() async throws {
         let kinds = Mutex<[AskpassPrompt.Kind]>([])
         let session = server.register { prompt in

@@ -234,6 +234,12 @@ package final class AskpassSession: Sendable {
         end()
     }
 
+    /// Sets what stops the ssh that asks, run when the user dismisses a prompt and before ssh gets
+    /// the refusal: OpenSSH takes a failed askpass for an empty answer and asks again.
+    package func onCancel(_ action: @escaping @Sendable () async -> Void) {
+        registration.setCancelAction(action)
+    }
+
     /// Whether the user dismissed one of the prompts: ssh's failure is then the user's choice.
     package var promptCancelled: Bool {
         registration.promptCancelled
@@ -255,7 +261,12 @@ private final class Registration: Sendable {
     private struct State {
         var cancelled = false
         var ended = false
+        var cancelAction: (@Sendable () async -> Void)?
         var prompts: [ObjectIdentifier: Task<Void, Never>] = [:]
+    }
+
+    func setCancelAction(_ action: @escaping @Sendable () async -> Void) {
+        state.withLock { $0.cancelAction = action }
     }
 
     init(handler: @escaping AskpassHandler) {
@@ -266,7 +277,10 @@ private final class Registration: Sendable {
         state.withLock { $0.cancelled }
     }
 
-    /// Shows the prompt and writes the answer to the helper; a session that ended answers `n` at once.
+    /// Shows the prompt and writes the answer to the helper.
+    ///
+    /// A session that ended, or whose user dismissed a prompt, answers `n` at once: the user said no
+    /// to this sign-in, and ssh's next question must not bring the window back.
     ///
     /// The helper half-closes its socket once it has sent the prompt, so its going away cannot be
     /// told from the socket: a prompt on screen ends with the session, when its ssh exits or signs in.
@@ -274,10 +288,16 @@ private final class Registration: Sendable {
         let key = ObjectIdentifier(connection)
         let handler = handler
         let started = state.withLock { state in
-            guard !state.ended else { return false }
+            guard !state.ended, !state.cancelled else { return false }
             state.prompts[key] = Task { [weak self] in
                 let answer = await handler(prompt)
-                if case .cancel = answer, !Task.isCancelled { self?.state.withLock { $0.cancelled = true } }
+                if case .cancel = answer, !Task.isCancelled {
+                    let action = self?.state.withLock { state in
+                        state.cancelled = true
+                        return state.cancelAction
+                    }
+                    await action??()
+                }
                 connection.reply(answer)
                 _ = self?.state.withLock { $0.prompts.removeValue(forKey: key) }
             }
