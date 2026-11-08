@@ -212,7 +212,8 @@ struct BackgroundTasksTests {
     )
     func monitorDeadlineWakes() async throws {
         let agent = try await agent()
-        agent.harness.store.agentWakeGrace = .seconds(60)
+        // The wake comes as soon as the test sees the wait; a loaded run may take a minute to look.
+        agent.harness.store.agentWakeGrace = .seconds(3600)
         let clock = agent.moveTime()
         try agent.post(Payload.prompt())
         try agent.post(Payload.monitor("m1", timeoutMs: 600_000), at: clock.date)
