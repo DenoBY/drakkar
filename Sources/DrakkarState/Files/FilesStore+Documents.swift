@@ -1,5 +1,6 @@
 import DrakkarCore
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
@@ -600,6 +601,7 @@ extension FilesStore {
         case ProjectFilesError.failed(let message), ProjectFilesError.searchFailed(let message): message
         case ProjectFilesError.alreadyExists(let name): "\(name) already exists"
         case let error as GitError: String(describing: error)
+        case let error as HostError: HostErrorText.phrase(error)
         default: error.localizedDescription
         }
     }

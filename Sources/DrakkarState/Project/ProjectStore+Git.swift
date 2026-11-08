@@ -1,5 +1,6 @@
 import DrakkarCore
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
@@ -387,6 +388,7 @@ extension ProjectStore {
         switch error {
         case let gitError as GitError: message(of: gitError)
         case WorktreeError.git(let gitError): message(of: gitError)
+        case let hostError as HostError: HostErrorText.sentence(hostError)
         default: String(describing: error)
         }
     }
