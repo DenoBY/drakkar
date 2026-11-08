@@ -345,8 +345,12 @@ struct BackgroundTasksTests {
     )
     func serverSettles() async throws {
         let agent = try await agent()
+        // The time the checks go by stands still unless the test moves it: under load a check may come late.
+        let clock = ProbeClock()
+        agent.harness.store.serverProbeNow = { clock.now }
         agent.harness.store.serverSettle = .seconds(1)
         let probe = agent.harness.serverProbe
+        let checks = { probe.asked.withLock { $0.count } }
         probe.serving.withLock { $0 = ["Scripts/check.sh"] }
         agent.pane.processID = 4242
         try agent.post(Payload.prompt())
@@ -354,11 +358,16 @@ struct BackgroundTasksTests {
         #expect(await eventually { agent.pane.subagents.listeningSince["b1"] != nil })
         probe.serving.withLock { $0 = [] }
         #expect(await eventually { agent.pane.subagents.listeningSince["b1"] == nil })
-        try await Task.sleep(for: .milliseconds(1200))
+        clock.now += .seconds(2)
+        let before = checks()
+        #expect(await eventually { checks() >= before + 2 })
         #expect(agent.pane.statusWord == "waiting · 1 shell")
         #expect(agent.posted.isEmpty)
 
         probe.serving.withLock { $0 = ["Scripts/check.sh"] }
+        #expect(await eventually { agent.pane.subagents.listeningSince["b1"] != nil })
+        #expect(agent.pane.statusWord == "waiting · 1 shell")
+        clock.now += .seconds(1)
         #expect(await eventually { agent.pane.status == .done })
         #expect(await eventually { agent.posted == ["Finished"] })
     }
@@ -598,6 +607,12 @@ private enum Payload {
 @MainActor
 final class TaskClock {
     var date = Date()
+}
+
+/// The instant the store's checks of background shells for servers go by, moved on by the test.
+@MainActor
+final class ProbeClock {
+    var now = ContinuousClock.now
 }
 
 @MainActor

@@ -14,7 +14,7 @@ private func plainPath(_ url: URL) -> String {
 
 /// The `WorktreeCreate` and `WorktreeRemove` scripts run against a repository on disk, with the hook
 /// input Claude Code sends (claude 2.1.301).
-@Suite("Worktree hooks")
+@Suite("Worktree hooks", .hangGuard)
 struct WorktreeHooksTests {
     private final class Setup: Sendable {
         let temp: TempFolder
@@ -56,6 +56,9 @@ struct WorktreeHooksTests {
         }
 
         /// Runs `worktree-create` with the input Claude Code sends.
+        ///
+        /// No time limit, here or in ``remove(_:)``: the script runs git and copies, which under load outlast
+        /// any short limit; a hang is the suite's hang guard's to catch.
         func create(
             name: String,
             cwd: URL? = nil,
@@ -90,8 +93,7 @@ struct WorktreeHooksTests {
                     executable: "/bin/sh",
                     arguments: ["-c", WorktreeHooks.command(scripts.create)],
                     environment: environment,
-                    input: Data(input.utf8),
-                    timeout: .seconds(30)
+                    input: Data(input.utf8)
                 )
             )
         }
@@ -105,8 +107,7 @@ struct WorktreeHooksTests {
                 ProcessRequest(
                     executable: "/bin/sh",
                     arguments: ["-c", WorktreeHooks.command(scripts.remove)],
-                    input: Data(input.utf8),
-                    timeout: .seconds(30)
+                    input: Data(input.utf8)
                 )
             )
         }

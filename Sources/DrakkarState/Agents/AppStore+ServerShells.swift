@@ -31,7 +31,7 @@ extension AppStore {
         guard !shells.isEmpty else { return false }
         // The registry has not listed the agent's process yet.
         guard let pid = agent.pane.processID else { return true }
-        agent.pane.subagents.noteProbed(shells.keys, at: .now)
+        agent.pane.subagents.noteProbed(shells.keys, at: serverProbeNow())
         let activity = await services.serverProbe.activity(of: shells, under: pid)
         // Re-check after the probe: the agent may work again, its tab may have closed.
         guard let agent = runningAgent(agentID) else { return true }
@@ -39,7 +39,7 @@ extension AppStore {
         let servers = pane.subagents.noteActivity(
             activity,
             among: shells.keys,
-            at: .now,
+            at: serverProbeNow(),
             settle: serverSettle,
             busyShare: serverBusyShare
         )
@@ -65,6 +65,6 @@ extension AppStore {
     /// over and it waits.
     private func shellsToProbe(of pane: PaneModel) -> [String: String] {
         guard pane.kind.isAgent, pane.exit == nil, pane.status.isWaiting else { return [:] }
-        return pane.subagents.shellsToProbe(at: .now, within: serverBindWindow)
+        return pane.subagents.shellsToProbe(at: serverProbeNow(), within: serverBindWindow)
     }
 }

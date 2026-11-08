@@ -1052,6 +1052,9 @@ struct Harness {
         )
         // A shell serves as soon as it is found to listen; the tests of the wait before that set it.
         store.serverSettle = .zero
+        // The tests tick the automations by hand and count what a tick does: under load a test outlasts the
+        // minute after which the store would tick by itself.
+        store.automations.tickEvery = nil
     }
 
     /// Starts the store and opens the project folder.

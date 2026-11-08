@@ -7,7 +7,7 @@ import Testing
 
 /// The project's copy list in subagents' copies on real repositories: the real `worktree-create` hook
 /// asks the app's hook server at `/copy`, and the app copies from the workspace the copy was made from.
-@Suite("Agent copy files", .serialized)
+@Suite("Agent copy files", .serialized, .hangGuard)
 @MainActor
 struct AgentCopyFilesTests {
     /// A workspace with a shell tab, its project and the hook server the app listens on.
@@ -78,8 +78,7 @@ struct AgentCopyFilesTests {
             ProcessRequest(
                 executable: scripts.create.path(percentEncoded: false),
                 environment: environment,
-                input: input,
-                timeout: .seconds(60)
+                input: input
             )
         )
         #expect(result.succeeded, "\(result.stderrText)")
