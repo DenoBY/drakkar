@@ -77,7 +77,11 @@ package actor FrameConnection {
     /// Terminal streams whose queued DATA was dropped: each needs a snapshot of a newer epoch.
     package nonisolated let laggingStreams: AsyncStream<UInt32>
 
-    package init(transport: any HostTransport, role: ConnectionCore.Role, configuration: Configuration = Configuration()) {
+    package init(
+        transport: any HostTransport,
+        role: ConnectionCore.Role,
+        configuration: Configuration = Configuration()
+    ) {
         self.transport = transport
         self.configuration = configuration
         core = ConnectionCore(role: role, configuration: configuration)

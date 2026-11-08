@@ -271,7 +271,7 @@ package actor HostClient {
         as type: Result.Type
     ) async throws(HostError) -> Result {
         let outcome = await withTaskCancellationHandler {
-            await withCheckedContinuation { (continuation: CheckedContinuation<Swift.Result<[UInt8], HostError>, Never>) in
+            await withCheckedContinuation { (continuation: CheckedContinuation<Outcome, Never>) in
                 guard var call = pending[id] else {
                     continuation.resume(returning: .failure(.internal))
                     return
@@ -364,7 +364,9 @@ package actor HostClient {
         guard let call = pending[id], call.outcome == nil else { return }
         resolve(id, with: .failure(.cancelled))
         guard let sentOn = call.sentOn else { return }
-        if let streamOf = call.streamOf { abandonedStreams[id] = AbandonedStream(connection: sentOn, streamOf: streamOf) }
+        if let streamOf = call.streamOf {
+            abandonedStreams[id] = AbandonedStream(connection: sentOn, streamOf: streamOf)
+        }
         guard sentOn === readyConnection,
             let json = try? RPCCoding.encode(
                 RPCNotification(method: RPCNotificationMethod.cancel.name, params: CancelParams(id: id))
@@ -373,7 +375,7 @@ package actor HostClient {
         try? sentOn.sendRPC(json)
     }
 
-    private func resolve(_ id: RequestID, with outcome: Swift.Result<[UInt8], HostError>) {
+    private func resolve(_ id: RequestID, with outcome: Outcome) {
         guard var call = pending[id], call.outcome == nil else { return }
         if let continuation = call.continuation {
             pending[id] = nil
@@ -391,11 +393,7 @@ package actor HostClient {
         guard connection === self.connection else { return }
         switch try? RPCEnvelope(json: message) {
         case .success(let id):
-            if let abandoned = abandonedStreams.removeValue(forKey: id) {
-                if let stream = abandoned.streamOf(message) { await abandoned.connection.discard(stream) }
-                return
-            }
-            resolve(id, with: .success(message))
+            await answered(id, message)
         case .failure(let id?, let error):
             abandonedStreams[id] = nil
             resolve(id, with: .failure(error.hostError))
@@ -419,6 +417,14 @@ package actor HostClient {
             // The host could not read a request, or sent what is not JSON-RPC: the two sides disagree.
             await connection.close()
         }
+    }
+
+    private func answered(_ id: RequestID, _ message: [UInt8]) async {
+        guard let abandoned = abandonedStreams.removeValue(forKey: id) else {
+            resolve(id, with: .success(message))
+            return
+        }
+        if let stream = abandoned.streamOf(message) { await abandoned.connection.discard(stream) }
     }
 
     private func ended(_ connection: FrameConnection) {
@@ -523,6 +529,9 @@ package actor HostClient {
     }
 }
 
+/// The answer of a call: its JSON-RPC object, or why it failed.
+private typealias Outcome = Result<[UInt8], HostError>
+
 private struct PendingCall {
     var group: Substring
     /// The request as sent, `id` and `requestKey` included, so a repeat is the same request.
@@ -537,9 +546,9 @@ private struct PendingCall {
     /// When a change first went out, and the run of the host it last went to.
     var firstSentAt: ContinuousClock.Instant?
     var sentToRun: UUID?
-    var continuation: CheckedContinuation<Swift.Result<[UInt8], HostError>, Never>?
+    var continuation: CheckedContinuation<Outcome, Never>?
     /// The outcome of a call nobody waits for yet.
-    var outcome: Swift.Result<[UInt8], HostError>?
+    var outcome: Outcome?
 }
 
 private struct AbandonedStream {
