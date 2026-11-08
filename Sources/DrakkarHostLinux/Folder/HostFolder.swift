@@ -176,6 +176,23 @@ package struct HostFolder: Sendable {
     /// Takes the lock at `path`, a file of its own, waiting for another process that holds it; closing the
     /// descriptor lets it go.
     static func lock(_ path: String) throws(HostFolderError) -> Int32 {
+        guard let descriptor = try lock(path, waiting: true) else {
+            throw .unwritable(SystemError("flock", path: path, reason: "not taken"))
+        }
+        return descriptor
+    }
+
+    /// Takes the lock at `path` in an async context: tries it without waiting, and again after a pause, so the
+    /// task does not hold a thread of the cooperative pool while another process holds the lock.
+    static func lockWithoutBlocking(_ path: String) async throws(HostFolderError) -> Int32 {
+        while true {
+            if let descriptor = try lock(path, waiting: false) { return descriptor }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+    }
+
+    /// - Returns: The lock's descriptor; `nil` when another process holds it and `waiting` is false.
+    private static func lock(_ path: String, waiting: Bool) throws(HostFolderError) -> Int32? {
         let descriptor = POSIX.openDescriptor(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard descriptor >= 0 else { throw .unwritable(SystemError("open", path: path)) }
         do {
@@ -184,12 +201,13 @@ package struct HostFolder: Sendable {
             POSIX.closeDescriptor(descriptor)
             throw .unwritable(error)
         }
-        while flock(descriptor, LOCK_EX) != 0 {
-            guard errno == EINTR else {
-                let error = SystemError("flock", path: path)
-                POSIX.closeDescriptor(descriptor)
-                throw .unwritable(error)
-            }
+        while flock(descriptor, waiting ? LOCK_EX : LOCK_EX | LOCK_NB) != 0 {
+            let code = errno
+            if code == EINTR { continue }
+            POSIX.closeDescriptor(descriptor)
+            // EWOULDBLOCK, which is EAGAIN on Linux.
+            if code == EAGAIN, !waiting { return nil }
+            throw .unwritable(SystemError("flock", path: path, code: code))
         }
         return descriptor
     }

@@ -1,5 +1,3 @@
-import Dispatch
-
 #if canImport(FoundationEssentials)
     import FoundationEssentials
 #else
@@ -65,21 +63,32 @@ package enum Spawn {
 
     /// Runs a program to its end, its output on `/dev/null`.
     ///
-    /// - Returns: Its exit status, `nil` when it could not be started.
-    package static func run(_ arguments: [String]) async -> Int32? {
-        guard let pid = try? start(arguments) else { return nil }
-        return await exit(of: pid)
+    /// One that runs past `timeout`, or whose caller is cancelled, gets SIGTERM, and SIGKILL a little later.
+    ///
+    /// - Returns: Its exit status.
+    /// - Throws: `SystemError` when it cannot be started.
+    package static func run(_ arguments: [String], timeout: Duration = .seconds(30)) async throws(SystemError) -> Int32
+    {
+        let pid = try start(arguments)
+        let timer = Task {
+            try await Task.sleep(for: timeout)
+            kill(pid, SIGTERM)
+            try await Task.sleep(for: .seconds(2))
+            kill(pid, SIGKILL)
+        }
+        defer { timer.cancel() }
+        return await withTaskCancellationHandler {
+            await exit(of: pid)
+        } onCancel: {
+            kill(pid, SIGTERM)
+        }
     }
 
     /// Waits for a child to end, on a thread of its own: `waitpid` blocks.
     ///
     /// - Returns: Its exit status, or 128 plus the signal that ended it.
     package static func exit(of pid: pid_t) async -> Int32 {
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global().async {
-                continuation.resume(returning: waitBlocking(pid))
-            }
-        }
+        await BlockingThread.run { waitBlocking(pid) } ?? 127
     }
 
     private static func waitBlocking(_ pid: pid_t) -> Int32 {

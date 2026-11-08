@@ -1,13 +1,12 @@
-import Dispatch
-
 #if canImport(Musl)
     import Musl
 #elseif canImport(Glibc)
     import Glibc
 #endif
 
-/// The bytes between `proxy --stdio`'s stdin and stdout and the daemon's socket, copied as they come: the proxy
-/// reads no frame, so a newer Mac's protocol passes through it as well.
+/// The bytes between the stdin and stdout of `proxy --stdio` and the daemon's socket, copied as they come.
+///
+/// The proxy reads no frame, so a newer Mac's protocol passes through it as well.
 ///
 /// Each direction is a thread of its own with blocking reads: reading stdin never waits for a write to stdout,
 /// and the other way round.
@@ -18,17 +17,12 @@ enum Relay {
     /// - Parameter socket: A connected socket, which the relay takes over.
     static func run(socket: Int32) async {
         UnixSocket.makeBlocking(socket)
-        DispatchQueue.global().async {
+        BlockingThread.start {
             copy(from: STDIN_FILENO, to: socket)
             // stdin ended: the daemon reads the end and closes its side, which ends the other direction.
             shutdown(socket, Int32(SHUT_WR))
         }
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global().async {
-                copy(from: socket, to: STDOUT_FILENO)
-                continuation.resume()
-            }
-        }
+        _ = await BlockingThread.run { copy(from: socket, to: STDOUT_FILENO) }
         POSIX.closeDescriptor(socket)
     }
 

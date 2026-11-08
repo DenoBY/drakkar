@@ -44,9 +44,15 @@ package actor HostDaemon: HostDaemonControl {
     /// - Parameters:
     ///   - build: The build of this binary.
     ///   - replace: Whether to take over from a daemon of this same build too.
+    ///   - makeEngine: Builds the engine the daemon serves, for the host of `hostId` on `platform`.
     /// - Returns: 0 when a daemon of this build already runs; 1 when the daemon could not start. A daemon that
     ///   started ends its process itself.
-    package static func run(build: String, replace: Bool) async -> Int32 {
+    package static func run(
+        build: String,
+        replace: Bool,
+        makeEngine:
+            @Sendable (_ hostId: HostID, _ platform: LinuxPlatform, _ daemon: any HostDaemonControl) -> HostEngine
+    ) async -> Int32 {
         umask(0o077)
         signal(SIGPIPE, SIG_IGN)
         signal(SIGHUP, SIG_IGN)
@@ -66,13 +72,26 @@ package actor HostDaemon: HostDaemonControl {
         do {
             run = try folder.runFolder()
             hostId = try folder.hostID()
-            lock = try HostFolder.lock(run + "/daemon.lock")
+            lock = try await HostFolder.lockWithoutBlocking(run + "/daemon.lock")
         } catch {
             logger.error("daemon: \(error)")
             return 1
         }
         let daemon = HostDaemon(folder: folder, run: run, logger: logger)
-        let previous = await LiveDaemon.reach(daemon.socketPath, build: build)
+        let previous: LiveDaemon?
+        switch await LiveDaemon.probe(daemon.socketPath, build: build) {
+        case .none:
+            previous = nil
+        case .daemon(let live):
+            previous = live
+        case .silent(let peer):
+            // A daemon that cannot give way by handover is stopped: left running, it would keep its sessions'
+            // hooks port with no socket to reach it by.
+            logger.error("The daemon on the socket, process \(peer.pid), does not answer; stopping it.")
+            kill(peer.pid, SIGTERM)
+            await LiveDaemon.ended(peer.pid, within: previousEndWait)
+            previous = nil
+        }
         if let previous, previous.handshake.build == build, !replace {
             logger.info("A daemon of this build already runs, process \(previous.peer.pid).")
             await previous.disconnect()
@@ -83,11 +102,7 @@ package actor HostDaemon: HostDaemonControl {
             POSIX.closeDescriptor(lock)
             return 1
         }
-        let engine = HostEngine(
-            identity: HostEngine.Identity(hostId: hostId, build: build),
-            platform: platform,
-            daemon: daemon
-        )
+        let engine = makeEngine(hostId, platform, daemon)
         await daemon.settle(after: previous)
         POSIX.closeDescriptor(lock)
         Signals.handle([SIGTERM, SIGINT]) { _ in Task { await daemon.terminate() } }
@@ -96,6 +111,7 @@ package actor HostDaemon: HostDaemonControl {
             await engine.accept(transport)
         }
         // The socket closed: the daemon gives way or stops, and ends its process once the caller has its answer.
+        await daemon.serverClosed()
         while true {
             try? await Task.sleep(for: .seconds(3600))
         }
@@ -117,9 +133,14 @@ package actor HostDaemon: HostDaemonControl {
             return nil
         }
         if let previous {
-            do {
+            do throws(HostError) {
                 try await previous.handOver(to: build)
-                logger.info("Took over from the daemon of build \(previous.handshake.build), process \(previous.peer.pid).")
+                logger.info(
+                    "Took over from the daemon of build \(previous.handshake.build), process \(previous.peer.pid)."
+                )
+            } catch .refused(.stopping) {
+                // It stops on its own: it lets go of the same.
+                await previous.ended(within: Self.previousEndWait)
             } catch {
                 logger.error("The daemon of build \(previous.handshake.build) did not hand over: \(error)")
                 await server.close()
@@ -168,10 +189,12 @@ package actor HostDaemon: HostDaemonControl {
         guard !stopping else { throw .refused(.stopping) }
         await sessions.refresh()
         guard await sessions.isEmpty else { throw .busy(.sessionsRunning) }
+        // A handover may have come in meanwhile.
+        guard !stopping else { throw .refused(.stopping) }
         stopping = true
         logger.info("Stopping on host.shutdown.")
         await letGo()
-        removeSocket()
+        await removeSocket()
     }
 
     package func exit() async {
@@ -184,9 +207,17 @@ package actor HostDaemon: HostDaemonControl {
             stopping = true
             logger.info("Stopping on a signal.")
             await letGo()
-            removeSocket()
+            await removeSocket()
         }
         endProcess(0)
+    }
+
+    /// Ends the process when the socket closed though the daemon neither gives way nor stops: a daemon nobody
+    /// can reach must not keep the hook port. systemd starts it again; in the background, the next proxy does.
+    func serverClosed() {
+        guard !stopping else { return }
+        logger.error("The daemon's socket closed; ending.")
+        endProcess(1)
     }
 
     /// Stops taking connections and lets the hook port go.
@@ -197,10 +228,14 @@ package actor HostDaemon: HostDaemonControl {
     }
 
     /// Removes the daemon's socket if it is still this daemon's, under the lock a starting daemon takes.
-    private func removeSocket() {
-        guard let lock = try? HostFolder.lock(lockPath) else { return }
-        defer { POSIX.closeDescriptor(lock) }
-        DrakkarHostLinux.removeSocket(socketPath, ifStill: socketIdentity)
+    private func removeSocket() async {
+        do {
+            let lock = try await HostFolder.lockWithoutBlocking(lockPath)
+            defer { POSIX.closeDescriptor(lock) }
+            DrakkarHostLinux.removeSocket(socketPath, ifStill: socketIdentity)
+        } catch {
+            logger.error("The daemon's socket stays: \(error)")
+        }
     }
 }
 

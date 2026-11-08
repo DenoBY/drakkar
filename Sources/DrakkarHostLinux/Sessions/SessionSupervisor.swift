@@ -24,7 +24,9 @@ actor SessionSupervisor {
     /// How long a session may take to answer the handshake.
     static let helloTimeout: Duration = .seconds(5)
 
-    /// - Parameter folder: The sessions' folder, `<run folder>/sessions`.
+    /// - Parameters:
+    ///   - folder: The sessions' folder, `<run folder>/sessions`.
+    ///   - logger: Where the sessions met and ended are told.
     init(folder: String, logger: Logger) {
         self.folder = folder
         self.logger = logger

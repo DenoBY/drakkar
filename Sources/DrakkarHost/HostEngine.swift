@@ -39,7 +39,11 @@ package actor HostEngine {
     /// How long a daemon that gave way waits for its caller to hang up on the answer before it ends anyway.
     static let hangUpWait: Duration = .seconds(10)
 
-    /// - Parameter daemon: The daemon the engine runs in, `nil` inside the app.
+    /// - Parameters:
+    ///   - identity: Who the host is in the handshake.
+    ///   - platform: The machine the engine runs on.
+    ///   - daemon: The daemon the engine runs in, `nil` inside the app.
+    ///   - configuration: The limits and timings of its connections.
     package init(
         identity: Identity,
         platform: any HostPlatform,

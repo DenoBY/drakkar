@@ -1,7 +1,8 @@
 import DrakkarProtocol
 
-/// What only a host that runs as a daemon of its own does, a server's `drakkar-host daemon`: give way to a newer
-/// daemon and stop. The host inside the app has none, and refuses both calls.
+/// What only a host that runs as a daemon of its own does, such as a server's `drakkar-host daemon`.
+///
+/// It gives way to a newer daemon and stops. The host inside the app has none, and refuses both calls.
 package protocol HostDaemonControl: Sendable {
     /// Lets go of what a newer daemon takes over, the daemon's socket and hook port, and stops taking
     /// connections; sessions keep running.

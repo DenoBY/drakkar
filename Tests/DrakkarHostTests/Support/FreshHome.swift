@@ -86,11 +86,15 @@ struct FreshHome: Sendable {
 
     /// A copy of the machine's `drakkar-host` at `bin/<folder>/drakkar-host`, as a Mac installs a build there.
     ///
-    /// - Parameter old: Whether the copy's folder looks installed long ago, past the cleanup's grace.
+    /// - Parameters:
+    ///   - folder: The folder under `bin/`, which a Mac names by the build.
+    ///   - old: Whether the copy's folder looks installed long ago, past the cleanup's grace.
     /// - Returns: The copy's path.
+    /// - Throws: `FixtureError` when the copy cannot be made.
     func install(as folder: String, old: Bool = false) async throws -> String {
         let bin = "\(hostFolder)/bin/\(folder)"
-        let line = "mkdir -p '\(bin)' && cp '\(machine.hostProgram)' '\(bin)/drakkar-host'"
+        let line =
+            "mkdir -p '\(bin)' && cp '\(machine.hostProgram)' '\(bin)/drakkar-host'"
             + (old ? " && touch -t 200001010000 '\(bin)'" : "")
         let result = try await run(line)
         guard result.status == 0 else { throw FixtureError(description: "install failed: \(result.errors)") }

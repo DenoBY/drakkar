@@ -1,5 +1,3 @@
-import Dispatch
-
 #if canImport(Musl)
     import Musl
 #elseif canImport(Glibc)
@@ -13,9 +11,8 @@ nonisolated(unsafe) private var signalPipeInput: Int32 = -1
 
 /// Signals a long-lived process of the host handles itself, for as long as the process lives.
 ///
-/// A plain handler that writes to a pipe, read by a thread of its own: Dispatch's signal sources on Linux read
-/// a `signalfd`, which sees only signals blocked in every thread, and the threads of Swift's runtime may start
-/// before `main` could block them.
+/// A plain handler that writes to a pipe, read by a thread of its own: a `signalfd` sees only signals blocked in
+/// every thread, and the threads of Swift's runtime may start before `main` could block them.
 package enum Signals {
     /// Calls `handler` with each of `signals` as it comes, in place of what the signal would do; once a process.
     package static func handle(_ signals: [Int32], handler: @escaping @Sendable (Int32) -> Void) {
@@ -23,7 +20,7 @@ package enum Signals {
         guard signalPipeInput < 0, pipe2(&ends, O_CLOEXEC) == 0 else { return }
         signalPipeInput = ends[1]
         let output = ends[0]
-        DispatchQueue.global().async {
+        BlockingThread.start {
             var number: UInt8 = 0
             while true {
                 let count = read(output, &number, 1)

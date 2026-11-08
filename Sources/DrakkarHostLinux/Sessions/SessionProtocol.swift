@@ -19,7 +19,8 @@ package struct SessionID: Hashable, Sendable, CustomStringConvertible {
 
     package init?(_ text: String) {
         let allowed = text.utf8.allSatisfy { byte in
-            (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(byte) || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte)
+            (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(byte)
+                || (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte)
                 || byte == UInt8(ascii: "-")
         }
         guard allowed, (1...Self.maximumLength).contains(text.utf8.count) else { return nil }

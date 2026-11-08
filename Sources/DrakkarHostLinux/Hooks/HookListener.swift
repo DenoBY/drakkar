@@ -2,6 +2,7 @@ import Logging
 import NIOCore
 import NIOHTTP1
 import NIOPosix
+import Synchronization
 
 #if canImport(FoundationEssentials)
     import FoundationEssentials
@@ -47,9 +48,17 @@ package struct HookEndpoint: Codable, Hashable, Sendable {
 
 /// The daemon's listener for the agents' hooks, HTTP/1 on 127.0.0.1.
 ///
-/// A request without the token gets 403; with it, 404 for now: the hook routes come with Claude Code on the
-/// server. What this step gives is the endpoint itself, which outlives the daemon.
+/// A request without the token gets 403; with it, 404: no hook route is served yet. Any local process can
+/// connect, so a connection is closed after ``idleTimeout`` without a byte, at most ``connectionLimit`` are
+/// open at once, and headers are limited to ``headerLimit`` bytes.
 package final class HookListener: Sendable {
+    /// How long a connection may stay silent.
+    static let idleTimeout = TimeAmount.seconds(10)
+    /// The connections open at once; one more is closed at once.
+    static let connectionLimit = 64
+    /// The bytes of a request's headers.
+    static let headerLimit = 16 * 1024
+
     package let endpoint: HookEndpoint
     private let channel: any Channel
 
@@ -68,13 +77,23 @@ package final class HookListener: Sendable {
         let kept = HookEndpoint.kept(in: file)
         let token = kept?.token ?? HookEndpoint.makeToken()
         var channel: (any Channel)?
-        if let kept { channel = try? await bind(port: kept.port, token: token) }
+        if let kept {
+            do {
+                channel = try await bind(port: kept.port, token: token)
+            } catch {
+                logger.error("The hook port \(kept.port) cannot be had again, another one is taken: \(error)")
+            }
+        }
         if channel == nil {
-            if let kept { logger.error("The hook port \(kept.port) is taken; listening on another one.") }
-            channel = try? await bind(port: 0, token: token)
+            do {
+                channel = try await bind(port: 0, token: token)
+            } catch {
+                logger.error("The hook listener cannot listen on 127.0.0.1: \(error)")
+                return nil
+            }
         }
         guard let channel, let port = channel.localAddress?.port else {
-            logger.error("The hook listener cannot listen on 127.0.0.1.")
+            logger.error("The hook listener has no port.")
             return nil
         }
         let endpoint = HookEndpoint(port: port, token: token)
@@ -96,17 +115,46 @@ package final class HookListener: Sendable {
     }
 
     private static func bind(port: Int, token: String) async throws -> any Channel {
-        try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
+        let open = OpenConnections()
+        var limits = NIOHTTPDecoderLimitConfiguration()
+        limits.maxHeaderFieldSize = headerLimit
+        limits.maxHeaderListSize = headerLimit
+        limits.maxHeaderFieldCount = 64
+        return try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
             // The port a daemon just let go may still have connections in TIME_WAIT.
             .serverChannelOption(.socketOption(.so_reuseaddr), value: 1)
             .childChannelInitializer { channel in
-                channel.eventLoop.makeCompletedFuture {
-                    try channel.pipeline.syncOperations.configureHTTPServerPipeline()
-                    try channel.pipeline.syncOperations.addHandler(HookRequests(token: token))
+                guard open.admit(within: connectionLimit) else { return channel.close() }
+                channel.closeFuture.whenComplete { _ in open.release() }
+                return channel.eventLoop.makeCompletedFuture {
+                    let operations = channel.pipeline.syncOperations
+                    try operations.addHandler(IdleStateHandler(readTimeout: idleTimeout))
+                    try operations.addHandler(HTTPResponseEncoder())
+                    try operations.addHandler(ByteToMessageHandler(HTTPRequestDecoder(limitConfiguration: limits)))
+                    try operations.addHandler(HTTPServerProtocolErrorHandler())
+                    try operations.addHandler(HookRequests(token: token))
                 }
             }
             .bind(host: "127.0.0.1", port: port)
             .get()
+    }
+}
+
+/// The connections a listener has open.
+private final class OpenConnections: Sendable {
+    private let count = Mutex(0)
+
+    /// Counts one more, unless `limit` are open.
+    func admit(within limit: Int) -> Bool {
+        count.withLock { count in
+            guard count < limit else { return false }
+            count += 1
+            return true
+        }
+    }
+
+    func release() {
+        count.withLock { $0 -= 1 }
     }
 }
 
@@ -123,6 +171,14 @@ private final class HookRequests: ChannelInboundHandler {
 
     init(token: String) {
         self.token = token
+    }
+
+    func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
+        if event is IdleStateHandler.IdleStateEvent {
+            context.close(promise: nil)
+        } else {
+            context.fireUserInboundEventTriggered(event)
+        }
     }
 
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {

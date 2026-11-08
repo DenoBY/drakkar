@@ -2,8 +2,10 @@
 // host inside the app.
 
 extension RPCMethod where Params == HandoverParams, Result == Empty {
-    /// Asks the daemon to give way to a newer one: it lets go of its socket and hook port, stops taking
-    /// connections and ends once the caller hangs up. Its sessions keep running for the newer daemon.
+    /// Asks the daemon to give way to a newer one.
+    ///
+    /// It lets go of its socket and hook port, stops taking connections and ends once the caller hangs up. Its
+    /// sessions keep running for the newer daemon.
     package static var handover: Self { Self("host.handover", changesState: true) }
 }
 

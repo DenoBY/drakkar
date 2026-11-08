@@ -5,9 +5,11 @@ import Foundation
 import Testing
 
 extension HostSuites {
-    /// The daemon of a Linux host: it outlives its proxies and ssh, gives way to another build without stopping
-    /// sessions, keeps its hook endpoint, removes versions nothing runs, and starts under systemd where there is
-    /// one. Each test has a home of its own.
+    /// The daemon of a Linux host.
+    ///
+    /// It outlives its proxies and ssh, gives way to another build without stopping sessions, keeps its hook
+    /// endpoint, removes versions nothing runs, and starts under systemd where there is one. Each test has a
+    /// home of its own.
     @Suite(.hangGuard)
     struct HostDaemonTests {
         @Test func daemonOutlivesItsProxyAndServesTheNextOne() async throws {
@@ -158,7 +160,8 @@ extension HostSuites {
                     calls == [
                         "systemctl --user show-environment", "systemctl --user daemon-reload",
                         "systemctl --user enable --now drakkar-host@\(escaped).service",
-                        "systemctl --user disable drakkar-host@older.service", "loginctl --no-ask-password enable-linger",
+                        "systemctl --user disable drakkar-host@older.service",
+                        "loginctl --no-ask-password enable-linger",
                         // The second proxy finds the daemon and starts nothing.
                     ],
                     "\(machine)"

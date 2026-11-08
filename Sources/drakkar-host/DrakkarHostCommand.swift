@@ -33,10 +33,11 @@ enum DrakkarHostCommand {
             status = await Proxy.run(build: hostBuild)
         case let arguments where arguments.first == "daemon" && daemonOptions(arguments.dropFirst()) != nil:
             let options = daemonOptions(arguments.dropFirst()) ?? []
+            let replace = options.contains("--replace")
             status =
                 options.contains("--detach")
-                ? detach(replace: options.contains("--replace"))
-                : await HostDaemon.run(build: hostBuild, replace: options.contains("--replace"))
+                ? detach(replace: replace)
+                : await HostDaemon.run(build: hostBuild, replace: replace, makeEngine: engine)
         case let arguments where arguments.first == "session" && arguments.count >= 4 && arguments[2] == "--":
             guard let id = SessionID(arguments[1]) else {
                 Output.write("drakkar-host: a session id is 1 to 36 of a-z, 0-9 and -\n", to: STDERR_FILENO)
@@ -70,6 +71,15 @@ enum DrakkarHostCommand {
           check           print what this machine has and lacks for Drakkar as JSON
 
         """
+
+    /// The engine of the daemon: this process's composition root builds it.
+    private static func engine(
+        hostId: HostID,
+        platform: LinuxPlatform,
+        daemon: any HostDaemonControl
+    ) -> HostEngine {
+        HostEngine(identity: HostEngine.Identity(hostId: hostId, build: hostBuild), platform: platform, daemon: daemon)
+    }
 
     /// The options of `daemon`, `nil` for an unknown one.
     private static func daemonOptions(_ arguments: ArraySlice<String>) -> Set<String>? {

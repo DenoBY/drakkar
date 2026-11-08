@@ -19,9 +19,13 @@ enum DaemonLauncher {
     /// - Parameters:
     ///   - program: This binary, `bin/<build>/drakkar-host`.
     ///   - build: Its build.
+    ///   - folder: The host's folder, whose path the unit names.
+    ///   - logger: Where what fails is told.
     static func start(program: String, build: String, folder: HostFolder, logger: Logger) async {
+        // A user manager that does not answer, as over ssh without a login session of systemd's, leaves the
+        // background.
         if let systemctl = Executables.find("systemctl"),
-            await Spawn.run([systemctl, "--user", "show-environment"]) == 0
+            await run([systemctl, "--user", "show-environment"], logger: nil)
         {
             if await startUnit(systemctl: systemctl, build: build, folder: folder, logger: logger) { return }
             logger.error("The systemd unit did not start; the daemon starts in the background.")
@@ -29,15 +33,11 @@ enum DaemonLauncher {
         await startInBackground(program: program, logger: logger)
     }
 
-    /// Starts the daemon in a session of its own, through a process between that ends at once: the daemon is
-    /// nobody's child and has no terminal to take. It does not outlive the machine's restart.
+    /// Starts the daemon in a session of its own, through a process between that ends at once.
+    ///
+    /// The daemon is then nobody's child and has no terminal to take. It does not outlive the machine's restart.
     private static func startInBackground(program: String, logger: Logger) async {
-        guard let pid = try? Spawn.start([program, "daemon", "--detach"]) else {
-            logger.error("The daemon cannot be started.")
-            return
-        }
-        let status = await Spawn.exit(of: pid)
-        if status != 0 { logger.error("The daemon did not start in the background: \(status)") }
+        await run([program, "daemon", "--detach"], logger: logger)
     }
 
     /// Writes the template unit when it differs, enables and starts this build's instance, and disables the
@@ -57,25 +57,45 @@ enum DaemonLauncher {
                 logger.error("The systemd unit cannot be written: \(error)")
                 return false
             }
-            guard await Spawn.run([systemctl, "--user", "daemon-reload"]) == 0 else { return false }
+            guard await run([systemctl, "--user", "daemon-reload"], logger: logger) else { return false }
         }
         let instance = SystemdUnit.instance(build)
-        guard await Spawn.run([systemctl, "--user", "enable", "--now", instance]) == 0 else { return false }
+        guard await run([systemctl, "--user", "enable", "--now", instance], logger: logger) else { return false }
         for other in POSIX.names(in: units + "/default.target.wants")
         where SystemdUnit.isInstance(other) && other != instance {
-            _ = await Spawn.run([systemctl, "--user", "disable", other])
+            await run([systemctl, "--user", "disable", other], logger: logger)
         }
         await keepAfterLogout(logger: logger)
         return true
     }
 
-    /// Asks logind to keep the user's systemd running after the user's last session ends: without it the
-    /// daemon and its sessions stop at logout. Only the user's own request, which logind may refuse; then
+    /// Asks logind to keep the user's systemd running after the user's last session ends.
+    ///
+    /// Without it the daemon and its sessions stop at logout. Only the user's own request, which logind may refuse; then
     /// `check` reports `noLinger` and the Mac shows the command with sudo.
     private static func keepAfterLogout(logger: Logger) async {
         guard !Linger.isEnabled, let loginctl = Executables.find("loginctl") else { return }
-        _ = await Spawn.run([loginctl, "--no-ask-password", "enable-linger"])
+        // logind refusing is the usual answer: the line below says what it means.
+        await run([loginctl, "--no-ask-password", "enable-linger"], logger: nil)
         if !Linger.isEnabled { logger.error("Lingering is off: the daemon and its sessions stop at logout.") }
+    }
+
+    /// Runs a program to its end.
+    ///
+    /// - Parameters:
+    ///   - arguments: The program and its arguments.
+    ///   - logger: Where a failure is told; `nil` for a program whose failure is an answer.
+    /// - Returns: Whether it exited 0.
+    @discardableResult
+    private static func run(_ arguments: [String], logger: Logger?) async -> Bool {
+        do {
+            let status = try await Spawn.run(arguments)
+            if status != 0 { logger?.error("\(arguments.joined(separator: " ")) exited \(status)") }
+            return status == 0
+        } catch {
+            logger?.error("\(arguments[0]) cannot be started: \(error)")
+            return false
+        }
     }
 
     /// `$XDG_CONFIG_HOME/systemd/user`, else `~/.config/systemd/user`.
