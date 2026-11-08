@@ -250,9 +250,15 @@ package final class AppStore {
     private static let saveDelay = Duration.seconds(1)
 
     /// Creates the store; nothing runs until ``start(launchDirectory:)``.
-    package init(services: StoreServices) {
+    ///
+    /// - Parameters:
+    ///   - services: The services the stores call.
+    ///   - thisMac: This Mac's host, which only ``machines`` connects to.
+    package init(services: StoreServices, thisMac: LocalHost) {
+        var services = services
+        services.thisMacId = thisMac.hostId
         self.services = services
-        machines = MachineStore(thisMac: services.thisMac)
+        machines = MachineStore(thisMac: thisMac)
         subagentActivity = SubagentActivity(copyNames: services.agents.subagentCopyNames)
         sleepKeeper = SleepKeeper(sleepGuard: services.sleepGuard)
         trash = TrashKeeper(services: services)

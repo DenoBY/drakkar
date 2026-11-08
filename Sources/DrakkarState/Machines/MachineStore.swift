@@ -8,26 +8,6 @@ package struct Machine: Identifiable, Sendable {
     package let id: HostID
     /// The client of the machine's host: the only way to the machine's data.
     package let client: HostClient
-    package internal(set) var status: MachineStatus
-}
-
-/// Where the app is with a machine's host.
-package enum MachineStatus: Sendable, Hashable {
-    case connecting
-    /// Connected, and every call goes through.
-    case online
-    /// Connected to a host of another build or protocol version: only `host.*` calls go through.
-    case incompatible
-    case offline
-
-    init(_ state: HostClient.State) {
-        switch state {
-        case .disconnected: self = .offline
-        case .connecting: self = .connecting
-        case .connected(_, .compatible): self = .online
-        case .connected(_, .hostUpdateNeeded), .connected(_, .protocolMismatch): self = .incompatible
-        }
-    }
 }
 
 /// The machines and the clients of their hosts: this Mac, whose host runs in the app.
@@ -35,52 +15,103 @@ package enum MachineStatus: Sendable, Hashable {
 @Observable
 package final class MachineStore {
     /// This Mac: its host's engine runs in the app, behind the same client as a server's.
-    package private(set) var thisMac: Machine
+    package let thisMac: Machine
     @ObservationIgnored private let connectToThisMac: @Sendable () async -> any HostTransport
-    @ObservationIgnored private var tasks: [Task<Void, Never>] = []
+    @ObservationIgnored private var watch: Task<Void, Never>?
+    @ObservationIgnored private var connecting: Task<Void, Never>?
+    @ObservationIgnored private var isStopped = false
+    /// The connection ended while an attempt to connect still ran: the attempt tries again when it ends.
+    @ObservationIgnored private var endedDuringAttempt = false
+    @ObservationIgnored private var retryDelay = MachineStore.firstRetryDelay
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
+    private static let firstRetryDelay = Duration.milliseconds(100)
+    private static let longestRetryDelay = Duration.seconds(5)
 
     package init(thisMac host: LocalHost) {
+        var configuration = HostClient.Configuration()
+        // In memory nothing can drop silently: a heartbeat would only wake the Mac for nothing.
+        configuration.connection = .inMemory
         // This Mac's client goes by its machine's id.
         let client = HostClient(
             identity: HostClient.Identity(
                 build: host.build,
-                client: ClientInfo(kind: .mac, id: host.hostId.rawValue, name: host.name),
+                client: ClientInfo(kind: .mac, id: host.hostId.rawValue, name: "This Mac"),
                 requiresExactBuild: true
-            )
+            ),
+            configuration: configuration
         )
-        thisMac = Machine(id: host.hostId, client: client, status: .offline)
+        thisMac = Machine(id: host.hostId, client: client)
         connectToThisMac = host.connect
     }
 
-    /// Connects to this Mac's host; ``thisMac`` follows the connection in its status.
+    /// Connects to this Mac's host, and again whenever the connection ends: this Mac is always online.
     func start() {
-        let client = thisMac.client
-        tasks.append(
-            Task { [weak self] in
-                for await state in client.stateChanges {
-                    self?.thisMac.status = MachineStatus(state)
-                }
+        guard watch == nil, !isStopped else { return }
+        // The task holds the client's state changes, not the client: they finish when the client goes.
+        let changes = thisMac.client.stateChanges
+        watch = Task { [weak self] in
+            for await state in changes {
+                self?.follow(state)
             }
-        )
-        tasks.append(
-            Task { [connectToThisMac] in
-                let transport = await connectToThisMac()
-                do throws(HostError) {
-                    try await client.connect(over: transport)
-                } catch {
-                    Self.log.error("This Mac's host refused the connection: \(error.kind, privacy: .public)")
-                }
-            }
-        )
+        }
+        connect(after: .zero)
     }
 
     /// Closes the connections, before the app quits.
     func stop() async {
-        tasks.forEach { $0.cancel() }
-        tasks = []
+        isStopped = true
+        watch?.cancel()
+        connecting?.cancel()
+        watch = nil
+        connecting = nil
         await thisMac.client.disconnect()
-        thisMac.status = MachineStatus(await thisMac.client.state)
+    }
+
+    private func follow(_ state: HostClient.State) {
+        switch state {
+        case .connected:
+            retryDelay = Self.firstRetryDelay
+        case .disconnected:
+            guard !isStopped else { return }
+            guard connecting == nil else {
+                endedDuringAttempt = true
+                return
+            }
+            retry()
+        case .connecting:
+            break
+        }
+    }
+
+    private func connect(after delay: Duration) {
+        let client = thisMac.client
+        let connectToThisMac = connectToThisMac
+        connecting = Task { [weak self] in
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            guard !Task.isCancelled else { return }
+            let transport = await connectToThisMac()
+            do throws(HostError) {
+                try await client.connect(over: transport)
+            } catch {
+                // A handshake cut short by `stop()` is the app quitting, not a failure.
+                if !Task.isCancelled {
+                    Self.log.error("This Mac's host did not connect: \(error.kind, privacy: .public)")
+                }
+            }
+            self?.attemptEnded()
+        }
+    }
+
+    private func attemptEnded() {
+        connecting = nil
+        guard endedDuringAttempt else { return }
+        endedDuringAttempt = false
+        if !isStopped { retry() }
+    }
+
+    private func retry() {
+        connect(after: retryDelay)
+        retryDelay = min(retryDelay * 2, Self.longestRetryDelay)
     }
 }

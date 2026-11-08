@@ -1,8 +1,9 @@
-import DrakkarHost
 import DrakkarModel
 import DrakkarProtocol
 import Foundation
 import Testing
+
+@testable import DrakkarHost
 
 /// The engine in this process: what is its own rather than every host's.
 @Suite(.hangGuard)

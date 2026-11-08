@@ -6,8 +6,9 @@ import Foundation
 
 /// The services the stores call; the composition root passes the real ones, tests pass fakes.
 package struct StoreServices: Sendable {
-    /// This Mac's own host, which ``MachineStore`` connects to.
-    package var thisMac: LocalHost
+    /// The id of this Mac's host, which names this Mac's places; ``AppStore`` sets it from the ``LocalHost``
+    /// it connects to.
+    package internal(set) var thisMacId = HostID(rawValue: "this-mac")
     package var git: any GitClient
     /// Runs every `git fetch`: coalesces overlapping ones and remembers when each repository was fetched.
     package let fetcher: RepositoryFetcher
@@ -73,7 +74,6 @@ package struct StoreServices: Sendable {
     package var automations: AutomationServices?
 
     package init(
-        thisMac: LocalHost,
         git: any GitClient,
         worktrees: any WorktreeManager,
         adapters: AgentAdapterSet,
@@ -108,7 +108,6 @@ package struct StoreServices: Sendable {
         createFolder: @escaping @Sendable (URL) throws -> Void = StoreServices.createFolder(at:),
         automations: AutomationServices? = nil
     ) {
-        self.thisMac = thisMac
         self.automations = automations
         self.agents = agents
         self.createFolder = createFolder

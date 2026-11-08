@@ -21,7 +21,7 @@ struct KeymapShownKeysTests {
         defer { bench.remove() }
         try await bench.run(["init", "-q", "-b", "main"])
         let project = bench.store
-        let app = AppStore(services: project.services)
+        let app = AppStore(services: project.services, thisMac: .inProcess())
         project.app = app
         let panel = GitLogPanel(
             store: GitLogStore(project: project, services: Self.gitServices(bench)),

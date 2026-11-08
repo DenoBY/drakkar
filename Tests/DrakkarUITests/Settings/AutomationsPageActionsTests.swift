@@ -81,7 +81,7 @@ private struct PageRig {
             home: bench.base,
             trash: FileFlowStore.trash(into: bench.base.appending(path: "Trash", directoryHint: .isDirectory))
         )
-        app = AppStore(services: services)
+        app = AppStore(services: services, thisMac: .inProcess())
         ui = AutomationsPageUI(
             model: SettingsModel(
                 app: app,

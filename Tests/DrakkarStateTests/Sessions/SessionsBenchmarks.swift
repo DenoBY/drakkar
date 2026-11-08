@@ -24,7 +24,6 @@ struct SessionsBenchmarks {
         let worktrees = FakeWorktrees(git: fake)
         let app = AppStore(
             services: StoreServices(
-                thisMac: .inProcess(),
                 git: fake,
                 worktrees: worktrees,
                 adapters: AgentAdapterSet([
@@ -42,7 +41,8 @@ struct SessionsBenchmarks {
                 files: files,
                 environment: [:],
                 inventory: FakeInventory(worktrees: worktrees)
-            )
+            ),
+            thisMac: .inProcess()
         )
         let folders = [root] + ["billing", "orders", "docs", "gone"].map { root.appending(path: ".worktrees/\($0)") }
         let now = Date()

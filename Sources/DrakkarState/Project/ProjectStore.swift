@@ -14,7 +14,7 @@ package final class ProjectStore: Identifiable {
     package var id: URL { project.root }
     package let project: Project
     /// Where the project's checkout is: every project has one place, on this Mac at its root.
-    package var place: ProjectPlace { ProjectPlace(hostId: services.thisMac.hostId, path: project.root) }
+    package var place: ProjectPlace { ProjectPlace(hostId: services.thisMacId, path: project.root) }
     package internal(set) var repository: RepositoryState = .unknown
     /// Hidden stores of the repositories on the first level of a folder of several, in the order of
     /// ``RepositoryState/projects``; the root's own repository is this store.

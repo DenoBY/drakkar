@@ -1020,7 +1020,6 @@ struct Harness {
         let files = files
         store = AppStore(
             services: StoreServices(
-                thisMac: .inProcess(),
                 git: client ?? git,
                 worktrees: worktrees,
                 adapters: AgentAdapterSet([ClaudeAdapter(locator: locator, writeHookFiles: writeHookSettings)]),
@@ -1048,7 +1047,8 @@ struct Harness {
                 supportFolder: supportFolder,
                 createFolder: { files.add($0, .folder) },
                 automations: automations
-            )
+            ),
+            thisMac: .inProcess()
         )
         // A shell serves as soon as it is found to listen; the tests of the wait before that set it.
         store.serverSettle = .zero
