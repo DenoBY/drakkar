@@ -1,10 +1,10 @@
+import DrakkarModel
+
 #if canImport(FoundationEssentials)
     import FoundationEssentials
 #else
     import Foundation
 #endif
-
-import DrakkarModel
 
 /// The protocol version: grows with an incompatible change, which additive changes are not.
 package enum ProtocolVersion {
