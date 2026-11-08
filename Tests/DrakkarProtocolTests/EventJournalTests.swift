@@ -1,0 +1,187 @@
+import DrakkarProtocol
+import Testing
+
+struct EventJournalTests {
+    static let host = HostID(rawValue: "h1")
+
+    func journal(capacity: Int = 100, events count: Int, head: UInt64 = 0) -> EventJournal {
+        var journal = EventJournal(hostId: Self.host, capacity: capacity, head: head)
+        for index in 0..<count {
+            journal.append(
+                topic: index.isMultiple(of: 2) ? .agents : .inbox,
+                key: "k\(index)",
+                kind: "changed",
+                payload: .number(Double(index)),
+                at: Timestamp(rawValue: Int64(index))
+            )
+        }
+        return journal
+    }
+
+    @Test func seqGrowsByOneAcrossTopics() {
+        let journal = journal(events: 5)
+        #expect(journal.events.map(\.seq) == [1, 2, 3, 4, 5])
+        #expect(journal.head == 5)
+        #expect(journal.events.allSatisfy { $0.hostId == Self.host })
+    }
+
+    @Test func replayGivesTheTopicsAfterSince() {
+        let journal = journal(events: 6)
+        #expect(
+            journal.replay(since: 2, topics: [.agents])
+                == .tail(journal.events.filter { $0.seq > 2 && $0.topic == .agents })
+        )
+        #expect(journal.replay(since: 2, topics: [.agents, .inbox]).tail?.map(\.seq) == [3, 4, 5, 6])
+        #expect(journal.replay(since: 6, topics: [.agents]) == .tail([]))
+    }
+
+    @Test func clientWithNothingGetsASnapshot() {
+        #expect(journal(events: 3).replay(since: nil, topics: [.agents]) == .snapshotNeeded)
+    }
+
+    @Test func gapPastTheKeptEventsGetsASnapshot() {
+        let journal = journal(capacity: 4, events: 10)
+        #expect(journal.events.map(\.seq) == [7, 8, 9, 10])
+        #expect(journal.replay(since: 5, topics: [.agents]) == .snapshotNeeded)
+        #expect(journal.replay(since: 6, topics: [.agents, .inbox]).tail?.map(\.seq) == [7, 8, 9, 10])
+    }
+
+    @Test func seqFromTheFutureGetsASnapshot() {
+        #expect(journal(events: 3).replay(since: 9, topics: [.agents]) == .snapshotNeeded)
+    }
+
+    @Test func restartedJournalGoesOnAfterItsHead() {
+        var journal = journal(events: 0, head: 40)
+        #expect(journal.replay(since: 40, topics: [.agents]) == .tail([]))
+        #expect(journal.replay(since: 39, topics: [.agents]) == .snapshotNeeded)
+        #expect(
+            journal.append(topic: .agents, key: "k", kind: "x", payload: .null, at: Timestamp(rawValue: 0)).seq == 41
+        )
+    }
+
+    @Test func longRunKeepsExactlyCapacity() {
+        let journal = journal(capacity: 3, events: 1000)
+        #expect(journal.events.map(\.seq) == [998, 999, 1000])
+    }
+}
+
+struct EventCursorTests {
+    static let host = HostID(rawValue: "h1")
+
+    func event(_ seq: UInt64, host: HostID = host) -> HostEvent {
+        HostEvent(
+            hostId: host,
+            seq: seq,
+            topic: .agents,
+            key: "a",
+            kind: "status",
+            payload: .null,
+            at: Timestamp(rawValue: 0)
+        )
+    }
+
+    func result(head: UInt64, events: [UInt64], snapshot: Bool = false) -> EventsSubscribeResult {
+        EventsSubscribeResult(
+            hostId: Self.host,
+            head: head,
+            snapshots: snapshot ? [TopicSnapshot(topic: .agents, payload: .object([:]))] : nil,
+            events: events.map { event($0) }
+        )
+    }
+
+    @Test func firstReplayIsASnapshotThenLiveEvents() {
+        var cursor = EventCursor()
+        cursor.connected(to: Self.host)
+        #expect(cursor.since == nil)
+        cursor.replayRequested()
+        let deliveries = cursor.apply(result(head: 10, events: [], snapshot: true))
+        #expect(
+            deliveries == [
+                .snapshot(hostId: Self.host, head: 10, [TopicSnapshot(topic: .agents, payload: .object([:]))])
+            ]
+        )
+        #expect(cursor.receive(event(12)) == [.event(event(12))])
+        #expect(cursor.since == 12)
+    }
+
+    @Test func liveEventsDuringTheReplayWaitAndRepeatsDrop() {
+        var cursor = EventCursor()
+        cursor.connected(to: Self.host)
+        cursor.replayRequested()
+        #expect(cursor.receive(event(13)).isEmpty)
+        #expect(cursor.receive(event(12)).isEmpty)
+        let deliveries = cursor.apply(result(head: 12, events: [11, 12]))
+        #expect(deliveries == [11, 12, 13].map { .event(event($0)) })
+        #expect(cursor.receive(event(13)).isEmpty)
+        #expect(cursor.receive(event(14)) == [.event(event(14))])
+    }
+
+    @Test func liveEventsCoveredBySnapshotDrop() {
+        var cursor = EventCursor()
+        cursor.connected(to: Self.host)
+        cursor.replayRequested()
+        _ = cursor.receive(event(9))
+        _ = cursor.receive(event(11))
+        let deliveries = cursor.apply(result(head: 10, events: [], snapshot: true))
+        #expect(deliveries.count == 2)
+        #expect(deliveries.last == .event(event(11)))
+    }
+
+    @Test func reconnectResumesFromLastSeq() {
+        var cursor = EventCursor()
+        cursor.connected(to: Self.host)
+        cursor.replayRequested()
+        _ = cursor.apply(result(head: 5, events: [], snapshot: true))
+        _ = cursor.receive(event(6))
+        cursor.connected(to: Self.host)
+        #expect(cursor.since == 6)
+    }
+
+    @Test func anotherHostStartsFromNothing() {
+        var cursor = EventCursor()
+        cursor.connected(to: Self.host)
+        cursor.replayRequested()
+        _ = cursor.apply(result(head: 5, events: [], snapshot: true))
+        cursor.connected(to: HostID(rawValue: "h2"))
+        #expect(cursor.since == nil)
+        #expect(cursor.receive(event(7)).isEmpty)
+    }
+
+    @Test func journalAndCursorReplayAGapExactly() {
+        var journal = EventJournal(hostId: Self.host, capacity: 100)
+        var cursor = EventCursor()
+        cursor.connected(to: Self.host)
+        cursor.replayRequested()
+        _ = cursor.apply(EventsSubscribeResult(hostId: Self.host, head: journal.head, snapshots: [], events: []))
+        var seen: [UInt64] = []
+        for index in 0..<20 {
+            let event = journal.append(topic: .agents, key: "a", kind: "x", payload: .null, at: Timestamp(rawValue: 0))
+            // The connection drops between the 8th and the 15th event.
+            if index < 8 || index >= 15 { seen += cursor.receive(event).compactMap(\.seq) }
+            if index == 14 {
+                cursor.replayRequested()
+                guard case .tail(let tail) = journal.replay(since: cursor.since, topics: [.agents]) else {
+                    Issue.record("the journal still has the gap")
+                    return
+                }
+                seen += cursor.apply(
+                    EventsSubscribeResult(hostId: Self.host, head: journal.head, snapshots: nil, events: tail)
+                )
+                .compactMap(\.seq)
+            }
+        }
+        #expect(seen == Array(1...20))
+    }
+}
+
+extension JournalReplay {
+    var tail: [HostEvent]? {
+        if case .tail(let events) = self { events } else { nil }
+    }
+}
+
+extension EventDelivery {
+    var seq: UInt64? {
+        if case .event(let event) = self { event.seq } else { nil }
+    }
+}

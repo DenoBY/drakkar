@@ -1,0 +1,146 @@
+import DrakkarProtocol
+import Testing
+
+struct OutboundQueueTests {
+    func chunk(_ stream: UInt32, _ size: Int, epoch: UInt32 = 0, flags: DataFlags = []) -> DataChunk {
+        DataChunk(
+            stream: stream,
+            epoch: epoch,
+            offset: 0,
+            flags: flags,
+            bytes: Array(repeating: UInt8(stream), count: size)
+        )
+    }
+
+    func drain(_ queue: inout OutboundQueue, _ window: inout AdaptiveWindow, at now: Duration = .zero) -> [Frame] {
+        var frames: [Frame] = []
+        while let frame = queue.next(window: &window, at: now) {
+            frames.append(frame)
+        }
+        return frames
+    }
+
+    @Test func inputThenControlThenSnapshotsThenData() {
+        var queue = OutboundQueue()
+        var window = AdaptiveWindow()
+        let rpc = Frame.rpc(Array("{}".utf8))
+        queue.enqueue(.data(chunk(1, 10)), at: .zero)
+        queue.enqueue(.data(chunk(2, 10, flags: .snapshot)), at: .zero)
+        queue.enqueue(rpc, at: .zero)
+        queue.enqueue(.data(chunk(3, 1, flags: .input)), at: .zero)
+        #expect(
+            drain(&queue, &window) == [
+                .data(chunk(3, 1, flags: .input)), rpc, .data(chunk(2, 10, flags: .snapshot)), .data(chunk(1, 10)),
+            ]
+        )
+    }
+
+    @Test func rpcOvertakesDataTheWindowHoldsBack() {
+        var queue = OutboundQueue()
+        var window = AdaptiveWindow()
+        for _ in 0..<10 {
+            queue.enqueue(.data(chunk(1, 32 * 1024)), at: .zero)
+        }
+        let sent = drain(&queue, &window)
+        #expect(sent.count == 2)
+        #expect(window.inFlight == 64 * 1024)
+        let rpc = Frame.rpc(Array("{}".utf8))
+        queue.enqueue(rpc, at: .zero)
+        #expect(drain(&queue, &window) == [rpc])
+        _ = window.credited(32 * 1024, at: .milliseconds(10))
+        #expect(drain(&queue, &window).count == 1)
+    }
+
+    @Test func inputIsNeverHeldOrCounted() {
+        var queue = OutboundQueue()
+        var window = AdaptiveWindow()
+        for _ in 0..<3 {
+            queue.enqueue(.data(chunk(1, 32 * 1024)), at: .zero)
+        }
+        _ = drain(&queue, &window)
+        queue.enqueue(.data(chunk(9, 4, flags: .input)), at: .zero)
+        #expect(drain(&queue, &window) == [.data(chunk(9, 4, flags: .input))])
+        #expect(window.inFlight == 64 * 1024)
+    }
+
+    @Test func streamsTakeTurns() {
+        var queue = OutboundQueue()
+        var window = AdaptiveWindow()
+        for stream: UInt32 in [1, 1, 1, 2, 2] {
+            queue.enqueue(.data(chunk(stream, 100)), at: .zero)
+        }
+        let order = drain(&queue, &window).compactMap { frame -> UInt32? in
+            if case .data(let chunk) = frame { chunk.stream } else { nil }
+        }
+        #expect(order == [1, 2, 1, 2, 1])
+    }
+
+    @Test func laggingTerminalDropsItsDataForASnapshot() {
+        var queue = OutboundQueue()
+        var window = AdaptiveWindow()
+        queue.open(1, policy: .dropsWhenLagging)
+        queue.open(2, policy: .reliable)
+        for _ in 0..<6 {
+            queue.enqueue(.data(chunk(1, 32 * 1024)), at: .zero)
+            queue.enqueue(.data(chunk(2, 32 * 1024)), at: .zero)
+        }
+        #expect(queue.dropLagging(windowSize: window.size, at: .zero) == [1])
+        #expect(queue.queuedDataBytes == 6 * 32 * 1024)
+        // Until the newer epoch, the stream's DATA waits for nothing: it is covered by the snapshot.
+        queue.enqueue(.data(chunk(1, 100)), at: .zero)
+        #expect(queue.queuedDataBytes == 6 * 32 * 1024)
+        queue.enqueue(.data(chunk(1, 500, epoch: 1, flags: .snapshot)), at: .zero)
+        queue.enqueue(.data(chunk(1, 100, epoch: 1)), at: .zero)
+        let frames = drain(&queue, &window)
+        #expect(frames.first == .data(chunk(1, 500, epoch: 1, flags: .snapshot)))
+        #expect(queue.dropLagging(windowSize: window.size, at: .zero).isEmpty)
+    }
+
+    @Test func oldChunkCountsAsLagging() {
+        var queue = OutboundQueue(lagAge: .seconds(1))
+        queue.open(1, policy: .dropsWhenLagging)
+        queue.enqueue(.data(chunk(1, 10)), at: .zero)
+        #expect(queue.dropLagging(windowSize: 64 * 1024, at: .milliseconds(1000)).isEmpty)
+        #expect(queue.dropLagging(windowSize: 64 * 1024, at: .milliseconds(1001)) == [1])
+        #expect(queue.dropLagging(windowSize: 64 * 1024, at: .seconds(5)).isEmpty)
+    }
+
+    @Test func reliableStreamWaitsHoweverLong() {
+        var queue = OutboundQueue()
+        for _ in 0..<10 {
+            queue.enqueue(.data(chunk(1, 32 * 1024)), at: .zero)
+        }
+        #expect(queue.dropLagging(windowSize: 64 * 1024, at: .seconds(60)).isEmpty)
+        #expect(queue.queuedDataBytes == 10 * 32 * 1024)
+    }
+
+    @Test func newerEpochReplacesOlderChunksAndStaleOnesDrop() {
+        var queue = OutboundQueue()
+        var window = AdaptiveWindow()
+        queue.enqueue(.data(chunk(1, 10, epoch: 2)), at: .zero)
+        queue.enqueue(.data(chunk(1, 20, epoch: 3, flags: .snapshot)), at: .zero)
+        queue.enqueue(.data(chunk(1, 30, epoch: 2)), at: .zero)
+        #expect(drain(&queue, &window) == [.data(chunk(1, 20, epoch: 3, flags: .snapshot))])
+    }
+
+    @Test func endSurvivesALagDrop() {
+        var queue = OutboundQueue()
+        var window = AdaptiveWindow()
+        queue.open(1, policy: .dropsWhenLagging)
+        for _ in 0..<4 {
+            queue.enqueue(.data(chunk(1, 32 * 1024)), at: .zero)
+        }
+        queue.enqueue(.data(chunk(1, 0, flags: .end)), at: .zero)
+        #expect(queue.dropLagging(windowSize: 64 * 1024, at: .zero) == [1])
+        #expect(drain(&queue, &window) == [.data(chunk(1, 0, flags: .end))])
+    }
+
+    @Test func forgottenStreamSendsNothing() {
+        var queue = OutboundQueue()
+        var window = AdaptiveWindow()
+        queue.enqueue(.data(chunk(1, 10)), at: .zero)
+        queue.enqueue(.data(chunk(1, 10, flags: .snapshot)), at: .zero)
+        queue.forget(1)
+        #expect(drain(&queue, &window).isEmpty)
+    }
+}

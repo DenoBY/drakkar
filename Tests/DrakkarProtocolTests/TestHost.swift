@@ -1,0 +1,197 @@
+import DrakkarProtocol
+import Foundation
+
+/// Params and result of the test methods.
+struct Echo: Codable, Hashable, Sendable {
+    var text: String
+}
+
+extension RPCMethod where Params == Echo, Result == Echo {
+    static var echo: Self { Self("test.echo", changesState: false) }
+    /// Changes something: counted per `requestKey`, answered from memory on a repeat.
+    static var change: Self { Self("test.change", changesState: true) }
+    /// Never answered.
+    static var slow: Self { Self("test.slow", changesState: false) }
+    /// Fails with `busy`.
+    static var fail: Self { Self("test.fail", changesState: false) }
+    /// Not known to the host.
+    static var unknown: Self { Self("test.unknown", changesState: false) }
+    /// A `host.*` method, allowed whatever the build.
+    static var hostEcho: Self { Self("host.echo", changesState: false) }
+}
+
+extension RPCMethod where Params == Echo, Result == UInt32 {
+    /// Opens a stream of `text.count` KiB from the host and returns its id.
+    static var download: Self { Self("test.download", changesState: false) }
+}
+
+/// A host for the client's tests: the handshake, an event journal and the test methods, over
+/// `FrameConnection` like the real one.
+actor TestHost {
+    let hostId: HostID
+    var build: String
+    private(set) var journal: EventJournal
+    private(set) var connection: FrameConnection?
+    private(set) var subscribed: Set<EventTopic> = []
+    private(set) var methods: [String] = []
+    private(set) var requestKeys: [UUID] = []
+    private(set) var executions = 0
+    private(set) var cancelled: [RequestID] = []
+    /// Answers to changes are lost, as if the connection dropped right after the change ran.
+    var losesChangeAnswers = false
+    private var results: [UUID: Echo] = [:]
+
+    init(hostId: HostID = HostID(rawValue: "host-1"), build: String = "100", journalCapacity: Int = 100) {
+        self.hostId = hostId
+        self.build = build
+        journal = EventJournal(hostId: hostId, capacity: journalCapacity)
+    }
+
+    func setLosesChangeAnswers(_ loses: Bool) {
+        losesChangeAnswers = loses
+    }
+
+    /// Serves a new connection; the journal and the change results stay from earlier ones.
+    func accept(_ transport: any HostTransport, configuration: FrameConnection.Configuration = .init()) async {
+        let connection = FrameConnection(transport: transport, configuration: configuration)
+        self.connection = connection
+        subscribed = []
+        await connection.start()
+        Task {
+            for await message in connection.rpcMessages {
+                self.handle(message, on: connection)
+            }
+        }
+    }
+
+    /// Drops the current connection.
+    func drop() async {
+        await connection?.close()
+        connection = nil
+    }
+
+    /// Adds an event to the journal and sends it if the client subscribed to its topic.
+    @discardableResult
+    func publish(_ topic: EventTopic, key: String = "k") -> HostEvent {
+        let event = journal.append(topic: topic, key: key, kind: "changed", payload: .null, at: Timestamp(rawValue: 0))
+        if subscribed.contains(topic) {
+            send(RPCNotification(method: RPCNotificationMethod.event.name, params: event))
+        }
+        return event
+    }
+
+    /// Sends bytes over a stream it opens, under the connection's credits.
+    func stream(_ id: UInt32, kibibytes: Int) throws {
+        guard let connection else { return }
+        for index in 0..<kibibytes {
+            let flags: DataFlags = index == kibibytes - 1 ? .end : []
+            try connection.send(
+                DataChunk(
+                    stream: id,
+                    offset: UInt64(index * 1024),
+                    flags: flags,
+                    bytes: Array(repeating: 7, count: 1024)
+                )
+            )
+        }
+    }
+
+    private func handle(_ message: [UInt8], on connection: FrameConnection) {
+        guard connection === self.connection else { return }
+        switch try? RPCEnvelope(json: message) {
+        case .request(let id, let method):
+            methods.append(method)
+            answer(id, method, message)
+        case .notification(let method) where method == RPCNotificationMethod.cancel.name:
+            if let cancel = try? RPCCoding.decode(RPCNotification<CancelParams>.self, from: message) {
+                cancelled.append(cancel.params.id)
+            }
+        default:
+            break
+        }
+    }
+
+    private func answer(_ id: RequestID, _ method: String, _ message: [UInt8]) {
+        switch method {
+        case RPCMethod.echo.name, RPCMethod.hostEcho.name:
+            if let request = try? RPCCoding.decode(RPCRequest<Echo>.self, from: message) { reply(id, request.params) }
+        case RPCMethod.change.name:
+            change(id, message)
+        case RPCMethod.fail.name:
+            send(RPCFailure(id: id, error: RPCErrorObject(.busy(.agentRunning))))
+        case RPCMethod.download.name:
+            reply(id, UInt32(5))
+        case RPCMethod.slow.name:
+            break
+        default:
+            answerProtocol(id, method, message)
+        }
+    }
+
+    private func answerProtocol(_ id: RequestID, _ method: String, _ message: [UInt8]) {
+        switch method {
+        case RPCMethod.initialize.name:
+            reply(
+                id,
+                InitializeResult(
+                    hostId: hostId,
+                    build: build,
+                    protocolVersion: ProtocolVersion.current,
+                    capabilities: [],
+                    os: "linux",
+                    arch: "aarch64",
+                    hostTime: Timestamp(rawValue: 0)
+                )
+            )
+        case RPCMethod.eventsSubscribe.name:
+            guard let params = try? RPCCoding.decode(RPCRequest<EventsSubscribeParams>.self, from: message).params
+            else { return }
+            subscribed.formUnion(params.topics)
+            switch journal.replay(since: params.since, topics: params.topics) {
+            case .tail(let events):
+                reply(id, EventsSubscribeResult(hostId: hostId, head: journal.head, snapshots: nil, events: events))
+            case .snapshotNeeded:
+                let snapshots = params.topics.sorted { $0.rawValue < $1.rawValue }.map {
+                    TopicSnapshot(topic: $0, payload: .null)
+                }
+                reply(id, EventsSubscribeResult(hostId: hostId, head: journal.head, snapshots: snapshots, events: []))
+            }
+        case RPCMethod.eventsUnsubscribe.name:
+            if let params = try? RPCCoding.decode(RPCRequest<EventsUnsubscribeParams>.self, from: message).params {
+                subscribed.subtract(params.topics)
+            }
+            reply(id, Empty())
+        default:
+            send(RPCFailure(id: id, error: RPCErrorObject(code: RPCErrorObject.methodNotFound, message: method)))
+        }
+    }
+
+    private func change(_ id: RequestID, _ message: [UInt8]) {
+        guard let request = try? RPCCoding.decode(RPCRequest<Echo>.self, from: message), let key = request.requestKey
+        else {
+            send(
+                RPCFailure(id: id, error: RPCErrorObject(code: RPCErrorObject.invalidParams, message: "no requestKey"))
+            )
+            return
+        }
+        requestKeys.append(key)
+        let result: Echo
+        if let kept = results[key] {
+            result = kept
+        } else {
+            executions += 1
+            result = Echo(text: "\(request.params.text) #\(executions)")
+            results[key] = result
+        }
+        if !losesChangeAnswers { reply(id, result) }
+    }
+
+    private func reply(_ id: RequestID, _ result: some Codable & Sendable) {
+        send(RPCSuccess(id: id, result: result))
+    }
+
+    private func send(_ message: some Encodable) {
+        guard let json = try? RPCCoding.encode(message) else { return }
+        try? connection?.sendRPC(json)
+    }
+}
