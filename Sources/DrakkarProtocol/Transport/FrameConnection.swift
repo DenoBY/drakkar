@@ -25,6 +25,11 @@ package actor FrameConnection {
         package var writeBatchBytes = 64 * 1024
         /// How long chunks of a stream nobody asked for are kept before they count as processed.
         package var orphanTimeout: Duration = .seconds(10)
+        /// The most RPC messages from the peer waiting for their reader.
+        ///
+        /// Past it the connection ends with `overloaded` rather than lose one. Large: a burst of events
+        /// must not cut a connection whose reader is merely a moment behind.
+        package var rpcBacklog = 65_536
 
         package init() {}
 
@@ -51,6 +56,10 @@ package actor FrameConnection {
         case creditViolation
         /// The host sent terminal input, which only a client sends.
         case misdirectedInput
+        /// A queue of the connection outgrew its bound: RPC messages from the peer nobody read, or
+        /// control frames for a peer that does not read. Nothing is dropped unseen: a client reconnects,
+        /// resends its calls and resumes its subscriptions from their cursors.
+        case overloaded
     }
 
     private let transport: any HostTransport
@@ -58,7 +67,7 @@ package actor FrameConnection {
     private let origin = ContinuousClock.now
     private var decoder = FrameDecoder()
     private var core: ConnectionCore
-    private var consumers: [UInt64: AsyncStream<DataChunk>.Continuation] = [:]
+    private var consumers: [UInt64: AsyncThrowingStream<DataChunk, any Error>.Continuation] = [:]
     private var writers: [UInt64: Writer] = [:]
     private var nextWriter: UInt64 = 0
     private var tickScheduled = false
@@ -86,7 +95,10 @@ package actor FrameConnection {
         self.configuration = configuration
         core = ConnectionCore(role: role, configuration: configuration)
         (wakeups, wake) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
-        (rpcMessages, rpcContinuation) = AsyncStream.makeStream(of: [UInt8].self)
+        (rpcMessages, rpcContinuation) = AsyncStream.makeStream(
+            of: [UInt8].self,
+            bufferingPolicy: .bufferingOldest(configuration.rpcBacklog)
+        )
         (laggingStreams, laggingContinuation) = AsyncStream.makeStream(of: UInt32.self)
     }
 
@@ -186,19 +198,26 @@ package actor FrameConnection {
 
     /// The chunks of a stream the peer sends, including those that arrived before this call.
     ///
-    /// The consumer reports each chunk with `InboundStream.processed(_:)` when it is done with it:
-    /// that is what lets the peer send more. What it was given and did not report counts as
-    /// processed when it lets go of the stream. A second call for the same stream finishes the
-    /// first consumer's chunks.
+    /// A chunk counts as processed, which lets the peer send more, when the consumer asks for the next
+    /// one, or earlier with `InboundStream.processed(_:)`. What it was given and did not confirm counts
+    /// as processed when its iteration ends (the `end` chunk, `break`, a throw, cancellation) or when
+    /// nothing holds the stream any more. A second call for the same stream finishes the first
+    /// consumer's chunks.
     ///
     /// - Parameter stream: The stream id the peer gave in an RPC answer.
-    /// - Returns: The stream; its chunks finish after the one flagged `end` or when the connection ends.
+    /// - Returns: The stream; its chunks finish after the one flagged `end`, and throw
+    ///   `InboundStream.Interruption` when the connection ends first or the stream was given up
+    ///   before this call.
     package func inboundStream(_ stream: UInt32) -> InboundStream {
-        let (chunks, continuation) = AsyncStream.makeStream(of: DataChunk.self)
+        let (chunks, continuation) = AsyncThrowingStream.makeStream(of: DataChunk.self)
         let opened = core.openInbound(stream, at: elapsed())
         let inbound = InboundStream(chunks: chunks, lease: StreamLease(connection: self, id: opened.lease))
         guard end == nil else {
-            continuation.finish()
+            continuation.finish(throwing: InboundStream.Interruption.connectionEnded)
+            return inbound
+        }
+        guard !opened.lost else {
+            continuation.finish(throwing: InboundStream.Interruption.lost)
             return inbound
         }
         if let replaced = opened.replaced { consumers.removeValue(forKey: replaced)?.finish() }
@@ -214,10 +233,12 @@ package actor FrameConnection {
         return inbound
     }
 
-    /// Confirms a chunk of a peer's stream as processed.
+    /// Confirms a chunk as processed; a chunk of a lease already let go confirms nothing.
     func processed(_ chunk: DataChunk, lease: UInt64) {
-        guard end == nil, core.processed(chunk, lease: lease, at: elapsed()) else { return }
-        wake.yield()
+        guard end == nil else { return }
+        if core.processed(chunk, lease: lease, at: elapsed()) { wake.yield() }
+        // Below the threshold no CREDIT is queued yet: the timer confirms the tail.
+        scheduleTickIfNeeded()
     }
 
     /// Lets go of a consumer's stream: what it did not confirm counts as processed.
@@ -259,7 +280,11 @@ package actor FrameConnection {
         do {
             while let frame = try decoder.next() {
                 switch try core.receive(frame, at: elapsed()) {
-                case .rpc(let json): rpcContinuation.yield(json)
+                case .rpc(let json):
+                    if case .dropped = rpcContinuation.yield(json) {
+                        finish(.overloaded)
+                        return false
+                    }
                 case .chunk(let chunk, let lease): deliver(chunk, to: lease)
                 case nil: break
                 }
@@ -296,9 +321,16 @@ package actor FrameConnection {
 
     private nonisolated func post(_ frame: Frame) throws {
         try frame.validate()
-        try outbox.withLock { outbox throws in
+        let overloaded = try outbox.withLock { outbox throws in
             if let end = outbox.end { throw end }
             outbox.frames.append((frame, .now))
+            if case .data = frame { return false }
+            outbox.controlBytes += frame.encodedCount
+            return outbox.controlBytes > OutboundQueue.maximumControlBytes
+        }
+        guard !overloaded else {
+            Task { await finish(.overloaded) }
+            throw End.overloaded
         }
         wake.yield()
     }
@@ -306,12 +338,16 @@ package actor FrameConnection {
     /// Moves what senders posted into the core's queue, in the order they posted it.
     private func absorbOutbox() {
         let posted = outbox.withLock { outbox in
-            defer { outbox.frames = [] }
+            defer {
+                outbox.frames = []
+                outbox.controlBytes = 0
+            }
             return outbox.frames
         }
         for (frame, postedAt) in posted {
             core.enqueue(frame, at: postedAt - origin)
         }
+        if core.isOverloaded { finish(.overloaded) }
     }
 
     private func takeBatch() -> [UInt8]? {
@@ -380,7 +416,7 @@ package actor FrameConnection {
         laggingContinuation.finish()
         wake.finish()
         for continuation in consumers.values {
-            continuation.finish()
+            continuation.finish(throwing: InboundStream.Interruption.connectionEnded)
         }
         consumers = [:]
         resumeWriters()
@@ -403,27 +439,100 @@ package actor FrameConnection {
 
 /// The chunks of a stream the peer sends, and the consumer's hold on it.
 ///
-/// Letting go of the value (and of every copy) lets go of the stream: what was given and not
-/// confirmed counts as processed, so a consumer that stops early, throws or is cancelled never
-/// leaves the peer's window short.
-package struct InboundStream: Sendable {
-    /// The chunks; the sequence finishes after the chunk flagged `end` or when the connection ends.
-    package let chunks: AsyncStream<DataChunk>
-    private let lease: StreamLease
+/// Iterate it directly: the iteration holds the stream until it ends, so a one-line
+/// `for try await chunk in try await client.open(…).stream` reads it to its `end`. A chunk counts as
+/// processed when the iteration asks for the next one, or earlier with ``processed(_:)``, each chunk
+/// once. When the iteration ends (the `end` chunk, `break`, a throw, cancellation), or when nothing
+/// holds the stream any more, what was given and not confirmed counts as processed: a consumer that
+/// stops early never leaves the peer's window short. A confirmation after the stream was let go does
+/// nothing.
+package struct InboundStream: AsyncSequence, Sendable {
+    package typealias Element = DataChunk
 
-    init(chunks: AsyncStream<DataChunk>, lease: StreamLease) {
+    /// Why a stream ended before its `end` chunk.
+    package enum Interruption: Error, Sendable, Hashable {
+        /// The connection ended first.
+        case connectionEnded
+        /// The stream had been given up before it was asked for: its beginning is gone.
+        case lost
+    }
+
+    private let chunks: AsyncThrowingStream<DataChunk, any Error>
+    private let lease: StreamLease
+    private let unconfirmed = Unconfirmed()
+
+    init(chunks: AsyncThrowingStream<DataChunk, any Error>, lease: StreamLease) {
         self.chunks = chunks
         self.lease = lease
     }
 
-    /// Confirms a chunk as processed, which lets the peer send more.
+    package func makeAsyncIterator() -> Iterator {
+        Iterator(base: chunks.makeAsyncIterator(), hold: IterationHold(lease: lease), unconfirmed: unconfirmed)
+    }
+
+    /// Confirms a chunk as processed before the iteration asks for the next one; a chunk already
+    /// confirmed is not counted again.
     ///
     /// Call it when the chunk is done with (parsed by the terminal, written out), not when it is read.
     package func processed(_ chunk: DataChunk) async {
+        guard unconfirmed.take(chunk) else { return }
         await lease.connection.processed(chunk, lease: lease.id)
+    }
+
+    /// Reads the chunks of a stream; it confirms the previous chunk as it asks for the next, and lets go
+    /// of the stream when it goes.
+    package struct Iterator: AsyncIteratorProtocol {
+        private var base: AsyncThrowingStream<DataChunk, any Error>.Iterator
+        private let hold: IterationHold
+        private let unconfirmed: Unconfirmed
+        private var previous: DataChunk?
+
+        init(base: AsyncThrowingStream<DataChunk, any Error>.Iterator, hold: IterationHold, unconfirmed: Unconfirmed) {
+            self.base = base
+            self.hold = hold
+            self.unconfirmed = unconfirmed
+        }
+
+        package mutating func next() async throws -> DataChunk? {
+            if let previous, unconfirmed.take(previous) {
+                await hold.lease.connection.processed(previous, lease: hold.lease.id)
+            }
+            let chunk = try await base.next()
+            if let chunk { unconfirmed.given(chunk) }
+            previous = chunk
+            return chunk
+        }
     }
 }
 
+/// The chunks a consumer was given and has not confirmed: each is confirmed once, whether by the
+/// iteration or by the handle.
+final class Unconfirmed: Sendable {
+    private let chunks = Mutex<Set<Key>>([])
+
+    func given(_ chunk: DataChunk) {
+        _ = chunks.withLock { $0.insert(Key(chunk)) }
+    }
+
+    /// True when `chunk` was given and not confirmed yet; it counts as confirmed from now on.
+    func take(_ chunk: DataChunk) -> Bool {
+        chunks.withLock { $0.remove(Key(chunk)) != nil }
+    }
+
+    private struct Key: Hashable {
+        var epoch: UInt32
+        var offset: UInt64
+        var flags: UInt8
+
+        init(_ chunk: DataChunk) {
+            epoch = chunk.epoch
+            offset = chunk.offset
+            flags = chunk.flags.rawValue
+        }
+    }
+}
+
+/// A consumer's lease on a peer's stream: let go when the last hold on it goes.
 final class StreamLease: Sendable {
     let connection: FrameConnection
     let id: UInt64
@@ -433,13 +542,34 @@ final class StreamLease: Sendable {
         self.id = id
     }
 
-    deinit {
+    /// Lets go of the stream; letting go twice does nothing.
+    func release() {
         Task { [connection, id] in await connection.release(id) }
+    }
+
+    deinit {
+        release()
+    }
+}
+
+/// An iteration's own hold on its stream: when the iterator goes, the stream goes with it, even while
+/// the handle is still kept somewhere.
+final class IterationHold: Sendable {
+    let lease: StreamLease
+
+    init(lease: StreamLease) {
+        self.lease = lease
+    }
+
+    deinit {
+        lease.release()
     }
 }
 
 private struct Outbox: Sendable {
     var frames: [(frame: Frame, at: ContinuousClock.Instant)] = []
+    /// Bytes of the control frames posted and not yet absorbed.
+    var controlBytes = 0
     var end: FrameConnection.End?
 }
 

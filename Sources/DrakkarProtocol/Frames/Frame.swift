@@ -69,6 +69,17 @@ package enum Frame: Sendable, Hashable {
         }
     }
 
+    /// The number of the frame's wire bytes.
+    package var encodedCount: Int {
+        let header = 5
+        switch self {
+        case .rpc(let json): return header + json.count
+        case .data(let chunk): return header + DataChunk.headerSize + chunk.bytes.count
+        case .credit: return header + Credit.size
+        case .ping, .pong: return header + Ping.size
+        }
+    }
+
     /// The frame's wire bytes; the frame must pass `validate()`.
     package var encoded: [UInt8] {
         var buffer: [UInt8] = []

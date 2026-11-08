@@ -21,10 +21,14 @@
 ///
 /// Time is a `Duration` since any fixed origin, so the same code runs on a clock or a simulation.
 package struct AdaptiveWindow: Sendable {
+    /// The largest window any side may use: a receiver ends a connection whose peer has more unconfirmed.
+    package static let largestWindow = 4 * 1024 * 1024
+
     /// The window's limits and filters.
     package struct Configuration: Sendable {
         package var minimum = 64 * 1024
-        package var maximum = 4 * 1024 * 1024
+        /// At most ``AdaptiveWindow/largestWindow``.
+        package var maximum = AdaptiveWindow.largestWindow
         /// Added to `minRTT`: the queue the window allows beyond the bandwidth-delay product.
         package var allowance: Duration = .milliseconds(50)
         /// How long a rate sample counts toward the maximum.
@@ -75,8 +79,9 @@ package struct AdaptiveWindow: Sendable {
         guard let rate = rates.maximum, let minRTT else { return configuration.minimum }
         let gain = startup.isOver ? 1 : configuration.startupGain
         let bytes = rate * (minRTT + configuration.allowance).seconds * gain
-        guard bytes.isFinite else { return configuration.maximum }
-        return Int(min(max(bytes, Double(configuration.minimum)), Double(configuration.maximum)))
+        let maximum = min(configuration.maximum, Self.largestWindow)
+        guard bytes.isFinite else { return maximum }
+        return Int(min(max(bytes, Double(configuration.minimum)), Double(maximum)))
     }
 
     /// Whether the round trip must be measured again before more DATA goes out.

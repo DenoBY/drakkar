@@ -143,4 +143,32 @@ struct OutboundQueueTests {
         queue.forget(1)
         #expect(drain(&queue, &window).isEmpty)
     }
+
+    @Test func newerCreditReplacesTheQueuedOne() {
+        var queue = OutboundQueue()
+        var window = AdaptiveWindow()
+        queue.enqueue(.credit(Credit(consumed: 10)), at: .zero)
+        queue.enqueue(.rpc(Array("{}".utf8)), at: .zero)
+        queue.enqueue(.credit(Credit(consumed: 30)), at: .zero)
+        #expect(drain(&queue, &window) == [.rpc(Array("{}".utf8)), .credit(Credit(consumed: 30))])
+    }
+
+    @Test func controlFramesPastTheirBoundOverloadTheQueue() {
+        var queue = OutboundQueue()
+        let rpc = Frame.rpc(Array(repeating: 0x20, count: Frame.maximumRPCBytes))
+        // Checked without `#expect` on the queue itself, whose description would be megabytes.
+        var overloadedEarly = false
+        for _ in 0..<(OutboundQueue.maximumControlBytes / rpc.encodedCount) {
+            queue.enqueue(rpc, at: .zero)
+            overloadedEarly = overloadedEarly || queue.isOverloaded
+        }
+        #expect(!overloadedEarly)
+        queue.enqueue(rpc, at: .zero)
+        let overloaded = queue.isOverloaded
+        #expect(overloaded)
+        var window = AdaptiveWindow()
+        _ = queue.next(window: &window, at: .zero)
+        let relieved = !queue.isOverloaded
+        #expect(relieved)
+    }
 }

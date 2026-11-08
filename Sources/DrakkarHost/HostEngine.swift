@@ -157,7 +157,7 @@ package actor HostEngine {
         switch end {
         case .closed, .transportClosed:
             break
-        case .timedOut, .violation, .creditViolation, .misdirectedInput:
+        case .timedOut, .violation, .creditViolation, .misdirectedInput, .overloaded:
             platform.log.error("A client connection broke: \(end)")
         }
     }

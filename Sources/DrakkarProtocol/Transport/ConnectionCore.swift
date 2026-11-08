@@ -33,6 +33,9 @@ package struct ConnectionCore: Sendable {
         package var replaced: UInt64?
         /// Chunks that came before the consumer, in order, already counted against `lease`.
         package var early: [DataChunk]
+        /// True when the stream was given up before anyone asked for it: its beginning is gone, and
+        /// the consumer gets nothing.
+        package var lost = false
     }
 
     package let role: Role
@@ -44,7 +47,9 @@ package struct ConnectionCore: Sendable {
     private var pings: [UInt64: PingRecord] = [:]
     private var nextNonce: UInt64 = 1
     private var unansweredPings = 0
-    private var probing = false
+    /// The PING of the round-trip probe in flight: no second probe goes out until it is answered or its
+    /// hold runs out.
+    private var probe: UInt64?
     private var inbound: [UInt32: Inbound] = [:]
     private var leases: [UInt64: Lease] = [:]
     private var nextLease: UInt64 = 1
@@ -59,9 +64,11 @@ package struct ConnectionCore: Sendable {
         credits = CreditReporter(threshold: configuration.creditThreshold)
     }
 
-    /// The most counted bytes the peer may have unconfirmed: its largest window and the one chunk
-    /// it may send past a full one.
-    private var unconfirmedLimit: Int { configuration.window.maximum + DataChunk.maximumBytes }
+    /// The most counted bytes the peer may have unconfirmed.
+    ///
+    /// The protocol's largest window and the one chunk it may send past a full one: a protocol constant,
+    /// not this side's own configuration, since the peer's window is the peer's.
+    private static let unconfirmedLimit = AdaptiveWindow.largestWindow + DataChunk.maximumBytes
 
     // MARK: - Sending
 
@@ -80,6 +87,9 @@ package struct ConnectionCore: Sendable {
         queue.forget(stream)
     }
 
+    /// Whether the queued control frames outgrew their bound: the connection is to end.
+    package var isOverloaded: Bool { queue.isOverloaded }
+
     /// Counted bytes of a stream queued and not yet sent.
     package func queuedBytes(of stream: UInt32) -> Int {
         queue.queuedBytes(of: stream)
@@ -93,9 +103,10 @@ package struct ConnectionCore: Sendable {
     package mutating func prepare(at now: Duration) -> [UInt32] {
         window.settleProbe(at: now)
         let lagging = queue.dropLagging(windowSize: window.size, at: now)
-        if window.needsRTTProbe(at: now), window.inFlight == 0, !probing {
-            probing = true
-            sendPing(at: now)
+        // A probe whose hold ran out without an answer gives way to the next one.
+        if !window.needsRTTProbe(at: now) { probe = nil }
+        if window.needsRTTProbe(at: now), window.inFlight == 0, probe == nil {
+            probe = sendPing(at: now)
         }
         return lagging
     }
@@ -142,11 +153,13 @@ package struct ConnectionCore: Sendable {
         }
     }
 
-    private mutating func sendPing(at now: Duration) {
+    @discardableResult
+    private mutating func sendPing(at now: Duration) -> UInt64 {
         let nonce = nextNonce
         nextNonce += 1
         pings[nonce] = PingRecord(sentAt: now, inFlight: window.inFlight)
         queue.enqueue(.ping(Ping(nonce: nonce, sentAtMonotonicNanos: now.nanoseconds)), at: now)
+        return nonce
     }
 
     // MARK: - Receiving
@@ -177,7 +190,7 @@ package struct ConnectionCore: Sendable {
             // The transport keeps order: the PINGs before this one will never be answered.
             pings = pings.filter { $0.key > pong.nonce }
             unansweredPings = 0
-            if record.inFlight == 0 { probing = false }
+            if let probe, probe <= pong.nonce { self.probe = nil }
             window.rttSample(now - record.sentAt, inFlightAtSend: record.inFlight, at: now)
         }
         return nil
@@ -186,7 +199,7 @@ package struct ConnectionCore: Sendable {
     private mutating func receive(_ chunk: DataChunk, at now: Duration) throws(FrameConnection.End) -> Arrival? {
         if chunk.countsTowardCredit {
             receivedCounted += UInt64(chunk.bytes.count)
-            guard receivedCounted - credits.consumed <= UInt64(unconfirmedLimit) else { throw .creditViolation }
+            guard receivedCounted - credits.consumed <= UInt64(Self.unconfirmedLimit) else { throw .creditViolation }
         } else if role == .client {
             throw .misdirectedInput
         }
@@ -212,7 +225,7 @@ package struct ConnectionCore: Sendable {
     private mutating func hold(_ chunk: DataChunk) throws(FrameConnection.End) {
         orphanBytes += chunk.bytes.count
         // Input does not count toward credits, so the orphans' own bound is what limits it.
-        guard orphanBytes <= unconfirmedLimit else { throw .creditViolation }
+        guard orphanBytes <= Self.unconfirmedLimit else { throw .creditViolation }
     }
 
     /// Gives a stream of the peer to a consumer, with the chunks that came before it.
@@ -232,7 +245,10 @@ package struct ConnectionCore: Sendable {
         case .orphaned(let chunks, _):
             orphanBytes -= chunks.reduce(0) { $0 + $1.bytes.count }
             opened.early = chunks
-        case .discarded, nil:
+        case .discarded:
+            opened.lost = true
+            return opened
+        case nil:
             break
         }
         leases[lease] = Lease(stream: stream, unconfirmed: opened.early.reduce(0) { $0 + $1.countedBytes })
