@@ -29,7 +29,7 @@ enum AgentFilesScenario {
             "Sources/DrakkarState/Review/",
             "Sources/DrakkarState/Agents/ProjectStore+AgentFiles.swift",
             "Sources/DrakkarState/Agents/ProjectStore+ParentHold.swift",
-            "Sources/DrakkarCore/Git/GitParser+Tree.swift",
+            "Sources/DrakkarModel/Git/GitParser+Tree.swift",
         ).adding(Scenarios.notices, Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
             "⌘N asks Set up workspaces for shop?, Nothing to set up makes it; the workspace edits its own CLAUDE.md: "

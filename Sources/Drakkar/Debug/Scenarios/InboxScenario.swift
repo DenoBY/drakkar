@@ -24,7 +24,7 @@ enum InboxScenario {
         block: .workspaces,
         covers: ScenarioPaths(
             "Sources/DrakkarUI/Inbox/",
-            "Sources/DrakkarCore/Automations/InboxItem.swift",
+            "Sources/DrakkarModel/Automations/InboxItem.swift",
             "Sources/DrakkarCore/Design/TagPalette.swift",
             "Sources/DrakkarState/Automations/InboxPanes.swift",
             "Sources/DrakkarState/Automations/InboxStore.swift",

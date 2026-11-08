@@ -22,7 +22,7 @@ enum EditScopeScenario {
             "Sources/DrakkarServices/Claude/Hooks/EditGuard.swift",
             "Sources/DrakkarServices/HookServer/EditScopeCheck.swift",
             "Sources/DrakkarServices/HookServer/HookServer.swift",
-            "Sources/DrakkarCore/Worktrees/AgentEditScope.swift",
+            "Sources/DrakkarModel/Worktrees/AgentEditScope.swift",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace),
         summary:
             "The main checkout's claude may write \(file) in the main checkout; the claude of a new workspace is "

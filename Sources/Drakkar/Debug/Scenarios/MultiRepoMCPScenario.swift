@@ -25,9 +25,11 @@ enum MultiRepoMCPScenario {
     static let scenario = Scenario(
         block: .mcp,
         covers: ScenarioPaths(
-            "Sources/DrakkarCore/MCP/DrakkarMCPTools.swift",
-            "Sources/DrakkarCore/MCP/WorkspaceTaskArguments.swift",
-            "Sources/DrakkarCore/MCP/AddWorkspaceProjectArguments.swift",
+            "Sources/DrakkarState/Agents/AgentToolCaller.swift",
+            "Sources/DrakkarModel/MCP/",
+            "Sources/DrakkarModel/JSON/",
+            "Sources/DrakkarModel/LSP/",
+            "Sources/DrakkarModel/Text/",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Create.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Projects.swift",

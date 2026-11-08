@@ -14,6 +14,7 @@ enum BranchSwitchScenario {
     static let scenario = Scenario(
         block: .git,
         covers: ScenarioPaths(
+            "Sources/DrakkarModel/Git/",
             "Sources/DrakkarUI/Git/GitFeature.swift",
             "Sources/DrakkarUI/Git/NewBranchDialog.swift",
             "Sources/DrakkarUI/Git/CheckoutDialog.swift",

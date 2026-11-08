@@ -16,6 +16,7 @@ enum SettingsScenario {
     static let scenario = Scenario(
         block: .settings,
         covers: ScenarioPaths(
+            "Sources/DrakkarModel/Settings/",
             "Sources/DrakkarUI/Settings/SettingsWindowController.swift",
             "Sources/DrakkarUI/Settings/SettingsModel.swift",
             "Sources/DrakkarUI/Settings/SettingsPages.swift",

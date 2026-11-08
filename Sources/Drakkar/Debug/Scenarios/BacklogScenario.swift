@@ -30,6 +30,8 @@ enum BacklogScenario {
     static let scenario = Scenario(
         block: .backlog,
         covers: ScenarioPaths(
+            "Sources/DrakkarModel/Backlog/",
+            "Sources/DrakkarModel/MCP/BacklogMCPTools.swift",
             "Sources/DrakkarUI/Backlog/",
             "Sources/DrakkarState/Backlog/",
             "Sources/DrakkarUI/Git/GitLogFilters.swift",

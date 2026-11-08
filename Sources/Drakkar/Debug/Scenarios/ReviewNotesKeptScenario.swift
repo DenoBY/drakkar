@@ -22,6 +22,7 @@ enum ReviewNotesKeptScenario {
     static let scenario = Scenario(
         block: .review,
         covers: ScenarioPaths(
+            "Sources/DrakkarModel/Review/",
             "Sources/DrakkarCore/Review/",
             "Sources/DrakkarServices/Persistence/ReviewNotesStore.swift",
             "Sources/DrakkarState/Review/ReviewStore+SavedNotes.swift",

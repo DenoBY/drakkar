@@ -112,6 +112,7 @@ enum SessionsScenario {
     static let scenario = Scenario(
         block: .sessions,
         covers: ScenarioPaths(
+            "Sources/DrakkarModel/Sessions/",
             "Sources/DrakkarUI/Sessions/",
             "Sources/DrakkarUI/Transcript/",
             "Sources/DrakkarState/Sessions/",

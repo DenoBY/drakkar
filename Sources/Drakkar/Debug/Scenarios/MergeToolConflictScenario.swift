@@ -16,6 +16,7 @@ enum MergeToolConflictScenario {
     static let scenario = Scenario(
         block: .mcp,
         covers: ScenarioPaths(
+            "Sources/DrakkarModel/Git/",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Merge.swift",
             "Sources/DrakkarState/Review/ReviewStore+AgentMerge.swift",

@@ -11,6 +11,7 @@ enum SplitCloseScenario {
     static let scenario = Scenario(
         block: .workspaces,
         covers: ScenarioPaths(
+            "Sources/DrakkarModel/Project/ProcessArguments.swift",
             "Sources/DrakkarTerminal/",
             "Sources/DrakkarUI/Dialogs/ProjectDialogs.swift",
             "Sources/DrakkarUI/Dialogs/RunningPrograms.swift",

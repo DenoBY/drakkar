@@ -29,6 +29,8 @@ enum WorkspaceSettingsScenario {
     static let scenario = Scenario(
         block: .mcp,
         covers: ScenarioPaths(
+            "Sources/DrakkarModel/MCP/WorkspaceSettingsMCPTools.swift",
+            "Sources/DrakkarModel/Text/",
             "Sources/DrakkarUI/WorkspaceSettings/",
             "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
@@ -42,12 +44,12 @@ enum WorkspaceSettingsScenario {
             "Sources/DrakkarState/Agents/AppStore+WorkspaceNotices.swift",
             "Sources/DrakkarState/Agents/DrakkarTools.swift",
             "Sources/DrakkarState/Project/CopyListFacts.swift",
-            "Sources/DrakkarCore/Worktrees/WorkspaceCopyList.swift",
+            "Sources/DrakkarModel/Worktrees/WorkspaceCopyList.swift",
             "Sources/DrakkarServices/Worktree/ProjectWorkspaceSettings.swift",
             "Sources/DrakkarServices/Worktree/WorkspaceFileTools.swift",
             "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario+Synced.swift",
             "Sources/Drakkar/Debug/Scenarios/WorkspaceSettingsScenario+Removed.swift",
-            "Sources/DrakkarCore/Worktrees/WorkspaceConfig.swift",
+            "Sources/DrakkarModel/Worktrees/WorkspaceConfig.swift",
             "Sources/Drakkar/Debug/Scenarios/AgentFilesScenario.swift",
         ).adding(Scenarios.notices, Scenarios.tabs, Scenarios.newWorkspace),
         summary:

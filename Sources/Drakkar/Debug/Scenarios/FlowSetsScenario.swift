@@ -44,6 +44,10 @@ enum FlowSetsScenario {
     static let scenario = Scenario(
         block: .settings,
         covers: ScenarioPaths(
+            "Sources/DrakkarModel/Flows/",
+            "Sources/DrakkarModel/MCP/FlowMCPTools.swift",
+            "Sources/DrakkarModel/MCP/FlowToolArguments.swift",
+            "Sources/DrakkarModel/Text/",
             "Sources/DrakkarUI/Settings/SettingsWindowController.swift",
             "Sources/DrakkarUI/Settings/SettingsModel.swift",
             "Sources/DrakkarUI/Settings/SettingsModel+FlowDialogs.swift",

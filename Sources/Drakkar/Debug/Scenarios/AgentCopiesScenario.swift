@@ -54,7 +54,7 @@ enum AgentCopiesScenario {
             "Sources/DrakkarUI/Review/ReviewView.swift",
             "Sources/DrakkarUI/Review/ReviewTargetMenu.swift",
             "Sources/DrakkarState/Agents/AppStore+AgentCopyFiles.swift",
-            "Sources/DrakkarCore/Worktrees/WorktreeClassifier.swift",
+            "Sources/DrakkarModel/Worktrees/WorktreeClassifier.swift",
             "Sources/DrakkarUI/Workspaces/CleanCopiesDialog.swift",
             "Sources/DrakkarUI/Components/KeyHintLine.swift",
             "Sources/Drakkar/Debug/Scenarios/MultiRepoScenario.swift",

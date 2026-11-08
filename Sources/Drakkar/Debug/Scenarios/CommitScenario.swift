@@ -17,6 +17,8 @@ enum CommitScenario {
     static let scenario = Scenario(
         block: .git,
         covers: ScenarioPaths(
+            "Sources/DrakkarModel/Git/",
+            "Sources/DrakkarModel/Text/",
             "Sources/DrakkarUI/Git/CommitDialog.swift",
             "Sources/DrakkarUI/Git/GitErrorView.swift",
             "Sources/DrakkarUI/Git/GitFeature.swift",

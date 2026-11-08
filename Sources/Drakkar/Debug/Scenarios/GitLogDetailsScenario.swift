@@ -28,6 +28,7 @@ enum GitLogDetailsScenario {
     static let scenario = Scenario(
         block: .git,
         covers: ScenarioPaths(
+            "Sources/DrakkarModel/Git/",
             "Sources/DrakkarUI/Git/GitLogPanel.swift",
             "Sources/DrakkarUI/Git/GitLogTable.swift",
             "Sources/DrakkarUI/Git/GitViews.swift",

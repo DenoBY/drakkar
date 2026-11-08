@@ -30,14 +30,16 @@ enum AgentStatusScenario {
     static let scenario = Scenario(
         block: .workspaces,
         covers: ScenarioPaths(
-            "Sources/DrakkarCore/Hooks/AgentAsk.swift",
+            "Sources/DrakkarUI/Components/AgentMark.swift",
+            "Sources/DrakkarModel/Agents/",
+            "Sources/DrakkarModel/Hooks/",
+            "Sources/DrakkarModel/Project/AbsolutePath.swift",
             "Sources/DrakkarState/Agents/AppStore+ServerShells.swift",
             "Sources/DrakkarState/Agents/AppStore+TaskDeadlines.swift",
             "Sources/DrakkarState/Tabs/PaneSubagents.swift",
             "Sources/DrakkarState/Tabs/PaneModel.swift",
             "Sources/DrakkarServices/Claude/Hooks/BackgroundTaskOwners.swift",
             "Sources/DrakkarServices/Claude/Hooks/ClaudeHookTranslator.swift",
-            "Sources/DrakkarCore/Hooks/BackgroundTasks.swift",
             "Sources/DrakkarServices/Process/ServerProbe.swift",
             "Sources/Drakkar/Debug/Scenarios/QuitBusyScenario.swift",
             "Sources/DrakkarState/Agents/AppStore+UsageLimit.swift",

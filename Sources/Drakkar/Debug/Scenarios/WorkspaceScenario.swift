@@ -23,6 +23,9 @@ enum WorkspaceScenario {
     static let scenario = Scenario(
         block: .workspaces,
         covers: ScenarioPaths(
+            "Sources/DrakkarState/Agents/AgentLaunchers.swift",
+            "Sources/DrakkarState/App/ProjectPicker.swift",
+            "Sources/DrakkarModel/Worktrees/",
             "Sources/DrakkarTerminal/",
             "Sources/DrakkarUI/Welcome/",
             "Sources/DrakkarState/App/WelcomeStore.swift",
