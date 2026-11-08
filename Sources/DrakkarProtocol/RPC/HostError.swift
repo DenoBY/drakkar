@@ -1,0 +1,115 @@
+/// Why a host call failed: the `data` of a JSON-RPC error with a code in `-32000…-32099`.
+///
+/// The host sends kinds and fields, never text: the client builds what the user reads from them.
+package enum HostError: Error, Hashable, Sendable {
+    /// The thing the call names does not exist on the host.
+    case notFound
+    /// The call lost a race with another change.
+    case conflict
+    /// The thing is in use.
+    case busy(BusyReason)
+    /// The call needs the user's approval in the window before the host runs it.
+    case needsApproval
+    /// The host will not do it.
+    case refused(RefusalReason)
+    /// The machine is not connected.
+    case offline
+    /// The builds or protocol versions of the client and the host differ.
+    case versionMismatch
+    /// The host does not accept this client.
+    case unauthorized
+    /// The caller cancelled the call.
+    case cancelled
+    /// A bug or an unexpected failure on either side.
+    case `internal`
+
+    /// The kind on the wire.
+    package var kind: String {
+        switch self {
+        case .notFound: "notFound"
+        case .conflict: "conflict"
+        case .busy: "busy"
+        case .needsApproval: "needsApproval"
+        case .refused: "refused"
+        case .offline: "offline"
+        case .versionMismatch: "versionMismatch"
+        case .unauthorized: "unauthorized"
+        case .cancelled: "cancelled"
+        case .internal: "internal"
+        }
+    }
+
+    /// The JSON-RPC error code of the kind.
+    package var code: Int {
+        switch self {
+        case .notFound: -32000
+        case .conflict: -32001
+        case .busy: -32002
+        case .needsApproval: -32003
+        case .refused: -32004
+        case .offline: -32005
+        case .versionMismatch: -32006
+        case .unauthorized: -32007
+        case .cancelled: -32008
+        case .internal: -32009
+        }
+    }
+}
+
+extension HostError: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case kind, reason
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let kind = try container.decode(String.self, forKey: .kind)
+        switch kind {
+        case "busy": self = .busy(try container.decode(BusyReason.self, forKey: .reason))
+        case "refused": self = .refused(try container.decode(RefusalReason.self, forKey: .reason))
+        default:
+            guard let error = Self.withoutFields.first(where: { $0.kind == kind }) else {
+                throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "kind \(kind)")
+            }
+            self = error
+        }
+    }
+
+    private static let withoutFields: [HostError] = [
+        .notFound, .conflict, .needsApproval, .offline, .versionMismatch, .unauthorized, .cancelled, .internal,
+    ]
+
+    package func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(kind, forKey: .kind)
+        switch self {
+        case .busy(let reason): try container.encode(reason, forKey: .reason)
+        case .refused(let reason): try container.encode(reason, forKey: .reason)
+        default: break
+        }
+    }
+}
+
+/// What keeps a thing busy; a reason this build does not know still decodes.
+package struct BusyReason: RawRepresentable, Codable, Hashable, Sendable {
+    package let rawValue: String
+
+    package init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+
+    /// An agent is working there.
+    package static let agentRunning = BusyReason(rawValue: "agentRunning")
+    /// The workspace's setup is running.
+    package static let setupRunning = BusyReason(rawValue: "setupRunning")
+}
+
+/// Why the host refused; the methods that refuse bring their reasons, and one this build does not
+/// know still decodes.
+package struct RefusalReason: RawRepresentable, Codable, Hashable, Sendable {
+    package let rawValue: String
+
+    package init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+}

@@ -1,0 +1,182 @@
+/// The send queue of one side of a connection: what goes out next.
+///
+/// Order: terminal input, then control frames (RPC, events, CREDIT, PING, PONG), then snapshots,
+/// then DATA of the streams in turn. Input and control frames never wait for credits; snapshots
+/// and DATA go only while the window allows. So an RPC answer overtakes every queued DATA byte
+/// and waits only for the bytes already in flight.
+///
+/// A terminal stream that falls behind (more unsent than the window, or its oldest chunk older
+/// than `lagAge`) loses its queued DATA, and its owner sends a snapshot of a newer epoch: the
+/// terminal never stops for a slow client. Other streams wait for credits.
+package struct OutboundQueue: Sendable {
+    /// What happens to a stream's DATA when the client is slower than its source.
+    package enum StreamPolicy: Sendable {
+        /// The DATA waits for credits: files, transfers, large answers.
+        case reliable
+        /// The DATA is dropped for a snapshot: terminals.
+        case dropsWhenLagging
+    }
+
+    /// The age of the oldest unsent chunk at which a terminal stream counts as lagging.
+    package var lagAge: Duration
+    private var input = Fifo<Frame>()
+    private var control = Fifo<Frame>()
+    private var snapshots = Fifo<DataChunk>()
+    private var streams: [UInt32: StreamQueue] = [:]
+    private var rotation = Fifo<UInt32>()
+    private var lastLagDropAt: Duration?
+
+    package init(lagAge: Duration = .seconds(1)) {
+        self.lagAge = lagAge
+    }
+
+    /// Sets the policy of a stream before its first chunk; a stream not opened is `reliable`.
+    package mutating func open(_ stream: UInt32, policy: StreamPolicy) {
+        streams[stream, default: StreamQueue()].policy = policy
+    }
+
+    /// Drops everything queued of a stream and forgets it.
+    package mutating func forget(_ stream: UInt32) {
+        streams[stream] = nil
+        snapshots.keep { $0.stream != stream }
+    }
+
+    /// Counted bytes queued and not yet sent.
+    package var queuedDataBytes: Int {
+        streams.values.reduce(0) { $0 + $1.bytes } + snapshots.elements.reduce(0) { $0 + $1.bytes.count }
+    }
+
+    /// Whether a terminal stream has unsent DATA that may start lagging.
+    package var hasDroppableData: Bool {
+        streams.values.contains { $0.policy == .dropsWhenLagging && $0.bytes > 0 }
+    }
+
+    /// Queues a frame.
+    ///
+    /// A chunk of an older epoch than its stream's is dropped; a chunk of a newer epoch drops
+    /// everything queued of the older ones. After the stream lagged, its chunks wait for the
+    /// newer epoch, except `end`.
+    ///
+    /// - Parameters:
+    ///   - frame: The frame; it must pass `Frame.validate()`.
+    ///   - now: The current time, the age of a DATA chunk.
+    package mutating func enqueue(_ frame: Frame, at now: Duration) {
+        guard case .data(let chunk) = frame else {
+            control.append(frame)
+            return
+        }
+        guard chunk.countsTowardCredit else {
+            input.append(frame)
+            return
+        }
+        var queue = streams[chunk.stream, default: StreamQueue()]
+        defer { streams[chunk.stream] = queue }
+        if chunk.epoch > queue.epoch {
+            queue.epoch = chunk.epoch
+            queue.removeAll()
+            snapshots.keep { $0.stream != chunk.stream }
+        }
+        guard chunk.epoch == queue.epoch, !queue.awaitsNewEpoch || chunk.flags.contains(.end) else { return }
+        if chunk.flags.contains(.snapshot) {
+            snapshots.append(chunk)
+            return
+        }
+        queue.append(chunk, at: now)
+        if !queue.inRotation {
+            queue.inRotation = true
+            rotation.append(chunk.stream)
+        }
+    }
+
+    /// Takes the next frame to send.
+    ///
+    /// - Parameters:
+    ///   - window: The connection's credit window; a snapshot or DATA taken is recorded as sent.
+    ///   - now: The current time.
+    /// - Returns: The frame, or `nil` when nothing may go out now.
+    package mutating func next(window: inout AdaptiveWindow, at now: Duration) -> Frame? {
+        if !input.isEmpty { return input.removeFirst() }
+        if !control.isEmpty { return control.removeFirst() }
+        if let snapshot = snapshots.first {
+            guard window.allows(snapshot.bytes.count, at: now) else { return nil }
+            window.sent(snapshot.bytes.count, at: now)
+            return .data(snapshots.removeFirst())
+        }
+        while let stream = rotation.first {
+            guard let size = streams[stream]?.firstSize else {
+                // The stream was forgotten or its DATA dropped since it took its turn.
+                _ = rotation.removeFirst()
+                streams[stream]?.inRotation = false
+                continue
+            }
+            guard window.allows(size, at: now), let chunk = streams[stream]?.removeFirst() else { return nil }
+            _ = rotation.removeFirst()
+            if streams[stream]?.isEmpty == true {
+                streams[stream]?.inRotation = false
+            } else {
+                rotation.append(stream)
+            }
+            window.sent(size, at: now)
+            return .data(chunk)
+        }
+        // A stream that lagged a moment ago is a flood: its empty queue shows the drop, not a
+        // sender short of data, and the window must keep measuring the path.
+        if lastLagDropAt.map({ now - $0 > lagAge }) ?? true { window.markAppLimited() }
+        return nil
+    }
+
+    /// Drops the queued DATA of terminal streams that fell behind.
+    ///
+    /// - Parameters:
+    ///   - windowSize: The connection's window: more unsent than this is lagging.
+    ///   - now: The current time.
+    /// - Returns: The streams whose DATA was dropped: each needs a snapshot of a newer epoch.
+    package mutating func dropLagging(windowSize: Int, at now: Duration) -> [UInt32] {
+        var lagging: [UInt32] = []
+        for (stream, queue) in streams where queue.policy == .dropsWhenLagging && !queue.awaitsNewEpoch {
+            guard let oldest = queue.oldestAt, queue.bytes > windowSize || now - oldest > lagAge else { continue }
+            streams[stream]?.dropForSnapshot()
+            lagging.append(stream)
+            lastLagDropAt = now
+        }
+        return lagging.sorted()
+    }
+}
+
+private struct StreamQueue: Sendable {
+    var policy = OutboundQueue.StreamPolicy.reliable
+    var epoch: UInt32 = 0
+    var awaitsNewEpoch = false
+    var inRotation = false
+    private(set) var bytes = 0
+    private var chunks = Fifo<(chunk: DataChunk, at: Duration)>()
+
+    var isEmpty: Bool { chunks.isEmpty }
+    var oldestAt: Duration? { chunks.first?.at }
+    var firstSize: Int? { chunks.first?.chunk.bytes.count }
+
+    mutating func append(_ chunk: DataChunk, at now: Duration) {
+        chunks.append((chunk, now))
+        bytes += chunk.bytes.count
+    }
+
+    mutating func removeFirst() -> DataChunk? {
+        guard !chunks.isEmpty else { return nil }
+        let chunk = chunks.removeFirst().chunk
+        bytes -= chunk.bytes.count
+        return chunk
+    }
+
+    mutating func removeAll() {
+        chunks = Fifo()
+        bytes = 0
+        awaitsNewEpoch = false
+    }
+
+    /// Drops the queued DATA but `end`, which the client needs whatever it missed.
+    mutating func dropForSnapshot() {
+        chunks.keep { $0.chunk.flags.contains(.end) }
+        bytes = chunks.elements.reduce(0) { $0 + $1.chunk.bytes.count }
+        awaitsNewEpoch = true
+    }
+}

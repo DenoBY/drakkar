@@ -1,0 +1,163 @@
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// The protocol version: grows with an incompatible change, which additive changes are not.
+package enum ProtocolVersion {
+    /// The version this build speaks.
+    package static let current = 1
+}
+
+/// A protocol feature a side announces in `initialize`; the connection uses the ones both announce.
+///
+/// New frame kinds and other non-additive features come only behind a capability. A capability
+/// this build does not know still decodes.
+package struct Capability: RawRepresentable, Codable, Hashable, Sendable {
+    package let rawValue: String
+
+    package init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+
+    /// The capabilities of this build: version 1 needs none.
+    package static let current: Set<Capability> = []
+}
+
+/// The stable id of a host: events are ordered by `(hostId, seq)`.
+package struct HostID: RawRepresentable, Codable, Hashable, Sendable {
+    package let rawValue: String
+
+    package init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+}
+
+/// Wall-clock time on the wire: whole milliseconds since 1970, the same on every platform.
+package struct Timestamp: RawRepresentable, Codable, Hashable, Comparable, Sendable {
+    package let rawValue: Int64
+
+    package init(rawValue: Int64) {
+        self.rawValue = rawValue
+    }
+
+    /// The time of `date`, to the millisecond.
+    package init(_ date: Date) {
+        rawValue = Int64((date.timeIntervalSince1970 * 1000).rounded())
+    }
+
+    /// The time as a `Date`.
+    package var date: Date { Date(timeIntervalSince1970: Double(rawValue) / 1000) }
+
+    package static func < (lhs: Timestamp, rhs: Timestamp) -> Bool { lhs.rawValue < rhs.rawValue }
+}
+
+/// What a client is; a kind this build does not know still decodes.
+package struct ClientKind: RawRepresentable, Codable, Hashable, Sendable {
+    package let rawValue: String
+
+    package init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+
+    package static let mac = ClientKind(rawValue: "mac")
+    package static let ios = ClientKind(rawValue: "ios")
+}
+
+/// The client in `initialize`.
+package struct ClientInfo: Codable, Hashable, Sendable {
+    package var kind: ClientKind
+    /// The stable id of the client installation.
+    package var id: String
+    /// The name the user knows the client by.
+    package var name: String
+
+    package init(kind: ClientKind, id: String, name: String) {
+        self.kind = kind
+        self.id = id
+        self.name = name
+    }
+}
+
+/// The params of `host.initialize`.
+package struct InitializeParams: Codable, Hashable, Sendable {
+    package var protocolVersion: Int
+    /// The client's build: a Mac and its hosts match it exactly.
+    package var build: String
+    package var client: ClientInfo
+    package var capabilities: Set<Capability>
+
+    package init(protocolVersion: Int, build: String, client: ClientInfo, capabilities: Set<Capability>) {
+        self.protocolVersion = protocolVersion
+        self.build = build
+        self.client = client
+        self.capabilities = capabilities
+    }
+}
+
+/// The result of `host.initialize`.
+package struct InitializeResult: Codable, Hashable, Sendable {
+    package var hostId: HostID
+    package var build: String
+    package var protocolVersion: Int
+    package var capabilities: Set<Capability>
+    /// The operating system, such as `linux` or `macos`.
+    package var os: String
+    /// The CPU architecture, such as `x86_64` or `aarch64`.
+    package var arch: String
+    /// The host's wall clock when it answered, to judge the skew between machines.
+    package var hostTime: Timestamp
+
+    package init(
+        hostId: HostID,
+        build: String,
+        protocolVersion: Int,
+        capabilities: Set<Capability>,
+        os: String,
+        arch: String,
+        hostTime: Timestamp
+    ) {
+        self.hostId = hostId
+        self.build = build
+        self.protocolVersion = protocolVersion
+        self.capabilities = capabilities
+        self.os = os
+        self.arch = arch
+        self.hostTime = hostTime
+    }
+}
+
+/// How a client may use a host after the handshake.
+package enum Compatibility: Sendable, Hashable {
+    /// Every method, with the capabilities both sides announced.
+    case compatible(capabilities: Set<Capability>)
+    /// Only `host.*` methods until the host is updated: a Mac matches its hosts' build exactly.
+    case hostUpdateNeeded
+    /// Only `host.*` methods: the protocol versions differ, so nothing else can be read.
+    case protocolMismatch
+
+    /// Judges the answer to a client's `initialize`.
+    ///
+    /// - Parameters:
+    ///   - result: The host's answer.
+    ///   - params: What the client sent.
+    ///   - requiresExactBuild: Whether the client needs the host's build to be its own, as a Mac
+    ///     does; a client updated on its own schedule, as iOS is, goes by version and capabilities.
+    /// - Returns: The compatibility.
+    package static func judge(
+        _ result: InitializeResult,
+        for params: InitializeParams,
+        requiresExactBuild: Bool
+    ) -> Compatibility {
+        if requiresExactBuild, result.build != params.build { return .hostUpdateNeeded }
+        if result.protocolVersion != params.protocolVersion { return .protocolMismatch }
+        return .compatible(capabilities: result.capabilities.intersection(params.capabilities))
+    }
+
+    /// Whether a method of `group` may be called.
+    package func allows(group: Substring) -> Bool {
+        if case .compatible = self { return true }
+        return group == "host"
+    }
+}

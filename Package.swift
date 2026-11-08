@@ -70,10 +70,13 @@ let grammarTargets: [Target] = grammars.map { grammar in
     )
 }
 
-// The model the app shares with a Linux host: FoundationEssentials, Synchronization and libc only.
+// What the app shares with a Linux host, the model and the host protocol: FoundationEssentials,
+// Synchronization and libc only.
 let modelTargets: [Target] = [
     .target(name: "DrakkarModel", swiftSettings: strict),
+    .target(name: "DrakkarProtocol", swiftSettings: strict),
     .testTarget(name: "DrakkarModelTests", dependencies: ["DrakkarModel"], swiftSettings: strict),
+    .testTarget(name: "DrakkarProtocolTests", dependencies: ["DrakkarProtocol"], swiftSettings: strict),
 ]
 
 let appTargets: [Target] = [
