@@ -163,6 +163,13 @@ jobs:
           Scripts/build_host.sh aarch64
           Scripts/build_host.sh x86_64
 
+      - name: Host tests against the release binary
+        # The conformance suite and the Linux host's tests run the static x86_64 binary this job built,
+        # not a debug build: its proxy --stdio is what a server runs.
+        env:
+          DRAKKAR_HOST_PROGRAM: build/host/drakkar-host-x86_64
+        run: swift test --force-resolved-versions --filter HostSuites
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: drakkar-host-linux
@@ -195,18 +202,27 @@ jobs:
           IMAGES: >-
             alpine@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
             ubuntu@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
+          BUILD: 0.0.0+${{ github.sha }}
         run: |
           chmod +x host/drakkar-host-*
           for arch in x86_64 aarch64; do
             case $arch in x86_64) platform=linux/amd64 ;; aarch64) platform=linux/arm64 ;; esac
             for image in $IMAGES; do
               echo "== $arch in $image"
-              docker run --rm --platform "$platform" -v "$PWD/host:/host:ro" "$image" "/host/drakkar-host-$arch" version
+              version=$(docker run --rm --platform "$platform" -v "$PWD/host:/host:ro" "$image" \
+                "/host/drakkar-host-$arch" version)
+              echo "$version"
+              case $version in
+                *"\"build\":\"$BUILD\""*"\"os\":\"linux\""*) ;;
+                *) echo "drakkar-host does not report the build $BUILD" >&2; exit 1 ;;
+              esac
               # check exits 1 when the system lacks something Drakkar needs, as a bare image does.
               status=0
-              docker run --rm --platform "$platform" -v "$PWD/host:/host:ro" "$image" "/host/drakkar-host-$arch" check \
-                || status=$?
+              report=$(docker run --rm --platform "$platform" -v "$PWD/host:/host:ro" "$image" \
+                "/host/drakkar-host-$arch" check) || status=$?
+              echo "$report"
               [ "$status" -le 1 ]
+              echo "$report" | grep -q '"problems" :'
             done
           done
 
