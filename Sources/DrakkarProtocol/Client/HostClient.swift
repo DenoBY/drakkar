@@ -49,6 +49,8 @@ package actor HostClient {
         /// How long after its first send a change may still go out again: the host's memory of
         /// `requestKey` results less a margin for clock and transit.
         package var changeRetryLimit: Duration = RequestKeyMemory.lifetime - .seconds(60)
+        /// Deliveries a subscriber may leave unread before its subscription ends with ``SubscriptionLagged``.
+        package var subscriptionBacklog = 4096
 
         package init() {}
     }
@@ -556,7 +558,7 @@ package actor HostClient {
     ///     ``SubscriptionLagged``: this one resumes after it rather than from a snapshot.
     /// - Returns: The deliveries, in the host's order. The sequence throws the host's `HostError`
     ///   when the host refuses `events.subscribe`, such as `versionMismatch` from a host without
-    ///   it, and ``SubscriptionLagged`` when the subscriber fell ``subscriptionBacklog`` deliveries
+    ///   it, and ``SubscriptionLagged`` when the subscriber fell `Configuration.subscriptionBacklog` deliveries
     ///   behind; the subscription is over then, and subscribing again is the caller's choice.
     package func events(
         _ topics: Set<EventTopic>,
@@ -565,7 +567,7 @@ package actor HostClient {
         let id = UUID()
         let (deliveries, continuation) = AsyncThrowingStream.makeStream(
             of: EventDelivery.self,
-            bufferingPolicy: .bufferingOldest(Self.subscriptionBacklog)
+            bufferingPolicy: .bufferingOldest(configuration.subscriptionBacklog)
         )
         subscriptions[id] = Subscription(
             topics: topics,
@@ -581,9 +583,6 @@ package actor HostClient {
         }
         return deliveries
     }
-
-    /// Deliveries a subscriber may leave unread before its subscription ends with ``SubscriptionLagged``.
-    package static let subscriptionBacklog = 4096
 
     private func resubscribe(_ id: UUID, hostId: HostID, on connection: FrameConnection) {
         guard var subscription = subscriptions[id] else { return }

@@ -217,7 +217,10 @@ struct FrameConnectionTests {
 
     @Test func dataBeyondTheLargestWindowEndsTheConnection() async throws {
         let (clientEnd, hostEnd) = InMemoryTransport.pair()
-        let client = FrameConnection(transport: clientEnd, role: .client)
+        var configuration = FrameConnection.Configuration()
+        // On a loaded machine the chunks take long to arrive: none may count as an orphan given up meanwhile.
+        configuration.orphanTimeout = .seconds(600)
+        let client = FrameConnection(transport: clientEnd, role: .client, configuration: configuration)
         await client.start()
         let limit = AdaptiveWindow.largestWindow + DataChunk.maximumBytes
         for index in 0...(limit / DataChunk.maximumBytes) {

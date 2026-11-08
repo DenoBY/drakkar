@@ -147,13 +147,17 @@ struct HostClientTests {
     }
 
     @Test func subscriberThatFallsBehindEndsAndResumesWhereItStopped() async throws {
-        let host = TestHost(journalCapacity: 2 * HostClient.subscriptionBacklog)
-        let client = try await connected(to: host)
+        var configuration = HostClient.Configuration()
+        configuration.subscriptionBacklog = 8
+        let host = TestHost()
+        let client = try await connected(to: host, configuration: configuration)
         let deliveries = await client.events([.agents])
         #expect(await eventually { await host.subscribed == [.agents] })
-        for _ in 0...HostClient.subscriptionBacklog {
+        for _ in 0...configuration.subscriptionBacklog {
             await host.publish(.agents)
         }
+        // Read only once the client gave up on the subscriber: a reader started earlier would keep up.
+        #expect(await eventually { await host.subscribed.isEmpty })
         var taken: [EventDelivery] = []
         var lagged: SubscriptionLagged?
         do {
