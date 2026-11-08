@@ -110,10 +110,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  model-linux:
-    # The model the app shares with a Linux host, built and tested on Linux and linked alone into a static
-    # executable whose libraries are checked: on macOS the model compiles against all of Foundation. A plain
-    # checkout, without Vendor: on Linux the manifest leaves out the app.
+  shared-linux:
+    # What the app shares with a Linux host, the model and the host protocol, built and tested on Linux and
+    # linked alone into a static executable whose libraries are checked: on macOS they compile against all of
+    # Foundation. A plain checkout, without Vendor: on Linux the manifest leaves out the app.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -132,8 +132,8 @@ jobs:
           STATIC_SDK_SHA256: 3786b179936d9cc9e266dd506bd1654176358d7b25288e243359f4d17cc4dc5a
         run: swift sdk install "$STATIC_SDK_URL" --checksum "$STATIC_SDK_SHA256"
 
-      - name: Check the model on Linux
-        run: Scripts/check_model_linux.sh
+      - name: Check the shared modules on Linux
+        run: Scripts/check_shared_linux.sh
 
   release:
     # The only job that can write to the repository, and it runs no repository code.

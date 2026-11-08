@@ -1,0 +1,37 @@
+#!/bin/sh
+# Builds and tests what the app shares with a Linux host, DrakkarModel and DrakkarProtocol, on Linux, then
+# links them alone into a static musl executable and stops when that executable pulls in full Foundation or
+# ICU: only a Linux build sees an `import Foundation` or an API FoundationEssentials lacks, since on macOS
+# they compile against Foundation.
+#
+# Runs on Linux with the Static Linux SDK of the toolchain's version installed: CI's linux job, or locally
+#   docker run --rm -v "$PWD":/src -w /src swift:<version>-noble sh -c \
+#     'swift sdk install <static-sdk-url> --checksum <sha256> && Scripts/check_shared_linux.sh'
+# On Linux the manifest leaves out the app, so no Vendor or GhosttyKit is needed.
+set -eu
+cd "$(dirname "$0")/.."
+
+if [ "$(uname -s)" != Linux ]; then
+    echo "Linux only: on macOS the shared modules build with the app." >&2
+    exit 2
+fi
+
+swift test
+
+scratch=.build/static
+swift build -c release --swift-sdk "$(uname -m)-swift-linux-musl" --scratch-path "$scratch" --product DrakkarSharedProbe
+autolink=$(find "$scratch" -name DrakkarSharedProbe.autolink | head -1)
+if [ -z "$autolink" ]; then
+    echo "No autolink file of DrakkarSharedProbe under $scratch." >&2
+    exit 1
+fi
+echo "Libraries the probe links: $(sort -u "$autolink" | tr '\n' ' ')"
+if grep -qxE -- '-l(Foundation|FoundationInternationalization|_FoundationICU)' "$autolink"; then
+    echo "DrakkarModel or DrakkarProtocol pulls in full Foundation or ICU; they may use FoundationEssentials only." >&2
+    exit 1
+fi
+
+binary="$(swift build -c release --swift-sdk "$(uname -m)-swift-linux-musl" --scratch-path "$scratch" \
+    --show-bin-path)/DrakkarSharedProbe"
+llvm-objcopy --strip-all "$binary" "$scratch/DrakkarSharedProbe-stripped"
+echo "Probe size after strip: $(wc -c <"$scratch/DrakkarSharedProbe-stripped") bytes"

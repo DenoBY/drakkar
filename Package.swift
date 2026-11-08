@@ -72,7 +72,7 @@ let grammarTargets: [Target] = grammars.map { grammar in
 
 // What the app shares with a Linux host, the model and the host protocol: FoundationEssentials,
 // Synchronization and libc only.
-let modelTargets: [Target] = [
+let sharedTargets: [Target] = [
     .target(name: "DrakkarModel", swiftSettings: strict),
     .target(name: "DrakkarProtocol", dependencies: ["DrakkarModel"], swiftSettings: strict),
     .testTarget(name: "DrakkarModelTests", dependencies: ["DrakkarModel"], swiftSettings: strict),
@@ -174,15 +174,19 @@ let appTargets: [Target] = [
             // Markdown preview: CommonMark + GFM parser with source positions (Apple's, over cmark-gfm).
             .package(url: "https://github.com/swiftlang/swift-markdown.git", exact: "0.9.0")
         ],
-        targets: modelTargets + appTargets + grammarTargets,
+        targets: sharedTargets + appTargets + grammarTargets,
         swiftLanguageModes: [.v6]
     )
 #else
     let package = Package(
         name: "Drakkar",
-        targets: modelTargets + [
-            // Links DrakkarModel alone into a static executable, so CI can see what the model pulls in.
-            .executableTarget(name: "DrakkarModelProbe", dependencies: ["DrakkarModel"], swiftSettings: strict)
+        targets: sharedTargets + [
+            // Links the shared modules alone into a static executable, so CI can see what they pull in.
+            .executableTarget(
+                name: "DrakkarSharedProbe",
+                dependencies: ["DrakkarModel", "DrakkarProtocol"],
+                swiftSettings: strict
+            )
         ],
         swiftLanguageModes: [.v6]
     )
