@@ -28,7 +28,11 @@ actor ChangeMemory {
     /// The outcome of the change `key` names: run now by `run`, or the one its first run had.
     func outcome(of key: UUID, run: @escaping @Sendable () async -> CallOutcome) async -> CallOutcome {
         forgetOld()
-        if let entry = entries[key] { return await entry.run.value }
+        if let entry = entries[key] {
+            waiting += 1
+            defer { waiting -= 1 }
+            return await entry.run.value
+        }
         let task = Task {
             let outcome = await run()
             self.finished(key)
@@ -40,6 +44,9 @@ actor ChangeMemory {
 
     /// How many outcomes it keeps, finished or not.
     var count: Int { entries.count }
+
+    /// How many repeats wait for a run still going.
+    private(set) var waiting = 0
 
     private func finished(_ key: UUID) {
         entries[key]?.readyAt = now()

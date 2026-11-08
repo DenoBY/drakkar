@@ -110,18 +110,38 @@ extension HostConformanceTests {
         let fixture = try await repository(with: git)
         try fixture.write("a.txt", "a\n")
         try await git.add(paths: ["a.txt"], in: fixture.repository)
+        // A pre-commit hook holds the commit while the lock file is there, and counts its runs.
+        let lock = fixture.root.appending(path: "lock")
+        let runs = fixture.root.appending(path: "runs")
+        try Data().write(to: lock)
+        let hook = fixture.repository.appending(path: ".git/hooks/pre-commit")
+        let script = "#!/bin/sh\necho run >> '\(runs.path(percentEncoded: false))'\n"
+            + "while [ -e '\(lock.path(percentEncoded: false))' ]; do sleep 0.05; done\n"
+        try Data(script.utf8).write(to: hook)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path(percentEncoded: false))
         let call = GitCall.commit(message: "Once", paths: [], amend: false, repository: fixture.repository)
         let key = UUID()
-        // The same change on two connections at once, as a client resends it after a reconnect.
+        // The same change on two connections, the repeat while the first run is held, as a client resends it
+        // after a reconnect.
         async let first = commitAnswer(call, key: key, to: host)
-        async let second = commitAnswer(call, key: key, to: host)
+        #expect(await eventually { FileManager.default.fileExists(atPath: runs.path(percentEncoded: false)) })
+        async let second = commitAnswer(call, key: key, to: host) {
+            // Sent while the first run is held: the hook lets it go now.
+            try FileManager.default.removeItem(at: lock)
+        }
         let answers = try await [first, second]
         #expect(answers[0] == answers[1])
+        #expect(try String(contentsOf: runs, encoding: .utf8) == "run\n")
         #expect(try await git.log(LogQuery(), in: fixture.repository).map(\.subject) == ["Once", "First"])
     }
 
-    /// Sends `call` with `key` on a new connection of its own and returns the commit it answers.
-    func commitAnswer(_ call: GitCall, key: UUID, to host: any HostUnderTest) async throws -> String {
+    /// Sends `call` with `key` on a new connection of its own, runs `sent`, and returns the commit it answers.
+    func commitAnswer(
+        _ call: GitCall,
+        key: UUID,
+        to host: any HostUnderTest,
+        afterSending sent: @Sendable () throws -> Void = {}
+    ) async throws -> String {
         let connection = FrameConnection(transport: try await host.connect(), role: .client)
         await connection.start()
         defer { Task { await connection.close() } }
@@ -141,6 +161,7 @@ extension HostConformanceTests {
                 RPCRequest(id: RequestID(rawValue: 2), method: call.method, params: call, requestKey: key)
             )
         )
+        try sent()
         let answer = try #require(await replies.next())
         return try RPCCoding.decode(RPCSuccess<String>.self, from: answer).result
     }

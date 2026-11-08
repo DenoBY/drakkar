@@ -26,7 +26,7 @@ struct ChangeMemoryTests {
                 return .value("second")
             }
         }
-        try await Task.sleep(for: .milliseconds(50))
+        #expect(await eventually { await memory.waiting == 1 })
         open.yield()
         #expect(Self.text(await first.value) == "first")
         #expect(Self.text(await repeated.value) == "first")
@@ -42,6 +42,26 @@ struct ChangeMemoryTests {
         #expect(Self.text(await memory.outcome(of: key) { .value("second") }) == "first")
         clock.advance(by: .seconds(2))
         #expect(Self.text(await memory.outcome(of: key) { .value("third") }) == "third")
+    }
+
+    @Test func runStillGoingIsNotForgottenPastTheLifetime() async throws {
+        let clock = Clock()
+        let memory = ChangeMemory(lifetime: .seconds(600)) { clock.now }
+        let key = UUID()
+        let (gate, open) = AsyncStream.makeStream(of: Void.self)
+        let first = Task {
+            await memory.outcome(of: key) {
+                for await _ in gate { break }
+                return .value("first")
+            }
+        }
+        #expect(await eventually { await memory.count == 1 })
+        clock.advance(by: .seconds(900))
+        let repeated = Task { await memory.outcome(of: key) { .value("second") } }
+        #expect(await eventually { await memory.waiting == 1 })
+        open.yield()
+        #expect(Self.text(await first.value) == "first")
+        #expect(Self.text(await repeated.value) == "first")
     }
 
     static func text(_ outcome: CallOutcome) -> String? {
