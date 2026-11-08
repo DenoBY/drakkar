@@ -154,16 +154,29 @@ let appTargets: [Target] = [
     ),
 ]
 
-let package = Package(
-    name: "Drakkar",
-    platforms: [.macOS(.v26)],
-    products: [
-        .executable(name: "Drakkar", targets: ["Drakkar"])
-    ],
-    dependencies: [
-        // Markdown preview: CommonMark + GFM parser with source positions (Apple's, over cmark-gfm).
-        .package(url: "https://github.com/swiftlang/swift-markdown.git", exact: "0.9.0")
-    ],
-    targets: modelTargets + appTargets + grammarTargets,
-    swiftLanguageModes: [.v6]
-)
+// A Linux host is built from this same manifest, which on Linux leaves out the app: GhosttyKit is a macOS
+// framework, the app needs AppKit, and Markdown and tree-sitter serve only the app.
+#if os(macOS)
+    let package = Package(
+        name: "Drakkar",
+        platforms: [.macOS(.v26)],
+        products: [
+            .executable(name: "Drakkar", targets: ["Drakkar"])
+        ],
+        dependencies: [
+            // Markdown preview: CommonMark + GFM parser with source positions (Apple's, over cmark-gfm).
+            .package(url: "https://github.com/swiftlang/swift-markdown.git", exact: "0.9.0")
+        ],
+        targets: modelTargets + appTargets + grammarTargets,
+        swiftLanguageModes: [.v6]
+    )
+#else
+    let package = Package(
+        name: "Drakkar",
+        targets: modelTargets + [
+            // Links DrakkarModel alone into a static executable, so CI can see what the model pulls in.
+            .executableTarget(name: "DrakkarModelProbe", dependencies: ["DrakkarModel"], swiftSettings: strict)
+        ],
+        swiftLanguageModes: [.v6]
+    )
+#endif
