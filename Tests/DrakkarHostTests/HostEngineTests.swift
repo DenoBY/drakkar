@@ -22,6 +22,24 @@ struct HostEngineTests {
         #expect(await eventually { await host.engine.connectionCount == 0 })
     }
 
+    @Test func hostInsideTheAppNeitherHandsOverNorStops() async throws {
+        let host = InProcessHost()
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: host.identity.build,
+                client: ClientInfo(kind: .mac, id: "mac", name: "Mac"),
+                requiresExactBuild: true
+            )
+        )
+        try await client.connect(over: await host.connect())
+        await #expect(throws: HostError.refused(.notADaemon)) {
+            try await client.call(.handover, HandoverParams(build: "newer"))
+        }
+        await #expect(throws: HostError.refused(.notADaemon)) { try await client.call(.shutdown, Empty()) }
+        #expect(await host.engine.connectionCount == 1)
+        await client.disconnect()
+    }
+
     @Test func clientThatAnswersIsDisconnectedAndLogged() async throws {
         let platform = RecordingPlatform()
         let host = InProcessHost(platform: platform)

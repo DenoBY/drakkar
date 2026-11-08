@@ -31,6 +31,8 @@ extension RPCMethod where Params == Echo, Result == UInt32 {
 actor TestHost {
     let hostId: HostID
     var build: String
+    /// The run the handshake reports.
+    let runId = UUID()
     private(set) var journal: EventJournal
     private(set) var connection: FrameConnection?
     private(set) var subscribed: Set<EventTopic> = []
@@ -149,7 +151,8 @@ actor TestHost {
                     capabilities: [],
                     os: "linux",
                     arch: "aarch64",
-                    hostTime: Timestamp(rawValue: 0)
+                    hostTime: Timestamp(rawValue: 0),
+                    runId: runId
                 )
             )
         case RPCMethod.eventsSubscribe.name:

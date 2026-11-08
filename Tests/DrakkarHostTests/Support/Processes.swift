@@ -61,6 +61,9 @@ final class ProcessTransport: HostTransport {
     let incoming: AsyncStream<[UInt8]>
     private let process: Process
     private let input: FileHandle
+    /// Whether `close()` closed the input: a write to a closed `FileHandle` raises an Objective-C exception, which
+    /// ends the test run, rather than throwing.
+    private let isClosed = Mutex(false)
 
     /// Starts the child.
     ///
@@ -100,16 +103,21 @@ final class ProcessTransport: HostTransport {
     }
 
     func send(_ bytes: [UInt8]) async throws(TransportClosed) {
-        do {
-            try input.write(contentsOf: bytes)
-        } catch {
-            throw TransportClosed()
+        let input = input
+        let written = isClosed.withLock { closed in
+            guard !closed else { return false }
+            return (try? input.write(contentsOf: bytes)) != nil
         }
+        guard written else { throw TransportClosed() }
     }
 
     /// Ends the child's input, which ends the child; one still running a while later is terminated.
     func close() async {
-        try? input.close()
+        let input = input
+        isClosed.withLock { closed in
+            if !closed { try? input.close() }
+            closed = true
+        }
         let process = process
         Task {
             try? await Task.sleep(for: .seconds(10))

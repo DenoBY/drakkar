@@ -1,0 +1,137 @@
+import DrakkarHost
+import DrakkarModel
+import DrakkarProtocol
+import Foundation
+
+/// A home folder of a test's own on a Linux machine, so its host, daemon and sessions are the test's alone.
+///
+/// The path stays short: the daemon's sockets live under it only while their paths fit a socket address.
+struct FreshHome: Sendable {
+    let machine: LinuxMachine
+    let path: String
+    /// A folder of programs that come first on `PATH`, standing in for the machine's.
+    private(set) var programs: String?
+
+    init(on machine: LinuxMachine) {
+        self.machine = machine
+        path = "/tmp/dkh-" + UUID().uuidString.prefix(8).lowercased()
+    }
+
+    /// The home at `path`, which already exists.
+    init(machine: LinuxMachine, path: String) {
+        self.machine = machine
+        self.path = path
+    }
+
+    /// The same home, where the programs in `folder` come first on `PATH`.
+    func withPrograms(in folder: String) -> FreshHome {
+        var home = self
+        home.programs = folder
+        return home
+    }
+
+    /// The shell commands that run what follows in this home.
+    var prefix: String {
+        "export HOME=\(path); mkdir -p \"$HOME\"; " + (programs.map { "export PATH='\($0)':\"$PATH\"; " } ?? "")
+    }
+    /// The host's folder.
+    var hostFolder: String { path + "/.drakkar-host" }
+    var runFolder: String { hostFolder + "/run" }
+
+    /// Runs a shell command line in this home.
+    func run(_ line: String) async throws -> ProgramResult {
+        try await machine.run(prefix + line)
+    }
+
+    /// Opens `proxy --stdio` of `program`, the machine's installed one by default.
+    func proxy(program: String? = nil) throws -> ProcessTransport {
+        try ProcessTransport(
+            machine.shell + [prefix + "exec '\(program ?? machine.hostProgram)' proxy --stdio"],
+            environment: machine.environment
+        )
+    }
+
+    /// A client of the machine's build.
+    func client() -> HostClient {
+        HostClient(
+            identity: HostClient.Identity(
+                build: machine.identity.build,
+                client: ClientInfo(kind: .mac, id: "host-tests", name: "Host tests"),
+                requiresExactBuild: true
+            )
+        )
+    }
+
+    /// Makes the handshake through a proxy of `program`, and hangs up.
+    func handshake(program: String? = nil) async throws -> InitializeResult {
+        let client = client()
+        let result = try await client.connect(over: try proxy(program: program))
+        await client.disconnect()
+        return result
+    }
+
+    /// Calls `host.shutdown` through a proxy.
+    func shutDown() async throws(HostError) {
+        let client = client()
+        defer { Task { await client.disconnect() } }
+        let transport: ProcessTransport
+        do {
+            transport = try proxy()
+        } catch {
+            throw .offline
+        }
+        try await client.connect(over: transport)
+        _ = try await client.call(.shutdown, Empty())
+    }
+
+    /// A copy of the machine's `drakkar-host` at `bin/<folder>/drakkar-host`, as a Mac installs a build there.
+    ///
+    /// - Parameter old: Whether the copy's folder looks installed long ago, past the cleanup's grace.
+    /// - Returns: The copy's path.
+    func install(as folder: String, old: Bool = false) async throws -> String {
+        let bin = "\(hostFolder)/bin/\(folder)"
+        let line = "mkdir -p '\(bin)' && cp '\(machine.hostProgram)' '\(bin)/drakkar-host'"
+            + (old ? " && touch -t 200001010000 '\(bin)'" : "")
+        let result = try await run(line)
+        guard result.status == 0 else { throw FixtureError(description: "install failed: \(result.errors)") }
+        return bin + "/drakkar-host"
+    }
+
+    /// The pids of this home's processes whose program is `program` and whose first argument is `command`.
+    func processes(of program: String, running command: String) async throws -> [Int32] {
+        let line = """
+            for p in /proc/[0-9]*; do \
+            [ "$(readlink "$p/exe")" = '\(program)' ] || continue; \
+            [ "$(tr '\\000' '\\n' <"$p/cmdline" | sed -n 2p)" = '\(command)' ] || continue; \
+            tr '\\000' '\\n' <"$p/environ" | grep -qx 'HOME=\(path)' && echo "${p#/proc/}"; \
+            done; true
+            """
+        return try await run(line).output.split(separator: "\n").compactMap { Int32($0) }
+    }
+
+    /// Starts `session <id> -- sleep 600` of `program` in the background, as the daemon's sessions run.
+    ///
+    /// - Returns: The session's pid, once its socket is there.
+    func startSession(_ id: String, program: String) async throws -> Int32 {
+        let line = "nohup '\(program)' session \(id) -- sleep 600 >/dev/null 2>&1 & echo $!"
+        guard let pid = Int32(try await run(line).output.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            throw FixtureError(description: "The session \(id) did not start.")
+        }
+        let socket = "\(runFolder)/sessions/\(id).sock"
+        let listening = await eventually { (try? await run("test -S '\(socket)'"))?.status == 0 }
+        guard listening else { throw FixtureError(description: "The session \(id) does not listen.") }
+        return pid
+    }
+
+    /// Whether the process `pid` runs, and has not ended unreaped.
+    func isRunning(_ pid: Int32) async throws -> Bool {
+        let state = try await run("sed 's/.*) //' /proc/\(pid)/stat 2>/dev/null | cut -c1").output
+        return !state.isEmpty && !state.hasPrefix("Z")
+    }
+
+    /// Stops the home's daemon and removes the home.
+    func remove() async {
+        try? await shutDown()
+        _ = try? await machine.run("rm -rf '\(path)'")
+    }
+}

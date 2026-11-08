@@ -60,48 +60,48 @@ extension HostSuites {
 
         @Test func hostMakesItsIDOnceAndKeepsItsFolderPrivate() async throws {
             for machine in try LinuxMachines.require() {
-                let home = "/tmp/drakkar-fresh-" + UUID().uuidString.prefix(8)
-                let fresh = "export HOME=\(home); mkdir -p \"$HOME\"; "
-                let first = try await handshake(over: try machine.proxy(after: fresh), build: machine.identity.build)
-                let second = try await handshake(over: try machine.proxy(after: fresh), build: machine.identity.build)
+                let home = FreshHome(on: machine)
+                let first = try await home.handshake()
+                let second = try await home.handshake()
                 #expect(first.hostId == second.hostId, "\(machine)")
                 #expect(first.hostId != machine.identity.hostId, "\(machine)")
-                let modes = try await machine.run(
-                    "cd \(home)/.drakkar-host && stat -c %a . state state/host-id logs logs/drakkar-host.log; "
-                        + "rm -rf \(home)"
+                let modes = try await home.run(
+                    "cd \(home.hostFolder) && stat -c %a . state state/host-id state/hooks.json logs "
+                        + "logs/drakkar-host.log run run/daemon.sock run/sessions"
                 )
-                #expect(modes.output.split(separator: "\n") == ["700", "700", "600", "700", "600"], "\(machine)")
+                let expected = ["700", "700", "600", "600", "700", "600", "700", "600", "700"]
+                #expect(modes.output.split(separator: "\n").map(String.init) == expected, "\(machine)")
+                await home.remove()
             }
         }
 
-        @Test func proxiesStartingAtOnceShareOneID() async throws {
+        @Test func proxiesStartingAtOnceMeetOneDaemon() async throws {
             for machine in try LinuxMachines.require() {
-                let home = "/tmp/drakkar-fresh-" + UUID().uuidString.prefix(8)
-                let fresh = "export HOME=\(home); mkdir -p \"$HOME\"; "
-                let ids = try await withThrowingTaskGroup(of: HostID.self) { group in
+                let home = FreshHome(on: machine)
+                let runs = try await withThrowingTaskGroup(of: InitializeResult.self) { group in
                     for _ in 0..<8 {
-                        group.addTask {
-                            try await handshake(over: try machine.proxy(after: fresh), build: machine.identity.build)
-                                .hostId
-                        }
+                        group.addTask { try await home.handshake() }
                     }
-                    return try await group.reduce(into: Set<HostID>()) { $0.insert($1) }
+                    return try await group.reduce(into: [InitializeResult]()) { $0.append($1) }
                 }
-                _ = try await machine.run("rm -rf \(home)")
-                #expect(ids.count == 1, "\(machine)")
+                #expect(Set(runs.map(\.hostId)).count == 1, "\(machine)")
+                #expect(Set(runs.map(\.runId)).count == 1, "\(machine)")
+                #expect(try await home.processes(of: machine.hostProgram, running: "daemon").count == 1, "\(machine)")
+                await home.remove()
             }
         }
 
         @Test func homeSharedWithAnotherMachineGivesThisOneAnIDOfItsOwn() async throws {
             for machine in try LinuxMachines.require() {
-                let home = "/tmp/drakkar-fresh-" + UUID().uuidString.prefix(8)
-                let fresh = "export HOME=\(home); mkdir -p \"$HOME\"; "
-                let first = try await handshake(over: try machine.proxy(after: fresh), build: machine.identity.build)
+                let home = FreshHome(on: machine)
+                let first = try await home.handshake()
+                try await home.shutDown()
                 // As if another server made the id kept in a home both mount.
-                _ = try await machine.run("sed -i '2s/.*/another-machine/' \(home)/.drakkar-host/state/host-id")
-                let second = try await handshake(over: try machine.proxy(after: fresh), build: machine.identity.build)
-                let third = try await handshake(over: try machine.proxy(after: fresh), build: machine.identity.build)
-                _ = try await machine.run("rm -rf \(home)")
+                _ = try await home.run("sed -i '2s/.*/another-machine/' \(home.hostFolder)/state/host-id")
+                // The next daemon reads the id again.
+                let second = try await home.handshake()
+                let third = try await home.handshake()
+                await home.remove()
                 #expect(second.hostId != first.hostId, "\(machine)")
                 #expect(third.hostId == second.hostId, "\(machine)")
             }
@@ -109,19 +109,18 @@ extension HostSuites {
 
         @Test func logOverItsLimitMovesAside() async throws {
             for machine in try LinuxMachines.require() {
-                let home = "/tmp/drakkar-fresh-" + UUID().uuidString.prefix(8)
-                let logs = "\(home)/.drakkar-host/logs"
+                let home = FreshHome(on: machine)
+                let logs = "\(home.hostFolder)/logs"
                 let big = 9 * 1024 * 1024
-                _ = try await machine.run(
-                    "mkdir -p -m 700 \(home)/.drakkar-host \(logs) && "
-                        + "head -c \(big) /dev/zero >\(logs)/drakkar-host.log"
+                _ = try await home.run(
+                    "mkdir -p -m 700 \(home.hostFolder) \(logs) && head -c \(big) /dev/zero >\(logs)/drakkar-host.log"
                 )
-                let fresh = "export HOME=\(home); "
-                _ = try await handshake(over: try machine.proxy(after: fresh), build: machine.identity.build)
-                let sizes = try await machine.run(
-                    "stat -c %s \(logs)/drakkar-host.log.1 \(logs)/drakkar-host.log; rm -rf \(home)"
-                )
-                #expect(sizes.output.split(separator: "\n") == ["\(big)", "0"], "\(machine)")
+                _ = try await home.handshake()
+                let sizes = try await home.run("stat -c %s \(logs)/drakkar-host.log.1 \(logs)/drakkar-host.log")
+                let sizesRead = sizes.output.split(separator: "\n").compactMap { Int($0) }
+                // The daemon's own lines follow in the new file.
+                #expect(sizesRead.count == 2 && sizesRead[0] == big && sizesRead[1] < 64 * 1024, "\(machine)")
+                await home.remove()
             }
         }
 

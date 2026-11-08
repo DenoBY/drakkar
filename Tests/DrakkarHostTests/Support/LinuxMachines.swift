@@ -156,7 +156,8 @@ private enum LinuxFixture {
                 // CI builds it: missing there, it is a failure, not a test to skip.
                 return (ProcessInfo.processInfo.environment["CI"] == nil ? .unavailable(reason) : .failed(reason), {})
             }
-            let home = FileManager.default.temporaryDirectory.appending(path: "drakkar-home-" + UUID().uuidString)
+            // Short: the daemon's sockets live in the home only while their paths fit a socket address.
+            let home = URL(filePath: "/tmp/dkh-" + UUID().uuidString.prefix(8).lowercased())
             do {
                 let state = home.appending(path: ".drakkar-host/state")
                 try FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
@@ -172,7 +173,14 @@ private enum LinuxFixture {
                     identity: HostEngine.Identity(hostId: hostID, build: build),
                     ssh: nil
                 )
-                return (.ready([machine]), { try? FileManager.default.removeItem(at: home) })
+                return (
+                    .ready([machine]),
+                    {
+                        // The daemon outlives the run otherwise: on this machine, not in a container.
+                        try? await FreshHome(machine: machine, path: home.path).shutDown()
+                        try? FileManager.default.removeItem(at: home)
+                    }
+                )
             } catch {
                 try? FileManager.default.removeItem(at: home)
                 return (.failed("The local Linux machine did not start: \(error)"), {})
