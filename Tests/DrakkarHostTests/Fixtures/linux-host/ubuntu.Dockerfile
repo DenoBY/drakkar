@@ -1,5 +1,6 @@
 # The same server as alpine.Dockerfile on Ubuntu, with glibc.
-FROM ubuntu:24.04
+# ubuntu:24.04, the image CI runs the host in.
+FROM ubuntu:24.04@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
 RUN apt-get update \
     && apt-get install -y --no-install-recommends openssh-server \
     && rm -rf /var/lib/apt/lists/* \

@@ -17,23 +17,33 @@ protocol HostUnderTest: Sendable {
     func connect() async throws -> any HostTransport
 }
 
-/// The hosts ``HostConformanceTests`` runs against.
-enum HostKind: String, CaseIterable, Sendable, CustomStringConvertible {
+/// The hosts ``HostSuites/HostConformanceTests`` runs against.
+enum HostKind: Hashable, Sendable, CustomStringConvertible {
     /// The engine in this process over a transport in memory, as the app runs this Mac's host.
     case inProcess
-    /// `drakkar-host proxy --stdio` of a Linux build, over its stdin and stdout as over ssh: in a Docker
-    /// container on macOS, a child process on Linux.
-    case linuxStdio
+    /// `drakkar-host proxy --stdio` of a Linux build on the machine of this name, over its stdin and stdout
+    /// as over ssh: a Docker container on macOS, a child process on Linux.
+    case linuxStdio(String)
 
-    var description: String { rawValue }
+    static var allCases: [HostKind] {
+        [.inProcess] + LinuxMachines.names.map { .linuxStdio($0) }
+    }
+
+    var description: String {
+        switch self {
+        case .inProcess: "inProcess"
+        case .linuxStdio(let name): "linuxStdio(\(name))"
+        }
+    }
 
     /// The host of this kind.
     ///
-    /// - Throws: Cancels the test, which is then skipped, when there is no Linux host here.
+    /// - Throws: Cancels the test, which is then skipped, when there is no Docker here; fails it when the
+    ///   Linux machines could not start.
     func start() throws -> any HostUnderTest {
         switch self {
         case .inProcess: InProcessHost()
-        case .linuxStdio: LinuxStdioHost(machine: try LinuxMachines.require()[0])
+        case .linuxStdio(let name): LinuxStdioHost(machine: try LinuxMachines.require(name))
         }
     }
 }

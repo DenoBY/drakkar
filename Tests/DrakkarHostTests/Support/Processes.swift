@@ -107,9 +107,14 @@ final class ProcessTransport: HostTransport {
         }
     }
 
-    /// Ends the child's input, which ends the child.
+    /// Ends the child's input, which ends the child; one still running a while later is terminated.
     func close() async {
         try? input.close()
+        let process = process
+        Task {
+            try? await Task.sleep(for: .seconds(10))
+            if process.isRunning { process.terminate() }
+        }
     }
 }
 
