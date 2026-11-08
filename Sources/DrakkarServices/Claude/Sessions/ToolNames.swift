@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// How tool calls are named, summarised and grouped in the transcript, following Claude Code.

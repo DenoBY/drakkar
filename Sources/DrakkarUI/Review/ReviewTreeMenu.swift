@@ -1,5 +1,4 @@
 import AppKit
-import DrakkarCore
 import DrakkarState
 
 /// The right-click menus of CHANGED FILES: a file, a folder (its changed files, counted), the

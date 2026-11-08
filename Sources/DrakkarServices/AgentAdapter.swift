@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// How Drakkar runs one agent: finds its program, starts its sessions and reads the user's own status line.

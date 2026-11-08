@@ -1,5 +1,5 @@
 import CryptoKit
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// An automation's folder as one pass over the disk saw it.

@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// A server's interest in a file operation: one entry of a `fileOperations` registration.

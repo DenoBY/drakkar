@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 
 /// The words around a field of an open line: one line under it, the rest in its tooltip.
 package struct FlowFieldWords: Sendable, Hashable {

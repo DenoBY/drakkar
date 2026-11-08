@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The Agent switch of the New workspace forms: a segment for each agent, then shell.

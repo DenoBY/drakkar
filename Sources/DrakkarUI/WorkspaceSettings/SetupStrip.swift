@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes of the setup strips: `min-height: 44px`, `padding: 7px 12px 7px 16px`, `gap: 10px`, a

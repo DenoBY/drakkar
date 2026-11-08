@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The Git screens: Commit, the branch menu's actions, the Git log panel and the commit diff tab.

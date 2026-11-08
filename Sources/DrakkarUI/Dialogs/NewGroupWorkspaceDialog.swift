@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes of the New workspace form of a folder of several repositories, besides ``NewWorkspaceMetrics``.

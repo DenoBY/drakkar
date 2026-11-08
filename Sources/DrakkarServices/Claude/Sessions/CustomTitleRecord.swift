@@ -1,4 +1,3 @@
-import DrakkarCore
 import Foundation
 
 /// The record `/rename` appends to a transcript; the last one in the file is the title.

@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import SwiftUI
 
 /// Sizes of the STATUS LINE group: the options of an agent's status line.

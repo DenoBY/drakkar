@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Claude Code's hooks as the hook server reads them: the hook input JSON, the status line input and the

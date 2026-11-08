@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes of the inner tab strip; the × of a tab is the one of the editor's file tabs, so every

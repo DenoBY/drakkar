@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Reads a file of the work tree that git could not merge, without following a link and in bounded memory;

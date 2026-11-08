@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// MCP over Streamable HTTP: a POST per message, answered with JSON or an event stream.

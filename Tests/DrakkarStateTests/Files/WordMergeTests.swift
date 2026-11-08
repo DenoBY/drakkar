@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Testing
 
 @testable import DrakkarState

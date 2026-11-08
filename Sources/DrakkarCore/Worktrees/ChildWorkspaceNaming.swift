@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// Names of the workspaces an agent asks for: the branch type and the name.

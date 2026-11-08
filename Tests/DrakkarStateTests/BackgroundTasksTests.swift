@@ -1,5 +1,5 @@
 import Darwin
-import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing

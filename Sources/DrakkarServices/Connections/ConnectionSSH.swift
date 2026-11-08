@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Why a command did not reach an SSH host, in words for the agent and the person.

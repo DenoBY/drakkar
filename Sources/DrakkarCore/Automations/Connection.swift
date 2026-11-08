@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// A server started by a command, talking over its standard input and output.

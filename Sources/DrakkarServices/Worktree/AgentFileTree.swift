@@ -1,5 +1,5 @@
 import CryptoKit
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Reads and writes agent files below a folder without ever following a link.

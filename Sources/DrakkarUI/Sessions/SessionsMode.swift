@@ -1,5 +1,4 @@
 import AppKit
-import DrakkarCore
 import DrakkarState
 
 /// The Sessions mode (⌘2) of the project window: the list of sessions, or one session read in place.

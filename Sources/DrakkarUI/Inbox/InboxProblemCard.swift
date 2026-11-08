@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// A problem a report found, on a card of its own: its title and tag, what is wrong, `Fix:` and under it what to do, then

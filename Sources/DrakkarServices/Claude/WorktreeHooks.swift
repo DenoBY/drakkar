@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// The command hooks that make Claude Code's worktrees (subagents with `isolation: "worktree"`,

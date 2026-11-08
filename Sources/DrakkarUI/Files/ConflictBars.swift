@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The yellow bar over a file that still holds conflict markers while a merge or rebase is stopped:

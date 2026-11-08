@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Delete of a workspace, an agent's copy or an external worktree: the removal plan in order, what is

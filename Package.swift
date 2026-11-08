@@ -70,6 +70,90 @@ let grammarTargets: [Target] = grammars.map { grammar in
     )
 }
 
+// The model the app shares with a Linux host: FoundationEssentials, Synchronization and libc only.
+let modelTargets: [Target] = [
+    .target(name: "DrakkarModel", swiftSettings: strict),
+    .testTarget(name: "DrakkarModelTests", dependencies: ["DrakkarModel"], swiftSettings: strict),
+]
+
+let appTargets: [Target] = [
+    .target(
+        name: "DrakkarCore",
+        dependencies: [
+            "DrakkarModel",
+            .product(name: "Markdown", package: "swift-markdown"),
+            "SwiftTreeSitter",
+        ] + grammars.map { .target(name: $0.module) },
+        swiftSettings: strict
+    ),
+    .target(
+        name: "TreeSitter",
+        path: treeSitter + "tree-sitter/lib",
+        exclude: [
+            "src/unicode/ICU_SHA", "src/unicode/README.md", "src/unicode/LICENSE", "src/wasm/stdlib-symbols.txt",
+            "src/lib.c",
+        ],
+        sources: ["src"],
+        publicHeadersPath: "include",
+        cSettings: [
+            .headerSearchPath("src"), .define("_POSIX_C_SOURCE", to: "200112L"), .define("_DEFAULT_SOURCE"),
+            .define("_DARWIN_C_SOURCE"),
+        ]
+    ),
+    // Upstream's code in its own language mode: it predates Swift 6 strict concurrency.
+    .target(
+        name: "SwiftTreeSitter",
+        dependencies: ["TreeSitter"],
+        path: treeSitter + "swift-tree-sitter/SwiftTreeSitter",
+        swiftSettings: [.swiftLanguageMode(.v5), .enableExperimentalFeature("StrictConcurrency")]
+    ),
+    .target(name: "DrakkarServices", dependencies: ["DrakkarCore", "DrakkarModel"], swiftSettings: strict),
+    .target(
+        name: "DrakkarState",
+        dependencies: ["DrakkarCore", "DrakkarModel", "DrakkarServices"],
+        swiftSettings: mainActor
+    ),
+    .binaryTarget(name: "GhosttyKit", path: ghosttyKitPath),
+    .target(
+        name: "DrakkarTerminal",
+        dependencies: ["DrakkarCore", "GhosttyKit"],
+        swiftSettings: mainActor,
+        linkerSettings: [
+            .linkedLibrary("c++"),
+            .linkedFramework("Carbon"),
+            .linkedFramework("CoreText"),
+            .linkedFramework("IOSurface"),
+            .linkedFramework("Metal"),
+            .linkedFramework("QuartzCore"),
+        ]
+    ),
+    .target(
+        name: "DrakkarUI",
+        dependencies: ["DrakkarCore", "DrakkarModel", "DrakkarState", "DrakkarTerminal"],
+        swiftSettings: mainActor
+    ),
+    .executableTarget(
+        name: "Drakkar",
+        dependencies: [
+            "DrakkarCore", "DrakkarModel", "DrakkarServices", "DrakkarState", "DrakkarTerminal", "DrakkarUI",
+        ],
+        swiftSettings: mainActor
+    ),
+    .testTarget(name: "DrakkarCoreTests", dependencies: ["DrakkarCore", "SwiftTreeSitter"], swiftSettings: strict),
+    .testTarget(name: "DrakkarServicesTests", dependencies: ["DrakkarServices"], swiftSettings: strict),
+    .testTarget(name: "DrakkarStateTests", dependencies: ["DrakkarState"], swiftSettings: mainActor),
+    .testTarget(
+        name: "DrakkarTerminalTests",
+        dependencies: ["DrakkarCore", "DrakkarTerminal"],
+        swiftSettings: mainActor
+    ),
+    .testTarget(
+        name: "DrakkarUITests",
+        dependencies: ["DrakkarCore", "DrakkarServices", "DrakkarState", "DrakkarTerminal", "DrakkarUI"],
+        swiftSettings: mainActor
+    ),
+]
+
 let package = Package(
     name: "Drakkar",
     platforms: [.macOS(.v26)],
@@ -80,75 +164,6 @@ let package = Package(
         // Markdown preview: CommonMark + GFM parser with source positions (Apple's, over cmark-gfm).
         .package(url: "https://github.com/swiftlang/swift-markdown.git", exact: "0.9.0")
     ],
-    targets: [
-        .target(
-            name: "DrakkarCore",
-            dependencies: [
-                .product(name: "Markdown", package: "swift-markdown"),
-                "SwiftTreeSitter",
-            ] + grammars.map { .target(name: $0.module) },
-            swiftSettings: strict
-        ),
-        .target(
-            name: "TreeSitter",
-            path: treeSitter + "tree-sitter/lib",
-            exclude: [
-                "src/unicode/ICU_SHA", "src/unicode/README.md", "src/unicode/LICENSE", "src/wasm/stdlib-symbols.txt",
-                "src/lib.c",
-            ],
-            sources: ["src"],
-            publicHeadersPath: "include",
-            cSettings: [
-                .headerSearchPath("src"), .define("_POSIX_C_SOURCE", to: "200112L"), .define("_DEFAULT_SOURCE"),
-                .define("_DARWIN_C_SOURCE"),
-            ]
-        ),
-        // Upstream's code in its own language mode: it predates Swift 6 strict concurrency.
-        .target(
-            name: "SwiftTreeSitter",
-            dependencies: ["TreeSitter"],
-            path: treeSitter + "swift-tree-sitter/SwiftTreeSitter",
-            swiftSettings: [.swiftLanguageMode(.v5), .enableExperimentalFeature("StrictConcurrency")]
-        ),
-        .target(name: "DrakkarServices", dependencies: ["DrakkarCore"], swiftSettings: strict),
-        .target(name: "DrakkarState", dependencies: ["DrakkarCore", "DrakkarServices"], swiftSettings: mainActor),
-        .binaryTarget(name: "GhosttyKit", path: ghosttyKitPath),
-        .target(
-            name: "DrakkarTerminal",
-            dependencies: ["DrakkarCore", "GhosttyKit"],
-            swiftSettings: mainActor,
-            linkerSettings: [
-                .linkedLibrary("c++"),
-                .linkedFramework("Carbon"),
-                .linkedFramework("CoreText"),
-                .linkedFramework("IOSurface"),
-                .linkedFramework("Metal"),
-                .linkedFramework("QuartzCore"),
-            ]
-        ),
-        .target(
-            name: "DrakkarUI",
-            dependencies: ["DrakkarCore", "DrakkarState", "DrakkarTerminal"],
-            swiftSettings: mainActor
-        ),
-        .executableTarget(
-            name: "Drakkar",
-            dependencies: ["DrakkarCore", "DrakkarServices", "DrakkarState", "DrakkarTerminal", "DrakkarUI"],
-            swiftSettings: mainActor
-        ),
-        .testTarget(name: "DrakkarCoreTests", dependencies: ["DrakkarCore", "SwiftTreeSitter"], swiftSettings: strict),
-        .testTarget(name: "DrakkarServicesTests", dependencies: ["DrakkarServices"], swiftSettings: strict),
-        .testTarget(name: "DrakkarStateTests", dependencies: ["DrakkarState"], swiftSettings: mainActor),
-        .testTarget(
-            name: "DrakkarTerminalTests",
-            dependencies: ["DrakkarCore", "DrakkarTerminal"],
-            swiftSettings: mainActor
-        ),
-        .testTarget(
-            name: "DrakkarUITests",
-            dependencies: ["DrakkarCore", "DrakkarServices", "DrakkarState", "DrakkarTerminal", "DrakkarUI"],
-            swiftSettings: mainActor
-        ),
-    ] + grammarTargets,
+    targets: modelTargets + appTargets + grammarTargets,
     swiftLanguageModes: [.v6]
 )

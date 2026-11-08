@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The left side of the Inbox: `Inbox | Archive`, the Project chip and the rows.

@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes of Rename branch besides ``NewBranchMetrics``, whose form it has.

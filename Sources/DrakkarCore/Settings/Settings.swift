@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// User settings from the Settings window, stored as JSON.

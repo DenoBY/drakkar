@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// `[feature ▾] / [login-redirect]` with a note under it: the one name a workspace branch gets here and

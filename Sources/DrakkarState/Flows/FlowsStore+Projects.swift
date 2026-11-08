@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Which projects use which flow, as Settings › Flows shows and changes it.

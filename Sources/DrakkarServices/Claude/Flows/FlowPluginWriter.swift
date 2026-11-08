@@ -1,5 +1,6 @@
 import CryptoKit
 import DrakkarCore
+import DrakkarModel
 import Foundation
 import os
 

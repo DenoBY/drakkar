@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Reads the summary of a Claude Code session from the start and the end of its transcript.

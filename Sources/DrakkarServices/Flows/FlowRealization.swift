@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// A project for ``FlowPlugins/sync(flows:projects:)``: its folder should point at `flow`.

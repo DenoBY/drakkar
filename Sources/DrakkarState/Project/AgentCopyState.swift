@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// The agent-file edits a copy has not carried to its base, as the last read found them: git holds none

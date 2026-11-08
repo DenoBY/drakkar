@@ -1,5 +1,5 @@
 import Darwin
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// What an agent's adapter reads about the process behind a lock it wrote and the copies it makes: the

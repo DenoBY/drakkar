@@ -1,5 +1,4 @@
 import AppKit
-import DrakkarCore
 import DrakkarState
 
 /// Plugs Review into the project window: the Review mode (⌘4), the workspace row's Merge, Push,

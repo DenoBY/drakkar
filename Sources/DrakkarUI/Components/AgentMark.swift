@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import SwiftUI
 
 /// Agents' marks drawn as shapes, such as claude's starburst in place of its text mark `✻`.

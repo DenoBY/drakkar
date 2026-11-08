@@ -1,5 +1,5 @@
 import CryptoKit
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// What the folder of a workspace of several repositories takes of its root without git by the root's copy

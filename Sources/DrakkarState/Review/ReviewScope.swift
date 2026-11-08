@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// What a CHANGED FILES action works on: a file, the files of a folder row, an UNVERSIONED group, a project

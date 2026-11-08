@@ -1,5 +1,4 @@
 import AppKit
-import DrakkarCore
 import DrakkarState
 
 /// Window-level actions the Files views ask for: panels over the window and Review.

@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Reads what Claude Code passes to a `statusLine` command on stdin.

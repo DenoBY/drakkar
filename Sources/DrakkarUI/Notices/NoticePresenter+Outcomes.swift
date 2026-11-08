@@ -1,5 +1,5 @@
 import AppKit
-import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The outcomes of a project's work: git, Review, workspaces Drakkar removed, carried agent files.

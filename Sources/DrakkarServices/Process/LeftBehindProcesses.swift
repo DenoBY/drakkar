@@ -1,5 +1,5 @@
 import Darwin
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Finds and stops processes that outlived whoever started them, such as a command an agent left running in

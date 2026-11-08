@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The PROMPTS column of the Session screen: your messages in order, the way to move around.

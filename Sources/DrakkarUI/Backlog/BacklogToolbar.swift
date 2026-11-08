@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The filters of the bar over the Backlog's list: `Status: All ˅`, `Label: Any ˅` and, in a folder of several

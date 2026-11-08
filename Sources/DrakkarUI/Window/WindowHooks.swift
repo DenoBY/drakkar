@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// A work area another part of the app draws: the Sessions, Files, Review and Backlog modes.

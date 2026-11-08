@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Copies the untracked files a project names into a new workspace, cloning them on APFS.

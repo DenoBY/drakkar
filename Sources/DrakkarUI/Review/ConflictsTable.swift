@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The files of the Conflicts dialog still to resolve, with what each side did to them, and the buttons that

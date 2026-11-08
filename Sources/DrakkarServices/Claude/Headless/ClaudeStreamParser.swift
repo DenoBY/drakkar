@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Reads the output of `claude -p --output-format stream-json`, one JSON object a line.

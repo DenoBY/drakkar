@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Reading a Claude Code plugin's files: `.claude-plugin/plugin.json`, `hooks.json`, `.mcp.json` and

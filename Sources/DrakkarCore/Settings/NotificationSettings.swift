@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// A kind of notification with its own switches in Settings › Notifications.

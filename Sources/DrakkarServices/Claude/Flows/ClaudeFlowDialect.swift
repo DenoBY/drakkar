@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// How Claude Code runs flows: the JSON its hooks post to `/flow` and read back, the commands its

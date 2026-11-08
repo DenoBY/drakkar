@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// How to install a language server, shown to the user when it is missing; Drakkar never installs it.

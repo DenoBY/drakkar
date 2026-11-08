@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The answers to an agent's question in one frame, a row each; once answered, only the one picked, with a tick.

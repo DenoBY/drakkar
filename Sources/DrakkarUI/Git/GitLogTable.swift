@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes of the log rows: the graph, the subject, project 64 in a folder of several repositories, author 84 and

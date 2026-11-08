@@ -1,5 +1,4 @@
 import AppKit
-import DrakkarCore
 import DrakkarState
 
 /// Commands of the code view that its owner carries out.

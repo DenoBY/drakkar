@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 
 /// AppKit colours and fonts built from ``DesignTokens``.
 package enum Theme {

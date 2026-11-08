@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// A file or folder moving from one URI to another, as `workspace/willRenameFiles` and

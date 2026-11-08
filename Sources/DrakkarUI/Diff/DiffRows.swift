@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Which change a row belongs to, for its colour on the change map and the Final margin.

@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Conflicts: the files a merge or rebase of the target into the workspace stopped on, and the synced files

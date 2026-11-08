@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes of the Workspaces sidebar: section labels, New workspace and the Initialize git block.

@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// What `agent-changes.json` holds: which agent saved which version, through Drakkar's tools.

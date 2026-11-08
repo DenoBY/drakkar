@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// The repository's `.drakkar/workspace/` folder: scripts that setup and teardown call, next to `workspace.json`.

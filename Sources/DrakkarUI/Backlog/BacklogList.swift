@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The list screen of the Backlog: the bar with Filter, the filter chips and New task, the tasks by status, and

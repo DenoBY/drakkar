@@ -1,5 +1,3 @@
-import DrakkarCore
-
 /// Whether every file of a group is checked: the box of a folder or a section.
 package enum GroupCheck: Sendable, Hashable {
     case all

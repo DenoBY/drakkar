@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// A connection's full name: `<folder>.<name>` inside a folder, `<name>` at the top level.

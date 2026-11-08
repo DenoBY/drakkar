@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Finds git checkouts inside a folder from their `.git` entries, without running git.

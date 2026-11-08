@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// How the Files viewer shows a file as a picture, found by the file's extension.

@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The confirmations of Review, centred over the window: Merge, Can't merge cleanly, Conflicts, Delete, Rollback.

@@ -1,4 +1,3 @@
-import DrakkarCore
 import Foundation
 
 /// The branches of a folder of several repositories as the title bar's branch button and menu show them.

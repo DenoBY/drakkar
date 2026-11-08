@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// A flow as a standalone Claude Code plugin that works without Drakkar (⋯ › Export as Claude plugin…).

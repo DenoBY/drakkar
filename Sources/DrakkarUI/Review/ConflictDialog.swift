@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// "Can't merge cleanly": the files that conflict, Ask the agent to resolve and Resolve myself; with the target's own

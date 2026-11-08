@@ -1,5 +1,5 @@
 import AppKit
-import DrakkarCore
+import DrakkarModel
 
 /// Receives what the reader changed in a ``TranscriptView``.
 package protocol TranscriptViewDelegate: AnyObject {

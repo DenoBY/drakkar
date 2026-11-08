@@ -1,5 +1,4 @@
 import AppKit
-import DrakkarCore
 import DrakkarState
 
 /// Drives the ⌘-hover link of one editor: asks the language server about the identifier under

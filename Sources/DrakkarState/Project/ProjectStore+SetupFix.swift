@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// A failed setup as Ask the agent to fix hands it over: the workspace and each project whose setup failed.

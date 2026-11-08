@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Reads the `.env` files in a project's root for the shared database warning.

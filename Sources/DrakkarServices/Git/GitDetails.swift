@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Reads of a repository the Git screens need beyond ``GitClient``: messages, config, files,

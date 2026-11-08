@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// A position in a document as LSP counts it: zero-based line and a character offset in the

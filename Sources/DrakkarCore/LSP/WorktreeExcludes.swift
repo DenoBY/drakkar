@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// Tells language servers to skip the agents' in-repository worktrees.

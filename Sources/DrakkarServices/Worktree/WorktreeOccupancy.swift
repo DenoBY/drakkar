@@ -1,5 +1,5 @@
 import Darwin
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Which of the processes Drakkar started count as keeping a worktree busy.

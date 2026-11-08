@@ -1,5 +1,4 @@
 import AppKit
-import DrakkarCore
 import DrakkarState
 
 /// Sizes of the tree header buttons in Files and Review: 16-point icons on 24-point squares, 2 apart.

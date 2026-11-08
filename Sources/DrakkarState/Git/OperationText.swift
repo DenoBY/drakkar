@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 
 /// What the window says about a merge or rebase stopped halfway.
 package enum OperationText {

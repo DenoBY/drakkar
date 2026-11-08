@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// MCP over a server's standard input and output: one JSON message per line.

@@ -1,4 +1,3 @@
-import DrakkarCore
 import Foundation
 
 /// The folders of the workspaces of a folder of several repositories on disk: the links to the root's files,

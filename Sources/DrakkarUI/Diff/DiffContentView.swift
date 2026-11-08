@@ -1,5 +1,5 @@
 import AppKit
-import DrakkarCore
+import DrakkarModel
 
 /// Text picked inside one row of a diff.
 struct DiffTextSelection: Equatable {

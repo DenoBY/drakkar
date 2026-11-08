@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The Inbox of a project window: the list on the left and, on the right, a card or the terminal of its session.

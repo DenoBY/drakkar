@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Answers with tables and code wider than a narrow window: `DRAKKAR_TRANSCRIPT=wide`.

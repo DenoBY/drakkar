@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// A workspace folder sent in `initialize`.

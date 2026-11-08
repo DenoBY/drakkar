@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The strip under a terminal whose agent ended or which did not start: what happened on the left, the

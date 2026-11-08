@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The Backlog mode (⌘3) of the project window: the list of tasks under its filters with the card of the

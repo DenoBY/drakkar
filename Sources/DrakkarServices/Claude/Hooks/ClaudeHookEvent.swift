@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// A Claude Code hook event delivered to Drakkar, decoded from the hook's JSON input.

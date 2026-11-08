@@ -1,5 +1,5 @@
 import AppKit
-import DrakkarCore
+import DrakkarModel
 
 /// The columns left of a diff row's code: note dots, line numbers and the sign or Final's bar.
 ///

@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The status bar in Files mode: the copy, the file with its changes and save state, then the caret,

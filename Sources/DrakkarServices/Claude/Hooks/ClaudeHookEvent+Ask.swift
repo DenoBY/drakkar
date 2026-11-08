@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 
 extension ClaudeHookEvent {
     /// Tells what the agent asks the user with this event's tool.

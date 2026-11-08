@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// The Merge… editor: two versions of a file joined by hand over the version both grew from.

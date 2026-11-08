@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Where one repository's workspaces live (Settings → Workspaces & Git → Location).

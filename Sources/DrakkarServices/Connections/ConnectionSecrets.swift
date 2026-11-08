@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Why a connection cannot be started, in words for the person who can fix it.

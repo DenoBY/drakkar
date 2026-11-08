@@ -1,5 +1,4 @@
 import AppKit
-import DrakkarCore
 import DrakkarState
 
 /// The panes of one tab in splits, following the tab's pane tree.

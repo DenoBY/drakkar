@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// Why a connection's settings cannot be used: what is wrong and what to do about it.

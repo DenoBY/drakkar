@@ -1,4 +1,3 @@
-import DrakkarCore
 import Foundation
 import Synchronization
 import Testing

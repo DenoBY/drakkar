@@ -1,5 +1,5 @@
 import Darwin
-import DrakkarCore
+import DrakkarModel
 
 /// Reads what a process was started with, to name the program running in a pane.
 package protocol ProcessCommandLines: Sendable {

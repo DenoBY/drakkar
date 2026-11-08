@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// The variables an agent's session sets for what it runs, as its adapter names them.

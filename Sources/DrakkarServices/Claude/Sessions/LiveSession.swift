@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// A running Claude Code process from its registry file `~/.claude/sessions/<pid>.json`.

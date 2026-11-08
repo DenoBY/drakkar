@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes of a project's box in "Run this setup?" of a workspace of several repositories: `padding: 10px`,

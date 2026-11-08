@@ -24,6 +24,16 @@ opt_in_rules:
   - weak_delegate
 
 custom_rules:
+  model_imports:
+    included: "Sources/DrakkarModel/.*\\.swift"
+    regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarCore|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI|Markdown|SwiftTreeSitter|FoundationXML|FoundationNetworking|CoreFoundation|Dispatch|os)\\b"
+    message: "ARCH-11: DrakkarModel imports only FoundationEssentials, Synchronization and libc"
+    severity: error
+  model_foundation:
+    included: "Sources/DrakkarModel/.*\\.swift"
+    regex: "(?<!#else\\n)^\\s*import\\s+Foundation\\b"
+    message: "ARCH-11: DrakkarModel takes Foundation only in the #else of #if canImport(FoundationEssentials)"
+    severity: error
   core_imports:
     included: "Sources/DrakkarCore/.*\\.swift"
     regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI)\\b"

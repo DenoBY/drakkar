@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Parses a Claude Code session `.jsonl` into the blocks of its transcript.

@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// One project of a workspace of several repositories as its Merge, Push or pull request sees it.

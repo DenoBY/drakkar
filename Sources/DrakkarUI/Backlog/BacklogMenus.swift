@@ -1,5 +1,5 @@
 import AppKit
-import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The menus of the Backlog: a row's right click, and the Status, Label and Projects selects of a task.

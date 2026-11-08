@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// How a merge into the checked-out branch would go, as git's trial merge finds it before anything changes.

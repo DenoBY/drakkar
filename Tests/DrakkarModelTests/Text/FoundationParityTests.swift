@@ -1,0 +1,137 @@
+import DrakkarModel
+import Foundation
+import Testing
+
+/// The model's own text helpers give what the Foundation calls they replace gave.
+@Suite("Foundation parity")
+struct FoundationParityTests {
+    @Test("The whitespace and newline sets hold the scalars CharacterSet holds")
+    func whitespaceSets() {
+        let pairs: [(ScalarSet, CharacterSet)] = [
+            (.whitespaces, .whitespaces), (.newlines, .newlines), (.whitespacesAndNewlines, .whitespacesAndNewlines),
+        ]
+        for (index, (mine, foundation)) in pairs.enumerated() {
+            let differing = (UInt32(0)...0x10FFFF).compactMap(Unicode.Scalar.init).filter {
+                mine.contains($0) != foundation.contains($0)
+            }
+            #expect(differing.isEmpty, "set \(index): \(differing.prefix(5).map(\.value))")
+        }
+    }
+
+    @Test("Letters, marks and digits of the common scripts are alphanumerics, as in CharacterSet")
+    func alphanumerics() {
+        let ranges: [ClosedRange<UInt32>] = [0...0x24F, 0x370...0x52F, 0x3040...0x30FF, 0x4E00...0x4FFF]
+        for scalar in ranges.joined().compactMap(Unicode.Scalar.init) {
+            #expect(ScalarSet.alphanumerics.contains(scalar) == CharacterSet.alphanumerics.contains(scalar))
+        }
+    }
+
+    @Test("Trimming takes off what trimmingCharacters takes off")
+    func trimming() {
+        let texts = [
+            "", "   ", "  a b  ", "\t\n x \r\n", "\u{200B}x\u{3000}", " \u{301}a ", "\u{FEFF} KEY=1 ", "--a-b--",
+            "\u{85}x\u{2029}",
+        ]
+        let pairs: [(ScalarSet, CharacterSet)] = [
+            (.whitespaces, .whitespaces), (.newlines, .newlines), (.whitespacesAndNewlines, .whitespacesAndNewlines),
+            (ScalarSet(charactersIn: "-"), CharacterSet(charactersIn: "-")),
+            (
+                ScalarSet.whitespaces.union(ScalarSet(charactersIn: "\u{FEFF}")),
+                CharacterSet.whitespaces.union(["\u{FEFF}"])
+            ),
+        ]
+        for text in texts {
+            for (mine, foundation) in pairs {
+                #expect(text.trimming(mine) == text.trimmingCharacters(in: foundation), "\(text.debugDescription)")
+                #expect(text.dropFirst(0).trimming(mine) == text.trimmingCharacters(in: foundation))
+            }
+        }
+    }
+
+    #if os(macOS)
+        @Test("Texts equal but for case are the ones caseInsensitiveCompare finds the same")
+        func caseInsensitive() {
+            let pairs = [
+                ("Straße", "STRASSE"), ("ﬁle", "FILE"), ("Ǆemal", "ǅemal"), ("e\u{301}", "É"), ("shop", "Shop"),
+                ("ı", "I"), ("İ", "i\u{307}"), ("σ", "ς"), ("api", "app"), ("", ""),
+            ]
+            for (left, right) in pairs {
+                #expect(left.equalsIgnoringCase(right) == (left.caseInsensitiveCompare(right) == .orderedSame))
+            }
+            // Every scalar that has a case against every scalar Foundation or the model folds it together with.
+            let cased = (UInt32(0)...0x10FFFF).compactMap(Unicode.Scalar.init).filter {
+                $0.properties.changesWhenCaseMapped || $0.properties.changesWhenCaseFolded || $0.properties.isCased
+            }
+            var groups: [String: [String]] = [:]
+            for scalar in cased.map(String.init) {
+                groups["fold " + scalar.folding(options: .caseInsensitive, locale: nil), default: []].append(scalar)
+                groups["lower " + scalar.lowercased().uppercased().lowercased(), default: []].append(scalar)
+            }
+            var differing: [String] = []
+            for group in groups.values {
+                for left in group {
+                    for right in group
+                    where left.equalsIgnoringCase(right) != (left.caseInsensitiveCompare(right) == .orderedSame) {
+                        differing.append("\(left) \(right)")
+                    }
+                }
+            }
+            #expect(differing.isEmpty, "\(differing.prefix(5))")
+        }
+    #endif
+
+    @Test("Two places round the shortest decimal half to even")
+    func twoPlaces() {
+        let expected: [(Double, String)] = [
+            (0, "0.00"), (-0.0, "-0.00"), (0.005, "0.00"), (0.015, "0.02"), (0.125, "0.12"), (1.015, "1.02"),
+            (9.995, "10.00"), (123_456.785, "123456.78"), (5e-324, "0.00"), (1e20, "100000000000000000000.00"),
+            (-3.14159, "-3.14"), (.infinity, "INF"), (-.infinity, "-INF"), (.nan, "NaN"),
+        ]
+        for (value, text) in expected {
+            #expect(value.twoPlaces == text, "\(value)")
+        }
+    }
+
+    #if os(macOS)
+        @Test("Two places are what String(format: \"%.2f\") writes")
+        func twoPlacesAsFormat() {
+            var samples: [Double] = [0.025, 0.995, 99.995, 1e-5, 1e15 + 0.5, 1e22, .greatestFiniteMagnitude]
+            var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
+            for _ in 0..<20_000 {
+                seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                let value = Double(seed >> 11) / Double(1 << 53) * [1e-3, 1, 100, 1e4, 1e9, 1e17][Int(seed % 6)]
+                samples += [value, (value * 1000).rounded() / 1000]
+            }
+            for value in samples {
+                let expected = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), value)
+                #expect(value.twoPlaces == expected, "\(value)")
+            }
+        }
+    #endif
+
+    @Test("Reset times read as DateFormatter wrote them")
+    func resetTimes() throws {
+        let now = Date(timeIntervalSince1970: 1_798_000_000)
+        let zones = try ["UTC", "Europe/Moscow", "America/New_York", "Asia/Kathmandu", "Pacific/Chatham"].map {
+            try #require(TimeZone(identifier: $0))
+        }
+        for zone in zones {
+            for step in 0..<400 {
+                let date = now.addingTimeInterval(Double(step) * 3 * 3607)
+                let ahead = date.timeIntervalSince(now)
+                let formatter = DateFormatter()
+                formatter.locale = Locale(identifier: "en_US_POSIX")
+                formatter.timeZone = zone
+                formatter.dateFormat = ahead < 24 * 3600 ? "HH:mm" : ahead <= 7 * 24 * 3600 ? "EEE HH:mm" : "MMM d"
+                #expect(StatusLineRenderer.resetTime(date, now: now, timeZone: zone) == formatter.string(from: date))
+            }
+        }
+    }
+
+    @Test("Two digits are what %02d prints")
+    func twoDigits() {
+        for number in [0, 5, 8, 12, 59, 123, -5, -12] {
+            #expect(number.twoDigits == String(format: "%02d", number))
+        }
+    }
+}

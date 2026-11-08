@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Reads and writes the files of a skill's folder besides `SKILL.md`.

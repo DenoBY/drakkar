@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// How long ago something happened, in the short form of Welcome: `now`, `5m`, `2h`, `3d`, `1w`.

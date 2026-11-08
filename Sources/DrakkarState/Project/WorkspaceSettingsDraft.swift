@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// What the Workspace settings card shows and the user typed, kept in step with the settings on disk.

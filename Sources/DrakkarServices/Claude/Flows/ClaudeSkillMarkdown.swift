@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// What Claude Code runs by itself as it loads a skill, command or agent file, and how such a file

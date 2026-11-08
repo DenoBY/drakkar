@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Finds automations and says whether each may run, for the app and the background program alike.

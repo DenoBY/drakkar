@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// What Drakkar restores on the next launch: Welcome, windows, tabs, splits and agent sessions.

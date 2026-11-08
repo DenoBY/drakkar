@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Decides whether an agent may edit a file, by its ``AgentEditScope``.

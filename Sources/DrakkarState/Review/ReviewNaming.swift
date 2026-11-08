@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Names Review shows or sends: the branch name on origin, the repository, messages for the agent.

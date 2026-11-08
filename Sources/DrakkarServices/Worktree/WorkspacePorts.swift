@@ -1,5 +1,5 @@
 import Darwin
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Tells whether ports are in use right now.

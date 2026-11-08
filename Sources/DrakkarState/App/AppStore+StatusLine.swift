@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// The context meter of a sidebar row: how full the fullest agent of the row is, from 50%.

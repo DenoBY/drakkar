@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// The SYNCED FILES section of a review target: its changed agent files, the conflicts among them and

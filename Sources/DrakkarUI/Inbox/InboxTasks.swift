@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The rows of a report's Tasks: no frame, a line between them, no numbers, as their order means nothing.

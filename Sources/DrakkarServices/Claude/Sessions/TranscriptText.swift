@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Text cleanup of Claude Code transcripts, shared by the transcript parser and the session summary.

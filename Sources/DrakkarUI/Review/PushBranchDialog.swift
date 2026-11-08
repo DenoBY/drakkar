@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Push branch of a `ws-N` workspace: its branch gets a name here and on origin, then goes there.

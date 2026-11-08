@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Which sessions the Branch filter of the Sessions list keeps.

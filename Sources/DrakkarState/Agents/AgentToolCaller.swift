@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Who calls Drakkar's tools: the agent of a project's pane, or the agent of Scratch, which is in no project.

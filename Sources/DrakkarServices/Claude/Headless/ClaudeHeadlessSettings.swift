@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// The `--settings` of a run without a terminal, which `ClaudeHeadlessRun.minimumVersion` is the first version

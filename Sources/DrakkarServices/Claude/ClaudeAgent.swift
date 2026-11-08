@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// What Claude Code's adapter tells general code: its files, where its copies go, how it locks them and

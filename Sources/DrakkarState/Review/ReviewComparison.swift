@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// What Review compares a copy with: the `Uncommitted | vs <base>` switch of its header.

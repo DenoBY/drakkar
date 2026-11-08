@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// What the `api_error` codes of `claude` mean for the person, for the codes worth more than the error's text.

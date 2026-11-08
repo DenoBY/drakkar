@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The header of the Scratch window, which is also its title bar: room for the window's buttons, the agent's mark

@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// A preset as the project's main checkout has it, for the copy list of Workspace settings.

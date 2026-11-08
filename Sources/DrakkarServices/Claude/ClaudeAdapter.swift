@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Runs Claude Code: finds `claude`, writes its hook files and starts it with them.

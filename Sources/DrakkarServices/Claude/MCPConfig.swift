@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// The file passed to `claude --mcp-config` that connects agents to Drakkar's MCP server.

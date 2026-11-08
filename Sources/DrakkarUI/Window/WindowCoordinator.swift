@@ -1,5 +1,4 @@
 import AppKit
-import DrakkarCore
 import DrakkarState
 
 /// Keeps one project window per ``WindowModel`` and shows Welcome when none is open.

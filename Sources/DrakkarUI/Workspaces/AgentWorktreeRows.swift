@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// Sizes of the worktree rows: agent copies, missing folders and EXTERNAL; the group's and the

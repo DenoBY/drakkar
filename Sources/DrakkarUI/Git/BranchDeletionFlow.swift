@@ -1,5 +1,4 @@
 import AppKit
-import DrakkarCore
 import DrakkarState
 
 /// Delete for branches picked in the Git log's tree or the branch menu: merged local ones go at once, a

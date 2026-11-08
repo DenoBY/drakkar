@@ -1,4 +1,4 @@
-import DrakkarCore
+import DrakkarModel
 
 /// Why Merge, Push or Create pull request is not offered for a workspace yet.
 ///
