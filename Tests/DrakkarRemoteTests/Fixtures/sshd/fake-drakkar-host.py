@@ -11,11 +11,14 @@ import os
 import struct
 import sys
 import time
+import uuid
 
 RPC, DATA, CREDIT, PING, PONG = 1, 2, 3, 4, 5
 
 build = sys.argv[1] if len(sys.argv) > 1 else "100"
 host_id = sys.argv[2] if len(sys.argv) > 2 else "fixture-host"
+# Each start is a new run: it remembers no requestKey results of an earlier one.
+run_id = str(uuid.uuid4())
 stdin = sys.stdin.buffer
 stdout = sys.stdout.buffer
 
@@ -60,6 +63,7 @@ while True:
             "os": "linux",
             "arch": os.uname().machine,
             "hostTime": int(time.time() * 1000),
+            "runId": run_id,
         })
     elif method == "test.echo":
         reply(request_id, message.get("params"))

@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarProtocol
 import DrakkarRemote
 import Foundation
@@ -6,6 +7,7 @@ import Testing
 /// A host in memory that answers the handshake: what `RemoteHostClient` needs to see a machine online.
 actor MemoryHost {
     let hostId = HostID(rawValue: "server-1")
+    let runId = UUID()
     private(set) var connection: FrameConnection?
     private(set) var handshakes = 0
     var refuses = false
@@ -15,7 +17,7 @@ actor MemoryHost {
     }
 
     func accept(_ transport: any HostTransport) async {
-        let connection = FrameConnection(transport: transport)
+        let connection = FrameConnection(transport: transport, role: .host, configuration: .inMemory)
         self.connection = connection
         await connection.start()
         Task {
@@ -43,7 +45,8 @@ actor MemoryHost {
                 capabilities: [],
                 os: "linux",
                 arch: "x86_64",
-                hostTime: Timestamp(rawValue: 0)
+                hostTime: Timestamp(rawValue: 0),
+                runId: runId
             )
             reply = try? RPCCoding.encode(RPCSuccess(id: id, result: result))
         } else {

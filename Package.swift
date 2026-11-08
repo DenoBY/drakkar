@@ -163,7 +163,7 @@ let appTargets: [Target] = [
     .target(name: "DrakkarRemote", dependencies: ["DrakkarProtocol"], swiftSettings: strict),
     .testTarget(
         name: "DrakkarRemoteTests",
-        dependencies: ["DrakkarProtocol", "DrakkarRemote"],
+        dependencies: ["DrakkarModel", "DrakkarProtocol", "DrakkarRemote"],
         exclude: ["Fixtures"],
         swiftSettings: strict
     ),
