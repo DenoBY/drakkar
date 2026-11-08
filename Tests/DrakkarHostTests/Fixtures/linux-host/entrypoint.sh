@@ -18,7 +18,9 @@ fi
 if [ -n "${HOST_ID:-}" ]; then
     state=/home/drakkar/.drakkar-host/state
     install -d -m 700 -o drakkar -g drakkar "$state"
-    printf '%s\n' "$HOST_ID" >"$state/host-id"
+    # As drakkar-host keeps it: the id, then the machine's id it belongs to.
+    machine=$(cat /etc/machine-id /var/lib/dbus/machine-id 2>/dev/null | grep -m 1 . || true)
+    printf '%s\n%s\n' "$HOST_ID" "$machine" >"$state/host-id"
     chown drakkar:drakkar "$state/host-id"
     chmod 600 "$state/host-id"
 fi
