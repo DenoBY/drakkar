@@ -11,14 +11,24 @@ import NIOPosix
 /// The protocol's bytes over a pair of file descriptors: the stdin and stdout of `drakkar-host proxy --stdio`,
 /// which ssh connects to the Mac.
 ///
-/// NIO reads on its event loop and hands each chunk on at once, so reading never waits for a write.
+/// NIO reads on its event loop and hands each chunk on at once, so reading never waits for a write. Only writing
+/// is paced: `send` returns once the bytes are written. Reading is not, by the protocol's design: credits pace
+/// the peer, and the host always reads what comes.
 package final class PipeTransport: HostTransport {
     package let incoming: AsyncStream<[UInt8]>
     private let channel: any Channel
+    private let modes: [Mode]
 
-    private init(incoming: AsyncStream<[UInt8]>, channel: any Channel) {
+    private init(incoming: AsyncStream<[UInt8]>, channel: any Channel, modes: [Mode]) {
         self.incoming = incoming
         self.channel = channel
+        self.modes = modes
+    }
+
+    /// A descriptor's file status flags before NIO took it.
+    private struct Mode {
+        var descriptor: Int32
+        var flags: Int32
     }
 
     /// Takes over this process's stdin and stdout.
@@ -36,7 +46,7 @@ package final class PipeTransport: HostTransport {
     ///   - output: The descriptor the bytes to the peer go to, of the same kinds.
     /// - Returns: The transport.
     /// - Throws: `PipeTransportError` when either is a regular file or the event loop refuses it.
-    package static func open(input: Int32, output: Int32) async throws(PipeTransportError) -> PipeTransport {
+    private static func open(input: Int32, output: Int32) async throws(PipeTransportError) -> PipeTransport {
         // epoll takes no regular file: NIO would fail it later with a less useful error.
         guard isStream(input), isStream(output) else { throw .notAStream }
         let copies = (input: dup(input), output: dup(output))
@@ -46,6 +56,8 @@ package final class PipeTransport: HostTransport {
             if copies.output >= 0 { POSIX.closeDescriptor(copies.output) }
             throw .unusable(failure.description)
         }
+        // A copy shares its file's mode with the original: NIO makes both non-blocking.
+        let modes = [input, output].map { Mode(descriptor: $0, flags: fcntl($0, F_GETFL)) }
         let (incoming, continuation) = AsyncStream.makeStream(of: [UInt8].self)
         do {
             let channel = try await NIOPipeBootstrap(group: MultiThreadedEventLoopGroup.singleton)
@@ -58,7 +70,7 @@ package final class PipeTransport: HostTransport {
                 }
                 .takingOwnershipOfDescriptors(input: copies.input, output: copies.output)
                 .get()
-            return PipeTransport(incoming: incoming, channel: channel)
+            return PipeTransport(incoming: incoming, channel: channel, modes: modes)
         } catch {
             // A failed bootstrap leaves the descriptors to their owner.
             POSIX.closeDescriptor(copies.input)
@@ -83,9 +95,13 @@ package final class PipeTransport: HostTransport {
         try? await channel.close().get()
     }
 
-    /// Waits until the transport is closed, by either side.
+    /// Waits until the transport is closed, by either side, and gives stdin and stdout back their mode: a
+    /// terminal left non-blocking breaks the shell that runs next on it.
     package func closed() async {
         try? await channel.closeFuture.get()
+        for mode in modes where mode.flags >= 0 {
+            _ = fcntl(mode.descriptor, F_SETFL, mode.flags)
+        }
     }
 
     private static func isStream(_ descriptor: Int32) -> Bool {

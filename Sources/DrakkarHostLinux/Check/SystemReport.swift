@@ -11,9 +11,9 @@
 
 /// What `drakkar-host check` finds on a server: the facts the Mac's setup needs and what of them falls
 /// short.
-package struct SystemReport: Codable, Hashable, Sendable {
+package struct SystemReport: Encodable, Sendable {
     /// What a server needs and lacks.
-    package enum Problem: String, Codable, Hashable, Sendable {
+    package enum Problem: String, Encodable, Sendable {
         /// `~/.drakkar-host` cannot be created or written.
         case hostFolderUnwritable
         /// Less memory than Claude Code needs.
