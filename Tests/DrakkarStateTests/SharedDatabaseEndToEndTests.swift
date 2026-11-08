@@ -1,3 +1,4 @@
+import DrakkarHostDarwin
 import DrakkarServices
 import Foundation
 import Testing
@@ -79,7 +80,7 @@ struct SharedDatabaseEndToEndTests {
 
     @Test("workspace.json appearing on disk turns the strip into Setup ready; Run setup now asks and runs it")
     func setupAppearsOnDisk() async throws {
-        let disk = try await DiskWorkspaces(fileWatcher: SystemFileWatcher())
+        let disk = try await DiskWorkspaces(fileWatcher: SystemFileWatcher(folders: FSEventsWatcher()))
         let repo = disk.repo()
         try disk.write(".env", "DATABASE_URL=postgres://localhost/shop\n", in: repo)
         let project = await disk.open(repo)

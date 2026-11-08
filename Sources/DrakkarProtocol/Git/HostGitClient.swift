@@ -489,7 +489,7 @@ package struct HostGitClient: GitClient, GitDetails {
             )
             return try await StreamedAnswer.read(Result.self, from: opened.stream)
         } catch {
-            throw error.thrownByGit
+            throw error.asThrownOnHost
         }
     }
 
@@ -511,18 +511,7 @@ package struct HostGitClient: GitClient, GitDetails {
                 return (RPCMethod<GitCall, Result>(made.method, changesState: made.changesState), made)
             }
         } catch {
-            throw error.thrownByGit
-        }
-    }
-}
-
-extension HostError {
-    /// The error as the git operation threw it on the host.
-    fileprivate var thrownByGit: any Error {
-        switch self {
-        case .git(let error): error
-        case .cancelled: CancellationError()
-        default: self
+            throw error.asThrownOnHost
         }
     }
 }

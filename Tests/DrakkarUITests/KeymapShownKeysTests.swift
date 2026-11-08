@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarHost
 import DrakkarServices
 import Testing
 
@@ -43,7 +44,7 @@ struct KeymapShownKeysTests {
     }
 
     private static func gitServices(_ bench: BenchProject) -> GitScreenServices {
-        GitScreenServices(details: bench.git, files: SystemFileReader())
+        GitScreenServices(details: bench.git, files: DiskFiles(runner: SystemProcessRunner()))
     }
 
     /// The key Commit… shows in the branch menu of `project`.

@@ -272,6 +272,34 @@ package actor HostClient {
         return try await reply(to: id, as: Result.self)
     }
 
+    /// Calls a host method with bytes too large for an RPC frame, as ``call(uploading:_:)`` does, whose
+    /// answer opens a stream the host sends, as ``open(_:_:)`` does.
+    ///
+    /// - Parameters:
+    ///   - bytes: What to upload.
+    ///   - make: The method and its params, given the id of the stream the bytes go on.
+    /// - Returns: The method's result and its stream.
+    /// - Throws: As ``call(uploading:_:)``.
+    package func open<Params, Result: OpensStream>(
+        uploading bytes: [UInt8],
+        _ make: (UInt32) -> (RPCMethod<Params, Result>, Params)
+    ) async throws(HostError) -> (result: Result, stream: InboundStream) {
+        guard case .connected(_, let compatibility) = state, let connection else { throw .offline }
+        let stream = nextUploadStream
+        nextUploadStream += 1
+        let (method, params) = make(stream)
+        guard compatibility.allows(group: method.group) else { throw .versionMismatch }
+        let id = try register(method, params, boundTo: connection)
+        for chunk in StreamedAnswer.chunks(of: bytes, on: stream) {
+            // A connection that ended fails the call, which is bound to it.
+            guard (try? await connection.write(chunk)) != nil else { break }
+        }
+        let answer = try await answer(to: id)
+        let result = try Self.decode(answer.json, as: Result.self)
+        guard let opened = answer.stream else { throw .internal }
+        return (result, opened)
+    }
+
     /// Sends a chunk of a stream the client writes: terminal input or an upload.
     ///
     /// - Parameter chunk: The chunk.

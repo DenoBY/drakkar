@@ -38,6 +38,8 @@ package actor HostEngine {
     private var clients: [ObjectIdentifier: Client] = [:]
     private let services: [String: any CallService]
     private let changes = ChangeMemory()
+    /// The journal of events clients subscribe to with `events.subscribe`.
+    private var journal: EventJournal
 
     package init(
         identity: Identity,
@@ -45,12 +47,22 @@ package actor HostEngine {
         configuration: FrameConnection.Configuration = FrameConnection.Configuration()
     ) {
         self.identity = identity
+        journal = EventJournal(hostId: identity.hostId, capacity: Self.journalCapacity)
         self.platform = platform
         self.configuration = configuration
         let git = CLIGitClient(runner: platform.processes, trash: { try platform.trash($0) }, log: platform.log)
-        let services: [any CallService] = [GitService(git: git)]
+        let files = DiskFiles(runner: platform.processes, trash: { try platform.trash($0) })
+        let services: [any CallService] = [
+            GitService(git: git),
+            FilesService(files: files, watcher: platform.watcher, watches: Watches()),
+            SearchService(files: files),
+            ReviewService(rollbacker: BlockRollbacker(git: git, files: files)),
+        ]
         self.services = Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })
     }
+
+    /// Events the journal keeps for a client that comes back: one that missed more gets a snapshot.
+    static let journalCapacity = 4096
 
     /// How many outcomes of changes the engine keeps for repeats.
     var rememberedChanges: Int {
@@ -133,6 +145,10 @@ package actor HostEngine {
             send(RPCFailure(id: id, error: RPCErrorObject(.unauthorized)), on: client.connection)
             return
         }
+        if method.hasPrefix("events.") {
+            answerEvents(id, method, message, from: key)
+            return
+        }
         guard let service = services[String(method.prefix { $0 != "." })] else {
             send(
                 RPCFailure(id: id, error: RPCErrorObject(code: RPCErrorObject.methodNotFound, message: method)),
@@ -158,6 +174,7 @@ package actor HostEngine {
                 outcome = await Self.run(call, on: service, log: log)
             }
             self.deliver(outcome, to: id, from: key)
+            if requestKey != nil, outcome.succeeded { self.publishChange(of: call) }
         }
         // A change runs to its end: a repeat of it on another connection may be waiting for its outcome.
         if requestKey == nil { clients[key]?.running[id] = task }
@@ -170,6 +187,8 @@ package actor HostEngine {
                 return .value(value)
             case .streamed(let value):
                 return .streamed(Array(try RPCCoding.encoder.encode(value)))
+            case .live(let run):
+                return .live(run)
             }
         } catch let error as HostError {
             return .failure(RPCErrorObject(error))
@@ -205,7 +224,80 @@ package actor HostEngine {
                     guard (try? await connection.write(chunk)) != nil else { return }
                 }
             }
+        case .live(let run):
+            let stream = client.nextStream
+            client.nextStream += 1
+            let live = LiveStream(id: stream, connection: connection)
+            client.live[stream] = Task {
+                await run(live)
+                self.stopped(stream, from: key)
+            }
+            clients[key] = client
+            reply(id, StreamedAnswer(streamId: stream), on: connection)
         }
+    }
+
+    private func stopped(_ stream: UInt32, from key: ObjectIdentifier) {
+        clients[key]?.live[stream] = nil
+    }
+
+    // MARK: - Events
+
+    private func answerEvents(_ id: RequestID, _ method: String, _ message: [UInt8], from key: ObjectIdentifier) {
+        guard var client = clients[key] else { return }
+        do throws(RPCErrorObject) {
+            switch method {
+            case RPCMethod.eventsSubscribe.name:
+                let params = try RPCCoding.decode(RPCRequest<EventsSubscribeParams>.self, from: message).params
+                client.topics.formUnion(params.topics)
+                clients[key] = client
+                let result: EventsSubscribeResult
+                switch journal.replay(since: params.since, topics: params.topics) {
+                case .tail(let events):
+                    result = EventsSubscribeResult(hostId: identity.hostId, head: journal.head, snapshots: nil, events: events)
+                case .snapshotNeeded:
+                    // No topic keeps state yet: its snapshot says only that the client knows nothing older.
+                    let snapshots = params.topics.map { TopicSnapshot(topic: $0, payload: .null) }
+                    result = EventsSubscribeResult(hostId: identity.hostId, head: journal.head, snapshots: snapshots, events: [])
+                }
+                reply(id, result, on: client.connection)
+            case RPCMethod.eventsUnsubscribe.name:
+                let params = try RPCCoding.decode(RPCRequest<EventsUnsubscribeParams>.self, from: message).params
+                client.topics.subtract(params.topics)
+                clients[key] = client
+                reply(id, Empty(), on: client.connection)
+            default:
+                throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: method)
+            }
+        } catch {
+            send(RPCFailure(id: id, error: error), on: client.connection)
+        }
+    }
+
+    /// Adds an event to the journal and sends it to every client subscribed to its topic.
+    private func publish(_ topic: EventTopic, key: String, kind: String) {
+        let event = journal.append(topic: topic, key: key, kind: kind, payload: .null, at: Timestamp(Date()))
+        guard let json = try? RPCCoding.encode(RPCNotification(method: RPCNotificationMethod.event.name, params: event))
+        else { return }
+        for client in clients.values where client.topics.contains(topic) {
+            try? client.connection.sendRPC(json)
+        }
+    }
+
+    /// Tells the subscribers of `git` that a change the host ran may have moved a repository's status: a
+    /// `git.*` change or Review's rollback of blocks. Edits made past the host, as an agent's in its
+    /// terminal, reach clients through `files.watch`.
+    private func publishChange(of call: HostCall) {
+        let repository: URL? =
+            if call.method.hasPrefix("git.") {
+                (try? call.params(GitCall.self))?.repository
+            } else if call.method == ReviewCall.rollbackHunk {
+                (try? call.params(BlockRollbackRequest.self))?.repository
+            } else {
+                nil
+            }
+        guard let repository else { return }
+        publish(.git, key: repository.path(percentEncoded: false), kind: call.method)
     }
 
     private func handshake() -> InitializeResult {
@@ -242,6 +334,9 @@ package actor HostEngine {
         for task in client.running.values {
             task.cancel()
         }
+        for task in client.live.values {
+            task.cancel()
+        }
         let end = await client.connection.ended()
         switch end {
         case .closed, .transportClosed:
@@ -261,6 +356,10 @@ private struct Client {
     var nextStream: UInt32 = 1
     /// Reads under way, which `$/cancel` stops.
     var running: [RequestID: Task<Void, Never>] = [:]
+    /// The event topics the client subscribed to.
+    var topics: Set<EventTopic> = []
+    /// Streams that stay open after their answer, by id: they stop when the connection ends.
+    var live: [UInt32: Task<Void, Never>] = [:]
 }
 
 /// The `requestKey` of a request, read without its params.

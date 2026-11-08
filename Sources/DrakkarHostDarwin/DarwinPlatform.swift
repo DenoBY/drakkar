@@ -12,6 +12,7 @@ package struct DarwinPlatform: HostPlatform {
     package let system: HostSystem
     package let log: any HostLog
     package let processes: any ProcessRunner
+    package let watcher: any FolderWatcher
     private let moveToTrash: Trash
 
     /// The Finder's Trash of the item's volume.
@@ -25,10 +26,16 @@ package struct DarwinPlatform: HostPlatform {
     ///   - processes: The app's process runner, which the engine shares: the same environment and the same
     ///     way of stopping what it starts.
     ///   - trash: Where removed items go; a scenario passes its own.
-    package init(processes: any ProcessRunner, trash: @escaping Trash = finderTrash) {
+    ///   - watcher: Follows folders; FSEvents unless a test passes its own.
+    package init(
+        processes: any ProcessRunner,
+        trash: @escaping Trash = finderTrash,
+        watcher: any FolderWatcher = FSEventsWatcher()
+    ) {
         system = HostSystem(os: "macos", arch: Self.machine())
         log = DarwinLog(logger: Logger(subsystem: "dev.drakkar", category: "host"))
         self.processes = processes
+        self.watcher = watcher
         moveToTrash = trash
     }
 

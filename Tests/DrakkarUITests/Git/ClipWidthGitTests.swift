@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarHost
 import DrakkarServices
 import Testing
 
@@ -27,7 +28,7 @@ struct ClipWidthGitTests {
         try await project.run(["add", "src"])
         let store = CommitStore(
             project: project.store,
-            services: GitScreenServices(details: project.git, files: SystemFileReader()),
+            services: GitScreenServices(details: project.git, files: DiskFiles(runner: SystemProcessRunner())),
             allFiles: false,
             message: nil
         )

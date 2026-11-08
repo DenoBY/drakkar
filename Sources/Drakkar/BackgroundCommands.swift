@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -37,7 +38,7 @@ enum BackgroundCommands {
             let server = AutomationMCPServer(
                 runID: runID,
                 folder: folder,
-                catalog: FileAutomationCatalog(folder: folder, watcher: SystemFileWatcher()),
+                catalog: FileAutomationCatalog(folder: folder, watcher: SystemFileWatcher(folders: FSEventsWatcher())),
                 connections: connections,
                 appIsRunning: { InstanceLock.isHeld(folder) },
                 wakeApp: { await wakeApp(processes, environment) },
@@ -73,7 +74,7 @@ enum BackgroundCommands {
         _ processes: SystemProcessRunner,
         _ environment: [String: String]
     ) async -> Int32 {
-        let watcher = SystemFileWatcher()
+        let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let locator = LoginShellClaudeLocator(runner: processes)
         let adapters = AgentAdapterSet([
             ClaudeAdapter(

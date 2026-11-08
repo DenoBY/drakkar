@@ -15,6 +15,8 @@ package protocol HostPlatform: Sendable {
     var log: any HostLog { get }
     /// Starts the programs the engine runs: git and the like.
     var processes: any ProcessRunner { get }
+    /// Follows folders for `files.watch`: FSEvents on macOS, inotify on Linux.
+    var watcher: any FolderWatcher { get }
 
     /// Moves an item to the machine's trash, from which the user can take it back.
     ///

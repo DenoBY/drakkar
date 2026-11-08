@@ -200,6 +200,14 @@ package enum GitCall: Codable, Hashable, Sendable {
         }
     }
 
+    /// The working copy the call runs in: its `repository`, or the `folder` of a call that makes one.
+    package var repository: URL? {
+        guard let payload = Mirror(reflecting: self).children.first?.value else { return nil }
+        if let url = payload as? URL { return url }
+        return Mirror(reflecting: payload).children
+            .first { $0.label == "repository" || $0.label == "folder" }?.value as? URL
+    }
+
     /// Whether the call changes the repository: it carries a `requestKey`, and the host runs it once.
     package var changesState: Bool {
         switch self {

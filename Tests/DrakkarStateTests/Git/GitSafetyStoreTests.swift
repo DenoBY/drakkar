@@ -1,3 +1,4 @@
+import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -385,7 +386,7 @@ struct GitSafetyStoreTests {
 
         let commit = CommitStore(
             project: pushed.project,
-            services: GitScreenServices(details: pushed.disk.client, files: SystemFileReader()),
+            services: GitScreenServices(details: pushed.disk.client, files: DiskFiles(runner: SystemProcessRunner())),
             allFiles: false,
             message: nil
         )
@@ -462,7 +463,7 @@ struct GitSafetyStoreTests {
 
         let store = CommitStore(
             project: pushed.project,
-            services: GitScreenServices(details: pushed.disk.client, files: SystemFileReader()),
+            services: GitScreenServices(details: pushed.disk.client, files: DiskFiles(runner: SystemProcessRunner())),
             allFiles: false,
             message: "Merge topic"
         )

@@ -29,6 +29,10 @@ package enum HostError: Error, Hashable, Sendable {
     case outcomeUnknown
     /// Git refused or failed on the host, as `GitError` tells: the client shows it as it would a local one.
     case git(GitError)
+    /// A file operation failed on the host, as `ProjectFilesError` tells.
+    case files(ProjectFilesError)
+    /// Review's rollback of blocks failed on the host, as `BlockRollbackError` tells.
+    case rollback(BlockRollbackError)
 
     /// The kind on the wire.
     package var kind: String {
@@ -45,6 +49,8 @@ package enum HostError: Error, Hashable, Sendable {
         case .internal: "internal"
         case .outcomeUnknown: "outcomeUnknown"
         case .git: "git"
+        case .files: "files"
+        case .rollback: "rollback"
         }
     }
 
@@ -63,13 +69,15 @@ package enum HostError: Error, Hashable, Sendable {
         case .internal: -32009
         case .outcomeUnknown: -32010
         case .git: -32011
+        case .files: -32012
+        case .rollback: -32013
         }
     }
 }
 
 extension HostError: Codable {
     private enum CodingKeys: String, CodingKey {
-        case kind, reason, git
+        case kind, reason, git, files, rollback
     }
 
     package init(from decoder: any Decoder) throws {
@@ -79,6 +87,8 @@ extension HostError: Codable {
         case "busy": self = .busy(try container.decode(BusyReason.self, forKey: .reason))
         case "refused": self = .refused(try container.decode(RefusalReason.self, forKey: .reason))
         case "git": self = .git(try container.decode(GitError.self, forKey: .git))
+        case "files": self = .files(try container.decode(ProjectFilesError.self, forKey: .files))
+        case "rollback": self = .rollback(try container.decode(BlockRollbackError.self, forKey: .rollback))
         default:
             guard let error = Self.withoutFields.first(where: { $0.kind == kind }) else {
                 throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "kind \(kind)")
@@ -99,6 +109,8 @@ extension HostError: Codable {
         case .busy(let reason): try container.encode(reason, forKey: .reason)
         case .refused(let reason): try container.encode(reason, forKey: .reason)
         case .git(let error): try container.encode(error, forKey: .git)
+        case .files(let error): try container.encode(error, forKey: .files)
+        case .rollback(let error): try container.encode(error, forKey: .rollback)
         default: break
         }
     }
@@ -127,6 +139,20 @@ extension HostError {
 
         package init(rawValue: String) {
             self.rawValue = rawValue
+        }
+    }
+}
+
+extension HostError {
+    /// The error as the operation threw it on the host: a `GitError`, `ProjectFilesError` or
+    /// `BlockRollbackError` as is, a cancelled call as `CancellationError`, anything else as itself.
+    package var asThrownOnHost: any Error {
+        switch self {
+        case .git(let error): error
+        case .files(let error): error
+        case .rollback(let error): error
+        case .cancelled: CancellationError()
+        default: self
         }
     }
 }

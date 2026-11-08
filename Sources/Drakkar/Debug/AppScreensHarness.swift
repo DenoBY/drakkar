@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
@@ -66,7 +67,7 @@ final class AppScreensHarness {
         let runner = SystemProcessRunner()
         let thisMac = AppDelegate.makeThisMac()
         let git = HostGitClient(client: thisMac.client)
-        let watcher = SystemFileWatcher()
+        let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let locator: any AgentLocator =
             state == "firstrun-missing" ? MissingClaude() : LoginShellClaudeLocator(runner: runner)
         homes = SandboxHomes(root: url)

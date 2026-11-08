@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarServices
 import Foundation
 
@@ -82,7 +83,11 @@ extension FilesStore {
         for folder in folders {
             let url = folder.isEmpty ? copy : copy.appending(path: folder, directoryHint: .isDirectory)
             do {
-                results[folder] = .entries(try await files.entries(of: url))
+                // The host lists a folder in its own order; the tree sorts as Finder does.
+                let entries = try await files.entries(of: url)
+                results[folder] = .entries(
+                    entries.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+                )
             } catch {
                 results[folder] = .unreadable
             }

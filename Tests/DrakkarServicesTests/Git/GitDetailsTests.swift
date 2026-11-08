@@ -184,7 +184,7 @@ struct GitDetailsTests {
     func fileReader() async throws {
         let repo = try await TempRepository()
         try repo.write("big.txt", "0123456789")
-        let reader = SystemFileReader()
+        let reader = DiskFiles(runner: TempRepository.runner)
         #expect(await reader.read(repo.url.appending(path: "big.txt"), limit: 4) == Data("0123".utf8))
         #expect(await reader.read(repo.url.appending(path: "none.txt"), limit: 4) == nil)
     }

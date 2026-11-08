@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
@@ -52,7 +53,8 @@ final class AgentWorkspacesHarness {
             settings: HarnessSettings(settings),
             appState: HarnessAppState(),
             notifier: HarnessNotifier(),
-            fileWatcher: SystemFileWatcher(),
+            fileWatcher: SystemFileWatcher(folders: FSEventsWatcher()),
+            folderWatcher: HostFolderWatcher(client: thisMac.client),
             files: SystemFileProbe(),
             inventory: homes.inventory(git: git),
         )
@@ -60,13 +62,13 @@ final class AgentWorkspacesHarness {
         let pool = TerminalPool(app: terminalApp, store: store)
         hooks = WindowHooks()
         coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)
-        let files = SystemProjectFiles(runner: runner)
-        let blocks = BlockRollbacker(git: git, files: files)
+        let files = HostProjectFiles(client: thisMac.client)
+        let blocks = HostBlockRollbacker(client: thisMac.client)
         center = ReviewCenter(
             services: ReviewServices(
                 github: HarnessGitHub(mode: "ready"),
                 trash: { try await files.trash($0) },
-                readFile: AppDelegate.readFile,
+                readFile: { try await files.contents(of: $0) },
                 fileSize: { try await files.size(of: $0) },
                 rollBackBlocks: { try await blocks.rollBack($0) }
             )

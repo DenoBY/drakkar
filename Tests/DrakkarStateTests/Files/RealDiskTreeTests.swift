@@ -51,7 +51,7 @@ struct RealDiskTreeTests {
         let harness = Harness(root: root, client: git)
         let project = await harness.open()
         let services = FilesServices(
-            files: SystemProjectFiles(runner: Self.runner),
+            files: DiskFiles(runner: Self.runner),
             languageServers: { _ in NoLanguageServers() }
         )
         let store = FilesStore(project: project, services: services)
@@ -88,7 +88,7 @@ struct RealDiskTreeTests {
         let harness = Harness(root: root, client: CLIGitClient(runner: Self.runner))
         let project = await harness.open()
         let services = FilesServices(
-            files: SystemProjectFiles(runner: Self.runner),
+            files: DiskFiles(runner: Self.runner),
             languageServers: { _ in NoLanguageServers() }
         )
         let store = FilesStore(project: project, services: services)

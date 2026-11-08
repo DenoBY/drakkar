@@ -1,4 +1,5 @@
 import DrakkarProtocol
+import Synchronization
 
 #if canImport(FoundationEssentials)
     import FoundationEssentials
@@ -25,6 +26,9 @@ enum CallReply: Sendable {
     case value(any Codable & Sendable)
     /// On a stream the RPC answer names (`StreamedAnswer`): a result that can outgrow an RPC frame.
     case streamed(any Encodable & Sendable)
+    /// On a stream the RPC answer names that stays open: `run` writes to it until it returns, the client
+    /// stops it, or the connection ends, which cancel it.
+    case live(@Sendable (LiveStream) async -> Void)
 }
 
 /// A call a client made, as a service sees it.
@@ -46,6 +50,19 @@ struct HostCall: Sendable {
     /// - Throws: `HostError.offline` when the connection ends first, `RPCErrorObject` with `invalidParams` when
     ///   the bytes do not decode as `type`.
     func upload<Upload: Decodable>(_ stream: UInt32, as type: Upload.Type) async throws -> Upload {
+        let bytes = try await upload(stream)
+        do {
+            return try RPCCoding.decoder.decode(type, from: Data(bytes))
+        } catch {
+            throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "invalid upload")
+        }
+    }
+
+    /// Reads the bytes the client uploads for the call on `stream`, to its `end`, as they are: the bytes of a
+    /// file go up raw.
+    ///
+    /// - Throws: `HostError.offline` when the connection ends first.
+    func upload(_ stream: UInt32) async throws -> [UInt8] {
         let inbound = await connection.inboundStream(stream)
         var bytes: [UInt8] = []
         do {
@@ -56,10 +73,38 @@ struct HostCall: Sendable {
         } catch {
             throw HostError.offline
         }
-        do {
-            return try RPCCoding.decoder.decode(type, from: Data(bytes))
-        } catch {
-            throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "invalid upload")
+        return bytes
+    }
+}
+
+/// A stream the host keeps sending on after the answer that opened it, such as a watch of a folder.
+final class LiveStream: Sendable {
+    let id: UInt32
+    private let connection: FrameConnection
+    private let offset = Mutex<UInt64>(0)
+
+    init(id: UInt32, connection: FrameConnection) {
+        self.id = id
+        self.connection = connection
+    }
+
+    /// Sends `bytes`, waiting while the client has more than a window unconfirmed.
+    ///
+    /// - Throws: When the connection ended, or `CancellationError` when the stream was stopped.
+    func write(_ bytes: [UInt8]) async throws {
+        for piece in stride(from: 0, to: bytes.count, by: DataChunk.maximumBytes) {
+            let slice = Array(bytes[piece..<min(piece + DataChunk.maximumBytes, bytes.count)])
+            let at = offset.withLock { offset in
+                defer { offset += UInt64(slice.count) }
+                return offset
+            }
+            try await connection.write(DataChunk(stream: id, offset: at, flags: [], bytes: slice))
         }
+    }
+
+    /// Ends the stream: its `end` goes out without waiting, so a stopped stream ends at once.
+    func finish() {
+        let at = offset.withLock { $0 }
+        try? connection.send(DataChunk(stream: id, offset: at, flags: .end, bytes: []))
     }
 }

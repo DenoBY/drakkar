@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
@@ -86,7 +87,8 @@ final class ReviewHarness {
             settings: HarnessSettings(state == "final" ? Self.finalSettings : Settings()),
             appState: HarnessAppState(),
             notifier: HarnessNotifier(),
-            fileWatcher: SystemFileWatcher(),
+            fileWatcher: SystemFileWatcher(folders: FSEventsWatcher()),
+            folderWatcher: HostFolderWatcher(client: thisMac.client),
             files: SystemFileProbe(),
             inventory: homes.inventory(git: git),
         )
@@ -94,20 +96,20 @@ final class ReviewHarness {
         let pool = TerminalPool(app: terminalApp, store: store)
         hooks = WindowHooks()
         // The Git log of the gitlog state, and Commit for your branch.
-        gitFeature = GitFeature(services: GitScreenServices(details: git, files: SystemFileReader()))
+        gitFeature = GitFeature(services: GitScreenServices(details: git, files: HostProjectFiles(client: thisMac.client)))
         gitFeature.install(in: hooks)
         coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)
         let gh = HarnessGitHub(
             mode: environment["DRAKKAR_GH"]
                 ?? (state == "prsignedout" ? "signedout" : (state == "prmissing" ? "missing" : "ready"))
         )
-        let files = SystemProjectFiles(runner: runner)
-        let blocks = BlockRollbacker(git: git, files: files)
+        let files = HostProjectFiles(client: thisMac.client)
+        let blocks = HostBlockRollbacker(client: thisMac.client)
         center = ReviewCenter(
             services: ReviewServices(
                 github: gh,
                 trash: { try await files.trash($0) },
-                readFile: AppDelegate.readFile,
+                readFile: { try await files.contents(of: $0) },
                 fileSize: { try await files.size(of: $0) },
                 rollBackBlocks: { try await blocks.rollBack($0) }
             )

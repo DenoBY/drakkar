@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 import Testing
 
@@ -6,7 +7,7 @@ import Testing
 
 @Suite("ProjectFiles", .enabled(if: TempRepository.gitAvailable, "git is not installed"))
 struct ProjectFilesTests {
-    let files = SystemProjectFiles(runner: TempRepository.runner)
+    let files = DiskFiles(runner: TempRepository.runner)
 
     @Test("A repository lists tracked and new files; ignored folders come as one entry")
     func listing() async throws {
@@ -198,11 +199,11 @@ struct ProjectFilesTests {
 
     @Test("Pathspecs for a folder and a mask")
     func pathspecs() {
-        #expect(SystemProjectFiles.pathspecs(folder: nil, mask: nil).isEmpty)
-        #expect(SystemProjectFiles.pathspecs(folder: "daemon/", mask: nil) == [":(top,literal)daemon"])
-        #expect(SystemProjectFiles.pathspecs(folder: nil, mask: "*.py") == [":(top,glob)**/*.py"])
-        #expect(SystemProjectFiles.pathspecs(folder: "a b", mask: "*.md") == [":(top,glob)a b/**/*.md"])
-        #expect(SystemProjectFiles.pathspecs(folder: "a[1]*", mask: "*.md") == [#":(top,glob)a\[1\]\*/**/*.md"#])
+        #expect(DiskFiles.pathspecs(folder: nil, mask: nil).isEmpty)
+        #expect(DiskFiles.pathspecs(folder: "daemon/", mask: nil) == [":(top,literal)daemon"])
+        #expect(DiskFiles.pathspecs(folder: nil, mask: "*.py") == [":(top,glob)**/*.py"])
+        #expect(DiskFiles.pathspecs(folder: "a b", mask: "*.md") == [":(top,glob)a b/**/*.md"])
+        #expect(DiskFiles.pathspecs(folder: "a[1]*", mask: "*.md") == [#":(top,glob)a\[1\]\*/**/*.md"#])
     }
 
     @Test("A file past the limit is measured, not read, and a write never replaces it")
@@ -308,8 +309,8 @@ struct ProjectFilesTests {
         await #expect(throws: ProjectFilesError.failed("permission denied")) {
             _ = try await files.write(Data("mine\n".utf8), to: file, ifUnchangedFrom: .bytes(Data("base\n".utf8)))
         }
-        #expect(SystemProjectFiles.writeFailure(CocoaError(.fileWriteOutOfSpace)) == "the disk is full")
-        #expect(SystemProjectFiles.writeFailure(POSIXError(.EROFS)) == "the disk is read-only")
+        #expect(DiskFiles.writeFailure(CocoaError(.fileWriteOutOfSpace)) == "the disk is full")
+        #expect(DiskFiles.writeFailure(POSIXError(.EROFS)) == "the disk is read-only")
     }
 
     @Test("Find in files stops reading at the line limit")
@@ -326,7 +327,7 @@ struct ProjectFilesTests {
         #expect(lines.allSatisfy { $0.text == "hit" })
     }
 
-    @Test("A folder reads sorted, without .git and .DS_Store; links show their target and loops are found")
+    @Test("A folder reads without .git and .DS_Store, in any order; links show their target and loops are found")
     func folderEntries() async throws {
         let folder = try await TempRepository()
         try folder.write("b.txt", "b\n")
@@ -342,7 +343,7 @@ struct ProjectFilesTests {
             withDestinationPath: "src"
         )
         let root = try await files.entries(of: folder.url)
-        #expect(root.map(\.name) == ["b.txt", "shared", "src"])
+        #expect(Set(root.map(\.name)) == ["b.txt", "shared", "src"])
         #expect(root.first { $0.name == "shared" } == FolderEntry(name: "shared", isFolder: true, link: "src"))
         let src = try await files.entries(of: folder.url.appending(path: "src"))
         #expect(src.first { $0.name == "up" } == FolderEntry(name: "up", isFolder: true, link: "..", isLoop: true))

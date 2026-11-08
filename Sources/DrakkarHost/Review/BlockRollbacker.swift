@@ -1,73 +1,13 @@
 import DrakkarModel
-import Foundation
 
-/// What rolling back blocks of changes of one file asks for.
-package struct BlockRollbackRequest: Sendable, Hashable {
-    /// The working copy.
-    package var repository: URL
-    /// The file, relative to the working copy.
-    package var path: String
-    /// The file's path at `revision`: its old path when it was renamed.
-    package var basePath: String
-    /// What the blocks go back to: the commit HEAD was at when the diff was read, or the commit a
-    /// workspace left main at.
-    package var revision: String
-    /// Blocks of the diff from `revision` to the file on disk.
-    package var blocks: [ChangeBlock]
-    /// The lines of the file the diff was made from; the disk must still hold them.
-    package var expectedLines: [String]
-    /// The old lines the diff showed, by zero-based index (``FileDiff/oldSideLines``); `revision` must
-    /// still hold them.
-    package var expectedBaseLines: [Int: String]
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
-    package init(
-        repository: URL,
-        path: String,
-        basePath: String,
-        revision: String,
-        blocks: [ChangeBlock],
-        expectedLines: [String],
-        expectedBaseLines: [Int: String]
-    ) {
-        self.repository = repository
-        self.path = path
-        self.basePath = basePath
-        self.revision = revision
-        self.blocks = blocks
-        self.expectedLines = expectedLines
-        self.expectedBaseLines = expectedBaseLines
-    }
-}
-
-/// How rolling back blocks of changes ended.
-package enum BlockRollbackOutcome: Sendable, Hashable {
-    /// What a rollback did to the index.
-    package enum Index: Sendable, Hashable {
-        /// Nothing of the blocks was staged.
-        case untouched
-        /// The staged blocks went back too, so they do not come back with the next commit.
-        case rolledBack
-        /// A staged version of the lines differs from the one on disk that went back; it stays staged.
-        case keptStaged
-    }
-
-    /// The file was written; `index` says what became of the staged version.
-    case rolledBack(index: Index)
-    /// Nothing was written: the file on disk, or the version it goes back to, is no longer the one the
-    /// diff was made from.
-    case changedOnDisk
-}
-
-/// Why rolling back blocks of changes failed.
-package enum BlockRollbackError: Error, Sendable, Hashable {
-    /// The revision has no such file, so there is nothing to go back to.
-    case missingBase(path: String, revision: String)
-    /// The file on disk was rolled back, but writing the index failed; `reason` is git's.
-    case indexNotUpdated(path: String, reason: String)
-}
-
-/// Rolls blocks of changes of one file back to a revision, the rest of the file as it is: Review's ↶,
-/// as familiar's `_revert_hunk` (`review.py`).
+/// Rolls blocks of changes of one file back to a revision, the rest of the file as it is: Review's ↶ on the
+/// host of the file's machine (`review.rollbackHunk`), as familiar's `_revert_hunk` (`review.py`).
 package struct BlockRollbacker: Sendable {
     private let git: any GitClient
     private let files: any ProjectFiles
@@ -93,13 +33,13 @@ package struct BlockRollbacker: Sendable {
         let file = request.repository.appending(path: request.path)
         // The diff is a snapshot and the file is live: claude or the editor may have written it since.
         guard case .bytes(let current) = try await files.snapshot(file, readingAtMost: .max),
-            let text = String(data: current, encoding: .utf8),
+            let text = String(bytes: current, encoding: .utf8),
             DiffDocument.lines(of: text) == request.expectedLines
         else { return .changedOnDisk }
         let repository = request.repository
         guard let old = try await git.checkoutContents(request.basePath, at: .ref(request.revision), in: repository)
         else { throw BlockRollbackError.missingBase(path: request.basePath, revision: request.revision) }
-        let oldLines = String(data: old, encoding: .utf8).map(DiffDocument.lines(of:)) ?? []
+        let oldLines = String(bytes: old, encoding: .utf8).map(DiffDocument.lines(of:)) ?? []
         guard
             BlockRollback.fits(
                 request.blocks,

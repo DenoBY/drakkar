@@ -676,7 +676,7 @@ struct AutomationRunnerTests {
         #expect(run.status == .running)
 
         let output = fixture.runs.outputFile(of: run)
-        var chunks = SystemFileWatcher().appends(to: output, from: 0).makeAsyncIterator()
+        var chunks = SystemFileWatcher(folders: FakeFileWatcher()).appends(to: output, from: 0).makeAsyncIterator()
         #expect(fixture.runs.output(of: run).isEmpty)
         speak.continuation.finish()
         #expect(try await chunks.next() == .appended(Data("first words\n".utf8), offset: 0))

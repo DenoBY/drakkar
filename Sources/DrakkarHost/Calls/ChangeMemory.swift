@@ -64,5 +64,14 @@ enum CallOutcome: Sendable {
     case value(any Codable & Sendable)
     /// The result's JSON, for a stream.
     case streamed([UInt8])
+    /// A stream that stays open, written by its run.
+    case live(@Sendable (LiveStream) async -> Void)
     case failure(RPCErrorObject)
+}
+
+extension CallOutcome {
+    /// Whether the call did what it was asked.
+    var succeeded: Bool {
+        if case .failure = self { false } else { true }
+    }
 }

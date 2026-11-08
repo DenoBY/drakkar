@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
@@ -41,7 +42,7 @@ final class SessionsHarness {
         let runner = SystemProcessRunner()
         let thisMac = AppDelegate.makeThisMac()
         let git = HostGitClient(client: thisMac.client)
-        let watcher = SystemFileWatcher()
+        let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let sample = TranscriptBoardSample.items + (state == "notices" ? TranscriptBoardSample.notices : [])
         let sessions: any SessionStore =
             realRoot == nil

@@ -7,7 +7,7 @@ import Testing
 @testable import DrakkarState
 
 /// `FileProbe` on the real disk.
-private struct DiskFiles: FileProbe {
+private struct DiskProbe: FileProbe {
     func kind(of url: URL) -> FileKind? {
         var isFolder: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isFolder) else {
@@ -74,7 +74,7 @@ private final class DiskRepository {
                 appState: FakeAppState(),
                 notifier: FakeNotifier(),
                 fileWatcher: FakeWatcher(),
-                files: DiskFiles(),
+                files: DiskProbe(),
                 environment: [:],
                 inventory: GitWorktreeInventory(
                     git: client,
@@ -127,7 +127,7 @@ private final class DiskRepository {
     }
 
     var services: GitScreenServices {
-        GitScreenServices(details: client, files: SystemFileReader())
+        GitScreenServices(details: client, files: DiskFiles(runner: SystemProcessRunner()))
     }
 }
 

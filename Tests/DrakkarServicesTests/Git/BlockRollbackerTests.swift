@@ -10,7 +10,7 @@ struct BlockRollbackerTests {
     private let git = TempRepository.client
     private let rollbacker = BlockRollbacker(
         git: TempRepository.client,
-        files: SystemProjectFiles(runner: TempRepository.runner)
+        files: DiskFiles(runner: TempRepository.runner)
     )
 
     /// `one` … `six` committed; the work tree has `TWO` and `FIVE` in two hunks of no context.

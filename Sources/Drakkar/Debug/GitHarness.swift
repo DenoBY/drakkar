@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarHostDarwin
 import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
@@ -42,7 +43,7 @@ final class GitHarness {
         let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
         let thisMac = AppDelegate.makeThisMac { _ = try trash($0) }
         let git = HostGitClient(client: thisMac.client)
-        let watcher = SystemFileWatcher()
+        let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let homes = SandboxHomes(root: root)
         store = AppStore(
             services: StoreServices(
@@ -68,7 +69,7 @@ final class GitHarness {
             ),
             thisMac: thisMac
         )
-        feature = GitFeature(services: GitScreenServices(details: git, files: SystemFileReader()))
+        feature = GitFeature(services: GitScreenServices(details: git, files: HostProjectFiles(client: thisMac.client)))
         feature.install(in: hooks)
         coordinator = WindowCoordinator(store: store, pool: TerminalPool(app: terminalApp, store: store), hooks: hooks)
     }

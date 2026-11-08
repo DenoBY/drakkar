@@ -92,7 +92,7 @@ final class WindowHarness {
         backlog = BacklogMode(hooks: hooks)
         hooks.backlog = backlog
         if state == "multi-branch" || state == "multi-log" {
-            let feature = GitFeature(services: GitScreenServices(details: DemoGitDetails(), files: SystemFileReader()))
+            let feature = GitFeature(services: GitScreenServices(details: DemoGitDetails(), files: DemoFileReader()))
             feature.install(in: hooks)
             gitFeature = feature
         } else {
@@ -2186,6 +2186,11 @@ private struct DemoNotifier: Notifier {
     func clear(tabID: String) async {}
     func refreshPending() async {}
     func pendingCounts() async -> AsyncStream<Int> { AsyncStream { $0.yield(0) } }
+}
+
+/// No files outside a repository: the demo's Git log has none untracked.
+private struct DemoFileReader: FileReader {
+    func read(_ file: URL, limit: Int) async -> Data? { nil }
 }
 
 private struct DemoWatcher: FileWatcher {

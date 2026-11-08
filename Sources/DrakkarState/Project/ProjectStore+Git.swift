@@ -328,7 +328,7 @@ extension ProjectStore {
             updateFolderWatches()
             return
         }
-        let changes = services.fileWatcher.changes(under: project.root, latency: Self.watchLatency)
+        let changes = services.folderWatcher.changes(under: project.root, latency: Self.watchLatency)
         watchTask = Task { [weak self] in
             for await events in changes {
                 guard let self else { return }

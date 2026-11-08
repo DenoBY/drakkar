@@ -216,7 +216,7 @@ package final class FilesStore {
             watchTasks[key] = nil
         }
         for (key, root) in wanted where watchTasks[key] == nil {
-            let changes = services.fileWatcher.changes(under: root, latency: .milliseconds(200))
+            let changes = services.folderWatcher.changes(under: root, latency: .milliseconds(200))
             watchTasks[key] = Task { [weak self] in
                 for await events in changes {
                     guard let self else { return }
