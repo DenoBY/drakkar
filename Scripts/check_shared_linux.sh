@@ -17,10 +17,13 @@ if [ "$(uname -s)" != Linux ]; then
     exit 2
 fi
 
-swift test
+# The versions Package.resolved pins, and imports only of declared dependencies, as on macOS.
+set -- --force-resolved-versions --explicit-target-dependency-import-check error
+swift test "$@"
 
 scratch=.build/static
-swift build -c release --swift-sdk "$(uname -m)-swift-linux-musl" --scratch-path "$scratch" --product DrakkarSharedProbe
+swift build "$@" -c release --swift-sdk "$(uname -m)-swift-linux-musl" --scratch-path "$scratch" \
+    --product DrakkarSharedProbe
 autolink=$(find "$scratch" -name DrakkarSharedProbe.autolink | head -1)
 if [ -z "$autolink" ]; then
     echo "No autolink file of DrakkarSharedProbe under $scratch." >&2
@@ -33,7 +36,7 @@ if grep -qxE -- '-l(Foundation|FoundationInternationalization|_FoundationICU)' "
     exit 1
 fi
 
-binary="$(swift build -c release --swift-sdk "$(uname -m)-swift-linux-musl" --scratch-path "$scratch" \
+binary="$(swift build "$@" -c release --swift-sdk "$(uname -m)-swift-linux-musl" --scratch-path "$scratch" \
     --show-bin-path)/DrakkarSharedProbe"
 llvm-objcopy --strip-all "$binary" "$scratch/DrakkarSharedProbe-stripped"
 echo "Probe size after strip: $(wc -c <"$scratch/DrakkarSharedProbe-stripped") bytes"
