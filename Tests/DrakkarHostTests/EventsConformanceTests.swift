@@ -1,0 +1,55 @@
+import DrakkarHost
+import DrakkarModel
+import DrakkarProtocol
+import Foundation
+import Testing
+
+/// `events.subscribe` and the `git` topic: what every host's journal does the same.
+extension HostConformanceTests {
+    @Test(arguments: HostKind.allCases)
+    func gitTopicTellsOfAChangeTheHostRan(kind: HostKind) async throws {
+        let host = kind.start()
+        let client = client(of: host)
+        try await client.connect(over: try await host.connect())
+        let git = HostGitClient(client: client)
+        let fixture = try await repository(with: git)
+        var deliveries = await client.events([.git]).makeAsyncIterator()
+        // A client with nothing yet starts from the topics' snapshot.
+        guard case .snapshot(let hostId, _, let snapshots) = try await deliveries.next() else {
+            Issue.record("No snapshot first")
+            return
+        }
+        #expect(hostId == host.identity.hostId)
+        #expect(snapshots.map(\.topic) == [.git])
+        try fixture.write("b.txt", "b\n")
+        try await git.add(paths: ["b.txt"], in: fixture.repository)
+        guard case .event(let event) = try await deliveries.next() else {
+            Issue.record("No event of the change")
+            return
+        }
+        #expect(event.topic == .git)
+        #expect(event.kind == "git.add")
+        #expect(event.key == fixture.repository.path(percentEncoded: false))
+    }
+
+    @Test(arguments: HostKind.allCases)
+    func subscriberComingBackGetsWhatItMissed(kind: HostKind) async throws {
+        let host = kind.start()
+        let first = client(of: host)
+        try await first.connect(over: try await host.connect())
+        let git = HostGitClient(client: first)
+        let fixture = try await repository(with: git)
+        var deliveries = await first.events([.git]).makeAsyncIterator()
+        let start = try #require(try await deliveries.next())
+        try fixture.write("c.txt", "c\n")
+        try await git.add(paths: ["c.txt"], in: fixture.repository)
+        let second = client(of: host)
+        try await second.connect(over: try await host.connect())
+        var resumed = await second.events([.git], after: start.position).makeAsyncIterator()
+        guard case .event(let event) = try await resumed.next() else {
+            Issue.record("The missed event did not come")
+            return
+        }
+        #expect(event.kind == "git.add")
+    }
+}
