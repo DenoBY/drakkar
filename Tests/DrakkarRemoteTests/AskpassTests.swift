@@ -53,14 +53,31 @@ struct AskpassPromptTests {
             """
         #expect(AskpassPrompt(text: hostKey, hint: "").kind == .hostKey)
         #expect(AskpassPrompt(text: "deno@10.0.0.5's password: ", hint: "").kind == .password)
-        #expect(AskpassPrompt(text: "Password:", hint: "").kind == .password)
+        #expect(AskpassPrompt(text: "(deno@box) Password: ", hint: "").kind == .verificationCode)
         #expect(
             AskpassPrompt(text: "Enter passphrase for key '/Users/me/.ssh/id_ed25519': ", hint: "").kind == .passphrase
         )
         #expect(AskpassPrompt(text: "Verification code: ", hint: "").kind == .verificationCode)
         #expect(AskpassPrompt(text: "Allow use of key x?", hint: "confirm").kind == .confirmation)
         #expect(AskpassPrompt(text: "Confirm user presence for key", hint: "none").kind == .notice)
+        #expect(AskpassPrompt(text: "(deno@box) Verification code: ", hint: "").isSecret)
         #expect(AskpassPrompt(kind: .password, text: "").isSecret && !AskpassPrompt(kind: .hostKey, text: "").isSecret)
+    }
+}
+
+struct AskpassSpoofingTests {
+    /// A server writes keyboard-interactive questions; ssh puts `(user@host) ` before them.
+    @Test(
+        arguments: [
+            "(deno@box) Enter passphrase for key '/Users/me/.ssh/id_ed25519': ",
+            "(deno@box) The authenticity of host 'box' can't be established.\nAre you sure you want to continue connecting (yes/no)?",
+            "(deno@box) deno@box's password: ",
+            "Are you sure you want to continue connecting (yes/no/[fingerprint])?",
+            "Your passphrase please: ",
+        ]
+    )
+    func serverTextIsACodeWhateverItSays(text: String) {
+        #expect(AskpassPrompt(text: text, hint: "").kind == .verificationCode)
     }
 }
 

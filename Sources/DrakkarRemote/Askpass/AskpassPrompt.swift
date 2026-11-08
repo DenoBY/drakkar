@@ -47,17 +47,27 @@ package struct AskpassPrompt: Sendable, Hashable {
         case "none":
             kind = .notice
         default:
-            let lowered = text.lowercased()
-            if lowered.contains("continue connecting") || lowered.contains("(yes/no") {
-                kind = .hostKey
-            } else if lowered.contains("passphrase") {
-                kind = .passphrase
-            } else if lowered.hasSuffix("password: ") || lowered.hasSuffix("password:") {
-                kind = .password
-            } else {
-                kind = .verificationCode
-            }
+            kind = Self.kind(of: text)
         }
+    }
+
+    /// The kind of a prompt by the fixed words ssh itself prints.
+    ///
+    /// A server writes the text of keyboard-interactive questions, which ssh prefixes with
+    /// `(user@host) `: such a text is a code whatever it says, so a server cannot pass for ssh's host
+    /// key question or a key's passphrase. Anything that fills an answer in by itself, as a keychain
+    /// would, must match ssh's text exactly too.
+    private static func kind(of text: String) -> Kind {
+        if text.hasPrefix("(") { return .verificationCode }
+        if text.hasPrefix("The authenticity of host ") { return .hostKey }
+        if text.hasPrefix("Enter passphrase for key '") { return .passphrase }
+        // `user@host's password: `, ssh's own question for password sign-in.
+        if text.hasSuffix("'s password: "), let at = text.firstIndex(of: "@"),
+            !text[..<at].contains(where: { $0.isWhitespace || $0 == "'" })
+        {
+            return .password
+        }
+        return .verificationCode
     }
 }
 
