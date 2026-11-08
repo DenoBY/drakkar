@@ -214,7 +214,7 @@ extension CLIGitClient {
         do {
             try FileManager.default.moveItem(at: repository.appending(path: file), to: repository.appending(path: name))
         } catch {
-            throw GitError.commandFailed(command: "move", status: -1, message: "\(file): \(error.localizedDescription)")
+            throw GitError.commandFailed(command: "move", status: -1, message: "\(file): \(FileFailure.text(of: error))")
         }
         try await git(["rm", "--cached", "--quiet"] + Self.pathspec([file]), in: repository)
         try await git(["add"] + Self.pathspec([name]), in: repository)
@@ -257,7 +257,7 @@ extension CLIGitClient {
         do {
             try trash(repository.appending(path: path))
         } catch {
-            throw GitError.trashFailed(path: path, message: error.localizedDescription)
+            throw GitError.trashFailed(path: path, message: FileFailure.text(of: error))
         }
     }
 
@@ -306,7 +306,7 @@ extension CLIGitClient {
             throw GitError.commandFailed(
                 command: "write",
                 status: (error as? POSIXError)?.code.rawValue ?? -1,
-                message: "\(path): \(error.localizedDescription)"
+                message: "\(path): \(FileFailure.text(of: error))"
             )
         }
         guard replaced else { throw GitError.changedOnDisk(path: path) }

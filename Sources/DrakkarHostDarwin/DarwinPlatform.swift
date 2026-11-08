@@ -60,4 +60,8 @@ private struct DarwinLog: HostLog {
     func error(_ message: String) {
         logger.error("\(message, privacy: .public)")
     }
+
+    func error(_ message: String, detail: String) {
+        logger.error("\(message, privacy: .public): \(detail, privacy: .private)")
+    }
 }

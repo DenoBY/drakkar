@@ -45,6 +45,20 @@ package protocol HostLog: Sendable {
     /// - Parameter message: The failure in the engine's terms, with no user data (paths, names, contents):
     ///   it is logged in the clear.
     func error(_ message: String)
+
+    /// Writes what went wrong with the words of a program it ran, such as git's stderr.
+    ///
+    /// - Parameters:
+    ///   - message: The failure in the engine's terms, logged in the clear.
+    ///   - detail: The program's words, which may name paths and contents: a log keeps them private.
+    func error(_ message: String, detail: String)
+}
+
+extension HostLog {
+    /// Drops `detail`: a log without a private part keeps only the engine's words.
+    package func error(_ message: String, detail: String) {
+        error(message)
+    }
 }
 
 /// A log that drops what it is given: for git run outside a host, as in tests.
