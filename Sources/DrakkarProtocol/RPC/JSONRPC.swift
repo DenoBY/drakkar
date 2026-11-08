@@ -26,6 +26,9 @@ package struct RPCRequest<Params: Codable & Sendable>: Codable, Sendable {
     /// The key of a request that changes something: the host answers a repeat with the same key
     /// with the result it kept instead of running it again.
     package var requestKey: UUID?
+    /// The stream of the client's that carries the whole request, when its params do not fit an RPC frame: the
+    /// host reads it and answers that request instead.
+    package var paramsUpload: UInt32?
 
     package init(id: RequestID, method: String, params: Params, requestKey: UUID? = nil) {
         self.id = id
@@ -234,7 +237,16 @@ package enum RPCCoding {
     /// - Throws: `HostError.internal` when the value cannot be encoded or is over `Frame.maximumRPCBytes`:
     ///   both are bugs of the side that builds it, and a large result goes through a stream.
     package static func encode(_ value: some Encodable) throws(HostError) -> [UInt8] {
-        guard let data = try? encoder.encode(value), data.count <= Frame.maximumRPCBytes else { throw .internal }
+        let json = try encodeWhole(value)
+        guard json.count <= Frame.maximumRPCBytes else { throw .internal }
+        return json
+    }
+
+    /// Encodes a value of any size, for a stream.
+    ///
+    /// - Throws: `HostError.internal` when the value cannot be encoded.
+    package static func encodeWhole(_ value: some Encodable) throws(HostError) -> [UInt8] {
+        guard let data = try? encoder.encode(value) else { throw .internal }
         return Array(data)
     }
 

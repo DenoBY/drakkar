@@ -239,15 +239,15 @@ package enum GitCall: Codable, Hashable, Sendable {
             .mergeStashReason, .operationInProgress, .changesSinceStop, .unmergedFiles, .conflictDetails,
             .workTreeContents, .worktrees, .symbolicLinks, .mergeStashes, .commitMessage, .branchesContaining,
             .trackedFiles, .numstatBetween, .unpushedChangedFiles, .unpushedCommits, .changedFilesOfCommits,
-            .changedFilesOverSpans:
+            .changedFilesOverSpans, .merge, .mergeWithoutCheckout, .undoMerge, .continueOperation, .skip,
+            .startMerge, .startRebase:
             true
         case .repositoryRoot, .initRepository, .hasCommits, .gitPath, .mergeBase, .commitCount, .defaultBranch,
             .commit, .rollback, .add, .stage, .createBranch, .checkout, .deleteBranch, .deleteBranchAtTip,
             .renameBranch, .branchExists, .remoteBranchExists, .uniqueCommits, .tracking, .setTracking, .revision,
             .fetch, .cloneWithoutCheckout, .treeSize, .checkoutHead, .pull, .push, .deleteRemoteBranch,
-            .deleteRemoteBranchAtTip, .fetchRemoteBranch, .isAncestor, .remoteURL, .holdsPatches, .merge,
-            .mergeWithoutCheckout, .restoreUncommitted, .undoMerge, .abort, .continueOperation, .skip, .startMerge,
-            .startRebase, .accept, .resolveChoosing, .resolveWriting, .addWorktree, .removeWorktree,
+            .deleteRemoteBranchAtTip, .fetchRemoteBranch, .isAncestor, .remoteURL, .holdsPatches,
+            .restoreUncommitted, .abort, .accept, .resolveChoosing, .resolveWriting, .addWorktree, .removeWorktree,
             .unlockWorktree, .repairWorktree, .commonDir, .worktreeTree, .userName, .upstream, .remotes,
             .pushRemote, .pushDefault, .createdFrom:
             false

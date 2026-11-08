@@ -145,10 +145,19 @@ package actor HostEngine {
             send(RPCFailure(id: id, error: RPCErrorObject(.unauthorized)), on: client.connection)
             return
         }
-        if method.hasPrefix("events.") {
-            answerEvents(id, method, message, from: key)
-            return
-        }
+        if answersUploaded(id, method, message, from: key) { return }
+        if method.hasPrefix("events.") { return answerEvents(id, method, message, from: key) }
+        run(id, method, message, of: client, from: key)
+    }
+
+    /// Runs a call of a service: a change once for all its repeats, a read until `$/cancel`.
+    private func run(
+        _ id: RequestID,
+        _ method: String,
+        _ message: [UInt8],
+        of client: Client,
+        from key: ObjectIdentifier
+    ) {
         guard let service = services[String(method.prefix { $0 != "." })] else {
             send(
                 RPCFailure(id: id, error: RPCErrorObject(code: RPCErrorObject.methodNotFound, message: method)),
@@ -178,6 +187,24 @@ package actor HostEngine {
         }
         // A change runs to its end: a repeat of it on another connection may be waiting for its outcome.
         if requestKey == nil { clients[key]?.running[id] = task }
+    }
+
+    /// Answers a request whose params did not fit a frame once the whole of it came on the client's stream.
+    ///
+    /// - Returns: False for a request that came whole.
+    private func answersUploaded(_ id: RequestID, _ method: String, _ message: [UInt8], from key: ObjectIdentifier)
+        -> Bool
+    {
+        guard let upload = (try? RPCCoding.decode(ParamsUploadField.self, from: message))?.paramsUpload,
+            let connection = clients[key]?.connection
+        else { return false }
+        Task {
+            let call = HostCall(method: method, message: message, connection: connection)
+            // The connection ended first: nobody is left to answer.
+            guard let whole = try? await call.upload(upload) else { return }
+            self.answer(id, method, whole, from: key)
+        }
+        return true
     }
 
     private static func run(_ call: HostCall, on service: any CallService, log: any HostLog) async -> CallOutcome {
@@ -254,11 +281,21 @@ package actor HostEngine {
                 let result: EventsSubscribeResult
                 switch journal.replay(since: params.since, topics: params.topics) {
                 case .tail(let events):
-                    result = EventsSubscribeResult(hostId: identity.hostId, head: journal.head, snapshots: nil, events: events)
+                    result = EventsSubscribeResult(
+                        hostId: identity.hostId,
+                        head: journal.head,
+                        snapshots: nil,
+                        events: events
+                    )
                 case .snapshotNeeded:
                     // No topic keeps state yet: its snapshot says only that the client knows nothing older.
                     let snapshots = params.topics.map { TopicSnapshot(topic: $0, payload: .null) }
-                    result = EventsSubscribeResult(hostId: identity.hostId, head: journal.head, snapshots: snapshots, events: [])
+                    result = EventsSubscribeResult(
+                        hostId: identity.hostId,
+                        head: journal.head,
+                        snapshots: snapshots,
+                        events: []
+                    )
                 }
                 reply(id, result, on: client.connection)
             case RPCMethod.eventsUnsubscribe.name:
@@ -324,8 +361,19 @@ package actor HostEngine {
         }
     }
 
+    /// Sends a failure; one that does not fit a frame or does not encode goes as `internal`, so the call
+    /// never waits for ever.
     private func send(_ failure: RPCFailure, on connection: FrameConnection) {
-        guard let json = try? RPCCoding.encode(failure) else { return }
+        let json: [UInt8]
+        do {
+            json = try RPCCoding.encode(failure)
+        } catch {
+            platform.log.error("A failure did not fit an RPC frame or did not encode")
+            guard let plain = try? RPCCoding.encode(RPCFailure(id: failure.id, error: RPCErrorObject(.internal))) else {
+                return
+            }
+            json = plain
+        }
         try? connection.sendRPC(json)
     }
 
@@ -360,6 +408,11 @@ private struct Client {
     var topics: Set<EventTopic> = []
     /// Streams that stay open after their answer, by id: they stop when the connection ends.
     var live: [UInt32: Task<Void, Never>] = [:]
+}
+
+/// The stream a request too large for a frame comes on, read without its params.
+private struct ParamsUploadField: Codable, Sendable {
+    var paramsUpload: UInt32?
 }
 
 /// The `requestKey` of a request, read without its params.

@@ -291,7 +291,11 @@ package struct HostGitClient: GitClient, GitDetails {
     }
 
     package func operationInProgress(in repository: URL, status: StatusSnapshot?) async throws -> GitOperation? {
-        try await perform(.operationInProgress(repository: repository, status: status), as: GitOperation?.self)
+        // The host reads only the branch and the unmerged entries of a status it is given: the rest stays here.
+        var needed = status
+        needed?.changes = []
+        needed?.ignored = []
+        return try await perform(.operationInProgress(repository: repository, status: needed), as: GitOperation?.self)
     }
 
     package func changesSinceStop(_ operation: GitOperation, in repository: URL) async throws -> [String] {

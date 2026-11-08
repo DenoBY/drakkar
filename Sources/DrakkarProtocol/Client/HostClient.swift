@@ -78,6 +78,8 @@ package actor HostClient {
     private var expiry: Task<Void, Never>?
     private var subscriptions: [UUID: Subscription] = [:]
     private let stateContinuation: AsyncStream<State>.Continuation
+    /// Uploads that wait for the handshake of a client still connecting.
+    private var handshakeWaiters: [CheckedContinuation<Void, Never>] = []
 
     /// Every change of `state`, for the one owner that reconnects and shows the machine's status.
     package nonisolated let stateChanges: AsyncStream<State>
@@ -237,7 +239,7 @@ package actor HostClient {
         case .connected(_, let compatibility) where !compatibility.allows(group: method.group): throw .versionMismatch
         case .connecting, .connected: break
         }
-        let id = try register(method, params, boundTo: nil)
+        let id = try await registerAllowingLargeParams(method, params)
         let answer = try await answer(to: id)
         let result = try Self.decode(answer.json, as: Result.self)
         guard let stream = answer.stream else { throw .internal }
@@ -259,7 +261,7 @@ package actor HostClient {
         uploading bytes: [UInt8],
         _ make: (UInt32) -> (RPCMethod<Params, Result>, Params)
     ) async throws(HostError) -> Result {
-        guard case .connected(_, let compatibility) = state, let connection else { throw .offline }
+        let (connection, compatibility) = try await uploadConnection()
         let stream = nextUploadStream
         nextUploadStream += 1
         let (method, params) = make(stream)
@@ -284,7 +286,7 @@ package actor HostClient {
         uploading bytes: [UInt8],
         _ make: (UInt32) -> (RPCMethod<Params, Result>, Params)
     ) async throws(HostError) -> (result: Result, stream: InboundStream) {
-        guard case .connected(_, let compatibility) = state, let connection else { throw .offline }
+        let (connection, compatibility) = try await uploadConnection()
         let stream = nextUploadStream
         nextUploadStream += 1
         let (method, params) = make(stream)
@@ -320,7 +322,10 @@ package actor HostClient {
         _ params: Params,
         boundTo bound: FrameConnection?
     ) async throws(HostError) -> Result {
-        let id = try register(method, params, boundTo: bound)
+        let id =
+            if let bound { try register(method, params, boundTo: bound) } else {
+                try await registerAllowingLargeParams(method, params)
+            }
         return try await reply(to: id, as: Result.self)
     }
 
@@ -349,7 +354,58 @@ package actor HostClient {
             params: params,
             requestKey: method.changesState ? UUID() : nil
         )
-        let json = try RPCCoding.encode(request)
+        return try record(method, id: id, json: try RPCCoding.encode(request), boundTo: bound)
+    }
+
+    /// Records a call as ``register(_:_:boundTo:)`` does; params too large for an RPC frame go up on a stream of
+    /// the client's, which the request names (`paramsUpload`), as an upload's bytes do.
+    ///
+    /// Such a call belongs to its connection, as ``call(uploading:_:)`` does; a client still connecting waits for
+    /// the handshake first.
+    private func registerAllowingLargeParams<Params, Result>(
+        _ method: RPCMethod<Params, Result>,
+        _ params: Params
+    ) async throws(HostError) -> RequestID {
+        let id = RequestID(rawValue: nextID)
+        nextID += 1
+        let requestKey = method.changesState ? UUID() : nil
+        let whole = try RPCCoding.encodeWhole(
+            RPCRequest(id: id, method: method.name, params: params, requestKey: requestKey)
+        )
+        guard whole.count > Frame.maximumRPCBytes else { return try record(method, id: id, json: whole, boundTo: nil) }
+        let (connection, compatibility) = try await uploadConnection()
+        guard compatibility.allows(group: method.group) else { throw .versionMismatch }
+        let stream = nextUploadStream
+        nextUploadStream += 1
+        var request = RPCRequest<Empty?>(id: id, method: method.name, params: nil, requestKey: requestKey)
+        request.paramsUpload = stream
+        let recorded = try record(method, id: id, json: try RPCCoding.encode(request), boundTo: connection)
+        Task {
+            for chunk in StreamedAnswer.chunks(of: whole, on: stream) {
+                // A connection that ended fails the call, which is bound to it.
+                guard (try? await connection.write(chunk)) != nil else { return }
+            }
+        }
+        return recorded
+    }
+
+    /// The connection an upload goes on, and what it allows: a client still connecting waits for its handshake.
+    ///
+    /// - Throws: `offline` when the client is not connected, or stops connecting.
+    private func uploadConnection() async throws(HostError) -> (FrameConnection, Compatibility) {
+        while case .connecting = state {
+            await withCheckedContinuation { handshakeWaiters.append($0) }
+        }
+        guard case .connected(_, let compatibility) = state, let connection else { throw .offline }
+        return (connection, compatibility)
+    }
+
+    private func record<Params, Result>(
+        _ method: RPCMethod<Params, Result>,
+        id: RequestID,
+        json: [UInt8],
+        boundTo bound: FrameConnection?
+    ) throws(HostError) -> RequestID {
         let streamOf: (@Sendable ([UInt8]) -> UInt32?)? =
             Result.self is any OpensStream.Type
             ? { @Sendable json in
@@ -570,6 +626,11 @@ package actor HostClient {
     private func setState(_ state: State) {
         self.state = state
         stateContinuation.yield(state)
+        if state != .connecting {
+            let waiters = handshakeWaiters
+            handshakeWaiters = []
+            for waiter in waiters { waiter.resume() }
+        }
     }
 
     // MARK: - Events

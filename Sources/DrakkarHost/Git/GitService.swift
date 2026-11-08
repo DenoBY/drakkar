@@ -147,19 +147,19 @@ struct GitService: CallService {
         case .holdsPatches(let target, let revision, let repository):
             return .value(try await git.holdsPatches(target, of: revision, in: repository))
         case .merge(let branch, let name, let strategy, let uncommitted, let repository):
-            return .value(
+            return .streamed(
                 try await git.merge(branch, named: name, strategy: strategy, uncommitted: uncommitted, in: repository)
             )
         case .mergeStashReason(let branch, let repository):
             return .streamed(try await git.mergeStashReason(branch, in: repository))
         case .mergeWithoutCheckout(let branch, let target, let tip, let strategy, let repository):
-            return .value(
+            return .streamed(
                 try await git.mergeWithoutCheckout(branch, into: target, at: tip, strategy: strategy, in: repository)
             )
         case .restoreUncommitted(let stash, let repository):
             return .value(try await git.restoreUncommitted(stash, in: repository))
         case .undoMerge(let branch, let merged, let previous, let repository):
-            return .value(try await git.undoMerge(into: branch, merged: merged, previous: previous, in: repository))
+            return .streamed(try await git.undoMerge(into: branch, merged: merged, previous: previous, in: repository))
         case .operationInProgress(let repository, let status):
             return .streamed(try await git.operationInProgress(in: repository, status: status))
         case .changesSinceStop(let operation, let repository):
@@ -168,13 +168,13 @@ struct GitService: CallService {
             try await git.abort(operation, in: repository)
             return .value(Empty())
         case .continueOperation(let operation, let repository):
-            return .value(try await git.continueOperation(operation, in: repository))
+            return .streamed(try await git.continueOperation(operation, in: repository))
         case .skip(let operation, let repository):
-            return .value(try await git.skip(operation, in: repository))
+            return .streamed(try await git.skip(operation, in: repository))
         case .startMerge(let target, let repository):
-            return .value(try await git.startMerge(target, in: repository))
+            return .streamed(try await git.startMerge(target, in: repository))
         case .startRebase(let target, let repository):
-            return .value(try await git.startRebase(onto: target, in: repository))
+            return .streamed(try await git.startRebase(onto: target, in: repository))
         case .unmergedFiles(let operation, let repository):
             return .streamed(try await git.unmergedFiles(of: operation, in: repository))
         case .accept(let side, let paths, let operation, let repository):

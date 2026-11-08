@@ -145,3 +145,49 @@ extension HostConformanceTests {
         return try RPCCoding.decode(RPCSuccess<String>.self, from: answer).result
     }
 }
+
+/// Calls whose params or failures outgrow an RPC frame.
+extension HostConformanceTests {
+    @Test(arguments: HostKind.allCases)
+    func commitOfMorePathsThanAFrameHolds(kind: HostKind) async throws {
+        let host = kind.start()
+        let git = try await git(of: host)
+        let fixture = try await repository(with: git)
+        let paths = (0..<10_000).map { String(format: "a-folder-with-a-rather-long-name/file-number-%05d.txt", $0) }
+        for path in paths { try fixture.write(path, "x\n") }
+        try await git.add(paths: paths, in: fixture.repository)
+        _ = try await git.commit(message: "Many", paths: paths, amend: false, in: fixture.repository)
+        #expect(try await git.status(in: fixture.repository).changes.isEmpty)
+        #expect(try await fixture.git("rev-list", "--count", "HEAD") == "2")
+    }
+
+    @Test(arguments: HostKind.allCases)
+    func operationInProgressWithAStatusOfManyFiles(kind: HostKind) async throws {
+        let host = kind.start()
+        let git = try await git(of: host)
+        let fixture = try await repository(with: git)
+        for index in 0..<10_000 { try fixture.write(String(format: "untracked-with-a-long-name-%05d.txt", index), "x\n") }
+        let status = try await git.status(in: fixture.repository)
+        #expect(status.changes.count == 10_000)
+        #expect(try await git.operationInProgress(in: fixture.repository, status: status) == nil)
+    }
+
+    @Test(arguments: HostKind.allCases)
+    func failureLargerThanAFrameComesBackAsGits(kind: HostKind) async throws {
+        let host = kind.start()
+        let git = try await git(of: host)
+        let fixture = try await repository(with: git)
+        let hook = fixture.repository.appending(path: ".git/hooks/pre-commit")
+        try Data("#!/bin/sh\nhead -c 1048576 /dev/zero | tr '\\0' x >&2\nexit 1\n".utf8).write(to: hook)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path(percentEncoded: false))
+        try fixture.write("README.md", "changed\n")
+        do {
+            _ = try await git.commit(message: "Refused", paths: ["README.md"], amend: false, in: fixture.repository)
+            Issue.record("The hook did not refuse the commit")
+        } catch GitError.commandFailed(let command, _, _, let output) {
+            #expect(command == "commit")
+            #expect(output.hasPrefix("…"))
+            #expect(output.utf8.count <= 64 * 1024)
+        }
+    }
+}

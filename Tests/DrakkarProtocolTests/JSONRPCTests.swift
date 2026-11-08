@@ -85,7 +85,7 @@ struct JSONRPCTests {
     static let hostErrors: [HostError] = [
         .notFound, .conflict, .busy(.agentRunning), .busy(.setupRunning), .needsApproval,
         .refused(.init(rawValue: "liveAgents")), .offline, .versionMismatch, .unauthorized, .cancelled,
-        .internal, .outcomeUnknown,
+        .internal, .outcomeUnknown, .files(.alreadyExists("a.txt")), .rollback(.missingBase(path: "a.txt", revision: "HEAD")),
     ]
 
     @Test(arguments: hostErrors)

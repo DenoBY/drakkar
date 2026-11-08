@@ -60,13 +60,24 @@ package struct CLIGitClient: GitClient {
             let error = GitError.commandFailed(
                 command: command,
                 status: result.status,
-                message: stderr.isEmpty ? stdout : stderr,
-                output: result.stderrText
+                message: Self.tail(stderr.isEmpty ? stdout : stderr),
+                output: Self.tail(result.stderrText)
             )
             log.error("git \(command) failed with exit status \(result.status)")
             throw error
         }
         return result
+    }
+
+    /// Bytes of git's words a failure keeps: a hook that prints megabytes would not fit the answer.
+    static let failureTextLimit = 64 * 1024
+
+    /// The end of `text`, where git says what failed, within ``failureTextLimit`` bytes; a cut text starts with `…`.
+    static func tail(_ text: String) -> String {
+        guard text.utf8.count > failureTextLimit else { return text }
+        // Starts at a whole character: the bytes that continue one cut in two are dropped.
+        let bytes = text.utf8.suffix(failureTextLimit - 3).drop { $0 & 0b1100_0000 == 0b1000_0000 }
+        return "…" + (String(bytes: Array(bytes), encoding: .utf8) ?? "")
     }
 
     /// The request that runs git with `arguments` in `repository`.
@@ -138,6 +149,35 @@ package struct CLIGitClient: GitClient {
     /// of the file name.
     static func pathspec(_ paths: [String]) -> [String] {
         paths.isEmpty ? [] : ["--"] + paths.map(literal)
+    }
+
+    /// Paths a command takes on its command line; past them they go in a pathspec file, as the system starts
+    /// no program with thousands of arguments.
+    static let pathsOnCommandLine = 1000
+
+    /// Runs a git command that reads `--pathspec-from-file` (add, commit, restore, rm) with `paths` as literal
+    /// pathspecs: on the command line while there are few, from a file of its own while there are many.
+    @discardableResult
+    func git(
+        _ arguments: [String],
+        paths: [String],
+        in repository: URL,
+        input: Data? = nil
+    ) async throws -> ProcessResult {
+        guard paths.count > Self.pathsOnCommandLine else {
+            return try await git(arguments + Self.pathspec(paths), in: repository, input: input)
+        }
+        let file = FileManager.default.temporaryDirectory.appending(
+            path: "drakkar-pathspec-\(UUID().uuidString)",
+            directoryHint: .notDirectory
+        )
+        try Data(paths.map { Self.literal($0) + "\0" }.joined().utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        return try await git(
+            arguments + ["--pathspec-from-file=\(file.path(percentEncoded: false))", "--pathspec-file-nul"],
+            in: repository,
+            input: input
+        )
     }
 
     /// A path git matches as it is: `routes/[id].ts` must not also match `routes/d.ts`.
@@ -328,6 +368,8 @@ package struct CLIGitClient: GitClient {
     package func commit(message: String, paths: [String], amend: Bool, in repository: URL) async throws -> String {
         var arguments = ["commit", "--quiet", "--file=-"]
         if amend { arguments.append("--amend") }
+        // The merge commit takes the whole index; any other commit only the chosen paths.
+        var committed: [String] = []
         if paths.isEmpty {
             if amend { arguments.append("--only") }
         } else {
@@ -342,10 +384,10 @@ package struct CLIGitClient: GitClient {
                 guard Set(staged).isSubset(of: paths) else { throw GitError.mergeInProgress }
             }
             // `commit -- <paths>` refuses untracked paths, and `add -A` also records deletions.
-            try await git(["add", "--all"] + Self.pathspec(paths), in: repository)
-            if !merging { arguments += Self.pathspec(paths) }
+            try await git(["add", "--all"], paths: paths, in: repository)
+            if !merging { committed = paths }
         }
-        try await git(arguments, in: repository, input: Data(message.utf8))
+        try await git(arguments, paths: committed, in: repository, input: Data(message.utf8))
         return Self.trimmed(try await git(["rev-parse", "HEAD"], in: repository))
     }
 
@@ -422,7 +464,7 @@ package struct CLIGitClient: GitClient {
 
     package func add(paths: [String], in repository: URL) async throws {
         guard !paths.isEmpty else { return }
-        try await git(["add"] + Self.pathspec(paths), in: repository)
+        try await git(["add"], paths: paths, in: repository)
     }
 
     package func stage(_ contents: Data, at path: String, in repository: URL) async throws {
