@@ -14,11 +14,14 @@ package struct LinuxPlatform: HostPlatform {
 
     /// Creates the platform of this machine.
     ///
+    /// A log file that cannot be written leaves the log to stderr and says so there.
+    ///
     /// - Parameter logFile: The file the log also goes to, besides stderr; `nil` for stderr alone.
     package init(logFile: String?) {
         system = Self.currentSystem
         let sink = LogSink(file: logFile)
         log = LinuxLog(logger: Logger(label: "drakkar-host") { label in JSONLinesLogHandler(label: label, sink: sink) })
+        if let failure = sink.failure { log.error("The log file cannot be written: \(failure)") }
     }
 
     /// The operating system and CPU of this machine.

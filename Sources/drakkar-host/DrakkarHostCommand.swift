@@ -61,7 +61,9 @@ enum DrakkarHostCommand {
             Output.write("drakkar-host: \(error)\n", to: STDERR_FILENO)
             return 1
         }
-        let platform = LinuxPlatform(logFile: try? folder.logFile())
+        let logFile: Result<String, HostFolderError> = Result { () throws(HostFolderError) in try folder.logFile() }
+        let platform = LinuxPlatform(logFile: try? logFile.get())
+        if case .failure(let error) = logFile { platform.log.error("The log file cannot be written: \(error)") }
         let transport: PipeTransport
         let hostId: HostID
         do {

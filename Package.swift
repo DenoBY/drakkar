@@ -235,6 +235,7 @@ let appTargets: [Target] = [
                 ],
                 swiftSettings: strict
             ),
+            .testTarget(name: "DrakkarHostLinuxTests", dependencies: ["DrakkarHostLinux"], swiftSettings: strict),
             // The host a server runs: `Scripts/build_host.sh` builds it as one static binary.
             .executableTarget(
                 name: "drakkar-host",
