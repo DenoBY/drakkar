@@ -1,6 +1,7 @@
 import AppKit
 import DrakkarCore
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarUI
@@ -45,11 +46,16 @@ enum WorkspaceScenario {
             "Sources/DrakkarUI/Components/KeyHintLine.swift",
             "Scripts/fake-claude.sh",
             "Sources/Drakkar/Debug/Scenarios/MultiRepoScenario.swift",
+            // This Mac's host beyond the handshake, which every scenario goes through.
+            "Sources/DrakkarProtocol/",
+            "Sources/DrakkarHost/",
+            "Sources/DrakkarHostDarwin/",
+            "Sources/DrakkarModel/Hosts/",
         ).adding(Scenarios.tabs, Scenarios.newWorkspace, Scenarios.deleteWorkspace),
         summary:
-            "Open a repository: + lists it in OPEN PROJECTS, a search shows Esc clear, Esc clears it and Esc again "
-            + "closes; New claude tab runs the stand-in claude, branch main; New workspace fix-login from the "
-            + "form, ↵ in its name field: Set up workspaces for shop? answered Nothing to set up; worktree, branch, "
+            "Open a repository: this Mac online; + lists it in OPEN PROJECTS, a search shows Esc clear, Esc "
+            + "clears it and Esc again closes; New claude tab runs the stand-in claude, branch main; New workspace "
+            + "fix-login from the form, ↵ in its name field: Set up workspaces for shop? answered Nothing to set up; worktree, branch, "
             + "row, tab; the lit row, no tooltip; an agent's workspace listed in WORKSPACES; claude deletes another "
             + "with delete_workspace, refused while its agent starts; claude in fix-login leaves tail | ugrep running; "
             + "Delete asks nothing for it, ↵ does not confirm, ⌘↵ stops it, moves fix-login to the trash and keeps "
@@ -61,6 +67,14 @@ enum WorkspaceScenario {
         }
         let window = try await s.openProject(repo)
         let project = try s.ui.project(at: repo)
+
+        try await s.step("Look at this Mac") {
+        } expect: {
+            let state = await s.app.store.machines.thisMac.client.state
+            var online = false
+            if case .connected(_, .compatible) = state { online = true }
+            try s.check(online, "this Mac online", got: "\(state)")
+        }
 
         await s.shot("opened", of: window)
 

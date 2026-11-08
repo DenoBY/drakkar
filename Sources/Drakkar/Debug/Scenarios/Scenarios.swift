@@ -100,11 +100,11 @@ enum Scenarios {
         "Sources/Drakkar/main.swift",
         "Sources/Drakkar/AppDelegate.swift",
         "Sources/Drakkar/LaunchEnvironment.swift",
-        // This Mac's host: every launch connects to it.
-        "Sources/DrakkarProtocol/",
-        "Sources/DrakkarHost/",
-        "Sources/DrakkarHostDarwin/",
-        "Sources/DrakkarModel/Hosts/",
+        // The handshake with this Mac's host, which every launch goes through.
+        "Sources/DrakkarHost/HostEngine.swift",
+        "Sources/DrakkarProtocol/Transport/FrameConnection.swift",
+        "Sources/DrakkarProtocol/Client/HostClient.swift",
+        "Sources/DrakkarProtocol/RPC/Handshake.swift",
         "Sources/DrakkarModel/Project/ProjectPlace.swift",
         "Sources/DrakkarState/Machines/",
         "Sources/Drakkar/MainMenu.swift",
