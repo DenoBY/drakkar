@@ -3,7 +3,6 @@ import Foundation
 import Testing
 
 @testable import DrakkarHost
-@testable import DrakkarServices
 
 @Suite(
     "CLIGitClient: merged branches, deleting and restoring branches",

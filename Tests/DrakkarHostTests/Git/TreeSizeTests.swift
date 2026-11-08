@@ -4,7 +4,6 @@ import Synchronization
 import Testing
 
 @testable import DrakkarHost
-@testable import DrakkarServices
 
 /// A runner whose `git ls-tree` never ends: it prints a chunk of records each time one is read.
 private final class EndlessTreeRunner: ProcessRunner {

@@ -3,7 +3,6 @@ import Foundation
 import Testing
 
 @testable import DrakkarHost
-@testable import DrakkarServices
 
 @Suite("Block rollback", .enabled(if: TempRepository.gitAvailable, "git is not installed"))
 struct BlockRollbackerTests {

@@ -3,7 +3,6 @@ import Foundation
 import Testing
 
 @testable import DrakkarHost
-@testable import DrakkarServices
 
 @Suite("CLIGitClient worktrees and branches", .enabled(if: TempRepository.gitAvailable, "git is not installed"))
 struct GitClientWorktreeTests {
