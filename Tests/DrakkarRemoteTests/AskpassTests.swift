@@ -209,6 +209,17 @@ struct AskpassServerTests {
         #expect(!session.promptCancelled)
     }
 
+    @Test func stoppingRemovesOnlyItsOwnSocket() async throws {
+        let path = folder.directory.file(AskpassServer.socketName)
+        try FileManager.default.removeItem(atPath: path)
+        try Data("another's".utf8).write(to: URL(filePath: path))
+        await server.stop()
+        #expect(FileManager.default.fileExists(atPath: path))
+        let other = try AskpassServer.start(in: folder.directory)
+        await other.stop()
+        #expect(!FileManager.default.fileExists(atPath: path))
+    }
+
     @Test func helperAndSocketAreTheUsersOnly() throws {
         let helper = try FileManager.default.attributesOfItem(atPath: folder.directory.file(AskpassServer.helperName))
         let socket = try FileManager.default.attributesOfItem(atPath: folder.directory.file(AskpassServer.socketName))

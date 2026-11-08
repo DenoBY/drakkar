@@ -141,7 +141,7 @@ package actor SSHConnection: RemoteLink {
             return userPath
         }
         usesUsersControl = false
-        let ownPath = directory.file(ControlSocketName.of(target))
+        let ownPath = directory.file(ControlSocketName.of(target, options))
         // A master Drakkar started before it last quit is still signed in: it serves as well.
         if await isAlive(ownPath) {
             controlPath = ownPath

@@ -86,7 +86,7 @@ struct SSHIntegrationTests {
     }
 
     func controlSocket(of host: String) throws -> String {
-        folder.directory.file(ControlSocketName.of(try SSHTarget(host: host)))
+        folder.directory.file(ControlSocketName.of(try SSHTarget(host: host), server.options))
     }
 
     func controlAnswers(_ socket: String, host: String) async throws -> Bool {

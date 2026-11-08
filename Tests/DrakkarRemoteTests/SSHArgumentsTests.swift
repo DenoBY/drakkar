@@ -89,10 +89,24 @@ struct SSHArgumentsTests {
     }
 
     @Test func controlSocketNamesAreShortAndStable() throws {
-        let one = ControlSocketName.of(try SSHTarget(host: "dev-1", user: "a"))
-        #expect(one == ControlSocketName.of(try SSHTarget(host: "dev-1", user: "a", identityFile: "/k")))
-        #expect(one != ControlSocketName.of(try SSHTarget(host: "dev-1", user: "b")))
+        let options = SSHOptions()
+        let one = ControlSocketName.of(try SSHTarget(host: "dev-1", user: "a"), options)
+        #expect(one == ControlSocketName.of(try SSHTarget(host: "dev-1", user: "a"), options))
+        #expect(one != ControlSocketName.of(try SSHTarget(host: "dev-1", user: "b"), options))
+        // Another key or config signs in another way: its master is another one.
+        #expect(one != ControlSocketName.of(try SSHTarget(host: "dev-1", user: "a", identityFile: "/k"), options))
+        var withConfig = options
+        withConfig.configFile = "/tmp/config"
+        #expect(one != ControlSocketName.of(try SSHTarget(host: "dev-1", user: "a"), withConfig))
         #expect(one.count == ControlSocketName.length)
+    }
+
+    @Test func eachDataFolderHasItsOwnSocketFolder() throws {
+        let first = PrivateDirectory.defaultPath(forDataFolder: "/Users/me/Library/Application Support/Drakkar")
+        let second = PrivateDirectory.defaultPath(forDataFolder: "/Users/me/drakkar-dev")
+        #expect(first != second)
+        #expect(first == PrivateDirectory.defaultPath(forDataFolder: "/Users/me/Library/Application Support/Drakkar"))
+        #expect(first.utf8.count + 1 + ControlSocketName.length <= PrivateDirectory.socketPathLimit)
     }
 
     /// The `-o name=value` pairs of an argument list.

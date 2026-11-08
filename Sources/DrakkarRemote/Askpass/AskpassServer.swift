@@ -42,11 +42,13 @@ package final class AskpassServer: Sendable {
     private let io = DispatchQueue(label: "dev.drakkar.askpass", attributes: .concurrent)
     private let registrations = Shared<[String: Registration]>([:])
     private let reading = Shared(0)
+    private let closed: Shared<Closing>
     private static let log = Logger(subsystem: "dev.drakkar", category: "ssh")
 
     /// Writes the helper and starts listening in `directory`.
     ///
-    /// - Parameter directory: The private folder; a socket left there by an earlier run is replaced.
+    /// - Parameter directory: The private folder of this data folder; a socket left there by a run
+    ///   that crashed is replaced.
     /// - Returns: The server.
     /// - Throws: `SSHError.askpassUnavailable` when the helper or the socket cannot be set up.
     package static func start(in directory: PrivateDirectory) throws(SSHError) -> AskpassServer {
@@ -67,7 +69,8 @@ package final class AskpassServer: Sendable {
                 bind(descriptor, generic, socklen_t(MemoryLayout<sockaddr_un>.size))
             }
         }
-        guard bound == 0, chmod(path, 0o600) == 0, listen(descriptor, 16) == 0,
+        var own = stat()
+        guard bound == 0, chmod(path, 0o600) == 0, lstat(path, &own) == 0, listen(descriptor, 16) == 0,
             fcntl(descriptor, F_SETFL, O_NONBLOCK) == 0
         else {
             let reason = lastError()
@@ -78,7 +81,8 @@ package final class AskpassServer: Sendable {
             fileDescriptor: descriptor,
             queue: DispatchQueue(label: "dev.drakkar.askpass.accept")
         )
-        let server = AskpassServer(directory: directory, source: source)
+        let closed = Shared(Closing())
+        let server = AskpassServer(directory: directory, source: source, closed: closed)
         source.setEventHandler { [weak server] in
             while true {
                 let connection = accept(descriptor, nil, nil)
@@ -90,25 +94,37 @@ package final class AskpassServer: Sendable {
                 server.io.async { server.serve(connection) }
             }
         }
+        let (device, inode) = (own.st_dev, own.st_ino)
         source.setCancelHandler {
             close(descriptor)
-            unlink(path)
+            // Only this server's socket: a file put there since is someone else's.
+            var now = stat()
+            if lstat(path, &now) == 0, now.st_dev == device, now.st_ino == inode { unlink(path) }
+            let waiters = closed.withLock { closing in
+                closing.done = true
+                defer { closing.waiters = [] }
+                return closing.waiters
+            }
+            for waiter in waiters {
+                waiter.resume()
+            }
         }
         source.activate()
         return server
     }
 
-    private init(directory: PrivateDirectory, source: any DispatchSourceRead) {
+    private init(directory: PrivateDirectory, source: any DispatchSourceRead, closed: Shared<Closing>) {
         self.directory = directory
         self.source = source
+        self.closed = closed
     }
 
     deinit {
         source.cancel()
     }
 
-    /// Stops listening; prompts still on screen are cancelled.
-    package func stop() {
+    /// Stops listening and returns once the socket is closed; prompts still on screen are cancelled.
+    package func stop() async {
         source.cancel()
         let ended = registrations.withLock { registrations in
             defer { registrations = [:] }
@@ -116,6 +132,13 @@ package final class AskpassServer: Sendable {
         }
         for registration in ended {
             registration.cancelPrompts()
+        }
+        await withCheckedContinuation { continuation in
+            let done = closed.withLock { closing in
+                if !closing.done { closing.waiters.append(continuation) }
+                return closing.done
+            }
+            if done { continuation.resume() }
         }
     }
 
@@ -344,6 +367,12 @@ private final class PromptConnection: Sendable {
             descriptor = nil
         }
     }
+}
+
+/// Whether the listening socket is closed, and who waits for it.
+private struct Closing {
+    var done = false
+    var waiters: [CheckedContinuation<Void, Never>] = []
 }
 
 /// Reads NUL-terminated fields from the helper until a deadline.
