@@ -97,6 +97,46 @@ struct AskpassServerTests {
         session.end()
     }
 
+    /// Sends a request through `nc` as the helper does, its parts `pause` apart.
+    func send(_ parts: [String], pause: String, with session: AskpassSession) async throws -> String {
+        let script = parts.map { "printf '\($0)'" }.joined(separator: "; sleep \(pause); ")
+        let environment = ProcessInfo.processInfo.environment.merging(session.environment) { $1 }
+        let socket = try #require(session.environment["DRAKKAR_ASKPASS_SOCKET"])
+        return try await runToEnd(
+            "/bin/sh",
+            ["-c", "{ sleep \(pause); \(script); } | /usr/bin/nc -U \"$1\"", "sh", socket],
+            environment: environment
+        ).output
+    }
+
+    @Test func helperThatWritesLateIsStillHeard() async throws {
+        let session = server.register { _ in .text("late") }
+        let token = try #require(session.environment["DRAKKAR_ASKPASS_TOKEN"])
+        // The server reads before the helper wrote anything, then gets the request in pieces.
+        let reply = try await send(["\(token)", "\\0\\0Password: \\0"], pause: "0.4", with: session)
+        #expect(reply == "ylate")
+        session.end()
+    }
+
+    @Test func unknownTokenIsRefusedBeforeTheRest() async throws {
+        let session = server.register { _ in .text("x") }
+        let reply = try await send(["not-a-token\\0"], pause: "0", with: session)
+        #expect(reply == "n")
+        session.end()
+    }
+
+    @Test func overlongPromptIsRefused() async throws {
+        let called = Mutex(false)
+        let session = server.register { _ in
+            called.withLock { $0 = true }
+            return .text("x")
+        }
+        let reply = try await ask(String(repeating: "x", count: AskpassServer.textLimit + 1), with: session)
+        #expect(reply.status == 1)
+        #expect(!called.withLock { $0 })
+        session.end()
+    }
+
     @Test func dismissedPromptFailsTheHelper() async throws {
         let session = server.register { _ in .cancel }
         let reply = try await ask("Verification code: ", with: session)

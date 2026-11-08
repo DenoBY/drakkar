@@ -13,8 +13,14 @@ package final class AskpassServer: Sendable {
     static let socketName = "askpass.sock"
     /// The helper's name in the private folder.
     static let helperName = "askpass"
-    /// The largest request read: a token, a hint and ssh's text.
-    static let requestLimit = 64 * 1024
+    /// The largest prompt text read: ssh's host key question is the longest, a few hundred bytes.
+    static let textLimit = 4 * 1024
+    /// The largest token or hint read; a longer one is not from the helper.
+    static let fieldLimit = 64
+    /// How long a helper may take to send its request.
+    static let readTimeout: Duration = .seconds(2)
+    /// Connections read at once; more wait in the listen queue or are refused.
+    static let readingLimit = 4
 
     /// The helper ssh runs with the prompt as its argument.
     ///
@@ -35,6 +41,7 @@ package final class AskpassServer: Sendable {
     private let source: any DispatchSourceRead
     private let io = DispatchQueue(label: "dev.drakkar.askpass", attributes: .concurrent)
     private let registrations = Shared<[String: Registration]>([:])
+    private let reading = Shared(0)
     private static let log = Logger(subsystem: "dev.drakkar", category: "ssh")
 
     /// Writes the helper and starts listening in `directory`.
@@ -136,54 +143,46 @@ package final class AskpassServer: Sendable {
 
     /// Reads one prompt, asks the handler and writes the answer; runs on `io`, where blocking is allowed.
     private func serve(_ descriptor: Int32) {
+        let admitted = reading.withLock { count in
+            guard count < Self.readingLimit else { return false }
+            count += 1
+            return true
+        }
+        guard admitted else {
+            close(descriptor)
+            return
+        }
+        defer { reading.withLock { $0 -= 1 } }
         _ = fcntl(descriptor, F_SETFD, FD_CLOEXEC)
+        // The accepted socket inherits O_NONBLOCK from the listener on macOS: reads wait with poll instead.
+        _ = fcntl(descriptor, F_SETFL, fcntl(descriptor, F_GETFL) & ~O_NONBLOCK)
         var on: Int32 = 1
         // A helper that ssh killed must not kill Drakkar with SIGPIPE.
         _ = setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
-        var timeout = timeval(tv_sec: 5, tv_usec: 0)
-        _ = setsockopt(descriptor, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        var timeout = timeval(tv_sec: 2, tv_usec: 0)
         _ = setsockopt(descriptor, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
         var peerUser: uid_t = 0
         var peerGroup: gid_t = 0
+        var reader = FieldReader(descriptor: descriptor, deadline: .now + Self.readTimeout)
+        // The token comes first: a connection without a live one is refused before the rest is read.
         guard getpeereid(descriptor, &peerUser, &peerGroup) == 0, peerUser == getuid(),
-            let request = Self.readRequest(descriptor)
+            let token = reader.field(limit: Self.fieldLimit)
         else {
             close(descriptor)
             return
         }
-        guard let registration = registrations.withLock({ $0[request.token] }) else {
+        guard let registration = registrations.withLock({ $0[String(printed: token)] }) else {
             Self.log.notice("askpass prompt with an unknown token")
             _ = Self.write(Array("n".utf8), to: descriptor)
             close(descriptor)
             return
         }
-        let prompt = AskpassPrompt(text: request.text, hint: request.hint)
-        registration.ask(prompt, over: PromptConnection(descriptor: descriptor))
-    }
-
-    private static func readRequest(_ descriptor: Int32) -> Request? {
-        var received: [UInt8] = []
-        var chunk = [UInt8](repeating: 0, count: 4096)
-        while received.count(where: { $0 == 0 }) < 3 {
-            let count = read(descriptor, &chunk, chunk.count)
-            guard count > 0 else { return nil }
-            received.append(contentsOf: chunk.prefix(count))
-            guard received.count <= requestLimit else { return nil }
+        guard let hint = reader.field(limit: Self.fieldLimit), let text = reader.field(limit: Self.textLimit) else {
+            close(descriptor)
+            return
         }
-        let fields = received.split(separator: 0, maxSplits: 3, omittingEmptySubsequences: false)
-        guard fields.count >= 3 else { return nil }
-        return Request(
-            token: String(printed: fields[0]),
-            hint: String(printed: fields[1]),
-            text: String(printed: fields[2])
-        )
-    }
-
-    /// What the helper sends: its launch's token, `SSH_ASKPASS_PROMPT` and ssh's text.
-    private struct Request {
-        var token: String
-        var hint: String
-        var text: String
+        let prompt = AskpassPrompt(text: String(printed: text), hint: String(printed: hint))
+        registration.ask(prompt, over: PromptConnection(descriptor: descriptor))
     }
 
     fileprivate static func write(_ bytes: [UInt8], to descriptor: Int32) -> Bool {
@@ -267,25 +266,24 @@ private final class Registration: Sendable {
         state.withLock { $0.cancelled }
     }
 
-    /// Shows the prompt and writes the answer to the helper.
+    /// Shows the prompt and writes the answer to the helper; a session that ended answers `n` at once.
     ///
     /// The helper half-closes its socket once it has sent the prompt, so its going away cannot be
     /// told from the socket: a prompt on screen ends with the session, when its ssh exits or signs in.
     func ask(_ prompt: AskpassPrompt, over connection: PromptConnection) {
         let key = ObjectIdentifier(connection)
         let handler = handler
-        let task = Task { [weak self] in
-            let answer = await handler(prompt)
-            if case .cancel = answer, !Task.isCancelled { self?.state.withLock { $0.cancelled = true } }
-            connection.reply(answer)
-            _ = self?.state.withLock { $0.prompts.removeValue(forKey: key) }
-        }
         let started = state.withLock { state in
             guard !state.ended else { return false }
-            state.prompts[key] = task
+            state.prompts[key] = Task { [weak self] in
+                let answer = await handler(prompt)
+                if case .cancel = answer, !Task.isCancelled { self?.state.withLock { $0.cancelled = true } }
+                connection.reply(answer)
+                _ = self?.state.withLock { $0.prompts.removeValue(forKey: key) }
+            }
             return true
         }
-        if !started { task.cancel() }
+        if !started { connection.reply(.cancel) }
     }
 
     func cancelPrompts() {
@@ -324,6 +322,41 @@ private final class PromptConnection: Sendable {
             _ = AskpassServer.write(bytes, to: open)
             close(open)
             descriptor = nil
+        }
+    }
+}
+
+/// Reads NUL-terminated fields from the helper until a deadline.
+private struct FieldReader {
+    let descriptor: Int32
+    let deadline: ContinuousClock.Instant
+    private var buffer: [UInt8] = []
+
+    init(descriptor: Int32, deadline: ContinuousClock.Instant) {
+        self.descriptor = descriptor
+        self.deadline = deadline
+    }
+
+    /// The next field without its NUL; `nil` when it is longer than `limit`, the helper closed or
+    /// the deadline passed.
+    mutating func field(limit: Int) -> [UInt8]? {
+        var chunk = [UInt8](repeating: 0, count: 1024)
+        while true {
+            if let end = buffer.firstIndex(of: 0) {
+                let field = Array(buffer[..<end])
+                buffer.removeFirst(end + 1)
+                return field.count <= limit ? field : nil
+            }
+            guard buffer.count <= limit else { return nil }
+            let left = deadline - .now
+            guard left > .zero else { return nil }
+            let (seconds, attoseconds) = left.components
+            let milliseconds = Int32(clamping: seconds * 1000 + attoseconds / 1_000_000_000_000_000 + 1)
+            var request = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
+            guard poll(&request, 1, milliseconds) > 0 else { return nil }
+            let count = read(descriptor, &chunk, chunk.count)
+            guard count > 0 else { return nil }
+            buffer.append(contentsOf: chunk.prefix(count))
         }
     }
 }
