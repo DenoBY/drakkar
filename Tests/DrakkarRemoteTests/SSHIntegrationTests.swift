@@ -97,7 +97,7 @@ struct SSHIntegrationTests {
     @Test func handshakeAndCallsOverTheChannel() async throws {
         let link = try connection(DockerSSHServer.keyHost)
         let client = Self.client()
-        let result = try await client.connect(over: try await link.open())
+        let result = try await client.connect(over: try await link.open(interactive: true))
         #expect(result.hostId == HostID(rawValue: "fixture-host") && result.os == "linux")
         #expect(try await client.call(.echo, Echo(text: "über ssh")) == Echo(text: "über ssh"))
         // Many calls in flight share the one channel.
@@ -124,7 +124,7 @@ struct SSHIntegrationTests {
             prompt.kind == .hostKey ? .text("yes") : .cancel
         }
         let client = Self.client()
-        _ = try await client.connect(over: try await link.open())
+        _ = try await client.connect(over: try await link.open(interactive: true))
         let asked = prompts.all
         #expect(asked.map(\.kind) == [.hostKey])
         #expect(asked.first.map { $0.text.contains("authenticity of host") && $0.text.contains("SHA256:") } == true)
@@ -137,7 +137,7 @@ struct SSHIntegrationTests {
     @Test func dismissedHostKeyIsTheUsersChoice() async throws {
         try server.forgetNewKeyHost()
         let link = try connection(DockerSSHServer.newKeyHost) { _ in .cancel }
-        await #expect(throws: SSHFailure.cancelled) { try await link.open() }
+        await #expect(throws: SSHFailure.cancelled) { try await link.open(interactive: true) }
         #expect(prompts.all.map(\.kind) == [.hostKey])
     }
 
@@ -146,11 +146,11 @@ struct SSHIntegrationTests {
             prompt.kind == .password ? .text(DockerSSHServer.password) : .cancel
         }
         let client = Self.client()
-        _ = try await client.connect(over: try await link.open())
+        _ = try await client.connect(over: try await link.open(interactive: true))
         #expect(prompts.all.map(\.kind) == [.password])
         // A second channel goes over the signed-in master without asking again.
         await client.disconnect()
-        _ = try await client.connect(over: try await link.open())
+        _ = try await client.connect(over: try await link.open(interactive: true))
         #expect(prompts.all.count == 1)
         await client.disconnect()
         await link.close()
@@ -159,18 +159,18 @@ struct SSHIntegrationTests {
     @Test func dismissedPasswordIsAskedOnce() async throws {
         // The server allows three tries: a dismissed prompt must not come back for the other two.
         let link = try connection(DockerSSHServer.passwordHost) { _ in .cancel }
-        await #expect(throws: SSHFailure.cancelled) { try await link.open() }
+        await #expect(throws: SSHFailure.cancelled) { try await link.open(interactive: true) }
         #expect(prompts.all.map(\.kind) == [.password])
     }
 
     @Test func wrongPasswordFailsWithoutRetrying() async throws {
         let link = try connection(DockerSSHServer.passwordHost) { _ in .text("wrong") }
-        await #expect(throws: SSHFailure.authenticationFailed) { try await link.open() }
+        await #expect(throws: SSHFailure.authenticationFailed) { try await link.open(interactive: true) }
     }
 
     @Test func closedPortIsUnreachable() async throws {
         let link = try connection("127.0.0.1", port: DockerSSHServer.closedPort)
-        let failure = await #expect(throws: SSHFailure.self) { try await link.open() }
+        let failure = await #expect(throws: SSHFailure.self) { try await link.open(interactive: true) }
         guard case .unreachable = failure else {
             Issue.record("expected unreachable, got \(String(describing: failure))")
             return
@@ -181,7 +181,7 @@ struct SSHIntegrationTests {
     @Test func missingHostCommandIsReported() async throws {
         let link = try connection(DockerSSHServer.keyHost, command: RemoteCommand(["/nonexistent/drakkar-host"]))
         let client = Self.client()
-        let transport = try await link.open()
+        let transport = try await link.open(interactive: true)
         await #expect(throws: HostError.offline) { try await client.connect(over: transport) }
         #expect(await link.ended(transport) == .commandNotFound)
         await link.close()
@@ -204,12 +204,73 @@ struct SSHIntegrationTests {
 
         let link = try connection(DockerSSHServer.userControlHost)
         let client = Self.client()
-        _ = try await client.connect(over: try await link.open())
+        _ = try await client.connect(over: try await link.open(interactive: true))
         #expect(await link.usesUsersControl)
         #expect(!FileManager.default.fileExists(atPath: try controlSocket(of: DockerSSHServer.userControlHost)))
         await client.disconnect()
         await link.close()
         #expect(try await controlAnswers(server.userControlSocket, host: DockerSSHServer.userControlHost))
+    }
+
+    @Test func usersControlConnectionThatTimedOutIsPassedOver() async throws {
+        let userControl = Process()
+        userControl.executableURL = URL(filePath: "/usr/bin/ssh")
+        userControl.arguments = [
+            "-F", server.folder + "/ssh_config", "-N", "-o", "ControlMaster=yes", DockerSSHServer.userControlHost,
+        ]
+        userControl.standardInput = FileHandle.nullDevice
+        try userControl.run()
+        defer { userControl.terminate() }
+        #expect(
+            await eventually {
+                (try? await controlAnswers(server.userControlSocket, host: DockerSSHServer.userControlHost)) == true
+            }
+        )
+        let link = try connection(DockerSSHServer.userControlHost)
+        let remote = RemoteHostClient(
+            client: Self.client(pingInterval: .milliseconds(200)),
+            link: link,
+            systemEvents: TestSystemEvents()
+        )
+        await remote.start()
+        #expect(await eventually { if case .online = await remote.status { true } else { false } })
+        #expect(await link.usesUsersControl)
+        // The channel through the user's master stops answering: Drakkar goes on through its own.
+        let silence = Task { try await remote.client.call(.silence, Echo(text: "")) }
+        #expect(await eventually { await !link.usesUsersControl })
+        #expect(await eventually { if case .online = await remote.status { true } else { false } })
+        silence.cancel()
+        #expect(try await remote.client.call(.echo, Echo(text: "own")) == Echo(text: "own"))
+        #expect(FileManager.default.fileExists(atPath: try controlSocket(of: DockerSSHServer.userControlHost)))
+        await remote.stop()
+        #expect(try await controlAnswers(server.userControlSocket, host: DockerSSHServer.userControlHost))
+    }
+
+    @Test func hungHostDoesNotAskForThePasswordAgain() async throws {
+        let link = try connection(DockerSSHServer.passwordHost) { prompt in
+            prompt.kind == .password ? .text(DockerSSHServer.password) : .cancel
+        }
+        let remote = RemoteHostClient(
+            client: Self.client(pingInterval: .milliseconds(200)),
+            link: link,
+            systemEvents: TestSystemEvents()
+        )
+        var statuses = remote.statusChanges.makeAsyncIterator()
+        await remote.start()
+        #expect(await statuses.next() == .connecting)
+        guard case .online = await statuses.next() else {
+            Issue.record("not online")
+            return
+        }
+        let silence = Task { try await remote.client.call(.silence, Echo(text: "")) }
+        guard case .reconnecting = await statuses.next(), case .online = await statuses.next() else {
+            Issue.record("did not reconnect")
+            return
+        }
+        silence.cancel()
+        // The signed-in master still answers: the reconnect goes through it without a prompt.
+        #expect(prompts.all.map(\.kind) == [.password])
+        await remote.stop()
     }
 
     @Test func reconnectsWhenTheHostCommandExits() async throws {

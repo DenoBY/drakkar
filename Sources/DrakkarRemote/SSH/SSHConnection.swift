@@ -7,15 +7,23 @@ import os
 package protocol RemoteLink: Sendable {
     /// Opens a transport to the machine's host.
     ///
+    /// - Parameter interactive: Whether the user is waiting for this connect and may be asked for a
+    ///   password, a code or a host key; an automatic reconnect is not.
     /// - Returns: The transport.
-    /// - Throws: `SSHFailure` when the machine cannot be reached or signed in to.
-    func open() async throws(SSHFailure) -> any HostTransport
+    /// - Throws: `SSHFailure` when the machine cannot be reached or signed in to; `.signInNeeded` when
+    ///   a connect that is not interactive would have to ask.
+    func open(interactive: Bool) async throws(SSHFailure) -> any HostTransport
 
-    /// Tells why a transport from `open()` ended, and leaves the link ready for the next `open()`.
+    /// Tells why a transport from `open(interactive:)` ended, and leaves the link ready for the next `open()`.
     ///
     /// - Parameter transport: The transport that ended.
     /// - Returns: Why it ended; `nil` when the host just closed it.
     func ended(_ transport: any HostTransport) async -> SSHFailure?
+
+    /// Checks the way to the machine after the Mac woke or the network changed.
+    ///
+    /// - Returns: Whether it still answers; `false` makes the client reconnect at once.
+    func isHealthy() async -> Bool
 
     /// Closes the link: Drakkar's own master exits.
     func close() async
@@ -24,8 +32,12 @@ package protocol RemoteLink: Sendable {
 /// ssh to one machine: a ControlMaster that signs in once, and a channel over it for each connect.
 ///
 /// - The master is the user's own when one is alive for the host (its `ControlPath` from
-///   `~/.ssh/config`); Drakkar never stops it. Otherwise Drakkar starts one in the foreground with its
-///   socket in the private folder, and stops it with the link.
+///   `~/.ssh/config`, a socket of this user in a folder others cannot write); Drakkar never stops it,
+///   and passes it over once a channel through it timed out, until another process takes its place.
+///   Otherwise Drakkar starts one in the foreground with its socket in the private folder and stops
+///   it with the link; one left by a Drakkar that crashed is used again.
+/// - A channel the protocol gave up on does not stop a master that still answers: signing in again
+///   would ask for the password again. A master whose network died exits by its keepalive.
 /// - Prompts of the sign-in (host key, password, code) go to `prompts` through askpass; channels
 ///   never prompt.
 package actor SSHConnection: RemoteLink {
@@ -43,6 +55,8 @@ package actor SSHConnection: RemoteLink {
     package private(set) var usesUsersControl = false
     /// Counts `close()` calls, so a sign-in that a close overtook does not keep its master.
     private var generation = 0
+    /// The user's master that a channel timed out through, by socket and process: not used again.
+    private var passedOver: PassedOver?
     private static let log = Logger(subsystem: "dev.drakkar", category: "ssh")
 
     /// Creates the link; nothing runs until `open()`.
@@ -72,8 +86,8 @@ package actor SSHConnection: RemoteLink {
 
     // MARK: - Link
 
-    package func open() async throws(SSHFailure) -> any HostTransport {
-        let controlPath = try await signIn()
+    package func open(interactive: Bool) async throws(SSHFailure) -> any HostTransport {
+        let controlPath = try await signIn(interactive: interactive)
         let arguments = SSHArguments.channel(target, options, controlPath: controlPath, command: command)
         do {
             return SSHTransport(
@@ -95,17 +109,34 @@ package actor SSHConnection: RemoteLink {
         let status = await transport.process.status(waitingUpTo: .seconds(3))
         guard let status, !transport.closedHere else {
             // The protocol gave up on a channel that was still open: the handshake or the heartbeat
-            // went unanswered. The master's connection may be dead while its socket still answers.
+            // went unanswered.
             transport.process.terminate()
-            await stopOwnControl()
+            await controlTimedOut()
             return .timedOut
         }
-        if status == 0 { return nil }
-        return SSHFailure.classify(
+        return Self.channelFailure(
             status: status,
-            stderr: await transport.process.stderrText(waitingUpTo: .seconds(1)),
-            promptCancelled: false
+            stderr: await transport.process.stderrText(waitingUpTo: .seconds(1))
         )
+    }
+
+    /// Why a channel's ssh exited by itself; `nil` when the host closed it.
+    ///
+    /// Only the master signs in: a channel that finds its socket gone connects by itself under
+    /// BatchMode and is refused, which says nothing about the user's keys, so ssh's own errors here
+    /// are retried.
+    static func channelFailure(status: Int32, stderr: String) -> SSHFailure? {
+        if status == 0 { return nil }
+        let failure = SSHFailure.classify(status: status, stderr: stderr, promptCancelled: false)
+        if status == 255, !failure.retriesOnItsOwn {
+            return .failed(stderr.split(whereSeparator: \.isNewline).suffix(3).joined(separator: "\n"))
+        }
+        return failure
+    }
+
+    package func isHealthy() async -> Bool {
+        guard let controlPath else { return false }
+        return await controlProcess(controlPath) != nil
     }
 
     package func close() async {
@@ -129,37 +160,59 @@ package actor SSHConnection: RemoteLink {
 
     /// Makes sure a master is up, signing in when none is.
     ///
+    /// - Parameter interactive: Whether prompts may reach the user; otherwise one ends the sign-in
+    ///   with `.signInNeeded`.
     /// - Returns: The master's control socket.
     /// - Throws: `SSHFailure` when the sign-in fails or the task is cancelled.
     @discardableResult
-    package func signIn() async throws(SSHFailure) -> String {
-        if let controlPath, await isAlive(controlPath) { return controlPath }
+    package func signIn(interactive: Bool = true) async throws(SSHFailure) -> String {
+        if let controlPath, await controlProcess(controlPath) != nil { return controlPath }
         await stopOwnControl()
         controlPath = nil
         let resolved = try await resolve()
         // Re-check after await: another open() may have connected meanwhile.
-        if let controlPath, await isAlive(controlPath) { return controlPath }
-        if let userPath = resolved.controlPath, await isAlive(userPath) {
+        if let controlPath, await controlProcess(controlPath) != nil { return controlPath }
+        if let userPath = resolved.controlPath, Self.isTrustedSocket(userPath),
+            let pid = await controlProcess(userPath), passedOver != PassedOver(path: userPath, pid: pid)
+        {
             usesUsersControl = true
             controlPath = userPath
             return userPath
         }
         usesUsersControl = false
         let ownPath = directory.file(ControlSocketName.of(target, options))
-        // A master Drakkar started before it last quit is still signed in: it serves as well.
-        if await isAlive(ownPath) {
+        // A master Drakkar started before it crashed is still signed in: it serves as well.
+        if await controlProcess(ownPath) != nil {
             controlPath = ownPath
             return ownPath
         }
         unlink(ownPath)
+        let control = try await startControl(at: ownPath, resolved: resolved, interactive: interactive)
+        ownControl = control
+        controlPath = ownPath
+        Self.log.info("ssh control connection \(control.processIdentifier, privacy: .public) is up")
+        return ownPath
+    }
+
+    /// Starts Drakkar's master and waits until it answers on its socket or exits.
+    private func startControl(
+        at path: String,
+        resolved: ResolvedSSHConfig,
+        interactive: Bool
+    ) async throws(SSHFailure) -> SSHProcess {
         let started = generation
-        let session = askpass.register(prompts)
+        let refusedQuietly = Shared(false)
+        let quiet: AskpassHandler = { @Sendable _ in
+            refusedQuietly.withLock { $0 = true }
+            return .cancel
+        }
+        let session = askpass.register(interactive ? prompts : quiet)
         defer { session.end() }
         let control: SSHProcess
         do {
             control = try SSHProcess(
                 executable: options.executable,
-                arguments: SSHArguments.controlConnection(target, options, controlPath: ownPath, resolved: resolved),
+                arguments: SSHArguments.controlConnection(target, options, controlPath: path, resolved: resolved),
                 environment: Self.environment().merging(session.environment) { $1 },
                 stdio: false
             )
@@ -175,13 +228,14 @@ package actor SSHConnection: RemoteLink {
         while true {
             if control.hasExited {
                 let status = await control.status()
+                if refusedQuietly.withLock({ $0 }) { throw .signInNeeded }
                 throw SSHFailure.classify(
                     status: status,
                     stderr: await control.stderrText(waitingUpTo: .seconds(1)),
                     promptCancelled: session.promptCancelled
                 )
             }
-            if access(ownPath, F_OK) == 0, await isAlive(ownPath) { break }
+            if access(path, F_OK) == 0, await controlProcess(path) != nil { break }
             do {
                 try await Task.sleep(for: .milliseconds(100))
             } catch {
@@ -194,10 +248,21 @@ package actor SSHConnection: RemoteLink {
             control.terminate()
             throw .cancelled
         }
-        ownControl = control
-        controlPath = ownPath
-        Self.log.info("ssh control connection \(control.processIdentifier, privacy: .public) is up")
-        return ownPath
+        return control
+    }
+
+    /// A channel through the master in use timed out: the user's master is passed over from now on;
+    /// Drakkar's own is stopped only if it no longer answers.
+    private func controlTimedOut() async {
+        guard let path = controlPath else { return }
+        let pid = await controlProcess(path)
+        if usesUsersControl {
+            if let pid { passedOver = PassedOver(path: path, pid: pid) }
+            controlPath = nil
+            usesUsersControl = false
+        } else if pid == nil || ownControl?.hasExited == true {
+            await stopOwnControl()
+        }
     }
 
     /// Stops Drakkar's master, if one is in use; the user's master is left alone.
@@ -211,9 +276,27 @@ package actor SSHConnection: RemoteLink {
         unlink(path)
     }
 
-    private func isAlive(_ controlPath: String) async -> Bool {
+    /// The process id of the master listening on `controlPath`, `nil` when none answers.
+    private func controlProcess(_ controlPath: String) async -> Int32? {
         let arguments = SSHArguments.control("check", target, options, controlPath: controlPath)
-        return (try? await Self.run(options.executable, arguments).status) == 0
+        guard let run = try? await Self.run(options.executable, arguments), run.status == 0 else { return nil }
+        // `Master running (pid=1234)`; a master that answers without it still answers.
+        guard let start = run.errors.firstRange(of: "(pid=")?.upperBound,
+            let end = run.errors[start...].firstIndex(of: ")")
+        else { return 0 }
+        return Int32(run.errors[start..<end]) ?? 0
+    }
+
+    /// Whether a control socket of the user's config is safe to send through: a socket of this user
+    /// in a folder others cannot write, or whose sticky bit keeps them from replacing it.
+    static func isTrustedSocket(_ path: String) -> Bool {
+        var socket = stat()
+        var folder = stat()
+        let parent = URL(filePath: path).deletingLastPathComponent().path(percentEncoded: false)
+        guard lstat(path, &socket) == 0, socket.st_mode & S_IFMT == S_IFSOCK, socket.st_uid == getuid(),
+            stat(parent, &folder) == 0
+        else { return false }
+        return folder.st_mode & 0o022 == 0 || folder.st_mode & S_ISVTX != 0
     }
 
     // MARK: - Runs
@@ -225,7 +308,11 @@ package actor SSHConnection: RemoteLink {
         return environment.filter { !$0.key.hasPrefix("DRAKKAR_ASKPASS_") && $0.key != "SSH_ASKPASS" }
     }
 
-    /// Runs a short ssh command that neither connects nor prompts.
+    /// How long `ssh -G` or `ssh -O` may take: neither connects, so a slow one is stuck.
+    static let shortRunLimit: Duration = .seconds(5)
+
+    /// Runs a short ssh command that neither connects nor prompts; it is stopped after
+    /// `shortRunLimit` or when the task is cancelled.
     private static func run(_ executable: String, _ arguments: [String]) async throws(SSHFailure) -> ShortRun {
         let process: SSHProcess
         do {
@@ -238,17 +325,26 @@ package actor SSHConnection: RemoteLink {
         } catch {
             throw .local(error)
         }
-        await process.closeInput()
-        var output: [UInt8] = []
-        for await chunk in process.output {
-            output += chunk
+        let limit = Task {
+            try await Task.sleep(for: shortRunLimit)
+            process.terminate(grace: .seconds(1))
         }
-        let status = await process.status()
-        return ShortRun(
-            status: status,
-            output: String(printed: output),
-            errors: await process.stderrText(waitingUpTo: .seconds(1))
-        )
+        defer { limit.cancel() }
+        return await withTaskCancellationHandler {
+            await process.closeInput()
+            var output: [UInt8] = []
+            for await chunk in process.output {
+                output += chunk
+            }
+            let status = await process.status()
+            return ShortRun(
+                status: status,
+                output: String(printed: output),
+                errors: await process.stderrText(waitingUpTo: .seconds(1))
+            )
+        } onCancel: {
+            process.terminate(grace: .seconds(1))
+        }
     }
 }
 
@@ -257,4 +353,10 @@ private struct ShortRun {
     var status: Int32
     var output: String
     var errors: String
+}
+
+/// A user's master Drakkar no longer uses: its socket and the process that answered there.
+private struct PassedOver: Equatable {
+    var path: String
+    var pid: Int32
 }

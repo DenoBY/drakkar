@@ -14,6 +14,9 @@ package enum SSHFailure: Error, Sendable, Hashable {
     case commandNotFound
     /// The channel stopped answering and was closed.
     case timedOut
+    /// An automatic reconnect would have to ask for a password, a code or a host key: the user signs
+    /// in with Reconnect.
+    case signInNeeded
     /// Something on this Mac: the private folder, the askpass socket, starting ssh.
     case local(SSHError)
     /// Anything else, with ssh's last lines.
@@ -26,7 +29,9 @@ package enum SSHFailure: Error, Sendable, Hashable {
     package var retriesOnItsOwn: Bool {
         switch self {
         case .unreachable, .timedOut, .failed: true
-        case .cancelled, .hostKeyNotTrusted, .hostKeyChanged, .authenticationFailed, .commandNotFound, .local: false
+        case .cancelled, .hostKeyNotTrusted, .hostKeyChanged, .authenticationFailed, .commandNotFound, .signInNeeded,
+            .local:
+            false
         }
     }
 

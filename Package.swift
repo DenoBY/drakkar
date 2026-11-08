@@ -160,7 +160,7 @@ let appTargets: [Target] = [
         swiftSettings: mainActor
     ),
     // ssh to servers: the Mac's side of a remote machine.
-    .target(name: "DrakkarRemote", dependencies: ["DrakkarProtocol"], swiftSettings: strict),
+    .target(name: "DrakkarRemote", dependencies: ["DrakkarModel", "DrakkarProtocol"], swiftSettings: strict),
     .testTarget(
         name: "DrakkarRemoteTests",
         dependencies: ["DrakkarModel", "DrakkarProtocol", "DrakkarRemote"],

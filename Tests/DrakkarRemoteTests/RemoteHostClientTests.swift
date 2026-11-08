@@ -1,12 +1,13 @@
 import DrakkarModel
 import DrakkarProtocol
-import DrakkarRemote
 import Foundation
 import Testing
 
+@testable import DrakkarRemote
+
 /// A host in memory that answers the handshake: what `RemoteHostClient` needs to see a machine online.
 actor MemoryHost {
-    let hostId = HostID(rawValue: "server-1")
+    private(set) var hostId = HostID(rawValue: "server-1")
     let runId = UUID()
     private(set) var connection: FrameConnection?
     private(set) var handshakes = 0
@@ -14,6 +15,10 @@ actor MemoryHost {
 
     func setRefuses(_ refuses: Bool) {
         self.refuses = refuses
+    }
+
+    func setHostId(_ hostId: HostID) {
+        self.hostId = hostId
     }
 
     func accept(_ transport: any HostTransport) async {
@@ -64,7 +69,38 @@ actor FakeLink: RemoteLink {
     /// What `ended` reports for the next ended transport.
     private var endings: [SSHFailure?] = []
     private(set) var opens = 0
+    /// Whether each open could ask the user, in order.
+    private(set) var interactive: [Bool] = []
     private(set) var closed = false
+    /// Signing in needs a prompt: an open that may not ask fails with `signInNeeded`.
+    var asks = false
+    var healthy = true
+    /// Opens wait here until `release()`.
+    private var gate: [CheckedContinuation<Void, Never>]?
+
+    func setAsks(_ asks: Bool) {
+        self.asks = asks
+    }
+
+    func setHealthy(_ healthy: Bool) {
+        self.healthy = healthy
+    }
+
+    /// Makes the next opens wait until `release()`.
+    func hold() {
+        gate = gate ?? []
+    }
+
+    /// Lets the waiting opens go on.
+    func release() {
+        let waiting = gate ?? []
+        gate = nil
+        for open in waiting {
+            open.resume()
+        }
+    }
+
+    var waitingOpens: Int { gate?.count ?? 0 }
 
     init(host: MemoryHost) {
         self.host = host
@@ -78,9 +114,12 @@ actor FakeLink: RemoteLink {
         endings.append(failure)
     }
 
-    func open() async throws(SSHFailure) -> any HostTransport {
+    func open(interactive: Bool) async throws(SSHFailure) -> any HostTransport {
         opens += 1
+        self.interactive.append(interactive)
+        if gate != nil { await withCheckedContinuation { gate?.append($0) } }
         if !failures.isEmpty { throw failures.removeFirst() }
+        if asks, !interactive { throw .signInNeeded }
         let (client, hostEnd) = InMemoryTransport.pair()
         await host.accept(hostEnd)
         return client
@@ -88,6 +127,10 @@ actor FakeLink: RemoteLink {
 
     func ended(_ transport: any HostTransport) async -> SSHFailure? {
         endings.isEmpty ? nil : endings.removeFirst()
+    }
+
+    func isHealthy() async -> Bool {
+        healthy
     }
 
     func close() async {
@@ -123,9 +166,11 @@ struct RemoteHostClientTests {
         link = FakeLink(host: host)
     }
 
-    func remote(backoff: Backoff = Backoff(first: .milliseconds(10)), offlineAfter: Duration = .seconds(600))
-        -> RemoteHostClient
-    {
+    func remote(
+        backoff: Backoff = Backoff(first: .milliseconds(10)),
+        offlineAfter: Duration = .seconds(600),
+        expectedHost: HostID? = nil
+    ) -> RemoteHostClient {
         var configuration = RemoteHostClient.Configuration()
         configuration.backoff = backoff
         configuration.offlineAfter = offlineAfter
@@ -136,7 +181,13 @@ struct RemoteHostClientTests {
                 requiresExactBuild: true
             )
         )
-        return RemoteHostClient(client: client, link: link, systemEvents: events, configuration: configuration)
+        return RemoteHostClient(
+            client: client,
+            expectedHost: expectedHost,
+            link: link,
+            systemEvents: events,
+            configuration: configuration
+        )
     }
 
     func isOnline(_ remote: RemoteHostClient) async -> Bool {
@@ -153,7 +204,7 @@ struct RemoteHostClientTests {
             Issue.record("not online")
             return
         }
-        #expect(result.hostId == host.hostId)
+        #expect(await result.hostId == host.hostId)
 
         await host.drop()
         guard case .reconnecting = await statuses.next() else {
@@ -240,5 +291,57 @@ struct RemoteHostClientTests {
         await #expect(throws: HostError.offline) {
             try await remote.client.call(.eventsUnsubscribe, EventsUnsubscribeParams(topics: []))
         }
+    }
+
+    @Test func onlyTheUsersConnectsMayAsk() async throws {
+        let remote = remote()
+        await remote.start()
+        #expect(await eventually { await isOnline(remote) })
+        // A password sign-in: the automatic reconnect after a drop does not bring the window up.
+        await link.setAsks(true)
+        await host.drop()
+        #expect(await eventually { await remote.status == .needsAttention(.ssh(.signInNeeded)) })
+        await remote.reconnectNow()
+        #expect(await eventually { await isOnline(remote) })
+        #expect(await link.interactive == [true, false, true])
+        await remote.stop()
+    }
+
+    @Test func wakeDuringAnAttemptSkipsTheNextPause() async throws {
+        await link.fail(.unreachable("Network is unreachable"))
+        await link.hold()
+        let remote = remote(backoff: Backoff(first: .seconds(3600), longest: .seconds(3600)))
+        await remote.start()
+        #expect(await eventually { await link.waitingOpens == 1 })
+        events.send(.didWake)
+        // The wake reaches the client while the attempt still runs.
+        #expect(await eventually { await remote.hasMissedKick })
+        await link.release()
+        #expect(await eventually { await isOnline(remote) })
+        #expect(await link.opens == 2)
+        await remote.stop()
+    }
+
+    @Test func wakeChecksAnOnlineConnection() async throws {
+        let remote = remote(backoff: Backoff(first: .seconds(3600), longest: .seconds(3600)))
+        await remote.start()
+        #expect(await eventually { await isOnline(remote) })
+        await link.setHealthy(false)
+        events.send(.networkChanged)
+        // The dead link is dropped and the reconnect does not wait out the backoff.
+        #expect(await eventually { await link.opens == 2 })
+        #expect(await eventually { await isOnline(remote) })
+        await remote.stop()
+    }
+
+    @Test func anotherHostIsNeverOnline() async throws {
+        await host.setHostId(HostID(rawValue: "someone-else"))
+        let remote = remote(expectedHost: HostID(rawValue: "server-1"))
+        var statuses = remote.statusChanges.makeAsyncIterator()
+        await remote.start()
+        #expect(await statuses.next() == .connecting)
+        #expect(await statuses.next() == .needsAttention(.wrongHost(HostID(rawValue: "someone-else"))))
+        #expect(await remote.client.state == .disconnected)
+        await remote.stop()
     }
 }

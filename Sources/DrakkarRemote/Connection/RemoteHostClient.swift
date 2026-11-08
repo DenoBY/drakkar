@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarProtocol
 import Foundation
 
@@ -8,7 +9,9 @@ import Foundation
 ///   an ssh process merely runs.
 /// - A failure that only the user can fix (a refused key, a dismissed prompt, a host key that
 ///   changed, no `drakkar-host`) stops reconnecting until `reconnectNow()`: a password prompt must
-///   not come back every few seconds.
+///   not come back every few seconds. Only the first connect and the user's Reconnect may ask; an
+///   automatic reconnect that would ask stops with `signInNeeded` instead.
+/// - A host that answers with another `hostId` than the machine's is never online.
 /// - Calls go through `client` in any status: while disconnected they fail with `offline` at once.
 package actor RemoteHostClient {
     /// Where the machine is, for its status in the window.
@@ -33,6 +36,8 @@ package actor RemoteHostClient {
         case ssh(SSHFailure)
         /// The host refused the handshake.
         case refused(HostError)
+        /// Another host answered: the address now leads to another server, or it was reinstalled.
+        case wrongHost(HostID)
     }
 
     /// Timings of reconnecting.
@@ -57,7 +62,7 @@ package actor RemoteHostClient {
         var at = ContinuousClock.now
     }
 
-    private enum Kick {
+    private enum Kick: Equatable {
         /// The user asked: it also ends `needsAttention`.
         case user
         /// The Mac woke or the network changed.
@@ -76,23 +81,32 @@ package actor RemoteHostClient {
     private let statusContinuation: AsyncStream<Status>.Continuation
     private var loop: Task<Void, Never>?
     private var listener: Task<Void, Never>?
-    private var waiting: (continuation: AsyncStream<Void>.Continuation, takesSystem: Bool)?
+    private let expectedHost: HostID?
+    private var waiting: (continuation: AsyncStream<Kick>.Continuation, takesSystem: Bool)?
+    /// A kick that came while no pause waited: the next pause is skipped.
+    private var missedKick: Kick?
+
+    /// Whether a kick waits for the next pause.
+    var hasMissedKick: Bool { missedKick != nil }
     private var stopped = false
 
     /// Creates the client of a machine; nothing connects until `start()`.
     ///
     /// - Parameters:
     ///   - client: The machine's `HostClient`; this object is the one consumer of its `stateChanges`.
+    ///   - expectedHost: The machine's `hostId`; `nil` before the first install, when any is taken.
     ///   - link: The way to the machine, normally an `SSHConnection`.
     ///   - systemEvents: Wake and network changes.
     ///   - configuration: Timings of reconnecting.
     package init(
         client: HostClient,
+        expectedHost: HostID? = nil,
         link: any RemoteLink,
         systemEvents: any SystemEventSource,
         configuration: Configuration = Configuration()
     ) {
         self.client = client
+        self.expectedHost = expectedHost
         self.link = link
         self.systemEvents = systemEvents
         self.configuration = configuration
@@ -136,45 +150,50 @@ package actor RemoteHostClient {
         var changes = client.stateChanges.makeAsyncIterator()
         var attempts = 0
         var lost: Drop?
+        // The first connect is the user's: it may ask.
+        var interactive = true
         while !Task.isCancelled {
             publish(lost.map(lostStatus) ?? .connecting)
-            switch await attempt() {
+            let outcome = await attempt(interactive: interactive)
+            interactive = false
+            switch outcome {
             case .cancelled:
                 return
             case .attention(let problem):
-                await attention(problem)
+                interactive = await attention(problem)
                 (attempts, lost) = (0, nil)
             case .retry:
                 lost = lost ?? Drop()
                 attempts += 1
-                await pause(after: attempts, lost: lost)
+                interactive = await pause(after: attempts, lost: lost)
             case .connected(let result, let transport):
                 publish(.online(result))
                 guard await disconnected(&changes) else { return }
                 let reason = await link.ended(transport)
                 guard !Task.isCancelled else { return }
                 if let reason, !reason.retriesOnItsOwn {
-                    await attention(.ssh(reason))
+                    interactive = await attention(.ssh(reason))
                     (attempts, lost) = (0, nil)
                 } else {
                     (attempts, lost) = (1, Drop())
-                    await pause(after: attempts, lost: lost)
+                    interactive = await pause(after: attempts, lost: lost)
                 }
             }
         }
     }
 
-    /// One connect: ssh, then the handshake.
-    private func attempt() async -> Outcome {
+    /// One connect: ssh, then the handshake, then the host's identity.
+    private func attempt(interactive: Bool) async -> Outcome {
         let transport: any HostTransport
         do {
-            transport = try await link.open()
+            transport = try await link.open(interactive: interactive)
         } catch {
             guard !Task.isCancelled else { return .cancelled }
             return error.retriesOnItsOwn ? .retry : .attention(.ssh(error))
         }
+        let result: InitializeResult
         do {
-            return .connected(try await client.connect(over: transport), transport)
+            result = try await client.connect(over: transport)
         } catch {
             // The channel may tell more than the handshake: no drakkar-host there, a refused key.
             let reason = await link.ended(transport)
@@ -182,6 +201,11 @@ package actor RemoteHostClient {
             if let reason, !reason.retriesOnItsOwn { return .attention(.ssh(reason)) }
             return error == .offline ? .retry : .attention(.refused(error))
         }
+        if let expectedHost, result.hostId != expectedHost {
+            await client.disconnect()
+            return .attention(.wrongHost(result.hostId))
+        }
+        return .connected(result, transport)
     }
 
     /// Waits until the client's connection ends.
@@ -200,19 +224,37 @@ package actor RemoteHostClient {
             ? .offline(since: lost.date) : .reconnecting(since: lost.date)
     }
 
-    private func pause(after attempt: Int, lost: Drop?) async {
+    /// Waits before the next attempt, or not at all after a kick that came meanwhile.
+    ///
+    /// - Returns: Whether the user ended the pause, so the next attempt may ask.
+    private func pause(after attempt: Int, lost: Drop?) async -> Bool {
         if let lost { publish(lostStatus(lost)) }
-        await wait(for: configuration.backoff.delay(after: attempt), takesSystem: true)
+        if let kick = missedKick {
+            missedKick = nil
+            return kick == .user
+        }
+        return await wait(for: configuration.backoff.delay(after: attempt), takesSystem: true) == .user
     }
 
-    private func attention(_ problem: Problem) async {
+    /// Shows the problem and waits for the user.
+    ///
+    /// - Returns: `true`: the next attempt is the user's.
+    private func attention(_ problem: Problem) async -> Bool {
         publish(.needsAttention(problem))
-        await wait(for: nil, takesSystem: false)
+        if missedKick == .user {
+            missedKick = nil
+            return true
+        }
+        missedKick = nil
+        _ = await wait(for: nil, takesSystem: false)
+        return true
     }
 
     /// Waits for `delay`, or until a kick it takes; `nil` waits for the kick alone.
-    private func wait(for delay: Duration?, takesSystem: Bool) async {
-        let (kicks, continuation) = AsyncStream.makeStream(of: Void.self)
+    ///
+    /// - Returns: The kick that ended the wait, `nil` when the delay ran out.
+    private func wait(for delay: Duration?, takesSystem: Bool) async -> Kick? {
+        let (kicks, continuation) = AsyncStream.makeStream(of: Kick.self)
         waiting = (continuation, takesSystem)
         let timer = delay.map { delay in
             Task {
@@ -220,16 +262,37 @@ package actor RemoteHostClient {
                 continuation.finish()
             }
         }
-        for await _ in kicks {
+        var kick: Kick?
+        for await received in kicks {
+            kick = received
             break
         }
         timer?.cancel()
         waiting = nil
+        return kick
     }
 
     private func kick(_ kick: Kick) {
-        guard let waiting, kick == .user || waiting.takesSystem else { return }
-        waiting.continuation.yield()
+        if let waiting {
+            if kick == .user || waiting.takesSystem { waiting.continuation.yield(kick) }
+            return
+        }
+        if case .online = status {
+            guard kick == .system else { return }
+            // A connection that looks online may have died while the Mac slept: check it now rather
+            // than after the heartbeat's misses.
+            Task { if await !link.isHealthy() { await dropUnhealthy() } }
+            return
+        }
+        // Mid-attempt: remembered, so the next pause does not swallow it.
+        if missedKick != .user { missedKick = kick }
+    }
+
+    private func dropUnhealthy() async {
+        // Re-check after await: the connection may have changed meanwhile.
+        guard case .online = status else { return }
+        missedKick = .system
+        await client.disconnect()
     }
 
     private func publish(_ status: Status) {

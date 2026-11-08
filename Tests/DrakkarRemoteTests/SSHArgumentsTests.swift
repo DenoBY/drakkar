@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 
 @testable import DrakkarRemote
@@ -135,6 +136,43 @@ struct RemoteCommandTests {
         for build in ["", "../x", "a b", "1;rm", "$(id)", ".hidden"] {
             #expect(throws: RemoteCommandError(build: build)) { try RemoteCommand.hostProxy(build: build) }
         }
+    }
+}
+
+struct ChannelFailureTests {
+    @Test func channelRefusedBySSHIsRetriedNotBlamedOnTheKeys() {
+        let refused = SSHConnection.channelFailure(status: 255, stderr: "drakkar@h: Permission denied (password).")
+        #expect(refused == .failed("drakkar@h: Permission denied (password)."))
+        #expect(refused?.retriesOnItsOwn == true)
+        #expect(SSHConnection.channelFailure(status: 127, stderr: "not found") == .commandNotFound)
+        #expect(SSHConnection.channelFailure(status: 0, stderr: "") == nil)
+    }
+
+    @Test func onlyTheUsersOwnSocketInAClosedFolderIsTrusted() throws {
+        let folder = try ShortDirectory()
+        let path = folder.directory.file("um")
+        #expect(!SSHConnection.isTrustedSocket(path))
+        let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
+        defer { close(descriptor) }
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: Array(path.utf8)) }
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(descriptor, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        #expect(bound == 0)
+        #expect(SSHConnection.isTrustedSocket(path))
+        // A folder others may write: someone could have put the socket there.
+        try FileManager.default.setAttributes([.posixPermissions: 0o777], ofItemAtPath: folder.directory.path)
+        #expect(!SSHConnection.isTrustedSocket(path))
+        try FileManager.default.setAttributes([.posixPermissions: 0o1777], ofItemAtPath: folder.directory.path)
+        #expect(SSHConnection.isTrustedSocket(path))
+        // A plain file is not a socket.
+        let file = folder.directory.file("plain")
+        try Data().write(to: URL(filePath: file))
+        #expect(!SSHConnection.isTrustedSocket(file))
     }
 }
 
