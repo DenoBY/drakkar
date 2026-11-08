@@ -36,7 +36,8 @@ enum PushManyScenario {
             "Sources/DrakkarState/Git/PushStore.swift",
             "Sources/DrakkarState/App/DialogOpening.swift",
             "Sources/DrakkarUI/Components/Dialog.swift",
-        ),
+            "Sources/DrakkarHost/Git/CLIGitClient+Remotes.swift",
+        ).adding(Scenarios.hostGit),
         summary:
             "⇧⌘K with \(outgoing) commits on a long branch: in a window that fills the screen the dialog opens at "
             + "most half its height, not growing as the commits come, and they scroll; in a 760×420 window the "

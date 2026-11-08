@@ -209,6 +209,17 @@ enum Scenarios {
     ///
     /// Copied posts there too; a scenario copies only where it can give a pasteboard of its own, as the general one
     /// is the user's.
+    /// The way to this Mac's git: its client, the `git.*` calls the engine serves and the git it runs them on.
+    static let hostGit = [
+        "Sources/DrakkarProtocol/Git/",
+        "Sources/DrakkarProtocol/RPC/StreamedAnswer.swift",
+        "Sources/DrakkarHost/Calls/",
+        "Sources/DrakkarHost/Git/GitService.swift",
+        "Sources/DrakkarHost/Git/CLIGitClient.swift",
+        "Sources/DrakkarHost/Git/GitOutput.swift",
+        "Sources/DrakkarModel/Process/ProcessRunner.swift",
+    ]
+
     static let notices = [
         "Sources/DrakkarState/Notices/",
         "Sources/DrakkarUI/Notices/",

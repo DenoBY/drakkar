@@ -35,8 +35,8 @@ enum GitLogDetailsScenario {
             "Sources/DrakkarUI/Git/GitViews.swift",
             "Sources/DrakkarUI/Components/DrawnRowElement.swift",
             "Sources/DrakkarState/Git/GitLogStore.swift",
-            "Sources/DrakkarServices/Git/GitDetails.swift",
-        ),
+            "Sources/DrakkarHost/Git/CLIGitClient+Details.swift",
+        ).adding(Scenarios.hostGit),
         summary:
             "Git log details: a picked commit shows its body without the subject, paragraphs joined, lists and "
             + "trailers on their own lines, hash, author with email, date and In 2 branches"

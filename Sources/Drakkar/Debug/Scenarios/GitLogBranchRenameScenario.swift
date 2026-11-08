@@ -44,7 +44,7 @@ enum GitLogBranchRenameScenario {
             "Sources/DrakkarState/Git/BranchRenameStore.swift",
             "Sources/DrakkarState/Git/GitLogStore+Rename.swift",
             "Sources/DrakkarState/Git/ProjectStore+BranchNames.swift",
-            "Sources/DrakkarServices/Git/CLIGitClient+Branches.swift",
+            "Sources/DrakkarHost/Git/CLIGitClient+Branches.swift",
         ).adding(Scenarios.notices, Scenarios.newWorkspace),
         summary:
             "Git log: right click \(cart) → Rename…, \(coupons) taken with Use \(coupons)-2, ↵ waits while Rename "

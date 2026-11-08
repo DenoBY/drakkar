@@ -29,7 +29,7 @@ enum BranchSwitchScenario {
             "Sources/DrakkarState/Git/PushStore.swift",
             "Sources/DrakkarState/Git/UpstreamText.swift",
             "Sources/DrakkarState/Project/ProjectStore+BranchFavourites.swift",
-        ).adding(Scenarios.notices),
+        ).adding(Scenarios.notices, Scenarios.hostGit),
         summary: "Branch menu: New branch… feature/x, Checkout feature/x from its › submenu, back to main, unstar main"
     ) { s in
         let repo = try await s.prepare("Make the repository shop on main") {
