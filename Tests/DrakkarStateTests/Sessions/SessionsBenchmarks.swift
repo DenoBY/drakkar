@@ -24,6 +24,7 @@ struct SessionsBenchmarks {
         let worktrees = FakeWorktrees(git: fake)
         let app = AppStore(
             services: StoreServices(
+                thisMac: .inProcess(),
                 git: fake,
                 worktrees: worktrees,
                 adapters: AgentAdapterSet([

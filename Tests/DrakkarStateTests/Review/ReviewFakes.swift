@@ -699,6 +699,7 @@ struct ReviewHarness {
         let worktrees = ReviewWorktrees(git: git)
         store = AppStore(
             services: StoreServices(
+                thisMac: .inProcess(),
                 git: git,
                 worktrees: worktrees,
                 adapters: AgentAdapterSet([

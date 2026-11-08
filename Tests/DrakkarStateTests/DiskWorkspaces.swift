@@ -178,6 +178,7 @@ final class DiskWorkspaces {
         let client = CLIGitClient(runner: runner)
         let claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
         return StoreServices(
+            thisMac: .inProcess(),
             git: client,
             worktrees: GitWorktreeManager(git: client, runner: runner, shell: "/bin/sh", home: base),
             adapters: AgentAdapterSet([

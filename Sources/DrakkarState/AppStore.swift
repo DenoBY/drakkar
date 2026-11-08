@@ -150,6 +150,8 @@ package final class AppStore {
     package let inbox: InboxStore
     /// The sessions of `Continue in terminal`.
     package let inboxPanes: InboxPanes
+    /// The machines and the clients of their hosts.
+    package let machines: MachineStore
 
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored private var preferences: [ProjectPreferences] = []
@@ -250,6 +252,7 @@ package final class AppStore {
     /// Creates the store; nothing runs until ``start(launchDirectory:)``.
     package init(services: StoreServices) {
         self.services = services
+        machines = MachineStore(thisMac: services.thisMac)
         subagentActivity = SubagentActivity(copyNames: services.agents.subagentCopyNames)
         sleepKeeper = SleepKeeper(sleepGuard: services.sleepGuard)
         trash = TrashKeeper(services: services)
@@ -336,7 +339,7 @@ package final class AppStore {
 
     // MARK: - Start
 
-    /// Loads settings, starts the hook server, restores the saved windows.
+    /// Connects to this Mac's host, loads settings, starts the hook server, restores the saved windows.
     ///
     /// - Parameters:
     ///   - launchDirectory: The working directory the app was started in; on a first launch a
@@ -344,6 +347,7 @@ package final class AppStore {
     ///   - settingsLoaded: Runs as soon as ``settings`` holds the saved ones, before any window is
     ///     restored, e.g. so restored terminals start with them.
     package func start(launchDirectory: URL?, settingsLoaded: () -> Void = {}) async {
+        machines.start()
         settings = await services.settings.load()
         settingsLoaded()
         launcher = Task { [weak self, services, flows] in
@@ -429,6 +433,7 @@ package final class AppStore {
         await reviews?.saveNotes()
         await saveBacklogs()
         await services.sessions.saveIndex()
+        await machines.stop()
     }
 
     /// Starts the hook server, or takes its endpoint, and writes the hook files and flow plugins for it.

@@ -1,10 +1,13 @@
 import AppKit
 import DrakkarCore
+import DrakkarHost
+import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarServices
 import DrakkarState
 import DrakkarTerminal
 import DrakkarUI
+import SystemConfiguration
 import os
 
 /// Composition root: creates services and stores, opens windows.
@@ -560,6 +563,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
         ])
         return StoreServices(
+            thisMac: makeThisMac(),
             git: git,
             worktrees: environment.worktrees(git: git, runner: runner, shell: shell),
             adapters: adapters,
@@ -594,6 +598,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 watcher: watcher,
                 version: version
             )
+        )
+    }
+
+    /// This Mac's host: its engine runs in the app on the macOS platform and is reached in memory.
+    static func makeThisMac() -> LocalHost {
+        let build = build
+        // A new id each launch: nothing kept on disk names this Mac's host yet.
+        let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: build)
+        let engine = HostEngine(identity: identity, platform: DarwinPlatform())
+        return LocalHost(
+            hostId: identity.hostId,
+            build: build,
+            name: SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Mac",
+            connect: { await engine.connectInMemory() }
         )
     }
 

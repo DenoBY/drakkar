@@ -43,6 +43,7 @@ final class FilesHarness {
         // The demo root is the repository the window shows: homes there would turn up in its tree and changes.
         let homes = SandboxHomes(root: support.url)
         let services = StoreServices(
+            thisMac: AppDelegate.makeThisMac(),
             git: git,
             worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
             adapters: AgentAdapterSet([

@@ -70,6 +70,7 @@ final class ReviewHarness {
         let claude = root.appending(path: "fake-claude.sh")
         let homes = SandboxHomes(root: root)
         let services = StoreServices(
+            thisMac: AppDelegate.makeThisMac(),
             git: git,
             worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
             adapters: AgentAdapterSet([

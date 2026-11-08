@@ -1020,6 +1020,7 @@ struct Harness {
         let files = files
         store = AppStore(
             services: StoreServices(
+                thisMac: .inProcess(),
                 git: client ?? git,
                 worktrees: worktrees,
                 adapters: AgentAdapterSet([ClaudeAdapter(locator: locator, writeHookFiles: writeHookSettings)]),

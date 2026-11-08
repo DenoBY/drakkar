@@ -128,7 +128,7 @@ let appTargets: [Target] = [
     .target(name: "DrakkarServices", dependencies: ["DrakkarCore", "DrakkarModel"], swiftSettings: strict),
     .target(
         name: "DrakkarState",
-        dependencies: ["DrakkarCore", "DrakkarModel", "DrakkarServices"],
+        dependencies: ["DrakkarCore", "DrakkarModel", "DrakkarProtocol", "DrakkarServices"],
         swiftSettings: mainActor
     ),
     .target(name: "DrakkarHostDarwin", dependencies: ["DrakkarHost"], swiftSettings: strict),
@@ -154,13 +154,18 @@ let appTargets: [Target] = [
     .executableTarget(
         name: "Drakkar",
         dependencies: [
-            "DrakkarCore", "DrakkarModel", "DrakkarServices", "DrakkarState", "DrakkarTerminal", "DrakkarUI",
+            "DrakkarCore", "DrakkarHost", "DrakkarHostDarwin", "DrakkarModel", "DrakkarProtocol", "DrakkarServices",
+            "DrakkarState", "DrakkarTerminal", "DrakkarUI",
         ],
         swiftSettings: mainActor
     ),
     .testTarget(name: "DrakkarCoreTests", dependencies: ["DrakkarCore", "SwiftTreeSitter"], swiftSettings: strict),
     .testTarget(name: "DrakkarServicesTests", dependencies: ["DrakkarServices"], swiftSettings: strict),
-    .testTarget(name: "DrakkarStateTests", dependencies: ["DrakkarState"], swiftSettings: mainActor),
+    .testTarget(
+        name: "DrakkarStateTests",
+        dependencies: ["DrakkarHost", "DrakkarHostDarwin", "DrakkarState"],
+        swiftSettings: mainActor
+    ),
     .testTarget(
         name: "DrakkarTerminalTests",
         dependencies: ["DrakkarCore", "DrakkarTerminal"],
@@ -168,7 +173,10 @@ let appTargets: [Target] = [
     ),
     .testTarget(
         name: "DrakkarUITests",
-        dependencies: ["DrakkarCore", "DrakkarServices", "DrakkarState", "DrakkarTerminal", "DrakkarUI"],
+        dependencies: [
+            "DrakkarCore", "DrakkarHost", "DrakkarHostDarwin", "DrakkarServices", "DrakkarState", "DrakkarTerminal",
+            "DrakkarUI",
+        ],
         swiftSettings: mainActor
     ),
 ]

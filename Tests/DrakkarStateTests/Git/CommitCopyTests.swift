@@ -58,6 +58,7 @@ private final class DiskRepository {
         let claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
         app = AppStore(
             services: StoreServices(
+                thisMac: .inProcess(),
                 git: client,
                 worktrees: GitWorktreeManager(git: client, runner: runner, shell: "/bin/zsh", home: base),
                 adapters: AgentAdapterSet([

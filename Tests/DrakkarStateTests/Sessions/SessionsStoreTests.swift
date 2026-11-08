@@ -87,6 +87,7 @@ struct SessionsHarness {
         let worktrees = FakeWorktrees(git: git)
         store = AppStore(
             services: StoreServices(
+                thisMac: .inProcess(),
                 git: git,
                 worktrees: worktrees,
                 adapters: AgentAdapterSet([

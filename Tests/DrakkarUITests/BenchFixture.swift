@@ -127,6 +127,7 @@ struct BenchProject {
         let support = AppSupportFolder(url: base.appending(path: "support", directoryHint: .isDirectory))
         let watcher = SystemFileWatcher()
         let services = StoreServices(
+            thisMac: .inProcess(),
             git: git,
             worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
             adapters: AgentAdapterSet([

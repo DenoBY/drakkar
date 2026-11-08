@@ -48,6 +48,7 @@ final class SessionsHarness {
         // Even with the real sessions, the trash and the copies' registry stay out of the user's folders.
         let homes = SandboxHomes(root: base)
         let services = StoreServices(
+            thisMac: AppDelegate.makeThisMac(),
             git: git,
             worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
             adapters: AgentAdapterSet([

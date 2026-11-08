@@ -1452,6 +1452,7 @@ private final class DemoServices: Sendable {
         worktrees = DemoWorktrees(root: root, git: git, withCopies: withCopies, manyCopies: manyCopies)
         hookServer = DemoHookServer(losesPort: losesHookServer)
         services = StoreServices(
+            thisMac: AppDelegate.makeThisMac(),
             git: git,
             worktrees: worktrees,
             adapters: AgentAdapterSet([
