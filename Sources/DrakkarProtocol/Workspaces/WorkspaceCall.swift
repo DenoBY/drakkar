@@ -127,6 +127,10 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     case agentFilesResolveForMerge(resolutions: [AgentFileResolution], copy: URL, base: AgentFilesBase)
     /// The classified worktrees of a repository; the answer is an ``Inventory`` on a stream.
     case inventory(repository: URL, legacyFolder: String, drakkarRoot: URL?)
+    /// The workspaces of a project laid out before (`workspace.layout`), read from the disk; the answer is a
+    /// ``WorkspaceList`` on a stream. The host follows the project from then on and tells each workspace that comes,
+    /// changes or goes on the topic `workspaces` (``WorkspaceListEvent``).
+    case list(project: URL)
     /// Drops git's entry of a worktree whose folder is gone; the answer is ``ForgottenEntry``.
     case forgetEntry(gitdir: URL)
     /// What keeps each worktree busy; the answer is the ``BusyWorktree`` list.
@@ -199,6 +203,7 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
         case .agentFilesVersions: "workspace.agentFiles.versions"
         case .agentFilesResolveForMerge: "workspace.agentFiles.resolveForMerge"
         case .inventory: "workspace.inventory"
+        case .list: "workspace.list"
         case .forgetEntry: "workspace.forgetEntry"
         case .busy: "workspace.busy"
         case .runningProcesses: "workspace.processes.running"
@@ -227,7 +232,7 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
             .holdsCopiedDrakkarFolder, .runsLoad, .groupsLoad, .trashed, .rootLinks, .groupFolderEntries,
             .unchangedRootCopies,
             .groupCopyProjects, .agentFilesRecord, .agentFilesSummary, .agentFilesCopyChanges, .agentFilesVersions,
-            .refusedRootCopies, .inventory, .busy, .runningProcesses, .markedProcesses:
+            .refusedRootCopies, .inventory, .list, .busy, .runningProcesses, .markedProcesses:
             false
         }
     }

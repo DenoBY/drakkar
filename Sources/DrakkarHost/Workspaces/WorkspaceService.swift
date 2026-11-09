@@ -19,6 +19,8 @@ struct WorkspaceService: CallService {
     let runLog: WorkspaceRunFile
     /// Lists and forgets the repositories' worktrees.
     let inventory: DiskWorktreeInventory
+    /// The projects' lists of workspaces, which the host follows once listed.
+    let lists: WorkspaceLists
     /// What keeps worktrees busy and what agents left running there.
     let processes: MachineProcesses
     /// The setup and teardown going on, for a stop.
@@ -51,8 +53,8 @@ struct WorkspaceService: CallService {
             return try await request.changesState ? syncedChange(request) : syncedRead(request)
         case .runsLoad, .runsChange, .groupsLoad, .groupsChange:
             return try await kept(request, call: call)
-        case .inventory, .forgetEntry, .busy, .runningProcesses, .markedProcesses, .stopProcesses:
-            return try await worktrees(request)
+        case .inventory, .list, .forgetEntry, .busy, .runningProcesses, .markedProcesses, .stopProcesses:
+            return try await worktrees(request, call: call)
         default:
             return try await make(request)
         }
@@ -105,7 +107,7 @@ struct WorkspaceService: CallService {
     }
 
     /// Answers a call that lists or forgets worktrees, or asks what keeps them busy.
-    private func worktrees(_ request: WorkspaceCall) async throws -> CallReply {
+    private func worktrees(_ request: WorkspaceCall, call: HostCall) async throws -> CallReply {
         switch request {
         case .inventory(let repository, let legacyFolder, let drakkarRoot):
             do {
@@ -115,6 +117,8 @@ struct WorkspaceService: CallService {
             } catch let error as GitError {
                 throw HostError.git(error)
             }
+        case .list(let project):
+            return .streamed(WorkspaceList(inventory: try await listed(project, origin: call.origin)))
         case .forgetEntry(let gitdir):
             do {
                 try await inventory.forgetEntry(gitdir: gitdir)
@@ -360,22 +364,17 @@ struct WorkspaceService: CallService {
             .groupCopyProjects, .removeGroupCopyFolderIfOnlyLinks, .agentFilesRecord, .agentFilesCheck,
             .agentFilesCarry,
             .agentFilesResolve, .agentFilesJoin, .agentFilesSummary, .agentFilesCopyChanges, .agentFilesVersions,
-            .agentFilesResolveForMerge, .inventory, .forgetEntry, .busy, .runningProcesses, .markedProcesses,
+            .agentFilesResolveForMerge, .inventory, .list, .forgetEntry, .busy, .runningProcesses, .markedProcesses,
             .stopProcesses:
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the maker")
         case .createGroup(let options):
             return createGroup(options)
         case .layout(let project, let root, let legacyFolder, let isRepository):
-            return .value(
-                try await made {
-                    try await maker.layout(
-                        for: project,
-                        root: root,
-                        legacyFolder: legacyFolder,
-                        isRepository: isRepository
-                    )
-                }
-            )
+            let layout = try await made {
+                try await maker.layout(for: project, root: root, legacyFolder: legacyFolder, isRepository: isRepository)
+            }
+            if isRepository { await lists.laidOut(project, as: layout) }
+            return .value(layout)
         case .nextFreeName(let project, let layout, let excluding):
             return .value(
                 try await made { try await maker.nextFreeName(in: project, layout: layout, excluding: Set(excluding)) }
@@ -448,6 +447,15 @@ struct WorkspaceService: CallService {
             }
         }
         return .live { await job.follow(into: $0) }
+    }
+
+    /// Reads a project's list of workspaces, a failure of git as the `HostError` a client reads back.
+    private func listed(_ project: URL, origin: String) async throws -> Inventory {
+        do {
+            return try await lists.list(project, origin: origin)
+        } catch let error as GitError {
+            throw HostError.git(error)
+        }
     }
 
     /// Runs a call of the maker, its failure as the `HostError` a client reads back as it was thrown.

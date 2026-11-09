@@ -1530,6 +1530,28 @@ package final class AppStore {
         }
     }
 
+    /// Follows the host's lists of workspaces: a workspace made or deleted past the app, as with `git worktree` in a
+    /// terminal, shows as the host sees it.
+    private func listenForWorkspaceLists() {
+        let listChanges = HostWorkspaceLists(client: machines.thisMac.client).changes()
+        tasks.append(
+            Task { [weak self] in
+                var following = false
+                for await project in listChanges {
+                    guard let self else { return }
+                    // The start of following tells nothing new: each project reads its list as it opens. A gap
+                    // after it, as when the host was out of reach, may hide any change.
+                    defer { following = true }
+                    if project == nil, !following { continue }
+                    let key = project.map(PathKey.normalized)
+                    for store in self.allStores where key == nil || PathKey.normalized(store.project.root) == key {
+                        store.scheduleRefresh()
+                    }
+                }
+            }
+        )
+    }
+
     /// Follows what other clients change on the host: backlogs, Review's notes and the projects' preferences.
     private func listenForStorageChanges() {
         let groupChanges = groupRecords.changes()
@@ -1538,6 +1560,7 @@ package final class AppStore {
                 for await _ in groupChanges { await self?.reloadGroups() }
             }
         )
+        listenForWorkspaceLists()
         if let changes = services.preferences?.changes() {
             tasks.append(
                 Task { [weak self] in

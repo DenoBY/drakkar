@@ -283,11 +283,8 @@ extension ProjectStore {
             if commonDir == nil {
                 commonDir = try await services.git.commonDir(in: root)
             }
-            return try await services.inventory.inventory(
-                of: root,
-                legacyFolder: layout.legacyFolder,
-                drakkarRoot: layout.root
-            )
+            // The host follows the list from then on and tells when it changes (``HostWorkspaceLists``).
+            return try await services.inventory.workspaces(of: root, layout: layout)
         } catch {
             Self.log.error("Worktree list failed: \(String(describing: error), privacy: .private)")
             return nil

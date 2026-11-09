@@ -22,13 +22,33 @@ package struct HostWorktrees: WorktreeInventory, WorktreeOccupancy, LeftBehindPr
 
     package func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
         let call = WorkspaceCall.inventory(repository: repository, legacyFolder: legacyFolder, drakkarRoot: drakkarRoot)
+        return try await streamed(call, as: Inventory.self)
+    }
+
+    /// The project's workspaces from `workspace.list`; a host that does not know the project, such as one started
+    /// again since `workspace.layout` gave `layout`, is told the layout first.
+    package func workspaces(of project: URL, layout: WorktreeLayout) async throws -> Inventory {
+        do {
+            return try await streamed(.list(project: project), as: WorkspaceList.self).inventory
+        } catch HostError.refused(let reason) where reason == .notLaidOut {
+            _ = try await maker.layout(
+                for: project,
+                root: layout.root,
+                legacyFolder: layout.legacyFolder,
+                isRepository: true
+            )
+            return try await streamed(.list(project: project), as: WorkspaceList.self).inventory
+        }
+    }
+
+    private func streamed<Value: Decodable>(_ call: WorkspaceCall, as type: Value.Type) async throws -> Value {
         let client = maker.client
         do throws(HostError) {
             let opened = try await client.open(
                 RPCMethod<WorkspaceCall, StreamedAnswer>(call.method, changesState: call.changesState),
                 call
             )
-            return try await StreamedAnswer.read(Inventory.self, from: opened.stream)
+            return try await StreamedAnswer.read(type, from: opened.stream)
         } catch {
             throw error.asThrownOnHost
         }

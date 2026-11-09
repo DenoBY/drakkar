@@ -238,7 +238,9 @@ final class DiskWorkspaces {
             workspaceSettings: WorkspaceSettingsDisk(log: SilentLog(), git: client),
             agentFiles: AgentFilesSync.onThisMac,
             environment: [:],
-            inventory: DiskWorktreeInventory.onThisMac(git: client, claude: claudeHome, home: base),
+            // Through the host, the list is the host's, which tells when a workspace comes or goes past the app.
+            inventory: thisMac.map { HostWorktrees(client: $0.client) as any WorktreeInventory }
+                ?? DiskWorktreeInventory.onThisMac(git: client, claude: claudeHome, home: base),
             occupancy: MachineProcesses.onThisMac(claude: claudeHome),
             preferences: preferences,
             flowCommands: runner,

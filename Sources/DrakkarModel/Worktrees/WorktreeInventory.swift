@@ -44,6 +44,12 @@ package protocol WorktreeInventory: Sendable {
     ///   asked, its error.
     func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory
 
+    /// Returns the workspaces of a project laid out as `layout`, as its machine lists them: a host follows the
+    /// project from then on and tells when they change.
+    ///
+    /// - Throws: As ``inventory(of:legacyFolder:drakkarRoot:)``.
+    func workspaces(of project: URL, layout: WorktreeLayout) async throws -> Inventory
+
     /// Deletes git's entry of a worktree whose folder is gone, given the entry's gitdir
     /// (`<common dir>/worktrees/<id>/`).
     ///
@@ -82,4 +88,12 @@ package protocol AgentCopyProbe: Sendable {
 
     /// Returns the commit the agent made a copy from, read from the copy's gitdir; `nil` when it wrote none.
     func copyBase(gitdir: URL) -> String?
+}
+
+extension WorktreeInventory {
+    /// The project's worktrees read as ``inventory(of:legacyFolder:drakkarRoot:)`` reads them, for an inventory
+    /// that follows nothing.
+    package func workspaces(of project: URL, layout: WorktreeLayout) async throws -> Inventory {
+        try await inventory(of: project, legacyFolder: layout.legacyFolder, drakkarRoot: layout.root)
+    }
 }

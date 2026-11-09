@@ -99,6 +99,22 @@ package actor HostEngine {
         let places = AgentPlaces()
         self.places = places
         agentCopies = AgentCopyFiller(git: git, platform: platform, agents: agents, preferences: preferences)
+        let inventory = DiskWorktreeInventory(
+            git: git,
+            agents: agents,
+            probes: probes,
+            home: home,
+            creationDate: { platform.creationDate(ofPath: $0) },
+            log: platform.log
+        )
+        let (listNews, toldNews) = AsyncStream.makeStream(of: WorkspaceLists.News.self)
+        let lists = WorkspaceLists(
+            inventory: inventory,
+            git: git,
+            watcher: platform.watcher,
+            agents: agents,
+            log: platform.log
+        ) { toldNews.yield($0) }
         var services: [any CallService] = [
             GitService(git: git),
             FilesService(files: files, watcher: platform.watcher, watches: Watches()),
@@ -141,14 +157,8 @@ package actor HostEngine {
                 ),
                 agentFiles: AgentFilesSync(platform: platform, agents: agents),
                 runLog: WorkspaceRunFile(folder: storage.folder, log: platform.log),
-                inventory: DiskWorktreeInventory(
-                    git: git,
-                    agents: agents,
-                    probes: probes,
-                    home: home,
-                    creationDate: { platform.creationDate(ofPath: $0) },
-                    log: platform.log
-                ),
+                inventory: inventory,
+                lists: lists,
                 processes: MachineProcesses(table: platform.processTable, probes: probes)
             ),
         ]
@@ -160,6 +170,11 @@ package actor HostEngine {
             )
         }
         self.services = Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })
+        Task { [weak self] in
+            for await news in listNews {
+                await self?.publish(news)
+            }
+        }
     }
 
     /// Events the journal keeps for a client that comes back: one that missed more gets a snapshot.
@@ -598,6 +613,17 @@ package actor HostEngine {
     /// The workspace the client placed the agent pane `agentID` in, `nil` for a pane placed in none or not placed.
     package nonisolated func workspace(ofAgent agentID: String) -> AgentWorkspace? {
         places.workspace(of: agentID)
+    }
+
+    /// Tells the subscribers of `workspaces` that a workspace of a project came, changed or went.
+    private func publish(_ news: WorkspaceLists.News) {
+        guard let payload = try? JSONValue(encoding: news.event) else { return }
+        publish(
+            .workspaces,
+            key: news.event.workspace.path(percentEncoded: false),
+            kind: news.kind.rawValue,
+            payload: payload
+        )
     }
 
     /// Adds an event to the journal and sends it to every client subscribed to its topic.

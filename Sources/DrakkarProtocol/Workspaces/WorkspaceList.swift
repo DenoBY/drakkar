@@ -1,0 +1,76 @@
+import DrakkarModel
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// The answer to `workspace.list`: a project's workspaces as its host lists them.
+package struct WorkspaceList: Codable, Hashable, Sendable {
+    /// The classified worktrees of the project's repository, the main checkout first.
+    package var inventory: Inventory
+
+    package init(inventory: Inventory) {
+        self.inventory = inventory
+    }
+}
+
+/// An event of the topic `workspaces` that tells a workspace of a project came, changed or went; its key is the
+/// workspace's path, its kind a ``Kind``.
+package struct WorkspaceListEvent: Codable, Hashable, Sendable {
+    /// What happened to the workspace.
+    package enum Kind: String, Codable, Sendable, CaseIterable {
+        case created
+        case changed
+        case removed
+    }
+
+    /// The project as the client laid it out (`workspace.layout`).
+    package var project: URL
+    package var workspace: URL
+    /// The connection whose `workspace.list` found the change; `nil` for one the host saw on its disk.
+    package var origin: String?
+
+    package init(project: URL, workspace: URL, origin: String?) {
+        self.project = project
+        self.workspace = workspace
+        self.origin = origin
+    }
+}
+
+extension HostError.RefusalReason {
+    /// `workspace.list` of a project the host was never told the layout of (`workspace.layout`).
+    package static let notLaidOut = HostError.RefusalReason(rawValue: "notLaidOut")
+}
+
+/// The lists of workspaces of a machine's projects, as its host follows them: what changed, project by project.
+package struct HostWorkspaceLists: Sendable {
+    private let sent: StoreChanges<WorkspaceCall, Empty>
+
+    /// Reaches the machine through `client`.
+    package init(client: HostClient) {
+        sent = StoreChanges(client: client, method: \.method, failed: { _, _ in })
+    }
+
+    /// The projects whose workspaces came, changed or went, unless the change was found by this client's own
+    /// `workspace.list`; `nil` when any may have, as when the following starts.
+    package func changes() -> AsyncStream<URL?> {
+        let keys = sent.changes(of: .workspaces) { event in
+            guard WorkspaceListEvent.Kind(rawValue: event.kind) != nil,
+                let data = try? JSONEncoder().encode(event.payload),
+                let told = try? JSONDecoder().decode(WorkspaceListEvent.self, from: data)
+            else { return nil }
+            return told.project.path(percentEncoded: false)
+        }
+        return AsyncStream { continuation in
+            let task = Task {
+                for await key in keys {
+                    continuation.yield(key.map { URL(filePath: $0, directoryHint: .isDirectory) })
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+}

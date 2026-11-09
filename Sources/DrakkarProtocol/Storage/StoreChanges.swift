@@ -102,9 +102,15 @@ final class StoreChanges<Call: Codable & Sendable, Answer: Codable & Sendable>: 
     /// Returns the keys of a topic's events another client caused, and of the changes dropped here: the host
     /// tells who changed what.
     ///
+    /// - Parameters:
+    ///   - topic: The topic.
+    ///   - keyOf: The key an event tells of, `nil` for an event of the topic that is not the store's.
     /// - Returns: The keys in the host's order; `nil` when the host cannot tell which keys changed, as when the
     ///   subscription starts or after a gap in its journal: then any may have.
-    func changes(of topic: EventTopic) -> AsyncStream<String?> {
+    func changes(
+        of topic: EventTopic,
+        keyOf: @escaping @Sendable (HostEvent) -> String? = { $0.key }
+    ) -> AsyncStream<String?> {
         let client = client
         let own = client.connectionID.uuidString
         let id = UUID()
@@ -124,7 +130,7 @@ final class StoreChanges<Call: Codable & Sendable, Answer: Codable & Sendable>: 
                                 StorageEventPayload.self,
                                 from: JSONEncoder().encode(event.payload)
                             ).origin
-                            if origin != own { continuation.yield(event.key) }
+                            if origin != own, let key = keyOf(event) { continuation.yield(key) }
                         }
                         position = delivery.position
                     }

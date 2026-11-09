@@ -1,0 +1,276 @@
+import DrakkarModel
+import DrakkarProtocol
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// The host's lists of its projects' workspaces: `workspace.list` reads one from the disk, and from then on the host
+/// follows the project's worktrees in git and its workspaces folder, reads the list again when they change and tells
+/// each workspace that came, changed or went.
+///
+/// A project is known by `workspace.layout`, which says where its workspaces live; the list of one never laid out
+/// is refused. What the host sees on its disk is told without an origin, so every client reads the list again; what
+/// a call's read found is told with the caller's.
+actor WorkspaceLists {
+    /// A change of a list, for the topic `workspaces`.
+    struct News: Sendable {
+        let kind: WorkspaceListEvent.Kind
+        let event: WorkspaceListEvent
+    }
+
+    private struct Project {
+        /// The project as the client named it, which the events carry back.
+        let url: URL
+        var layout: WorktreeLayout
+        /// What the last read listed; `nil` before the first.
+        var listed: Inventory?
+        /// The folders watched, by their real paths.
+        var watched: [String] = []
+        var watch: Task<Void, Never>?
+    }
+
+    /// Changes gather this long after the first of them before the list is read again.
+    static let latency = Duration.milliseconds(300)
+    /// A gitdir's files whose change can change how its worktree is listed: git's records of the worktree and the
+    /// marks Drakkar and the agents leave there; the rest, such as `HEAD` and `index`, change its work, not the list.
+    static let recordFiles: Set<String> = [
+        "gitdir", "locked", DrakkarWorktreeMarker.fileName, TrashedWorktree.markFileName,
+    ]
+
+    private let inventory: any WorktreeInventory
+    private let git: any GitClient
+    private let watcher: (any FolderWatcher)?
+    private let records: Set<String>
+    private let tell: @Sendable (News) -> Void
+    private let log: any HostLog
+    /// Lets one read change the lists at a time: a read compares with the one before it.
+    private let turns = TurnGate()
+    private var projects: [String: Project] = [:]
+
+    /// Creates the lists.
+    ///
+    /// - Parameters:
+    ///   - inventory: Reads a repository's worktrees.
+    ///   - git: Finds a repository's common dir.
+    ///   - watcher: Follows folders; `nil` on a machine that cannot, where only the calls read the lists.
+    ///   - agents: The agents whose marks in a gitdir change how its worktree is listed.
+    ///   - log: Where a list that cannot be read again is told of.
+    ///   - tell: Told of each change of a list.
+    init(
+        inventory: any WorktreeInventory,
+        git: any GitClient,
+        watcher: (any FolderWatcher)?,
+        agents: AgentRegistry,
+        log: any HostLog,
+        tell: @escaping @Sendable (News) -> Void
+    ) {
+        self.inventory = inventory
+        self.git = git
+        self.watcher = watcher
+        records = Self.recordFiles.union(agents.worktreeConventions.flatMap(\.gitdirMarkers))
+        self.log = log
+        self.tell = tell
+    }
+
+    deinit {
+        // The engine is gone: nobody is left to tell.
+        for project in projects.values { project.watch?.cancel() }
+    }
+
+    /// Keeps where the workspaces of `project` live, for its list.
+    func laidOut(_ project: URL, as layout: WorktreeLayout) {
+        let key = Self.key(project)
+        if projects[key] == nil {
+            projects[key] = Project(url: project, layout: layout)
+        } else {
+            projects[key]?.layout = layout
+        }
+    }
+
+    /// Reads the workspaces of `project` from the disk and follows them from then on.
+    ///
+    /// - Parameters:
+    ///   - project: A project laid out before.
+    ///   - origin: The connection of the client that asked, which the changes the read found name.
+    /// - Returns: The project's classified worktrees.
+    /// - Throws: `HostError.refused(.notLaidOut)` for a project never laid out; what reading the worktrees throws.
+    func list(_ project: URL, origin: String) async throws -> Inventory {
+        let key = Self.key(project)
+        guard projects[key] != nil else { throw HostError.refused(.notLaidOut) }
+        return try await turns.run { try await self.read(key, origin: origin) }
+    }
+
+    /// Reads a project's list, tells how it differs from the last, and follows the folders it now has.
+    private func read(_ key: String, origin: String?) async throws -> Inventory {
+        guard let project = projects[key] else { throw HostError.refused(.notLaidOut) }
+        let read = try await inventory.inventory(
+            of: project.url,
+            legacyFolder: project.layout.legacyFolder,
+            drakkarRoot: project.layout.root
+        )
+        // Re-check after await: the project is kept for the engine's life, but its layout may have changed.
+        guard var current = projects[key] else { return read }
+        if let before = current.listed {
+            for (kind, workspace) in Self.changes(from: before, to: read) {
+                let event = WorkspaceListEvent(project: current.url, workspace: workspace, origin: origin)
+                tell(News(kind: kind, event: event))
+            }
+        }
+        current.listed = read
+        projects[key] = current
+        await follow(key)
+        return read
+    }
+
+    /// Reads a project's list again after its folders changed; a read that fails leaves the list as it was.
+    private func reread(_ key: String) async {
+        do {
+            _ = try await turns.run { try await self.read(key, origin: nil) }
+        } catch {
+            log.error("Reading a project's workspaces again failed", detail: String(describing: error))
+        }
+    }
+
+    // MARK: - Following
+
+    /// Watches the folders of a project's list that are there now: git's worktrees, or the common dir until the
+    /// first linked worktree makes them, and the workspaces folder.
+    private func follow(_ key: String) async {
+        guard let watcher, let project = projects[key] else { return }
+        guard let commonDir = try? await git.commonDir(in: project.url) else { return }
+        let worktrees = commonDir.appending(path: "worktrees", directoryHint: .isDirectory)
+        let workspaces = project.layout.workspacesFolder(project: project.url)
+        var folders = [Self.isFolder(worktrees) ? worktrees : commonDir]
+        if Self.isFolder(workspaces) { folders.append(workspaces) }
+        let wanted = folders.map(WorktreePaths.realPath)
+        // Re-check after await: another read may have set the watch meanwhile.
+        guard projects[key]?.watched != wanted else { return }
+        projects[key]?.watch?.cancel()
+        projects[key]?.watched = wanted
+        let filter = ListEventFilter(
+            commonDir: WorktreePaths.realPath(commonDir),
+            workspaces: WorktreePaths.realPath(workspaces),
+            listed: Set((project.listed?.entries ?? []).map { WorktreePaths.realPath($0.worktree.path) }),
+            records: records
+        )
+        let streams = folders.map { watcher.changes(under: $0, latency: Self.latency) }
+        projects[key]?.watch = Task { [weak self] in
+            await withTaskGroup(of: Void.self) { group in
+                for stream in streams {
+                    group.addTask {
+                        for await events in stream where filter.touchesList(events) {
+                            await self?.reread(key)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Comparing
+
+    /// The workspaces that came, changed or went from one list to the next, by path.
+    ///
+    /// A worktree's commit is its work, not the list's: a new HEAD alone changes nothing here.
+    static func changes(from before: Inventory, to after: Inventory) -> [(WorkspaceListEvent.Kind, URL)] {
+        func byPath(_ inventory: Inventory) -> [String: ClassifiedWorktree] {
+            Dictionary(
+                inventory.entries.map { entry in
+                    var listed = entry
+                    listed.worktree.head = nil
+                    return (WorktreePaths.key(entry.worktree.path), listed)
+                }
+            ) { first, _ in first }
+        }
+        let old = byPath(before)
+        let new = byPath(after)
+        var changes: [(WorkspaceListEvent.Kind, URL)] = []
+        for entry in after.entries {
+            let key = WorktreePaths.key(entry.worktree.path)
+            if let was = old[key] {
+                if was != new[key] { changes.append((.changed, entry.worktree.path)) }
+            } else {
+                changes.append((.created, entry.worktree.path))
+            }
+        }
+        for entry in before.entries where new[WorktreePaths.key(entry.worktree.path)] == nil {
+            changes.append((.removed, entry.worktree.path))
+        }
+        return changes
+    }
+
+    private static func key(_ project: URL) -> String {
+        WorktreePaths.key(project)
+    }
+
+    private static func isFolder(_ url: URL) -> Bool {
+        DiskFiles.kind(of: url) == .folder
+    }
+}
+
+/// Which changes of a project's folders can change its list of workspaces.
+///
+/// Paths compare without the `/private` macOS adds to `/var` and `/tmp` and without a trailing `/`: watchers report
+/// real paths, git and the clients either.
+struct ListEventFilter: Sendable {
+    private let commonDir: String
+    private let workspaces: String
+    private let listed: Set<String>
+    private let records: Set<String>
+
+    /// Creates the filter.
+    ///
+    /// - Parameters:
+    ///   - commonDir: The repository's common dir.
+    ///   - workspaces: The folder of its workspaces.
+    ///   - listed: The worktrees listed.
+    ///   - records: The gitdir's files that change how a worktree is listed.
+    init(commonDir: String, workspaces: String, listed: Set<String>, records: Set<String>) {
+        self.commonDir = Self.plain(commonDir)
+        self.workspaces = Self.plain(workspaces)
+        self.listed = Set(listed.map(Self.plain))
+        self.records = records
+    }
+
+    /// Whether any of `events` came or went among git's worktrees or the workspaces folder, changed a gitdir's
+    /// records, or stands for changes that were lost.
+    func touchesList(_ events: [FileEvent]) -> Bool {
+        events.contains { event in
+            if event.flags.contains(.mustRescan) { return true }
+            let path = Self.plain(event.path)
+            if let inside = Self.relative(path, to: commonDir) {
+                let parts = inside.split(separator: "/").map(String.init)
+                guard parts.first == "worktrees" else { return false }
+                // The folder, a worktree's gitdir, or one of the gitdir's records.
+                return parts.count <= 2 || (parts.count == 3 && records.contains(parts[2]))
+            }
+            if path == workspaces || listed.contains(path) { return true }
+            return Self.parent(of: path) == workspaces
+        }
+    }
+
+    /// `path` without `/private` macOS adds and without a trailing `/`.
+    private static func plain(_ path: String) -> String {
+        WorktreePaths.key(URL(filePath: path)).dropLastSlash
+    }
+
+    private static func relative(_ path: String, to folder: String) -> String? {
+        guard path.hasPrefix(folder + "/") else { return path == folder ? "" : nil }
+        return String(path.dropFirst(folder.count + 1))
+    }
+
+    private static func parent(of path: String) -> String {
+        guard let slash = path.lastIndex(of: "/") else { return "" }
+        return String(path[..<slash])
+    }
+}
+
+extension String {
+    /// The path without its trailing `/`, the root kept.
+    fileprivate var dropLastSlash: String {
+        count > 1 && hasSuffix("/") ? String(dropLast()) : self
+    }
+}

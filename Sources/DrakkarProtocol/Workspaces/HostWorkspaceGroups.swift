@@ -11,6 +11,9 @@ import DrakkarModel
 /// Changes go out in the order they were made, `delay` after the first; one the host has not confirmed is laid over
 /// what is read (``StoreChanges``).
 package struct HostWorkspaceGroups: Sendable {
+    /// The method whose events tell of these records.
+    private static let changeMethod = WorkspaceCall.groupsChange(change: WorkspaceGroupsChange(put: [])).method
+
     private let outbox: ChangeOutbox<UUID, WorkspaceGroup?>
     private let sent: StoreChanges<WorkspaceCall, Empty>
 
@@ -61,11 +64,11 @@ package struct HostWorkspaceGroups: Sendable {
     /// The changes another client made, record by record; `nil` when any may have changed, as when the following
     /// starts.
     package func changes() -> AsyncStream<UUID?> {
-        let keys = sent.changes(of: .workspaces)
+        // The topic's other events tell of projects' settings and workspaces, not of these records.
+        let keys = sent.changes(of: .workspaces) { $0.kind == Self.changeMethod ? $0.key : nil }
         return AsyncStream { continuation in
             let task = Task {
                 for await key in keys {
-                    // Other events of the topic name projects, not records: any record may have changed with them.
                     continuation.yield(key.flatMap(UUID.init(uuidString:)))
                 }
                 continuation.finish()
