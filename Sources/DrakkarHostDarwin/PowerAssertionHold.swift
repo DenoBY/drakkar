@@ -13,6 +13,8 @@ package final class PowerAssertionHold: SleepHold {
     private let assertion = Mutex<IOPMAssertionID?>(nil)
     private let log: @Sendable (String) -> Void
 
+    /// Creates a hold that holds nothing yet.
+    ///
     /// - Parameter log: Where a hold the system refused is told.
     package init(log: @escaping @Sendable (String) -> Void = { _ in }) {
         self.log = log
@@ -22,11 +24,11 @@ package final class PowerAssertionHold: SleepHold {
         release()
     }
 
-    package func hold(reason: String) {
+    package func hold(reason: String) -> Bool {
         assertion.withLock { assertion in
             if let held = assertion {
                 IOPMAssertionSetProperty(held, kIOPMAssertionNameKey as CFString, reason as CFString)
-                return
+                return true
             }
             var id = IOPMAssertionID(0)
             let result = IOPMAssertionCreateWithName(
@@ -37,9 +39,10 @@ package final class PowerAssertionHold: SleepHold {
             )
             guard result == kIOReturnSuccess else {
                 log("The power assertion was refused: \(result)")
-                return
+                return false
             }
             assertion = id
+            return true
         }
     }
 

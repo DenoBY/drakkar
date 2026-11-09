@@ -10,10 +10,15 @@ import Testing
 final class RecordingSleepHold: SleepHold {
     private let state = Mutex<(reason: String?, holds: Int)>((nil, 0))
 
-    func hold(reason: String) {
+    /// Whether the hold is refused, as by a machine that does not let it.
+    let refuses = Mutex(false)
+
+    func hold(reason: String) -> Bool {
         state.withLock { state in
+            guard !refuses.withLock({ $0 }) else { return false }
             if state.reason == nil { state.holds += 1 }
             state.reason = reason
+            return true
         }
     }
 
@@ -165,6 +170,19 @@ struct AwakeTests {
         #expect(hold.isHeld)
         engine = nil
         #expect(await eventually { !hold.isHeld })
+    }
+
+    @Test("A hold the machine refused is not told as held, and is asked for again at the next change")
+    func refusedHold() async {
+        let hold = RecordingSleepHold()
+        hold.refuses.withLock { $0 = true }
+        let engine = engine(hold)
+        await hook(engine, "UserPromptSubmit", agent: "pane-1", session: first)
+        #expect(await !engine.awakeStatus.holding)
+        hold.refuses.withLock { $0 = false }
+        await hook(engine, "PreToolUse", agent: "pane-1", session: first, #","tool_name":"Bash""#)
+        #expect(hold.isHeld)
+        #expect(await engine.awakeStatus.holding)
     }
 
     @Test("A machine without a hold tells that it cannot hold")

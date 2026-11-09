@@ -98,7 +98,8 @@ package protocol SleepHold: Sendable {
     /// Holds the machine awake until ``release()``; holding again only names the new reason.
     ///
     /// - Parameter reason: Why, in the engine's words, as the machine's list of what keeps it awake shows it.
-    func hold(reason: String)
+    /// - Returns: False when the machine refused the hold: it may sleep.
+    func hold(reason: String) -> Bool
 
     /// Lets the machine sleep again; releasing when not held does nothing.
     func release()

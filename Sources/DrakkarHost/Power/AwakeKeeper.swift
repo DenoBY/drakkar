@@ -6,9 +6,6 @@ import DrakkarProtocol
 ///
 /// A process that ends releases its hold with it, so a crashed host never keeps the machine awake.
 final class AwakeKeeper {
-    /// How long nothing has to work before the machine may sleep again.
-    static let releaseDelay = Duration.seconds(30)
-
     /// What works on the machine.
     var work = MachineWork()
     private(set) var enabled: Bool
@@ -23,7 +20,7 @@ final class AwakeKeeper {
     ///   - hold: The machine's hold, `nil` for a machine that does not sleep on its own.
     ///   - enabled: The user's setting.
     ///   - releaseDelay: How long nothing has to work before the hold goes.
-    init(hold: (any SleepHold)?, enabled: Bool, releaseDelay: Duration = AwakeKeeper.releaseDelay) {
+    init(hold: (any SleepHold)?, enabled: Bool, releaseDelay: Duration) {
         self.hold = hold
         self.enabled = enabled
         self.releaseDelay = releaseDelay
@@ -51,6 +48,7 @@ final class AwakeKeeper {
 
     /// Holds the machine while it works and the setting is on, and lets it go at once when the setting is off.
     ///
+    /// A hold the machine refused is asked for again at the next change.
     /// - Returns: The release to make with ``release(_:)`` after `delay`, once the work stopped; `nil` when none is
     ///   due.
     func settle() -> (ticket: Int, delay: Duration)? {
@@ -58,8 +56,7 @@ final class AwakeKeeper {
         if enabled, work.isBusy {
             dueRelease = nil
             let reason = reason
-            if heldFor != reason { hold.hold(reason: reason) }
-            heldFor = reason
+            if heldFor != reason { heldFor = hold.hold(reason: reason) ? reason : nil }
             return nil
         }
         guard heldFor != nil else { return nil }
