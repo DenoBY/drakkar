@@ -114,6 +114,7 @@ final class DiskWorkspaces {
     ///   - gitThroughHost: Reaches git through this Mac's in-process host, as the app does, rather than directly.
     ///   - hooks: Hands the hooks of a real hook server to this Mac's in-process host, which then keeps the projects'
     ///     preferences too, as the app's does: the host reads them for an agent's copy. `nil` for none.
+    ///   - transport: Stands between the app and this Mac's host on each connection; `nil` leaves them together.
     /// - Throws: When a folder or a git command fails.
     init(
         repositories: [String] = ["repo"],
@@ -129,7 +130,8 @@ final class DiskWorkspaces {
         flowsOnDisk: Bool = false,
         hasInbox: Bool = false,
         gitThroughHost: Bool = false,
-        hooks: EngineHookRelay? = nil
+        hooks: EngineHookRelay? = nil,
+        transport: (@Sendable (any HostTransport) -> any HostTransport)? = nil
     ) async throws {
         self.gitThroughHost = gitThroughHost
         let folder = FileManager.default.temporaryDirectory
@@ -160,8 +162,12 @@ final class DiskWorkspaces {
             runner: self.serviceRunner,
             home: base
         )
-        let thisMac: LocalHost =
+        let host: LocalHost =
             gitThroughHost ? .inProcess(processes: self.serviceRunner, hooks: hooks) : .inProcess(hooks: hooks)
+        let thisMac =
+            transport.map { wrap in
+                LocalHost(hostId: host.hostId, build: host.build) { wrap(await host.connect()) }
+            } ?? host
         app = AppStore(
             services: Self.services(
                 base: base,

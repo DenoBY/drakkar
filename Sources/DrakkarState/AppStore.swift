@@ -407,6 +407,8 @@ package final class AppStore {
         listenForSettings()
         listenForNotifications()
         listenForStorageChanges()
+        // The projects open, and read their lists, once the host's word on them is followed.
+        for await _ in listenForWorkspaceLists() {}
         await restore()
         if windows.isEmpty, let launchDirectory, launchDirectory.path(percentEncoded: false) != "/" {
             await openFirstRepository(at: launchDirectory)
@@ -1496,10 +1498,6 @@ package final class AppStore {
         dropNotSetUpNotice(of: entry)
     }
 
-    /// Reads the projects' preferences again after another client changed them on the host.
-    ///
-    /// A change made here while they are read wins: they are read again after it. A read that fails leaves
-    /// them as they are.
     /// Reads the workspaces of several repositories again after another client changed them.
     private func reloadGroups() async {
         while true {
@@ -1515,6 +1513,10 @@ package final class AppStore {
         }
     }
 
+    /// Reads the projects' preferences again after another client changed them on the host.
+    ///
+    /// A change made here while they are read wins: they are read again after it. A read that fails leaves
+    /// them as they are.
     private func reloadPreferences() async {
         guard let storage = services.preferences else { return }
         while true {
@@ -1532,15 +1534,21 @@ package final class AppStore {
 
     /// Follows the host's lists of workspaces: a workspace made or deleted past the app, as with `git worktree` in a
     /// terminal, shows as the host sees it.
-    private func listenForWorkspaceLists() {
+    ///
+    /// - Returns: A stream that ends once the following has started, or could not: a project that reads its list
+    ///   before then misses what the host tells between the read and the start.
+    private func listenForWorkspaceLists() -> AsyncStream<Never> {
         let listChanges = HostWorkspaceLists(client: machines.thisMac.client).changes()
+        let (started, start) = AsyncStream.makeStream(of: Never.self)
         tasks.append(
             Task { [weak self] in
+                defer { start.finish() }
                 var following = false
                 for await project in listChanges {
+                    start.finish()
                     guard let self else { return }
-                    // The start of following tells nothing new: each project reads its list as it opens. A gap
-                    // after it, as when the host was out of reach, may hide any change.
+                    // The start of following tells nothing new: each project reads its list after it, as it opens.
+                    // A gap after it, as when the host was out of reach, may hide any change.
                     defer { following = true }
                     if project == nil, !following { continue }
                     let key = project.map(PathKey.normalized)
@@ -1550,6 +1558,7 @@ package final class AppStore {
                 }
             }
         )
+        return started
     }
 
     /// Follows what other clients change on the host: backlogs, Review's notes and the projects' preferences.
@@ -1560,7 +1569,6 @@ package final class AppStore {
                 for await _ in groupChanges { await self?.reloadGroups() }
             }
         )
-        listenForWorkspaceLists()
         if let changes = services.preferences?.changes() {
             tasks.append(
                 Task { [weak self] in

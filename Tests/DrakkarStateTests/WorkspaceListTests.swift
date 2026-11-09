@@ -39,6 +39,16 @@ struct WorkspaceListTests {
         #expect(await eventually { !shows(folder, in: project) })
     }
 
+    @Test("A project opened as the app starts reads its list once the host's word on workspaces is followed")
+    func listAfterFollowing() async throws {
+        // A workspace made between a list read before the following and its start would be told to no one.
+        let held = HeldListFollowing()
+        let disk = try await DiskWorkspaces(gitThroughHost: true, transport: held.wrap)
+        await disk.app.start(launchDirectory: disk.repo())
+        #expect(await eventually { held.listed })
+        #expect(!held.listedWhileHeld)
+    }
+
     @Test("A workspace the app makes shows from its start and never drops out while the host tells of it")
     func ownCreation() async throws {
         let disk = try await DiskWorkspaces(gitThroughHost: true)
