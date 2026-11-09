@@ -236,7 +236,9 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
         // A machine that does not answer: its last list, read-only, Reconnect in place of the buttons.
         if let machine = actions.machine(row), !machine.health.isReachable {
             return [
-                ButtonSpec(title: "Reconnect", hint: "No connection to \(machine.name)") { actions.reconnect(machine) }
+                ButtonSpec(title: "Reconnect", hint: "\(machine.name) is \(machine.health.word)") {
+                    actions.reconnect(machine)
+                }
             ]
         }
         var fork = ButtonSpec(title: "Fork", run: { actions.fork(row) })
@@ -508,7 +510,8 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
         if let machine = actions.machine(row), !machine.health.isReachable {
             drawCentered(
                 NSAttributedString(
-                    string: machine.health.word,
+                    // The column is narrow: since when is in the Reconnect button's tooltip.
+                    string: "offline",
                     attributes: [
                         .font: DesignTokens.Text.small.nsFont, .foregroundColor: Theme.Color.textFaint.nsColor,
                     ]

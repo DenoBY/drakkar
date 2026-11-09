@@ -73,6 +73,8 @@ final class SessionListScreen: Panel {
         // Worked out off the main actor; nothing to show until the first one is ready.
         guard let listing = store.listed else { return }
         let picked = machines?.filter(.sessions)
+        // The rows draw their labels from the machines: a change there draws them again.
+        _ = machines.map { ($0.places, $0.machines.servers) }
         let groups = Self.groups(of: listing, on: picked, machines: machines)
         let rows = groups.flatMap(\.rows)
         let selected = store.selectedRow(in: rows)
