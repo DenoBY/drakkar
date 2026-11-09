@@ -5,6 +5,13 @@ import DrakkarModel
 #else
     import Foundation
 #endif
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
+#endif
 
 /// What a removal knows to move worktrees into the trash instead of erasing them.
 struct TrashSession {
