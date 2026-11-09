@@ -1,0 +1,449 @@
+import AppKit
+import DrakkarCore
+import SwiftUI
+
+/// Sizes of Settings › Machines: the list 300 wide with rows at least 44 tall, the panel `padding: 18px 24px` with
+/// a 140-point label column and rows `padding: 9px 0`; banners `padding: 10px 12px`.
+enum MachinesSettingsMetrics {
+    static let listWidth = Scale.length(300)
+    static let rowHeight = Scale.length(44)
+    static let rowInsets = EdgeInsets(
+        top: Scale.length(4),
+        leading: Scale.length(10),
+        bottom: Scale.length(4),
+        trailing: Scale.length(10)
+    )
+    static let paneInsets = EdgeInsets(
+        top: Scale.length(18),
+        leading: Scale.length(24),
+        bottom: Scale.length(18),
+        trailing: Scale.length(24)
+    )
+    static let labelWidth = Scale.length(140)
+    static let factPadding = Scale.length(9)
+    static let bannerInsets = EdgeInsets(
+        top: Scale.length(10),
+        leading: Scale.length(12),
+        bottom: Scale.length(10),
+        trailing: Scale.length(12)
+    )
+    static let progressHeight: CGFloat = 4
+    static let dotColumn = Scale.length(16)
+}
+
+/// Settings › Machines: this Mac and the servers on the left, the one picked on the right.
+struct SettingsMachinesPage: View {
+    var model: SettingsModel
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        if let machines = model.machines {
+            VStack(spacing: 0) {
+                head
+                HStack(spacing: 0) {
+                    list(machines)
+                    Group {
+                        if machines.hasServers || machines.selected == machines.thisMac.name {
+                            MachinePane(machines: machines, machine: machines.shown)
+                                .id(machines.shown.name)
+                        } else {
+                            empty(machines)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
+                .frame(maxHeight: .infinity)
+            }
+            .background(Theme.Color.surfaceChrome.color)
+        }
+    }
+
+    private var head: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s4) {
+            Text(SettingsPage.machines.title).font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
+            Text(
+                "Where agents run: this Mac and your Linux servers. Drakkar connects over ssh, installs and updates "
+                    + "drakkar-host and Claude Code there. Agents on a server keep working while this Mac sleeps."
+            )
+            .font(fonts.small)
+            .lineSpacing(ConnectionsMetrics.headLineSpacing)
+            .foregroundStyle(Theme.Color.textMuted.color)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: ConnectionsMetrics.headDescriptionWidth, alignment: .leading)
+        }
+        .padding(FlowsSettingsMetrics.headInsets)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: 1) }
+        .id(SettingsKey.machineList.rawValue)
+    }
+
+    private func list(_ machines: MachinesModel) -> some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(machines.all) { machine in
+                        MachineListRow(
+                            machine: machine,
+                            isSelected: machine.name == machines.shown.name
+                                && (machines.hasServers || machines.selected == machine.name)
+                        ) {
+                            machines.selected = machine.name
+                        }
+                    }
+                }
+                .padding(ConnectionsMetrics.listInsets)
+                .chromeScrollers()
+            }
+            FlowFooter {
+                FlowBorderedButton {
+                    machines.perform(.connectServer)
+                } label: {
+                    HStack(spacing: DesignTokens.Space.s6) {
+                        SettingsIcon(data: Icon.plus.pathData)
+                            .icon(size: FlowsSettingsMetrics.smallIcon, color: Theme.Color.textBody.color)
+                        Text("Connect a server…").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .frame(width: MachinesSettingsMetrics.listWidth)
+        .frame(maxHeight: .infinity)
+        .background(alignment: .trailing) { Theme.Color.borderDivider.color.frame(width: 1) }
+        .background(Theme.Color.surfaceSidebar.color)
+    }
+
+    private func empty(_ machines: MachinesModel) -> some View {
+        VStack(spacing: ConnectionsMetrics.emptyGap) {
+            MachineIcon(icon: .server, color: Theme.Color.borderControl, size: 40)
+                .padding(.bottom, DesignTokens.Space.s6)
+            Text("No servers yet").font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
+            Text(
+                "Connect a Linux server you can ssh into. Drakkar sets it up, and agents there keep working while "
+                    + "this Mac sleeps."
+            )
+            .font(fonts.body)
+            .foregroundStyle(Theme.Color.textMuted.color)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: ConnectionsMetrics.emptyTextWidth)
+            MachineButton(title: "Connect a server…", kind: .primary) { machines.perform(.connectServer) }
+                .padding(.top, ConnectionsMetrics.emptyButtonsTop)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// A machine of the list: its icon, name and address, the status dot in the column at the right edge.
+private struct MachineListRow: View {
+    var machine: MachineSummary
+    var isSelected: Bool
+    var pick: () -> Void
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        Button(action: pick) {
+            HStack(spacing: DesignTokens.Space.s10) {
+                MachineIcon(icon: machine.icon, color: isSelected ? Theme.Color.textBody : Theme.Color.textMuted)
+                VStack(alignment: .leading, spacing: ConnectionsMetrics.rowLineGap) {
+                    Text(machine.name).font(fonts.body).fontWeight(.medium)
+                        .foregroundStyle((isSelected ? Theme.Color.textPrimary : Theme.Color.textBody).color)
+                    Text(machine.address)
+                        .font(machine.kind == .server ? fonts.monoSmall : fonts.font(DesignTokens.Text.caption))
+                        .foregroundStyle(Theme.Color.textMuted.color)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Spacer(minLength: 0)
+                if machine.kind == .server {
+                    MachineDot(health: machine.health).frame(width: MachinesSettingsMetrics.dotColumn)
+                }
+            }
+            .padding(MachinesSettingsMetrics.rowInsets)
+            .frame(minHeight: MachinesSettingsMetrics.rowHeight)
+            .background(
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                    .fill(isSelected ? Theme.Color.surfaceSelected.color : .clear)
+            )
+            .contentShape(Rectangle())
+        }
+        .settingsButtonStyle()
+        .help(machine.kind == .server ? "\(machine.name) · \(machine.health.word)" : "")
+        .accessibilityLabel(machine.name)
+        .accessibilityValue(machine.health.word)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// The panel of one machine: its status, a box when something is wrong, its facts, Sync, Remove machine.
+private struct MachinePane: View {
+    var machines: MachinesModel
+    var machine: MachineSummary
+    @Environment(\.settingsFonts) private var fonts
+
+    private var detail: MachineDetail { machines.details[machine.name] ?? MachineDetail() }
+    /// Actions on an offline machine wait for it: its links are grey.
+    private var reachable: Bool { machine.health.isReachable }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: DesignTokens.Space.s12) {
+                    VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
+                        Text(machine.name).font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
+                        HStack(spacing: DesignTokens.Space.s6) {
+                            if machine.kind == .server {
+                                MachineDot(health: machine.health)
+                            } else {
+                                StatusDot(style: .done)
+                            }
+                            Text(machine.headline(detail)).font(fonts.small)
+                                .foregroundStyle(Theme.Color.textMuted.color)
+                        }
+                    }
+                    if let banner = machine.banner(detail) { bannerView(banner) }
+                    VStack(spacing: 0) {
+                        ForEach(machine.rows(detail)) { row in factRow(row) }
+                        if let sync = detail.sync, reachable { syncRow(sync) }
+                    }
+                    if detail.noSystemd {
+                        warning(
+                            title: "No systemd",
+                            text: "drakkar-host runs in the background by itself; sessions don't survive your "
+                                + "logout on \(machine.name)."
+                        )
+                    }
+                    if let note { Text(note).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color) }
+                }
+                .padding(MachinesSettingsMetrics.paneInsets)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .chromeScrollers()
+            }
+            if machine.kind == .server {
+                FlowFooter {
+                    Spacer(minLength: 0)
+                    Button {
+                        machines.askToRemove(machine.name)
+                    } label: {
+                        Text("Remove machine…").font(fonts.field).foregroundStyle(Theme.Color.statusError.color)
+                    }
+                    .settingsButtonStyle()
+                }
+            }
+        }
+    }
+
+    private var note: String? {
+        if machine.kind == .thisMac {
+            return "This Mac can't be removed. Keep awake while agents work — Settings › General."
+        }
+        if !reachable { return "Grey links: \(machine.name) is offline; they come back when it's connected." }
+        return nil
+    }
+
+    private func bannerView(_ banner: MachineBanner) -> some View {
+        let isError = banner.look == .error
+        return VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
+            Text(banner.title).font(fonts.field)
+                .foregroundStyle((isError ? Theme.Color.statusError : Theme.Color.textPrimary).color)
+            if let share = banner.share {
+                GeometryReader { geometry in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Theme.Color.surfacePressed.color)
+                        Capsule().fill(Theme.Color.statusWorking.color).frame(width: geometry.size.width * share)
+                    }
+                }
+                .frame(height: MachinesSettingsMetrics.progressHeight)
+            }
+            Text(banner.text).font(fonts.small)
+                .foregroundStyle((isError ? Theme.Color.textBody : Theme.Color.textMuted).color)
+                .fixedSize(horizontal: false, vertical: true)
+            if let action = banner.action {
+                MachineButton(title: action.title, kind: isError ? .primary : .secondary, small: true) {
+                    machines.perform(action.action)
+                }
+                .padding(.top, DesignTokens.Space.s2)
+            }
+        }
+        .padding(MachinesSettingsMetrics.bannerInsets)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
+                .fill(isError ? Theme.Color.statusErrorFill.color : .clear)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.md)
+                .strokeBorder((isError ? Theme.Color.statusError : Theme.Color.borderControl).color)
+        )
+    }
+
+    private func factRow(_ row: MachineFactRow) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            Text(row.label).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+                .frame(width: MachinesSettingsMetrics.labelWidth, alignment: .leading)
+            VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
+                ForEach(Array(row.lines.enumerated()), id: \.offset) { _, line in spans(line) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: DesignTokens.Space.s12) {
+                ForEach(row.links, id: \.title) { link in
+                    Button {
+                        machines.perform(link.action)
+                    } label: {
+                        Text(link.title).font(fonts.small).foregroundStyle(
+                            (reachable ? Theme.Color.accentText : Theme.Color.textFaint).color
+                        )
+                    }
+                    .settingsButtonStyle(enabled: reachable)
+                    .disabled(!reachable)
+                }
+            }
+        }
+        .padding(.vertical, MachinesSettingsMetrics.factPadding)
+        .background(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: 1) }
+    }
+
+    private func spans(_ line: [MachineFactRow.Span]) -> some View {
+        MachineText.spans(
+            line.map { span in
+                switch span.look {
+                case .body: .init(text: span.text, color: Theme.Color.textBody)
+                case .muted: .init(text: span.text, color: Theme.Color.textMuted)
+                case .mono: .init(text: span.text, color: Theme.Color.textMuted, font: fonts.mono)
+                case .ok: .init(text: span.text, color: Theme.Color.statusDone)
+                case .bad: .init(text: span.text, color: Theme.Color.statusError)
+                case .attention: .init(text: span.text, color: Theme.Color.statusWaiting)
+                }
+            },
+            font: fonts.field
+        )
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func syncRow(_ sync: SyncFacts) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            Text("Sync").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+                .frame(width: MachinesSettingsMetrics.labelWidth, alignment: .leading)
+            VStack(alignment: .leading, spacing: DesignTokens.Space.s8) {
+                VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
+                    HStack(spacing: DesignTokens.Space.s6) {
+                        SettingsSwitch(text: "Sync connections", isOn: sync.connections) {
+                            machines.perform(.setSyncConnections(machine.name, !sync.connections))
+                        }
+                        if sync.connections {
+                            Text("· \(sync.synced) synced").font(fonts.small).foregroundStyle(
+                                Theme.Color.textMuted.color
+                            )
+                        }
+                    }
+                    Text(
+                        "Off: the values are deleted on \(machine.name); its agents and automations run without "
+                            + "connections."
+                    )
+                    .font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
+                    SettingsSwitch(text: "Sync Claude instructions", isOn: sync.instructions) {
+                        machines.perform(.setSyncInstructions(machine.name, !sync.instructions))
+                    }
+                    Text("CLAUDE.md, skills, agents and commands from this Mac's ~/.claude.")
+                        .font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, MachinesSettingsMetrics.factPadding)
+        .background(alignment: .bottom) { Theme.Color.borderDivider.color.frame(height: 1) }
+    }
+
+    private func warning(title: String, text: String) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s4) {
+            HStack(spacing: DesignTokens.Space.s4) {
+                Text("!").fontWeight(.bold).foregroundStyle(Theme.Color.statusWaiting.color)
+                Text(title).foregroundStyle(Theme.Color.textPrimary.color)
+            }
+            .font(fonts.field)
+            Text(text).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(MachinesSettingsMetrics.bannerInsets)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.md).strokeBorder(Theme.Color.borderControl.color)
+        )
+    }
+}
+
+/// Remove machine: what Drakkar stops showing, what the user may also delete on the server.
+struct RemoveMachineView: View {
+    var machines: MachinesModel
+    var name: String
+    @State private var stopHost = false
+    @State private var deleteFolder = false
+    @Environment(\.settingsFonts) private var fonts
+
+    private var detail: MachineDetail { machines.details[name] ?? MachineDetail() }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Remove \(name)?").font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
+                .padding(.horizontal, DesignTokens.Space.s16)
+                .frame(height: Metrics.dialogTitleHeight)
+            Theme.Color.borderDivider.color.frame(height: 1)
+            VStack(alignment: .leading, spacing: DesignTokens.Space.s12) {
+                Text(intro).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
+                    CheckLine(title: "Stop drakkar-host", note: nil, isOn: stopHost) {
+                        stopHost.toggle()
+                        if !stopHost { deleteFolder = false }
+                    }
+                    if detail.workingAgents > 0 {
+                        MachineText.spans(
+                            [
+                                .init(
+                                    text:
+                                        "\(detail.workingAgents) agent\(detail.workingAgents == 1 ? " is" : "s are") working",
+                                    color: Theme.Color.statusWaiting
+                                ),
+                                .init(text: " on \(name); they stop.", color: Theme.Color.textMuted),
+                            ],
+                            font: fonts.small
+                        )
+                        .padding(.leading, MachineMetrics.check + DesignTokens.Space.s8)
+                    }
+                }
+                CheckLine(
+                    title: "Delete ~/.drakkar-host",
+                    note: "Drakkar's Claude Code, sign-in, secrets, session index. Needs Stop.",
+                    isOn: deleteFolder,
+                    isEnabled: stopHost
+                ) { deleteFolder.toggle() }
+                if !detail.projects.isEmpty {
+                    Text("Project folders stay: \(detail.projects.map(\.path).joined(separator: ", ")).")
+                        .font(fonts.field).foregroundStyle(Theme.Color.textMuted.color)
+                }
+            }
+            .padding(.horizontal, DesignTokens.Space.s16)
+            .padding(.top, DesignTokens.Space.s16)
+            CardFooter(hints: [KeyHint("⌘↵", "remove"), KeyHint("Esc", "cancel")]) {
+                EmptyView()
+            } buttons: {
+                MachineButton(title: "Cancel", kind: .plain) { machines.removing = nil }
+                MachineButton(title: "Remove", kind: .danger) {
+                    machines.confirmRemove(RemoveMachineChoice(stopHost: stopHost, deleteHostFolder: deleteFolder))
+                }
+                .keyboardShortcut(.return, modifiers: .command)
+            }
+        }
+        .frame(width: Scale.length(460))
+        .background(Theme.Color.surfaceChrome.color)
+    }
+
+    private var intro: String {
+        let projects = detail.projects.map(\.name)
+        let who = projects.isEmpty ? "Drakkar stops" : "\(projects.joined(separator: " and ")) stop"
+        return "\(who) showing \(name)'s workspaces, sessions and automations. On \(name) nothing is deleted unless "
+            + "you tick it:"
+    }
+}

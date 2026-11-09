@@ -11,6 +11,8 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
     private var footer: ObservationLoop?
     private var flowsDialogs: FlowsDialogs?
     private var connectionsDialogs: ConnectionsDialogs?
+    private var removeMachine: MachineCard?
+    private var removeLoop: ObservationLoop?
     private var notices: NoticeStack?
     private let runningLinks = AutomationRunningLinks()
 
@@ -55,6 +57,24 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
         notices = NoticeStack(store: model.app, window: window, place: .settings, presenter: presenter)
         flowsDialogs = FlowsDialogs(model: model, window: window)
         connectionsDialogs = ConnectionsDialogs(model: model, window: window)
+        removeLoop = ObservationLoop { [weak self] in self?.showRemoveMachine() }
+    }
+
+    /// Shows Remove machine while the page asks about a server, and takes it down once answered.
+    private func showRemoveMachine() {
+        guard let machines = model.machines, let window else { return }
+        guard let name = machines.removing else {
+            removeMachine?.close()
+            removeMachine = nil
+            return
+        }
+        guard removeMachine == nil else { return }
+        let card = MachineCard(width: Scale.length(460)) {
+            AnyView(RemoveMachineView(machines: machines, name: name))
+        }
+        card.onCancel = { machines.removing = nil }
+        removeMachine = card
+        card.show(in: window)
     }
 
     @available(*, unavailable)
