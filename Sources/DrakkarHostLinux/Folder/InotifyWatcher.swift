@@ -149,6 +149,8 @@ package final class InotifyWatcher: FolderWatcher {
                 var status = stat()
                 guard lstat(path, &status) == 0 else { continue }
                 let isFolder = status.st_mode & S_IFMT == S_IFDIR
+                // A file of a tree read only to watch it needs nothing of the lock.
+                guard isFolder || walk.telling else { continue }
                 let next: Watches.Walk? = state.withLock { watches in
                     if walk.telling { watches.tell(path, isFolder ? [.created, .isDirectory] : .created, to: walk.stream) }
                     guard isFolder, watches.watch(path, of: walk.stream) else { return nil }
