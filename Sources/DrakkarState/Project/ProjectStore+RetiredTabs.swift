@@ -114,8 +114,14 @@ extension ProjectStore {
     /// retired and a notice says why. Afterwards the tab belongs to that folder.
     package func resumeRetired(_ pane: PaneModel) async {
         guard let retirement = pane.retirement, tab(of: pane) != nil else { return }
-        guard let session = pane.sessionID, await services.sessions.hasTranscript(ofSession: session) else {
-            notice = .failure(title: "Not resumed", detail: "The transcript of this conversation was not found.")
+        var found: Bool? = false
+        if let session = pane.sessionID { found = await services.sessions.hasTranscript(ofSession: session) }
+        guard found == true, let session = pane.sessionID else {
+            let detail =
+                found == nil
+                ? "Not connected — couldn't find this conversation's transcript. Try again."
+                : "The transcript of this conversation was not found."
+            notice = .failure(title: "Not resumed", detail: detail)
             return
         }
         let locator = services.adapters[pane.kind]?.locator

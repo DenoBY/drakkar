@@ -17,6 +17,22 @@ extension HostSuites.HostConformanceTests {
     }
 
     @Test(arguments: HostKind.seeingTestFiles)
+    func theRepositoriesOfAFolderAreItsOwnCheckoutsNotPlainFoldersOrWorktrees(kind: HostKind) async throws {
+        let host = try kind.start()
+        let (files, client) = try await files(of: host)
+        let git = HostGitClient(client: client)
+        let fixture = try await repository(with: git)
+        let folder = fixture.repository.deletingLastPathComponent().appending(path: "group-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder.appending(path: "notes"), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: fixture.repository, to: folder.appending(path: "api"))
+        let api = folder.appending(path: "api", directoryHint: .isDirectory)
+        try await git.addWorktree(at: folder.appending(path: "api-copy"), newBranch: "copy", base: "HEAD", in: api)
+        let found = try await files.nestedRepositories(in: folder)
+        #expect(found.map(\.lastPathComponent) == ["api"])
+        #expect(found.map(\.lastPathComponent) == NestedRepositories.firstLevel(in: folder).map(\.lastPathComponent))
+    }
+
+    @Test(arguments: HostKind.seeingTestFiles)
     func filesListReadAndMeasure(kind: HostKind) async throws {
         let host = try kind.start()
         let (files, client) = try await files(of: host)

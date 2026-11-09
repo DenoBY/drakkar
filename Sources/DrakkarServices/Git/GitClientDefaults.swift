@@ -37,4 +37,13 @@ extension GitClient {
     package func changedFiles(_ target: DiffTarget, in repository: URL) async throws -> [FileChange] {
         try await diff(target, paths: [], contextLines: 0, in: repository).map(\.change)
     }
+
+    /// None: clients without a listing, such as test fakes, see no untracked files to copy.
+    package func untrackedPaths(matching patterns: [String], in repository: URL) async throws -> [String] { [] }
+
+    /// None: clients without `check-ignore`, such as test fakes, ignore nothing.
+    package func ignoredPaths(_ paths: [String], in repository: URL) async throws -> [String] { [] }
+
+    /// None: clients without a listing, such as test fakes, track nothing under a path.
+    package func trackedFiles(under paths: [String], in repository: URL) async throws -> [String] { [] }
 }

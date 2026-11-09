@@ -115,6 +115,51 @@ extension HostSuites.HostConformanceTests {
     }
 
     @Test(arguments: HostKind.seeingTestFiles)
+    func aChangeMadeOfflineOfATaskTheHostThenNumbersAnewReachesThatTask(kind: HostKind) async throws {
+        let host = try kind.start()
+        let first = HostBacklogStorage(client: try await client("first", of: host), delay: .zero)
+        let connection = try await client("second", of: host)
+        let second = HostBacklogStorage(client: connection, delay: .zero)
+        await connection.disconnect()
+
+        // Offline, the second adds its task and edits it: both wait under its own number.
+        var mine = Backlog()
+        try mine.add(title: "Mine", at: Self.now)
+        second.keep(mine, project: Self.project, previous: Backlog())
+        await second.flush()
+        var edited = mine
+        try edited.edit(1, title: "Mine, edited", body: "")
+        second.keep(edited, project: Self.project, previous: mine)
+        await second.flush()
+        // Meanwhile the first takes that number.
+        var theirs = Backlog()
+        try theirs.add(title: "Theirs", at: Self.now.addingTimeInterval(1))
+        first.keep(theirs, project: Self.project, previous: Backlog())
+        await first.flush()
+
+        try await connection.connect(over: try await host.connect())
+        let kept = try #require(await second.load(project: Self.project))
+        #expect(kept.task(1)?.title == "Theirs")
+        #expect(kept.task(2)?.title == "Mine, edited")
+        let after = try #require(await first.load(project: Self.project))
+        #expect(after.task(1)?.title == "Theirs")
+        #expect(after.task(2)?.title == "Mine, edited")
+    }
+
+    @Test func aTaskAddedAgainUnderItsNumberIsNotAddedTwice() throws {
+        var backlog = Backlog()
+        try backlog.add(title: "Mine", at: Self.now)
+        let added = BacklogChanges(from: Backlog(), to: backlog)
+        // The host's copy carries the date to the millisecond.
+        let read = try JSONDecoder().decode(Backlog.self, from: try JSONEncoder().encode(added.applied(to: Backlog()).backlog))
+        #expect(added.applied(to: read).backlog.tasks.map(\.title) == ["Mine"])
+        #expect(added.applied(to: read).renumbered.isEmpty)
+        var other = Backlog()
+        try other.add(title: "Theirs", at: Self.now.addingTimeInterval(1))
+        #expect(added.applied(to: other).backlog.tasks.map(\.title).sorted() == ["Mine", "Theirs"])
+    }
+
+    @Test(arguments: HostKind.seeingTestFiles)
     func twoClientsChangeNotesOfOneCopyAndBothChangesStay(kind: HostKind) async throws {
         let host = try kind.start()
         let first = HostReviewNotesStore(client: try await client("first", of: host), delay: .zero)

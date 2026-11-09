@@ -1,7 +1,19 @@
 import DrakkarModel
-import Foundation
 
-/// Finds git checkouts inside a folder from their `.git` entries, without running git.
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
+#endif
+
+/// Finds git checkouts inside a folder on the host's disk from their `.git` entries, without running git.
 package enum NestedRepositories {
     /// True when `folder` has a `.git` file, folder or link: a checkout of its own, not the files of the
     /// folder around it.
@@ -16,7 +28,7 @@ package enum NestedRepositories {
         return lstat(folder + "/.git", &info) == 0
     }
 
-    /// Returns the repositories on the first level of `folder`, by name.
+    /// Returns the repositories on the first level of `folder`, in no order: the client sorts them by name.
     ///
     /// A repository is a real folder (not a link) with a `.git` folder, or a `.git` file pointing to a git
     /// directory of its own. A submodule is not one: its `.git` file points into a `modules` folder of
@@ -37,7 +49,7 @@ package enum NestedRepositories {
             }
             if isOwnRepository(item) { found.append(item) }
         }
-        return found.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        return found
     }
 
     /// Whether `folder` holds a repository with a git directory of its own: not a submodule or a linked worktree.

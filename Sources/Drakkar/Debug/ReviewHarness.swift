@@ -89,7 +89,7 @@ final class ReviewHarness {
             notifier: HarnessNotifier(),
             fileWatcher: SystemFileWatcher(folders: FSEventsWatcher()),
             folderWatcher: HostFolderWatcher(client: thisMac.client),
-            files: SystemFileProbe(),
+            files: ThisMacHost.fileProbe(of: thisMac.client),
             inventory: homes.inventory(git: git),
         )
         store = AppStore(services: services, thisMac: thisMac)
@@ -981,7 +981,7 @@ struct HarnessSessions: SessionStore {
     func liveSessions() async -> [AgentPresence] { [] }
     func liveSessionUpdates() -> AsyncStream<[AgentPresence]> { AsyncStream { _ in } }
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {}
-    func hasTranscript(ofSession sessionID: String) async -> Bool { false }
+    func hasTranscript(ofSession sessionID: String) async -> Bool? { false }
 }
 
 actor HarnessSettings: SettingsStore {

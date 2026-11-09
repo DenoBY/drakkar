@@ -42,6 +42,8 @@ struct FilesService: CallService {
             return .streamed(try await files.list(in: root, leavingOut: folders))
         case .entries(let folder):
             return .streamed(try await files.entries(of: folder))
+        case .nestedRepositories(let folder):
+            return .streamed(NestedRepositories.firstLevel(in: folder))
         case .ignoredFiles(let entries, let root, let limit, let includingExcluded):
             return .streamed(
                 try await files.ignoredFiles(entries, in: root, limit: limit, includingExcluded: includingExcluded)

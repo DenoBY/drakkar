@@ -69,7 +69,7 @@ final class FilesHarness {
             notifier: UserNotifier(),
             fileWatcher: watcher,
             folderWatcher: HostFolderWatcher(client: thisMac.client),
-            files: SystemFileProbe(),
+            files: ThisMacHost.fileProbe(of: thisMac.client),
             inventory: homes.inventory(git: git),
             preferences: HostProjectPreferences(client: thisMac.client),
         )

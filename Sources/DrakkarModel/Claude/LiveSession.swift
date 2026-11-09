@@ -6,8 +6,8 @@
 
 /// A running Claude Code process from its registry file `~/.claude/sessions/<pid>.json`.
 ///
-/// Claude Code keeps one file per live process. A file can outlive its process after a crash, so
-/// The host checks that `pid` is still alive before trusting it.
+/// Claude Code keeps one file per live process. A file can outlive its process after a crash, so the host checks
+/// that `pid` is still alive before trusting it.
 package struct LiveSession: Sendable, Hashable {
     /// What the process is doing, as Claude Code reports it.
     package enum Status: Sendable, Hashable {

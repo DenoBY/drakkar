@@ -86,6 +86,9 @@ package enum GitCall: Codable, Hashable, Sendable {
     case unlockWorktree(path: URL, repository: URL)
     case repairWorktree(path: URL, repository: URL)
     case commonDir(repository: URL)
+    case untrackedPaths(patterns: [String], repository: URL)
+    case ignoredPaths(paths: [String], repository: URL)
+    case trackedFilesUnder(paths: [String], repository: URL)
     case worktreeTree(repository: URL)
     case symbolicLinks(paths: [String], revision: String, repository: URL)
     case mergeStashes(repository: URL)
@@ -182,6 +185,9 @@ package enum GitCall: Codable, Hashable, Sendable {
         case .unlockWorktree: "git.unlockWorktree"
         case .repairWorktree: "git.repairWorktree"
         case .commonDir: "git.commonDir"
+        case .untrackedPaths: "git.untrackedPaths"
+        case .ignoredPaths: "git.ignoredPaths"
+        case .trackedFilesUnder: "git.trackedFilesUnder"
         case .worktreeTree: "git.worktreeTree"
         case .symbolicLinks: "git.symbolicLinks"
         case .mergeStashes: "git.mergeStashes"
@@ -280,6 +286,9 @@ package enum GitCall: Codable, Hashable, Sendable {
         case .unlockWorktree(_, let url): url
         case .repairWorktree(_, let url): url
         case .commonDir(let url): url
+        case .untrackedPaths(_, let url): url
+        case .ignoredPaths(_, let url): url
+        case .trackedFilesUnder(_, let url): url
         case .worktreeTree(let url): url
         case .symbolicLinks(_, _, let url): url
         case .mergeStashes(let url): url
@@ -319,7 +328,7 @@ package enum GitCall: Codable, Hashable, Sendable {
             .conflictDetails, .workTreeContents, .worktrees, .commonDir, .worktreeTree, .symbolicLinks,
             .mergeStashes, .commitMessage, .branchesContaining, .userName, .trackedFiles, .numstatBetween,
             .unpushedChangedFiles, .unpushedCommits, .changedFilesOfCommits, .changedFilesOverSpans, .upstream,
-            .remotes, .pushRemote, .pushDefault, .createdFrom:
+            .remotes, .pushRemote, .pushDefault, .createdFrom, .untrackedPaths, .ignoredPaths, .trackedFilesUnder:
             false
         }
     }
@@ -334,7 +343,7 @@ package enum GitCall: Codable, Hashable, Sendable {
             .workTreeContents, .worktrees, .symbolicLinks, .mergeStashes, .commitMessage, .branchesContaining,
             .trackedFiles, .numstatBetween, .unpushedChangedFiles, .unpushedCommits, .changedFilesOfCommits,
             .changedFilesOverSpans, .merge, .mergeWithoutCheckout, .undoMerge, .continueOperation, .skip,
-            .startMerge, .startRebase:
+            .startMerge, .startRebase, .untrackedPaths, .ignoredPaths, .trackedFilesUnder:
             true
         case .repositoryRoot, .initRepository, .hasCommits, .gitPath, .mergeBase, .commitCount, .defaultBranch,
             .commit, .rollback, .add, .stage, .createBranch, .checkout, .deleteBranch, .deleteBranchAtTip,

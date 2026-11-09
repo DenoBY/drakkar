@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import DrakkarState
@@ -823,9 +824,12 @@ final class FakeSessions: SessionStore, Sendable {
 
     /// Sessions whose transcript is nowhere; every other one has one.
     let lostTranscripts = Mutex<Set<String>>([])
+    /// True while whether a transcript is there cannot be told, as without a connection.
+    let transcriptsUnknown = Mutex(false)
 
-    func hasTranscript(ofSession sessionID: String) async -> Bool {
-        !lostTranscripts.withLock { $0.contains(sessionID) }
+    func hasTranscript(ofSession sessionID: String) async -> Bool? {
+        guard !transcriptsUnknown.withLock({ $0 }) else { return nil }
+        return !lostTranscripts.withLock { $0.contains(sessionID) }
     }
 }
 
@@ -970,6 +974,11 @@ final class FakeFiles: FileProbe, Sendable {
 
     func kind(of url: URL) -> FileKind? {
         known.withLock { $0[url.standardizedFileURL.path(percentEncoded: false)] }
+    }
+
+    /// Reads the disk, which the made-up folders leave alone: they hold nothing.
+    func nestedRepositories(in folder: URL) async -> [URL] {
+        SystemFileProbe.byName(NestedRepositories.firstLevel(in: folder))
     }
 }
 

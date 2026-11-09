@@ -395,8 +395,8 @@ package actor ClaudeSessions: SessionStore {
             guard name.hasSuffix(".jsonl") else { return nil }
             let url = folder.appending(path: name, directoryHint: .notDirectory)
             var info = stat()
-            // A link to a transcript counts as the transcript, as the listing by resource values took it.
-            guard stat(url.path(percentEncoded: false), &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
+            // A link is not a transcript: the listing by resource values saw the link itself, not what it names.
+            guard lstat(url.path(percentEncoded: false), &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
                 return nil
             }
             return FileStamp(url: url, size: UInt64(info.st_size), modified: modificationDate(of: info))
@@ -679,7 +679,7 @@ package actor ClaudeSessions: SessionStore {
         guard let record = CustomTitleRecord.line(title: title, sessionID: session.id) else { throw .emptyTitle }
         let path = session.transcript.path(percentEncoded: false)
         // O_APPEND makes the write land at the real end even while Claude Code appends to a live session.
-        let descriptor = open(path, O_RDWR | O_APPEND)
+        let descriptor = open(path, O_RDWR | O_APPEND | O_CLOEXEC)
         guard descriptor >= 0 else { throw .writeFailed(path: path, reason: FileFailure.text(errno: errno)) }
         let file = Descriptor(descriptor)
         var data = Data()
@@ -701,7 +701,7 @@ package actor ClaudeSessions: SessionStore {
 
     // MARK: - Lookup
 
-    package nonisolated func hasTranscript(ofSession sessionID: String) async -> Bool {
+    package nonisolated func hasTranscript(ofSession sessionID: String) async -> Bool? {
         await Self.hasTranscript(sessionID, in: home.projects)
     }
 

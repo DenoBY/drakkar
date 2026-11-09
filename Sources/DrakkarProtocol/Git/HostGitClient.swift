@@ -409,6 +409,18 @@ package struct HostGitClient: GitClient, GitDetails {
         try await perform(.commonDir(repository: repository), as: URL.self)
     }
 
+    package func untrackedPaths(matching patterns: [String], in repository: URL) async throws -> [String] {
+        try await perform(.untrackedPaths(patterns: patterns, repository: repository), as: [String].self)
+    }
+
+    package func ignoredPaths(_ paths: [String], in repository: URL) async throws -> [String] {
+        try await perform(.ignoredPaths(paths: paths, repository: repository), as: [String].self)
+    }
+
+    package func trackedFiles(under paths: [String], in repository: URL) async throws -> [String] {
+        try await perform(.trackedFilesUnder(paths: paths, repository: repository), as: [String].self)
+    }
+
     package func worktreeTree(in repository: URL) async throws -> String {
         try await perform(.worktreeTree(repository: repository), as: String.self)
     }

@@ -18,9 +18,10 @@ struct NestedRepositoriesTests {
         try folder.write("notes/todo.md", "x\n")
         try folder.write("README.md", "x\n")
         try await TempRepository.git(["init", "--quiet", "tools/deep"], in: folder.url)
-        let found = NestedRepositories.firstLevel(in: folder.url)
+        let found = SystemFileProbe.byName(NestedRepositories.firstLevel(in: folder.url))
         #expect(found.map(\.lastPathComponent) == ["api", "infra", "web"])
-        #expect(await SystemFileProbe().nestedRepositories(in: folder.url) == found)
+        let probe = SystemFileProbe { NestedRepositories.firstLevel(in: $0) }
+        #expect(await probe.nestedRepositories(in: folder.url) == found)
     }
 
     @Test("A repository lists a repository inside it that its .gitignore leaves out")

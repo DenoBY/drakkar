@@ -34,6 +34,7 @@ struct SessionsOverHostTests {
         let directWatcher = FakeFileWatcher()
         let direct: ClaudeSessions
         let engine: HostEngine
+        let client: HostClient
         let store: HostSessionStore
 
         init() async throws {
@@ -49,7 +50,7 @@ struct SessionsOverHostTests {
                 claude: home
             )
             direct = ClaudeSessions(home: home, watcher: directWatcher, follower: directWatcher)
-            let client = HostClient(
+            client = HostClient(
                 identity: HostClient.Identity(
                     build: "test",
                     client: ClientInfo(kind: .mac, id: "mac", name: "Mac"),
@@ -100,11 +101,18 @@ struct SessionsOverHostTests {
         #expect(try await fixture.store.transcript(at: file) == (try await fixture.direct.transcript(at: file)))
         #expect(await fixture.store.liveSessions() == (await fixture.direct.liveSessions()))
         #expect(await fixture.store.liveSessions().first?.status == .busy)
-        #expect(await fixture.store.hasTranscript(ofSession: "11111111-1111-1111-1111-111111111111"))
-        #expect(!(await fixture.store.hasTranscript(ofSession: "33333333-3333-3333-3333-333333333333")))
+        #expect(await fixture.store.hasTranscript(ofSession: "11111111-1111-1111-1111-111111111111") == true)
+        #expect(await fixture.store.hasTranscript(ofSession: "33333333-3333-3333-3333-333333333333") == false)
         await #expect(throws: SessionStoreError.self) {
             try await fixture.store.transcript(at: fixture.root.appending(path: "missing.jsonl"))
         }
+    }
+
+    @Test("Without a connection whether a session has a transcript is not known, not false")
+    func lookupWithoutConnection() async throws {
+        let fixture = try await Fixture()
+        await fixture.client.disconnect()
+        #expect(await fixture.store.hasTranscript(ofSession: "11111111-1111-1111-1111-111111111111") == nil)
     }
 
     @Test("A rename through the host lands in the transcript as the agent's own rename does")
@@ -143,6 +151,64 @@ struct SessionsOverHostTests {
         var missing = fixture.store.followTranscript(at: fixture.root.appending(path: "missing.jsonl"))
             .makeAsyncIterator()
         await #expect(throws: SessionStoreError.self) { _ = try await missing.next() }
+    }
+
+    @Test("A long transcript followed through the host comes whole, though the host sends it in parts")
+    func followsALongTranscript() async throws {
+        let fixture = try await Fixture()
+        let rootPath = fixture.path(fixture.root)
+        let text = String(repeating: "x", count: 4096)
+        var lines = [Lines.user("u", "Hello", cwd: rootPath)]
+        lines += (0..<800).map { Lines.assistant("a\($0)", parent: $0 == 0 ? "u" : "a\($0 - 1)", "\($0) \(text)", cwd: rootPath) }
+        let file = try fixture.temp.write(lines.joined(separator: "\n") + "\n", to: "claude/projects/x/long.jsonl")
+        let direct = try await fixture.direct.transcript(at: file)
+        #expect(TranscriptLine.lines(from: [], to: direct).count > 1)
+        var updates = fixture.store.followTranscript(at: file).makeAsyncIterator()
+        #expect(try await updates.next() == direct)
+    }
+
+    @Test("A followed transcript and the running sessions come whole again once the connection is back")
+    func liveStreamsOpenAgainAfterADrop() async throws {
+        let fixture = try await Fixture()
+        let rootPath = fixture.path(fixture.root)
+        let first = Lines.user("u1", "Hello", cwd: rootPath) + "\n"
+        let file = try fixture.temp.write(first, to: "claude/projects/x/s.jsonl")
+        var updates = fixture.store.followTranscript(at: file).makeAsyncIterator()
+        var live = fixture.store.liveSessionUpdates().makeAsyncIterator()
+        let whole = try await fixture.direct.transcript(at: file)
+        #expect(try await updates.next() == whole)
+        #expect(await live.next() == (await fixture.direct.liveSessions()))
+
+        await fixture.client.disconnect()
+        try await fixture.client.connect(over: await fixture.engine.connectInMemory())
+        #expect(try await updates.next() == whole)
+        #expect(await live.next() == (await fixture.direct.liveSessions()))
+    }
+
+    @Test("A consumer that lets a live stream go stops what the host follows for it, the connection still up")
+    func consumerLeavingStops() async throws {
+        let fixture = try await Fixture()
+        let rootPath = fixture.path(fixture.root)
+        let file = try fixture.transcript("s", in: fixture.root, lines: [Lines.user("u1", "Hello", cwd: rootPath)])
+        do {
+            var transcript = fixture.store.followTranscript(at: file).makeAsyncIterator()
+            var updates = fixture.store.sessionUpdates(in: fixture.scope).makeAsyncIterator()
+            _ = try await transcript.next()
+            _ = await updates.next()
+            #expect(await eventually { fixture.hostWatcher.follows.count == 1 })
+        }
+        // Letting a stream go is only the client's: the host stops for `sessions.stop`.
+        #expect(await eventually { fixture.hostWatcher.endedFollowCount == 1 })
+        #expect(
+            await eventually {
+                fixture.hostWatcher.changeStreamCount > 0
+                    && fixture.hostWatcher.endedChangeStreamCount == fixture.hostWatcher.changeStreamCount
+            }
+        )
+        guard case .connected = await fixture.client.state else {
+            Issue.record("The connection ended")
+            return
+        }
     }
 
     @Test("The updates of a scope come now and after a change of its transcripts, as on the disk")

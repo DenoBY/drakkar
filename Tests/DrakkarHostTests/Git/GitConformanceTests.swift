@@ -34,6 +34,25 @@ extension HostSuites.HostConformanceTests {
     }
 
     @Test(arguments: HostKind.seeingTestFiles)
+    func whatAWorkspaceCopiesIsWhatTheHostsGitTracksAndIgnores(kind: HostKind) async throws {
+        let host = try kind.start()
+        let git = try await git(of: host)
+        let fixture = try await repository(with: git)
+        try fixture.write(".gitignore", ".env\nbuild/\n")
+        try fixture.write(".env", "SECRET=1\n")
+        try fixture.write("build/out.o", "x\n")
+        try fixture.write("routes/[id].ts", "a\n")
+        try fixture.write("routes/d.ts", "b\n")
+        try await git.add(paths: [".gitignore", "routes/[id].ts", "routes/d.ts"], in: fixture.repository)
+        let untracked = try await git.untrackedPaths(matching: [".env", "build"], in: fixture.repository)
+        #expect(Set(untracked) == [".env", "build/"])
+        #expect(Set(try await git.ignoredPaths([".env", "routes/d.ts", "build/out.o"], in: fixture.repository)) == [".env", "build/out.o"])
+        #expect(try await git.ignoredPaths(["routes/d.ts"], in: fixture.repository).isEmpty)
+        #expect(try await git.trackedFiles(under: ["routes/[id].ts"], in: fixture.repository) == ["routes/[id].ts"])
+        #expect(Set(try await git.trackedFiles(under: ["routes"], in: fixture.repository)) == ["routes/[id].ts", "routes/d.ts"])
+    }
+
+    @Test(arguments: HostKind.seeingTestFiles)
     func logListsTheCommitsNewestFirst(kind: HostKind) async throws {
         let host = try kind.start()
         let git = try await git(of: host)

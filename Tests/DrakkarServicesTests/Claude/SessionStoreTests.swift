@@ -420,9 +420,9 @@ struct SessionStoreTests {
         // The working directory is gone, as a deleted workspace's is.
         try FileManager.default.removeItem(at: fixture.worktree)
         let store = fixture.store()
-        #expect(await store.hasTranscript(ofSession: id))
-        #expect(!(await store.hasTranscript(ofSession: "0b1c7a3e-2b4d-4e8f-9a01-3c5d7e9f1a2b")))
-        #expect(!(await store.hasTranscript(ofSession: "../escape")))
+        #expect(await store.hasTranscript(ofSession: id) == true)
+        #expect(await store.hasTranscript(ofSession: "0b1c7a3e-2b4d-4e8f-9a01-3c5d7e9f1a2b") == false)
+        #expect(await store.hasTranscript(ofSession: "../escape") == false)
     }
 }
 

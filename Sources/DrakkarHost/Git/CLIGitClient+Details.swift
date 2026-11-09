@@ -154,3 +154,38 @@ extension CLIGitClient: GitDetails {
         return GitParser.createdFrom(try await git(arguments, in: repository).stdoutText)
     }
 }
+
+// MARK: - Files a workspace copies
+
+extension CLIGitClient {
+    package func untrackedPaths(matching patterns: [String], in repository: URL) async throws -> [String] {
+        let arguments = ["ls-files", "-z", "--others", "--ignored", "--directory"] + patterns.map { "--exclude=\($0)" }
+        return GitParser.paths(try await git(arguments, in: repository, timeout: Self.copyQueryTimeout).stdoutText)
+    }
+
+    package func ignoredPaths(_ paths: [String], in repository: URL) async throws -> [String] {
+        // Status 1: none of them is ignored.
+        let result = try await git(
+            ["check-ignore", "-z", "--stdin"],
+            in: repository,
+            input: Data(paths.map { $0 + "\0" }.joined().utf8),
+            timeout: Self.copyQueryTimeout,
+            accepting: [0, 1]
+        )
+        return GitParser.paths(result.stdoutText)
+    }
+
+    package func trackedFiles(under paths: [String], in repository: URL) async throws -> [String] {
+        // `ls-files` reads no pathspec file: past the command line's paths it runs a batch of them at a time.
+        var files: [String] = []
+        for start in stride(from: 0, to: paths.count, by: Self.pathsOnCommandLine) {
+            let batch = Array(paths[start..<min(start + Self.pathsOnCommandLine, paths.count)])
+            let output = try await git(["ls-files", "-z"] + Self.pathspec(batch), in: repository).stdoutText
+            files += GitParser.paths(output)
+        }
+        return files
+    }
+
+    /// How long a listing for a workspace's copy may take, as a new workspace waits for it.
+    private static let copyQueryTimeout = Duration.seconds(30)
+}

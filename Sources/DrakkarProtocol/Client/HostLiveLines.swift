@@ -27,16 +27,20 @@ enum HostLiveLines {
     ///   - stop: The call that ends the stream on the host once the consumer lets it go.
     ///   - type: What a line holds.
     ///   - client: The machine's client.
+    ///   - buffering: What the lines keep while the consumer is behind: the newest for a stream of the latest
+    ///     state, every line for one whose lines build on those before.
     ///   - opened: Told each time the stream opens, the first time too: what the host sends next starts anew.
-    /// - Returns: The lines; the stream ends when the host ends it.
+    /// - Returns: The lines; the stream ends when the host ends it. A line that cannot be read ends the host's stream,
+    ///   which opens again: its first line is the whole state.
     static func lines<Call: NamedCall, Line: Decodable & Sendable>(
         of call: Call,
         stop: Call,
         as type: Line.Type,
         on client: HostClient,
+        buffering: AsyncStream<Line>.Continuation.BufferingPolicy,
         opened: @escaping @Sendable () -> Void = {}
     ) -> AsyncStream<Line> {
-        let (lines, continuation) = AsyncStream.makeStream(of: Line.self)
+        let (lines, continuation) = AsyncStream.makeStream(of: Line.self, bufferingPolicy: buffering)
         let watch = WatchState()
         let task = Task {
             var delay = firstRetryDelay
@@ -50,10 +54,16 @@ enum HostLiveLines {
                     }
                     opened()
                     delay = firstRetryDelay
-                    if await read(stream, as: type, into: continuation) {
+                    switch await read(stream, as: type, into: continuation) {
+                    case .ended:
                         // The host ended the stream: what it follows can no longer be followed.
                         continuation.finish()
                         return
+                    case .unreadable:
+                        // What came after the line would build on what the client lacks.
+                        await end(stop, on: client)
+                    case .dropped:
+                        break
                     }
                 } catch {
                     // Not connected yet, or the host refused: try again after the pause.
@@ -78,32 +88,40 @@ enum HostLiveLines {
         return lines
     }
 
+    /// How the reading of a stream ended.
+    private enum ReadEnd {
+        /// The host ended the stream.
+        case ended
+        /// The connection dropped first.
+        case dropped
+        /// A line could not be read.
+        case unreadable
+    }
+
     /// Reads the lines of a stream, a JSON value a line, into `continuation`.
-    ///
-    /// - Returns: True when the host ended the stream, false when the connection dropped first.
     private static func read<Line: Decodable & Sendable>(
         _ stream: InboundStream,
         as type: Line.Type,
         into continuation: AsyncStream<Line>.Continuation
-    ) async -> Bool {
+    ) async -> ReadEnd {
         var line: [UInt8] = []
+        let decoder = RPCCoding.decoder
         do {
             for try await chunk in stream {
                 var start = chunk.bytes.startIndex
                 while let newline = chunk.bytes[start...].firstIndex(of: UInt8(ascii: "\n")) {
                     line += chunk.bytes[start..<newline]
                     start = newline + 1
-                    if let value = try? RPCCoding.decoder.decode(type, from: Data(line)) {
-                        continuation.yield(value)
-                    }
+                    guard let value = try? decoder.decode(type, from: Data(line)) else { return .unreadable }
+                    continuation.yield(value)
                     line = []
                 }
                 line += chunk.bytes[start...]
-                if chunk.flags.contains(.end) { return true }
+                if chunk.flags.contains(.end) { return .ended }
             }
-            return false
+            return .dropped
         } catch {
-            return false
+            return .dropped
         }
     }
 

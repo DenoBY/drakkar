@@ -15,12 +15,14 @@ package enum ScratchStartFailure: Sendable, Hashable {
     case terminalRefused
     /// Its settings could not be written, or the hook server does not listen.
     case hooksUnavailable
+    /// Whether its conversation can go on could not be told: the machine is not connected.
+    case notConnected
 
     /// True when the settings of Scratch can be behind it: the folder they name, or a mode the agent refuses.
     package var isAboutSettings: Bool {
         switch self {
         case .folderNotFound, .exited: true
-        case .terminalRefused, .hooksUnavailable: false
+        case .terminalRefused, .hooksUnavailable, .notConnected: false
         }
     }
 
@@ -33,6 +35,7 @@ package enum ScratchStartFailure: Sendable, Hashable {
         case .exited(let code): code == 0 ? "exited" : "exited with code \(code)"
         case .terminalRefused: "the terminal could not start"
         case .hooksUnavailable: "hook settings not available"
+        case .notConnected: "Not connected — couldn't check this conversation."
         }
     }
 }
@@ -304,6 +307,12 @@ package final class ScratchStore {
             let target = await target(of: request)
             // Re-check after await: a newer request may have replaced this one.
             guard preparingID == id else { return }
+            guard let target else {
+                // The session stays: its transcript may well be there.
+                preparingID = nil
+                startFailure = .notConnected
+                return
+            }
             start(target)
         }
     }
@@ -322,11 +331,13 @@ package final class ScratchStore {
         if currentSession == session { currentSession = nil }
     }
 
-    private func target(of request: Request) async -> ScratchTarget {
+    /// What a request starts; `nil` when whether the current session can go on cannot be told.
+    private func target(of request: Request) async -> ScratchTarget? {
         switch request {
         case .continueCurrent:
             guard let session = sessions.first(where: { $0.id == currentSession }) else { return newTarget }
-            if await services.sessions.hasTranscript(ofSession: session.id) {
+            guard let found = await services.sessions.hasTranscript(ofSession: session.id) else { return nil }
+            if found {
                 return ScratchTarget(start: .resume(sessionID: session.id), folder: session.folder)
             }
             var target = newTarget

@@ -214,6 +214,12 @@ struct GitService: CallService {
         case .repairWorktree(let path, let repository):
             try await git.repairWorktree(at: path, in: repository)
             return .value(Empty())
+        case .untrackedPaths(let patterns, let repository):
+            return .streamed(try await git.untrackedPaths(matching: patterns, in: repository))
+        case .ignoredPaths(let paths, let repository):
+            return .streamed(try await git.ignoredPaths(paths, in: repository))
+        case .trackedFilesUnder(let paths, let repository):
+            return .streamed(try await git.trackedFiles(under: paths, in: repository))
         case .commonDir(let repository):
             return .value(try await git.commonDir(in: repository))
         case .worktreeTree(let repository):

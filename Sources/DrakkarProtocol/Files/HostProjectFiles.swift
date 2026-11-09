@@ -63,6 +63,12 @@ package struct HostProjectFiles: ProjectFiles, FileReader {
         }
     }
 
+    /// Returns the repositories on the first level of `folder` on the machine, in no order; submodules and linked
+    /// worktrees are not among them.
+    package func nestedRepositories(in folder: URL) async throws -> [URL] {
+        try await perform(.nestedRepositories(folder: folder), as: [URL].self)
+    }
+
     package func size(of file: URL) async throws -> Int? {
         try await perform(.size(file: file), as: Int?.self)
     }

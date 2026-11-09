@@ -114,7 +114,7 @@ final class AppScreensHarness {
                 notifier: SilentNotifier(),
                 fileWatcher: watcher,
                 folderWatcher: HostFolderWatcher(client: thisMac.client),
-                files: SystemFileProbe(),
+                files: ThisMacHost.fileProbe(of: thisMac.client),
                 // Import reads only the harness's home: a variable pointing elsewhere would reach the user's settings.
                 environment: connections == nil ? ProcessInfo.processInfo.environment : [:],
                 inventory: homes.inventory(git: git),

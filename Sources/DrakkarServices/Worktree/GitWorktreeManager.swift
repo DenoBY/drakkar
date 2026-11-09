@@ -53,7 +53,7 @@ package struct GitWorktreeManager: WorktreeManager {
         self.shell = shell
         self.home = home
         markers = WorktreeMarkerStore(git: git)
-        copier = WorkspaceCopier(runner: runner, agents: agents)
+        copier = WorkspaceCopier(git: git, agents: agents)
     }
 
     package func layout(for project: URL, settings: Settings) async throws -> WorktreeLayout {

@@ -88,7 +88,9 @@ package actor HostEngine {
             BacklogService(
                 files: ProjectFileStore(folder: storage.folder(named: BacklogFile.folderName), log: platform.log)
             ),
-            PreferencesService(store: PreferencesStore(backing: storage.preferences)),
+            PreferencesService(
+                store: PreferencesStore(backing: storage.preferences, folderName: platform.folderName(ofRealPath:))
+            ),
             SessionsService(
                 sessions: ClaudeSessions(
                     home: claude,

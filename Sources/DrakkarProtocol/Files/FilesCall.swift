@@ -14,6 +14,8 @@ package enum FilesCall: Codable, Hashable, Sendable {
     case list(root: URL, isRepository: Bool)
     case listLeavingOut(root: URL, folders: Set<String>)
     case entries(folder: URL)
+    /// The repositories on the first level of `folder`, in no order.
+    case nestedRepositories(folder: URL)
     case ignoredFiles(entries: [String], root: URL, limit: Int, includingExcluded: Bool)
     case read(file: URL)
     case readPrefix(file: URL, limit: Int)
@@ -37,6 +39,7 @@ package enum FilesCall: Codable, Hashable, Sendable {
         case .list: "files.list"
         case .listLeavingOut: "files.listLeavingOut"
         case .entries: "files.entries"
+        case .nestedRepositories: "files.nestedRepositories"
         case .ignoredFiles: "files.ignoredFiles"
         case .read: "files.read"
         case .readPrefix: "files.readPrefix"
@@ -57,7 +60,7 @@ package enum FilesCall: Codable, Hashable, Sendable {
         switch self {
         case .write, .createFile, .move, .trash: true
         case .list, .listLeavingOut, .entries, .ignoredFiles, .read, .readPrefix, .size, .modificationDate, .snapshot,
-            .watch, .unwatch:
+            .watch, .unwatch, .nestedRepositories:
             false
         }
     }
@@ -65,7 +68,9 @@ package enum FilesCall: Codable, Hashable, Sendable {
     /// Whether the answer comes on a stream rather than in the RPC answer: it can outgrow an RPC frame.
     package var streamsAnswer: Bool {
         switch self {
-        case .list, .listLeavingOut, .entries, .ignoredFiles, .read, .readPrefix, .snapshot, .write, .watch: true
+        case .list, .listLeavingOut, .entries, .ignoredFiles, .read, .readPrefix, .snapshot, .write, .watch,
+            .nestedRepositories:
+            true
         case .size, .modificationDate, .createFile, .move, .trash, .unwatch: false
         }
     }

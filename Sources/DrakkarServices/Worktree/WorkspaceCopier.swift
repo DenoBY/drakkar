@@ -9,12 +9,20 @@ struct WorkspaceCopier: Sendable {
         var failures: [FailedCopy] = []
     }
 
-    let runner: any ProcessRunner
+    /// The machine's git, which tells what it tracks and ignores.
+    let git: any GitClient
     /// The agents whose files no sync carries.
     let agents: AgentRegistry
 
     /// The reason given for a folder skipped because it is a repository or a worktree of its own.
     static let nestedRepositoryReason = "a git repository or worktree of its own; not copied"
+
+    /// True when the folder at `path` has a `.git` file, folder or link: a checkout of its own.
+    static func holdsRepository(atPath path: String) -> Bool {
+        var info = stat()
+        let folder = path.hasSuffix("/") ? String(path.dropLast()) : path
+        return lstat(folder + "/.git", &info) == 0
+    }
 
     /// Copies the untracked files of the main checkout that match `patterns` into `workspace`.
     ///
@@ -90,29 +98,22 @@ struct WorkspaceCopier: Sendable {
 
     /// Lists untracked paths matching `patterns`; a folder ends with `/` when matched as a whole.
     func matchingUntracked(_ patterns: [String], in project: URL) async throws -> [String] {
-        let arguments = ["--others", "--ignored", "--directory"] + patterns.map { "--exclude=\($0)" }
-        return Self.wholeEntries(try await listFiles(arguments, in: project))
+        let paths = try await gitCall { try await git.untrackedPaths(matching: patterns, in: project) }
+        return Self.wholeEntries(paths)
     }
 
-    /// Runs `git ls-files -z` with `arguments` in `project`.
-    ///
-    /// - Returns: The paths it printed.
-    func listFiles(_ arguments: [String], in project: URL) async throws -> [String] {
-        let result = try await runner.run(
-            ProcessRequest(
-                executable: "git",
-                arguments: GitOptions.config + ["ls-files", "-z"] + arguments,
-                currentDirectory: project,
-                environment: ["GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"],
-                timeout: .seconds(30)
-            )
-        )
-        guard result.succeeded else {
-            throw WorktreeError.git(
-                .commandFailed(command: "ls-files", status: result.status, message: result.stderrText)
-            )
+    /// The files git tracks at or under `paths`, by path from the root.
+    func trackedFiles(under paths: [String], in project: URL) async throws -> [String] {
+        try await gitCall { try await git.trackedFiles(under: paths, in: project) }
+    }
+
+    /// Runs a call of the machine's git, its failure as a ``WorktreeError``.
+    private func gitCall<Value>(_ call: () async throws -> Value) async throws -> Value {
+        do {
+            return try await call()
+        } catch let error as GitError {
+            throw WorktreeError.git(error)
         }
-        return GitParser.paths(result.stdoutText)
     }
 
     /// Leaves out the files of the `marked` lines git sees.
@@ -219,23 +220,7 @@ struct WorkspaceCopier: Sendable {
 
     /// Returns the paths of `paths` git ignores in `project`, one `check-ignore` for all.
     func ignored(_ paths: [String], in project: URL) async throws -> Set<String> {
-        let result = try await runner.run(
-            ProcessRequest(
-                executable: "git",
-                arguments: GitOptions.config + ["check-ignore", "-z", "--stdin"],
-                currentDirectory: project,
-                environment: ["GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"],
-                input: Data(paths.map { $0 + "\0" }.joined().utf8),
-                timeout: .seconds(30)
-            )
-        )
-        // Status 1: none of them is ignored.
-        guard result.succeeded || result.status == 1 else {
-            throw WorktreeError.git(
-                .commandFailed(command: "check-ignore", status: result.status, message: result.stderrText)
-            )
-        }
-        return Set(GitParser.paths(result.stdoutText))
+        Set(try await gitCall { try await git.ignoredPaths(paths, in: project) })
     }
 
     /// Drops the folders git lists only because a matched file lies inside them.
@@ -289,7 +274,7 @@ struct WorkspaceCopier: Sendable {
             return
         }
         let isFolder = (info.st_mode & S_IFMT) == S_IFDIR
-        if isFolder, NestedRepositories.holdsRepository(atPath: source) {
+        if isFolder, Self.holdsRepository(atPath: source) {
             tally.fail(relative, reason: nestedRepositoryReason)
             return
         }
@@ -391,7 +376,7 @@ private let copyStatus: copyfile_callback_t = { what, stage, _, source, _, conte
     switch (what, stage) {
     case (COPYFILE_RECURSE_DIR, COPYFILE_START):
         // An agent's worktree under a copied `.claude/` would be a second checkout sharing the git data.
-        if let source, NestedRepositories.holdsRepository(atPath: String(cString: source)) {
+        if let source, WorkspaceCopier.holdsRepository(atPath: String(cString: source)) {
             tally.skipRepository(String(cString: source))
             return COPYFILE_SKIP
         }

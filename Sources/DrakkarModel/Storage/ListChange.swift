@@ -54,16 +54,20 @@ extension ListChange {
     ///   - key: An element's key.
     ///   - rekey: For an added element whose key another element took meanwhile, the element under a new
     ///     key; `nil` replaces the other element, for keys no two clients make alike.
+    ///   - isSame: Whether the element under the key is the added one, added before: then the change is laid
+    ///     already, as a change sent again is.
     package static func apply(
         _ changes: [Self],
         to list: inout [Element],
         key: (Element) -> Key,
-        rekey: ((Element) -> Element)? = nil
+        rekey: ((Element) -> Element)? = nil,
+        isSame: (Element, Element) -> Bool = { _, _ in false }
     ) {
         for change in changes {
             switch change {
             case .added(var element, let after):
                 if let taken = list.firstIndex(where: { key($0) == key(element) }) {
+                    if isSame(list[taken], element) { continue }
                     guard let rekey else {
                         list[taken] = element
                         continue

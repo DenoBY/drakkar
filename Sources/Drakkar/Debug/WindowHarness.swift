@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import DrakkarState
@@ -1470,7 +1471,7 @@ private final class DemoServices: Sendable {
             notifier: DemoNotifier(),
             fileWatcher: DemoWatcher(),
             folderWatcher: DemoWatcher(),
-            files: SystemFileProbe(),
+            files: SystemFileProbe { NestedRepositories.firstLevel(in: $0) },
             inventory: worktrees,
             occupancy: DemoOccupancy(),
             backlog: backlog,
@@ -2160,7 +2161,7 @@ private struct DemoSessions: SessionStore {
     func liveSessions() async -> [AgentPresence] { [] }
     func liveSessionUpdates() -> AsyncStream<[AgentPresence]> { AsyncStream { _ in } }
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {}
-    func hasTranscript(ofSession sessionID: String) async -> Bool { false }
+    func hasTranscript(ofSession sessionID: String) async -> Bool? { false }
 }
 
 private actor DemoSettings: SettingsStore {

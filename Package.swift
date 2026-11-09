@@ -192,7 +192,11 @@ let appTargets: [Target] = [
     ),
     .testTarget(name: "DrakkarCoreTests", dependencies: ["DrakkarCore", "SwiftTreeSitter"], swiftSettings: strict),
     // The git the services run in their tests is the host's own.
-    .testTarget(name: "DrakkarServicesTests", dependencies: ["DrakkarHost", "DrakkarServices"], swiftSettings: strict),
+    .testTarget(
+        name: "DrakkarServicesTests",
+        dependencies: ["DrakkarHost", "DrakkarHostDarwin", "DrakkarServices"],
+        swiftSettings: strict
+    ),
     .testTarget(
         name: "DrakkarStateTests",
         dependencies: ["DrakkarHost", "DrakkarHostDarwin", "DrakkarState"],

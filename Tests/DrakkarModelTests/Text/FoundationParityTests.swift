@@ -83,10 +83,10 @@ struct FoundationParityTests {
     @Test("Two places round the shortest decimal half to even")
     func twoPlaces() {
         let expected: [(Double, String)] = [
-            (0, "0.00"), (-0.0, "-0.00"), (0.005, "0.01"), (0.015, "0.01"), (0.125, "0.12"), (1.015, "1.01"),
-            (9.995, "9.99"), (123_456.785, "123456.79"), (5e-324, "0.00"), (-0.001, "-0.00"),
-            (1e20, "100000000000000000000.00"), (1e23, "99999999999999991611392.00"), (-3.14159, "-3.14"),
-            (.infinity, "inf"), (-.infinity, "-inf"), (.nan, "nan"),
+            (0, "0.00"), (-0.0, "-0.00"), (0.005, "0.00"), (0.015, "0.02"), (0.125, "0.12"), (1.015, "1.02"),
+            (9.995, "10.00"), (123_456.785, "123456.78"), (5e-324, "0.00"), (-0.001, "-0.00"),
+            (1e20, "100000000000000000000.00"), (1e23, "100000000000000000000000.00"), (-3.14159, "-3.14"),
+            (.infinity, "INF"), (-.infinity, "-INF"), (.nan, "NaN"), (-.nan, "-NaN"),
         ]
         for (value, text) in expected {
             #expect(value.twoPlaces == text, "\(value)")
@@ -94,11 +94,11 @@ struct FoundationParityTests {
     }
 
     #if os(macOS)
-        @Test("Two places are what String(format: \"%.2f\") writes, a value of x.xx5 rounded by its binary value")
+        @Test("Two places are what String(format: \"%.2f\") writes in the POSIX locale, as the status line's cost was")
         func twoPlacesAsFormat() {
             var samples: [Double] = [0.025, 0.995, 99.995, 1e-5, 1e15 + 0.5, 1e22, 1e23, .greatestFiniteMagnitude]
-            samples += [-0.005, -1.015, .leastNonzeroMagnitude, .infinity, -.infinity, .nan]
-            // Every x.xx5 below 100: none is exact in binary, so each rounds by the side its binary value is on.
+            samples += [-0.005, -1.015, .leastNonzeroMagnitude, .infinity, -.infinity, .nan, -.nan]
+            // Every x.xx5 below 100: the shortest decimal ends in the 5, which rounds half to even.
             samples += (0..<10_000).map { Double($0 * 10 + 5) / 1000 }
             var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
             for _ in 0..<20_000 {
@@ -106,14 +106,15 @@ struct FoundationParityTests {
                 let value = Double(seed >> 11) / Double(1 << 53) * [1e-3, 1, 100, 1e4, 1e9, 1e17][Int(seed % 6)]
                 samples += [value, (value * 1000).rounded() / 1000]
             }
+            let posix = Locale(identifier: "en_US_POSIX")
             for value in samples {
-                #expect(value.twoPlaces == String(format: "%.2f", value), "\(value)")
+                #expect(value.twoPlaces == String(format: "%.2f", locale: posix, value), "\(value)")
             }
         }
 
-        @Test("One place is what String(format: \"%.1f\") writes, a value of x.x5 rounded by its binary value")
+        @Test("One place is what String(format: \"%.1f\") writes, as the token counts were: x.x5 rounds by its binary value")
         func onePlaceAsFormat() {
-            var samples: [Double] = [0.05, 0.25, 3.45, 1e15 + 0.5, 1e23, -0.05, .infinity, .nan]
+            var samples: [Double] = [0.05, 0.25, 3.45, 1e15 + 0.5, 1e23, -0.05, .infinity, -.infinity, .nan, -.nan]
             samples += (0..<10_000).map { Double($0 * 10 + 5) / 100 }
             for value in samples {
                 #expect(value.onePlace == String(format: "%.1f", value), "\(value)")
