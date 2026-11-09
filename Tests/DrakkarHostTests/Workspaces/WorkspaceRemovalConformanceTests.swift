@@ -122,6 +122,42 @@ extension HostSuites.HostConformanceTests {
         #expect(kept.first?.teardown != nil)
     }
 
+    @Test(arguments: HostKind.allCases)
+    func aRemovalWhoseStreamWasCutTellsItsOutcomeAfterTheClientIsBack(kind: HostKind) async throws {
+        let host = try kind.start()
+        let client = client(of: host)
+        try await client.connect(over: try await host.connect())
+        let maker = HostWorkspaceMaker(client: client)
+        let project = try await removalProject(on: host, client: client)
+        let (repository, workspace, disk) = (project.repository, project.workspace, project.fixture.disk)
+        let folder = project.fixture.root.appending(path: "teardown", directoryHint: .isDirectory)
+        let started = folder.appending(path: "started").path(percentEncoded: false)
+        let release = folder.appending(path: "release").path(percentEncoded: false)
+        try await disk.makeFolders(folder)
+        var preferences = ProjectPreferences(root: repository)
+        preferences.teardownCommand = "touch '\(started)'; while [ ! -e '\(release)' ]; do sleep 0.1; done; echo bye"
+
+        let removing = Task {
+            await maker.remove(
+                plan: [.teardown(workspace.path), .remove(workspace.path, force: .none)],
+                in: repository,
+                preferences: preferences,
+                trash: nil,
+                projects: nil
+            )
+        }
+        #expect(await eventually { (try? await disk.exists(URL(filePath: started))) == true })
+        // The stream is cut while the teardown runs; the host goes on with the removal.
+        await client.disconnect()
+        try await client.connect(over: try await host.connect())
+        try await disk.write("", to: URL(filePath: release))
+
+        let removed = await removing.value
+        #expect(removed.completed)
+        #expect(removed.steps.map(\.step) == [.teardown(workspace.path), .remove(workspace.path, force: .none)])
+        #expect(try await !disk.exists(workspace.path))
+    }
+
     @Test("A removal whose host was not reached removes nothing and says why at its first step")
     func unreachedRemoval() async throws {
         let maker = HostWorkspaceMaker(client: client(of: try HostKind.inProcess.start()))

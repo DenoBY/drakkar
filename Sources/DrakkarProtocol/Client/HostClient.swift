@@ -258,18 +258,21 @@ package actor HostClient {
     /// - Parameters:
     ///   - method: The method.
     ///   - params: Its params.
+    ///   - requestKey: The `requestKey` of a change opened before whose stream was cut short, to open it again: the
+    ///     host follows the same run of it. A new one by default.
     /// - Returns: The method's result and its stream.
-    /// - Throws: As ``call(_:_:)``.
+    /// - Throws: As ``call(_:_:requestKey:)``.
     package func open<Params, Result: OpensStream>(
         _ method: RPCMethod<Params, Result>,
-        _ params: Params
+        _ params: Params,
+        requestKey: UUID? = nil
     ) async throws(HostError) -> (result: Result, stream: InboundStream) {
         switch state {
         case .disconnected: throw .offline
         case .connected(_, let compatibility) where !compatibility.allows(group: method.group): throw .versionMismatch
         case .connecting, .connected: break
         }
-        let id = try await registerAllowingLargeParams(method, params)
+        let id = try await registerAllowingLargeParams(method, params, requestKey: requestKey)
         let answer = try await answer(to: id)
         let result = try Self.decode(answer.json, as: Result.self)
         guard let stream = answer.stream else { throw .internal }

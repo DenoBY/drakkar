@@ -9,8 +9,9 @@ import DrakkarModel
 /// ``WorkspaceMaker`` of a machine: the `workspace.*` calls its host runs on its own disk.
 ///
 /// A change runs to its end on the host whatever the caller does, so its outcome is waited for too: a cancelled
-/// caller still learns what was made, and cleans up after the host, not alongside it. A stream cut before its outcome
-/// is `HostError.outcomeUnknown`. Errors come back as the host threw them: `WorktreeError`, `GroupCreationError` and
+/// caller still learns what was made, and cleans up after the host, not alongside it. A change's stream cut before its
+/// outcome is opened again under the same `requestKey`, and the host follows the same run; one it cannot follow is
+/// `HostError.outcomeUnknown`. A read is cancelled with its caller. Errors come back as the host threw them: `WorktreeError`, `GroupCreationError` and
 /// `GitError` as they are, anything else as the call's `HostError`.
 package struct HostWorkspaceMaker: WorkspaceMaker {
     let client: HostClient
@@ -142,20 +143,15 @@ package struct HostWorkspaceMaker: WorkspaceMaker {
         }
     }
 
-    /// Makes a change whose answer comes on a stream, and reads it to its end.
+    /// Makes a call whose answer comes on a stream, and reads it to its end; a change runs to its end.
     func streamed<Result: Codable & Sendable>(_ call: WorkspaceCall, as type: Result.Type) async throws
         -> Result
     {
-        let client = client
         do {
-            return try await toItsEnd {
-                let opened = try await client.open(
-                    RPCMethod<WorkspaceCall, StreamedAnswer>(call.method, changesState: call.changesState),
-                    call
-                )
-                return try await StreamedAnswer.readOutcome(type, from: opened.stream)
+            return try await followed(call) { stream throws(HostError) in
+                try await StreamedAnswer.readOutcome(type, from: stream)
             }
-        } catch let error as HostError {
+        } catch {
             throw error.asThrownOnHost
         }
     }
@@ -166,18 +162,67 @@ package struct HostWorkspaceMaker: WorkspaceMaker {
         as type: CreationLine<Event, Outcome, Failure>.Type,
         events: @escaping @Sendable (Event) -> Void
     ) async throws -> CreationLine<Event, Outcome, Failure> {
-        let client = client
         do {
-            return try await toItsEnd {
-                let opened = try await client.open(
-                    RPCMethod<WorkspaceCall, StreamedAnswer>(call.method, changesState: call.changesState),
-                    call
-                )
-                return try await Self.outcome(of: opened.stream, as: type, events: events)
+            return try await followed(call) { stream throws(HostError) in
+                try await Self.outcome(of: stream, as: type, events: events)
             }
-        } catch let error as HostError {
+        } catch {
             throw error.asThrownOnHost
         }
+    }
+
+    /// Opens `call`'s stream and reads it with `read`; a change runs to its end.
+    ///
+    /// A change whose stream is cut before its outcome is opened again under the same `requestKey` once the client
+    /// is back with the run of the host it went out to: the host answers the repeat from the same run, with the lines
+    /// a job kept and its outcome, so the caller learns how it went. Another run of the host, or no connection within
+    /// ``reconnectWait``, leaves it `outcomeUnknown`.
+    private func followed<Result: Sendable>(
+        _ call: WorkspaceCall,
+        read: @escaping @Sendable (InboundStream) async throws(HostError) -> Result
+    ) async throws(HostError) -> Result {
+        let client = client
+        let method = RPCMethod<WorkspaceCall, StreamedAnswer>(call.method, changesState: call.changesState)
+        guard call.changesState else { return try await read(client.open(method, call).stream) }
+        let outcome = try? await toItsEnd { () async -> Swift.Result<Result, HostError> in
+            let key = UUID()
+            let first = ContinuousClock.now
+            defer { Task { await client.forget(change: key) } }
+            while true {
+                do throws(HostError) {
+                    return .success(try await read(client.open(method, call, requestKey: key).stream))
+                } catch .outcomeUnknown {
+                    guard await Self.backWithItsRun(key, client: client, since: first) else {
+                        return .failure(.outcomeUnknown)
+                    }
+                } catch {
+                    return .failure(error)
+                }
+            }
+        }
+        return try (outcome ?? .failure(.internal)).get()
+    }
+
+    /// How long a change whose stream was cut waits for the client to be connected again before its outcome stays
+    /// unknown.
+    static let reconnectWait: Duration = .seconds(60)
+
+    /// Waits until the client is connected and tells whether it is to the run of the host the change `key` last went
+    /// out to, while that run still remembers it.
+    private static func backWithItsRun(
+        _ key: UUID,
+        client: HostClient,
+        since first: ContinuousClock.Instant
+    ) async -> Bool {
+        let waitingSince = ContinuousClock.now
+        while ContinuousClock.now - first < client.changeRetryLimit, ContinuousClock.now - waitingSince < reconnectWait {
+            guard let sent = await client.run(reachedBy: key) else { return false }
+            if case .connected = await client.state, let run = await client.run {
+                return run == sent
+            }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        return false
     }
 
     /// Reads the lines of a creation's stream, a JSON value a line, to its outcome.
