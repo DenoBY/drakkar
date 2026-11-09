@@ -171,8 +171,8 @@ let appTargets: [Target] = [
     .executableTarget(
         name: "Drakkar",
         dependencies: [
-            "DrakkarCore", "DrakkarHost", "DrakkarHostDarwin", "DrakkarModel", "DrakkarProtocol", "DrakkarServices",
-            "DrakkarState", "DrakkarTerminal", "DrakkarUI",
+            "DrakkarCore", "DrakkarHost", "DrakkarHostDarwin", "DrakkarModel", "DrakkarProtocol", "DrakkarRemote",
+            "DrakkarServices", "DrakkarState", "DrakkarTerminal", "DrakkarUI",
         ],
         swiftSettings: mainActor
     ),

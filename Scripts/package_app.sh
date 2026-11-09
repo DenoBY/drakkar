@@ -9,6 +9,9 @@ cd "$(dirname "$0")/.."
 
 CONFIG=${1:-release}
 VERSION=${VERSION:-0.0.0}
+# The one build of the app and the drakkar-host it carries, VERSION+<commit>[.dirty]: a Mac and the host of its
+# servers match it exactly. Taken before anything builds.
+BUILD=$(VERSION=$VERSION sh Scripts/build_name.sh)
 # Agent and test builds pass their own id: macOS asks for notifications once per id.
 BUNDLE_ID=${BUNDLE_ID:-dev.drakkar}
 # Another bundle id needs another path: replacing the bundle a running Drakkar came from with a
@@ -47,6 +50,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
+  <!-- The build the app and its drakkar-host share (HostBuildName.app). -->
+  <key>DrakkarBuild</key><string>$BUILD</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
@@ -89,4 +94,4 @@ if [ -z "${SIGN_IDENTITY:-}" ]; then
     SIGN_IDENTITY=${SIGN_IDENTITY:--}
 fi
 codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP"
-echo "Built $APP ($VERSION, $CONFIG)"
+echo "Built $APP ($BUILD, $CONFIG)"

@@ -4,6 +4,7 @@ import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarProtocol
+import DrakkarRemote
 import DrakkarServices
 import DrakkarState
 import DrakkarTerminal
@@ -728,14 +729,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0"
     }
 
-    /// This build of the app: its version and the date of its executable, which a local build
-    /// changes while the version stays `0.0.0`.
-    private static var build: String {
-        let executable = Bundle.main.executableURL
-        let date = executable.flatMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]) }?
-            .contentModificationDate
-        return "\(version) \(date?.timeIntervalSince1970 ?? 0)"
-    }
+    /// This build of the app, the one its servers' host matches: as `Scripts/package_app.sh` stamped it, or for
+    /// `swift run` its version and the date of its executable.
+    private static var build: String { HostBuildName.app() }
 
     /// `url` with `~` for the home folder, as Settings shows the settings file.
     private static func displayPath(_ url: URL) -> String {
