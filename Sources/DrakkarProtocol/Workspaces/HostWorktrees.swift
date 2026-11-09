@@ -41,6 +41,13 @@ package struct HostWorktrees: WorktreeInventory, WorktreeOccupancy, LeftBehindPr
         }
     }
 
+    /// Lets go of the project on the host.
+    ///
+    /// The host stops following it once no client follows it; a host out of reach stopped with the connection.
+    package func unfollow(_ project: URL) async {
+        let _: Empty? = try? await maker.value(.unfollow(project: project))
+    }
+
     private func streamed<Value: Decodable>(_ call: WorkspaceCall, as type: Value.Type) async throws -> Value {
         let client = maker.client
         do throws(HostError) {

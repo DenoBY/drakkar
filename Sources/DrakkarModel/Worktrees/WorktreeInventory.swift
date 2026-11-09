@@ -50,6 +50,9 @@ package protocol WorktreeInventory: Sendable {
     /// - Throws: As ``inventory(of:legacyFolder:drakkarRoot:)``.
     func workspaces(of project: URL, layout: WorktreeLayout) async throws -> Inventory
 
+    /// Lets go of a project ``workspaces(of:layout:)`` listed, as when it closed: its machine stops following it.
+    func unfollow(_ project: URL) async
+
     /// Deletes git's entry of a worktree whose folder is gone, given the entry's gitdir
     /// (`<common dir>/worktrees/<id>/`).
     ///
@@ -96,4 +99,7 @@ extension WorktreeInventory {
     package func workspaces(of project: URL, layout: WorktreeLayout) async throws -> Inventory {
         try await inventory(of: project, legacyFolder: layout.legacyFolder, drakkarRoot: layout.root)
     }
+
+    /// An inventory that follows nothing has nothing to let go of.
+    package func unfollow(_ project: URL) async {}
 }

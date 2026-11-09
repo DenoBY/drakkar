@@ -56,7 +56,7 @@ struct WorkspaceService: CallService {
             return try await request.changesState ? syncedChange(request) : syncedRead(request)
         case .runsLoad, .runsChange, .groupsLoad, .groupsChange:
             return try await kept(request, call: call)
-        case .inventory, .list, .forgetEntry, .busy, .runningProcesses, .markedProcesses, .stopProcesses:
+        case .inventory, .list, .unfollow, .forgetEntry, .busy, .runningProcesses, .markedProcesses, .stopProcesses:
             return try await worktrees(request, call: call)
         default:
             return try await make(request)
@@ -109,9 +109,24 @@ struct WorkspaceService: CallService {
         throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a carry of the synced files")
     }
 
+    /// Answers a call that lists a project's workspaces and follows them for the caller, or lets them go.
+    private func following(_ request: WorkspaceCall, call: HostCall) async throws -> CallReply {
+        switch request {
+        case .list(let project):
+            return .streamed(WorkspaceList(inventory: try await listed(project, origin: call.origin)))
+        case .unfollow(let project):
+            await lists.unfollow(project, origin: call.origin)
+            return .value(Empty())
+        default:
+            throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the lists")
+        }
+    }
+
     /// Answers a call that lists or forgets worktrees, or asks what keeps them busy.
     private func worktrees(_ request: WorkspaceCall, call: HostCall) async throws -> CallReply {
         switch request {
+        case .list, .unfollow:
+            return try await following(request, call: call)
         case .inventory(let repository, let legacyFolder, let drakkarRoot):
             do {
                 return .streamed(
@@ -120,8 +135,6 @@ struct WorkspaceService: CallService {
             } catch let error as GitError {
                 throw HostError.git(error)
             }
-        case .list(let project):
-            return .streamed(WorkspaceList(inventory: try await listed(project, origin: call.origin)))
         case .forgetEntry(let gitdir):
             do {
                 try await inventory.forgetEntry(gitdir: gitdir)
@@ -367,7 +380,8 @@ struct WorkspaceService: CallService {
             .groupCopyProjects, .removeGroupCopyFolderIfOnlyLinks, .agentFilesRecord, .agentFilesCheck,
             .agentFilesCarry,
             .agentFilesResolve, .agentFilesJoin, .agentFilesSummary, .agentFilesCopyChanges, .agentFilesVersions,
-            .agentFilesResolveForMerge, .inventory, .list, .forgetEntry, .busy, .runningProcesses, .markedProcesses,
+            .agentFilesResolveForMerge, .inventory, .list, .unfollow, .forgetEntry, .busy, .runningProcesses,
+            .markedProcesses,
             .stopProcesses:
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the maker")
         case .createGroup(let options):

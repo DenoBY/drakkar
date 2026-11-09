@@ -675,6 +675,9 @@ package final class ProjectStore: Identifiable {
     /// Stops every pane: the project is closing.
     func close() {
         isClosed = true
+        // The machine stops following the list of a project no window shows.
+        let (inventory, root) = (services.inventory, project.root)
+        Task { await inventory.unfollow(root) }
         for member in members { member.close() }
         members = []
         app?.agentsStopped(tabs.flatMap(\.orderedPanes))

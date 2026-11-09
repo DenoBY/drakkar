@@ -13,7 +13,8 @@ import DrakkarProtocol
 ///
 /// A project is known by `workspace.layout`, which says where its workspaces live; the list of one never laid out
 /// is refused. What the host sees on its disk is told without an origin, so every client reads the list again; what
-/// a call's read found is told with the caller's.
+/// a call's read found is told with the caller's. The host follows a project while a client that listed it has it
+/// open: `workspace.unfollow` of the last one, or its connection's end, stops the watches.
 actor WorkspaceLists {
     /// A change of a list, for the topic `workspaces`.
     struct News: Sendable {
@@ -25,8 +26,10 @@ actor WorkspaceLists {
         /// The project as the client named it, which the events carry back.
         let url: URL
         var layout: WorktreeLayout
-        /// What the last read listed; `nil` before the first.
+        /// What the last read listed; `nil` before the first and while nobody follows the project.
         var listed: Inventory?
+        /// The clients that listed the project and did not let it go, by their connection.
+        var followers: Set<String> = []
         /// The folders watched, by their real paths.
         var watches: [String: Watch] = [:]
         /// Which of the watched folders' changes read the list again.
@@ -109,7 +112,32 @@ actor WorkspaceLists {
     func list(_ project: URL, origin: String) async throws -> Inventory {
         let key = Self.key(project)
         guard projects[key] != nil else { throw HostError.refused(.notLaidOut) }
+        projects[key]?.followers.insert(origin)
         return try await turns.run { try await self.read(key, origin: origin) }
+    }
+
+    /// Stops following `project` for the client of `origin`: the last client to let it go stops the watches.
+    func unfollow(_ project: URL, origin: String) {
+        let key = Self.key(project)
+        projects[key]?.followers.remove(origin)
+        stopIfUnfollowed(key)
+    }
+
+    /// Stops following every project for the client of `origin`, whose connection ended.
+    func clientGone(_ origin: String) {
+        for key in projects.keys {
+            projects[key]?.followers.remove(origin)
+            stopIfUnfollowed(key)
+        }
+    }
+
+    /// Stops the watches of a project nobody follows any more; its next list starts afresh.
+    private func stopIfUnfollowed(_ key: String) {
+        guard let project = projects[key], project.followers.isEmpty else { return }
+        for watch in project.watches.values { watch.task.cancel() }
+        projects[key]?.watches = [:]
+        projects[key]?.filter = nil
+        projects[key]?.listed = nil
     }
 
     /// Where the workspaces of `project` live, `nil` for a project never laid out as a repository.
@@ -117,13 +145,16 @@ actor WorkspaceLists {
         projects[Self.key(project)]?.layout
     }
 
-    /// The last list of `project`, read now when none was; `nil` for a project never laid out or whose list cannot
-    /// be read.
+    /// The list of `project`: the last one while it is followed, else read now, without following it; `nil` for a
+    /// project never laid out or whose list cannot be read.
     func current(of project: URL) async -> Inventory? {
-        let key = Self.key(project)
-        if let listed = projects[key]?.listed { return listed }
-        guard projects[key] != nil else { return nil }
-        return try? await turns.run { try await self.read(key, origin: nil) }
+        guard let known = projects[Self.key(project)] else { return nil }
+        if let listed = known.listed { return listed }
+        return try? await inventory.inventory(
+            of: known.url,
+            legacyFolder: known.layout.legacyFolder,
+            drakkarRoot: known.layout.root
+        )
     }
 
     /// Reads a project's list, tells how it differs from the last, and follows the folders it now has.
@@ -134,8 +165,9 @@ actor WorkspaceLists {
             legacyFolder: project.layout.legacyFolder,
             drakkarRoot: project.layout.root
         )
-        // Re-check after await: the project is kept for the engine's life, but its layout may have changed.
-        guard var current = projects[key] else { return read }
+        // Re-check after await: the project is kept for the engine's life, but its layout may have changed, and the
+        // last client may have let it go.
+        guard var current = projects[key], !current.followers.isEmpty else { return read }
         if let before = current.listed {
             for (kind, workspace) in Self.changes(from: before, to: read) {
                 let event = WorkspaceListEvent(project: current.url, workspace: workspace, origin: origin)
@@ -164,13 +196,14 @@ actor WorkspaceLists {
     ///
     /// - git's worktrees folder, each worktree's gitdir in it and the gitdir's records; until the first linked
     ///   worktree makes the folder, only what comes in the common dir;
-    /// - the workspaces folder, for the folders that come and go in it;
-    /// - each linked worktree's own folder, for its `.git`, which names its gitdir.
+    /// - the workspaces folder two levels down, for the folders that come and go in it and each one's `.git`, which
+    ///   names its gitdir: one stream however many workspaces it holds;
+    /// - each linked worktree's own folder elsewhere, for its `.git`.
     private func follow(_ key: String) async {
         guard let watcher, let url = projects[key]?.url else { return }
         guard let commonDir = try? await git.commonDir(in: url) else { return }
-        // Re-check after await: a later read may have listed other worktrees meanwhile.
-        guard let project = projects[key] else { return }
+        // Re-check after await: a later read may have listed other worktrees meanwhile, or nobody follows any more.
+        guard let project = projects[key], !project.followers.isEmpty else { return }
         let workspaces = project.layout.workspacesFolder(project: project.url)
         let wanted = Self.folders(
             commonDir: commonDir,
@@ -213,9 +246,14 @@ actor WorkspaceLists {
         } else {
             wanted[WorktreePaths.realPath(commonDir)] = .levels(1)
         }
-        if isFolder(workspaces) { wanted[WorktreePaths.realPath(workspaces)] = .levels(1) }
+        let folder = WorktreePaths.realPath(workspaces)
+        let followsFolder = isFolder(workspaces)
+        if followsFolder { wanted[folder] = .levels(2) }
         for worktree in linked where isFolder(worktree) {
-            wanted[WorktreePaths.realPath(worktree)] = .levels(1)
+            let path = WorktreePaths.realPath(worktree)
+            // One in the workspaces folder is followed with it.
+            if followsFolder, path.hasPrefix(folder + "/"), !path.dropFirst(folder.count + 1).contains("/") { continue }
+            wanted[path] = .levels(1)
         }
         return wanted
     }

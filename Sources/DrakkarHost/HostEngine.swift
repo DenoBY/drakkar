@@ -50,6 +50,8 @@ package actor HostEngine {
     private nonisolated let hookOrder = HookOrder()
     /// Gives the agents' copies the files of their workspaces.
     private nonisolated let agentCopies: AgentCopyFiller
+    /// The projects' lists of workspaces, which the engine follows for the clients that listed them.
+    private nonisolated let lists: WorkspaceLists
     /// Where each agent may edit files.
     private nonisolated let editScopes: EditScopes
     /// The folders an agent writes in its normal work, writable from any workspace: Claude Code's and the temporary.
@@ -142,6 +144,7 @@ package actor HostEngine {
             agents: agents,
             log: platform.log
         ) { toldNews.yield($0) }
+        self.lists = lists
         let groups = WorkspaceGroupStore(backing: storage.groups)
         let scopes = EditScopes(lists: lists, groups: groups, preferences: preferences)
         editScopes = scopes
@@ -249,6 +252,11 @@ package actor HostEngine {
     /// How many outcomes of changes the engine keeps for repeats.
     var rememberedChanges: Int {
         get async { await changes.count }
+    }
+
+    /// The folders the list of `project` follows, by their real paths, and how deep.
+    func followedFolders(of project: URL) async -> [String: WatchDepth] {
+        await lists.followedFolders(of: project)
     }
 
     /// How many connections the engine serves: one ends when either side closes it.
@@ -857,6 +865,8 @@ package actor HostEngine {
 
     private func ended(_ key: ObjectIdentifier) async {
         guard let client = clients.removeValue(forKey: key) else { return }
+        // The lists it followed are followed no more for it.
+        await lists.clientGone(client.origin)
         for task in client.running.values {
             task.cancel()
         }

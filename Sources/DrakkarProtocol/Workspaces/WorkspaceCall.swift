@@ -131,6 +131,9 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     /// ``WorkspaceList`` on a stream. The host follows the project from then on and tells each workspace that comes,
     /// changes or goes on the topic `workspaces` (``WorkspaceListEvent``).
     case list(project: URL)
+    /// Lets go of a project the client listed, as when it closed it: the host stops following it once no client
+    /// that listed it follows it; the answer is `Empty`.
+    case unfollow(project: URL)
     /// Drops git's entry of a worktree whose folder is gone; the answer is ``ForgottenEntry``.
     case forgetEntry(gitdir: URL)
     /// What keeps each worktree busy; the answer is the ``BusyWorktree`` list.
@@ -204,6 +207,7 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
         case .agentFilesResolveForMerge: "workspace.agentFiles.resolveForMerge"
         case .inventory: "workspace.inventory"
         case .list: "workspace.list"
+        case .unfollow: "workspace.unfollow"
         case .forgetEntry: "workspace.forgetEntry"
         case .busy: "workspace.busy"
         case .runningProcesses: "workspace.processes.running"
@@ -232,7 +236,7 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
             .holdsCopiedDrakkarFolder, .runsLoad, .groupsLoad, .trashed, .rootLinks, .groupFolderEntries,
             .unchangedRootCopies,
             .groupCopyProjects, .agentFilesRecord, .agentFilesSummary, .agentFilesCopyChanges, .agentFilesVersions,
-            .refusedRootCopies, .inventory, .list, .busy, .runningProcesses, .markedProcesses:
+            .refusedRootCopies, .inventory, .list, .unfollow, .busy, .runningProcesses, .markedProcesses:
             false
         }
     }

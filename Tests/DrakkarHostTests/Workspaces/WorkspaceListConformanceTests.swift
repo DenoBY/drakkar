@@ -1,8 +1,9 @@
-import DrakkarHost
 import DrakkarModel
 import DrakkarProtocol
 import Foundation
 import Testing
+
+@testable import DrakkarHost
 
 /// `workspace.list` and the `workspaces` topic: every host follows a listed project on its own disk.
 extension HostSuites.HostConformanceTests {
@@ -40,6 +41,46 @@ extension HostSuites.HostConformanceTests {
             #expect(removed?.kind == WorkspaceListEvent.Kind.removed.rawValue)
             #expect(removed?.told.workspace.lastPathComponent == "by-hand")
         }
+    }
+
+    @Test func aProjectNoClientFollowsIsWatchedNoMore() async throws {
+        let host = InProcessHost()
+        let client = client(of: host)
+        try await client.connect(over: await host.connect())
+        let fixture = try await repository(with: HostGitClient(client: client), on: host)
+        let layout = try await HostWorkspaceMaker(client: client).layout(
+            for: fixture.repository,
+            root: fixture.root.appending(path: "location", directoryHint: .isDirectory),
+            legacyFolder: ".worktrees",
+            isRepository: true
+        )
+        let workspaces = layout.workspacesFolder(project: fixture.repository)
+        try FileManager.default.createDirectory(at: workspaces, withIntermediateDirectories: true)
+        for name in ["ws-1", "ws-2"] {
+            try await fixture.git(
+                "worktree",
+                "add",
+                "-b",
+                name,
+                workspaces.appending(path: name).path(percentEncoded: false)
+            )
+        }
+        let worktrees = HostWorktrees(client: client)
+        _ = try await worktrees.workspaces(of: fixture.repository, layout: layout)
+        // The workspaces folder is one stream, its workspaces' `.git` in it.
+        let followed = await host.engine.followedFolders(of: fixture.repository)
+        #expect(followed[WorktreePaths.realPath(workspaces)] == .levels(2), "\(followed)")
+        #expect(followed.count == 2, "\(followed)")
+
+        // Closed in the client's window: the watches stop.
+        await worktrees.unfollow(fixture.repository)
+        #expect(await host.engine.followedFolders(of: fixture.repository).isEmpty)
+
+        // Listed again and the client gone: they stop too.
+        _ = try await worktrees.workspaces(of: fixture.repository, layout: layout)
+        #expect(await !host.engine.followedFolders(of: fixture.repository).isEmpty)
+        await client.disconnect()
+        #expect(await eventually { await host.engine.followedFolders(of: fixture.repository).isEmpty })
     }
 
     /// The next event of a list's change, skipping the topic's others.
