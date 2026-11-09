@@ -1,50 +1,13 @@
 import DrakkarModel
-import Foundation
-import os
 
-/// The worktrees of one repository, classified, with what lies inside what.
-package struct Inventory: Sendable, Hashable {
-    /// Every worktree, the main checkout first; paths have symlinks resolved and end with `/`.
-    package var entries: [ClassifiedWorktree]
-    /// Paths of the worktrees nested in a worktree, relative to it, keyed by its path.
-    ///
-    /// Only worktrees that hold others have an entry. An agent's own copies may live in the main checkout
-    /// whichever workspace they belong to, so the main checkout's status and file tree exclude them.
-    package var nestedByCopy: [URL: [String]]
-    /// The gitdir (`.git/worktrees/<id>/`) of each linked worktree, keyed by its path.
-    package var gitdirs: [URL: URL]
-    /// When each linked worktree was added, by the creation date of its gitdir, keyed by its path.
-    package var madeAt: [URL: Date]
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
-    package init(
-        entries: [ClassifiedWorktree],
-        nestedByCopy: [URL: [String]] = [:],
-        gitdirs: [URL: URL] = [:],
-        madeAt: [URL: Date] = [:]
-    ) {
-        self.entries = entries
-        self.nestedByCopy = nestedByCopy
-        self.gitdirs = gitdirs
-        self.madeAt = madeAt
-    }
-}
-
-/// Lists and classifies the worktrees of a repository.
-package protocol WorktreeInventory: Sendable {
-    /// Returns the classified worktrees of the repository.
-    ///
-    /// - Parameters:
-    ///   - repository: Any worktree of the repository.
-    ///   - legacyFolder: The folder inside the repository that held workspaces before the workspace root.
-    ///   - drakkarRoot: The workspace root, `nil` while workspaces live in the repository.
-    /// - Returns: The worktrees with their kinds, parents, nesting and gitdirs.
-    /// - Throws: `GitError` when git cannot list the worktrees or find the common dir.
-    func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory
-}
-
-/// `WorktreeInventory` on git, the gitdirs and the agents' probes of their copies.
-package actor GitWorktreeInventory: WorktreeInventory {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
+/// ``WorktreeInventory`` of the host's repositories: git's list, the gitdirs and the agents' probes of their copies.
+package struct DiskWorktreeInventory: WorktreeInventory {
     /// The file in an agent copy's gitdir that keeps the parent learned while the agent ran.
     static let learnedParentFileName = "drakkar-parent.json"
 
@@ -52,6 +15,7 @@ package actor GitWorktreeInventory: WorktreeInventory {
     private let agents: AgentRegistry
     private let probes: [AgentKind: any AgentCopyProbe]
     private let home: URL
+    private let log: any HostLog
 
     /// Creates the inventory.
     ///
@@ -60,27 +24,30 @@ package actor GitWorktreeInventory: WorktreeInventory {
     ///   - agents: The agents whose conventions and locks tell their copies.
     ///   - probes: Each agent's probe, which tells which workspace a copy of its own is for.
     ///   - home: The user's home folder, for the agents' path rules.
+    ///   - log: Where a learned parent that does not read or cannot be kept is told of.
     package init(
         git: any GitClient,
-        agents: AgentRegistry = AgentAdapters.registry,
+        agents: AgentRegistry,
         probes: [AgentKind: any AgentCopyProbe],
-        home: URL = FileManager.default.homeDirectoryForCurrentUser
+        home: URL,
+        log: any HostLog
     ) {
         self.git = git
         self.agents = agents
         self.probes = probes
         self.home = home
+        self.log = log
     }
 
     package func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
         var listed = try await git.worktrees(in: repository)
         for index in listed.indices {
-            listed[index].path = Self.canonical(listed[index].path)
+            listed[index].path = WorktreePaths.canonical(listed[index].path)
         }
         guard let main = listed.first else {
             return Inventory(entries: [])
         }
-        let gitdirs = Self.gitdirs(commonDir: Self.canonical(try await git.commonDir(in: repository)))
+        let gitdirs = WorktreePaths.gitdirs(commonDir: WorktreePaths.canonical(try await git.commonDir(in: repository)))
         // A worktree in the trash is deleted as far as the user knows: not missing, not someone else's.
         let kept = listed.dropFirst().filter { entry in
             gitdirs[entry.path].map { !Self.isTrashed(gitdir: $0) } ?? true
@@ -95,15 +62,15 @@ package actor GitWorktreeInventory: WorktreeInventory {
             }
             facts[entry.path] = GitdirFacts(
                 markerFiles: markerNames.filter { Self.exists(gitdir.appending(path: $0)) },
-                marker: WorktreeMarkerStore.read(gitdir: gitdir)
+                marker: WorktreeMarkers.read(gitdir: gitdir, log: log)
             )
-            madeAt[entry.path] = try? gitdir.resourceValues(forKeys: [.creationDateKey]).creationDate
+            madeAt[entry.path] = Self.creationDate(of: gitdir)
         }
         let context = ClassifierContext(
             mainRoot: main.path,
             legacyFolder: legacyFolder,
-            drakkarRoot: drakkarRoot.map(Self.canonical),
-            home: Self.canonical(home),
+            drakkarRoot: drakkarRoot.map(WorktreePaths.canonical),
+            home: WorktreePaths.canonical(home),
             agents: agents
         )
         var entries = WorktreeClassifier.classify(entries: listed, gitdirFacts: facts, context: context)
@@ -114,6 +81,11 @@ package actor GitWorktreeInventory: WorktreeInventory {
             gitdirs: gitdirs,
             madeAt: madeAt
         )
+    }
+
+    package func forgetEntry(gitdir: URL) async throws {
+        let entries = gitdir.deletingLastPathComponent()
+        try WorktreeEntries().dropEntry(id: gitdir.lastPathComponent, commonDir: entries.deletingLastPathComponent())
     }
 
     // MARK: - Copy parents
@@ -143,11 +115,11 @@ package actor GitWorktreeInventory: WorktreeInventory {
                 candidate != index
                     && !Self.contains(entries[index].worktree.path, entries[candidate].worktree.path)
             }
-            let stored = Self.readLearnedParent(gitdir: gitdir)
+            let stored = readLearnedParent(gitdir: gitdir)
             if let live = liveParent(of: entries[index], probe: probe, among: candidates, entries: entries) {
                 entries[index].parent = live
-                if stored.map(FilePaths.realPath) != FilePaths.realPath(of: live) {
-                    Self.writeLearnedParent(live, gitdir: gitdir)
+                if stored.map(WorktreePaths.realPath) != WorktreePaths.realPath(live) {
+                    writeLearnedParent(live, gitdir: gitdir)
                 }
             } else if let stored,
                 let known = candidates.first(where: { Self.samePath(entries[$0].worktree.path, stored) })
@@ -171,11 +143,11 @@ package actor GitWorktreeInventory: WorktreeInventory {
         guard case .agentLock(let lock) = copy.lock, let cwd = probe.holderFolder(of: lock) else {
             return nil
         }
-        let directory = FilePaths.realPath(of: cwd)
+        let directory = WorktreePaths.realPath(cwd)
         let holder =
             candidates
             .filter { candidate in
-                let folder = FilePaths.realPath(of: entries[candidate].worktree.path)
+                let folder = WorktreePaths.realPath(entries[candidate].worktree.path)
                 return directory == folder || directory.hasPrefix(folder + "/")
             }
             .max {
@@ -206,22 +178,22 @@ package actor GitWorktreeInventory: WorktreeInventory {
         var learnedAt: Date
     }
 
-    private static func readLearnedParent(gitdir: URL) -> URL? {
-        let file = gitdir.appending(path: learnedParentFileName)
+    private func readLearnedParent(gitdir: URL) -> URL? {
+        let file = gitdir.appending(path: Self.learnedParentFileName)
         guard let data = FileManager.default.contents(atPath: file.path(percentEncoded: false)) else {
             return nil
         }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         guard let learned = try? decoder.decode(LearnedParent.self, from: data) else {
-            log.error("Ignoring an unreadable learned parent at \(file.path(percentEncoded: false), privacy: .private)")
+            log.error("Ignoring an unreadable learned parent", detail: file.path(percentEncoded: false))
             return nil
         }
         return URL(filePath: learned.parent, directoryHint: .isDirectory)
     }
 
-    private static func writeLearnedParent(_ parent: URL, gitdir: URL) {
-        let file = gitdir.appending(path: learnedParentFileName)
+    private func writeLearnedParent(_ parent: URL, gitdir: URL) {
+        let file = gitdir.appending(path: Self.learnedParentFileName)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -230,35 +202,11 @@ package actor GitWorktreeInventory: WorktreeInventory {
             try encoder.encode(learned).write(to: file, options: .atomic)
         } catch {
             // Only the memory is lost: the next scan while the agent runs learns the parent again.
-            log.error("Cannot remember the parent of an agent copy: \(error.localizedDescription, privacy: .public)")
+            log.error("Cannot remember the parent of an agent copy", detail: FileFailure.text(of: error))
         }
     }
 
     // MARK: - Paths
-
-    /// Maps each linked worktree's path to its gitdir, from the `gitdir` files under `<common dir>/worktrees`.
-    ///
-    /// Read from the common dir rather than from each worktree's `.git` file, so a worktree whose folder
-    /// is gone still has its gitdir.
-    static func gitdirs(commonDir: URL) -> [URL: URL] {
-        let folder = commonDir.appending(path: "worktrees", directoryHint: .isDirectory)
-        let ids: [URL]
-        do {
-            ids = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
-        } catch {
-            // The folder appears with the first linked worktree.
-            return [:]
-        }
-        var gitdirs: [URL: URL] = [:]
-        for gitdir in ids {
-            let gitdir = URL(filePath: gitdir.path(percentEncoded: false), directoryHint: .isDirectory)
-            guard let dotGit = WorktreeAdmin.worktreeDotGit(gitdir: gitdir) else {
-                continue
-            }
-            gitdirs[canonical(dotGit.deletingLastPathComponent())] = gitdir
-        }
-        return gitdirs
-    }
 
     /// Returns the relative paths of the worktrees inside each worktree that holds any.
     static func nested(_ paths: [URL]) -> [URL: [String]] {
@@ -279,22 +227,6 @@ package actor GitWorktreeInventory: WorktreeInventory {
         return nested
     }
 
-    /// Returns the path with symlinks resolved, as a folder URL ending with `/`.
-    ///
-    /// `resolvingSymlinksInPath()` drops git's `/private` of `/private/var/…` only from paths that exist;
-    /// a worktree whose folder is gone resolves through the nearest folder above it that exists, so it
-    /// still lies inside its parent's path.
-    static func canonical(_ url: URL) -> URL {
-        let path = url.standardizedFileURL.path(percentEncoded: false)
-        let trimmed = path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
-        let parent = (trimmed as NSString).deletingLastPathComponent
-        guard !FileManager.default.fileExists(atPath: trimmed), !parent.isEmpty, parent != trimmed else {
-            return URL(filePath: url.resolvingSymlinksInPath().path(percentEncoded: false), directoryHint: .isDirectory)
-        }
-        return canonical(URL(filePath: parent, directoryHint: .isDirectory))
-            .appending(path: (trimmed as NSString).lastPathComponent, directoryHint: .isDirectory)
-    }
-
     private static func directoryPath(_ url: URL) -> String {
         let path = url.standardizedFileURL.path(percentEncoded: false)
         return path.hasSuffix("/") ? path : path + "/"
@@ -306,11 +238,17 @@ package actor GitWorktreeInventory: WorktreeInventory {
     }
 
     private static func samePath(_ lhs: URL, _ rhs: URL) -> Bool {
-        FilePaths.realPath(of: lhs) == FilePaths.realPath(of: rhs)
+        WorktreePaths.realPath(lhs) == WorktreePaths.realPath(rhs)
     }
 
     private static func exists(_ url: URL) -> Bool {
         FileManager.default.fileExists(atPath: url.path(percentEncoded: false))
+    }
+
+    /// When the gitdir was made, which is when git added its worktree.
+    private static func creationDate(of gitdir: URL) -> Date? {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: gitdir.path(percentEncoded: false))
+        return attributes?[.creationDate] as? Date
     }
 
     /// True when the gitdir belongs to a worktree in the host's trash: marked, with its record still there.
@@ -321,7 +259,7 @@ package actor GitWorktreeInventory: WorktreeInventory {
         guard let data = FileManager.default.contents(atPath: mark.path(percentEncoded: false)) else {
             return false
         }
-        let record = data.lossyUTF8.trimmingCharacters(in: .whitespacesAndNewlines)
+        let record = data.lossyUTF8.trimming(.whitespacesAndNewlines)
         return !record.isEmpty && FileManager.default.fileExists(atPath: record)
     }
 }

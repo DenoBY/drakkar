@@ -599,7 +599,7 @@ struct WorktreeEdgeCaseTests {
         try FileManager.default.removeItem(at: second.path)
         await project.refreshGit()
         #expect(second.availability == .missing)
-        project.forgetMissing(second)
+        await project.forgetMissing(second)
         await disk.app.trash.purgeWaiting()
         #expect(disk.gitdirEntries(in: disk.repo()) == ["agent-s"])
     }

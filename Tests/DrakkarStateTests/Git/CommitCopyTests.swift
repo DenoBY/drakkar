@@ -83,12 +83,9 @@ private final class DiskRepository {
                 workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
                 agentFiles: AgentFilesSync.onThisMac,
                 environment: [:],
-                inventory: GitWorktreeInventory(
-                    git: client,
-                    probes: AgentAdapters.copyProbes(claudeHome: claudeHome),
-                    home: base
-                ),
-                occupancy: FakeOccupancy()
+                inventory: DiskWorktreeInventory.onThisMac(git: client, claude: claudeHome, home: base),
+                occupancy: FakeOccupancy(),
+                leftBehind: MachineProcesses.onThisMac(claude: claudeHome)
             ),
             thisMac: .inProcess()
         )

@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarProtocol
@@ -68,10 +69,15 @@ final class ReviewHarness {
         state = environment["DRAKKAR_HARNESS_STATE"] ?? "review"
         // What a conflict's choice removes goes to a Trash in the demo folder, never the user's.
         let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
-        let thisMac = AppDelegate.makeThisMac(trash: { _ = try trash($0) }, storage: .inMemory)
+        let homes = SandboxHomes(root: root)
+        let thisMac = AppDelegate.makeThisMac(
+            trash: { _ = try trash($0) },
+            storage: .inMemory,
+            claude: ClaudeFolders(root: homes.claude.root),
+            home: homes.home
+        )
         let git = HostGitClient(client: thisMac.client)
         let claude = root.appending(path: "fake-claude.sh")
-        let homes = SandboxHomes(root: root)
         let services = StoreServices(
             git: git,
             worktrees: homes.worktrees(
@@ -98,7 +104,9 @@ final class ReviewHarness {
             files: ThisMacHost.fileProbe(of: thisMac.client),
             workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
             agentFiles: HostAgentFiles(client: thisMac.client),
-            inventory: homes.inventory(git: git),
+            inventory: HostWorktrees(client: thisMac.client),
+            occupancy: HostWorktrees(client: thisMac.client),
+            leftBehind: HostWorktrees(client: thisMac.client),
         )
         store = AppStore(services: services, thisMac: thisMac)
         let pool = TerminalPool(app: terminalApp, store: store)

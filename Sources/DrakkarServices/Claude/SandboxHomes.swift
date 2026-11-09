@@ -36,11 +36,6 @@ package struct SandboxHomes: Sendable {
         )
     }
 
-    /// An inventory that reads the session registry of ``claude``.
-    package func inventory(git: any GitClient) -> GitWorktreeInventory {
-        GitWorktreeInventory(git: git, probes: AgentAdapters.copyProbes(claudeHome: claude), home: home)
-    }
-
     /// The reader of the `statusLine` command in the settings of the sandbox's Claude Code folder.
     ///
     /// It goes to the `statusLineCommand` of the harness's `ClaudeAdapter`.

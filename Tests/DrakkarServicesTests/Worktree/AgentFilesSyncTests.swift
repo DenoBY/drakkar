@@ -538,7 +538,7 @@ struct AgentFilesSyncTests {
         let carried = try await project.sync.carry(.toBase, copy: workspace.path, base: project.base)
         #expect(carried.carried == [AgentFileChange(path: Self.skill, kind: .modified)])
         #expect(project.read(Self.skill) == Self.edited("six", to: "now"))
-        await #expect(throws: AgentFilesError.elsewhere(base: AgentFilesSync.realPath(project.repo.url))) {
+        await #expect(throws: AgentFilesError.elsewhere(base: WorktreePaths.realPath(project.repo.url))) {
             try await project.sync.carry(
                 .toBase,
                 copy: workspace.path,

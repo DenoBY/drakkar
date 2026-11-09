@@ -223,14 +223,11 @@ final class DiskWorkspaces {
             workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
             agentFiles: AgentFilesSync.onThisMac,
             environment: [:],
-            inventory: GitWorktreeInventory(
-                git: client,
-                probes: AgentAdapters.copyProbes(claudeHome: claudeHome),
-                home: base
-            ),
-            occupancy: SystemWorktreeOccupancy(runner: runner),
+            inventory: DiskWorktreeInventory.onThisMac(git: client, claude: claudeHome, home: base),
+            occupancy: MachineProcesses.onThisMac(claude: claudeHome),
             preferences: preferences,
             flowCommands: runner,
+            leftBehind: MachineProcesses.onThisMac(claude: claudeHome),
             supportFolder: base.appending(path: "support", directoryHint: .isDirectory)
         )
     }

@@ -107,12 +107,6 @@ struct LaunchEnvironment {
             )
     }
 
-    /// The worktree inventory, which reads Claude Code's session registry in ``claudeHome``.
-    func inventory(git: any GitClient) -> GitWorktreeInventory {
-        homes?.inventory(git: git)
-            ?? GitWorktreeInventory(git: git, agents: AgentAdapters.registry, probes: AgentAdapters.copyProbes())
-    }
-
     /// The reader of the user's own `statusLine` command in Claude Code's settings.
     var ownStatusLine: @Sendable () async -> String? {
         if let homes { return homes.ownStatusLine }

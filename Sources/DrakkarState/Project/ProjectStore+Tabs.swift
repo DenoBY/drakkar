@@ -346,7 +346,7 @@ extension ProjectStore {
         guard answer != .cancel else { return }
         if dontAskAgain { app?.stopAskingBeforeClosingTab() }
         if let path = request.forgetting {
-            if let copy = workspace(at: path) { forgetMissing(copy) }
+            if let copy = workspace(at: path) { Task { await forgetMissing(copy) } }
             return
         }
         for id in request.tabIDs {
@@ -401,7 +401,7 @@ extension ProjectStore {
         scheduleSubagentCopyChecks(of: freed)
         // Nothing busy is left to ask about, which is when Forget does not ask at all. After the
         // removal: Forget closes the copy's other tabs.
-        if let forgetting, let copy = workspace(at: forgetting) { forgetMissing(copy) }
+        if let forgetting, let copy = workspace(at: forgetting) { Task { await forgetMissing(copy) } }
         app?.inbox.noteAgentStatusChanged()
     }
 

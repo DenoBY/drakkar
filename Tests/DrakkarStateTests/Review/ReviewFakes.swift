@@ -572,6 +572,8 @@ extension ReviewWorktrees: WorktreeOccupancy {
 }
 
 extension ReviewWorktrees: WorktreeInventory {
+    func forgetEntry(gitdir: URL) async throws {}
+
     func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
         let listed = try await workspaces(in: repository).map {
             Worktree(path: $0.path, head: "abc", branch: $0.branch)
@@ -720,7 +722,8 @@ struct ReviewHarness {
                 agentFiles: agentFiles ?? AgentFilesSync.onThisMac,
                 environment: [:],
                 inventory: worktrees,
-                occupancy: worktrees
+                occupancy: worktrees,
+                leftBehind: MachineProcesses.onThisMac()
             ),
             thisMac: .inProcess()
         )

@@ -1,4 +1,7 @@
 import Darwin
+import DrakkarHost
+import DrakkarHostDarwin
+import DrakkarModel
 import Foundation
 import Testing
 
@@ -27,9 +30,9 @@ enum ResignedSleep {
     static var path: String { url.path(percentEncoded: false) }
 }
 
-/// `SystemLeftBehindProcesses` on real processes left behind by a shell that exited, as an agent's
+/// `MachineProcesses` on real processes left behind by a shell that exited, as an agent's
 /// background command is once its shell ends.
-@Suite("SystemLeftBehindProcesses", .serialized, .hangGuard)
+@Suite("Processes left behind", .serialized, .hangGuard)
 struct LeftBehindProcessesTests {
     private let token = "token-\(UUID().uuidString)"
     private let sleep = ResignedSleep.path
@@ -95,7 +98,7 @@ struct LeftBehindProcessesTests {
         try #require(pids.count == 3)
         defer { for pid in pids { kill(pid, SIGKILL) } }
         try await waitUntilOrphaned(Dictionary(uniqueKeysWithValues: pids.map { ($0, sleep) }))
-        let finder = SystemLeftBehindProcesses(grace: .seconds(2))
+        let finder = MachineProcesses(table: DarwinProcessTable(), grace: .seconds(2))
         #expect(await finder.marked(among: Set(pids), carrying: "DRAKKAR_TOKEN", oneOf: [token]) == [pids[0]])
         let running = await finder.stop(Set(pids), carrying: "DRAKKAR_TOKEN", oneOf: [token])
         #expect(running.isEmpty)
@@ -112,7 +115,7 @@ struct LeftBehindProcessesTests {
         try #require(pids.count == 1)
         defer { for pid in pids { kill(pid, SIGKILL) } }
         try await waitUntilOrphaned([pids[0]: sleep])
-        let finder = SystemLeftBehindProcesses(grace: .milliseconds(300))
+        let finder = MachineProcesses(table: DarwinProcessTable(), grace: .milliseconds(300))
         let running = await finder.stop(Set(pids), carrying: "DRAKKAR_TOKEN", oneOf: [token])
         #expect(running.isEmpty)
         #expect(!isAlive(pids[0]))
@@ -136,7 +139,7 @@ struct LeftBehindProcessesTests {
         let alone = pids[2]
         try #require(Set(pipeline.map(getpgid)).count == 1)
         try await waitUntilOrphaned([pids[0]: sleep, pids[1]: "/bin/sleep", alone: "/bin/sleep"])
-        let finder = SystemLeftBehindProcesses(grace: .seconds(2))
+        let finder = MachineProcesses(table: DarwinProcessTable(), grace: .seconds(2))
         #expect(await finder.marked(among: Set(pids), carrying: "DRAKKAR_TOKEN", oneOf: [token]) == pipeline)
         let running = await finder.stop(Set(pids), carrying: "DRAKKAR_TOKEN", oneOf: [token])
         #expect(running.isEmpty)
@@ -146,7 +149,7 @@ struct LeftBehindProcessesTests {
 
     @Test("Nothing marked, nothing signalled: a pid that is not the user's or is gone is left alone")
     func nothingMarked() async {
-        let finder = SystemLeftBehindProcesses(grace: .milliseconds(100))
+        let finder = MachineProcesses(table: DarwinProcessTable(), grace: .milliseconds(100))
         #expect(await finder.stop([1, Int32.max], carrying: "DRAKKAR_TOKEN", oneOf: [token]).isEmpty)
         #expect(await finder.stop([getpid()], carrying: "DRAKKAR_TOKEN", oneOf: [token]).isEmpty)
         #expect(await finder.marked(among: [getpid()], carrying: "DRAKKAR_TOKEN", oneOf: []).isEmpty)
@@ -166,7 +169,7 @@ struct LeftBehindProcessesTests {
         try #require(pids.count == 2)
         defer { for pid in pids { kill(pid, SIGKILL) } }
         try await waitUntilOrphaned([pids[0]: sleep, pids[1]: sleep])
-        let finder = SystemLeftBehindProcesses(grace: .seconds(2))
+        let finder = MachineProcesses(table: DarwinProcessTable(), grace: .seconds(2))
         #expect(await finder.marked(among: Set(pids), carrying: "DRAKKAR_TOKEN", oneOf: [token]) == [pids[0]])
     }
 
@@ -185,7 +188,7 @@ struct LeftBehindProcessesTests {
         let (claude, left) = (pids[0], pids[1])
         defer { for pid in pids { kill(pid, SIGKILL) } }
         try await waitUntilOrphaned([claude: sleep, left: "/bin/sleep"])
-        let finder = SystemLeftBehindProcesses(grace: .seconds(2))
+        let finder = MachineProcesses(table: DarwinProcessTable(), grace: .seconds(2))
         let running = await finder.stop([left], carrying: "DRAKKAR_TOKEN", oneOf: [token])
         #expect(running.isEmpty)
         #expect(!isAlive(left))
@@ -205,7 +208,7 @@ struct LeftBehindProcessesTests {
         let (marked, mate) = (pids[0], pids[1])
         defer { for pid in pids { kill(pid, SIGKILL) } }
         try await waitUntilOrphaned([marked: sleep, mate: sleep])
-        let finder = SystemLeftBehindProcesses(grace: .seconds(2), groupMembers: { _ in [] })
+        let finder = MachineProcesses(table: HiddenGroups(), grace: .seconds(2))
         let running = await finder.stop([marked, mate], carrying: "DRAKKAR_TOKEN", oneOf: [token])
         #expect(running.isEmpty)
         #expect(!isAlive(marked))
@@ -225,7 +228,24 @@ struct LeftBehindProcessesTests {
         }
         try #require(getpgid(hidden) == getpgrp())
         try #require(getpgid(carrier) == getpgrp())
-        let finder = SystemLeftBehindProcesses(grace: .milliseconds(100))
+        let finder = MachineProcesses(table: DarwinProcessTable(), grace: .milliseconds(100))
         #expect(await finder.marked(among: [hidden], carrying: "DRAKKAR_TOKEN", oneOf: [token]).isEmpty)
     }
+}
+
+/// This Mac's processes, with no process group that reads.
+private struct HiddenGroups: ProcessTable {
+    let table = DarwinProcessTable()
+
+    func snapshot() -> ProcessSnapshot { table.snapshot() }
+
+    func allPIDs() -> [Int32] { table.allPIDs() }
+
+    func arguments(of pid: Int32) -> [String]? { table.arguments(of: pid) }
+
+    func environmentValue(_ name: String, of pid: Int32) -> EnvironmentLookup { table.environmentValue(name, of: pid) }
+
+    func owner(of pid: Int32) -> UInt32? { table.owner(of: pid) }
+
+    func members(ofGroup group: Int32) -> Set<Int32> { [] }
 }

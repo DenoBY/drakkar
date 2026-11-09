@@ -1,0 +1,70 @@
+import DrakkarModel
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// The worktrees of a machine's repositories and its processes: the inventory, Forget, what keeps a worktree busy
+/// and what agents left running, all of them the `workspace.*` calls its host answers.
+///
+/// A host that cannot be asked lists nothing and forgets nothing: its error comes back. It tells no reason a worktree
+/// is busy and finds nothing left running, for what would remove a worktree is refused there all the same, and it
+/// counts every process it was asked of as still running.
+package struct HostWorktrees: WorktreeInventory, WorktreeOccupancy, LeftBehindProcesses {
+    private let maker: HostWorkspaceMaker
+
+    /// Reaches the machine through `client`.
+    package init(client: HostClient) {
+        maker = HostWorkspaceMaker(client: client)
+    }
+
+    package func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
+        let call = WorkspaceCall.inventory(repository: repository, legacyFolder: legacyFolder, drakkarRoot: drakkarRoot)
+        let client = maker.client
+        do throws(HostError) {
+            let opened = try await client.open(
+                RPCMethod<WorkspaceCall, StreamedAnswer>(call.method, changesState: call.changesState),
+                call
+            )
+            return try await StreamedAnswer.read(Inventory.self, from: opened.stream)
+        } catch {
+            throw error.asThrownOnHost
+        }
+    }
+
+    package func forgetEntry(gitdir: URL) async throws {
+        let forgotten: ForgottenEntry = try await maker.value(.forgetEntry(gitdir: gitdir))
+        if let refusal = forgotten.refusal { throw refusal }
+    }
+
+    package func busyReasons(of worktrees: [ClassifiedWorktree], own: DrakkarProcesses) async -> [URL: [BusyReason]] {
+        let busy: [BusyWorktree] = (try? await maker.value(.busy(worktrees: worktrees, own: own))) ?? []
+        var reasons = Dictionary(worktrees.map { ($0.worktree.path, [BusyReason]()) }) { first, _ in first }
+        for entry in busy { reasons[entry.worktree] = entry.reasons }
+        return reasons
+    }
+
+    package func runningProcesses(among pids: Set<Int32>) async -> Set<Int32> {
+        guard !pids.isEmpty else { return [] }
+        guard let running: [Int32] = try? await maker.value(.runningProcesses(pids: pids.sorted())) else { return pids }
+        return Set(running)
+    }
+
+    package func marked(among pids: Set<Int32>, carrying variable: String, oneOf values: Set<String>) async
+        -> Set<Int32>
+    {
+        guard !pids.isEmpty, !values.isEmpty else { return [] }
+        let call = WorkspaceCall.markedProcesses(pids: pids.sorted(), variable: variable, values: values.sorted())
+        let marked: [Int32] = (try? await maker.value(call)) ?? []
+        return Set(marked)
+    }
+
+    package func stop(_ pids: Set<Int32>, carrying variable: String, oneOf values: Set<String>) async -> Set<Int32> {
+        guard !pids.isEmpty, !values.isEmpty else { return [] }
+        let call = WorkspaceCall.stopProcesses(pids: pids.sorted(), variable: variable, values: values.sorted())
+        guard let running: [Int32] = try? await maker.value(call) else { return pids }
+        return Set(running)
+    }
+}

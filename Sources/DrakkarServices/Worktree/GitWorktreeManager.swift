@@ -282,7 +282,7 @@ package struct GitWorktreeManager: WorktreeManager {
             message
         case GitError.gitNotFound:
             "git is not installed"
-        case let error as WorktreeAdminError:
+        case let error as WorktreeEntryError:
             String(describing: error)
         default:
             error.localizedDescription

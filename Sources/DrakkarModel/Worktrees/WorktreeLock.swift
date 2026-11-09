@@ -5,9 +5,9 @@
 #endif
 
 /// A lock an agent Drakkar runs took on one of its copies while its process runs.
-package struct AgentLock: Sendable, Hashable {
+package struct AgentLock: Sendable, Hashable, Codable {
     /// What the lock protects.
-    package enum Holder: String, Sendable, Hashable {
+    package enum Holder: String, Sendable, Hashable, Codable {
         /// A subagent's isolated copy.
         case subagent
         /// A copy a session of the agent runs in, such as one made by `claude --worktree`.
@@ -32,7 +32,7 @@ package struct AgentLock: Sendable, Hashable {
 }
 
 /// Who holds a worktree lock, read from the reason given to `git worktree lock --reason`.
-package enum WorktreeLock: Sendable, Hashable {
+package enum WorktreeLock: Sendable, Hashable, Codable {
     /// A lock an agent Drakkar runs took, as its adapter reads it.
     case agentLock(AgentLock)
     /// A lock Drakkar took; the text after `drakkar `.

@@ -36,13 +36,11 @@ package struct StoreServices: Sendable {
     package var shellIntegration: ShellIntegration?
     /// Keeps the Mac awake while agents work; `nil` never holds it.
     package var sleepGuard: (any SleepGuard)?
-    /// Lists and classifies the repository's worktrees.
+    /// Lists and classifies the repository's worktrees, and forgets one whose folder is gone, on its machine.
     package var inventory: any WorktreeInventory
-    /// Finds what keeps worktrees busy; it walks every process of the user, so it is asked on demand.
+    /// Finds what keeps worktrees busy on their machine; it walks every process of the user, so it is asked on
+    /// demand.
     package var occupancy: any WorktreeOccupancy
-    /// Drops git's entry of a worktree whose folder is gone, given the entry's gitdir
-    /// (`<common dir>/worktrees/<id>/`).
-    package var dropWorktreeEntry: @Sendable (URL) throws -> Void
     /// The flows on disk; `nil` runs the agents without flows.
     package var flowStore: (any FlowStore)?
     /// Builds the flows into plugins and the projects' plugin folders; `nil` passes no `--plugin-dir`.
@@ -57,7 +55,7 @@ package struct StoreServices: Sendable {
     package var flowCommands: any ProcessRunner
     /// Reads the command line of the program running in a pane, for "Close the pane?".
     package var commandLines: any ProcessCommandLines
-    /// Finds and stops what agents left running in a worktree Delete removes.
+    /// Finds and stops what agents left running in a worktree Delete removes, on its machine.
     package var leftBehind: any LeftBehindProcesses
     /// Tells which background shells of an agent serve, which it does not wait for.
     package var serverProbe: any ServerProbe
@@ -98,9 +96,8 @@ package struct StoreServices: Sendable {
         playSound: @escaping @Sendable (NotificationSound) -> Void = { _ in },
         shellIntegration: ShellIntegration? = nil,
         sleepGuard: (any SleepGuard)? = nil,
-        inventory: (any WorktreeInventory)? = nil,
-        occupancy: (any WorktreeOccupancy)? = nil,
-        dropWorktreeEntry: @escaping @Sendable (URL) throws -> Void = StoreServices.dropEntry(gitdir:),
+        inventory: any WorktreeInventory,
+        occupancy: any WorktreeOccupancy,
         flowStore: (any FlowStore)? = nil,
         flowPlugins: (any FlowPlugins)? = nil,
         flowImports: (any FlowPluginImports)? = nil,
@@ -108,7 +105,7 @@ package struct StoreServices: Sendable {
         preferences: (any ProjectPreferencesStorage)? = nil,
         flowCommands: any ProcessRunner = SystemProcessRunner(),
         commandLines: any ProcessCommandLines = SystemProcessCommandLines(),
-        leftBehind: (any LeftBehindProcesses)? = nil,
+        leftBehind: any LeftBehindProcesses,
         serverProbe: any ServerProbe = SystemServerProbe(),
         workspaceFiles: (any WorkspaceFileTools)? = nil,
         asksFirstWorkspaceSetup: Bool = false,
@@ -138,9 +135,8 @@ package struct StoreServices: Sendable {
         self.playSound = playSound
         self.shellIntegration = shellIntegration
         self.sleepGuard = sleepGuard
-        self.inventory = inventory ?? GitWorktreeInventory(git: git, agents: agents, probes: AgentAdapters.copyProbes())
-        self.occupancy = occupancy ?? SystemWorktreeOccupancy(runner: SystemProcessRunner())
-        self.dropWorktreeEntry = dropWorktreeEntry
+        self.inventory = inventory
+        self.occupancy = occupancy
         self.flowStore = flowStore
         self.flowPlugins = flowPlugins
         self.flowImports = flowImports
@@ -148,7 +144,7 @@ package struct StoreServices: Sendable {
         self.preferences = preferences
         self.flowCommands = flowCommands
         self.commandLines = commandLines
-        self.leftBehind = leftBehind ?? SystemLeftBehindProcesses(commandLines: commandLines)
+        self.leftBehind = leftBehind
         self.serverProbe = serverProbe
         self.agentFiles = agentFiles
         self.workspaceFiles =
@@ -167,13 +163,6 @@ package struct StoreServices: Sendable {
     /// Makes the folder `url` with what leads to it.
     nonisolated static func createFolder(at url: URL) throws {
         try FolderMaker().make(at: url)
-    }
-
-    /// Drops the entry `<common dir>/worktrees/<id>/` with `WorktreeAdmin`, which first checks that it
-    /// points to a folder that is gone.
-    nonisolated static func dropEntry(gitdir: URL) throws {
-        let entries = gitdir.deletingLastPathComponent()
-        try WorktreeAdmin().dropEntry(id: gitdir.lastPathComponent, commonDir: entries.deletingLastPathComponent())
     }
 }
 

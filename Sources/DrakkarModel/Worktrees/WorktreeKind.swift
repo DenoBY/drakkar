@@ -5,7 +5,7 @@
 #endif
 
 /// The agent a worktree belongs to.
-package struct AgentWorktreeOwner: Sendable, Hashable {
+package struct AgentWorktreeOwner: Sendable, Hashable, Codable {
     /// `AgentWorktreeConvention.id` of the agent.
     package var agent: String
     package var displayName: String
@@ -23,7 +23,7 @@ package struct AgentWorktreeOwner: Sendable, Hashable {
 }
 
 /// What a worktree of the repository is to Drakkar.
-package enum WorktreeKind: Sendable, Hashable {
+package enum WorktreeKind: Sendable, Hashable, Codable {
     /// The main checkout.
     case main
     /// A workspace Drakkar made.
@@ -37,7 +37,7 @@ package enum WorktreeKind: Sendable, Hashable {
 }
 
 /// A worktree with what Drakkar knows about it.
-package struct ClassifiedWorktree: Sendable, Hashable {
+package struct ClassifiedWorktree: Sendable, Hashable, Codable {
     package var worktree: Worktree
     package var kind: WorktreeKind
     /// The worktree this one is shown under; `nil` for the main checkout and external worktrees.

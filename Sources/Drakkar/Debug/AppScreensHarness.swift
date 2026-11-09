@@ -70,7 +70,8 @@ final class AppScreensHarness {
         homes = SandboxHomes(root: url)
         let thisMac = AppDelegate.makeThisMac(
             storage: ThisMacHost.storage(in: folder, appState: appState),
-            claude: ClaudeFolders(root: homes.claude.root)
+            claude: ClaudeFolders(root: homes.claude.root),
+            home: homes.home
         )
         let git = HostGitClient(client: thisMac.client)
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
@@ -125,7 +126,8 @@ final class AppScreensHarness {
                 agentFiles: HostAgentFiles(client: thisMac.client),
                 // Import reads only the harness's home: a variable pointing elsewhere would reach the user's settings.
                 environment: connections == nil ? ProcessInfo.processInfo.environment : [:],
-                inventory: homes.inventory(git: git),
+                inventory: HostWorktrees(client: thisMac.client),
+                occupancy: HostWorktrees(client: thisMac.client),
                 flowStore: FileFlowStore(
                     folder: folder,
                     watcher: watcher,
@@ -133,6 +135,7 @@ final class AppScreensHarness {
                 ),
                 flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: homes.claude.root),
                 preferences: HostProjectPreferences(client: thisMac.client),
+                leftBehind: HostWorktrees(client: thisMac.client),
                 automations: connections?.services ?? automations
             ),
             thisMac: thisMac

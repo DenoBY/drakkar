@@ -895,7 +895,7 @@ extension InboxStoreTests {
         agent.project.close(try #require(agent.tab), answer: .stop)
         #expect(await agent.followedStatus() == .needsYou)
 
-        project.forgetMissing(workspace)
+        await project.forgetMissing(workspace)
         #expect(agent.taken == nil)
     }
 

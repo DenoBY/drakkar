@@ -171,7 +171,7 @@ struct MissingWorkspaceTests {
         harness.inventory.goneWorkspaces.withLock { $0 = ["ws-1"] }
         await project.refreshGit()
 
-        project.forgetMissing(workspace)
+        await project.forgetMissing(workspace)
         #expect(harness.entries.dropped.withLock { $0 } == [gitdir])
         #expect(project.workspaces.isEmpty)
         #expect(project.tabs(for: workspace).isEmpty)
@@ -190,7 +190,7 @@ struct MissingWorkspaceTests {
         await project.refreshGit()
         harness.entries.failure.withLock { $0 = .worktreeExists(path: "/x") }
 
-        project.forgetMissing(workspace)
+        await project.forgetMissing(workspace)
         #expect(project.workspaces.count == 1)
         #expect(project.tabs(for: workspace).count == 1)
         guard case .failure = project.notice else {
@@ -255,7 +255,7 @@ struct MissingWorkspaceTests {
     func forgetIgnoresPresent() async {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
         let project = await harness.open()
-        project.forgetMissing(project.workspaces[0])
+        await project.forgetMissing(project.workspaces[0])
         #expect(project.workspaces.count == 1)
         #expect(harness.entries.dropped.withLock { $0 }.isEmpty)
     }

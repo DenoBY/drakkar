@@ -707,13 +707,14 @@ extension ProjectStore {
     /// it when that entry points to the missing folder, and removes its row.
     ///
     /// The sidebar asks first when one of its tabs is busy (``tabs(for:)``, ``TabModel/closingInterrupts``).
-    package func forgetMissing(_ copy: WorkspaceModel) {
+    /// Without an answer from the copy's machine nothing is forgotten.
+    package func forgetMissing(_ copy: WorkspaceModel) async {
         guard copy.availability == .missing, !copy.isMain else { return }
         let key = PathKey.normalized(copy.path)
         if let gitdir = inventory?.gitdirs.first(where: { PathKey.normalized($0.key) == key })?.value {
             do {
-                try services.dropWorktreeEntry(gitdir)
-            } catch WorktreeAdminError.entryNotFound {
+                try await services.inventory.forgetEntry(gitdir: gitdir)
+            } catch WorktreeEntryError.entryNotFound {
                 // Already gone: git pruned it, or the user did.
             } catch {
                 // The folder came back or the entry is not what it seems; the next refresh shows which.
@@ -742,7 +743,7 @@ extension ProjectStore {
     package func requestForget(_ copy: WorkspaceModel) {
         let busy = tabs.filter { $0.workspacePath == copy.path && $0.closingInterrupts }
         guard !busy.isEmpty, app?.settings.askBeforeClosingWorkingAgent ?? true else {
-            forgetMissing(copy)
+            Task { await forgetMissing(copy) }
             return
         }
         dialog = .close(CloseRequest(tabIDs: busy.map(\.id), forgetting: copy.path))

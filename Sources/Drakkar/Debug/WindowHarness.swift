@@ -1483,6 +1483,7 @@ private final class DemoServices: Sendable {
             occupancy: DemoOccupancy(),
             backlog: backlog,
             commandLines: realCommandLines ? SystemProcessCommandLines() : DemoCommandLines(),
+            leftBehind: MachineProcesses(table: DarwinProcessTable()),
             workspaceFiles: DemoWorkspaceFiles(visibleToGit: visibleToGit),
             asksFirstWorkspaceSetup: asksFirstWorkspaceSetup
         )
@@ -1956,6 +1957,8 @@ private actor DemoWorktrees: WorktreeManager {
 }
 
 extension DemoWorktrees: WorktreeInventory {
+    func forgetEntry(gitdir: URL) async throws {}
+
     func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
         if let entries = DemoMultiRepo.entries(of: repository, demo: root) {
             let made = madeGroupWorktrees[repository.standardizedFileURL.lastPathComponent] ?? []

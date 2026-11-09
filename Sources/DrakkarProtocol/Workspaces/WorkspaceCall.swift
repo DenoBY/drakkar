@@ -125,6 +125,19 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     /// Writes the user's choices for synced files a merge stops on; the answer is the paths changed since, on a
     /// stream.
     case agentFilesResolveForMerge(resolutions: [AgentFileResolution], copy: URL, base: AgentFilesBase)
+    /// The classified worktrees of a repository; the answer is an ``Inventory`` on a stream.
+    case inventory(repository: URL, legacyFolder: String, drakkarRoot: URL?)
+    /// Drops git's entry of a worktree whose folder is gone; the answer is ``ForgottenEntry``.
+    case forgetEntry(gitdir: URL)
+    /// What keeps each worktree busy; the answer is the ``BusyWorktree`` list.
+    case busy(worktrees: [ClassifiedWorktree], own: DrakkarProcesses)
+    /// Which of the processes still run; the answer is an `[Int32]`.
+    case runningProcesses(pids: [Int32])
+    /// Which of the processes carry the variable with one of the values; the answer is an `[Int32]`.
+    case markedProcesses(pids: [Int32], variable: String, values: [String])
+    /// Stops the processes that still carry the variable with one of the values; the answer is those still running,
+    /// an `[Int32]`.
+    case stopProcesses(pids: [Int32], variable: String, values: [String])
     /// The workspace run log of the host's projects; the answer is ``WorkspaceRuns`` on a stream.
     case runsLoad
     /// Changes the workspace run log.
@@ -179,6 +192,12 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
         case .agentFilesCopyChanges: "workspace.agentFiles.copyChanges"
         case .agentFilesVersions: "workspace.agentFiles.versions"
         case .agentFilesResolveForMerge: "workspace.agentFiles.resolveForMerge"
+        case .inventory: "workspace.inventory"
+        case .forgetEntry: "workspace.forgetEntry"
+        case .busy: "workspace.busy"
+        case .runningProcesses: "workspace.processes.running"
+        case .markedProcesses: "workspace.processes.marked"
+        case .stopProcesses: "workspace.processes.stop"
         case .runsLoad: "workspace.runs.load"
         case .runsChange: "workspace.runs.change"
         }
@@ -191,12 +210,12 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
             .linkRootFiles, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .removeCopiedDrakkarFolder, .runsChange,
             .remove, .restore, .purge, .unlinkRootFiles, .removeOwnRootCopies, .removeGroupFolderIfEmpty,
             .removeGroupCopyFolderIfOnlyLinks, .agentFilesCheck, .agentFilesCarry, .agentFilesResolve, .agentFilesJoin,
-            .agentFilesResolveForMerge:
+            .agentFilesResolveForMerge, .forgetEntry, .stopProcesses:
             true
         case .settingsGet, .excludeGet, .copyMatches, .drakkarFolderFiles, .notCopied, .visibleToGit, .layout, .nextFreeName, .nextFreeGroupName,
             .holdsCopiedDrakkarFolder, .runsLoad, .trashed, .rootLinks, .groupFolderEntries, .unchangedRootCopies,
             .groupCopyProjects, .agentFilesRecord, .agentFilesSummary, .agentFilesCopyChanges, .agentFilesVersions,
-            .refusedRootCopies:
+            .refusedRootCopies, .inventory, .busy, .runningProcesses, .markedProcesses:
             false
         }
     }
@@ -253,6 +272,28 @@ package struct AssignedPorts: Codable, Hashable, Sendable {
     package init(worktree: URL, ports: PortBlock) {
         self.worktree = worktree
         self.ports = ports
+    }
+}
+
+/// The answer to `workspace.forgetEntry`.
+package struct ForgottenEntry: Codable, Hashable, Sendable {
+    /// Why the entry stays, `nil` once it is dropped.
+    package var refusal: WorktreeEntryError?
+
+    package init(refusal: WorktreeEntryError?) {
+        self.refusal = refusal
+    }
+}
+
+/// A worktree of the answer to `workspace.busy`, with what keeps it busy.
+package struct BusyWorktree: Codable, Hashable, Sendable {
+    /// The worktree's path as asked.
+    package var worktree: URL
+    package var reasons: [BusyReason]
+
+    package init(worktree: URL, reasons: [BusyReason]) {
+        self.worktree = worktree
+        self.reasons = reasons
     }
 }
 

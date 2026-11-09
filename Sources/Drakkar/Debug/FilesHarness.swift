@@ -46,7 +46,8 @@ final class FilesHarness {
         let homes = SandboxHomes(root: support.url)
         let thisMac = AppDelegate.makeThisMac(
             storage: ThisMacHost.storage(in: support, appState: appState),
-            claude: ClaudeFolders(root: homes.claude.root)
+            claude: ClaudeFolders(root: homes.claude.root),
+            home: homes.home
         )
         let git = HostGitClient(client: thisMac.client)
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
@@ -78,8 +79,10 @@ final class FilesHarness {
             files: ThisMacHost.fileProbe(of: thisMac.client),
             workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
             agentFiles: HostAgentFiles(client: thisMac.client),
-            inventory: homes.inventory(git: git),
+            inventory: HostWorktrees(client: thisMac.client),
+            occupancy: HostWorktrees(client: thisMac.client),
             preferences: HostProjectPreferences(client: thisMac.client),
+            leftBehind: HostWorktrees(client: thisMac.client),
         )
         store = AppStore(services: services, thisMac: thisMac)
         let pool = TerminalPool(app: terminalApp, store: store)

@@ -75,10 +75,12 @@ struct WorktreeTrashTests {
         }
 
         func inventoryPaths() async throws -> [String] {
-            let inventory = GitWorktreeInventory(
+            let inventory = DiskWorktreeInventory(
                 git: TempRepository.client,
-                probes: AgentAdapters.copyProbes(claudeHome: ClaudeHome(root: repo.sibling("claude"))),
-                home: repo.sibling("home")
+                agents: AgentAdapters.registry,
+                probes: [.claude: ClaudeCopyProbe.onThisMac(home: ClaudeFolders(root: repo.sibling("claude")))],
+                home: repo.sibling("home"),
+                log: SilentLog()
             )
             return try await inventory.inventory(of: repo.url, legacyFolder: ".worktrees", drakkarRoot: root)
                 .entries.map(\.worktree.path.lastPathComponent)

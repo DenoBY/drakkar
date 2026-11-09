@@ -174,7 +174,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             build: build,
             trash: environment.gitTrash,
             storage: ThisMacHost.storage(in: folder, appState: appState),
-            claude: ClaudeFolders(root: environment.claudeHome.root)
+            claude: ClaudeFolders(root: environment.claudeHome.root),
+            home: environment.home
         )
         // This Mac's git runs in its host: every git call of the stores and services goes through its client.
         let thisMacGit = HostGitClient(client: thisMac.client)
@@ -609,13 +610,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Without its .zshenv, a zsh pointed at the folder would skip the user's rc files.
             shellIntegration: integrationReady ? integration : nil,
             sleepGuard: SystemSleepGuard(),
-            inventory: environment.inventory(git: git),
-            occupancy: SystemWorktreeOccupancy(runner: runner, probes: AgentAdapters.copyProbes(runner: runner)),
+            // So are its worktrees and what keeps them busy.
+            inventory: HostWorktrees(client: client),
+            occupancy: HostWorktrees(client: client),
             flowStore: FileFlowStore(folder: folder, watcher: watcher, trash: environment.flowTrash),
             flowPlugins: FlowPluginWriter(folder: folder),
             flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: environment.claudeHome.root),
             backlog: HostBacklogStorage(client: client, failed: ThisMacHost.failed),
             preferences: HostProjectPreferences(client: client, failed: ThisMacHost.failed),
+            leftBehind: HostWorktrees(client: client),
             asksFirstWorkspaceSetup: true,
             workspaceRuns: HostWorkspaceRunLog(client: client, failed: ThisMacHost.failed),
             supportFolder: folder.url,
@@ -636,13 +639,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ///   - trash: Where the host's git moves what a conflict's choice removes: the Finder's Trash, or a
     ///     scenario's own.
     ///   - storage: Where the host keeps the projects' backlogs, Review's notes and preferences.
-    ///   - claude: The folder of Claude Code whose sessions the host reads.
+    ///   - claude: The folder of Claude Code whose sessions and running processes the host reads.
+    ///   - home: The home folder the agents' rules of where their copies live start from.
     /// - Returns: The host, for ``AppStore``.
     static func makeThisMac(
         build: String = build,
         trash: @escaping DarwinPlatform.Trash = DarwinPlatform.finderTrash,
         storage: HostStorage,
-        claude: ClaudeFolders = ClaudeFolders(root: ClaudeHome().root)
+        claude: ClaudeFolders = ClaudeFolders(root: ClaudeHome().root),
+        home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) -> LocalHost {
         // A new id each launch: nothing kept on disk names this Mac's host yet.
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: build)
@@ -653,7 +658,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             platform: platform,
             storage: storage,
             claude: claude,
-            agents: AgentAdapters.registry
+            agents: AgentAdapters.registry,
+            home: home
         )
         return LocalHost(
             hostId: identity.hostId,

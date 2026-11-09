@@ -13,18 +13,6 @@ import DrakkarModel
     import Musl
 #endif
 
-/// Why a worktree entry was not dropped.
-enum WorktreeEntryError: Error, Sendable, Hashable {
-    /// The id is not one folder name, so it could point outside `<common dir>/worktrees`.
-    case invalidID(String)
-    case entryNotFound(id: String)
-    /// The entry has no readable `gitdir` file, so whether its worktree exists is unknown.
-    case unreadableGitdir(id: String)
-    /// The worktree the entry points to is still there; `git worktree remove` is the way to go.
-    case worktreeExists(path: String)
-    case removeFailed(path: String, reason: String)
-}
-
 /// Repairs git's bookkeeping of worktrees directly where git has no command for it.
 struct WorktreeEntries: Sendable {
     /// Deletes the entry `<common dir>/worktrees/<id>` of a worktree whose folder is gone.
@@ -119,5 +107,28 @@ enum WorktreePaths {
             path.removeFirst("/private".count)
         }
         return path.hasSuffix("/") ? path : path + "/"
+    }
+
+    /// The path of `url` with every link resolved and no trailing `/`; for one that does not exist, its
+    /// nearest existing folder's resolved, so a gone folder under `/var` still matches its `/private/var` path.
+    static func realPath(_ url: URL) -> String {
+        let given = url.standardizedFileURL.path(percentEncoded: false)
+        var missing: [String] = []
+        var existing = given
+        var path = given
+        while true {
+            if let pointer = realpath(existing, nil) {
+                defer { free(pointer) }
+                path = missing.reduce(String(cString: pointer)) { $0.hasSuffix("/") ? $0 + $1 : $0 + "/" + $1 }
+                break
+            }
+            let trimmed = existing.count > 1 && existing.hasSuffix("/") ? String(existing.dropLast()) : existing
+            guard let slash = trimmed.lastIndex(of: "/") else { break }
+            let up = slash == trimmed.startIndex ? "/" : String(trimmed[..<slash])
+            guard up != trimmed, !up.isEmpty else { break }
+            missing.insert(String(trimmed[trimmed.index(after: slash)...]), at: 0)
+            existing = up
+        }
+        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
 }

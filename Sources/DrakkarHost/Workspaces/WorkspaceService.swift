@@ -15,6 +15,10 @@ struct WorkspaceService: CallService {
     let agentFiles: AgentFilesSync
     /// The last runs of the projects' setup and teardown.
     let runLog: WorkspaceRunFile
+    /// Lists and forgets the repositories' worktrees.
+    let inventory: DiskWorktreeInventory
+    /// What keeps worktrees busy and what agents left running there.
+    let processes: MachineProcesses
     /// The setup and teardown going on, for a stop.
     let runs = ScriptRuns()
 
@@ -36,16 +40,17 @@ struct WorkspaceService: CallService {
             return try await script(request)
         case .remove, .restore, .purge, .trashed:
             return try await removal(request)
-        case .provideRootFiles, .linkRootFiles, .refusedRootCopies, .unlinkRootFiles, .rootLinks:
+        case .provideRootFiles, .linkRootFiles, .refusedRootCopies, .unlinkRootFiles, .rootLinks, .groupFolderEntries,
+            .unchangedRootCopies, .removeOwnRootCopies, .removeGroupFolderIfEmpty, .groupCopyProjects,
+            .removeGroupCopyFolderIfOnlyLinks:
             return try await rootFiles(request)
-        case .groupFolderEntries, .unchangedRootCopies, .removeOwnRootCopies, .removeGroupFolderIfEmpty,
-            .groupCopyProjects, .removeGroupCopyFolderIfOnlyLinks:
-            return try await groupFolder(request)
         case .agentFilesRecord, .agentFilesCheck, .agentFilesSummary, .agentFilesCopyChanges, .agentFilesVersions,
             .agentFilesCarry, .agentFilesResolve, .agentFilesJoin, .agentFilesResolveForMerge:
             return try await request.changesState ? syncedChange(request) : syncedRead(request)
         case .runsLoad, .runsChange:
             return try await runs(request)
+        case .inventory, .forgetEntry, .busy, .runningProcesses, .markedProcesses, .stopProcesses:
+            return try await worktrees(request)
         default:
             return try await make(request)
         }
@@ -97,6 +102,40 @@ struct WorkspaceService: CallService {
         throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a carry of the synced files")
     }
 
+    /// Answers a call that lists or forgets worktrees, or asks what keeps them busy.
+    private func worktrees(_ request: WorkspaceCall) async throws -> CallReply {
+        switch request {
+        case .inventory(let repository, let legacyFolder, let drakkarRoot):
+            do {
+                return .streamed(
+                    try await inventory.inventory(of: repository, legacyFolder: legacyFolder, drakkarRoot: drakkarRoot)
+                )
+            } catch let error as GitError {
+                throw HostError.git(error)
+            }
+        case .forgetEntry(let gitdir):
+            do {
+                try await inventory.forgetEntry(gitdir: gitdir)
+                return .value(ForgottenEntry(refusal: nil))
+            } catch let error as WorktreeEntryError {
+                return .value(ForgottenEntry(refusal: error))
+            }
+        case .busy(let worktrees, let own):
+            let busy = await processes.busyReasons(of: worktrees, own: own)
+            return .value(
+                worktrees.map { BusyWorktree(worktree: $0.worktree.path, reasons: busy[$0.worktree.path] ?? []) }
+            )
+        case .runningProcesses(let pids):
+            return .value(await processes.runningProcesses(among: Set(pids)).sorted())
+        case .markedProcesses(let pids, let variable, let values):
+            return .value(await processes.marked(among: Set(pids), carrying: variable, oneOf: Set(values)).sorted())
+        case .stopProcesses(let pids, let variable, let values):
+            return .value(await processes.stop(Set(pids), carrying: variable, oneOf: Set(values)).sorted())
+        default:
+            throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the worktrees")
+        }
+    }
+
     /// Answers a call of the workspace run log.
     private func runs(_ request: WorkspaceCall) async throws -> CallReply {
         switch request {
@@ -135,7 +174,8 @@ struct WorkspaceService: CallService {
         }
     }
 
-    /// Answers a call of the root's files in the folder of a workspace of several repositories: its links and copies.
+    /// Answers a call of the root's files in the folder of a workspace of several repositories, its links and copies, or
+    /// hands one of the folder itself to ``groupFolder(_:)``.
     private func rootFiles(_ request: WorkspaceCall) async throws -> CallReply {
         let maker = maker
         switch request {
@@ -165,7 +205,7 @@ struct WorkspaceService: CallService {
         case .rootLinks(let paths, let folder, let root):
             return .streamed(await maker.rootLinks(among: paths, in: folder, root: root).sorted())
         default:
-            throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the root's files")
+            return try await groupFolder(request)
         }
     }
 
@@ -307,7 +347,8 @@ struct WorkspaceService: CallService {
             .groupCopyProjects, .removeGroupCopyFolderIfOnlyLinks, .agentFilesRecord, .agentFilesCheck,
             .agentFilesCarry,
             .agentFilesResolve, .agentFilesJoin, .agentFilesSummary, .agentFilesCopyChanges, .agentFilesVersions,
-            .agentFilesResolveForMerge:
+            .agentFilesResolveForMerge, .inventory, .forgetEntry, .busy, .runningProcesses, .markedProcesses,
+            .stopProcesses:
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the maker")
         case .createGroup(let options):
             return createGroup(options)

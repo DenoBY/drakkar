@@ -5,7 +5,7 @@
 #endif
 
 /// Why a worktree is in use.
-package enum BusyReason: Sendable, Hashable {
+package enum BusyReason: Sendable, Hashable, Codable {
     /// A process whose working directory is inside the worktree, by the command it was started as
     /// (`claude`, `node`), not by its executable's file name.
     case process(pid: Int32, name: String)

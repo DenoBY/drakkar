@@ -371,7 +371,7 @@ struct WorktreeEndToEndTests {
         #expect(project.tabs(for: gone).count == 1)
         #expect(kept.availability == .present)
 
-        project.forgetMissing(gone)
+        await project.forgetMissing(gone)
         #expect(project.tabs(for: gone).isEmpty)
         #expect(!project.workspaces.contains { $0 === gone })
         #expect(disk.gitdirEntries(in: repo).count == 1)

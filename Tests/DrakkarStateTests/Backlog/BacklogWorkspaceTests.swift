@@ -518,7 +518,7 @@ struct BacklogWorkspaceTests {
         await disk.app.inbox.tick()
         #expect(try point(id, disk).taken != nil)
 
-        project.forgetMissing(row)
+        await project.forgetMissing(row)
         #expect(try point(id, disk).taken == nil)
         #expect(try point(id, disk).released == nil)
     }

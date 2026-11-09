@@ -50,6 +50,7 @@ package actor HostEngine {
     ///     sessions and the workspace run log.
     ///   - claude: The folder of Claude Code whose sessions it reads.
     ///   - agents: The agents whose files its workspaces sync and whose copy folders git leaves out.
+    ///   - home: The user's home folder, for the agents' rules of where their copies live.
     ///   - configuration: The timings of its connections.
     package init(
         identity: Identity,
@@ -57,6 +58,7 @@ package actor HostEngine {
         storage: HostStorage,
         claude: ClaudeFolders,
         agents: AgentRegistry,
+        home: URL = FileManager.default.homeDirectoryForCurrentUser,
         configuration: FrameConnection.Configuration = FrameConnection.Configuration()
     ) {
         self.identity = identity
@@ -65,6 +67,9 @@ package actor HostEngine {
         self.configuration = configuration
         let git = CLIGitClient(runner: platform.processes, trash: { try platform.trash($0) }, log: platform.log)
         let files = DiskFiles(runner: platform.processes, trash: { try platform.trash($0) })
+        let probes: [AgentKind: any AgentCopyProbe] = [
+            .claude: ClaudeCopyProbe(home: claude, processStart: { platform.processStart(of: $0) })
+        ]
         let services: [any CallService] = [
             GitService(git: git),
             FilesService(files: files, watcher: platform.watcher, watches: Watches()),
@@ -104,7 +109,15 @@ package actor HostEngine {
                     teardowns: TrashTeardownLedger(folder: storage.folder, log: platform.log)
                 ),
                 agentFiles: AgentFilesSync(platform: platform, agents: agents),
-                runLog: WorkspaceRunFile(folder: storage.folder, log: platform.log)
+                runLog: WorkspaceRunFile(folder: storage.folder, log: platform.log),
+                inventory: DiskWorktreeInventory(
+                    git: git,
+                    agents: agents,
+                    probes: probes,
+                    home: home,
+                    log: platform.log
+                ),
+                processes: MachineProcesses(table: platform.processTable, probes: probes)
             ),
         ]
         self.services = Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })

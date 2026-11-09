@@ -230,7 +230,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
             guard let head, let baseTip else { return nil }
             return try await git.mergeBase(head, baseTip, in: copy)
         }
-        let folder = Self.realPath(base.folder)
+        let folder = WorktreePaths.realPath(base.folder)
         // Without the fork every base commit would look new and be brought into the copy at once.
         guard let fork else { return }
         record.base = folder
@@ -284,7 +284,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
         store: URL,
         record: AgentFilesRecord
     ) async -> AgentFilesCheck {
-        let key = Self.realPath(copy)
+        let key = WorktreePaths.realPath(copy)
         // Git's own files first, read without a process: a refresh where nothing moved spawns none.
         let signal = Self.linkedGitdir(of: copy).flatMap { Self.signal(gitdir: $0, baseRef: base.ref) }
         let quiet = signal.map { Quiet(signal: $0, record: record, mergedTip: mergedTip) }
@@ -318,7 +318,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
             (try await git.revision("HEAD", in: copy), try await git.revision(base.ref, in: base.folder))
         }
         guard let head = read?.0, let baseTip = read?.1 else { return .failed }
-        let key = Self.realPath(copy)
+        let key = WorktreePaths.realPath(copy)
         let seen = Seen(head: head, baseTip: baseTip, record: record, mergedTip: mergedTip)
         if let known = memory.seen.withLock({ $0[key] }), known.0 == seen { return known.1 }
         var record = record
@@ -899,30 +899,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
 
     /// True when `recorded` and `folder` are one folder, links resolved.
     static func samePlace(_ recorded: String, _ folder: URL) -> Bool {
-        realPath(URL(filePath: recorded, directoryHint: .isDirectory)) == realPath(folder)
-    }
-
-    /// The path of `url` with every link resolved and no trailing `/`; for one that does not exist, its
-    /// nearest existing folder's resolved, so a gone folder under `/var` still matches its `/private/var` path.
-    static func realPath(_ url: URL) -> String {
-        let given = url.standardizedFileURL.path(percentEncoded: false)
-        var missing: [String] = []
-        var existing = given
-        var path = given
-        while true {
-            if let pointer = realpath(existing, nil) {
-                defer { free(pointer) }
-                path = missing.reduce(String(cString: pointer)) { $0.hasSuffix("/") ? $0 + $1 : $0 + "/" + $1 }
-                break
-            }
-            let trimmed = existing.count > 1 && existing.hasSuffix("/") ? String(existing.dropLast()) : existing
-            guard let slash = trimmed.lastIndex(of: "/") else { break }
-            let up = slash == trimmed.startIndex ? "/" : String(trimmed[..<slash])
-            guard up != trimmed, !up.isEmpty else { break }
-            missing.insert(String(trimmed[trimmed.index(after: slash)...]), at: 0)
-            existing = up
-        }
-        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+        WorktreePaths.realPath(URL(filePath: recorded, directoryHint: .isDirectory)) == WorktreePaths.realPath(folder)
     }
 }
 

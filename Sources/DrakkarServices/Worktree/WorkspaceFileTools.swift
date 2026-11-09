@@ -277,11 +277,11 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
             Self.registers(copy, gitdir: gitdir)
         else { throw WorktreeError.notAWorkspace(copy) }
         let parent = URL(filePath: parentPath, directoryHint: .isDirectory)
-        guard GitWorktreeInventory.canonical(parent) != GitWorktreeInventory.canonical(copy),
+        guard FilePaths.realPath(of: parent) != FilePaths.realPath(of: copy),
             let common = try? await git.commonDir(in: copy),
             let parentCommon = try? await git.commonDir(in: parent),
             let projectCommon = try? await git.commonDir(in: project),
-            Set([common, parentCommon, projectCommon].map(GitWorktreeInventory.canonical)).count == 1
+            Set([common, parentCommon, projectCommon].map { FilePaths.realPath(of: $0) }).count == 1
         else { throw WorktreeError.notAWorkspace(copy) }
         return parent
     }
@@ -310,7 +310,7 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
             named.hasPrefix("/")
         else { return false }
         let worktree = URL(filePath: named, directoryHint: .notDirectory).deletingLastPathComponent()
-        return GitWorktreeInventory.canonical(worktree) == GitWorktreeInventory.canonical(copy)
+        return FilePaths.realPath(of: worktree) == FilePaths.realPath(of: copy)
     }
 
     private static func exists(_ relative: String, in project: URL) -> Bool {

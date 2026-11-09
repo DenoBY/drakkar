@@ -1,4 +1,6 @@
 import DrakkarCore
+import DrakkarHost
+import DrakkarHostDarwin
 import DrakkarModel
 import Foundation
 import Synchronization
@@ -282,7 +284,7 @@ struct AutomationRunnerTests {
         )
 
         let runner = fixture.runner(
-            leftBehind: SystemLeftBehindProcesses(),
+            leftBehind: MachineProcesses(table: DarwinProcessTable()),
             allPIDs: [ourPID, otherRun.processIdentifier, unmarked.processIdentifier]
         )
         await runner.recover()

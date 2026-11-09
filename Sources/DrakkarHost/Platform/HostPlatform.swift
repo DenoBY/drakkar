@@ -26,6 +26,9 @@ package protocol HostPlatform: Sendable {
     /// Makes the SHA-256 hashers that fingerprint files and folders, such as synced files a carry compares.
     var sha256: SHA256Source { get }
 
+    /// The machine's processes: what keeps worktrees busy and what an agent left running.
+    var processTable: any ProcessTable { get }
+
     /// Tells when a process started, to know a process from a later one that took its pid.
     ///
     /// - Parameter pid: The process.
@@ -75,6 +78,9 @@ extension HostPlatform {
 
     /// Hashes with ``SHA256Digest``, which needs no system library.
     package var sha256: SHA256Source { { SHA256Digest.Hasher() } }
+
+    /// Knows no processes.
+    package var processTable: any ProcessTable { UnknownProcessTable() }
 
     /// Knows no start of a process.
     package func processStart(of pid: Int32) -> ProcessStart { .unknown }

@@ -23,17 +23,4 @@ package enum AgentAdapters {
 
     /// What every agent runs by itself as it loads a skill's text, which approvals ask Allow for.
     package static let flowLoadCommands: any FlowLoadCommands = AnyAgentLoadCommands([ClaudeFlowDialect()])
-
-    /// Returns each agent's probe of the processes behind its locks and copies.
-    ///
-    /// - Parameters:
-    ///   - claudeHome: Claude Code's folder.
-    ///   - runner: Runner for the probes' commands.
-    /// - Returns: The probes by agent.
-    package static func copyProbes(
-        claudeHome: ClaudeHome = ClaudeHome(),
-        runner: any ProcessRunner = SystemProcessRunner()
-    ) -> [AgentKind: any AgentCopyProbe] {
-        [.claude: ClaudeCopyProbe(home: claudeHome, runner: runner)]
-    }
 }

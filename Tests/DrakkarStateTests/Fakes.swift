@@ -619,9 +619,16 @@ final class FakeInventory: WorktreeInventory, Sendable {
     let gitdirs = Mutex<[URL: URL]>([:])
     /// A slow `git worktree list`: holds a listing already read.
     let slowRead = FakeHold()
+    /// What Forget drops.
+    let entries: FakeEntryDropper
 
-    init(worktrees: FakeWorktrees) {
+    init(worktrees: FakeWorktrees, entries: FakeEntryDropper = FakeEntryDropper()) {
         self.worktrees = worktrees
+        self.entries = entries
+    }
+
+    func forgetEntry(gitdir: URL) async throws {
+        try entries.drop(gitdir)
     }
 
     func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
@@ -758,7 +765,7 @@ final class FakeCommandLines: ProcessCommandLines, Sendable {
 /// Records the gitdirs of the worktree entries Forget drops; `failure` makes the next drop throw.
 final class FakeEntryDropper: Sendable {
     let dropped = Mutex<[URL]>([])
-    let failure = Mutex<WorktreeAdminError?>(nil)
+    let failure = Mutex<WorktreeEntryError?>(nil)
 
     nonisolated func drop(_ gitdir: URL) throws {
         if let error = failure.withLock({ $0 }) { throw error }
@@ -1053,8 +1060,7 @@ struct Harness {
         files.add(self.root, .folder)
         git = FakeGit(root: self.root, repository: repository)
         worktrees = FakeWorktrees(git: git)
-        inventory = FakeInventory(worktrees: worktrees)
-        let entries = entries
+        inventory = FakeInventory(worktrees: worktrees, entries: entries)
         let files = files
         store = AppStore(
             services: StoreServices(
@@ -1076,13 +1082,13 @@ struct Harness {
                 sleepGuard: sleepGuard,
                 inventory: inventory,
                 occupancy: occupancy,
-                dropWorktreeEntry: { try entries.drop($0) },
                 flowStore: flowStore,
                 flowPlugins: flowPlugins,
                 backlog: backlog,
                 preferences: preferences,
                 flowCommands: flowCommands,
                 commandLines: commandLines,
+                leftBehind: MachineProcesses.onThisMac(),
                 serverProbe: probe ?? serverProbe,
                 // Real git: the fake one sees no files, and these tools read what git sees on the disk.
                 workspaceFiles: workspaceFiles

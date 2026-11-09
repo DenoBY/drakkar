@@ -146,6 +146,13 @@ struct BenchProject {
             platform: DarwinPlatform(processes: runner, shell: "/bin/zsh"),
             agents: AgentAdapters.registry
         )
+        let platform = DarwinPlatform(processes: runner, shell: "/bin/zsh")
+        let probes: [AgentKind: any AgentCopyProbe] = [
+            .claude: ClaudeCopyProbe(
+                home: ClaudeFolders(root: homes.claude.root),
+                processStart: { platform.processStart(of: $0) }
+            )
+        ]
         let services = StoreServices(
             git: git,
             worktrees: homes.worktrees(
@@ -177,7 +184,15 @@ struct BenchProject {
             },
             workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
             agentFiles: AgentFilesSync(platform: DarwinPlatform(processes: runner, shell: "/bin/zsh"), agents: AgentAdapters.registry),
-            inventory: homes.inventory(git: git),
+            inventory: DiskWorktreeInventory(
+                git: git,
+                agents: AgentAdapters.registry,
+                probes: probes,
+                home: homes.home,
+                log: SilentLog()
+            ),
+            occupancy: MachineProcesses(table: DarwinProcessTable(), probes: probes),
+            leftBehind: MachineProcesses(table: DarwinProcessTable())
         )
         store = ProjectStore(project: Project(root: root), services: services, app: nil)
     }

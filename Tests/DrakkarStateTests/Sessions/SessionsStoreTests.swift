@@ -110,7 +110,9 @@ struct SessionsHarness {
                 agentFiles: AgentFilesSync.onThisMac,
                 environment: [:],
                 inventory: FakeInventory(worktrees: worktrees),
-                preferences: preferences
+                occupancy: FakeOccupancy(),
+                preferences: preferences,
+                leftBehind: MachineProcesses.onThisMac()
             ),
             thisMac: .inProcess()
         )

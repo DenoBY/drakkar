@@ -122,7 +122,9 @@ struct SessionFilesBenchmarks {
                 workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
                 agentFiles: AgentFilesSync.onThisMac,
                 environment: [:],
-                inventory: FakeInventory(worktrees: worktrees)
+                inventory: FakeInventory(worktrees: worktrees),
+                occupancy: FakeOccupancy(),
+                leftBehind: MachineProcesses.onThisMac()
             ),
             thisMac: .inProcess()
         )

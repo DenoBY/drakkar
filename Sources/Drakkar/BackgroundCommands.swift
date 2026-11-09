@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarServices
@@ -93,8 +94,8 @@ enum BackgroundCommands {
             processes: processes,
             banners: banners(folder, processes, environment),
             sleepGuard: SystemSleepGuard(),
-            leftBehind: SystemLeftBehindProcesses(),
-            allPIDs: { Set(SystemWorktreeOccupancy.allPIDs()) },
+            leftBehind: MachineProcesses(table: DarwinProcessTable()),
+            allPIDs: { Set(DarwinProcessTable().allPIDs()) },
             resolveEnvironment: AutomationRunnerServices.shellEnvironment(runner: processes, environment: environment),
             appIsRunning: { InstanceLock.isHeld(folder) },
             settings: { await FileSettingsStore(folder: folder).load() },

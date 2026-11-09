@@ -54,7 +54,7 @@ struct WorktreeServicesTests {
 
         let inventory = try await fixture.inventory()
         // The sleeper is this test's child; with a pid of no process as Drakkar's, it is someone else's.
-        let occupancy = SystemWorktreeOccupancy(runner: TempRepository.runner, ownPID: Int32.max)
+        let occupancy = MachineProcesses.onThisMac(ownPID: Int32.max)
         let reasons = await occupancy.busyReasons(of: inventory.entries)
 
         let workspace = try #require(inventory.entry(fixture.workspace)).worktree.path
@@ -92,7 +92,7 @@ struct WorktreeServicesTests {
         defer { kill(outside, SIGTERM) }
 
         let inventory = try await fixture.inventory()
-        let reasons = await SystemWorktreeOccupancy(runner: TempRepository.runner).busyReasons(of: inventory.entries)
+        let reasons = await MachineProcesses.onThisMac().busyReasons(of: inventory.entries)
         let workspace = try #require(inventory.entry(fixture.workspace)).worktree.path
         #expect(reasons[workspace] == [.process(pid: outside, name: "sleep")])
     }
@@ -117,7 +117,7 @@ struct WorktreeServicesTests {
 
         let inventory = try await fixture.inventory()
         let workspace = try #require(inventory.entry(fixture.workspace)).worktree.path
-        let occupancy = SystemWorktreeOccupancy(runner: TempRepository.runner)
+        let occupancy = MachineProcesses.onThisMac()
         #expect(await occupancy.busyReasons(of: inventory.entries, own: .ignored)[workspace] == [])
         let counted = await occupancy.busyReasons(of: inventory.entries, own: .tabProcesses)[workspace]
         #expect(counted == [.process(pid: started, name: "sleep")])
@@ -175,13 +175,13 @@ struct WorktreeServicesTests {
         let workspace = try #require(inventory.entry(fixture.workspace)).worktree.path
         let copy = try #require(inventory.entry(fixture.copy)).worktree.path
         let external = try #require(inventory.entry(fixture.external)).worktree.path
-        let own = await SystemWorktreeOccupancy(runner: TempRepository.runner)
+        let own = await MachineProcesses.onThisMac()
             .busyReasons(of: inventory.entries, own: .stoppedByQuit)
         #expect(own[workspace] == [.process(pid: started, name: "sleep")])
         #expect(own[copy] == [.agentLock(agent: .claude, alive: true)])
         #expect(own[external] == [])
         // With a pid of no process as Drakkar's, all of it is someone else's.
-        let others = await SystemWorktreeOccupancy(runner: TempRepository.runner, ownPID: Int32.max)
+        let others = await MachineProcesses.onThisMac(ownPID: Int32.max)
             .busyReasons(of: inventory.entries, own: .stoppedByQuit)
         #expect(others[workspace] == [])
         #expect(others[copy] == [])
@@ -214,7 +214,7 @@ struct WorktreeServicesTests {
         let inventory = try await fixture.inventory()
         let workspace = try #require(inventory.entry(fixture.workspace)).worktree.path
         // With a pid of no process as Drakkar's, both are someone else's, named as they were started.
-        let others = await SystemWorktreeOccupancy(runner: TempRepository.runner, ownPID: Int32.max)
+        let others = await MachineProcesses.onThisMac(ownPID: Int32.max)
             .busyReasons(of: inventory.entries)
         let expected: Set<BusyReason> = [
             .process(pid: claude.processIdentifier, name: "claude"),
@@ -222,7 +222,7 @@ struct WorktreeServicesTests {
         ]
         #expect(Set(others[workspace] ?? []) == expected)
         // As this test's children they are what a tab's claude is to Drakkar: none of them is busy.
-        let own = await SystemWorktreeOccupancy(runner: TempRepository.runner).busyReasons(of: inventory.entries)
+        let own = await MachineProcesses.onThisMac().busyReasons(of: inventory.entries)
         #expect(own[workspace] == [])
     }
 
@@ -252,14 +252,14 @@ struct WorktreeServicesTests {
     @Test("A process descends from itself and its parents' chain, so many generations below; a loop ends the walk")
     func descends() {
         let parents: [Int32: Int32] = [30: 20, 20: 10, 10: 1, 1: 0, 40: 1, 50: 51, 51: 50]
-        #expect(SystemWorktreeOccupancy.descends(30, from: 10, parents: parents))
-        #expect(SystemWorktreeOccupancy.descends(10, from: 10, parents: parents))
-        #expect(!SystemWorktreeOccupancy.descends(40, from: 10, parents: parents))
-        #expect(!SystemWorktreeOccupancy.descends(50, from: 10, parents: parents))
-        #expect(!SystemWorktreeOccupancy.descends(99, from: 10, parents: parents))
-        #expect(SystemWorktreeOccupancy.generation(of: 30, below: 10, parents: parents) == 2)
-        #expect(SystemWorktreeOccupancy.generation(of: 10, below: 10, parents: parents) == 0)
-        #expect(SystemWorktreeOccupancy.generation(of: 50, below: 10, parents: parents) == nil)
+        #expect(MachineProcesses.descends(30, from: 10, parents: parents))
+        #expect(MachineProcesses.descends(10, from: 10, parents: parents))
+        #expect(!MachineProcesses.descends(40, from: 10, parents: parents))
+        #expect(!MachineProcesses.descends(50, from: 10, parents: parents))
+        #expect(!MachineProcesses.descends(99, from: 10, parents: parents))
+        #expect(MachineProcesses.generation(of: 30, below: 10, parents: parents) == 2)
+        #expect(MachineProcesses.generation(of: 10, below: 10, parents: parents) == 0)
+        #expect(MachineProcesses.generation(of: 50, below: 10, parents: parents) == nil)
     }
 
     @Test("A Claude lock is alive only while its pid runs with the recorded start time")
@@ -270,7 +270,7 @@ struct WorktreeServicesTests {
         try sleeper.run()
         defer { sleeper.terminate() }
         let pid = sleeper.processIdentifier
-        let probe = ClaudeCopyProbe(runner: TempRepository.runner)
+        let probe = ClaudeCopyProbe.onThisMac()
         func lock(_ pid: Int32, start: String?) -> AgentLock {
             AgentLock(agent: .claude, holder: .subagent, name: "a1", pid: Int(pid), start: start)
         }
@@ -288,7 +288,7 @@ struct WorktreeServicesTests {
         sleeper.arguments = ["30"]
         try sleeper.run()
         let pid = sleeper.processIdentifier
-        let occupancy = SystemWorktreeOccupancy(runner: TempRepository.runner)
+        let occupancy = MachineProcesses.onThisMac()
         #expect(await occupancy.runningProcesses(among: [pid, Int32.max]) == [pid])
 
         sleeper.terminate()
@@ -300,11 +300,11 @@ struct WorktreeServicesTests {
     func dropEntry() async throws {
         let fixture = try await WorktreeFixture()
         let commonDir = try await TempRepository.client.commonDir(in: fixture.repo.url)
-        let admin = WorktreeAdmin()
+        let admin = WorktreeEntries()
 
         let live = try await fixture.gitdir(of: fixture.workspace).lastPathComponent
-        #expect(throws: WorktreeAdminError.self) { try admin.dropEntry(id: live, commonDir: commonDir) }
-        #expect(throws: WorktreeAdminError.invalidID("../x")) { try admin.dropEntry(id: "../x", commonDir: commonDir) }
+        #expect(throws: WorktreeEntryError.self) { try admin.dropEntry(id: live, commonDir: commonDir) }
+        #expect(throws: WorktreeEntryError.invalidID("../x")) { try admin.dropEntry(id: "../x", commonDir: commonDir) }
 
         let staleGitdir = try await fixture.gitdir(of: fixture.external)
         try FileManager.default.removeItem(at: fixture.external)

@@ -28,7 +28,7 @@ package enum ClaudeAgent {
         id: AgentKind.claude.rawValue,
         displayName: "Claude",
         pathRules: [.insideWorktree(".claude/worktrees")],
-        gitdirMarkers: [baseFileName],
+        gitdirMarkers: [ClaudeCopyFiles.base],
         branchPrefixes: ["worktree-"],
         // `worktree-` is generic; only `worktree-agent-` is proof without a copy.
         provingBranchPrefixes: ["worktree-agent-"],
@@ -48,9 +48,6 @@ package enum ClaudeAgent {
     /// Claude Code's list of ignored files to copy into the worktrees it makes, relative to the repository
     /// root, in gitignore syntax.
     package static let copyListFile = ".worktreeinclude"
-
-    /// The file in a copy's gitdir where Claude Code writes the commit it made the copy from.
-    static let baseFileName = "CLAUDE_BASE"
 
     /// What a workspace copies by default: its own `settings.local.json`, which a synced `.claude` never
     /// carries.
