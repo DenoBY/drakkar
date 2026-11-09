@@ -270,10 +270,7 @@ package actor HostClient {
         let (method, params) = make(stream)
         guard compatibility.allows(group: method.group) else { throw .versionMismatch }
         let id = try register(method, params, boundTo: connection)
-        for chunk in StreamedAnswer.chunks(of: bytes, on: stream) {
-            // A connection that ended fails the call, which is bound to it.
-            guard (try? await connection.write(chunk)) != nil else { break }
-        }
+        Self.upload(bytes, on: stream, over: connection)
         return try await reply(to: id, as: Result.self)
     }
 
@@ -295,10 +292,7 @@ package actor HostClient {
         let (method, params) = make(stream)
         guard compatibility.allows(group: method.group) else { throw .versionMismatch }
         let id = try register(method, params, boundTo: connection)
-        for chunk in StreamedAnswer.chunks(of: bytes, on: stream) {
-            // A connection that ended fails the call, which is bound to it.
-            guard (try? await connection.write(chunk)) != nil else { break }
-        }
+        Self.upload(bytes, on: stream, over: connection)
         let answer = try await answer(to: id)
         let result = try Self.decode(answer.json, as: Result.self)
         guard let opened = answer.stream else { throw .internal }
@@ -383,13 +377,19 @@ package actor HostClient {
         var request = RPCRequest<Empty?>(id: id, method: method.name, params: nil, requestKey: requestKey)
         request.paramsUpload = stream
         let recorded = try record(method, id: id, json: try RPCCoding.encode(request), boundTo: connection)
+        Self.upload(whole, on: stream, over: connection)
+        return recorded
+    }
+
+    /// Sends `bytes` on the client's `stream` in a task of its own: a caller cancelled midway does not cut the upload,
+    /// which the host's call waits for to its end.
+    private static func upload(_ bytes: [UInt8], on stream: UInt32, over connection: FrameConnection) {
         Task {
-            for chunk in StreamedAnswer.chunks(of: whole, on: stream) {
+            for chunk in StreamedAnswer.chunks(of: bytes, on: stream) {
                 // A connection that ended fails the call, which is bound to it.
                 guard (try? await connection.write(chunk)) != nil else { return }
             }
         }
-        return recorded
     }
 
     /// The connection an upload goes on, and what it allows: a client still connecting waits for its handshake.

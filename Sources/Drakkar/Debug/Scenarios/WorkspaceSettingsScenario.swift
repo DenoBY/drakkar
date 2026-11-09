@@ -35,7 +35,7 @@ enum WorkspaceSettingsScenario {
             "Sources/DrakkarServices/Persistence/AppStateStore.swift",
             "Sources/DrakkarProtocol/Storage/",
             "Sources/DrakkarHost/Storage/",
-            "Sources/Drakkar/ThisMacStorage.swift",
+            "Sources/Drakkar/ThisMacHost.swift",
             "Sources/DrakkarModel/Text/",
             "Sources/DrakkarUI/WorkspaceSettings/",
             "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",

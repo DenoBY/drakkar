@@ -41,7 +41,7 @@ final class FilesHarness {
         )
         let runner = SystemProcessRunner()
         let appState = FileAppStateStore(folder: support)
-        let thisMac = AppDelegate.makeThisMac(storage: ThisMacStorage.storage(in: support, appState: appState))
+        let thisMac = AppDelegate.makeThisMac(storage: ThisMacHost.storage(in: support, appState: appState))
         let git = HostGitClient(client: thisMac.client)
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         // The demo root is the repository the window shows: homes there would turn up in its tree and changes.

@@ -173,12 +173,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let thisMac = Self.makeThisMac(
             build: build,
             trash: environment.gitTrash,
-            storage: ThisMacStorage.storage(in: folder, appState: appState)
+            storage: ThisMacHost.storage(in: folder, appState: appState)
         )
         // This Mac's git runs in its host: every git call of the stores and services goes through its client.
         let thisMacGit = HostGitClient(client: thisMac.client)
         // So do its files, their search and the watches of its projects' folders.
-        let thisMacFiles = HostProjectFiles(client: thisMac.client)
+        let thisMacFiles = HostProjectFiles(client: thisMac.client, failed: ThisMacHost.failed)
         let store = AppStore(
             services: Self.makeServices(
                 environment: environment,
@@ -608,8 +608,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             flowStore: FileFlowStore(folder: folder, watcher: watcher, trash: environment.flowTrash),
             flowPlugins: FlowPluginWriter(folder: folder),
             flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: environment.claudeHome.root),
-            backlog: HostBacklogStorage(client: client, failed: ThisMacStorage.failed),
-            preferences: HostProjectPreferences(client: client, failed: ThisMacStorage.failed),
+            backlog: HostBacklogStorage(client: client, failed: ThisMacHost.failed),
+            preferences: HostProjectPreferences(client: client, failed: ThisMacHost.failed),
             asksFirstWorkspaceSetup: true,
             workspaceRuns: WorkspaceRunLog(folder: folder),
             supportFolder: folder.url,
@@ -708,7 +708,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Review's services: GitHub on this Mac, the files of working copies and their rollback on the host of
     /// their machine.
     private static func makeReviewServices(thisMac client: HostClient) -> ReviewServices {
-        let files = HostProjectFiles(client: client)
+        let files = HostProjectFiles(client: client, failed: ThisMacHost.failed)
         let blocks = HostBlockRollbacker(client: client)
         return ReviewServices(
             github: CLIGitHubClient(runner: SystemProcessRunner()),
@@ -716,7 +716,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             readFile: { try await files.contents(of: $0) },
             fileSize: { try await files.size(of: $0) },
             rollBackBlocks: { try await blocks.rollBack($0) },
-            notes: HostReviewNotesStore(client: client, failed: ThisMacStorage.failed)
+            notes: HostReviewNotesStore(client: client, failed: ThisMacHost.failed)
         )
     }
 

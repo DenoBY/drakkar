@@ -66,7 +66,7 @@ final class AppScreensHarness {
         folder = AppSupportFolder(url: url)
         let runner = SystemProcessRunner()
         let appState = FileAppStateStore(folder: folder)
-        let thisMac = AppDelegate.makeThisMac(storage: ThisMacStorage.storage(in: folder, appState: appState))
+        let thisMac = AppDelegate.makeThisMac(storage: ThisMacHost.storage(in: folder, appState: appState))
         let git = HostGitClient(client: thisMac.client)
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let locator: any AgentLocator =

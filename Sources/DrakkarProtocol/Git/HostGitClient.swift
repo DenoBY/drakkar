@@ -493,15 +493,21 @@ package struct HostGitClient: GitClient, GitDetails {
     // MARK: - Calls
 
     private func perform<Result: Codable & Sendable>(_ call: GitCall, as type: Result.Type) async throws -> Result {
-        do throws(HostError) {
+        let client = client
+        do {
             let method = RPCMethod<GitCall, Result>(call.method, changesState: call.changesState)
             guard call.streamsAnswer else { return try await client.call(method, call) }
-            let opened = try await client.open(
-                RPCMethod<GitCall, StreamedAnswer>(call.method, changesState: call.changesState),
-                call
-            )
-            return try await StreamedAnswer.read(Result.self, from: opened.stream)
-        } catch {
+            let opening = RPCMethod<GitCall, StreamedAnswer>(call.method, changesState: call.changesState)
+            guard call.changesState else {
+                let opened = try await client.open(opening, call)
+                return try await StreamedAnswer.read(Result.self, from: opened.stream)
+            }
+            // A change runs to its end on the host: its outcome is read to the end too, whatever the caller does.
+            return try await toItsEnd {
+                let opened = try await client.open(opening, call)
+                return try await StreamedAnswer.readOutcome(Result.self, from: opened.stream)
+            }
+        } catch let error as HostError {
             throw error.asThrownOnHost
         }
     }

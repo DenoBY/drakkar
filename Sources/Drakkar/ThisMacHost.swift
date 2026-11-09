@@ -4,9 +4,10 @@ import DrakkarProtocol
 import DrakkarServices
 import os
 
-/// Where this Mac's host keeps its projects' data: the app's data folder, in the files the app always kept them in.
-enum ThisMacStorage {
-    private nonisolated static let log = Logger(subsystem: "dev.drakkar", category: "storage")
+/// What the composition root gives this Mac's host and its clients: where the host keeps its projects' data, and
+/// the log of calls the clients answer without.
+enum ThisMacHost {
+    private nonisolated static let log = Logger(subsystem: "dev.drakkar", category: "host")
 
     /// The storage of this Mac's host: `backlog/` and `review-notes/` in `folder`, the projects' preferences in
     /// `state.json` through `appState`, the app's own store of that file, so the file has one writer.
@@ -19,8 +20,8 @@ enum ThisMacStorage {
         HostStorage(folder: folder.url, preferences: AppStatePreferences(store: appState))
     }
 
-    /// Logs a call of a store that failed: the store keeps going without it.
-    nonisolated static let failed: StorageFailure = { method, error in
+    /// Logs a call to the host that failed and that its client answers without, such as with an empty result.
+    nonisolated static let failed: CallFailure = { method, error in
         log.error("\(method, privacy: .public) failed: \(error.kind, privacy: .public)")
     }
 }

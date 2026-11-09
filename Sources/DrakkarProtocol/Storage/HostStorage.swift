@@ -6,14 +6,11 @@ import DrakkarModel
     import Foundation
 #endif
 
-/// What a client's store tells of a call to its host that failed: the store keeps going, and the app logs it.
-package typealias StorageFailure = @Sendable (_ method: String, _ error: HostError) -> Void
-
 /// ``BacklogStorage`` of a machine: `backlog.*` on its host, each change task by task.
 package struct HostBacklogStorage: BacklogStorage {
     private let client: HostClient
     private let outbox: ChangeOutbox<String, Backlog>
-    private let failed: StorageFailure
+    private let failed: CallFailure
 
     /// Reaches the machine through `client`.
     ///
@@ -21,7 +18,7 @@ package struct HostBacklogStorage: BacklogStorage {
     ///   - client: The machine's client.
     ///   - delay: How long after the first of several changes they go out.
     ///   - failed: Told of a call that failed.
-    package init(client: HostClient, delay: Duration = .seconds(1), failed: @escaping StorageFailure = { _, _ in }) {
+    package init(client: HostClient, delay: Duration = .seconds(1), failed: @escaping CallFailure = { _, _ in }) {
         self.client = client
         self.failed = failed
         outbox = ChangeOutbox(delay: delay) { project, previous, latest in
@@ -55,7 +52,7 @@ package struct HostBacklogStorage: BacklogStorage {
 package struct HostReviewNotesStore: ReviewNotesStore {
     private let client: HostClient
     private let outbox: ChangeOutbox<String, [String: CopyReviewNotes]>
-    private let failed: StorageFailure
+    private let failed: CallFailure
 
     /// Reaches the machine through `client`.
     ///
@@ -63,7 +60,7 @@ package struct HostReviewNotesStore: ReviewNotesStore {
     ///   - client: The machine's client.
     ///   - delay: How long after the first of several changes they go out: a draft changes with every key.
     ///   - failed: Told of a call that failed.
-    package init(client: HostClient, delay: Duration = .seconds(1), failed: @escaping StorageFailure = { _, _ in }) {
+    package init(client: HostClient, delay: Duration = .seconds(1), failed: @escaping CallFailure = { _, _ in }) {
         self.client = client
         self.failed = failed
         outbox = ChangeOutbox(delay: delay) { project, previous, latest in
@@ -113,7 +110,7 @@ package struct HostReviewNotesStore: ReviewNotesStore {
 package struct HostProjectPreferences: ProjectPreferencesStorage {
     private let client: HostClient
     private let outbox: ChangeOutbox<String, ProjectPreferences>
-    private let failed: StorageFailure
+    private let failed: CallFailure
 
     /// Reaches the machine through `client`.
     ///
@@ -121,7 +118,7 @@ package struct HostProjectPreferences: ProjectPreferencesStorage {
     ///   - client: The machine's client.
     ///   - delay: How long after the first of several changes they go out.
     ///   - failed: Told of a call that failed.
-    package init(client: HostClient, delay: Duration = .seconds(1), failed: @escaping StorageFailure = { _, _ in }) {
+    package init(client: HostClient, delay: Duration = .seconds(1), failed: @escaping CallFailure = { _, _ in }) {
         self.client = client
         self.failed = failed
         outbox = ChangeOutbox(delay: delay) { _, previous, latest in
@@ -172,7 +169,7 @@ enum HostStorageCalls {
         _ method: String,
         as type: Value.Type,
         on client: HostClient,
-        failed: StorageFailure
+        failed: CallFailure
     ) async -> Value? {
         do throws(HostError) {
             let opened = try await client.open(RPCMethod<Call, StreamedAnswer>(method, changesState: false), call)
@@ -188,7 +185,7 @@ enum HostStorageCalls {
         _ call: Call,
         _ method: String,
         on client: HostClient,
-        failed: @escaping StorageFailure
+        failed: @escaping CallFailure
     ) async {
         await Task {
             do throws(HostError) {

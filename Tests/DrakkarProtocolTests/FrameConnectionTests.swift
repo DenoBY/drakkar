@@ -155,6 +155,35 @@ struct FrameConnectionTests {
         await #expect(throws: HostError.cancelled) { try await reading.value }
     }
 
+    @Test func streamedAnswerCutByTheConnectionIsOffline() async throws {
+        let (host, client) = await connectionPair()
+        let stream = await client.inboundStream(1)
+        try await write(1, on: 1, to: host, end: false)
+        let reading = Task { () async throws(HostError) -> [UInt8] in
+            try await StreamedAnswer.read([UInt8].self, from: stream)
+        }
+        await host.close()
+        await #expect(throws: HostError.offline) { try await reading.value }
+    }
+
+    @Test func outcomeOfAChangeCutShortIsUnknown() async throws {
+        let (host, client) = await connectionPair()
+        let cut = await client.inboundStream(1)
+        let cancelled = await client.inboundStream(3)
+        try await write(1, on: 1, to: host, end: false)
+        try await write(1, on: 3, to: host, end: false)
+        let reading = Task { () async throws(HostError) -> [UInt8] in
+            try await StreamedAnswer.readOutcome([UInt8].self, from: cancelled)
+        }
+        reading.cancel()
+        await #expect(throws: HostError.outcomeUnknown) { try await reading.value }
+        let dropped = Task { () async throws(HostError) -> [UInt8] in
+            try await StreamedAnswer.readOutcome([UInt8].self, from: cut)
+        }
+        await host.close()
+        await #expect(throws: HostError.outcomeUnknown) { try await dropped.value }
+    }
+
     @Test func unreadRPCPastTheBacklogEndsTheConnection() async throws {
         var configuration = FrameConnection.Configuration()
         configuration.rpcBacklog = 2

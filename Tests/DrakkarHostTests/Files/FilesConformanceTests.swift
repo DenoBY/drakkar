@@ -145,6 +145,31 @@ extension HostConformanceTests {
     }
 
     @Test(arguments: HostKind.allCases)
+    func writeWhoseCallerIsCancelledMidUploadStillLands(kind: HostKind) async throws {
+        let host = kind.start()
+        let client = try await files(of: host).client
+        let git = HostGitClient(client: client)
+        let fixture = try await repository(with: git)
+        let file = fixture.repository.appending(path: "large.bin")
+        // Far over the largest window: the upload waits for credits when it is cancelled.
+        let bytes = [UInt8](repeating: 7, count: 32 << 20)
+        let writing = Task {
+            try await client.open(uploading: bytes) { stream in
+                let call = FilesCall.write(file: file, expected: DiskExpectation(.missing), upload: stream)
+                return (RPCMethod<FilesCall, StreamedAnswer>(call.method, changesState: true), call)
+            }
+        }
+        writing.cancel()
+        _ = try? await writing.value
+        #expect(
+            await eventually {
+                (try? FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))[.size] as? Int)
+                    == bytes.count
+            }
+        )
+    }
+
+    @Test(arguments: HostKind.allCases)
     func rollbackHunkWritesTheBlockBackAndRefusesAChangedFile(kind: HostKind) async throws {
         let host = kind.start()
         let (files, client) = try await files(of: host)

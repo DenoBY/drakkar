@@ -44,7 +44,7 @@ final class GitHarness {
         let appState = FileAppStateStore(folder: folder)
         let thisMac = AppDelegate.makeThisMac(
             trash: { _ = try trash($0) },
-            storage: ThisMacStorage.storage(in: folder, appState: appState)
+            storage: ThisMacHost.storage(in: folder, appState: appState)
         )
         let git = HostGitClient(client: thisMac.client)
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())

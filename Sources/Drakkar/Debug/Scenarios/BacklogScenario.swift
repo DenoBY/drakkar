@@ -36,7 +36,7 @@ enum BacklogScenario {
             "Sources/DrakkarModel/JSON/Lossy.swift",
             "Sources/DrakkarProtocol/Storage/",
             "Sources/DrakkarHost/Storage/",
-            "Sources/Drakkar/ThisMacStorage.swift",
+            "Sources/Drakkar/ThisMacHost.swift",
             "Sources/DrakkarModel/MCP/BacklogMCPTools.swift",
             "Sources/DrakkarUI/Backlog/",
             "Sources/DrakkarState/Backlog/",

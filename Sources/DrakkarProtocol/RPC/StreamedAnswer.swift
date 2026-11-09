@@ -15,17 +15,20 @@ package struct StreamedAnswer: Codable, Hashable, Sendable, OpensStream {
 
     /// Reads a streamed result to its `end` and decodes it.
     ///
+    /// A result whose `end` came is whole: it is returned even when the task was cancelled meanwhile.
+    ///
     /// - Parameters:
     ///   - type: The result's type.
     ///   - stream: The stream the answer opened.
     /// - Returns: The result.
-    /// - Throws: `HostError.offline` when the connection ends first, `cancelled` when the task is cancelled,
-    ///   `internal` when the bytes do not decode as `type`.
+    /// - Throws: `HostError.offline` when the connection ends first, `cancelled` when the task is cancelled
+    ///   first, `internal` when the bytes do not decode as `type`.
     package static func read<Result: Decodable>(_ type: Result.Type, from stream: InboundStream)
         async throws(HostError) -> Result
     {
         var bytes: [UInt8] = []
         var ended = false
+        var dropped = false
         do {
             for try await chunk in stream {
                 bytes += chunk.bytes
@@ -33,15 +36,35 @@ package struct StreamedAnswer: Codable, Hashable, Sendable, OpensStream {
                 if chunk.flags.contains(.end) { ended = true }
             }
         } catch {
-            throw .offline
+            dropped = true
         }
         // An iteration cancelled stops early without throwing: what came is not the whole result.
-        if Task.isCancelled { throw .cancelled }
-        guard ended else { throw .offline }
+        guard ended else { throw dropped || !Task.isCancelled ? .offline : .cancelled }
         do {
             return try RPCCoding.decoder.decode(type, from: Data(bytes))
         } catch {
             throw .internal
+        }
+    }
+
+    /// Reads the streamed outcome of a change, as ``read(_:from:)`` does a result.
+    ///
+    /// The host ran the change whatever became of its answer, so one cut short is not taken for a change that
+    /// did not happen.
+    ///
+    /// - Parameters:
+    ///   - type: The outcome's type.
+    ///   - stream: The stream the answer opened.
+    /// - Returns: The outcome.
+    /// - Throws: `HostError.outcomeUnknown` when the connection ends or the task is cancelled before the `end`,
+    ///   `internal` when the bytes do not decode as `type`.
+    package static func readOutcome<Result: Decodable>(_ type: Result.Type, from stream: InboundStream)
+        async throws(HostError) -> Result
+    {
+        do {
+            return try await read(type, from: stream)
+        } catch .offline, .cancelled {
+            throw .outcomeUnknown
         }
     }
 
