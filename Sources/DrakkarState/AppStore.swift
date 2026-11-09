@@ -201,6 +201,9 @@ package final class AppStore {
     /// Counts the changes of ``subagentActivity``: the copies' rows read it with this, so a subagent's
     /// start, stop or ended session shows.
     var subagentRuns = 0
+    /// The windows opened before the host's lists of workspaces were followed: the start of the following reads
+    /// every list again.
+    @ObservationIgnored private var listsMissedFollowing = false
     /// `ws-N` names promised to workspaces being created in any project, before their folders exist.
     ///
     /// One set for all projects: a workspace of a folder of several repositories takes its name in each of
@@ -1533,10 +1536,19 @@ package final class AppStore {
     /// terminal, shows as the host sees it.
     ///
     /// - Returns: A stream that ends once the following has started, or could not: a project that reads its list
-    ///   before then misses what the host tells between the read and the start.
+    ///   before then misses what the host tells between the read and the start. It ends too once this Mac's host did
+    ///   not connect at the first attempt: the windows open without the following, and its start, once it comes,
+    ///   reads every list again.
     private func listenForWorkspaceLists() -> AsyncStream<Never> {
         let listChanges = HostWorkspaceLists(client: machines.thisMac.client).changes()
         let (started, start) = AsyncStream.makeStream(of: Never.self)
+        tasks.append(
+            Task { [weak self] in
+                guard let self, await !self.machines.firstAttempt() else { return }
+                self.listsMissedFollowing = true
+                start.finish()
+            }
+        )
         tasks.append(
             Task { [weak self] in
                 defer { start.finish() }
@@ -1547,7 +1559,7 @@ package final class AppStore {
                     // The start of following tells nothing new: each project reads its list after it, as it opens.
                     // A gap after it, as when the host was out of reach, may hide any change.
                     defer { following = true }
-                    if project == nil, !following { continue }
+                    if project == nil, !following, !self.listsMissedFollowing { continue }
                     let key = project.map(PathKey.normalized)
                     for store in self.allStores where key == nil || PathKey.normalized(store.project.root) == key {
                         store.scheduleRefresh()

@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 import Foundation
 import Testing
 
@@ -38,6 +39,22 @@ struct WorkspaceListTests {
         await disk.app.start(launchDirectory: disk.repo())
         #expect(await eventually { held.listed })
         #expect(!held.listedWhileHeld)
+    }
+
+    @Test("The windows open when this Mac's host does not answer the handshake: they do not wait for the following")
+    func hostOutOfReach() async throws {
+        let harness = Harness()
+        _ = await harness.open()
+        harness.appState.saved.withLock { $0 = harness.store.snapshot() }
+        let outOfReach = LocalHost(hostId: HostID(rawValue: UUID().uuidString), build: "test") {
+            let (client, host) = InMemoryTransport.pair()
+            host.close()
+            return client
+        }
+        let relaunched = AppStore(services: harness.store.services, thisMac: outOfReach)
+        await relaunched.start(launchDirectory: nil)
+        #expect(!relaunched.windows.isEmpty)
+        await relaunched.shutdown()
     }
 
     @Test("A workspace the app makes shows from its start and never drops out while the host tells of it")

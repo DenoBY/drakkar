@@ -23,6 +23,9 @@ package final class MachineStore {
     /// The connection ended while an attempt to connect still ran: the attempt tries again when it ends.
     @ObservationIgnored private var endedDuringAttempt = false
     @ObservationIgnored private var retryDelay = MachineStore.firstRetryDelay
+    /// Whether the first attempt to connect ended connected; `nil` while it runs.
+    @ObservationIgnored private var firstAttemptConnected: Bool?
+    @ObservationIgnored private var firstAttemptWaiters: [CheckedContinuation<Bool, Never>] = []
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
     private static let firstRetryDelay = Duration.milliseconds(100)
@@ -46,9 +49,19 @@ package final class MachineStore {
         connect(after: .zero)
     }
 
+    /// Waits for the first attempt to connect to this Mac's host to end.
+    ///
+    /// - Returns: True when it connected; false when it did not, such as when the host never answered the handshake,
+    ///   or the store stopped first.
+    func firstAttempt() async -> Bool {
+        if let firstAttemptConnected { return firstAttemptConnected }
+        return await withCheckedContinuation { firstAttemptWaiters.append($0) }
+    }
+
     /// Closes the connections, before the app quits.
     func stop() async {
         isStopped = true
+        endFirstAttempt(connected: false)
         watch?.cancel()
         connecting?.cancel()
         watch = nil
@@ -79,23 +92,34 @@ package final class MachineStore {
             if delay > .zero { try? await Task.sleep(for: delay) }
             guard !Task.isCancelled else { return }
             let transport = await connectToThisMac()
+            var connected = false
             do throws(HostError) {
                 try await client.connect(over: transport)
+                connected = true
             } catch {
                 // A handshake cut short by `stop()` is the app quitting, not a failure.
                 if !Task.isCancelled {
                     Self.log.error("This Mac's host did not connect: \(error.kind, privacy: .public)")
                 }
             }
-            self?.attemptEnded()
+            self?.attemptEnded(connected: connected)
         }
     }
 
-    private func attemptEnded() {
+    private func attemptEnded(connected: Bool) {
         connecting = nil
+        endFirstAttempt(connected: connected)
         guard endedDuringAttempt else { return }
         endedDuringAttempt = false
         if !isStopped { retry() }
+    }
+
+    /// Tells the waiters of ``firstAttempt()`` how the first attempt ended; later attempts tell nothing.
+    private func endFirstAttempt(connected: Bool) {
+        guard firstAttemptConnected == nil else { return }
+        firstAttemptConnected = connected
+        for waiter in firstAttemptWaiters { waiter.resume(returning: connected) }
+        firstAttemptWaiters = []
     }
 
     private func retry() {
