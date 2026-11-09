@@ -69,7 +69,7 @@ enum VersionCleanup {
             var status = stat()
             guard lstat(version, &status) == 0, status.st_mode & S_IFMT == S_IFDIR else { continue }
             guard now - Double(status.st_mtim.tv_sec) >= grace else { continue }
-            if removeTree(version) {
+            if POSIX.removeTree(version) {
                 removed.append(version)
                 for mark in POSIX.names(in: folder.path + "/marks") where mark.hasPrefix(name + "@") {
                     unlink(folder.path + "/marks/" + mark)
@@ -122,20 +122,5 @@ enum VersionCleanup {
             let deleted = " (deleted)"
             return program.hasSuffix(deleted) ? String(program.dropLast(deleted.count)) : program
         }
-    }
-
-    /// Removes a folder and what it holds, following no link.
-    private static func removeTree(_ path: String) -> Bool {
-        for name in POSIX.names(in: path) {
-            let entry = path + "/" + name
-            var status = stat()
-            guard lstat(entry, &status) == 0 else { return false }
-            if status.st_mode & S_IFMT == S_IFDIR {
-                guard removeTree(entry) else { return false }
-            } else if unlink(entry) != 0 {
-                return false
-            }
-        }
-        return rmdir(path) == 0
     }
 }

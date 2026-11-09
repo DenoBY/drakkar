@@ -37,6 +37,12 @@ struct PseudoTerminal: Sendable {
         POSIX.readAvailable(controller, waitingAtMost: wait)
     }
 
+    /// The process group in front of the terminal, `nil` when it has none, such as once its program ended.
+    var foregroundGroup: pid_t? {
+        let group = tcgetpgrp(controller)
+        return group > 0 ? group : nil
+    }
+
     /// Writes the program's input, blocking while the terminal's buffer is full.
     func writeBlocking(_ bytes: [UInt8]) {
         POSIX.writeAll(controller, bytes)

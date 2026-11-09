@@ -154,6 +154,84 @@ package struct TerminalSessionInfo: Codable, Hashable, Sendable {
     }
 }
 
+/// A signal `terminal.signal` sends.
+package enum TerminalSignal: String, Codable, Hashable, Sendable {
+    case hangup
+    case interrupt
+    case terminate
+    case kill
+}
+
+/// The params of `terminal.signal`.
+package struct TerminalSignalParams: Codable, Hashable, Sendable {
+    package var sessionId: TerminalSessionID
+    package var signal: TerminalSignal
+
+    package init(sessionId: TerminalSessionID, signal: TerminalSignal) {
+        self.sessionId = sessionId
+        self.signal = signal
+    }
+}
+
+/// The params of `terminal.foreground`.
+package struct TerminalForegroundParams: Codable, Hashable, Sendable {
+    package var sessionId: TerminalSessionID
+
+    package init(sessionId: TerminalSessionID) {
+        self.sessionId = sessionId
+    }
+}
+
+/// What runs in front of a session's terminal, which "Close the pane?" names.
+package enum TerminalForeground: Codable, Hashable, Sendable {
+    /// Nothing but the session's own program: a shell at its prompt, or a program the session started itself.
+    case prompt
+    /// Another program, which the session's shell started: closing the terminal stops it.
+    case program(TerminalProgram)
+}
+
+/// A program in front of a session's terminal.
+package struct TerminalProgram: Codable, Hashable, Sendable {
+    /// Its process on the host.
+    package var pid: Int32
+    /// Its arguments, its name first; empty when the host cannot read them.
+    package var arguments: [String]
+
+    package init(pid: Int32, arguments: [String]) {
+        self.pid = pid
+        self.arguments = arguments
+    }
+}
+
+/// The params of `terminal.paste.upload`: a file for the session's program, such as a pasted image.
+package struct TerminalPasteParams: Codable, Hashable, Sendable {
+    package var sessionId: TerminalSessionID
+    /// The file's name, such as `image.png`. The host keeps letters, digits, `.`, `_`, `-` and `+` and makes the
+    /// rest `_`, so the path pastes as one word.
+    package var name: String
+    /// The client's stream the file's bytes go up on.
+    package var upload: UInt32
+
+    package init(sessionId: TerminalSessionID, name: String, upload: UInt32) {
+        self.sessionId = sessionId
+        self.name = name
+        self.upload = upload
+    }
+}
+
+/// The answer of `terminal.paste.upload`.
+package struct TerminalPaste: Codable, Hashable, Sendable {
+    /// Where the file is on the host, a path the client pastes into the terminal.
+    package var path: String
+
+    package init(path: String) {
+        self.path = path
+    }
+
+    /// The largest file a session takes.
+    package static let limit = 64 << 20
+}
+
 extension RPCMethod where Params == TerminalOpenParams, Result == TerminalLaunch {
     /// Makes a terminal: a command the surface runs, or a session it attaches to.
     package static var terminalOpen: Self { Self("terminal.open", changesState: true) }
@@ -182,6 +260,26 @@ extension RPCMethod where Params == TerminalCloseParams, Result == Empty {
 extension RPCMethod where Params == Empty, Result == [TerminalSessionInfo] {
     /// The host's running sessions.
     package static var terminalList: Self { Self("terminal.list", changesState: false) }
+}
+
+extension RPCMethod where Params == TerminalSignalParams, Result == Empty {
+    /// Sends a signal to the program in front of a session's terminal and to the session's own program.
+    package static var terminalSignal: Self { Self("terminal.signal", changesState: true) }
+}
+
+extension RPCMethod where Params == TerminalForegroundParams, Result == TerminalForeground {
+    /// What runs in front of a session's terminal.
+    package static var terminalForeground: Self { Self("terminal.foreground", changesState: false) }
+}
+
+extension RPCMethod where Params == TerminalPasteParams, Result == TerminalPaste {
+    /// Puts a file into the session's folder on the host, for the client to paste its path.
+    package static var terminalPasteUpload: Self { Self("terminal.paste.upload", changesState: true) }
+}
+
+extension HostError.RefusalReason {
+    /// An upload is larger than the call takes.
+    package static let tooLarge = HostError.RefusalReason(rawValue: "tooLarge")
 }
 
 extension HostError.RefusalReason {

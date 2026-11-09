@@ -39,7 +39,11 @@ package actor HostDaemon: HostDaemonControl {
         socketPath = run + "/daemon.sock"
         lockPath = run + "/daemon.lock"
         self.logger = logger
-        sessions = SessionSupervisor(folder: run + "/sessions", logger: logger)
+        sessions = SessionSupervisor(
+            folder: run + "/sessions",
+            files: try? folder.sessionFilesFolder(),
+            logger: logger
+        )
     }
 
     /// How long the daemon waits for the one it took over from to end, before it looks at what still runs.

@@ -124,6 +124,23 @@ package enum POSIX {
         return names
     }
 
+    /// Removes a folder and what it holds, following no link.
+    ///
+    /// - Returns: Whether it is gone.
+    static func removeTree(_ path: String) -> Bool {
+        for name in names(in: path) {
+            let entry = path + "/" + name
+            var status = stat()
+            guard lstat(entry, &status) == 0 else { return false }
+            if status.st_mode & S_IFMT == S_IFDIR {
+                guard removeTree(entry) else { return false }
+            } else if unlink(entry) != 0 {
+                return false
+            }
+        }
+        return rmdir(path) == 0
+    }
+
     /// Reads a whole small file.
     ///
     /// - Parameter path: The file.

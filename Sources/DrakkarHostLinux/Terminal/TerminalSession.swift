@@ -55,6 +55,9 @@ actor TerminalSession {
     /// How many bytes the program wrote.
     var offset: UInt64 { ring.end }
 
+    /// Whether the program and its terminal are gone.
+    var hasEnded: Bool { ended }
+
     /// Takes bytes the program wrote.
     func take(_ bytes: [UInt8]) {
         bytes.withUnsafeBufferPointer { all in

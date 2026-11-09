@@ -23,6 +23,10 @@ package enum SessionProcess {
     /// How long a read of the terminal waits before it looks whether the program ended.
     static let readWait: Duration = .milliseconds(200)
 
+    /// How long the session's last output and the end of its streams may take to reach the daemons, before the
+    /// session leaves.
+    static let flushWait: Duration = .seconds(2)
+
     /// Runs the session to the end of its program.
     ///
     /// - Parameters:
@@ -94,7 +98,7 @@ package enum SessionProcess {
             programPid: programPid,
             startedAt: Timestamp(Date())
         )
-        let answers = SessionAnswers(hello: hello, session: session, programPid: programPid)
+        let answers = SessionAnswers(hello: hello, session: session, pty: pty, programPid: programPid)
         Task {
             for await transport in server.connections {
                 await answers.serve(transport)
@@ -110,9 +114,11 @@ package enum SessionProcess {
         exited.raise()
         await reading.value
         await session.end()
+        // No daemon meets the session again while its last output goes out: the socket goes first.
         await server.close()
-        pty.close()
         removeSocket(socket, ifStill: server.identity)
+        await answers.close(flushingWithin: flushWait)
+        pty.close()
         logger.info("session \(id) ended: \(status)")
         return status
     }
@@ -151,12 +157,14 @@ private final class Flag: Sendable {
 private actor SessionAnswers {
     let hello: SessionHello
     let session: TerminalSession
+    let pty: PseudoTerminal
     let programPid: pid_t
     private var connections: [ObjectIdentifier: FrameConnection] = [:]
 
-    init(hello: SessionHello, session: TerminalSession, programPid: pid_t) {
+    init(hello: SessionHello, session: TerminalSession, pty: PseudoTerminal, programPid: pid_t) {
         self.hello = hello
         self.session = session
+        self.pty = pty
         self.programPid = programPid
     }
 
@@ -184,6 +192,8 @@ private actor SessionAnswers {
         guard case .request(let id, let method) = try? RPCEnvelope(json: message) else { return }
         let reply: [UInt8]?
         do {
+            // The program ended: the session only lets its last output go out before it leaves.
+            if method != RPCMethod.sessionHello.name, await session.hasEnded { throw HostError.notFound }
             if let result = try await answer(method, message, on: connection) {
                 reply = try Self.success(id, result)
             } else {
@@ -221,8 +231,32 @@ private actor SessionAnswers {
         case RPCMethod.terminalClose.name:
             kill(-programPid, SIGHUP)
             return Empty()
+        case RPCMethod.terminalSignal.name:
+            let number = Self.number(of: try params(TerminalSignalParams.self, message).signal)
+            if let front = pty.foregroundGroup, front != programPid { kill(-front, number) }
+            kill(-programPid, number)
+            return Empty()
+        case RPCMethod.terminalForeground.name:
+            return foreground
         default:
             return nil
+        }
+    }
+
+    /// What runs in front of the terminal: the group in front, unless it is the program's own.
+    private var foreground: TerminalForeground {
+        guard let front = pty.foregroundGroup, front != programPid else { return .prompt }
+        let arguments = (try? POSIX.readAll("/proc/\(front)/cmdline"))
+            .map { bytes in bytes.split(separator: 0).compactMap { String(validating: $0, as: UTF8.self) } }
+        return .program(TerminalProgram(pid: front, arguments: arguments ?? []))
+    }
+
+    private static func number(of signal: TerminalSignal) -> Int32 {
+        switch signal {
+        case .hangup: SIGHUP
+        case .interrupt: SIGINT
+        case .terminate: SIGTERM
+        case .kill: SIGKILL
         }
     }
 
@@ -236,5 +270,15 @@ private actor SessionAnswers {
 
     private func forget(_ key: ObjectIdentifier) {
         connections[key] = nil
+    }
+
+    /// Closes the daemons' connections once what they were sent went out, the program's last output and the
+    /// ends of its streams, or once `limit` passed.
+    func close(flushingWithin limit: Duration) async {
+        await withTaskGroup { group in
+            for connection in connections.values {
+                group.addTask { await connection.close(flushingWithin: limit) }
+            }
+        }
     }
 }

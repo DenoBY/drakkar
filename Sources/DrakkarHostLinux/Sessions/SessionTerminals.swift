@@ -74,6 +74,44 @@ struct SessionTerminals: HostTerminals {
         return await sessions.running
     }
 
+    func signal(_ params: TerminalSignalParams) async throws(HostError) {
+        _ = try await link(params.sessionId).call(.terminalSignal, params)
+    }
+
+    func foreground(of session: TerminalSessionID) async throws(HostError) -> TerminalForeground {
+        try await link(session).call(.terminalForeground, TerminalForegroundParams(sessionId: session))
+    }
+
+    func paste(_ bytes: [UInt8], named name: String, into session: TerminalSessionID) async throws(HostError)
+        -> String
+    {
+        _ = try await link(session)
+        guard let id = SessionID(session.rawValue) else { throw .notFound }
+        do {
+            let pastes = try folder.sessionFilesFolder() + "/" + id.rawValue
+            try HostFolder.makeDirectory(pastes)
+            // A folder of its own for each paste: the names clients give repeat, image.png most of all.
+            let paste = try Self.newFolder(in: pastes)
+            let path = paste + "/" + PastedFileName.clean(name)
+            try HostFolder.replaceFile(path, with: bytes)
+            return path
+        } catch {
+            logger.error("A paste into session \(id) cannot be kept: \(error)")
+            throw .internal
+        }
+    }
+
+    /// Makes the next numbered folder in `folder`, `1`, `2` and on.
+    private static func newFolder(in folder: String) throws(HostFolderError) -> String {
+        var number = POSIX.names(in: folder).compactMap { Int($0) }.max() ?? 0
+        while true {
+            number += 1
+            let path = folder + "/\(number)"
+            if mkdir(path, 0o700) == 0 { return path }
+            guard errno == EEXIST else { throw .unwritable(SystemError("mkdir", path: path)) }
+        }
+    }
+
     private func link(_ session: TerminalSessionID) async throws(HostError) -> SessionLink {
         guard let id = SessionID(session.rawValue) else { throw .notFound }
         if let link = await sessions.link(id) { return link }

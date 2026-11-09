@@ -71,6 +71,8 @@ package actor FrameConnection {
     private var writers: [UInt64: Writer] = [:]
     private var nextWriter: UInt64 = 0
     private var tickScheduled = false
+    /// Whether the writer took a batch and has not come back for the next: it may not be at the transport yet.
+    private var batchInFlight = false
     private var tasks: [Task<Void, Never>] = []
     private var endWaiters: [CheckedContinuation<End, Never>] = []
     private let wakeups: AsyncStream<Void>
@@ -264,6 +266,28 @@ package actor FrameConnection {
         finish(.closed)
     }
 
+    /// Ends the connection once what was queued went to the transport, or once `limit` passed, and waits for the
+    /// transport to close: the peer still gets the last chunks of a stream that ends with this side, such as a
+    /// session's output when its program ends.
+    package func close(flushingWithin limit: Duration) async {
+        let deadline = ContinuousClock.now + limit
+        while end == nil, ContinuousClock.now < deadline, !isFlushed {
+            try? await Task.sleep(for: Self.flushLook)
+        }
+        let transport = transport
+        finish(.closed)
+        // Waited for here, not in the background: the process may exit next.
+        await transport.close()
+    }
+
+    /// How often `close(flushingWithin:)` looks whether the queue went out.
+    private static let flushLook: Duration = .milliseconds(5)
+
+    private var isFlushed: Bool {
+        absorbOutbox()
+        return core.isIdle && !batchInFlight
+    }
+
     /// Waits until the connection ends.
     ///
     /// - Returns: Why it ended.
@@ -351,6 +375,8 @@ package actor FrameConnection {
     }
 
     private func takeBatch() -> [UInt8]? {
+        // Asked for the next batch: the one before is at the transport.
+        batchInFlight = false
         guard end == nil else { return nil }
         absorbOutbox()
         let now = elapsed()
@@ -363,6 +389,7 @@ package actor FrameConnection {
         }
         resumeWriters()
         scheduleTickIfNeeded()
+        batchInFlight = !batch.isEmpty
         return batch.isEmpty ? nil : batch
     }
 

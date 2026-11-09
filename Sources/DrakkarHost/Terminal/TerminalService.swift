@@ -46,6 +46,16 @@ struct TerminalService: CallService {
             return .value(Empty())
         case RPCMethod.terminalList.name:
             return .value(await terminals.list())
+        case RPCMethod.terminalSignal.name:
+            try await terminals.signal(try call.params(TerminalSignalParams.self))
+            return .value(Empty())
+        case RPCMethod.terminalForeground.name:
+            return .value(try await terminals.foreground(of: try call.params(TerminalForegroundParams.self).sessionId))
+        case RPCMethod.terminalPasteUpload.name:
+            let params = try call.params(TerminalPasteParams.self)
+            let bytes = try await call.upload(params.upload, atMost: TerminalPaste.limit)
+            let path = try await terminals.paste(bytes, named: params.name, into: params.sessionId)
+            return .value(TerminalPaste(path: path))
         default:
             throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: call.method)
         }

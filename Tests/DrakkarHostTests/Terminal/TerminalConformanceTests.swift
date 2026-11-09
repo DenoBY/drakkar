@@ -143,6 +143,116 @@ extension HostSuites {
             }
         }
 
+        @Test
+        func thisMacHasNoSessionToSignalLookIntoOrPasteInto() async throws {
+            // Kept: the engine in this process lives as long as its host.
+            let host = try HostKind.inProcess.start()
+            let client = try await connectedClient(of: host)
+            let absent = TerminalSessionID(rawValue: "absent")
+            await #expect(throws: HostError.notFound) {
+                try await client.call(.terminalSignal, TerminalSignalParams(sessionId: absent, signal: .interrupt))
+            }
+            await #expect(throws: HostError.notFound) {
+                try await client.call(.terminalForeground, TerminalForegroundParams(sessionId: absent))
+            }
+            await #expect(throws: HostError.notFound) { try await paste(Array("x".utf8), "a.png", absent, on: client) }
+        }
+
+        @Test
+        func pasteLargerThanTheLimitIsRefused() async throws {
+            // Kept: the engine in this process lives as long as its host.
+            let host = try HostKind.inProcess.start()
+            let client = try await connectedClient(of: host)
+            let file = [UInt8](repeating: 1, count: TerminalPaste.limit + 1)
+            await #expect(throws: HostError.refused(.tooLarge)) {
+                try await paste(file, "big.png", TerminalSessionID(rawValue: "absent"), on: client)
+            }
+            // The connection goes on: the rest of the upload did not stay in its window.
+            #expect(try await client.call(.terminalList, Empty()).isEmpty)
+        }
+
+        @Test(arguments: HostKind.runningSessions)
+        func foregroundNamesTheProgramTheShellStartedAndASignalStopsIt(kind: HostKind) async throws {
+            let client = try await connectedClient(of: try kind.start())
+            // Job control puts each command into a group of its own, in front; the shell takes the interrupt.
+            let script = "trap 'printf \"sh-int\\n\"' INT; set -m; read go; sleep 600; printf 'back\\n'; read again"
+            let id = try await open(["sh", "-c", script], on: client)
+            let screen = try await TerminalScreen.attach(id, resume: nil, size: Self.size, on: client)
+            let foreground = TerminalForegroundParams(sessionId: id)
+            #expect(await eventually { await (try? client.call(.terminalForeground, foreground)) == .prompt })
+            try screen.type("\r")
+            var running: TerminalForeground?
+            // Between its fork and its exec the program in front is still the shell's copy.
+            let sleeping = await eventually {
+                running = try? await client.call(.terminalForeground, foreground)
+                guard case .program(let program) = running else { return false }
+                return program.arguments == ["sleep", "600"]
+            }
+            #expect(sleeping, "\(String(describing: running))")
+            let interrupt = TerminalSignalParams(sessionId: id, signal: .interrupt)
+            _ = try await client.call(.terminalSignal, interrupt)
+            #expect(await eventually { screen.text.contains("back") })
+            #expect(await (try? client.call(.terminalForeground, foreground)) == .prompt)
+            // The shell took the interrupt and went on; a hangup ends it.
+            #expect(!screen.ended)
+            _ = try await client.call(.terminalSignal, TerminalSignalParams(sessionId: id, signal: .hangup))
+            #expect(await eventually { screen.ended })
+        }
+
+        @Test(arguments: HostKind.runningSessions)
+        func signalReachesTheSessionsProgram(kind: HostKind) async throws {
+            let client = try await connectedClient(of: try kind.start())
+            let script = "trap 'printf \"got-%s\\n\" term; exit 0' TERM; printf 'ready\\n'; while :; do sleep 1; done"
+            let id = try await open(["sh", "-c", script], on: client)
+            let screen = try await TerminalScreen.attach(id, resume: nil, size: Self.size, on: client)
+            #expect(await eventually { screen.text.contains("ready") })
+            _ = try await client.call(.terminalSignal, TerminalSignalParams(sessionId: id, signal: .terminate))
+            #expect(await eventually { screen.ended })
+            #expect(screen.text.contains("got-term"))
+            await #expect(throws: HostError.notFound) {
+                try await client.call(.terminalSignal, TerminalSignalParams(sessionId: id, signal: .kill))
+            }
+        }
+
+        @Test(arguments: HostKind.runningSessions)
+        func pastedFileLiesInTheSessionsFolderUntilTheSessionEnds(kind: HostKind) async throws {
+            let client = try await connectedClient(of: try kind.start())
+            let id = try await open(["sh", "-c", "read path; cat \"$path\"; printf '\\n'; exec cat"], on: client)
+            let screen = try await TerminalScreen.attach(id, resume: nil, size: Self.size, on: client)
+            let first = try await paste(Array("pasted-bytes".utf8), "Screen Shot 1.png", id, on: client)
+            let second = try await paste(Array("again".utf8), "Screen Shot 1.png", id, on: client)
+            #expect(first.hasSuffix("/sessions/\(id)/1/Screen_Shot_1.png"))
+            #expect(second.hasSuffix("/sessions/\(id)/2/Screen_Shot_1.png"))
+            try screen.type(first + "\r")
+            #expect(await eventually { screen.text.contains("pasted-bytes") })
+
+            _ = try await client.call(.terminalClose, TerminalCloseParams(sessionId: id))
+            #expect(
+                await eventually {
+                    await (try? client.call(.terminalList, Empty()))?.contains { $0.sessionId == id } == false
+                }
+            )
+            // The daemon removed the session's files as it saw the session end.
+            let check = try await open(
+                ["sh", "-c", "test -e '\(first)' && echo kept || echo gone; exec cat"],
+                on: client
+            )
+            let after = try await TerminalScreen.attach(check, resume: nil, size: Self.size, on: client)
+            #expect(await eventually { after.text.contains("gone") || after.text.contains("kept") })
+            #expect(after.text.contains("gone"))
+            _ = try await client.call(.terminalClose, TerminalCloseParams(sessionId: check))
+            await #expect(throws: HostError.notFound) { try await paste(Array("x".utf8), "a.png", id, on: client) }
+        }
+
+        func paste(_ bytes: [UInt8], _ name: String, _ session: TerminalSessionID, on client: HostClient)
+            async throws -> String
+        {
+            try await client.call(uploading: bytes) { stream in
+                (RPCMethod.terminalPasteUpload, TerminalPasteParams(sessionId: session, name: name, upload: stream))
+            }
+            .path
+        }
+
         @Test(arguments: HostKind.runningSessions)
         func sessionOfAProgramThatEndsEndsItsStream(kind: HostKind) async throws {
             let client = try await connectedClient(of: try kind.start())
@@ -153,6 +263,16 @@ extension HostSuites {
             #expect(screen.text.contains("bye"))
             await #expect(throws: HostError.notFound) {
                 try await client.call(.terminalResize, TerminalResizeParams(sessionId: id, size: Self.size))
+            }
+            if case .linuxStdio(let name) = kind {
+                // The daemon reaps the sessions it starts: none stays a zombie of its.
+                let zombies =
+                    "for s in /proc/[0-9]*/status; do grep -q '^State:.Z' \"$s\" 2>/dev/null"
+                    + " && grep -q '^Name:.drakkar-host' \"$s\" && echo \"$s\"; done; true"
+                let machine = try LinuxMachines.require(name)
+                #expect(await eventually(looks: 100, every: .milliseconds(100)) {
+                    (try? await machine.run(zombies))?.output.isEmpty == true
+                })
             }
         }
     }

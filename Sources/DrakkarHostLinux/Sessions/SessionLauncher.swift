@@ -1,5 +1,11 @@
 import Logging
 
+#if canImport(Musl)
+    import Musl
+#elseif canImport(Glibc)
+    import Glibc
+#endif
+
 /// Starts a session in the background: under the user's systemd in a transient scope of its own, else as a
 /// process of its own session.
 ///
@@ -25,16 +31,20 @@ package enum SessionLauncher {
         command.detach = false
         let id = command.id
         let session = [own, "session"] + command.arguments
+        let started: pid_t
         switch await userSystemd() {
         case .available(let systemdRun):
-            _ = try Spawn.start(
+            started = try Spawn.start(
                 [systemdRun, "--user", "--scope", "--collect", "--unit=drakkar-session-\(id)", "--"] + session,
                 environment: environment
             )
         case .unavailable(let reason):
             logger.info("Session \(id) starts without a scope of its own: \(reason).")
-            _ = try Spawn.start(session, environment: environment)
+            started = try Spawn.start(session, environment: environment)
         }
+        // The session is the starter's child to its end (systemd-run --scope becomes it): unreaped, it would stay
+        // a zombie of the daemon's.
+        Task { _ = await Spawn.exit(of: started) }
     }
 
     /// `drakkar-host session <id> --detach … -- <program…>`: starts the session as the daemon does, and returns.

@@ -90,6 +90,9 @@ package struct ConnectionCore: Sendable {
     /// Whether the queued control frames outgrew their bound: the connection is to end.
     package var isOverloaded: Bool { queue.isOverloaded }
 
+    /// Whether nothing waits to be sent.
+    package var isIdle: Bool { queue.isEmpty }
+
     /// Counted bytes of a stream queued and not yet sent.
     package func queuedBytes(of stream: UInt32) -> Int {
         queue.queuedBytes(of: stream)

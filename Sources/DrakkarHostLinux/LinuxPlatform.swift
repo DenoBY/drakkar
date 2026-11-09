@@ -84,6 +84,20 @@ private struct NoTerminals: HostTerminals {
     func list() async -> [TerminalSessionInfo] {
         []
     }
+
+    func signal(_ params: TerminalSignalParams) async throws(HostError) {
+        throw .notFound
+    }
+
+    func foreground(of session: TerminalSessionID) async throws(HostError) -> TerminalForeground {
+        throw .notFound
+    }
+
+    func paste(_ bytes: [UInt8], named name: String, into session: TerminalSessionID) async throws(HostError)
+        -> String
+    {
+        throw .notFound
+    }
 }
 
 private struct LinuxLog: HostLog {

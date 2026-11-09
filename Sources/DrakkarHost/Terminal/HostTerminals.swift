@@ -30,6 +30,27 @@ package protocol HostTerminals: Sendable {
 
     /// The sessions that run.
     func list() async -> [TerminalSessionInfo]
+
+    /// Sends a signal to the program in front of a session's terminal and to the session's own program.
+    ///
+    /// - Throws: `HostError.notFound` for a session that does not run.
+    func signal(_ params: TerminalSignalParams) async throws(HostError)
+
+    /// What runs in front of a session's terminal.
+    ///
+    /// - Throws: `HostError.notFound` for a session that does not run.
+    func foreground(of session: TerminalSessionID) async throws(HostError) -> TerminalForeground
+
+    /// Puts a file into the session's folder, for its program to read.
+    ///
+    /// - Parameters:
+    ///   - bytes: The file's contents.
+    ///   - name: The name the client gave it.
+    ///   - session: The session.
+    /// - Returns: The file's path on the host.
+    /// - Throws: `HostError.notFound` for a session that does not run, `internal` when the file cannot be written.
+    func paste(_ bytes: [UInt8], named name: String, into session: TerminalSessionID) async throws(HostError)
+        -> String
 }
 
 /// A session's output for one attached client.
@@ -70,5 +91,19 @@ package struct DirectTerminals: HostTerminals {
 
     package func list() async -> [TerminalSessionInfo] {
         []
+    }
+
+    package func signal(_ params: TerminalSignalParams) async throws(HostError) {
+        throw .notFound
+    }
+
+    package func foreground(of session: TerminalSessionID) async throws(HostError) -> TerminalForeground {
+        throw .notFound
+    }
+
+    package func paste(_ bytes: [UInt8], named name: String, into session: TerminalSessionID) async throws(HostError)
+        -> String
+    {
+        throw .notFound
     }
 }

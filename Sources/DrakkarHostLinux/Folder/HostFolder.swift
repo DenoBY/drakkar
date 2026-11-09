@@ -123,6 +123,16 @@ package struct HostFolder: Sendable {
         return state
     }
 
+    /// This machine's folder of what its sessions are given, `machines/<machineKey>/sessions/`, which holds a
+    /// folder per session, such as for the files a client pastes; created here.
+    ///
+    /// - Throws: `HostFolderError.unwritable` when it cannot be created or is not the user's own.
+    package func sessionFilesFolder() throws(HostFolderError) -> String {
+        let sessions = try machineFolder() + "/sessions"
+        try Self.makeDirectory(sessions)
+        return sessions
+    }
+
     /// The folder of this machine's sockets and their lock, which this creates with its `sessions` subfolder.
     ///
     /// It is `run/` in the machine's folder, unless the home is too long for socket paths there: then the user's

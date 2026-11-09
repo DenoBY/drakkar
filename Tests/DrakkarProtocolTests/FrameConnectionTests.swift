@@ -144,6 +144,19 @@ struct FrameConnectionTests {
         await #expect(throws: InboundStream.Interruption.connectionEnded) { try await reading.value }
     }
 
+    @Test func closeThatFlushesSendsWhatWasQueuedFirst() async throws {
+        let (host, client) = await connectionPair()
+        let stream = await client.inboundStream(1)
+        let reading = Task { try await readAll(stream) }
+        // More than the first window: the last chunks wait for the client's credits.
+        for index in 0..<64 {
+            try host.send(chunk(1, index, flags: index == 63 ? .end : []))
+        }
+        await host.close(flushingWithin: .seconds(30))
+        #expect(try await reading.value == 64 * 32 * 1024)
+        #expect(await host.ended() == .closed)
+    }
+
     @Test func streamedAnswerCancelledBeforeItsEndIsCancelled() async throws {
         let (host, client) = await connectionPair()
         let stream = await client.inboundStream(1)

@@ -246,6 +246,18 @@ final class PlayedTerminals: HostTerminals {
     func list() async -> [TerminalSessionInfo] {
         []
     }
+
+    func signal(_ params: TerminalSignalParams) async throws(HostError) {}
+
+    func foreground(of session: TerminalSessionID) async throws(HostError) -> TerminalForeground {
+        .prompt
+    }
+
+    func paste(_ bytes: [UInt8], named name: String, into session: TerminalSessionID) async throws(HostError)
+        -> String
+    {
+        throw .notFound
+    }
 }
 
 private struct PlayedFeed: TerminalFeed {

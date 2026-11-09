@@ -17,6 +17,7 @@ actor SessionSupervisor {
     }
 
     private let folder: String
+    private let files: String?
     private let logger: Logger
     private var sessions: [SessionID: Session] = [:]
     private var ended: @Sendable () async -> Void = {}
@@ -26,9 +27,12 @@ actor SessionSupervisor {
 
     /// - Parameters:
     ///   - folder: The sessions' folder, `<run folder>/sessions`.
+    ///   - files: The folder of what the sessions are given, a folder per session (`HostFolder.sessionFilesFolder`),
+    ///     which goes when the session does; `nil` when there is none.
     ///   - logger: Where the sessions met and ended are told.
-    init(folder: String, logger: Logger) {
+    init(folder: String, files: String?, logger: Logger) {
         self.folder = folder
+        self.files = files
         self.logger = logger
     }
 
@@ -66,12 +70,41 @@ actor SessionSupervisor {
                 logger.error("Session \(id) does not answer on its socket.")
             }
         }
+        removeFilesOfEndedSessions()
     }
 
     private func forget(_ id: SessionID) async {
-        guard sessions.removeValue(forKey: id) != nil else { return }
+        guard let session = sessions.removeValue(forKey: id) else { return }
         logger.info("Session \(id) ended.")
+        removeFiles(of: id)
+        // The session closes its connection a moment before its process ends, and until then its version runs.
+        let clock = ContinuousClock()
+        let deadline = clock.now + Self.exitWait
+        while POSIX.isRunning(session.hello.pid), clock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(20))
+        }
         await ended()
+    }
+
+    /// How long the daemon waits for an ended session's process to go before it looks at what still runs.
+    static let exitWait: Duration = .seconds(5)
+
+    /// Removes the files of the sessions whose sockets are gone: they ended while no daemon ran.
+    private func removeFilesOfEndedSessions() {
+        guard let files else { return }
+        for name in POSIX.names(in: files) {
+            guard let id = SessionID(name), sessions[id] == nil, access(folder + "/" + name + ".sock", F_OK) != 0
+            else { continue }
+            removeFiles(of: id)
+        }
+    }
+
+    private func removeFiles(of id: SessionID) {
+        guard let files else { return }
+        let path = files + "/" + id.rawValue
+        if !POSIX.removeTree(path), errno != ENOENT {
+            logger.error("The files of session \(id) cannot be removed: \(SystemError("rmdir", path: path))")
+        }
     }
 
     /// The link to a session the daemon met, `nil` for one it did not.
