@@ -1,8 +1,9 @@
 import DrakkarModel
 import Foundation
 
-/// Where the hook server hands the hooks and status lines of the agents: this Mac's host, which reads them as a
-/// server's host reads its agents' and tells their events to the clients that follow its `agents` topic.
+/// Where the hook server hands the hooks, status lines and new copies of the agents: this Mac's host, which reads
+/// them as a server's host reads its agents' and tells their events to the clients that follow its `agents` topic,
+/// and fills the copies.
 package protocol HookReceiver: Sendable {
     /// Reads a hook of an agent.
     ///
@@ -23,4 +24,11 @@ package protocol HookReceiver: Sendable {
 
     /// Forgets what the hooks told of the session `session`, whose process is gone without telling.
     func forget(session: String) async
+
+    /// Gives an agent's copy its agent's `worktree-create` hook made or reused the synced and copied files of the
+    /// workspace it was made from; the hook waits until it returns, and cancellation stops the copy.
+    ///
+    /// - Returns: False when it did nothing for the copy, such as for a folder that is no such copy or links that
+    ///   failed: the hook then links the agent's own files itself.
+    func fillAgentCopy(_ post: AgentCopyPost) async -> Bool
 }

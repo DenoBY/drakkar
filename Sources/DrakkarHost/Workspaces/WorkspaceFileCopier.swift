@@ -86,7 +86,7 @@ struct WorkspaceFileCopier: Sendable {
     ///   - project: The folder they are copied from.
     ///   - workspace: The folder they are copied into.
     ///   - progress: Called at most every 100 ms and once at the end.
-    /// - Returns: What was copied and what failed.
+    /// - Returns: What was copied and what failed; cancellation stops the copy after the file it is on.
     @concurrent
     func copy(
         paths: [String],
@@ -96,6 +96,7 @@ struct WorkspaceFileCopier: Sendable {
     ) async -> Result {
         var tally = CopyTally(root: project, report: progress)
         for path in paths {
+            if Task.isCancelled { break }
             Self.copy(path, from: project, to: workspace, tally: &tally, platform: platform)
         }
         progress?(tally.progress)
@@ -253,6 +254,7 @@ struct WorkspaceFileCopier: Sendable {
         }
         let failuresBefore = tally.failures.count
         let failure = platform.copy(source, to: destination.path(percentEncoded: false)) { event in
+            if Task.isCancelled { return .stop }
             switch event {
             case .folder(let folder):
                 // An agent's worktree under a copied `.claude/` would be a second checkout sharing the git data.
@@ -268,8 +270,8 @@ struct WorkspaceFileCopier: Sendable {
                 return .skip
             }
         }
-        // The events have named the files that failed inside a folder already.
-        if let failure, tally.failures.count == failuresBefore {
+        // The events have named the files that failed inside a folder already; a cancelled copy failed nothing.
+        if let failure, !Task.isCancelled, tally.failures.count == failuresBefore {
             tally.fail(relative, reason: FileFailure.text(errno: failure))
         }
     }

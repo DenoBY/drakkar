@@ -53,11 +53,11 @@ package struct HookEndpoint: Codable, Hashable, Sendable {
 
 /// The daemon's listener for the agents' hooks, HTTP/1 on 127.0.0.1.
 ///
-/// `POST /hook` and `POST /statusline` with the token go to the engine (`HostEngine.receiveHook`); a request
-/// without the token gets 403, any other route 404 (MCP and the waits of the Mac's hook server are not served
-/// on a server yet). Any local process can connect, so a connection is closed after ``idleTimeout`` without a
-/// byte, at most ``connectionLimit`` are open at once, headers are limited to ``headerLimit`` bytes and a body to
-/// ``bodyLimit``.
+/// `POST /hook`, `POST /statusline` and `POST /copy` with the token go to the engine (`HostEngine.receiveHook`); a
+/// request without the token gets 403, any other route 404 (MCP and the waits of the Mac's hook server are not
+/// served on a server yet). Any local process can connect, so a connection is closed after ``idleTimeout`` without
+/// a byte while its request is read, at most ``connectionLimit`` are open at once, headers are limited to
+/// ``headerLimit`` bytes and a body to ``bodyLimit``.
 package final class HookListener: Sendable {
     /// How long a connection may stay silent.
     static let idleTimeout = TimeAmount.seconds(10)
@@ -199,6 +199,8 @@ private final class HookRequests: ChannelInboundHandler {
     /// What the request in progress gets: a status of its own, or the engine's answer to it.
     private var outcome: Outcome?
     private var body: [UInt8] = []
+    /// True once the request is read whole and handed on, until its answer is written.
+    private var answering = false
 
     private enum Outcome {
         case status(HTTPResponseStatus)
@@ -211,7 +213,8 @@ private final class HookRequests: ChannelInboundHandler {
     }
 
     func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
-        if event is IdleStateHandler.IdleStateEvent {
+        // A request read whole waits for its answer, which a copy into an agent's copy takes minutes to give.
+        if event is IdleStateHandler.IdleStateEvent, !answering {
             context.close(promise: nil)
         } else {
             context.fireUserInboundEventTriggered(event)
@@ -253,6 +256,7 @@ private final class HookRequests: ChannelInboundHandler {
             case .serve(let route, let agent, let agentID):
                 let request = HookRequest(route: route, agent: agent, agentID: agentID, body: body)
                 body = []
+                answering = true
                 let serve = serve
                 let bound = NIOLoopBound((self, context), eventLoop: context.eventLoop)
                 let loop = context.eventLoop

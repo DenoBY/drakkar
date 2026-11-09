@@ -72,10 +72,6 @@ final class RecordingHookServer: HookServer {
         await server.provideFlowChecks(provider)
     }
 
-    func provideAgentCopyFiles(_ provider: @escaping AgentCopyFilesProvider) async {
-        await server.provideAgentCopyFiles(provider)
-    }
-
     func provideWorkspaceReports(_ provider: @escaping WorkspaceReportsProvider) async {
         await server.provideWorkspaceReports(provider)
     }

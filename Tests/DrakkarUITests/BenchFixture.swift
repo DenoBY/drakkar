@@ -349,4 +349,6 @@ private struct UnheardHooks: HookReceiver {
     func receiveStatusLine(_ body: Data, of agent: AgentKind, agentID: String?) async {}
 
     func forget(session: String) async {}
+
+    func fillAgentCopy(_ post: AgentCopyPost) async -> Bool { false }
 }

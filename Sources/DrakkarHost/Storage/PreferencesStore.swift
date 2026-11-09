@@ -142,6 +142,13 @@ actor PreferencesStore {
         return loaded
     }
 
+    /// Returns the entry of the project at `root`, under whichever path it is named; an empty one for a project
+    /// with none.
+    func entry(for root: URL) async -> ProjectPreferences {
+        let key = key(of: root)
+        return await load().last { self.key(of: $0.root) == key } ?? ProjectPreferences(root: root)
+    }
+
     /// Lays `change` over its project's entry and keeps them all.
     ///
     /// - Throws: When the changed entry does not decode.

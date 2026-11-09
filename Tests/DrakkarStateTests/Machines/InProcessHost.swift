@@ -70,4 +70,8 @@ final class EngineHookRelay: HookReceiver, Sendable {
     func forget(session: String) async {
         await engine.withLock({ $0 })?.forgetAgentSession(session)
     }
+
+    func fillAgentCopy(_ post: AgentCopyPost) async -> Bool {
+        await engine.withLock({ $0 })?.fillAgentCopy(post) ?? false
+    }
 }

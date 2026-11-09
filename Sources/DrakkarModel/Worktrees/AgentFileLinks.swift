@@ -1,7 +1,3 @@
-import DrakkarModel
-import Foundation
-import os
-
 /// Gives an agent copy links to the synced files (``WorkspaceCopyList/syncedRoots``) the project keeps out
 /// of git in the checkout it is made from, so the subagent's edits land there at once.
 ///
@@ -14,10 +10,8 @@ import os
 /// parent's ignored folder with the link, losing what it held. So a root gets a link only when git's
 /// ignore rules in the copy hide the link itself (`.claude` or `/.claude`, not the folder-only
 /// `.claude/`); Drakkar writes no `info/exclude` line for it. Such a root is cloned instead
-/// (``LocalWorkspaceFileTools``); without Drakkar the copy has no such root, as in plain Claude Code.
-enum AgentFileLinks {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
-
+/// (the host's `AgentCopyFiller`); without Drakkar the copy has no such root, as in plain Claude Code.
+package enum AgentFileLinks {
     /// `link_agent_files <parent> <new copy> <root>...`: never fails; prints on stdout, each followed by
     /// a NUL, the roots it took back because git would see the link.
     ///
@@ -29,7 +23,7 @@ enum AgentFileLinks {
     /// its gitdir) gets none either: a link beside its own files would look like an edit on both sides of
     /// the carry. A root inside a folder, such as `docs/private`, gets the folders above it, unless one of
     /// them is a link in the copy: the link would land outside it.
-    static let shellFunction = #"""
+    package static let shellFunction = #"""
         link_agent_files() {
           al_parent=$(cd "$1" 2>/dev/null && pwd -P) || return 0
           al_copy=$(cd "$2" 2>/dev/null && pwd -P) || return 0
@@ -75,46 +69,4 @@ enum AgentFileLinks {
           printf '%s\0' "$1"
         }
         """#
-
-    /// Runs ``shellFunction`` for an agent copy.
-    ///
-    /// - Parameters:
-    ///   - parent: The checkout the copy was made from.
-    ///   - copy: The agent copy.
-    ///   - roots: The paths to link, normalized (``WorkspaceCopyList/syncedRoots``); passed as arguments,
-    ///     never written into the script.
-    ///   - runner: Runs `/bin/sh`.
-    /// - Returns: The roots not linked because git would see the link; `nil` when the script failed or
-    ///   timed out, and some roots may have no link.
-    @concurrent
-    static func link(parent: URL, copy: URL, roots: [String], runner: any ProcessRunner) async -> [String]? {
-        // A glob or a step out of the checkout is no path to link.
-        let roots = roots.map(WorkspaceCopyList.normalizedPath).filter(WorkspaceCopyList.namesOnePath)
-        guard !roots.isEmpty else { return [] }
-        let script = shellFunction + "\nlink_agent_files \"$@\"\n"
-        do {
-            let result = try await runner.run(
-                ProcessRequest(
-                    executable: "/bin/sh",
-                    arguments: [
-                        "-c", script, "sh", parent.path(percentEncoded: false), copy.path(percentEncoded: false),
-                    ] + roots,
-                    environment: ["GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"],
-                    timeout: .seconds(60)
-                )
-            )
-            if !result.stderrText.isEmpty {
-                log.info("Linking synced files: \(result.stderrText, privacy: .private)")
-            }
-            // The function never fails: another status is the shell's own failure.
-            guard result.succeeded else {
-                log.error("Linking synced files failed with status \(result.status)")
-                return nil
-            }
-            return result.stdoutText.split(separator: "\0").map(String.init).filter(roots.contains)
-        } catch {
-            log.error("Linking synced files failed: \(error.localizedDescription, privacy: .private)")
-            return nil
-        }
-    }
 }

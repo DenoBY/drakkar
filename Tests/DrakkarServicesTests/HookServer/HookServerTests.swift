@@ -224,20 +224,21 @@ struct HookServerTests {
     }
 
     @Test(
-        "A copy reaches the provider with its path, pane and reuse; the empty reply waits for it, and no event comes out"
+        "A copy reaches the host with its path and reuse; the empty reply waits for it, and no event comes out"
     )
     func agentCopy() async throws {
         let receiver = RecordingHookReceiver()
         let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
-        let seen = Mutex<[AgentCopyRequest]>([])
+        let seen = Mutex<[AgentCopyPost]>([])
         let finished = Mutex(false)
-        let hooks: any HookServer = server
-        await hooks.provideAgentCopyFiles { request in
-            seen.withLock { $0.append(request) }
-            try? await Task.sleep(for: .milliseconds(200))
-            finished.withLock { $0 = true }
-            return true
+        receiver.fill.withLock {
+            $0 = { post in
+                seen.withLock { $0.append(post) }
+                try? await Task.sleep(for: .milliseconds(200))
+                finished.withLock { $0 = true }
+                return true
+            }
         }
         let body = Data(#"{"copy":"/agents/ws 1/agent-a1","reused":true}"#.utf8)
         let (status, reply) = try await post(body, to: endpoint, token: "t0k", route: .copy)
@@ -245,7 +246,7 @@ struct HookServerTests {
         #expect(reply.isEmpty)
         #expect(finished.withLock { $0 })
         let copy = URL(filePath: "/agents/ws 1/agent-a1", directoryHint: .isDirectory)
-        let expected = AgentCopyRequest(agentID: "pane-1", copy: copy, reused: true)
+        let expected = AgentCopyPost(copy: copy, reused: true)
         #expect(seen.withLock { $0 } == [expected])
 
         // A real hook after it is the first event: the copy never reached the stream.
@@ -255,17 +256,18 @@ struct HookServerTests {
         await server.stop()
     }
 
-    @Test("A copy Drakkar did nothing for is 404, one before a provider is set 503: the hook links itself")
+    @Test("A copy Drakkar did nothing for is 404: the hook links itself")
     func agentCopyNotDone() async throws {
         let receiver = RecordingHookReceiver()
         let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         let body = Data(#"{"copy":"/tmp/agent-a1"}"#.utf8)
-        #expect(try await post(body, to: endpoint, token: "t0k", route: .copy).0 == 503)
-        let seen = Mutex<[AgentCopyRequest]>([])
-        await server.provideAgentCopyFiles { request in
-            seen.withLock { $0.append(request) }
-            return false
+        let seen = Mutex<[AgentCopyPost]>([])
+        receiver.fill.withLock {
+            $0 = { post in
+                seen.withLock { $0.append(post) }
+                return false
+            }
         }
         #expect(try await post(body, to: endpoint, token: "t0k", route: .copy).0 == 404)
         #expect(seen.withLock { $0.map(\.reused) } == [false])
@@ -283,13 +285,15 @@ struct HookServerTests {
         let endpoint = try await server.start()
         let stopped = Mutex(false)
         // The copy outlasts the hang guard: only the server's own deadline answers the request.
-        await server.provideAgentCopyFiles { _ in
-            do {
-                try await Task.sleep(for: .seconds(3600))
-            } catch {
-                stopped.withLock { $0 = true }
+        receiver.fill.withLock {
+            $0 = { _ in
+                do {
+                    try await Task.sleep(for: .seconds(3600))
+                } catch {
+                    stopped.withLock { $0 = true }
+                }
+                return true
             }
-            return true
         }
         let body = Data(#"{"copy":"/tmp/agent-a1"}"#.utf8)
         #expect(try await post(body, to: endpoint, token: "t0k", route: .copy).0 == 202)
@@ -303,9 +307,11 @@ struct HookServerTests {
         let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         let asked = Mutex(0)
-        await server.provideAgentCopyFiles { _ in
-            asked.withLock { $0 += 1 }
-            return true
+        receiver.fill.withLock {
+            $0 = { _ in
+                asked.withLock { $0 += 1 }
+                return true
+            }
         }
         let good = Data(#"{"copy":"/tmp/agent-a1"}"#.utf8)
         #expect(try await post(good, to: endpoint, token: "wrong", route: .copy).0 == 401)

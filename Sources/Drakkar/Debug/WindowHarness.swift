@@ -2105,8 +2105,6 @@ private final class DemoWorkspaceFiles: WorkspaceFileTools {
 
     func drakkarFolder(in project: URL) async -> DrakkarFolderFiles { DrakkarFolderFiles() }
 
-    func copyIntoAgentCopy(_ request: AgentCopyFiles) async throws -> CopiedFiles { CopiedFiles() }
-
     private static func exists(_ name: String, in project: URL) -> Bool {
         FileManager.default.fileExists(atPath: project.appending(path: name).path(percentEncoded: false))
     }

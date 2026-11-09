@@ -216,7 +216,7 @@ struct AgentFileCopiesTests {
         #expect(Self.isFolder(".claude/agents", in: path))
         #expect(repo.read("CLAUDE.md", in: path) == Self.instructions)
         #expect(Self.isFolder(".claude/skills", in: path))
-        #expect(!WorkspaceCopier.passesThroughLink(".claude/skills/build/SKILL.md", in: path))
+        #expect(!WorkspaceFileCopier.passesThroughLink(".claude/skills/build/SKILL.md", in: path))
         Self.expectMainIntact(repo)
     }
 

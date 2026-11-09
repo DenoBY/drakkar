@@ -44,6 +44,8 @@ package actor HostEngine {
     private var journal: EventJournal
     /// The agents of the machine as their hooks tell, for the `agents` topic.
     private var agents = HostAgents()
+    /// Gives the agents' copies the files of their workspaces.
+    private nonisolated let agentCopies: AgentCopyFiller
 
     /// How long a daemon that gave way waits for its caller to hang up on the answer before it ends anyway.
     static let hangUpWait: Duration = .seconds(10)
@@ -89,6 +91,8 @@ package actor HostEngine {
         let probes: [AgentKind: any AgentCopyProbe] = [
             .claude: ClaudeCopyProbe(home: claude, processStart: { platform.processStart(of: $0) })
         ]
+        let preferences = PreferencesStore(backing: storage.preferences, folderName: platform.folderName(ofRealPath:))
+        agentCopies = AgentCopyFiller(git: git, platform: platform, agents: agents, preferences: preferences)
         var services: [any CallService] = [
             GitService(git: git),
             FilesService(files: files, watcher: platform.watcher, watches: Watches()),
@@ -106,9 +110,7 @@ package actor HostEngine {
             BacklogService(
                 files: ProjectFileStore(folder: storage.folder(named: BacklogFile.folderName), log: platform.log)
             ),
-            PreferencesService(
-                store: PreferencesStore(backing: storage.preferences, folderName: platform.folderName(ofRealPath:))
-            ),
+            PreferencesService(store: preferences),
             SessionsService(
                 sessions: ClaudeSessions(
                     home: claude,
@@ -453,11 +455,49 @@ package actor HostEngine {
 
     // MARK: - Agents
 
-    /// Reads a hook of an agent on this machine and tells the subscribers of `agents` what it changed.
+    /// Answers a request of an agent on this machine to its host's hook listener: reads a hook or a status line and
+    /// tells the subscribers of `agents` what it changed, or fills an agent's copy (``fillAgentCopy(_:)``).
     ///
-    /// - Returns: The answer to the agent: 400 for a body that is not the route's.
-    package func receiveHook(_ request: HookRequest) -> HookAnswer {
-        readHook(request).answer
+    /// - Parameters:
+    ///   - request: The request, its token checked.
+    ///   - copyDeadline: How long a copy into an agent's copy may take before the answer is 202 and the copy stops.
+    /// - Returns: The answer to the agent: 400 for a body that is not the route's; for a copy 200 once it is
+    ///   filled, 404 when the engine did nothing for it, so its hook links the agent's files itself.
+    package func receiveHook(_ request: HookRequest, copyDeadline: Duration = AgentCopyPost.deadline) async
+        -> HookAnswer
+    {
+        guard request.route == .copy else { return readHook(request).answer }
+        guard let post = AgentCopyPost(json: request.body) else { return .badRequest }
+        return await withTaskGroup(of: HookAnswer?.self) { group in
+            group.addTask { await self.fillAgentCopy(post) ? .empty : .notFound }
+            group.addTask {
+                try? await Task.sleep(for: copyDeadline)
+                return Task.isCancelled ? nil : .accepted
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first ?? .accepted
+        }
+    }
+
+    /// Gives an agent's copy, which the agent's `worktree-create` hook just made or reused, the synced and copied
+    /// files of the workspace it was made from, by the lists of its project on this machine. What is not copied
+    /// goes to the log, and the copy goes on without it.
+    ///
+    /// - Returns: False, nothing done, for a folder that is not such a copy, or synced files that could not be
+    ///   linked: the hook then links the agent's own files itself.
+    package nonisolated func fillAgentCopy(_ post: AgentCopyPost) async -> Bool {
+        let log = platform.log
+        do {
+            let result = try await agentCopies.fill(post.copy, reused: post.reused)
+            for failure in result.failures {
+                log.error("Not copied into an agent's copy", detail: "\(failure.path): \(failure.reason)")
+            }
+            return true
+        } catch {
+            log.error("Nothing given to an agent's copy", detail: String(describing: error))
+            return false
+        }
     }
 
     /// Reads a hook of an agent on this machine, tells the subscribers of `agents` what it changed, and returns

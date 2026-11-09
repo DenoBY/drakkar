@@ -15,6 +15,9 @@ package struct HookRequest: Sendable {
         case hook = "/hook"
         /// A status line's input.
         case statusLine = "/statusline"
+        /// An agent's copy its `worktree-create` hook made, for the files of its workspace (``AgentCopyPost``): no
+        /// hook of the agent, nothing ``HostAgents`` reads.
+        case copy = "/copy"
     }
 
     package var route: Route
@@ -39,7 +42,10 @@ package struct HookAnswer: Sendable, Hashable {
     package var body: [UInt8]
 
     package static let empty = HookAnswer(status: 200, body: [])
+    /// Work that goes on past its deadline, such as a copy into an agent's copy.
+    package static let accepted = HookAnswer(status: 202, body: [])
     package static let badRequest = HookAnswer(status: 400, body: [])
+    package static let notFound = HookAnswer(status: 404, body: [])
 }
 
 /// What reading a hook told: the answer to the agent and the events published.
@@ -95,7 +101,7 @@ struct HostAgents {
         var log: AgentHookLog?
     }
 
-    /// Reads a hook, `nil` when its body is not one of its agent's.
+    /// Reads a hook, `nil` when its body is not one of its agent's or the route is no hook's.
     mutating func read(_ request: HookRequest, at now: Date) -> Reading? {
         let kind = readers[request.agent] == nil ? AgentKind.defaultAgent : request.agent
         guard var reader = readers[kind] else { return nil }
@@ -103,6 +109,7 @@ struct HostAgents {
         switch request.route {
         case .hook: return readHook(request, with: &reader, at: now)
         case .statusLine: return readStatusLine(request, with: &reader, at: now)
+        case .copy: return nil
         }
     }
 

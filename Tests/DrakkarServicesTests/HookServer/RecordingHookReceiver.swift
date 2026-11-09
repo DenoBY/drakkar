@@ -5,7 +5,7 @@ import Synchronization
 @testable import DrakkarServices
 
 /// A receiver that reads the hooks as this Mac's host does, with the model's translator, and keeps their events,
-/// the status lines and the sessions forgotten.
+/// the status lines and the sessions forgotten; it fills the agents' copies as a test says.
 final class RecordingHookReceiver: HookReceiver, Sendable {
     /// Reads a hook's body into the event it tells: `nil` for a body that is not a hook, `.some(nil)` for one
     /// Drakkar does not follow.
@@ -16,6 +16,8 @@ final class RecordingHookReceiver: HookReceiver, Sendable {
     private let read: Read
     let statusLines = Mutex<[Data]>([])
     let forgotten = Mutex<[String]>([])
+    /// Fills the agents' copies posted to `/copy`; without it nothing is done for them.
+    let fill = Mutex<(@Sendable (AgentCopyPost) async -> Bool)?>(nil)
 
     /// Reads Claude Code's hooks with one translator, as the host does.
     convenience init() {
@@ -45,5 +47,10 @@ final class RecordingHookReceiver: HookReceiver, Sendable {
 
     func forget(session: String) async {
         forgotten.withLock { $0.append(session) }
+    }
+
+    func fillAgentCopy(_ post: AgentCopyPost) async -> Bool {
+        guard let fill = fill.withLock({ $0 }) else { return false }
+        return await fill(post)
     }
 }

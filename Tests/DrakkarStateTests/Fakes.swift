@@ -966,8 +966,6 @@ struct FakeWorkspaceFiles: WorkspaceFileTools {
     func notCopied(in project: URL, copy: [String]) async -> [NotCopiedEntry] { entries }
 
     func drakkarFolder(in project: URL) async -> DrakkarFolderFiles { DrakkarFolderFiles() }
-
-    func copyIntoAgentCopy(_ request: AgentCopyFiles) async throws -> CopiedFiles { CopiedFiles() }
 }
 
 /// Files and folders that exist, by normalized path.
@@ -1094,8 +1092,7 @@ struct Harness {
                 // Real git: the fake one sees no files, and these tools read what git sees on the disk.
                 workspaceFiles: workspaceFiles
                     ?? LocalWorkspaceFileTools(
-                        runner: SystemProcessRunner(),
-                        git: CLIGitClient(runner: SystemProcessRunner()),
+                                                git: CLIGitClient(runner: SystemProcessRunner()),
                         settings: WorkspaceSettingsDisk(
                             log: SilentLog(),
                             git: CLIGitClient(runner: SystemProcessRunner())

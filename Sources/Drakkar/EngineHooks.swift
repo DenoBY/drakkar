@@ -4,7 +4,7 @@ import DrakkarServices
 import Foundation
 
 /// This Mac's host as the hook server's receiver: the engine reads the agents' hooks and status lines as a
-/// server's daemon has it read its own, and tells their events on its `agents` topic.
+/// server's daemon has it read its own, tells their events on its `agents` topic, and fills the agents' copies.
 struct EngineHooks: HookReceiver {
     let engine: HostEngine
 
@@ -21,5 +21,9 @@ struct EngineHooks: HookReceiver {
 
     func forget(session: String) async {
         await engine.forgetAgentSession(session)
+    }
+
+    func fillAgentCopy(_ post: AgentCopyPost) async -> Bool {
+        await engine.fillAgentCopy(post)
     }
 }

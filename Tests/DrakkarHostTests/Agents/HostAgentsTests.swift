@@ -111,6 +111,19 @@ struct HostAgentsTests {
         #expect(agents.snapshot.isEmpty)
         await host.engine.forgetAgentSession(session)
     }
+
+    @Test("/copy is no hook: a body that names no absolute path is 400, a folder that is no agent's copy 404")
+    func copyRoute() async throws {
+        let claude = try LocalDisk().makeFolder(named: "drakkar-host-claude")
+        defer { try? FileManager.default.removeItem(at: claude) }
+        let host = InProcessHost(claude: ClaudeFolders(root: claude))
+        for bad in [#"{"copy":"relative"}"#, "{}", "{not json"] {
+            let answer = await host.engine.receiveHook(HookRequest(route: .copy, agentID: nil, body: Array(bad.utf8)))
+            #expect(answer == .badRequest, "\(bad)")
+        }
+        let body = Array(#"{"copy":"\#(claude.path(percentEncoded: false))","reused":false}"#.utf8)
+        #expect(await host.engine.receiveHook(HookRequest(route: .copy, agentID: "pane-1", body: body)) == .notFound)
+    }
 }
 
 @Test("The agents' settings file posts the status hooks to the host and runs its status line, the user's command in it")

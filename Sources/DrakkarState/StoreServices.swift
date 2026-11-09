@@ -151,10 +151,8 @@ package struct StoreServices: Sendable {
         self.workspaceFiles =
             workspaceFiles
             ?? LocalWorkspaceFileTools(
-                runner: SystemProcessRunner(),
-                git: git,
-                settings: workspaceSettings,
-                agents: agents
+                                git: git,
+                settings: workspaceSettings
             )
         self.asksFirstWorkspaceSetup = asksFirstWorkspaceSetup
         self.workspaceRuns = workspaceRuns
