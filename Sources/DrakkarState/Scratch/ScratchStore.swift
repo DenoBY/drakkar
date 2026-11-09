@@ -35,7 +35,7 @@ package enum ScratchStartFailure: Sendable, Hashable {
         case .exited(let code): code == 0 ? "exited" : "exited with code \(code)"
         case .terminalRefused: "the terminal could not start"
         case .hooksUnavailable: "hook settings not available"
-        case .notConnected: "not connected: the conversation could not be looked for"
+        case .notConnected: "Not connected — couldn't check this conversation."
         }
     }
 }

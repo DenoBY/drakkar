@@ -249,7 +249,7 @@ struct RetiredTabsTests {
             project.notice
                 == .failure(
                     title: "Not resumed",
-                    detail: "Not connected: the transcript of this conversation could not be looked for. Try again."
+                    detail: "Not connected — couldn't find this conversation's transcript. Try again."
                 )
         )
         #expect(agent.retirement != nil)

@@ -761,6 +761,7 @@ struct ScratchStoreTests {
 
         fixture.scratch.resumeEnded()
         #expect(await eventually { fixture.scratch.screen == .didNotStart(.notConnected) })
+        #expect(ScratchStartFailure.notConnected.reason == "Not connected — couldn't check this conversation.")
         #expect(fixture.scratch.pane == nil)
         #expect(fixture.app.snapshot().scratch?.sessions.map(\.id).contains(session) == true)
 

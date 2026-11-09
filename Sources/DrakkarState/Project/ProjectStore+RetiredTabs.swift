@@ -119,7 +119,7 @@ extension ProjectStore {
         guard found == true, let session = pane.sessionID else {
             let detail =
                 found == nil
-                ? "Not connected: the transcript of this conversation could not be looked for. Try again."
+                ? "Not connected — couldn't find this conversation's transcript. Try again."
                 : "The transcript of this conversation was not found."
             notice = .failure(title: "Not resumed", detail: detail)
             return
