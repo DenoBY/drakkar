@@ -187,6 +187,21 @@ struct ReplicationTests {
         #expect(b.backlog.task(3)?.title == "New")
     }
 
+    @Test("A removed task's title, body, label and projects are emptied: neither replica keeps its text")
+    func removalEmptiesText() throws {
+        var (a, b) = try Self.pair(["One", "Two"])
+        try Self.change(&a, now: 2_000) { try $0.edit(1, title: "Secret plan", body: "with details") }
+        Self.send(a, to: &b, now: 2_000)
+        try Self.change(&a, now: 3_000) { _ = try $0.delete(1, listed: { _ in false }) }
+        Self.send(a, to: &b, now: 3_000)
+        for replica in [a, b] {
+            let text = String(bytes: try JSONEncoder().encode(replica), encoding: .utf8) ?? ""
+            #expect(!text.contains("Secret plan"))
+            #expect(!text.contains("with details"))
+            #expect(replica.backlog.tasks.map(\.number) == [2])
+        }
+    }
+
     @Test("A backlog kept before replicas reads the same as a replica, numbers, order and fields")
     func heldBacklogReadsTheSame() throws {
         var backlog = Backlog()

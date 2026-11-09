@@ -12,7 +12,8 @@
 ///   together, so a task is never done on one machine's word with another's link.
 /// - `order` is a fraction: a task goes between its neighbours without moving them. Two tasks of one order keep the
 ///   order of their ids.
-/// - A removed task stays as `removed`, and nothing brings it back: the removal wins, as on one host.
+/// - A removed task stays as `removed`, and nothing brings it back: the removal wins, as on one host. Its title,
+///   body, label and projects are emptied with it: no replica keeps or passes on the text of a removed task.
 /// - Two machines may number two tasks alike while apart. The task that took the number first keeps it, the other
 ///   takes the next free one, and the replica that sees it writes so.
 /// - The record `""` keeps each replica's next number in a field of its own (`nextNumber.<replica>`), and the
@@ -142,6 +143,7 @@ package struct BacklogReplica: Codable, Hashable, Sendable {
         for task in before.backlog.tasks where !kept.contains(task.number) {
             guard let record = before.records[task.number] else { continue }
             replica.write(.bool(true), to: Field.removed, of: record, now: now)
+            for (field, empty) in Self.emptyText { replica.write(empty, to: field, of: record, now: now) }
         }
         var orders: [Double?] = after.tasks.map { task in
             guard old[task.number] != nil, let record = before.records[task.number] else { return nil }
@@ -202,6 +204,11 @@ package struct BacklogReplica: Codable, Hashable, Sendable {
         guard number > replica.value(of: field, in: Self.backlogRecord)?.intValue ?? 0 else { return }
         replica.write(.number(Double(number)), to: field, of: Self.backlogRecord, now: now)
     }
+
+    /// The fields of a task's text, as a removed task keeps them: empty.
+    private static let emptyText: [(String, JSONValue)] = [
+        (Field.title, .string("")), (Field.body, .string("")), (Field.label, .null), (Field.projects, .array([])),
+    ]
 
     /// Writes a task's fields to `record`, the ones that changed.
     private mutating func write(_ task: BacklogTask, as record: String, order: Double?, now: Int64) {
