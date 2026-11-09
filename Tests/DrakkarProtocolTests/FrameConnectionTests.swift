@@ -260,7 +260,10 @@ struct FrameConnectionTests {
     }
 
     @Test func terminalStreamThatEndsBehindASlowClientEndsOnItsLastScreen() async throws {
-        let (host, client) = await connectionPair()
+        // DATA queued any time at all is long past lagging: the queue drops before the client reads.
+        var lagsAtOnce = FrameConnection.Configuration()
+        lagsAtOnce.lagAge = .zero
+        let (host, client) = await connectionPair(host: lagsAtOnce)
         await host.open(1, policy: .dropsWhenLagging)
         let stream = await client.inboundStream(1)
         for index in 0..<32 {
@@ -270,8 +273,6 @@ struct FrameConnectionTests {
         let bye = Array("bye".utf8)
         try host.send(DataChunk(stream: 1, epoch: 1, offset: end, flags: [.snapshot, .lastScreen], bytes: bye))
         try host.send(DataChunk(stream: 1, offset: end, flags: .end, bytes: []))
-        // The client reads nothing until its queue is long past lagging.
-        try await Task.sleep(for: .milliseconds(1500))
         var chunks: [DataChunk] = []
         for try await chunk in stream {
             chunks.append(chunk)
