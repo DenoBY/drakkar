@@ -100,8 +100,8 @@ extension ProjectStore {
     }
 
     /// Continues a session of the row menu in a new tab of its agent in its folder.
-    package func continueSession(_ session: RowMenuSession) {
-        reopen(session.summary, as: .continuing)
+    package func continueSession(_ session: RowMenuSession) async {
+        await reopen(session.summary, as: .continuing)
     }
 
     /// Opens a new shell or agent in the folder of `workspace` (the row menu's New … tab).

@@ -211,11 +211,11 @@ struct BacklogWorkspaceTests {
 
         let rows = root.groupMembers(of: model)
         try #require(rows.first { $0.place.name == "api" }).worktree.markMerged(tip: apiTip)
-        root.syncGroupModels()
+        await root.syncGroupModels()
         #expect(backlog.task(1)?.status == .inProgress)
 
         try #require(rows.first { $0.place.name == "web" }).worktree.markMerged(tip: webTip)
-        root.syncGroupModels()
+        await root.syncGroupModels()
         #expect(backlog.task(1)?.status == .done)
     }
 

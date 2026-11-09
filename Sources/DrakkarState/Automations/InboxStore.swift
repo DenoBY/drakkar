@@ -252,13 +252,13 @@ package final class InboxStore {
     func start() async {
         guard let services, watching.isEmpty else { return }
         await reload()
-        reconcileTakenPoints()
+        await reconcileTakenPoints()
         await restorePendingAnswers(services)
         failTasksLeftBehind()
         startWatching(services)
         await takeRequests()
         followStartedTasks()
-        followTakenPoints()
+        await followTakenPoints()
     }
 
     /// Shows as sent what waits for the program to take it: an answer that waits for its run outlives the app.
@@ -306,10 +306,10 @@ package final class InboxStore {
     /// The app's minute: what no event tells, such as a workspace that went away.
     func tick() async {
         await reload()
-        reconcileTakenPoints()
+        await reconcileTakenPoints()
         await takeRequests()
         followStartedTasks()
-        followTakenPoints()
+        await followTakenPoints()
     }
 
     /// Reads the folder again and tells of what is new.
@@ -603,8 +603,11 @@ package final class InboxStore {
     ///
     /// - Parameter run: The run.
     /// - Returns: False when nothing opens, and the run's own page is the place to look.
-    package func showResult(of run: AutomationRun) -> Bool {
-        guard run.status == .done, app?.canShowInbox == true, let result = result(ofRun: run.id) else { return false }
+    package func showResult(of run: AutomationRun) async -> Bool {
+        guard run.status == .done, result(ofRun: run.id) != nil, await app?.canShowInbox() == true,
+            // Re-check after await: the result may have gone meanwhile.
+            let result = result(ofRun: run.id)
+        else { return false }
         show(result.id)
         return true
     }
@@ -1050,7 +1053,7 @@ package final class InboxStore {
         Task { [weak self] in
             self?.followScheduled = false
             self?.followStartedTasks()
-            self?.followTakenPoints()
+            await self?.followTakenPoints()
         }
     }
 }

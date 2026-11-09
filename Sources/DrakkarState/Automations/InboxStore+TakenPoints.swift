@@ -3,28 +3,48 @@ import Foundation
 
 extension InboxStore {
     /// Brings the points agents took to what those agents do now; a point that stays as it is isn't written.
-    func followTakenPoints() {
+    func followTakenPoints() async {
         guard let app else { return }
+        // Only a live point asks the disk: every status change of every agent comes here.
+        let roots = Set(
+            items.flatMap(\.planPoints).compactMap { point in
+                point.taken.flatMap { $0.hasAgent && !$0.isMerged && $0.status != .finished ? $0.projectPath : nil }
+            }
+        )
+        var present: [String: Bool] = [:]
+        for root in roots {
+            present[root] = await app.services.files.isFolder(URL(filePath: root, directoryHint: .isDirectory))
+        }
+        // Re-check after await: the items may have changed meanwhile; each point is followed as it is now.
         for item in items {
             for (index, point) in item.planPoints.enumerated() {
                 guard let taken = point.taken, taken.hasAgent else { continue }
-                let now = followed(taken, app: app)
+                let now = followed(taken, app: app, present: present)
                 if now != taken { setTaken(now, point: index, of: item.id) }
             }
         }
     }
 
     /// What `taken` becomes as things are now; `nil` frees the point.
-    private func followed(_ taken: InboxPlanPoint.Taken, app: AppStore) -> InboxPlanPoint.Taken? {
+    ///
+    /// - Parameters:
+    ///   - taken: The point.
+    ///   - app: The app.
+    ///   - present: Whether the folder of each project, by its path, is there; one not in it, or that its machine
+    ///     could not tell, counts as there.
+    private func followed(
+        _ taken: InboxPlanPoint.Taken,
+        app: AppStore,
+        present: [String: Bool]
+    ) -> InboxPlanPoint.Taken? {
         if taken.isMerged { return taken }
         let root = taken.projectPath.map { URL(filePath: $0, directoryHint: .isDirectory) }
         let folder = taken.workspacePath.map { URL(filePath: $0, directoryHint: .isDirectory) }
         // Its end tells of itself, and Undo may bring it all back.
         if let folder, isBeingDeleted(folder, root: root, app: app) { return taken }
         var followed = taken
-        // Only a live point asks the disk: every status change of every agent comes here.
         guard let root, let project = app.project(at: root), !project.isClosed,
-            taken.status == .finished || app.folderExists(root)
+            taken.status == .finished || taken.projectPath.flatMap({ present[$0] }) != false
         else {
             followed.status = taken.status.stopped
             return followed

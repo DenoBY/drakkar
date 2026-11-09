@@ -1471,7 +1471,7 @@ private final class DemoServices: Sendable {
             notifier: DemoNotifier(),
             fileWatcher: DemoWatcher(),
             folderWatcher: DemoWatcher(),
-            files: SystemFileProbe { NestedRepositories.firstLevel(in: $0) },
+            files: HostFileProbe { DiskFiles.kind(of: $0) } nestedRepositories: { NestedRepositories.firstLevel(in: $0) },
             inventory: worktrees,
             occupancy: DemoOccupancy(),
             backlog: backlog,

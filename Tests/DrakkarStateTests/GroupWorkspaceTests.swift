@@ -546,7 +546,7 @@ struct GroupWorkspaceTests {
         let model = try groupModel(in: root)
         let api = try #require(root.groupMembers(of: model).first { $0.place.name == "api" }).worktree
         #expect(api.uncommittedCount == 0)
-        let folder = try #require(root.watchedFolders().values.first)
+        let folder = try #require(await root.watchedFolders().values.first)
         #expect(await eventually { watcher.watched.contains(folder.path(percentEncoded: false)) })
 
         // The refreshes the creation asked for are over: from here only an event reads the worktree again.
@@ -580,11 +580,9 @@ struct GroupWorkspaceTests {
             },
             step: { _ in
                 _ = try? await disk.git("worktree", "remove", "--force", api.worktree.path, in: api.project)
-                await MainActor.run {
-                    app.forgetGroup(group.id)
-                    // A list read now, as one scheduled after the creation lands, makes no record again.
-                    root.syncGroupModels()
-                }
+                await MainActor.run { app.forgetGroup(group.id) }
+                // A list read now, as one scheduled after the creation lands, makes no record again.
+                await root.syncGroupModels()
             }
         )
 
@@ -665,7 +663,7 @@ struct GroupWorkspaceTests {
 
         let apiRow = try #require(root.groupMembers(of: model).first { $0.place.name == "api" }?.worktree)
         apiRow.markMerged(tip: tip)
-        root.syncGroupModels()
+        await root.syncGroupModels()
         // web has no commits: it takes no part, api went in.
         #expect(model.isMerged)
 

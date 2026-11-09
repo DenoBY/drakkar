@@ -121,7 +121,7 @@ extension WelcomeStore {
     /// - Returns: False when its folder is gone, and nothing opened.
     @discardableResult
     package func openRecent(_ root: URL, in window: WindowModel) async -> Bool {
-        guard app.folderExists(root) else { return false }
+        guard await app.folderExists(root) else { return false }
         let project = await app.open(root, in: window)
         app.select(project)
         return true

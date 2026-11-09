@@ -65,7 +65,6 @@ extension ProjectStore {
         placeUnplacedLayouts(listed: listed)
         watchFilter = eventFilter(for: inventory)
         forgetGoneNames(savedNames, keeping: Set(workspaces.map { PathKey.normalized($0.path) }))
-        (owner ?? self).syncGroupModels(listed: self)
     }
 
     /// Returns the model for a listed worktree, the known one updated or a new one; `nil` when its folder
@@ -749,24 +748,6 @@ extension ProjectStore {
         dialog = .close(CloseRequest(tabIDs: busy.map(\.id), forgetting: copy.path))
     }
 
-    /// The folder Show where it was and Reveal in Finder show for a copy: its own, or the nearest one
-    /// above it that is still there when the copy's folder is gone.
-    package func folderToReveal(of copy: WorkspaceModel) -> URL {
-        nearestFolder(to: copy.path)
-    }
-
-    /// The folder at `path`, or the nearest one above it that is still there: Show where it was of a
-    /// workspace whose folder is gone.
-    package func nearestFolder(to path: URL) -> URL {
-        var folder = path
-        // Bounded by the depth of the path; `/` always exists.
-        for _ in path.pathComponents {
-            if services.files.kind(of: folder) == .folder { return folder }
-            folder = folder.deletingLastPathComponent()
-        }
-        return folder
-    }
-
     // MARK: - External actions
 
     /// Opens a shell tab in a copy's folder: Open terminal here on an agent's copy or external worktree.
@@ -810,9 +791,13 @@ extension ProjectStore {
     /// workspace root and `<common dir>/worktrees` when the project is a linked worktree.
     ///
     /// Each folder is watched once it exists; the refresh after the first workspace is made starts it.
-    func updateFolderWatches() {
+    func updateFolderWatches() async {
         guard isWatching else { return }
-        let wanted = watchedFolders()
+        folderWatchUpdates += 1
+        let update = folderWatchUpdates
+        let wanted = await watchedFolders()
+        // Re-check after await: the watching may have stopped, or a later update read the folders anew.
+        guard isWatching, update == folderWatchUpdates else { return }
         for (key, task) in folderWatchTasks where wanted[key] == nil {
             task.cancel()
             folderWatchTasks[key] = nil
@@ -831,7 +816,7 @@ extension ProjectStore {
     }
 
     /// The folders ``updateFolderWatches()`` watches, by normalized path; only those that exist.
-    func watchedFolders() -> [String: URL] {
+    func watchedFolders() async -> [String: URL] {
         let rootKey = PathKey.normalized(project.root) + "/"
         var folders: [URL] = []
         if let layout = worktreeLayout, layout.root != nil {
@@ -841,10 +826,16 @@ extension ProjectStore {
             folders.append(commonDir.appending(path: "worktrees", directoryHint: .isDirectory))
         }
         var wanted: [String: URL] = [:]
-        for folder in folders where services.files.kind(of: folder) == .folder {
+        for folder in folders {
             let key = PathKey.normalized(folder)
             // The root's own stream already sees what is inside it.
-            if !(key + "/").hasPrefix(rootKey) { wanted[key] = folder }
+            guard !(key + "/").hasPrefix(rootKey) else { continue }
+            switch await services.files.isFolder(folder) {
+            case true?: wanted[key] = folder
+            // One its machine could not tell of keeps the watch it has.
+            case nil where folderWatchTasks[key] != nil: wanted[key] = folder
+            default: break
+            }
         }
         return wanted
     }

@@ -25,11 +25,18 @@ enum ThisMacHost {
         log.error("\(method, privacy: .public) failed: \(error.kind, privacy: .public)")
     }
 
-    /// The probe of files whose repositories in a folder the host of `client` finds; one it cannot reach finds
-    /// none, and the failure is logged.
-    nonisolated static func fileProbe(of client: HostClient) -> SystemFileProbe {
+    /// The probe of files the host of `client` answers: what is at a path, unknown when the host cannot be asked,
+    /// and the repositories in a folder, none then; the failures are logged.
+    nonisolated static func fileProbe(of client: HostClient) -> HostFileProbe {
         let files = HostProjectFiles(client: client, failed: failed)
-        return SystemFileProbe { folder in
+        return HostFileProbe { url in
+            do {
+                return try await files.kind(of: url)
+            } catch {
+                log.error("files.kind failed: \(String(describing: error), privacy: .private)")
+                throw error
+            }
+        } nestedRepositories: { folder in
             do {
                 return try await files.nestedRepositories(in: folder)
             } catch {

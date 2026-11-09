@@ -967,18 +967,21 @@ struct FakeWorkspaceFiles: WorkspaceFileTools {
 /// Files and folders that exist, by normalized path.
 final class FakeFiles: FileProbe, Sendable {
     private let known = Mutex<[String: FileKind]>([:])
+    /// Runs before each answer, with the path asked about: what changes there changes while the caller waits.
+    let beforeAnswer = Mutex<(@Sendable (URL) async -> Void)?>(nil)
 
     func add(_ url: URL, _ kind: FileKind) {
         known.withLock { $0[url.standardizedFileURL.path(percentEncoded: false)] = kind }
     }
 
-    func kind(of url: URL) -> FileKind? {
-        known.withLock { $0[url.standardizedFileURL.path(percentEncoded: false)] }
+    func kind(of url: URL) async -> FileKind? {
+        if let hook = beforeAnswer.withLock({ $0 }) { await hook(url) }
+        return known.withLock { $0[url.standardizedFileURL.path(percentEncoded: false)] }
     }
 
     /// Reads the disk, which the made-up folders leave alone: they hold nothing.
     func nestedRepositories(in folder: URL) async -> [URL] {
-        SystemFileProbe.byName(NestedRepositories.firstLevel(in: folder))
+        HostFileProbe.byName(NestedRepositories.firstLevel(in: folder))
     }
 }
 

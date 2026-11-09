@@ -58,7 +58,7 @@ extension WorkspacesSidebar {
         if !menu.sessions.isEmpty {
             entries.append(.header("CONTINUE"))
             for session in menu.sessions {
-                let resume: () -> Void = { [weak project] in project?.continueSession(session) }
+                let resume: () -> Void = { [weak project] in Task { await project?.continueSession(session) } }
                 var item = MenuItem(session.title, glyph: "↻", action: resume)
                 item.iconColor = Theme.Color.textMuted
                 item.note = session.note

@@ -613,7 +613,7 @@ struct SessionsStoreTests {
         let harness = SessionsHarness(workspaces: ["ws-1"])
         let project = await harness.open()
         let before = project.tabs.count
-        project.reopen(summary("a", in: harness.folder("")), as: .continuing)
+        await project.reopen(summary("a", in: harness.folder("")), as: .continuing)
         #expect(project.tabs.count == before + 1)
         let pane = try #require(project.activeTab?.agentPane)
         #expect(await eventually { pane.command != nil })
@@ -626,7 +626,7 @@ struct SessionsStoreTests {
         // Claude Code looks the session up by the folder it started in, a subfolder here.
         let subfolder = harness.folder(".worktrees/ws-1/sub")
         harness.files.add(subfolder, .folder)
-        project.reopen(summary("b", in: subfolder), as: .fork)
+        await project.reopen(summary("b", in: subfolder), as: .fork)
         #expect(workspaceTab.orderedPanes.count == 2)
         let forked = try #require(workspaceTab.orderedPanes.last)
         #expect(await eventually { forked.command != nil })
@@ -634,7 +634,7 @@ struct SessionsStoreTests {
         #expect(forked.sessionID != "b")
         #expect(forked.directory == subfolder)
         // A folder that is gone falls back to the workspace itself.
-        project.reopen(summary("c", in: harness.folder(".worktrees/ws-1/gone")), as: .continuing)
+        await project.reopen(summary("c", in: harness.folder(".worktrees/ws-1/gone")), as: .continuing)
         #expect(workspaceTab.orderedPanes.last?.directory == workspace.path)
     }
 
@@ -644,10 +644,10 @@ struct SessionsStoreTests {
         let project = await harness.open()
         let removed = summary("d", in: harness.folder(".worktrees/ws-9"))
         let before = project.tabs.count
-        project.reopen(removed, as: .fork)
+        await project.reopen(removed, as: .fork)
         #expect(project.tabs.count == before)
 
-        project.reopen(removed, as: .continuing)
+        await project.reopen(removed, as: .continuing)
         #expect(project.tabs.count == before + 1)
         let tab = try #require(project.activeTab)
         #expect(tab.workspacePath == project.main.path)

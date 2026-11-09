@@ -69,6 +69,11 @@ package struct HostProjectFiles: ProjectFiles, FileReader {
         try await perform(.nestedRepositories(folder: folder), as: [URL].self)
     }
 
+    /// Returns what is at `url` on the machine, links followed: `nil` when nothing is there.
+    package func kind(of url: URL) async throws -> FileKind? {
+        try await perform(.kind(path: url), as: FileKind?.self)
+    }
+
     package func size(of file: URL) async throws -> Int? {
         try await perform(.size(file: file), as: Int?.self)
     }

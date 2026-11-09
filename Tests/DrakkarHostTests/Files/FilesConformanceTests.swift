@@ -17,6 +17,32 @@ extension HostConformanceTests {
     }
 
     @Test(arguments: HostKind.allCases)
+    func whatIsAtAPathIsAFileAFolderOrNothingLinksFollowedAsFileManagerTells(kind: HostKind) async throws {
+        let host = kind.start()
+        let (files, _) = try await files(of: host)
+        let folder = FileManager.default.temporaryDirectory.appending(path: "kind-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let inner = folder.appending(path: "inner", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: inner, withIntermediateDirectories: true)
+        let file = folder.appending(path: "notes.txt")
+        try Data("notes\n".utf8).write(to: file)
+        let linkToFolder = folder.appending(path: "to-inner")
+        try FileManager.default.createSymbolicLink(at: linkToFolder, withDestinationURL: inner)
+        let brokenLink = folder.appending(path: "to-nothing")
+        try FileManager.default.createSymbolicLink(at: brokenLink, withDestinationURL: folder.appending(path: "gone"))
+        let expected: [(URL, FileKind?)] = [
+            (inner, .folder), (file, .file), (linkToFolder, .folder), (brokenLink, nil),
+            (folder.appending(path: "missing"), nil), (file.appending(path: "below-a-file"), nil),
+        ]
+        for (url, kind) in expected {
+            #expect(try await files.kind(of: url) == kind, "\(url.lastPathComponent)")
+            var isFolder: ObjCBool = false
+            let exists = FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isFolder)
+            #expect(kind == (exists ? (isFolder.boolValue ? .folder : .file) : nil), "\(url.lastPathComponent)")
+        }
+    }
+
+    @Test(arguments: HostKind.allCases)
     func theRepositoriesOfAFolderAreItsOwnCheckoutsNotPlainFoldersOrWorktrees(kind: HostKind) async throws {
         let host = kind.start()
         let (files, client) = try await files(of: host)

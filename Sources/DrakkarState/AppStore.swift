@@ -497,7 +497,7 @@ package final class AppStore {
     ///
     /// They come from `open -a`, the Dock and later launches; what is not a folder is passed over.
     package func openRequested(_ folders: [URL]) async {
-        for folder in folders where folderExists(folder) {
+        for folder in folders where await folderExists(folder) {
             select(await open(folder))
         }
     }
@@ -1558,12 +1558,7 @@ package final class AppStore {
         scratch.restore(state.scratch)
         // Tabs of a project removed from Welcome wait for Open folder only while its folder is
         // there; a listed project keeps them even then, its disk may just not be mounted yet.
-        let listed = Set(knownProjects.map { PathKey.normalized($0.root) })
-        keepLayouts(
-            state.closedProjects.filter { layout in
-                listed.contains(PathKey.normalized(layout.root)) || services.files.kind(of: layout.root) == .folder
-            }
-        )
+        keepLayouts(await layoutsThatWait(state.closedProjects))
         guard settings.onStart == .reopen else {
             keepLayouts(of: state.windows)
             return
@@ -1574,7 +1569,7 @@ package final class AppStore {
             let window = makeWindow(frame: windowLayout.frame.map(WindowGeometry.init))
             for projectLayout in windowLayout.projects {
                 // A folder on a disk that is not mounted yet: its tabs wait on Welcome.
-                guard services.files.kind(of: projectLayout.root) == .folder else {
+                guard await services.files.isFolder(projectLayout.root) == true else {
                     keepLayouts([projectLayout])
                     continue
                 }
@@ -1587,6 +1582,23 @@ package final class AppStore {
             window.selectedProjectID = windowLayout.selectedProject ?? window.projects.first?.id
             if window.projects.isEmpty { windows.removeAll { $0 === window } }
         }
+    }
+}
+
+extension AppStore {
+    /// The tabs of closed projects that wait for Open folder: a listed project's, and those whose folder is still
+    /// there or whose machine cannot tell.
+    private func layoutsThatWait(_ closed: [ProjectLayout]) async -> [ProjectLayout] {
+        let listed = Set(knownProjects.map { PathKey.normalized($0.root) })
+        var waiting: [ProjectLayout] = []
+        for layout in closed {
+            if listed.contains(PathKey.normalized(layout.root)) {
+                waiting.append(layout)
+            } else if await services.files.isFolder(layout.root) != false {
+                waiting.append(layout)
+            }
+        }
+        return waiting
     }
 }
 

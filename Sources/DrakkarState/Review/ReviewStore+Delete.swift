@@ -765,7 +765,7 @@ extension ReviewStore {
             project.noteWorkspaceDeleted(at: PathKey.normalized(workspace.path), batch: undo, wasMerged: wasMerged)
         }
         // A folder that stayed keeps its agents, stopped.
-        project.app?.restoreRetiredTabs(batch: batch, in: snapshot.members.map(\.path))
+        await project.app?.restoreRetiredTabs(batch: batch, in: snapshot.members.map(\.path))
         return gone
     }
 

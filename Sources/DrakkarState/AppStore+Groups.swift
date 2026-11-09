@@ -41,10 +41,21 @@ extension AppStore {
     /// Only a whole one comes back: a member that stayed in the trash, or was erased instead, leaves the
     /// others ordinary workspaces of their projects, as a rolled back creation does.
     func restoreGroup(_ group: WorkspaceGroup) async {
-        guard group.members.allSatisfy({ services.files.kind(of: $0.worktree) == .folder }) else {
-            for member in group.members where services.files.kind(of: member.worktree) == .folder {
-                await clearGroupID(of: member.worktree)
+        var present: [WorkspaceGroup.Member] = []
+        var isKnown = true
+        for member in group.members {
+            switch await services.files.isFolder(member.worktree) {
+            case true?: present.append(member)
+            case false?: break
+            case nil: isKnown = false
             }
+        }
+        guard present.count == group.members.count else {
+            // Without knowing where every member is, none of them leaves the workspace.
+            guard isKnown else {
+                return Self.groupLog.error("Restoring a workspace of several repositories failed: not connected")
+            }
+            for member in present { await clearGroupID(of: member.worktree) }
             return
         }
         // The location holds `<root key>/<name>`.

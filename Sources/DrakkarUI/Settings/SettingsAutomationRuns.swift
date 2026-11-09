@@ -74,7 +74,10 @@ struct AutomationRunsTab: View {
 
     private func open(_ run: AutomationRun) {
         model.openMenu = nil
-        if !model.app.inbox.showResult(of: run) { state.openRun = run.id }
+        let inbox = model.app.inbox
+        Task {
+            if await !inbox.showResult(of: run) { state.openRun = run.id }
+        }
     }
 
     private func menuArea(of run: AutomationRun) -> some View {

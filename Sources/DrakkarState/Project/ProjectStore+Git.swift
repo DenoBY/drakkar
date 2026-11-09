@@ -35,8 +35,8 @@ extension ProjectStore {
                     )
                 }
                 await loadMembers(added)
-                if added.isEmpty { syncGroupModels() }
-                updateFolderWatches()
+                if added.isEmpty { await syncGroupModels() }
+                await updateFolderWatches()
                 return
             }
             // Agents put their own copies in a folder of the checkout; keep those out of git status.
@@ -85,7 +85,7 @@ extension ProjectStore {
         guard repository.isGit else {
             // A folder of several without git has its workspaces folder to watch all the same: the events of
             // its projects' worktrees there go to their stores.
-            if repository.hasRepositories { updateFolderWatches() }
+            if repository.hasRepositories { await updateFolderWatches() }
             return
         }
         let generation = workspaceGeneration
@@ -102,10 +102,11 @@ extension ProjectStore {
             if generation == workspaceGeneration, number > shownRefresh {
                 shownRefresh = number
                 adopt(inventory)
+                await (owner ?? self).syncGroupModels(listed: self)
             }
             // Before the counts: they measure a workspace against where it merges.
             await readLocalBranches()
-            updateFolderWatches()
+            await updateFolderWatches()
             await assignMissingPorts()
             let workRead = await refreshCounts()
             for copy in [main] + copies { copy.gitRevision += 1 }
@@ -142,11 +143,13 @@ extension ProjectStore {
         guard !unwatched.isEmpty else { return }
         await refreshCounts(of: unwatched)
         for copy in unwatched { copy.gitRevision += 1 }
-        // Re-check after await: a copy may have left the list meanwhile.
-        let gone = unwatched.contains { copy in
-            copies.contains { $0 === copy } && services.files.kind(of: copy.path) != .folder
+        for copy in unwatched {
+            // Re-check after await: a copy may have left the list meanwhile.
+            guard copies.contains(where: { $0 === copy }), await services.files.isFolder(copy.path) == false else {
+                continue
+            }
+            return scheduleRefresh()
         }
-        if gone { scheduleRefresh() }
     }
 
     /// Reads again what `scope` covers: everything, or only the copies and the main checkout the
@@ -322,11 +325,11 @@ extension ProjectStore {
 
     /// Follows the project folder on disk; a member takes the events of its folder from its owner's stream
     /// (``routeToMembers(_:)``) and counts no sessions, as no window shows it.
-    func startWatching() {
+    func startWatching() async {
         guard !isWatching else { return }
         isWatching = true
         guard owner == nil else {
-            updateFolderWatches()
+            await updateFolderWatches()
             return
         }
         let changes = services.folderWatcher.changes(under: project.root, latency: Self.watchLatency)
@@ -339,7 +342,7 @@ extension ProjectStore {
                 self.takeEvents(own)
             }
         }
-        updateFolderWatches()
+        await updateFolderWatches()
     }
 
     /// Refreshes what a batch of events under the project folder can change; an empty batch stands for

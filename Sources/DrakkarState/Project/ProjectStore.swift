@@ -167,6 +167,8 @@ package final class ProjectStore: Identifiable {
     /// Streams on the workspaces folder outside the project and on `<common dir>/worktrees` outside it,
     /// by normalized path.
     @ObservationIgnored var folderWatchTasks: [String: Task<Void, Never>] = [:]
+    /// Calls of ``updateFolderWatches()`` so far: only the last one to start changes the watches.
+    @ObservationIgnored var folderWatchUpdates = 0
     /// Leaves out the events of agents' copies and other worktrees inside the watched folders.
     @ObservationIgnored var watchFilter = WorktreeEventFilter()
     /// The worktrees as last read, for their gitdirs, locks and nesting.
@@ -584,7 +586,7 @@ package final class ProjectStore: Identifiable {
     /// Reads the repository state and starts watching the folder.
     func load() async {
         await refreshRepository()
-        startWatching()
+        await startWatching()
         await tellMergeStashes()
         // Subagents of an earlier run are gone: their clean copies have nothing left to give.
         let copies = subagentCopies().map(\.copy)

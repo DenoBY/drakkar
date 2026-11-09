@@ -108,11 +108,11 @@ struct ScratchStoreTests {
     func firstOpen() async throws {
         let fixture = try await fixture()
         #expect(fixture.scratch.pane == nil)
-        #expect(fixture.harness.files.kind(of: Self.defaultFolder) == nil)
+        #expect(await fixture.harness.files.kind(of: Self.defaultFolder) == nil)
 
         let pane = try await fixture.openWindow()
 
-        #expect(fixture.harness.files.kind(of: Self.defaultFolder) == .folder)
+        #expect(await fixture.harness.files.kind(of: Self.defaultFolder) == .folder)
         #expect(pane.directory == Self.defaultFolder)
         let command = try #require(pane.command?.command)
         #expect(command.contains("--permission-mode default"))
@@ -298,6 +298,35 @@ struct ScratchStoreTests {
         // The old one keeps its folder, for a resume.
         let sessions = try #require(fixture.app.snapshot().scratch?.sessions)
         #expect(sessions.contains(record(session, in: Self.defaultFolder)))
+    }
+
+    @Test("A start whose folder is still looked for when another start comes gives way to it")
+    func newerStartWins() async throws {
+        let fixture = try await fixture()
+        let first = try await fixture.openWindow()
+        var settings = fixture.app.settings
+        settings.scratch.folder = Self.notes.path(percentEncoded: false)
+        await fixture.app.saveSettings(settings)
+        let app = fixture.app
+        let notes = Self.notes.standardizedFileURL.path(percentEncoded: false)
+        fixture.harness.files.beforeAnswer.withLock { hook in
+            hook = { url in
+                guard url.standardizedFileURL.path(percentEncoded: false) == notes else { return }
+                // While the folder of the first New is looked for, the settings go back and New comes again.
+                await Task { @MainActor in
+                    var settings = app.settings
+                    settings.scratch.folder = nil
+                    await app.saveSettings(settings)
+                    app.scratch.new()
+                }.value
+            }
+        }
+
+        fixture.scratch.new()
+        #expect(await eventually { fixture.scratch.pane?.command != nil && fixture.scratch.pane !== first })
+        let started = try #require(fixture.scratch.pane)
+        #expect(started.directory == Self.defaultFolder)
+        #expect(fixture.app.snapshot().scratch?.sessions.contains { $0.folder == Self.notes } != true)
     }
 
     @Test("New drops a session that never got a prompt: nothing can resume it")
@@ -636,7 +665,7 @@ struct ScratchStoreTests {
         fixture.scratch.show()
         let folder = URL(filePath: missing, directoryHint: .isDirectory)
         #expect(await eventually { fixture.scratch.screen == .didNotStart(.folderNotFound(folder)) })
-        #expect(fixture.harness.files.kind(of: folder) == nil)
+        #expect(await fixture.harness.files.kind(of: folder) == nil)
     }
 
     @Test("Without the settings of a clean start the agent does not start, and a project's agent does")

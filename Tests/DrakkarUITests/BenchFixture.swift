@@ -159,7 +159,7 @@ struct BenchProject {
             notifier: SilentNotifier(),
             fileWatcher: watcher,
             folderWatcher: watcher,
-            files: SystemFileProbe { NestedRepositories.firstLevel(in: $0) },
+            files: HostFileProbe { DiskFiles.kind(of: $0) } nestedRepositories: { NestedRepositories.firstLevel(in: $0) },
             inventory: homes.inventory(git: git),
         )
         store = ProjectStore(project: Project(root: root), services: services, app: nil)

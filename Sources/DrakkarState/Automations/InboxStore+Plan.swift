@@ -121,7 +121,7 @@ extension InboxStore {
                 }
             setTaken(started.taken, point: index, of: id)
             // A workspace's setup may have stopped the agent already, and its pane is there to note.
-            followTakenPoints()
+            await followTakenPoints()
             app.noticeCenter.post(
                 .message(
                     NoticeMessage(
@@ -180,11 +180,11 @@ extension InboxStore {
 
     /// Frees what no event tells: a point whose workspace went while no Delete was there to say so, and the release
     /// of a Delete whose Undo ended.
-    func reconcileTakenPoints() {
+    func reconcileTakenPoints() async {
         guard let app else { return }
         for point in items.flatMap(\.planPoints) {
             if let batch = point.released?.batch, !app.trash.keeps(batch) { record(.batchPurged(batch)) }
-            if let taken = point.taken, let path = taken.workspacePath, isWorkspaceGone(of: taken, app: app) {
+            if let taken = point.taken, let path = taken.workspacePath, await isWorkspaceGone(of: taken, app: app) {
                 record(.deleted(workspace: Self.pathKey(path), batch: nil))
             }
         }
@@ -193,14 +193,16 @@ extension InboxStore {
     /// True when the folder of a point's workspace is gone for good from a project still there.
     ///
     /// Asks the disk, not the project's rows: a project needn't be open, nor have read its worktrees yet.
-    private func isWorkspaceGone(of taken: InboxPlanPoint.Taken, app: AppStore) -> Bool {
+    private func isWorkspaceGone(of taken: InboxPlanPoint.Taken, app: AppStore) async -> Bool {
         guard !taken.isMerged, let path = taken.workspacePath, let root = taken.projectPath else { return false }
         let rootURL = URL(filePath: root, directoryHint: .isDirectory)
         let folder = URL(filePath: path, directoryHint: .isDirectory)
-        guard app.folderExists(rootURL), !app.folderExists(folder) else { return false }
+        let files = app.services.files
+        guard await files.isFolder(rootURL) == true, await files.isFolder(folder) == false else { return false }
         // `<location>/<project>/<workspace>`: a location that is away, as on a drive not mounted, says nothing.
         let location = folder.deletingLastPathComponent().deletingLastPathComponent()
-        guard app.folderExists(location) else { return false }
+        guard await files.isFolder(location) == true else { return false }
+        // Re-check after await: what follows is read as it is now.
         let key = PathKey.normalized(folder)
         // Its Delete tells of itself when it ends; Undo can still bring the folder back; a row with a missing
         // folder stays until the user forgets it.
@@ -257,7 +259,7 @@ extension InboxStore {
         guard let path = taken.projectPath else { throw .refused(reason: "This point doesn't say where it went.") }
         let root = URL(filePath: path, directoryHint: .isDirectory)
         // `open` would make a project of a folder that isn't there.
-        guard app.folderExists(root) else { throw folderAway(of: taken.project, at: path) }
+        guard await app.folderExists(root) else { throw folderAway(of: taken.project, at: path) }
         try await takingPoint(index, of: id) { () async throws(InboxActionError) in
             let store = await app.open(root, focus: false)
             // Another click may be opening it: with its tabs not placed yet, a live pane would look closed.
@@ -272,7 +274,7 @@ extension InboxStore {
             } else if now.link(hasLivePane: false) == .session {
                 try await showSession(of: now, in: store)
             } else {
-                try showWorkspace(of: now, in: store)
+                try await showWorkspace(of: now, in: store)
             }
         }
     }
@@ -290,13 +292,15 @@ extension InboxStore {
         store.showSession(session)
     }
 
-    private func showWorkspace(of taken: InboxPlanPoint.Taken, in store: ProjectStore) throws(InboxActionError) {
+    private func showWorkspace(of taken: InboxPlanPoint.Taken, in store: ProjectStore) async throws(InboxActionError) {
         var workspace: WorkspaceModel?
         if let path = taken.workspacePath {
             let folder = URL(filePath: path, directoryHint: .isDirectory)
-            guard app?.folderExists(folder) == true else {
+            guard await app?.folderExists(folder) == true else {
                 throw folderAway(of: taken.workspace ?? folder.lastPathComponent, at: path)
             }
+            // Re-check after await: the project may have closed.
+            guard !store.isClosed else { return }
             workspace = store.workspace(at: folder)
         }
         bringForward(store)

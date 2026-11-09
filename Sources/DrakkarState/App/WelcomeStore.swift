@@ -170,7 +170,7 @@ package final class WelcomeStore {
 
     /// Opens a project or found folder in a window.
     package func open(_ folder: URL) async {
-        guard app.folderExists(folder) else {
+        guard await app.folderExists(folder) else {
             tell(Self.goneNotice(folder))
             return
         }
@@ -183,7 +183,7 @@ package final class WelcomeStore {
     /// - Returns: `nil` when the folder is gone; the notice says so, as for Open.
     package func projectForSettings(_ folder: URL) async -> ProjectStore? {
         if let open = app.project(at: folder) { return open }
-        guard app.folderExists(folder) else {
+        guard await app.folderExists(folder) else {
             tell(Self.goneNotice(folder))
             return nil
         }

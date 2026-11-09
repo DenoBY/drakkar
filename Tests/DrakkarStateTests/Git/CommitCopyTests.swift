@@ -17,7 +17,7 @@ private struct DiskProbe: FileProbe {
     }
 
     func nestedRepositories(in folder: URL) async -> [URL] {
-        SystemFileProbe.byName(NestedRepositories.firstLevel(in: folder))
+        HostFileProbe.byName(NestedRepositories.firstLevel(in: folder))
     }
 }
 
