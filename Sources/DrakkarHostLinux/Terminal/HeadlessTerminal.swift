@@ -13,7 +13,8 @@ final class HeadlessTerminal {
     private static let cellWidth: UInt32 = 8
     private static let cellHeight: UInt32 = 16
 
-    private let terminal: GhosttyTerminal
+    /// The libghostty-vt terminal; the tests read its grid to compare it with a replayed snapshot.
+    let terminal: GhosttyTerminal
     private let effects: Effects
     private(set) var size: TerminalSize
 

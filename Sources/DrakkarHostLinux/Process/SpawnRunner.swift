@@ -1,3 +1,4 @@
+import CDrakkarPTY
 import DrakkarModel
 import Synchronization
 
@@ -173,7 +174,9 @@ package struct SpawnRunner: ProcessRunner {
     private static func writeScript(_ script: String) -> String? {
         let folder = ProcessInfo.processInfo.environment["TMPDIR"].flatMap { $0.hasPrefix("/") ? $0 : nil } ?? "/tmp"
         var template = Array((folder + "/drakkar-script-XXXXXX").utf8CString)
-        let descriptor = template.withUnsafeMutableBufferPointer { mkstemp($0.baseAddress) }
+        let descriptor = template.withUnsafeMutableBufferPointer { buffer in
+            buffer.baseAddress.map { mkstemp($0) } ?? -1
+        }
         guard descriptor >= 0 else { return nil }
         let name = template.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
         guard let path = String(validating: name, as: UTF8.self) else {
@@ -197,7 +200,7 @@ private struct Pipe {
 
     init?() {
         var ends: [Int32] = [-1, -1]
-        guard pipe2(&ends, Int32(O_CLOEXEC)) == 0 else { return nil }
+        guard drakkar_pipe(&ends) == 0 else { return nil }
         read = ends[0]
         write = ends[1]
     }

@@ -1,3 +1,5 @@
+import CDrakkarPTY
+
 #if canImport(Musl)
     import Musl
 #elseif canImport(Glibc)
@@ -17,7 +19,7 @@ package enum Signals {
     /// Calls `handler` with each of `signals` as it comes, in place of what the signal would do; once a process.
     package static func handle(_ signals: [Int32], handler: @escaping @Sendable (Int32) -> Void) {
         var ends: [Int32] = [-1, -1]
-        guard signalPipeInput < 0, pipe2(&ends, O_CLOEXEC) == 0 else { return }
+        guard signalPipeInput < 0, drakkar_pipe(&ends) == 0 else { return }
         signalPipeInput = ends[1]
         let output = ends[0]
         BlockingThread.start {

@@ -66,6 +66,8 @@ int drakkar_spawn(const drakkar_spawn_request *request, pid_t *pid) {
   return status;
 }
 
+int drakkar_pipe(int ends[2]) { return pipe2(ends, O_CLOEXEC) == 0 ? 0 : errno; }
+
 int drakkar_pty_open(unsigned short cols, unsigned short rows, int *controller, char *terminal, size_t size) {
   int fd = posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
   if (fd < 0) return errno;

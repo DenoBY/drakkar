@@ -36,6 +36,11 @@ typedef struct {
 /// @return 0, or the errno that posix_spawn returned.
 int drakkar_spawn(const drakkar_spawn_request *request, pid_t *pid);
 
+/// Opens a pipe whose two ends are close-on-exec: a program gets one only as its stdio.
+///
+/// @return 0, or an errno.
+int drakkar_pipe(int ends[2]);
+
 /// Opens a new pseudo-terminal of `cols` by `rows` cells.
 ///
 /// The controlling end is close-on-exec; the other end is not kept open: drakkar_spawn opens it by name in the
