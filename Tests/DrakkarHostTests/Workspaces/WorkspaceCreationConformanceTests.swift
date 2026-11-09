@@ -72,4 +72,19 @@ extension HostConformanceTests {
             )
         }
     }
+
+    @Test("A workspace whose host was not reached is no git refusal: nothing was made, and the card says not connected")
+    func unreachedCreation() async throws {
+        let maker = HostWorkspaceMaker(client: client(of: HostKind.inProcess.start()))
+        let project = URL(filePath: "/tmp/repo", directoryHint: .isDirectory)
+        await #expect(throws: WorktreeError.unanswered(mayHaveRun: false)) {
+            try await maker.create(
+                WorkspaceOptions(base: "main"),
+                in: project,
+                layout: WorktreeLayout(root: nil, repoKey: "repo", legacyFolder: ".worktrees"),
+                preferences: ProjectPreferences(root: project),
+                events: { _ in }
+            )
+        }
+    }
 }

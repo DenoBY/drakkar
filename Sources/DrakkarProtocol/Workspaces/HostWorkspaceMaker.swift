@@ -42,10 +42,16 @@ package struct HostWorkspaceMaker: WorkspaceMaker {
         events: @escaping @Sendable (WorkspaceCreationEvent) -> Void
     ) async throws -> PreparedWorkspace {
         let call = WorkspaceCall.create(project: project, layout: layout, options: options, preferences: preferences)
-        switch try await lines(of: call, as: WorkspaceCreationLine.self, events: events) {
+        let outcome: WorkspaceCreationLine
+        do {
+            outcome = try await lines(of: call, as: WorkspaceCreationLine.self, events: events)
+        } catch let error as HostError {
+            throw WorktreeError.host(error)
+        }
+        switch outcome {
         case .done(let prepared): return prepared
         case .failed(let error): throw error
-        case .event: throw HostError.internal
+        case .event: throw WorktreeError.host(.internal)
         }
     }
 
@@ -201,11 +207,21 @@ extension GroupCreationError {
     ///   - error: Why the answer did not come.
     ///   - root: The folder of several repositories.
     package static func host(_ error: HostError, root: URL) -> GroupCreationError {
+        GroupCreationError(project: root, error: .host(error))
+    }
+}
+
+extension WorktreeError {
+    /// The failure of a change whose host gave no answer: one not reached made nothing; one whose answer was cut, or
+    /// did not read, may have made it.
+    ///
+    /// - Parameter error: Why the answer did not come.
+    package static func host(_ error: HostError) -> WorktreeError {
         let notReached: Bool =
             switch error {
             case .offline, .versionMismatch, .unauthorized: true
             default: false
             }
-        return GroupCreationError(project: root, error: .unanswered(mayHaveRun: !notReached))
+        return .unanswered(mayHaveRun: !notReached)
     }
 }
