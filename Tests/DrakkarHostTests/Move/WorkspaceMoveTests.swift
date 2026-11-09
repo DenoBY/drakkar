@@ -5,20 +5,29 @@ import Foundation
 import Synchronization
 import Testing
 
+#if canImport(DrakkarHostDarwin)
+    import DrakkarHostDarwin
+#endif
+
 /// Moving a workspace between two hosts in this process, through ``WorkspaceMove``: each step, a drop, and the
 /// refusals that take the move back.
 @Suite(.hangGuard)
 struct WorkspaceMoveTests {
-    /// Runs `body` with two hosts of their own, each with its data and Claude Code's folders, removed after it.
-    func withTwoHosts(_ body: (MoveSide, MoveSide) async throws -> Void) async throws {
+    /// Runs `body` with two hosts of their own, each with its data and Claude Code's folders, removed after it; the
+    /// first on `platform`.
+    func withTwoHosts(
+        first platform: any HostPlatform = InProcessHost.systemPlatform,
+        _ body: (MoveSide, MoveSide) async throws -> Void
+    ) async throws {
         let disk = LocalDisk()
         let folders = try [disk.makeFolder(named: "drakkar-move-a"), disk.makeFolder(named: "drakkar-move-b")]
         defer { for folder in folders { try? FileManager.default.removeItem(at: folder) } }
         var sides: [MoveSide] = []
-        for folder in folders {
+        for (index, folder) in folders.enumerated() {
             let claude = folder.appending(path: "claude", directoryHint: .isDirectory)
             try disk.makeFolders(claude)
             let host = InProcessHost(
+                platform: index == 0 ? platform : InProcessHost.systemPlatform,
                 storage: .inFolder(folder.appending(path: "data", directoryHint: .isDirectory), log: SilentLog()),
                 claude: ClaudeFolders(root: claude)
             )
@@ -38,6 +47,39 @@ struct WorkspaceMoveTests {
             to: "dev-1"
         )
     }
+
+    #if canImport(DrakkarHostDarwin)
+        @Test
+        func sessionTheMacsTrashRefusesStaysThere() async throws {
+            let refusing = DarwinPlatform(
+                processes: TestProcesses(),
+                trash: { _ in throw CocoaError(.featureUnsupported) },
+                shell: "/bin/sh"
+            )
+            try await withTwoHosts(first: refusing) { mac, server in
+                let moving = try await MoveWorkspace.make(on: mac)
+                let place = try await moving.place(on: server)
+                let move = WorkspaceMove(
+                    source: mac.client,
+                    target: server.client,
+                    sourceClaude: nil,
+                    targetClaude: nil
+                )
+                do throws(MoveFailure) {
+                    _ = try await move.run(Self.plan(moving, to: place)) { _ in }
+                    Issue.record("The session went though the trash took nothing")
+                } catch {
+                    guard case .notReleased(_, .move(.notRemoved)) = error else {
+                        Issue.record("Not released for another reason: \(error)")
+                        return
+                    }
+                }
+                let transcript = mac.sessionsFolder(of: moving.workspace, id: moving.id)
+                    .appending(path: "\(MoveWorkspace.session).jsonl")
+                #expect(try await mac.disk.exists(transcript))
+            }
+        }
+    #endif
 
     @Test
     func workspaceMovesWithItsWorkAndSessionAndBack() async throws {

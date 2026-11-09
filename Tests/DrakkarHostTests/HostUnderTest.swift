@@ -164,7 +164,7 @@ struct InProcessHost: HostUnderTest {
     }
 
     /// The platform the app gives the engine on this system, with the tests' programs and a Trash that
-    /// takes nothing.
+    /// takes nothing: what it does not take is removed, as on a server, and the user's Trash stays as it was.
     static var systemPlatform: any HostPlatform {
         platform(processes: TestProcesses())
     }
@@ -175,7 +175,8 @@ struct InProcessHost: HostUnderTest {
             DarwinPlatform(
                 processes: processes,
                 trash: { _ in throw CocoaError(.featureUnsupported) },
-                shell: "/bin/sh"
+                shell: "/bin/sh",
+                removesWhatTrashRefuses: true
             )
         #else
             RecordingPlatform(processes: processes)
@@ -204,6 +205,9 @@ final class RecordingPlatform: HostPlatform {
     func trash(_ item: URL) throws {
         throw CocoaError(.featureUnsupported)
     }
+
+    /// A machine without a trash, as a server: what goes is removed.
+    var removesWhatTrashRefuses: Bool { true }
 }
 
 private final class Lines: HostLog {

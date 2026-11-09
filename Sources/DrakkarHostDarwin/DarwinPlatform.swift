@@ -17,6 +17,7 @@ package struct DarwinPlatform: HostPlatform {
     package let shell: String
     package let sleepHold: (any SleepHold)?
     private let moveToTrash: Trash
+    package let removesWhatTrashRefuses: Bool
 
     /// The Finder's Trash of the item's volume.
     package static let finderTrash: Trash = { item in
@@ -33,13 +34,16 @@ package struct DarwinPlatform: HostPlatform {
     ///   - follower: Follows growing files; through `watcher` unless a test passes its own.
     ///   - shell: The login shell of setup and teardown: the one the app was started with, as its terminals use.
     ///   - sleepHold: Keeps the Mac awake while it works; a power assertion unless a test passes its own.
+    ///   - removesWhatTrashRefuses: Whether what `trash` does not take is removed: for a test's trash that takes
+    ///     nothing; never for the user's, whose user takes back from it what went there.
     package init(
         processes: any ProcessRunner,
         trash: @escaping Trash = finderTrash,
         watcher: any FolderWatcher = FSEventsWatcher(),
         follower: (any FileFollower)? = nil,
         shell: String = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh",
-        sleepHold: (any SleepHold)? = nil
+        sleepHold: (any SleepHold)? = nil,
+        removesWhatTrashRefuses: Bool = false
     ) {
         self.shell = shell
         system = HostSystem(os: "macos", arch: Self.machine())
@@ -50,6 +54,7 @@ package struct DarwinPlatform: HostPlatform {
         self.follower = follower ?? WatchedFileFollower(watcher: watcher)
         self.sleepHold = sleepHold ?? PowerAssertionHold(log: { log.error($0) })
         moveToTrash = trash
+        self.removesWhatTrashRefuses = removesWhatTrashRefuses
     }
 
     package func trash(_ item: URL) throws {
