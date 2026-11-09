@@ -1,3 +1,5 @@
+import DrakkarHost
+import DrakkarModel
 import Logging
 import NIOCore
 import NIOHTTP1
@@ -17,6 +19,9 @@ import Synchronization
 package struct HookEndpoint: Codable, Hashable, Sendable {
     package var port: Int
     package var token: String
+
+    /// `http://127.0.0.1:<port>/hook`, the URL the agents' hooks post to.
+    package var hookURL: String { "http://127.0.0.1:\(port)\(HookRequest.Route.hook.rawValue)" }
 
     /// A fresh random token: 32 bytes in hex.
     static func makeToken() -> String {
@@ -48,9 +53,11 @@ package struct HookEndpoint: Codable, Hashable, Sendable {
 
 /// The daemon's listener for the agents' hooks, HTTP/1 on 127.0.0.1.
 ///
-/// A request without the token gets 403; with it, 404: no hook route is served yet. Any local process can
-/// connect, so a connection is closed after ``idleTimeout`` without a byte, at most ``connectionLimit`` are
-/// open at once, and headers are limited to ``headerLimit`` bytes.
+/// `POST /hook` and `POST /statusline` with the token go to the engine (`HostEngine.receiveHook`); a request
+/// without the token gets 403, any other route 404 (MCP and the waits of the Mac's hook server are not served
+/// on a server yet). Any local process can connect, so a connection is closed after ``idleTimeout`` without a
+/// byte, at most ``connectionLimit`` are open at once, headers are limited to ``headerLimit`` bytes and a body to
+/// ``bodyLimit``.
 package final class HookListener: Sendable {
     /// How long a connection may stay silent.
     static let idleTimeout = TimeAmount.seconds(10)
@@ -58,6 +65,8 @@ package final class HookListener: Sendable {
     static let connectionLimit = 64
     /// The bytes of a request's headers.
     static let headerLimit = 16 * 1024
+    /// The bytes of a request's body: a hook of a tool that writes a file carries the whole file, as on the Mac.
+    static let bodyLimit = 32 * 1024 * 1024
 
     package let endpoint: HookEndpoint
     private let channel: any Channel
@@ -72,21 +81,29 @@ package final class HookListener: Sendable {
     /// A kept port another program holds by now is replaced by a new one, with the same token, and the change
     /// is kept and logged: agents started with the old port no longer reach the host.
     ///
+    /// - Parameters:
+    ///   - file: Where the endpoint is kept.
+    ///   - logger: The daemon's log.
+    ///   - serve: Answers a request with the token on a route the listener serves.
     /// - Returns: The listener, `nil` when no port could be had or the endpoint cannot be kept.
-    package static func start(keptIn file: String, logger: Logger) async -> HookListener? {
+    package static func start(
+        keptIn file: String,
+        logger: Logger,
+        serve: @escaping @Sendable (HookRequest) async -> HookAnswer
+    ) async -> HookListener? {
         let kept = HookEndpoint.kept(in: file)
         let token = kept?.token ?? HookEndpoint.makeToken()
         var channel: (any Channel)?
         if let kept {
             do {
-                channel = try await bind(port: kept.port, token: token)
+                channel = try await bind(port: kept.port, token: token, serve: serve)
             } catch {
                 logger.error("The hook port \(kept.port) cannot be had again, another one is taken: \(error)")
             }
         }
         if channel == nil {
             do {
-                channel = try await bind(port: 0, token: token)
+                channel = try await bind(port: 0, token: token, serve: serve)
             } catch {
                 logger.error("The hook listener cannot listen on 127.0.0.1: \(error)")
                 return nil
@@ -123,7 +140,11 @@ package final class HookListener: Sendable {
         return limits
     }
 
-    private static func bind(port: Int, token: String) async throws -> any Channel {
+    private static func bind(
+        port: Int,
+        token: String,
+        serve: @escaping @Sendable (HookRequest) async -> HookAnswer
+    ) async throws -> any Channel {
         let open = OpenConnections()
         let limits = decoderLimits
         return try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
@@ -138,7 +159,7 @@ package final class HookListener: Sendable {
                     try operations.addHandler(HTTPResponseEncoder())
                     try operations.addHandler(ByteToMessageHandler(HTTPRequestDecoder(limitConfiguration: limits)))
                     try operations.addHandler(HTTPServerProtocolErrorHandler())
-                    try operations.addHandler(HookRequests(token: token))
+                    try operations.addHandler(HookRequests(token: token, serve: serve))
                 }
             }
             .bind(host: "127.0.0.1", port: port)
@@ -164,19 +185,29 @@ private final class OpenConnections: Sendable {
     }
 }
 
-/// Answers each request by its token, then closes the connection.
+/// Answers each request by its token and route, then closes the connection.
 private final class HookRequests: ChannelInboundHandler {
     typealias InboundIn = HTTPServerRequestPart
     typealias OutboundOut = HTTPServerResponsePart
 
-    /// The header the token comes in, as on the Mac.
-    static let tokenHeader = "X-Drakkar-Token"
+    /// The headers a request names itself with, as on the Mac.
+    static let tokenHeader = HookHeader.token
+    static let agentHeader = HookHeader.agent
 
     private let token: String
-    private var status: HTTPResponseStatus?
+    private let serve: @Sendable (HookRequest) async -> HookAnswer
+    /// What the request in progress gets: a status of its own, or the engine's answer to it.
+    private var outcome: Outcome?
+    private var body: [UInt8] = []
 
-    init(token: String) {
+    private enum Outcome {
+        case status(HTTPResponseStatus)
+        case serve(HookRequest.Route, agentID: String?)
+    }
+
+    init(token: String, serve: @escaping @Sendable (HookRequest) async -> HookAnswer) {
         self.token = token
+        self.serve = serve
     }
 
     func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
@@ -190,21 +221,66 @@ private final class HookRequests: ChannelInboundHandler {
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
         switch Self.unwrapInboundIn(data) {
         case .head(let head):
+            body = []
             let sent = head.headers.first(name: Self.tokenHeader)
-            status = sent.map { Self.constantTimeEqual($0, token) } == true ? .notFound : .forbidden
-        case .body:
-            break
-        case .end:
-            var headers = HTTPHeaders()
-            headers.add(name: "Content-Length", value: "0")
-            headers.add(name: "Connection", value: "close")
-            let head = HTTPResponseHead(version: .http1_1, status: status ?? .badRequest, headers: headers)
-            context.write(Self.wrapOutboundOut(.head(head)), promise: nil)
-            let bound = NIOLoopBound(context, eventLoop: context.eventLoop)
-            context.writeAndFlush(Self.wrapOutboundOut(.end(nil))).whenComplete { _ in
-                bound.value.close(promise: nil)
+            guard sent.map({ Self.constantTimeEqual($0, token) }) == true else {
+                outcome = .status(.forbidden)
+                return
             }
-            status = nil
+            let path = String(head.uri.prefix { $0 != "?" })
+            guard head.method == .POST, let route = HookRequest.Route(rawValue: path) else {
+                outcome = .status(.notFound)
+                return
+            }
+            outcome = .serve(route, agentID: head.headers.first(name: Self.agentHeader).flatMap { $0.isEmpty ? nil : $0 })
+        case .body(var part):
+            guard case .serve = outcome else { return }
+            guard body.count + part.readableBytes <= HookListener.bodyLimit else {
+                outcome = .status(.payloadTooLarge)
+                body = []
+                return
+            }
+            body += part.readBytes(length: part.readableBytes) ?? []
+        case .end:
+            let outcome = outcome ?? .status(.badRequest)
+            self.outcome = nil
+            switch outcome {
+            case .status(let status):
+                respond(context: context, status: status, body: [])
+            case .serve(let route, let agentID):
+                let request = HookRequest(route: route, agentID: agentID, body: body)
+                body = []
+                let serve = serve
+                let bound = NIOLoopBound((self, context), eventLoop: context.eventLoop)
+                let loop = context.eventLoop
+                Task {
+                    let answer = await serve(request)
+                    loop.execute {
+                        let (handler, context) = bound.value
+                        handler.respond(
+                            context: context,
+                            status: HTTPResponseStatus(statusCode: answer.status),
+                            body: answer.body
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private func respond(context: ChannelHandlerContext, status: HTTPResponseStatus, body: [UInt8]) {
+        var headers = HTTPHeaders()
+        headers.add(name: "Content-Length", value: String(body.count))
+        headers.add(name: "Connection", value: "close")
+        if !body.isEmpty { headers.add(name: "Content-Type", value: "text/plain; charset=utf-8") }
+        let head = HTTPResponseHead(version: .http1_1, status: status, headers: headers)
+        context.write(Self.wrapOutboundOut(.head(head)), promise: nil)
+        if !body.isEmpty {
+            context.write(Self.wrapOutboundOut(.body(.byteBuffer(context.channel.allocator.buffer(bytes: body)))), promise: nil)
+        }
+        let bound = NIOLoopBound(context, eventLoop: context.eventLoop)
+        context.writeAndFlush(Self.wrapOutboundOut(.end(nil))).whenComplete { _ in
+            bound.value.close(promise: nil)
         }
     }
 

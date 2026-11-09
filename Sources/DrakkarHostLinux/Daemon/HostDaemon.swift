@@ -124,7 +124,7 @@ package actor HostDaemon: HostDaemonControl {
         // The projects' preferences, backlogs and Review's notes, in the host's state shared by the home's machines.
         let storage = HostStorage.inFolder(URL(filePath: state, directoryHint: .isDirectory), log: platform.log)
         let engine = makeEngine(hostId, platform.with(terminals: terminals), storage, daemon)
-        await daemon.settle(after: previous)
+        await daemon.settle(after: previous, engine: engine)
         POSIX.closeDescriptor(lock)
         Signals.handle([SIGTERM, SIGINT]) { _ in Task { await daemon.terminate() } }
         logger.info("The daemon of build \(build) serves.")
@@ -182,12 +182,15 @@ package actor HostDaemon: HostDaemonControl {
 
     /// Listens for hooks, meets the sessions and removes the versions nothing runs, before the daemon serves: a
     /// client that meets it meets it whole.
-    private func settle(after previous: LiveDaemon?) async {
+    private func settle(after previous: LiveDaemon?, engine: HostEngine) async {
         do {
-            hooks = await HookListener.start(keptIn: try folder.machineStateFolder() + "/hooks.json", logger: logger)
+            hooks = await HookListener.start(keptIn: try folder.machineStateFolder() + "/hooks.json", logger: logger) {
+                await engine.receiveHook($0)
+            }
         } catch {
             logger.error("The hook endpoint cannot be kept: \(error)")
         }
+        writeAgentSupport()
         // The daemon given way to ends a moment after the handover: until then its version still runs.
         await previous?.ended(within: Self.previousEndWait)
         let folder = folder
@@ -229,6 +232,22 @@ package actor HostDaemon: HostDaemonControl {
 
     package func exit() async {
         endProcess(0)
+    }
+
+    /// Writes the files the agents start with for the hook endpoint now: the port is this machine's, so they are in
+    /// its own folder, `machines/<key>/support/`.
+    private func writeAgentSupport() {
+        guard let hooks else { return }
+        do {
+            let support = try folder.machineFolder() + "/support"
+            try HostAgentSupport.write(
+                hookURL: hooks.endpoint.hookURL,
+                in: URL(filePath: support, directoryHint: .isDirectory),
+                userSettings: URL(filePath: folder.home + "/.claude/settings.json", directoryHint: .notDirectory)
+            )
+        } catch {
+            logger.error("The agents' settings file cannot be written: \(error)")
+        }
     }
 
     /// Stops on SIGTERM: sessions keep running, the next daemon finds them.

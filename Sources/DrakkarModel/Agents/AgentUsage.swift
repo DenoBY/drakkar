@@ -8,9 +8,9 @@
 ///
 /// Every field may be missing, such as the limits before the first reply of a session or on an API key
 /// without a subscription.
-package struct AgentUsage: Sendable, Hashable {
+package struct AgentUsage: Sendable, Hashable, Codable {
     /// How much of the context window the conversation takes.
-    package struct Context: Sendable, Hashable {
+    package struct Context: Sendable, Hashable, Codable {
         /// Input tokens of the last request: fresh, read from cache and written to cache.
         package var usedTokens: Int
         package var windowSize: Int
@@ -30,7 +30,7 @@ package struct AgentUsage: Sendable, Hashable {
     }
 
     /// A subscription limit: how much of the window is used and when it starts over.
-    package struct Limit: Sendable, Hashable {
+    package struct Limit: Sendable, Hashable, Codable {
         /// Share used, 0–100.
         package var percent: Int
         package var resetsAt: Date?

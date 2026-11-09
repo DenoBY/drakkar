@@ -42,6 +42,8 @@ package actor HostEngine {
     private let changes = ChangeMemory()
     /// The journal of events clients subscribe to with `events.subscribe`.
     private var journal: EventJournal
+    /// The agents of the machine as their hooks tell, for the `agents` topic.
+    private var agents = HostAgents()
 
     /// How long a daemon that gave way waits for its caller to hang up on the answer before it ends anyway.
     static let hangUpWait: Duration = .seconds(10)
@@ -382,8 +384,10 @@ package actor HostEngine {
                         events: events
                     )
                 case .snapshotNeeded:
-                    // No topic keeps state yet: its snapshot says only that the client knows nothing older.
-                    let snapshots = params.topics.map { TopicSnapshot(topic: $0, payload: .null) }
+                    // A topic without state of its own says only that the client knows nothing older.
+                    let snapshots = params.topics.map { topic in
+                        TopicSnapshot(topic: topic, payload: topic == .agents ? agentsSnapshot() : .null)
+                    }
                     result = EventsSubscribeResult(
                         hostId: identity.hostId,
                         head: journal.head,
@@ -403,6 +407,30 @@ package actor HostEngine {
         } catch {
             send(RPCFailure(id: id, error: error), on: client.connection)
         }
+    }
+
+    // MARK: - Agents
+
+    /// Reads a hook of an agent on this machine and tells the subscribers of `agents` what it changed.
+    ///
+    /// - Returns: The answer to the agent: 400 for a body that is not the route's.
+    package func receiveHook(_ request: HookRequest) -> HookAnswer {
+        guard let (notices, answer) = agents.read(request, at: Date()) else { return .badRequest }
+        for notice in notices {
+            guard let payload = try? JSONValue(encoding: notice) else { continue }
+            let key: String
+            switch notice {
+            case .event(let event): key = event.paneID ?? event.sessionID
+            case .usage(let agentID, let usage): key = agentID ?? usage.sessionID ?? ""
+            }
+            publish(.agents, key: key, kind: request.route.rawValue, payload: payload)
+        }
+        return answer
+    }
+
+    /// The last of each agent, the `agents` topic's snapshot.
+    private func agentsSnapshot() -> JSONValue {
+        (try? JSONValue(encoding: agents.snapshot)) ?? .array([])
     }
 
     /// Adds an event to the journal and sends it to every client subscribed to its topic.

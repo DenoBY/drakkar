@@ -8,7 +8,7 @@
 /// `Asks to run · swift test`.
 package struct AgentAsk: Sendable, Hashable {
     /// What the agent asks for.
-    package enum Verb: String, Sendable, Hashable {
+    package enum Verb: String, Sendable, Hashable, Codable {
         case answer = "Asks you"
         case run = "Asks to run"
         case edit = "Asks to edit"
@@ -64,7 +64,7 @@ package struct AgentAsk: Sendable, Hashable {
 
 extension AgentAsk {
     /// What an ask is about before it is shown for a workspace: a path or a command is still whole.
-    package enum Subject: Sendable, Hashable {
+    package enum Subject: Sendable, Hashable, Codable {
         /// A question, address, query or tool, shown as it is.
         case text(String)
         /// A file's absolute or relative path.
@@ -74,7 +74,7 @@ extension AgentAsk {
     }
 
     /// An ask as the agent's adapter reads it from the agent's event, before it is shown for a workspace.
-    package struct Draft: Sendable, Hashable {
+    package struct Draft: Sendable, Hashable, Codable {
         package var verb: Verb
         package var subject: Subject
         package var moreQuestions: Int
