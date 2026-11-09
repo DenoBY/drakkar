@@ -399,6 +399,7 @@ package final class AppStore {
         listenForRegistry()
         listenForSettings()
         listenForNotifications()
+        listenForStorageChanges()
         await restore()
         if windows.isEmpty, let launchDirectory, launchDirectory.path(percentEncoded: false) != "/" {
             await openFirstRepository(at: launchDirectory)
@@ -439,6 +440,7 @@ package final class AppStore {
         inbox.stop()
         inboxPanes.endAll()
         await save()
+        await services.preferences?.flush()
         await reviews?.saveNotes()
         await saveBacklogs()
         await services.sessions.saveIndex()
@@ -1410,7 +1412,6 @@ package final class AppStore {
                     selectedProject: window.selectedProject?.project.root
                 )
             },
-            projectPreferences: preferences,
             closedProjects: savedLayouts.values.sorted {
                 $0.root.path(percentEncoded: false) < $1.root.path(percentEncoded: false)
             },
@@ -1449,10 +1450,58 @@ package final class AppStore {
     /// Replaces what is kept about a project, for this and later launches.
     func remember(_ entry: ProjectPreferences) {
         let key = PathKey.normalized(entry.root)
+        let previous = preferences.last { PathKey.normalized($0.root) == key } ?? ProjectPreferences(root: entry.root)
         preferences.removeAll { PathKey.normalized($0.root) == key }
         if !entry.isEmpty { preferences.append(entry) }
-        scheduleSave()
+        var kept = entry
+        // The host finds the entry by the root it is kept under.
+        kept.root = previous.root
+        services.preferences?.keep(kept, previous: previous)
         dropNotSetUpNotice(of: entry)
+    }
+
+    /// Reads the projects' preferences again after another client changed them on the host.
+    ///
+    /// A change made here while they are read wins: they are read again after it.
+    private func reloadPreferences() async {
+        guard let storage = services.preferences else { return }
+        while true {
+            let before = preferences
+            let read = await storage.load()
+            // Re-check after await: a change made meanwhile went out after the read began.
+            guard preferences == before else { continue }
+            preferences = read
+            return
+        }
+    }
+
+    /// Follows what other clients change on the host: backlogs, Review's notes and the projects' preferences.
+    private func listenForStorageChanges() {
+        if let changes = services.preferences?.changes() {
+            tasks.append(
+                Task { [weak self] in
+                    for await _ in changes { await self?.reloadPreferences() }
+                }
+            )
+        }
+        if let changes = services.backlog?.changes() {
+            tasks.append(
+                Task { [weak self] in
+                    for await root in changes {
+                        guard let self else { return }
+                        let backlogs = root.map { self.backlogs[$0].map { [$0] } ?? [] } ?? Array(self.backlogs.values)
+                        for backlog in backlogs { await backlog.reload() }
+                    }
+                }
+            )
+        }
+        if let changes = reviews?.notesChanges() {
+            tasks.append(
+                Task { [weak self] in
+                    for await root in changes { await self?.reviews?.reloadNotes(ofProject: root) }
+                }
+            )
+        }
     }
 
     private func save() async {
@@ -1476,6 +1525,7 @@ package final class AppStore {
     }
 
     private func restore() async {
+        preferences = await services.preferences?.load() ?? []
         let state: AppState?
         do {
             state = try await services.appState.load()
@@ -1489,7 +1539,6 @@ package final class AppStore {
         }
         knownProjects = state.projects
         groups = state.groups
-        preferences = state.projectPreferences
         sidebarWidth = state.panels.sidebarWidth
         gitLogHeight = state.panels.gitLogHeight
         gitTreeWidth = state.panels.gitTreeWidth

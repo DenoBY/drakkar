@@ -40,7 +40,8 @@ final class SessionsHarness {
         isReal = realRoot != nil
         let support = AppSupportFolder(url: base.appending(path: "support", directoryHint: .isDirectory))
         let runner = SystemProcessRunner()
-        let thisMac = AppDelegate.makeThisMac()
+        let appState = FileAppStateStore(folder: support)
+        let thisMac = AppDelegate.makeThisMac(storage: ThisMacStorage.storage(in: support, appState: appState))
         let git = HostGitClient(client: thisMac.client)
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let sample = TranscriptBoardSample.items + (state == "notices" ? TranscriptBoardSample.notices : [])
@@ -65,11 +66,12 @@ final class SessionsHarness {
             hookServer: LocalHookServer(),
             sessions: sessions,
             settings: FileSettingsStore(folder: support),
-            appState: FileAppStateStore(folder: support),
+            appState: appState,
             notifier: QuietNotifier(),
             fileWatcher: watcher,
             files: SystemFileProbe(),
             inventory: homes.inventory(git: git),
+            preferences: HostProjectPreferences(client: thisMac.client),
         )
         store = AppStore(services: services, thisMac: thisMac)
         hooks.sessions = mode

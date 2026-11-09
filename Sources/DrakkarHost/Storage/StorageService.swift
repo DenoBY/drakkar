@@ -1,0 +1,110 @@
+import DrakkarModel
+import DrakkarProtocol
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// Where a host keeps the data its clients ask it to: the projects' backlogs, Review's notes and the projects'
+/// preferences.
+package struct HostStorage: Sendable {
+    /// The host's data folder: `backlog/` and `review-notes/` go in it; `nil` keeps them only while the host runs.
+    package var folder: URL?
+    /// Where the projects' preferences are kept.
+    package var preferences: any PreferencesBacking
+
+    /// Keeps the data in `folder`, the preferences with `preferences`.
+    package init(folder: URL?, preferences: any PreferencesBacking) {
+        self.folder = folder
+        self.preferences = preferences
+    }
+
+    /// Keeps everything in `folder`, the preferences in a file of their own there.
+    package static func inFolder(_ folder: URL, log: any HostLog) -> HostStorage {
+        HostStorage(folder: folder, preferences: PreferencesFile(folder: folder, log: log))
+    }
+
+    /// Keeps everything only while the host runs.
+    package static var inMemory: HostStorage {
+        HostStorage(folder: nil, preferences: PreferencesFile(folder: nil, log: SilentLog()))
+    }
+
+    /// The folder of a store's files.
+    func folder(named name: String) -> URL? {
+        folder?.appending(path: name, directoryHint: .isDirectory)
+    }
+}
+
+/// The `backlog.*` group: each project's backlog, a change laid over it task by task.
+struct BacklogService: CallService {
+    let files: ProjectFileStore<BacklogFile>
+
+    var group: String { "backlog" }
+
+    func answer(_ call: HostCall) async throws -> CallReply {
+        let request = try call.params(BacklogCall.self)
+        guard request.method == call.method else {
+            throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "params of another method")
+        }
+        switch request {
+        case .load(let project):
+            return .streamed(await files.content(of: project).backlog)
+        case .change(let project, let changes):
+            await files.change(project) { file in BacklogFile(root: project, backlog: changes.applied(to: file.backlog))
+            }
+            call.changed(.backlog, key: project, naming: true)
+            return .value(Empty())
+        }
+    }
+}
+
+/// The `preferences.*` group: what Drakkar keeps about each project, a change laid over an entry setting by
+/// setting.
+struct PreferencesService: CallService {
+    let store: PreferencesStore
+
+    var group: String { "preferences" }
+
+    func answer(_ call: HostCall) async throws -> CallReply {
+        let request = try call.params(PreferencesCall.self)
+        guard request.method == call.method else {
+            throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "params of another method")
+        }
+        switch request {
+        case .load:
+            return .streamed(await store.load())
+        case .change(let change):
+            do {
+                try await store.apply(change)
+            } catch {
+                throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "a setting of another shape")
+            }
+            call.changed(.preferences, key: change.root.path(percentEncoded: false), naming: true)
+            return .value(Empty())
+        }
+    }
+}
+
+/// Review's notes and drafts of each project's copies: `review.notes.*`, a change laid over them note by note.
+struct ReviewNotesService: Sendable {
+    let files: ProjectFileStore<ReviewNotesFile>
+
+    func answer(_ request: ReviewNotesCall, _ call: HostCall) async -> CallReply {
+        switch request {
+        case .load(let project):
+            return .streamed(await files.content(of: project).copies)
+        case .change(let project, let changes):
+            await files.change(project) { file in
+                ReviewNotesFile(root: project, copies: changes.applied(to: file.copies))
+            }
+            call.changed(.reviewNotes, key: project, naming: true)
+            return .value(Empty())
+        case .forget(let project):
+            await files.change(project) { _ in ReviewNotesFile(root: project) }
+            call.changed(.reviewNotes, key: project, naming: true)
+            return .value(Empty())
+        }
+    }
+}

@@ -19,7 +19,11 @@ struct GitService: CallService {
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "params of another method")
         }
         do {
-            return try await run(request, call)
+            let reply = try await run(request, call)
+            if request.changesState, let repository = request.repository {
+                call.changed(.git, key: repository.path(percentEncoded: false))
+            }
+            return reply
         } catch let error as GitError {
             throw HostError.git(error)
         }

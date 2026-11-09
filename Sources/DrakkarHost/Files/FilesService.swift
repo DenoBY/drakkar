@@ -168,19 +168,29 @@ struct SearchService: CallService {
     }
 }
 
-/// The `review.*` group: Review's rollback of blocks on the host's files and git.
+/// The `review.*` group: Review's rollback of blocks on the host's files and git, and its notes.
 struct ReviewService: CallService {
     let rollbacker: BlockRollbacker
+    let notes: ReviewNotesService
 
     var group: String { "review" }
 
     func answer(_ call: HostCall) async throws -> CallReply {
+        if ReviewNotesCall.isOne(call.method) {
+            let request = try call.params(ReviewNotesCall.self)
+            guard request.method == call.method else {
+                throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "params of another method")
+            }
+            return await notes.answer(request, call)
+        }
         guard call.method == ReviewCall.rollbackHunk else {
             throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: call.method)
         }
         let request = try call.params(BlockRollbackRequest.self)
         do {
-            return .value(try await rollbacker.rollBack(request))
+            let outcome = try await rollbacker.rollBack(request)
+            call.changed(.git, key: request.repository.path(percentEncoded: false))
+            return .value(outcome)
         } catch let error as BlockRollbackError {
             throw HostError.rollback(error)
         } catch let error as GitError {

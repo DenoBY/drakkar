@@ -15,6 +15,10 @@ package struct EventTopic: RawRepresentable, Codable, Hashable, Sendable {
     package static let agents = EventTopic(rawValue: "agents")
     package static let sessions = EventTopic(rawValue: "sessions")
     package static let backlog = EventTopic(rawValue: "backlog")
+    /// Review's notes and drafts of a project's copies.
+    package static let reviewNotes = EventTopic(rawValue: "reviewNotes")
+    /// What Drakkar keeps about each project.
+    package static let preferences = EventTopic(rawValue: "preferences")
     package static let inbox = EventTopic(rawValue: "inbox")
     package static let notices = EventTopic(rawValue: "notices")
     package static let automations = EventTopic(rawValue: "automations")

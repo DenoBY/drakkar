@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -23,7 +24,7 @@ extension Harness {
             setupCommand: setupCommand,
             workspaceNames: Dictionary(uniqueKeysWithValues: names.map { (key($0.key), $0.value) })
         )
-        appState.saved.withLock { $0 = AppState(projectPreferences: [entry]) }
+        preferences.entries.withLock { $0 = [entry] }
         return key
     }
 }
@@ -350,16 +351,14 @@ struct ProjectStoreTests {
         project.rename(project.workspaces[0], to: "reattach")
         project.rename(project.workspaces[1], to: "docs")
         project.saveWorkspaceSettings(setup: "uv sync", teardown: nil, copy: AgentAdapters.registry.defaultCopy)
-        let state = harness.store.snapshot()
-        #expect(state.projectPreferences.first?.workspaceNames.count == 2)
+        let entries = harness.preferences.entries.withLock { $0 }
+        #expect(entries.first?.workspaceNames.count == 2)
 
         let again = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
         let old = PathKey.normalized(harness.root)
         let new = PathKey.normalized(again.root)
-        again.appState.saved.withLock { value in
-            var moved = state
-            moved.windows = []
-            moved.projectPreferences = state.projectPreferences.map { entry in
+        again.preferences.entries.withLock { value in
+            value = entries.map { entry in
                 var entry = entry
                 entry.root = again.root
                 entry.workspaceNames = Dictionary(
@@ -369,12 +368,11 @@ struct ProjectStoreTests {
                 )
                 return entry
             }
-            value = moved
         }
         let reopened = await again.open()
         #expect(reopened.workspaces.first?.name == "reattach")
         #expect(reopened.setupCommand == "uv sync")
-        #expect(again.store.snapshot().projectPreferences.first?.workspaceNames.values.sorted() == ["reattach"])
+        #expect(again.preferences.first?.workspaceNames.values.sorted() == ["reattach"])
     }
 
     @Test("A failed worktree list and a workspace made meanwhile keep the saved names; setup merges in")
@@ -387,7 +385,7 @@ struct ProjectStoreTests {
         #expect(project.setupCommand == "uv sync")
         project.saveWorkspaceSettings(setup: "make setup", teardown: nil, copy: AgentAdapters.registry.defaultCopy)
         await project.newWorkspace(NewWorkspaceRequest(agent: .shell))
-        let saved = harness.store.snapshot().projectPreferences.first
+        let saved = harness.preferences.first
         #expect(saved?.workspaceNames == [key("ws-1"): "reattach"])
         #expect(saved?.setupCommand == "make setup")
 
@@ -403,7 +401,7 @@ struct ProjectStoreTests {
         harness.settings.current.withLock { $0.worktreesFolder = ".wt" }
         let project = await harness.open()
         #expect(project.workspaces.isEmpty)
-        #expect(harness.store.snapshot().projectPreferences.first?.workspaceNames == [key("ws-1"): "reattach"])
+        #expect(harness.preferences.first?.workspaceNames == [key("ws-1"): "reattach"])
     }
 
     @Test("A saved name of a folder git no longer lists is forgotten")
@@ -412,7 +410,7 @@ struct ProjectStoreTests {
         let key = harness.savePreferences(names: ["ws-1": "reattach", "ws-9": "old"])
         let project = await harness.open()
         #expect(project.workspaces.first?.name == "reattach")
-        #expect(harness.store.snapshot().projectPreferences.first?.workspaceNames == [key("ws-1"): "reattach"])
+        #expect(harness.preferences.first?.workspaceNames == [key("ws-1"): "reattach"])
     }
 
     @Test("Saved layout restores tabs, splits with their sizes and the agent's session")

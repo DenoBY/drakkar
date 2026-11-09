@@ -35,10 +35,11 @@ enum HostKind: String, CaseIterable, Sendable, CustomStringConvertible {
 struct InProcessHost: HostUnderTest {
     let engine: HostEngine
 
-    init(platform: any HostPlatform = Self.systemPlatform) {
+    init(platform: any HostPlatform = Self.systemPlatform, storage: HostStorage = .inMemory) {
         engine = HostEngine(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
-            platform: platform
+            platform: platform,
+            storage: storage
         )
     }
 

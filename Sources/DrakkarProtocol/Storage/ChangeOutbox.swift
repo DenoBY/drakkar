@@ -1,0 +1,83 @@
+import Synchronization
+
+/// Changes of a client's store waiting to go to the host: the changes in a row of one key go as one, a delay
+/// after the first, and every send waits for the one before, so the host takes them in the order they were made.
+final class ChangeOutbox<Key: Hashable & Sendable, Value: Sendable>: Sendable {
+    /// Sends the change of `key` from `previous` to `latest`.
+    typealias Send = @Sendable (_ key: Key, _ previous: Value, _ latest: Value) async -> Void
+
+    private struct Waiting {
+        /// What each key was before its first change waiting and what it is after its last.
+        var changes: [Key: (previous: Value, latest: Value)] = [:]
+        /// The order the keys changed in.
+        var order: [Key] = []
+        var timer: Task<Void, Never>?
+        var lastSend: Task<Void, Never>?
+    }
+
+    private let delay: Duration
+    private let send: Send
+    private let waiting = Mutex(Waiting())
+
+    /// Creates an outbox that sends changes `delay` after the first of them with `send`.
+    init(delay: Duration, send: @escaping Send) {
+        self.delay = delay
+        self.send = send
+    }
+
+    /// Adds the change of `key` from `previous` to `latest`.
+    ///
+    /// A change of a key already waiting joins it: what goes out is from the first change's `previous` to the
+    /// last's `latest`.
+    func keep(_ latest: Value, key: Key, previous: Value) {
+        waiting.withLock { waiting in
+            if let first = waiting.changes[key] {
+                waiting.changes[key] = (first.previous, latest)
+            } else {
+                waiting.changes[key] = (previous, latest)
+                waiting.order.append(key)
+            }
+            guard waiting.timer == nil else { return }
+            let delay = delay
+            // Holds the outbox until then: what was kept goes out even if nothing else holds it.
+            waiting.timer = Task { [self] in
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled else { return }
+                _ = sendWaiting()
+            }
+        }
+    }
+
+    /// Sends what waits and returns once every change made before is sent.
+    func flush() async {
+        await sendWaiting().value
+    }
+
+    /// Runs `work` once what waits is sent, before any change made after: a change of another shape, in its
+    /// place among the others.
+    func then(_ work: @escaping @Sendable () async -> Void) {
+        _ = sendWaiting(then: work)
+    }
+
+    /// Starts sending what waits, after the send before it, then `work`.
+    ///
+    /// - Returns: The send, done once each change has its answer.
+    private func sendWaiting(then work: (@Sendable () async -> Void)? = nil) -> Task<Void, Never> {
+        waiting.withLock { waiting in
+            waiting.timer?.cancel()
+            waiting.timer = nil
+            let changes = waiting.order.compactMap { key in waiting.changes[key].map { (key, $0) } }
+            waiting.changes = [:]
+            waiting.order = []
+            let previous = waiting.lastSend
+            let send = send
+            let task = Task {
+                await previous?.value
+                for (key, change) in changes { await send(key, change.previous, change.latest) }
+                await work?()
+            }
+            waiting.lastSend = task
+            return task
+        }
+    }
+}

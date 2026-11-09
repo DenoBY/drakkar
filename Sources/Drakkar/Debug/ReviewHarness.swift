@@ -68,7 +68,7 @@ final class ReviewHarness {
         state = environment["DRAKKAR_HARNESS_STATE"] ?? "review"
         // What a conflict's choice removes goes to a Trash in the demo folder, never the user's.
         let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
-        let thisMac = AppDelegate.makeThisMac { _ = try trash($0) }
+        let thisMac = AppDelegate.makeThisMac(trash: { _ = try trash($0) }, storage: .inMemory)
         let git = HostGitClient(client: thisMac.client)
         let claude = root.appending(path: "fake-claude.sh")
         let homes = SandboxHomes(root: root)
@@ -96,7 +96,9 @@ final class ReviewHarness {
         let pool = TerminalPool(app: terminalApp, store: store)
         hooks = WindowHooks()
         // The Git log of the gitlog state, and Commit for your branch.
-        gitFeature = GitFeature(services: GitScreenServices(details: git, files: HostProjectFiles(client: thisMac.client)))
+        gitFeature = GitFeature(
+            services: GitScreenServices(details: git, files: HostProjectFiles(client: thisMac.client))
+        )
         gitFeature.install(in: hooks)
         coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)
         let gh = HarnessGitHub(

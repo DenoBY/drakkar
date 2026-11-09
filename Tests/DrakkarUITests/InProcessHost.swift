@@ -17,7 +17,11 @@ extension LocalHost {
         trash: @escaping DarwinPlatform.Trash = { _ in throw CocoaError(.featureUnsupported) }
     ) -> LocalHost {
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test")
-        let engine = HostEngine(identity: identity, platform: DarwinPlatform(processes: processes, trash: trash))
+        let engine = HostEngine(
+            identity: identity,
+            platform: DarwinPlatform(processes: processes, trash: trash),
+            storage: .inMemory
+        )
         return LocalHost(
             hostId: identity.hostId,
             build: identity.build,

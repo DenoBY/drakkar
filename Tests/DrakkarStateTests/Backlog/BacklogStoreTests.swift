@@ -30,7 +30,7 @@ private final class HeldBacklogStorage: BacklogStorage {
         return saved
     }
 
-    func keep(_ backlog: Backlog, project: String) {
+    func keep(_ backlog: Backlog, project: String, previous: Backlog) {
         keptBacklogs.withLock { $0.append(backlog) }
     }
 

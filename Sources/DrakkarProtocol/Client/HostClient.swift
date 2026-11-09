@@ -81,6 +81,9 @@ package actor HostClient {
     /// Uploads that wait for the handshake of a client still connecting.
     private var handshakeWaiters: [CheckedContinuation<Void, Never>] = []
 
+    /// Who the client is to its host: the events of a change it made name it.
+    package nonisolated var clientInfo: ClientInfo { identity.client }
+
     /// Every change of `state`, for the one owner that reconnects and shows the machine's status.
     package nonisolated let stateChanges: AsyncStream<State>
 

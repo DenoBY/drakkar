@@ -41,9 +41,17 @@ package actor HostEngine {
     /// The journal of events clients subscribe to with `events.subscribe`.
     private var journal: EventJournal
 
+    /// Creates the engine of a host.
+    ///
+    /// - Parameters:
+    ///   - identity: Who the host is in the handshake.
+    ///   - platform: The machine it runs on.
+    ///   - storage: Where it keeps the backlogs, Review's notes and the projects' preferences.
+    ///   - configuration: The timings of its connections.
     package init(
         identity: Identity,
         platform: any HostPlatform,
+        storage: HostStorage,
         configuration: FrameConnection.Configuration = FrameConnection.Configuration()
     ) {
         self.identity = identity
@@ -56,7 +64,19 @@ package actor HostEngine {
             GitService(git: git),
             FilesService(files: files, watcher: platform.watcher, watches: Watches()),
             SearchService(files: files),
-            ReviewService(rollbacker: BlockRollbacker(git: git, files: files)),
+            ReviewService(
+                rollbacker: BlockRollbacker(git: git, files: files),
+                notes: ReviewNotesService(
+                    files: ProjectFileStore(
+                        folder: storage.folder(named: ReviewNotesFile.folderName),
+                        log: platform.log
+                    )
+                )
+            ),
+            BacklogService(
+                files: ProjectFileStore(folder: storage.folder(named: BacklogFile.folderName), log: platform.log)
+            ),
+            PreferencesService(store: PreferencesStore(backing: storage.preferences)),
         ]
         self.services = Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })
     }
@@ -131,7 +151,7 @@ package actor HostEngine {
         guard var client = clients[key] else { return }
         if method == RPCMethod.initialize.name {
             do {
-                _ = try RPCCoding.decode(RPCRequest<InitializeParams>.self, from: message)
+                client.info = try RPCCoding.decode(RPCRequest<InitializeParams>.self, from: message).params.client
             } catch {
                 send(RPCFailure(id: id, error: error), on: client.connection)
                 return
@@ -172,7 +192,12 @@ package actor HostEngine {
             send(RPCFailure(id: id, error: error), on: client.connection)
             return
         }
-        let call = HostCall(method: method, message: message, connection: client.connection)
+        let call = HostCall(
+            method: method,
+            message: message,
+            connection: client.connection,
+            origin: client.info?.id ?? ""
+        )
         let log = platform.log
         let changes = changes
         let task = Task {
@@ -183,7 +208,9 @@ package actor HostEngine {
                 outcome = await Self.run(call, on: service, log: log)
             }
             self.deliver(outcome, to: id, from: key)
-            if requestKey != nil, outcome.succeeded { self.publishChange(of: call) }
+            for notice in call.notices.posted {
+                self.publish(notice.topic, key: notice.key, kind: method, payload: notice.payload)
+            }
         }
         // A change runs to its end: a repeat of it on another connection may be waiting for its outcome.
         if requestKey == nil { clients[key]?.running[id] = task }
@@ -199,7 +226,7 @@ package actor HostEngine {
             let connection = clients[key]?.connection
         else { return false }
         Task {
-            let call = HostCall(method: method, message: message, connection: connection)
+            let call = HostCall(method: method, message: message, connection: connection, origin: "")
             // The connection ended first: nobody is left to answer.
             guard let whole = try? await call.upload(upload) else { return }
             self.answer(id, method, whole, from: key)
@@ -312,29 +339,13 @@ package actor HostEngine {
     }
 
     /// Adds an event to the journal and sends it to every client subscribed to its topic.
-    private func publish(_ topic: EventTopic, key: String, kind: String) {
-        let event = journal.append(topic: topic, key: key, kind: kind, payload: .null, at: Timestamp(Date()))
+    private func publish(_ topic: EventTopic, key: String, kind: String, payload: JSONValue = .null) {
+        let event = journal.append(topic: topic, key: key, kind: kind, payload: payload, at: Timestamp(Date()))
         guard let json = try? RPCCoding.encode(RPCNotification(method: RPCNotificationMethod.event.name, params: event))
         else { return }
         for client in clients.values where client.topics.contains(topic) {
             try? client.connection.sendRPC(json)
         }
-    }
-
-    /// Tells the subscribers of `git` that a change the host ran may have moved a repository's status: a
-    /// `git.*` change or Review's rollback of blocks. Edits made past the host, as an agent's in its
-    /// terminal, reach clients through `files.watch`.
-    private func publishChange(of call: HostCall) {
-        let repository: URL? =
-            if call.method.hasPrefix("git.") {
-                (try? call.params(GitCall.self))?.repository
-            } else if call.method == ReviewCall.rollbackHunk {
-                (try? call.params(BlockRollbackRequest.self))?.repository
-            } else {
-                nil
-            }
-        guard let repository else { return }
-        publish(.git, key: repository.path(percentEncoded: false), kind: call.method)
     }
 
     private func handshake() -> InitializeResult {
@@ -400,6 +411,8 @@ private struct Client {
     let connection: FrameConnection
     /// Whether the client made the handshake, which every other call waits for.
     var isIntroduced = false
+    /// Who the client said it is in the handshake.
+    var info: ClientInfo?
     /// The id of the next stream the host sends; never used twice on a connection.
     var nextStream: UInt32 = 1
     /// Reads under way, which `$/cancel` stops.

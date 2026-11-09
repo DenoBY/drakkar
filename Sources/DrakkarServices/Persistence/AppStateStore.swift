@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// Keeps the state Drakkar restores on the next launch.
@@ -16,15 +17,23 @@ package protocol AppStateStore: Sendable {
     /// Replaces the saved state; does nothing while ``load()`` left a file in place that this
     /// Drakkar must not replace.
     ///
+    /// The state's `projectPreferences` are not the app's to save: the host of this Mac keeps them.
+    ///
     /// - Throws: `PersistenceError.writeFailed`.
     func save(_ state: AppState) async throws(PersistenceError)
 }
 
 /// `AppStateStore` on a versioned JSON file, by default `~/Library/Application Support/Drakkar/state.json`.
+///
+/// The file also holds the projects' preferences, which belong to this Mac's host: the host keeps them through
+/// ``loadPreferences()`` and ``savePreferences(_:)``, and ``save(_:)`` keeps what the host last wrote, so the file
+/// has one writer.
 package actor FileAppStateStore: AppStateStore {
     private let file: URL
     /// The file on disk is one this run must not replace: unreadable, or from a newer Drakkar.
     private var keepsFile = false
+    /// What the file holds, as last read or written; `nil` before it is read.
+    private var known: AppState?
 
     package init(file: URL) {
         self.file = file
@@ -60,6 +69,7 @@ package actor FileAppStateStore: AppStateStore {
         do {
             var state = try JSONDecoder().decode(AppState.self, from: data)
             state.version = AppState.currentVersion
+            known = state
             return state
         } catch {
             throw setAside(reason: error.localizedDescription)
@@ -67,10 +77,36 @@ package actor FileAppStateStore: AppStateStore {
     }
 
     package func save(_ state: AppState) throws(PersistenceError) {
+        var state = state
+        state.projectPreferences = known?.projectPreferences ?? []
+        try write(state)
+    }
+
+    /// Reads the projects' preferences the file holds, for this Mac's host.
+    ///
+    /// - Returns: The entries; empty when the file has none or cannot be read.
+    package func loadPreferences() -> [ProjectPreferences] {
+        if known == nil { _ = try? load() }
+        return known?.projectPreferences ?? []
+    }
+
+    /// Replaces the projects' preferences in the file, the rest as it was, for this Mac's host; does nothing
+    /// while the file is one this Drakkar must not replace.
+    ///
+    /// - Throws: `PersistenceError.writeFailed`.
+    package func savePreferences(_ entries: [ProjectPreferences]) throws(PersistenceError) {
+        if known == nil { _ = try? load() }
+        var state = known ?? AppState()
+        state.projectPreferences = entries
+        try write(state)
+    }
+
+    private func write(_ state: AppState) throws(PersistenceError) {
         guard !keepsFile else { return }
         var state = state
         state.version = AppState.currentVersion
         try JSONFile.write(JSONFile.encode(state, for: file), to: file)
+        known = state
     }
 
     /// Moves the broken file aside, or keeps it in place when it cannot be moved.

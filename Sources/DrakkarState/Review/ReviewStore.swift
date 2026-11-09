@@ -95,6 +95,8 @@ package final class ReviewStore {
     @ObservationIgnored var forgottenBeforeRestore: Set<String> = []
     /// Notes or drafts changed while the kept ones were read, to be kept once they are in.
     @ObservationIgnored var notesChangedBeforeRestore = false
+    /// The notes and drafts as the host keeps them, as far as this store knows: the next change goes from them.
+    @ObservationIgnored var keptNotes: [String: CopyReviewNotes] = [:]
     @ObservationIgnored private var diffs: [String: FileDiff] = [:]
     /// Lines of files read for the diff, by path: new files, the selected file and files with notes.
     @ObservationIgnored var fileLines: [String: [String]] = [:]

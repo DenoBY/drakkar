@@ -41,7 +41,11 @@ final class GitHarness {
         let runner = SystemProcessRunner()
         // What a conflict's choice removes goes to a Trash in the demo folder, never the user's.
         let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
-        let thisMac = AppDelegate.makeThisMac { _ = try trash($0) }
+        let appState = FileAppStateStore(folder: folder)
+        let thisMac = AppDelegate.makeThisMac(
+            trash: { _ = try trash($0) },
+            storage: ThisMacStorage.storage(in: folder, appState: appState)
+        )
         let git = HostGitClient(client: thisMac.client)
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let homes = SandboxHomes(root: root)
@@ -61,11 +65,12 @@ final class GitHarness {
                 hookServer: LocalHookServer(),
                 sessions: ClaudeSessionStore(home: homes.claude, watcher: watcher),
                 settings: FileSettingsStore(folder: folder),
-                appState: FileAppStateStore(folder: folder),
+                appState: appState,
                 notifier: UserNotifier(),
                 fileWatcher: watcher,
                 files: SystemFileProbe(),
                 inventory: homes.inventory(git: git),
+                preferences: HostProjectPreferences(client: thisMac.client),
             ),
             thisMac: thisMac
         )

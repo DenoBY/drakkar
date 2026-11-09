@@ -96,20 +96,27 @@ struct AppStateStoreTests {
         #expect(project.lastOpened == nil)
     }
 
-    @Test("Setup scripts and workspace names survive a save and load")
+    @Test("Project preferences the host saves survive a load; the app's save keeps them and does not save its own")
     func preferences() async throws {
         let folder = try TempFolder()
         let app = AppSupportFolder(url: folder.url)
-        var state = Self.state
-        state.projectPreferences = [
+        let entries = [
             ProjectPreferences(
                 root: Self.root,
                 setupCommand: "uv sync",
                 workspaceNames: ["/Users/dev/Projects/sundial/.worktrees/ws-1": "fix noon"]
             )
         ]
-        try await FileAppStateStore(folder: app).save(state)
-        #expect(try await FileAppStateStore(folder: app).load() == state)
+        let store = FileAppStateStore(folder: app)
+        try await store.save(Self.state)
+        try await store.savePreferences(entries)
+        var state = Self.state
+        state.projectPreferences = [ProjectPreferences(root: Self.root, setupCommand: "not the host's")]
+        try await store.save(state)
+        let next = FileAppStateStore(folder: app)
+        state.projectPreferences = entries
+        #expect(try await next.load() == state)
+        #expect(await next.loadPreferences() == entries)
     }
 
     @Test("Approved and skipped commands survive as exact text; hash-only approvals of older builds are dropped")

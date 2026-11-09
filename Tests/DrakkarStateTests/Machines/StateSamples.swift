@@ -1,0 +1,172 @@
+/// `state.json` files as the app before this Mac's host wrote them, and what the app made of them after it
+/// changed the preferences of a project: the host writes the same.
+enum StateSamples {
+    /// A file of the first layout, without preferences.
+    static let version1 = #"""
+        {"version": 1, "projects": [{"root": "file:///Users/dev/Projects/sundial/", "name": "sundial"}], "groups": [],
+         "windows": [{"projects": [{"root": "file:///Users/dev/Projects/sundial/", "workspaces": []}]}]}
+        """#
+
+    /// ``version1`` after sundial's entry got a branch type.
+    static let version1Changed = #"""
+        {
+          "closedProjects" : [
+
+          ],
+          "groups" : [
+
+          ],
+          "panels" : {
+            "dialogs" : {
+
+            }
+          },
+          "projectPreferences" : [
+            {
+              "approvedCommands" : [
+
+              ],
+              "commandsCheckScripts" : false,
+              "drakkarFolderKeptLocal" : false,
+              "favouriteBranches" : [
+
+              ],
+              "favouriteSessions" : [
+
+              ],
+              "favouritesOnly" : false,
+              "hideSharedDatabaseWarning" : false,
+              "languageServersAllowed" : false,
+              "lastBranchType" : "fix",
+              "pendingSyncPaths" : [
+
+              ],
+              "removedPresets" : [
+
+              ],
+              "root" : "file:///Users/dev/Projects/sundial/",
+              "skippedCommands" : [
+
+              ],
+              "unstarredBranches" : [
+
+              ],
+              "workspaceNames" : {
+
+              },
+              "workspaceSetupAnswered" : false
+            }
+          ],
+          "projects" : [
+            {
+              "name" : "sundial",
+              "root" : "file:///Users/dev/Projects/sundial/"
+            }
+          ],
+          "version" : 3,
+          "windows" : [
+            {
+              "projects" : [
+                {
+                  "root" : "file:///Users/dev/Projects/sundial/",
+                  "workspaces" : [
+
+                  ]
+                }
+              ]
+            }
+          ],
+          "workspaceGroups" : [
+
+          ]
+        }
+        """#
+
+    /// A file of the second layout, with keys of earlier builds, a value of another type and an entry without a root.
+    static let version2 = #"""
+        {"version": 2, "projects": [{"root": "file:///Users/dev/Projects/sundial/", "name": "sundial"},
+          {"root": "file:///Users/dev/notes/", "name": "notes"}], "groups": [{"name": "Work", "isCollapsed": false}],
+         "windows": [],
+         "projectPreferences": [
+           {"root": "file:///Users/dev/Projects/sundial/", "setupCommand": "uv sync",
+            "approvedCommandHashes": ["0123"], "pendingSyncPaths": [".env"], "favouriteSessions": ["s1"],
+            "workspaceNames": {"/Users/dev/Projects/sundial/.worktrees/ws-1": "fix noon"}},
+           {"root": "file:///Users/dev/notes/", "flow": "writing", "languageServersAllowed": "yes"},
+           {"setupCommand": "no root"}
+         ]}
+        """#
+
+    /// ``version2`` after sundial's entry lost its setup and favourites and got a branch type, and the entry of
+    /// notes was dropped.
+    static let version2Changed = #"""
+        {
+          "closedProjects" : [
+
+          ],
+          "groups" : [
+            {
+              "isCollapsed" : false,
+              "name" : "Work"
+            }
+          ],
+          "panels" : {
+            "dialogs" : {
+
+            }
+          },
+          "projectPreferences" : [
+            {
+              "approvedCommands" : [
+
+              ],
+              "commandsCheckScripts" : false,
+              "drakkarFolderKeptLocal" : false,
+              "favouriteBranches" : [
+
+              ],
+              "favouriteSessions" : [
+
+              ],
+              "favouritesOnly" : false,
+              "hideSharedDatabaseWarning" : false,
+              "languageServersAllowed" : false,
+              "lastBranchType" : "fix",
+              "pendingSyncPaths" : [
+                ".env"
+              ],
+              "removedPresets" : [
+
+              ],
+              "root" : "file:///Users/dev/Projects/sundial/",
+              "skippedCommands" : [
+
+              ],
+              "unstarredBranches" : [
+
+              ],
+              "workspaceNames" : {
+                "/Users/dev/Projects/sundial/.worktrees/ws-1" : "fix noon"
+              },
+              "workspaceSetupAnswered" : false
+            }
+          ],
+          "projects" : [
+            {
+              "name" : "sundial",
+              "root" : "file:///Users/dev/Projects/sundial/"
+            },
+            {
+              "name" : "notes",
+              "root" : "file:///Users/dev/notes/"
+            }
+          ],
+          "version" : 3,
+          "windows" : [
+
+          ],
+          "workspaceGroups" : [
+
+          ]
+        }
+        """#
+}

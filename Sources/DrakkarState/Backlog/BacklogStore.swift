@@ -68,9 +68,24 @@ package final class BacklogStore {
         let gone = Set(backlog.tasks.compactMap(\.deletion?.batch)).filter { !isUndoable($0) }
         let events = gone.map(BacklogEvent.batchPurged) + waitingEvents
         waitingEvents = []
-        var changed = false
-        for event in events where backlog.apply(event, listed: isListed) { changed = true }
-        if changed { save() }
+        let read = backlog
+        for event in events { backlog.apply(event, listed: isListed) }
+        save(from: read)
+    }
+
+    /// Reads the backlog again after another client changed it on the host.
+    ///
+    /// A change made here while it is read wins: the backlog is read again after it.
+    package func reload() async {
+        guard isLoaded, let storage else { return }
+        while true {
+            let before = backlog
+            let read = await storage.load(project: root)
+            // Re-check after await: a change made meanwhile went out after the read began.
+            guard backlog == before else { continue }
+            backlog = read
+            return
+        }
     }
 
     // MARK: - Changes
@@ -168,7 +183,8 @@ package final class BacklogStore {
             waitingEvents.append(event)
             return
         }
-        if backlog.apply(event, listed: isListed) { save() }
+        let previous = backlog
+        if backlog.apply(event, listed: isListed) { save(from: previous) }
     }
 
     /// Writes what waits to be kept, such as after an agent's change or before the app quits.
@@ -184,13 +200,16 @@ package final class BacklogStore {
         var changed = backlog
         let result = try body(&changed)
         if changed != backlog {
+            let previous = backlog
             backlog = changed
-            save()
+            save(from: previous)
         }
         return result
     }
 
-    private func save() {
-        storage?.keep(backlog, project: root)
+    /// Keeps the change from `previous` to the backlog for the next launch.
+    private func save(from previous: Backlog) {
+        guard backlog != previous else { return }
+        storage?.keep(backlog, project: root, previous: previous)
     }
 }

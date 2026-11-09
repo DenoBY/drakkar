@@ -42,6 +42,8 @@ final class DiskWorkspaces {
     let client: CLIGitClient
     let claudeHome: ClaudeHome
     let appState = FakeAppState()
+    /// What the host keeps of each project, which outlives a relaunch as the app state does.
+    let preferences = FakePreferences()
     let settings = FakeSettings()
     /// Finds `claude` at `/bin/claude` until a test says it is missing.
     let locator = FakeLocator()
@@ -149,6 +151,7 @@ final class DiskWorkspaces {
                 claude: claude,
                 settings: settings,
                 appState: appState,
+                preferences: preferences,
                 thisMac: gitThroughHost ? thisMac : nil
             )
             .watching(with: fileWatcher)
@@ -184,6 +187,7 @@ final class DiskWorkspaces {
         claude: ClaudeDoubles,
         settings: FakeSettings,
         appState: FakeAppState,
+        preferences: FakePreferences,
         thisMac: LocalHost?
     ) -> StoreServices {
         let client: any GitClient = thisMac.map { HostGitClient(client: $0.client) } ?? CLIGitClient(runner: runner)
@@ -211,6 +215,7 @@ final class DiskWorkspaces {
                 home: base
             ),
             occupancy: SystemWorktreeOccupancy(runner: runner),
+            preferences: preferences,
             flowCommands: runner,
             supportFolder: base.appending(path: "support", directoryHint: .isDirectory)
         )
@@ -269,6 +274,7 @@ final class DiskWorkspaces {
                 claude: claude,
                 settings: settings,
                 appState: appState,
+                preferences: preferences,
                 thisMac: gitThroughHost ? thisMac : nil
             )
             .watching(with: fileWatcher)

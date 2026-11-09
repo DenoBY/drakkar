@@ -18,8 +18,10 @@ private final class KeptNotes: ReviewNotesStore {
         return projects.withLock { $0[project] ?? [:] }
     }
 
-    func keep(_ copies: [String: CopyReviewNotes], project: String) {
-        projects.withLock { $0[project] = copies.filter { !$0.value.isEmpty } }
+    func keep(_ copies: [String: CopyReviewNotes], project: String, previous: [String: CopyReviewNotes]) {
+        // As the host does: the change is laid over what is kept.
+        let changes = ReviewNotesChanges(from: previous, to: copies)
+        projects.withLock { $0[project] = changes.applied(to: $0[project] ?? [:]) }
     }
 
     func forget(project: String) {
@@ -212,7 +214,7 @@ struct ReviewSavedNotesTests {
         let harness = ReviewHarness(Self.repository, notes: kept)
         let fixPath = PathKey.normalized(harness.root.appending(path: ".worktrees/fix"))
         let note = LineNote(note: ReviewNote(path: "a.py", line: 2, code: "new", text: "Kept"), onRemovedLine: false)
-        kept.keep([fixPath: CopyReviewNotes(notes: [note])], project: PathKey.normalized(harness.root))
+        kept.keep([fixPath: CopyReviewNotes(notes: [note])], project: PathKey.normalized(harness.root), previous: [:])
         kept.reads.hold("load")
         let (project, review) = await harness.open()
         let fix = try #require(project.workspaces.first { $0.folderName == "fix" })
@@ -233,7 +235,8 @@ struct ReviewSavedNotesTests {
         let note = LineNote(note: ReviewNote(path: "a.py", line: 2, code: "new", text: "Old"), onRemovedLine: false)
         kept.keep(
             [PathKey.normalized(fixURL): CopyReviewNotes(notes: [note])],
-            project: PathKey.normalized(harness.root)
+            project: PathKey.normalized(harness.root),
+            previous: [:]
         )
         await harness.store.start(launchDirectory: nil)
         let project = await harness.store.open(harness.root)
@@ -252,7 +255,7 @@ struct ReviewSavedNotesTests {
         let root = PathKey.normalized(harness.root)
         let note = LineNote(note: ReviewNote(path: "a.py", line: 2, code: "new", text: "Old"), onRemovedLine: false)
         let copies = [root: CopyReviewNotes(notes: [note])]
-        kept.keep(copies, project: root)
+        kept.keep(copies, project: root, previous: [:])
         await harness.store.start(launchDirectory: nil)
         let project = await harness.store.open(harness.root)
         harness.store.removeKnownProject(harness.root)
