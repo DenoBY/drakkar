@@ -61,23 +61,67 @@ package enum SessionsCall: Codable, Hashable, Sendable {
 }
 
 /// A line of `sessions.follow`: the transcript as it is now, by the items that changed since the line before.
+///
+/// A change of more than ``partBytes`` goes in several lines, each a part of it: the transcript is whole only after
+/// the last.
 package enum TranscriptLine: Codable, Hashable, Sendable {
-    /// The first `kept` items of the line before stay; `items` follow them.
+    /// The first `kept` items of the line before stay; `items` follow them, and the transcript is whole.
     case items(kept: Int, items: [TranscriptItem])
+    /// As ``items(kept:items:)``, with more lines of the same change to come.
+    case part(kept: Int, items: [TranscriptItem])
     /// The transcript could not be followed; the stream ends after it.
     case failed(SessionStoreError)
 
-    /// The line that turns `previous` into `latest`.
-    package init(from previous: [TranscriptItem], to latest: [TranscriptItem]) {
-        let kept = zip(previous, latest).prefix { $0 == $1 }.count
-        self = .items(kept: kept, items: Array(latest[kept...]))
+    /// About how many bytes of items one line carries.
+    package static let partBytes = 1 << 20
+
+    /// The lines that turn `previous` into `latest`, each with about `partBytes` of items.
+    ///
+    /// - Parameters:
+    ///   - previous: What the client has.
+    ///   - latest: What it is to have.
+    ///   - partBytes: About how many bytes of items one line carries; an item larger than it goes alone.
+    /// - Returns: The parts, the last one an ``items(kept:items:)``.
+    package static func lines(
+        from previous: [TranscriptItem],
+        to latest: [TranscriptItem],
+        partBytes: Int = partBytes
+    ) -> [TranscriptLine] {
+        var kept = zip(previous, latest).prefix { $0 == $1 }.count
+        var lines: [TranscriptLine] = []
+        var part: [TranscriptItem] = []
+        var bytes = 0
+        let encoder = RPCCoding.encoder
+        for item in latest[kept...] {
+            let size = (try? encoder.encode(item).count) ?? 0
+            if !part.isEmpty, bytes + size > partBytes {
+                lines.append(.part(kept: kept, items: part))
+                kept += part.count
+                part = []
+                bytes = 0
+            }
+            part.append(item)
+            bytes += size
+        }
+        lines.append(.items(kept: kept, items: part))
+        return lines
+    }
+
+    /// True when the transcript is whole after the line.
+    package var isWhole: Bool {
+        if case .part = self { false } else { true }
     }
 
     /// The items after this line, given those after the line before.
     ///
     /// - Returns: `nil` for a failure, or a line that keeps more items than there were.
     package func applied(to previous: [TranscriptItem]) -> [TranscriptItem]? {
-        guard case .items(let kept, let items) = self, kept <= previous.count else { return nil }
-        return previous.prefix(kept) + items
+        switch self {
+        case .items(let kept, let items), .part(let kept, let items):
+            guard kept <= previous.count else { return nil }
+            return previous.prefix(kept) + items
+        case .failed:
+            return nil
+        }
     }
 }

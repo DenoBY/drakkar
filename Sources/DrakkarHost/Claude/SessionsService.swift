@@ -69,9 +69,9 @@ struct SessionsService: CallService {
     }
 
     /// Runs `work`, a failure of the store as the client reads it.
-    ///
-    /// The closure throws untyped: Swift 6.4.2 on Linux fails in IRGen on some closures with typed throws.
     private static func answering<Value>(_ work: () async throws -> Value) async throws -> Value {
+        // Workaround: the closure throws untyped, as Swift 6.4.2 on Linux crashes in IRGen on a closure with typed
+        // throws here. Remove when the Linux job, on 6.4.x or later, builds `throws(SessionStoreError)` in its place.
         do {
             return try await work()
         } catch let error as SessionStoreError {
@@ -85,7 +85,7 @@ struct SessionsService: CallService {
         case .watch(let scope, let id):
             let updates = sessions.sessionUpdates(in: scope)
             return await live(id) { stream in
-                await Self.forwardLatest(updates, to: stream, state: ()) { _, summaries in summaries }
+                await Self.forwardLatest(updates, to: stream, state: ()) { _, summaries in [summaries] }
             }
         case .follow(let file, let id):
             let follow = sessions.followTranscript(at: file)
@@ -95,7 +95,7 @@ struct SessionsService: CallService {
         case .watchLive(let id):
             let updates = sessions.liveSessionUpdates()
             return await live(id) { stream in
-                await Self.forwardLatest(updates, to: stream, state: ()) { _, presence in presence }
+                await Self.forwardLatest(updates, to: stream, state: ()) { _, presence in [presence] }
             }
         default:
             return nil
@@ -141,13 +141,14 @@ struct SessionsService: CallService {
             }
             continuation.finish()
         }
-        await forwardLatest(items, to: stream, state: [TranscriptItem]()) { sent, update -> TranscriptLine in
+        await forwardLatest(items, to: stream, state: [TranscriptItem]()) { sent, update -> [TranscriptLine] in
             switch update {
             case .success(let latest):
                 defer { sent = latest }
-                return TranscriptLine(from: sent, to: latest)
+                // A long transcript goes in parts: one line of all of it could outgrow what a client takes at once.
+                return TranscriptLine.lines(from: sent, to: latest)
             case .failure(let error):
-                return .failed(error)
+                return [.failed(error)]
             }
         }
         reader.cancel()
@@ -160,7 +161,7 @@ struct SessionsService: CallService {
         }
     }
 
-    /// Sends the values of `values` on `stream`, a JSON line each, until either ends.
+    /// Sends the values of `values` on `stream`, a JSON line or a few each, until either ends.
     ///
     /// A value that comes while the line before is still waiting for the client's window takes the place of
     /// those not sent yet: the client gets the latest.
@@ -169,12 +170,12 @@ struct SessionsService: CallService {
     ///   - values: The values.
     ///   - stream: The live stream.
     ///   - state: What `line` keeps from one line to the next, such as what the client has.
-    ///   - line: The line for a value, given what was sent before.
+    ///   - lines: The lines of a value, given what was sent before.
     private static func forwardLatest<Value: Sendable, State, Line: Encodable>(
         _ values: AsyncStream<Value>,
         to stream: LiveStream,
         state: State,
-        line: (inout State, Value) -> Line
+        lines: (inout State, Value) -> [Line]
     ) async {
         let latest = Mutex<Value?>(nil)
         let (signals, signal) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
@@ -192,14 +193,26 @@ struct SessionsService: CallService {
                     defer { taken = nil }; return taken
                 })
             else { continue }
-            guard let encoded = try? RPCCoding.encoder.encode(line(&state, value)) else { continue }
-            do {
-                try await stream.write(Array(encoded) + [UInt8(ascii: "\n")])
-            } catch {
-                break
-            }
+            guard await write(lines(&state, value), to: stream) else { break }
         }
         reader.cancel()
         stream.finish()
+    }
+
+    /// Writes `lines` on `stream`, a JSON value a line.
+    ///
+    /// - Returns: False once the stream is gone, or a line could not be written.
+    private static func write<Line: Encodable>(_ lines: [Line], to stream: LiveStream) async -> Bool {
+        let encoder = RPCCoding.encoder
+        for line in lines {
+            // A line left out would leave the client with a state the host does not have.
+            guard let encoded = try? encoder.encode(line) else { return false }
+            do {
+                try await stream.write(Array(encoded) + [UInt8(ascii: "\n")])
+            } catch {
+                return false
+            }
+        }
+        return true
     }
 }

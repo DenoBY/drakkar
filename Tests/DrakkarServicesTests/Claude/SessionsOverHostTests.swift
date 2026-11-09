@@ -153,6 +153,38 @@ struct SessionsOverHostTests {
         await #expect(throws: SessionStoreError.self) { _ = try await missing.next() }
     }
 
+    @Test("A long transcript followed through the host comes whole, though the host sends it in parts")
+    func followsALongTranscript() async throws {
+        let fixture = try await Fixture()
+        let rootPath = fixture.path(fixture.root)
+        let text = String(repeating: "x", count: 4096)
+        var lines = [Lines.user("u", "Hello", cwd: rootPath)]
+        lines += (0..<800).map { Lines.assistant("a\($0)", parent: $0 == 0 ? "u" : "a\($0 - 1)", "\($0) \(text)", cwd: rootPath) }
+        let file = try fixture.temp.write(lines.joined(separator: "\n") + "\n", to: "claude/projects/x/long.jsonl")
+        let direct = try await fixture.direct.transcript(at: file)
+        #expect(TranscriptLine.lines(from: [], to: direct).count > 1)
+        var updates = fixture.store.followTranscript(at: file).makeAsyncIterator()
+        #expect(try await updates.next() == direct)
+    }
+
+    @Test("A followed transcript and the running sessions come whole again once the connection is back")
+    func liveStreamsOpenAgainAfterADrop() async throws {
+        let fixture = try await Fixture()
+        let rootPath = fixture.path(fixture.root)
+        let first = Lines.user("u1", "Hello", cwd: rootPath) + "\n"
+        let file = try fixture.temp.write(first, to: "claude/projects/x/s.jsonl")
+        var updates = fixture.store.followTranscript(at: file).makeAsyncIterator()
+        var live = fixture.store.liveSessionUpdates().makeAsyncIterator()
+        let whole = try await fixture.direct.transcript(at: file)
+        #expect(try await updates.next() == whole)
+        #expect(await live.next() == (await fixture.direct.liveSessions()))
+
+        await fixture.client.disconnect()
+        try await fixture.client.connect(over: await fixture.engine.connectInMemory())
+        #expect(try await updates.next() == whole)
+        #expect(await live.next() == (await fixture.direct.liveSessions()))
+    }
+
     @Test("The updates of a scope come now and after a change of its transcripts, as on the disk")
     func updates() async throws {
         let fixture = try await Fixture()

@@ -42,7 +42,8 @@ package struct HostSessionStore: SessionStore {
             of: SessionsCall.watch(scope: scope, id: id),
             stop: SessionsCall.stop(id: id),
             as: [SessionSummary].self,
-            on: client
+            on: client,
+            buffering: .bufferingNewest(1)
         )
     }
 
@@ -58,13 +59,16 @@ package struct HostSessionStore: SessionStore {
 
     package func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
         let id = UUID()
+        // Every line: each builds on the ones before.
         let lines = HostLiveLines.lines(
             of: SessionsCall.follow(file: file, id: id),
             stop: SessionsCall.stop(id: id),
             as: TranscriptLine.self,
-            on: client
+            on: client,
+            buffering: .unbounded
         )
-        return AsyncThrowingStream { continuation in
+        // The lines are laid before the buffer: the consumer gets the latest transcript.
+        return AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let task = Task {
                 // Each opening of the stream, after a drop too, starts with the whole transcript.
                 var items: [TranscriptItem] = []
@@ -72,9 +76,14 @@ package struct HostSessionStore: SessionStore {
                     if case .failed(let error) = line {
                         return continuation.finish(throwing: error)
                     }
-                    guard let next = line.applied(to: items) else { continue }
+                    guard let next = line.applied(to: items) else {
+                        let reason = "The transcript could not be followed."
+                        return continuation.finish(
+                            throwing: SessionStoreError.readFailed(path: file.path(percentEncoded: false), reason: reason)
+                        )
+                    }
                     items = next
-                    continuation.yield(items)
+                    if line.isWhole { continuation.yield(items) }
                 }
                 continuation.finish()
             }
@@ -92,7 +101,8 @@ package struct HostSessionStore: SessionStore {
             of: SessionsCall.watchLive(id: id),
             stop: SessionsCall.stop(id: id),
             as: [AgentPresence].self,
-            on: client
+            on: client,
+            buffering: .bufferingNewest(1)
         )
     }
 
