@@ -11,11 +11,10 @@ package enum MachineHealth: Hashable, Sendable {
     case offline(since: String)
     /// `drakkar-host` is being replaced by a newer build; agents keep running.
     case updating
-    /// Agents there work, but something needs the user: a setup-token running out, no git access, little disk
-    /// space, a setup not finished. The reason is said in a few words.
-    case attention(String)
-    /// Agents there do not work: the Claude sign-in expired, the setup failed. The reason is said in a few words.
-    case failed(String)
+    /// Agents there work, but something needs the user.
+    case attention(MachineAttention)
+    /// Agents there do not work.
+    case failed(MachineFailure)
 
     /// The colour family of the machine's label.
     package var tone: MachineTone {
@@ -34,7 +33,8 @@ package enum MachineHealth: Hashable, Sendable {
         case .connecting: "connecting"
         case .offline(let since): "offline since \(since)"
         case .updating: "updating"
-        case .attention(let reason), .failed(let reason): reason
+        case .attention(let attention): attention.word
+        case .failed(let failure): failure.word
         }
     }
 
@@ -42,6 +42,46 @@ package enum MachineHealth: Hashable, Sendable {
     package var isReachable: Bool {
         if case .offline = self { return false }
         return true
+    }
+}
+
+/// What needs the user on a machine whose agents work.
+package enum MachineAttention: Hashable, Sendable {
+    /// The Claude sign-in there runs out in `days` days.
+    case signInExpiring(days: Int, method: ClaudeSignInMethod)
+    /// The server's git does not reach a project's origin: agents work, push and clone do not.
+    case noGitAccess
+    /// The server's disk is nearly full.
+    case lowDisk
+    /// The setup was closed before its end.
+    case setupUnfinished
+
+    /// The reason in a few words, such as `setup-token expires in 3 days`.
+    package var word: String {
+        switch self {
+        case .signInExpiring(let days, let method):
+            "\(method == .token ? "setup-token" : "sign-in") expires in \(days) day\(days == 1 ? "" : "s")"
+        case .noGitAccess: "no git access"
+        case .lowDisk: "low on disk space"
+        case .setupUnfinished: "setup not finished"
+        }
+    }
+}
+
+/// Why a machine's agents do not work.
+package enum MachineFailure: Hashable, Sendable {
+    /// The Claude sign-in there expired or is gone.
+    case signInExpired
+    /// `drakkar-host` there does not work: it refused, another host answered, or it could not be installed; the
+    /// reason in a few words.
+    case host(String)
+
+    /// The reason in a few words, such as `sign-in expired`.
+    package var word: String {
+        switch self {
+        case .signInExpired: "sign-in expired"
+        case .host(let reason): reason
+        }
     }
 }
 

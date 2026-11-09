@@ -26,7 +26,7 @@ enum MachinesHarnessFixture {
     static let dev2 = MachineSummary(
         name: "dev-2",
         address: "deno@dev-2.example.net",
-        health: .failed("sign-in expired")
+        health: .failed(.signInExpired)
     )
     static let dev3 = MachineSummary(name: "dev-3", address: "deno@dev-3.example.net", health: .updating)
 

@@ -24,10 +24,10 @@ struct MachinesModelTests {
         #expect(MachineHealth.updating.tone == .normal)
         #expect(MachineHealth.offline(since: "14:02").tone == .offline)
         #expect(MachineHealth.offline(since: "14:02").word == "offline since 14:02")
-        #expect(MachineHealth.attention("setup-token expires in 12 days").tone == .attention)
-        #expect(MachineHealth.failed("sign-in expired").tone == .error)
+        #expect(MachineHealth.attention(.signInExpiring(days: 12, method: .token)).tone == .attention)
+        #expect(MachineHealth.failed(.signInExpired).tone == .error)
         #expect(!MachineHealth.offline(since: "14:02").isReachable)
-        #expect(MachineHealth.failed("sign-in expired").isReachable)
+        #expect(MachineHealth.failed(.signInExpired).isReachable)
     }
 
     @Test func welcomeListsTheProjectsOfTheMachinePickedAndAgainAllOnASecondClick() {
@@ -85,7 +85,7 @@ struct MachinesModelTests {
     }
 
     @Test func anExpiredSignInIsTheBoxNotARow() {
-        let failed = MachineSummary(name: "dev-2", address: "me@dev-2", health: .failed("sign-in expired"))
+        let failed = MachineSummary(name: "dev-2", address: "me@dev-2", health: .failed(.signInExpired))
         var detail = MachineDetail()
         detail.signIn = SignInFacts(method: .account, account: "me@example.com", expiredOn: "6 Nov")
         detail.claude = ClaudeFacts(version: "2.1.96")

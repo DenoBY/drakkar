@@ -195,7 +195,7 @@ package final class MachineMarks {
                         text: "No connection to \(machine.name) since \(since)"
                     )
                 )
-            case .failed(let reason) where reason.contains("sign-in"):
+            case .failed(.signInExpired):
                 signIn.append(
                     MachineProblem(
                         machine: machine.name,

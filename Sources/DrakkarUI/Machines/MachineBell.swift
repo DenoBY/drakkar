@@ -76,56 +76,73 @@ package final class MachineBell {
         package var text: String
         /// The link that solves it: `Sign in again…`, `Set up git access…`.
         package var link: String
+        /// What the link asks of the machine; `nil` opens Settings › Machines on it.
+        package var request: MachineAction?
     }
 
     /// The servers' problems: failed ones first.
     package var rows: [Row] {
         let rows: [Row] = machines.servers.compactMap { server in
             switch server.health {
-            case .failed(let reason) where reason.contains("sign-in"):
-                Row(
-                    machine: server.name,
-                    kind: .problem,
-                    title: "Claude sign-in expired on \(server.name)",
-                    text: "\(server.name) · Agents and automations there wait.",
-                    link: "Sign in again…"
-                )
-            case .failed(let reason):
-                Row(
-                    machine: server.name,
-                    kind: .problem,
-                    title: "\(server.name): \(reason)",
-                    text: "\(server.name) · Agents there don't work.",
-                    link: "Open Settings › Machines"
-                )
-            case .attention(let reason) where reason.contains("git"):
-                Row(
-                    machine: server.name,
-                    kind: .attention,
-                    title: "No git access on \(server.name)",
-                    text: "\(server.name) · \(reason)",
-                    link: "Set up git access…"
-                )
-            case .attention(let reason) where reason.hasPrefix("setup-token "):
-                Row(
-                    machine: server.name,
-                    kind: .attention,
-                    title: "Claude sign-in on \(server.name) \(reason.dropFirst("setup-token ".count))",
-                    text: "\(server.name) · setup-token",
-                    link: "Sign in again…"
-                )
-            case .attention(let reason):
-                Row(
-                    machine: server.name,
-                    kind: .attention,
-                    title: "\(server.name): \(reason)",
-                    text: server.name,
-                    link: "Sign in again…"
-                )
-            default: nil
+            case .failed(let failure): Self.row(server.name, failure)
+            case .attention(let attention): Self.row(server.name, attention)
+            case .online, .connecting, .offline, .updating: nil
             }
         }
         return rows.filter { $0.kind == .problem } + rows.filter { $0.kind == .attention }
+    }
+
+    private static func row(_ name: String, _ failure: MachineFailure) -> Row {
+        switch failure {
+        case .signInExpired:
+            Row(
+                machine: name,
+                kind: .problem,
+                title: "Claude sign-in expired on \(name)",
+                text: "\(name) · Agents and automations there wait.",
+                link: "Sign in again…",
+                request: .signIn(name)
+            )
+        case .host(let reason):
+            Row(
+                machine: name,
+                kind: .problem,
+                title: "\(name): \(reason)",
+                text: "\(name) · Agents there don't work.",
+                link: "Open Settings › Machines"
+            )
+        }
+    }
+
+    private static func row(_ name: String, _ attention: MachineAttention) -> Row {
+        switch attention {
+        case .noGitAccess:
+            Row(
+                machine: name,
+                kind: .attention,
+                title: "No git access on \(name)",
+                text: "\(name) · \(attention.word)",
+                link: "Set up git access…",
+                request: .showKey(name)
+            )
+        case .signInExpiring(let days, let method):
+            Row(
+                machine: name,
+                kind: .attention,
+                title: "Claude sign-in on \(name) expires in \(days) day\(days == 1 ? "" : "s")",
+                text: "\(name) · \(method == .token ? "setup-token" : method.title)",
+                link: "Sign in again…",
+                request: .signIn(name)
+            )
+        case .lowDisk, .setupUnfinished:
+            Row(
+                machine: name,
+                kind: .attention,
+                title: "\(name): \(attention.word)",
+                text: name,
+                link: "Open Settings › Machines"
+            )
+        }
     }
 
     /// True while a machine's agents do not work: the bell is red.
@@ -147,11 +164,7 @@ package final class MachineBell {
 
     /// What the link of a row asks of its machine; `nil` opens Settings › Machines on it.
     package func request(of row: Row) -> MachineAction? {
-        switch row.link {
-        case "Sign in again…": .signIn(row.machine)
-        case "Set up git access…": .showKey(row.machine)
-        default: nil
-        }
+        row.request
     }
 
     /// The tooltip words of the bell's red problems.

@@ -57,13 +57,13 @@ final class RemoteScreensHarness {
         var dev1 = MachinesHarnessFixture.dev1
         switch state {
         case "remote-offline", "remote-offline-menu", "remote-inbox-offline": dev1.health = .offline(since: "14:20")
-        case "remote-signin": dev1.health = .failed("sign-in expired")
+        case "remote-signin": dev1.health = .failed(.signInExpired)
         case "remote-updating": dev1.health = .updating
         case "remote-reconnecting": dev1.health = .connecting
         default: break
         }
         var dev3 = MachinesHarnessFixture.dev3
-        dev3.health = .attention("setup-token expires in 3 days")
+        dev3.health = .attention(.signInExpiring(days: 3, method: .token))
         return [dev1, MachinesHarnessFixture.home, MachinesHarnessFixture.dev2, dev3]
     }
 

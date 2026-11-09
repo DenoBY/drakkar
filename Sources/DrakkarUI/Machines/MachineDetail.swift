@@ -212,7 +212,7 @@ extension MachineSummary {
                     + "changes. Agents there keep running.",
                 action: .init("Reconnect", .reconnect(name))
             )
-        case .failed:
+        case .failed(.signInExpired):
             guard let expired = detail.signIn?.expiredOn else { return nil }
             return MachineBanner(
                 look: .error,
@@ -228,7 +228,7 @@ extension MachineSummary {
                 text: "Agents keep running: the new host takes their sessions over.",
                 share: update.share
             )
-        case .online, .connecting, .attention:
+        case .online, .connecting, .attention, .failed(.host):
             return nil
         }
     }

@@ -7,7 +7,7 @@ struct MachineMarksTests {
     static let thisMac = MachineSummary(name: "This Mac", address: "MacBook Pro", kind: .thisMac)
     static let dev1 = MachineSummary(name: "dev-1", address: "deploy@10.0.4.12")
     static let home = MachineSummary(name: "home", address: "me@home", health: .offline(since: "14:02"))
-    static let dev2 = MachineSummary(name: "dev-2", address: "me@dev-2", health: .failed("sign-in expired"))
+    static let dev2 = MachineSummary(name: "dev-2", address: "me@dev-2", health: .failed(.signInExpired))
 
     func marks(servers: [MachineSummary] = [dev1, home, dev2]) -> MachineMarks {
         MachineMarks(machines: MachinesModel(thisMac: Self.thisMac, servers: servers))
@@ -114,7 +114,7 @@ struct MachineMarksTests {
     }
 
     @Test func theBellPinsAFailedMachineAndCountsWhatHappenedWithoutThisMac() {
-        let attention = MachineSummary(name: "dev-3", address: "me@dev-3", health: .attention("no git access"))
+        let attention = MachineSummary(name: "dev-3", address: "me@dev-3", health: .attention(.noGitAccess))
         let bell = MachineBell(machines: MachinesModel(thisMac: Self.thisMac, servers: [attention, Self.dev2]))
         #expect(bell.rows.map(\.machine) == ["dev-2", "dev-3"])
         #expect(bell.rows.map(\.kind) == [.problem, .attention])
@@ -132,6 +132,35 @@ struct MachineMarksTests {
         #expect(away.systemNotification.body == "12 events on your servers; 2 agents wait for an answer.")
         let quiet = AwaySummary(since: "23:40", events: 1, waiting: 0, machines: ["dev-1"])
         #expect(quiet.systemNotification.body == "1 event on your servers.")
+    }
+
+    @Test func theBellAndTheBannersGoByTheReasonNotByItsWords() {
+        let servers = [
+            MachineSummary(name: "a", address: "me@a", health: .attention(.signInExpiring(days: 1, method: .token))),
+            MachineSummary(name: "b", address: "me@b", health: .attention(.signInExpiring(days: 2, method: .account))),
+            MachineSummary(name: "c", address: "me@c", health: .attention(.lowDisk)),
+            // A host failure whose words name a sign-in is still not a sign-in.
+            MachineSummary(name: "d", address: "me@d", health: .failed(.host("sign-in of ssh refused"))),
+        ]
+        let machines = MachinesModel(thisMac: Self.thisMac, servers: servers)
+        let bell = MachineBell(machines: machines)
+        #expect(bell.rows.map(\.machine) == ["d", "a", "b", "c"])
+        #expect(
+            bell.rows.map(\.title)[1...2] == [
+                "Claude sign-in on a expires in 1 day", "Claude sign-in on b expires in 2 days",
+            ]
+        )
+        #expect(bell.rows.map(\.text)[1...2] == ["a · setup-token", "b · Claude account"])
+        #expect(bell.rows.map(bell.request(of:)) == [nil, .signIn("a"), .signIn("b"), nil])
+        #expect(
+            servers.map(\.health.word) == [
+                "setup-token expires in 1 day", "sign-in expires in 2 days", "low on disk space",
+                "sign-in of ssh refused",
+            ]
+        )
+        let marks = MachineMarks(machines: machines)
+        marks.places = [.workspace("/w/d"): "d"]
+        #expect(marks.banners(for: [.workspace("/w/d")]).isEmpty)
     }
 
     @Test func theAwakeLineSaysWhyThisMacIsKeptAwake() {
