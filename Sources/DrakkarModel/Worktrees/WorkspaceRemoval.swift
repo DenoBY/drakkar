@@ -107,10 +107,13 @@ package struct TrashRequest: Sendable, Hashable, Codable {
 package struct RestoreFailure: Sendable, Hashable, Codable {
     package var record: TrashedWorktree
     package var reason: String
+    /// The Undo did not reach the machine that keeps the trash: nothing was moved, and it can be tried again.
+    package var notReached: Bool
 
-    package init(record: TrashedWorktree, reason: String) {
+    package init(record: TrashedWorktree, reason: String, notReached: Bool = false) {
         self.record = record
         self.reason = reason
+        self.notReached = notReached
     }
 }
 

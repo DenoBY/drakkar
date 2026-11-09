@@ -128,6 +128,34 @@ struct TrashEndToEndTests {
         #expect(disk.exists(path.appending(path: "work.txt")))
     }
 
+    @Test("An Undo that did not reach the machine moves nothing and stays offered: the next Undo brings it back")
+    func undoNotReachedStaysOffered() async throws {
+        let disk = try await DiskWorkspaces()
+        let repo = disk.repo()
+        let project = await disk.open(repo)
+        let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "offline")
+        let path = workspace.path
+        let undo = try #require(try await delete(workspace, in: project, disk: disk))
+        let review = disk.center.store(for: project)
+
+        disk.removals.nextRestoreUnreached.withLock { $0 = true }
+        await review.undoDelete(undo)
+        guard case .deleted(let title, _, _, _, let offered) = review.notice else {
+            Issue.record("expected Undo offered again, got \(String(describing: review.notice))")
+            return
+        }
+        #expect(title == "\(undo.name) not restored")
+        #expect(offered == undo)
+        #expect(disk.app.trash.holds(undo.batch))
+        #expect(!disk.exists(path))
+        #expect(records(disk).count == 1)
+
+        await review.undoDelete(undo)
+        #expect(disk.exists(path))
+        #expect(!disk.app.trash.keeps(undo.batch))
+        #expect(records(disk).isEmpty)
+    }
+
     @Test("A restored workspace deletes and purges again like any other")
     func deleteAgainAfterUndo() async throws {
         let disk = try await DiskWorkspaces()

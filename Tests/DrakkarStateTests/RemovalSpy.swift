@@ -11,6 +11,8 @@ final class RemovalSpy: WorktreeManager {
     let beforeRemove = Mutex<(@Sendable (URL) async -> Void)?>(nil)
     /// Called once before the next purge runs.
     let beforePurge = Mutex<(@Sendable () async -> Void)?>(nil)
+    /// Makes the next restore one that does not reach the machine: nothing moves.
+    let nextRestoreUnreached = Mutex(false)
     /// Called once after the next read of the trash, before it returns.
     let afterTrashRead = Mutex<(@Sendable () async -> Void)?>(nil)
 
@@ -80,7 +82,12 @@ final class RemovalSpy: WorktreeManager {
     }
 
     func restore(_ trashed: [TrashedWorktree]) async -> [RestoreFailure] {
-        await inner.restore(trashed)
+        if nextRestoreUnreached.withLock({ unreached in
+            defer { unreached = false }; return unreached
+        }) {
+            return trashed.map { RestoreFailure(record: $0, reason: "not connected to its machine", notReached: true) }
+        }
+        return await inner.restore(trashed)
     }
 
     func purge(_ trashed: [TrashedWorktree], teardown: TeardownAtPurge) async -> PurgeResult {

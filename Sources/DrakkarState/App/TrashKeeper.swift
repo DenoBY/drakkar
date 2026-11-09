@@ -60,15 +60,18 @@ final class TrashKeeper {
         var kept = batches[batch] ?? Batch(records: [])
         kept.records += records
         kept.group = kept.group ?? group
-        if kept.timer == nil {
-            let wait = undo
-            kept.timer = Task { [weak self] in
-                try? await Task.sleep(for: wait)
-                guard !Task.isCancelled else { return }
-                await self?.purge(batch)
-            }
-        }
+        if kept.timer == nil { kept.timer = purgeTimer(batch) }
         batches[batch] = kept
+    }
+
+    /// Purges `batch` once the Undo window closes.
+    private func purgeTimer(_ batch: UUID) -> Task<Void, Never> {
+        let wait = undo
+        return Task { [weak self] in
+            try? await Task.sleep(for: wait)
+            guard !Task.isCancelled else { return }
+            await self?.purge(batch)
+        }
     }
 
     /// Returns true while what `batch` put in the trash can be undone.
@@ -111,6 +114,15 @@ final class TrashKeeper {
         kept.isBusy = true
         batches[batch] = kept
         return kept
+    }
+
+    /// Gives back a batch whose Undo did not reach its machine: nothing moved, so Undo is offered again for a new
+    /// window.
+    func giveBack(_ batch: UUID) {
+        guard var kept = batches[batch] else { return }
+        kept.isBusy = false
+        kept.timer = purgeTimer(batch)
+        batches[batch] = kept
     }
 
     /// Ends the Undo of a batch once its folders are back and listed.
@@ -226,11 +238,15 @@ extension AppStore {
     /// their last screens belong to it again, stopped.
     ///
     /// - Returns: The worktrees that stayed in the trash, with why; `nil` when the batch is purged or
-    ///   being restored already.
+    ///   being restored already. An Undo that did not reach the machine keeps the batch, Undo offered again.
     func undoDelete(_ batch: UUID) async -> [RestoreFailure]? {
         guard let kept = trash.takeForUndo(batch) else { return nil }
-        defer { trash.finishUndo(batch) }
         let failures = await services.worktrees.restore(kept.records)
+        if !failures.isEmpty, failures.allSatisfy(\.notReached) {
+            trash.giveBack(batch)
+            return failures
+        }
+        defer { trash.finishUndo(batch) }
         if let group = kept.group { await restoreGroup(group) }
         // A workspace that stayed in the trash, such as when another took its folder, takes no task back.
         if failures.isEmpty {

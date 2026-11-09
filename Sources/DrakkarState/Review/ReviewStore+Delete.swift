@@ -822,6 +822,17 @@ extension ReviewStore {
             return
         }
         guard !failures.isEmpty else { return }
+        guard !failures.allSatisfy(\.notReached) else {
+            // Nothing moved: Undo stays on the notice for when the machine is back.
+            notice = .deleted(
+                title: "\(undo.name) not restored",
+                detail: "Not connected to its machine. Undo again once it is back.",
+                teardownFailed: false,
+                output: nil,
+                undo: undo
+            )
+            return
+        }
         notice = .failure(
             title: "\(undo.name) not restored",
             detail: failures.map { "\($0.record.name): \($0.reason)" }.joined(separator: " ")
