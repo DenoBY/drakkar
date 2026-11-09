@@ -14,6 +14,10 @@ permissions: {}
 
 jobs:
   build:
+    # The package carries the drakkar-host host-linux built. It runs when host-linux failed too: a pull request
+    # still gets its checks and a package without the host; a tag or a manual run stops at Package.
+    needs: host-linux
+    if: ${{ !cancelled() }}
     runs-on: macos-26
     timeout-minutes: 90
     permissions:
@@ -79,29 +83,47 @@ jobs:
           find ~/.cache/drakkar/artifacts -mindepth 1 -maxdepth 1 ! -name "$keep" -exec rm -rf {} +
           find ~/.cache/drakkar -mindepth 1 -maxdepth 1 -name 'zig-*' ! -name "zig-aarch64-macos-$ZIG_VERSION" -exec rm -rf {} +
 
+      - name: drakkar-host of host-linux
+        if: needs.host-linux.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: drakkar-host-linux
+          path: build/host-linux
+
       - name: Package
         # Every run packages the app the way a release does: the optimised build catches
         # region-based isolation errors that debug builds let through, and the release path
         # is known to work before a tag needs it.
         id: package
+        env:
+          # The version and build host-linux took from the tag; 0.0.0 when it failed before them.
+          VERSION: ${{ needs.host-linux.outputs.version || '0.0.0' }}
+          HOST_BUILD: ${{ needs.host-linux.outputs.build }}
         run: |
-          # The version comes only from a pushed release tag, the same ones the release job takes.
-          version=0.0.0
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = tag ]; then
-            case $GITHUB_REF_NAME in
-              */*) ;;
-              v*) version=${GITHUB_REF_NAME#v} ;;
-            esac
+          # No Docker on this runner: drakkar-host comes from host-linux, built with this package's build. Without
+          # it only a pull request or a push to main is packaged, and its app cannot install its host on a server.
+          if [ -f build/host-linux/drakkar-host-x86_64 ]; then
+            build=$(Scripts/build_name.sh)
+            if [ "$build" != "$HOST_BUILD" ]; then
+              echo "This checkout is the build $build, host-linux built $HOST_BUILD:" >&2
+              git status --porcelain >&2
+              exit 1
+            fi
+            binaries=build/host-linux
+          elif [ "$GITHUB_REF_TYPE" = tag ] || [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            echo "No drakkar-host from host-linux: a release carries it." >&2
+            exit 1
+          else
+            binaries=none
           fi
-          # No Docker on this runner for drakkar-host: the package goes without it until this job takes the
-          # binaries of host-linux, built with this package's build.
-          VERSION="$version" DRAKKAR_HOST_BINARIES=none Scripts/package_app.sh release
+          DRAKKAR_HOST_BINARIES=$binaries Scripts/package_app.sh release
           codesign --verify --strict build/Drakkar.app
           plutil -lint build/Drakkar.app/Contents/Info.plist
           test -f build/Drakkar.app/Contents/Resources/Drakkar.icns
           test -f build/Drakkar.app/Contents/Resources/Licenses/GhosttyKit/NOTICE.txt
-          ditto -c -k --keepParent build/Drakkar.app "Drakkar-$version.zip"
-          echo "zip=Drakkar-$version.zip" >> "$GITHUB_OUTPUT"
+          [ "$binaries" = none ] || test -f build/Drakkar.app/Contents/Resources/drakkar-host-x86_64.xz
+          ditto -c -k --keepParent build/Drakkar.app "Drakkar-$VERSION.zip"
+          echo "zip=Drakkar-$VERSION.zip" >> "$GITHUB_OUTPUT"
 
       - name: Keep the package
         if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
@@ -176,6 +198,9 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    outputs:
+      version: ${{ steps.name.outputs.version }}
+      build: ${{ steps.name.outputs.build }}
     container:
       # swift:6.4.2-noble, as in shared-linux.
       image: swift@sha256:bca121f6eb59fd80340d1296887b2698ed8f3eb9eca7d80c181f8af769dc7ee0
@@ -195,9 +220,25 @@ jobs:
           STATIC_SDK_SHA256: 3786b179936d9cc9e266dd506bd1654176358d7b25288e243359f4d17cc4dc5a
         run: swift sdk install "$STATIC_SDK_URL" --checksum "$STATIC_SDK_SHA256"
 
+      - name: Build name
+        # The one build of the app and the drakkar-host it carries: the build job packages the app with it. The
+        # version comes only from a pushed release tag, the same ones the release job takes.
+        id: name
+        run: |
+          version=0.0.0
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_TYPE" = tag ]; then
+            case $GITHUB_REF_NAME in
+              */*) ;;
+              v*) version=${GITHUB_REF_NAME#v} ;;
+            esac
+          fi
+          build=$(VERSION="$version" Scripts/build_name.sh)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
       - name: Build drakkar-host
         env:
-          DRAKKAR_HOST_BUILD: 0.0.0+${{ github.sha }}
+          DRAKKAR_HOST_BUILD: ${{ steps.name.outputs.build }}
         run: |
           Scripts/build_host.sh aarch64
           Scripts/build_host.sh x86_64
@@ -243,7 +284,7 @@ jobs:
           IMAGES: >-
             alpine@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
             ubuntu@sha256:fe81560990fae86dc4743202b2cb4d3df98d0bcf949173cecef15ce1127ef852
-          BUILD: 0.0.0+${{ github.sha }}
+          BUILD: ${{ needs.host-linux.outputs.build }}
         run: |
           chmod +x host/drakkar-host-*
           for arch in x86_64 aarch64; do
@@ -270,7 +311,8 @@ jobs:
   release:
     # The only job that can write to the repository, and it runs no repository code.
     # Only a pushed v* tag publishes: a manual run on a tag does not, nor a tag with a slash.
-    needs: build
+    # host-linux-run too: a release carries drakkar-host, which must run on the systems a server has.
+    needs: [build, host-linux-run]
     if: >-
       github.event_name == 'push' && github.ref_type == 'tag'
       && startsWith(github.ref_name, 'v') && !contains(github.ref_name, '/')
