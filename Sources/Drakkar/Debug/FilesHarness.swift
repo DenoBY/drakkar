@@ -82,7 +82,9 @@ final class FilesHarness {
             inventory: HostWorktrees(client: thisMac.client),
             occupancy: HostWorktrees(client: thisMac.client),
             preferences: HostProjectPreferences(client: thisMac.client),
+            commandLines: DarwinProcessTable(),
             leftBehind: HostWorktrees(client: thisMac.client),
+            serverProbe: DarwinServerProbe(),
         )
         store = AppStore(services: services, thisMac: thisMac)
         let pool = TerminalPool(app: terminalApp, store: store)

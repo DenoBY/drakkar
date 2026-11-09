@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarServices
 import DrakkarState
@@ -427,7 +428,7 @@ struct DiskProbe {
 
     /// The command line `pid` runs, words joined by spaces; empty when it is gone.
     func commandLine(of pid: Int32) -> String {
-        SystemProcessCommandLines().arguments(of: pid)?.joined(separator: " ") ?? ""
+        DarwinProcessTable().arguments(of: pid)?.joined(separator: " ") ?? ""
     }
 
     /// The trashed folder whose record the trash mark `mark` in a gitdir names.

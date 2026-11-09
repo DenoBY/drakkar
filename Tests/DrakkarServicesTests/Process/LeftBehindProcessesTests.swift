@@ -55,7 +55,7 @@ struct LeftBehindProcessesTests {
     /// Waits until each pid runs its program, as `argv[0]` reads, under launchd: its environment then reads
     /// as an orphan's.
     private func waitUntilOrphaned(_ programs: [Int32: String]) async throws {
-        let commandLines = SystemProcessCommandLines()
+        let commandLines = DarwinProcessTable()
         for _ in 0..<250 {
             let ready = programs.allSatisfy { pid, program in
                 var info = proc_bsdshortinfo()
@@ -248,4 +248,6 @@ private struct HiddenGroups: ProcessTable {
     func owner(of pid: Int32) -> UInt32? { table.owner(of: pid) }
 
     func members(ofGroup group: Int32) -> Set<Int32> { [] }
+
+    func isSessionShell(_ pid: Int32) -> Bool { table.isSessionShell(pid) }
 }

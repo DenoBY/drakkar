@@ -1,4 +1,5 @@
 import DrakkarHost
+import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -112,7 +113,9 @@ struct SessionsHarness {
                 inventory: FakeInventory(worktrees: worktrees),
                 occupancy: FakeOccupancy(),
                 preferences: preferences,
-                leftBehind: MachineProcesses.onThisMac()
+                commandLines: DarwinProcessTable(),
+                leftBehind: MachineProcesses.onThisMac(),
+                serverProbe: DarwinServerProbe()
             ),
             thisMac: .inProcess()
         )

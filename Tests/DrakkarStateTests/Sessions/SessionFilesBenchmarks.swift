@@ -1,4 +1,5 @@
 import DrakkarHost
+import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -145,7 +146,9 @@ struct SessionFilesBenchmarks {
                 environment: [:],
                 inventory: FakeInventory(worktrees: worktrees),
                 occupancy: FakeOccupancy(),
-                leftBehind: MachineProcesses.onThisMac()
+                commandLines: DarwinProcessTable(),
+                leftBehind: MachineProcesses.onThisMac(),
+                serverProbe: DarwinServerProbe()
             ),
             thisMac: .inProcess()
         )

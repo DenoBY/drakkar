@@ -1,3 +1,4 @@
+import DrakkarHostDarwin
 import DrakkarModel
 import Foundation
 import Testing
@@ -235,7 +236,7 @@ struct WorktreeServicesTests {
             folder.path(percentEncoded: false), argv0, executable.path(percentEncoded: false),
         ]
         try process.run()
-        if await eventually({ SystemProcessCommandLines().arguments(of: process.processIdentifier)?.first == argv0 }) {
+        if await eventually({ DarwinProcessTable().arguments(of: process.processIdentifier)?.first == argv0 }) {
             return process
         }
         process.terminate()

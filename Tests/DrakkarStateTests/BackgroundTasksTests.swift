@@ -1,4 +1,5 @@
 import Darwin
+import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -417,7 +418,7 @@ struct BackgroundTasksTests {
 
     @Test("Tests that listen on a port the system gave them are no server: waiting · 1 shell, no Finished")
     func testsListeningAreNoServer() async throws {
-        let agent = try await agent(probe: SystemServerProbe())
+        let agent = try await agent(probe: DarwinServerProbe())
         let tests =
             #"/usr/bin/python3 -c 'import socket, time; s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(); time.sleep(60)'; echo tests"#
         let shell = try Self.runInBackground(tests)
@@ -434,7 +435,7 @@ struct BackgroundTasksTests {
 
     @Test("A server on a port of its own, under the agent's process, is no wait: done with one Finished")
     func serverOnItsPortIsDone() async throws {
-        let agent = try await agent(probe: SystemServerProbe())
+        let agent = try await agent(probe: DarwinServerProbe())
         // Takes the first port no other test has bound.
         let server = """
             /usr/bin/python3 -c 'import socket, time

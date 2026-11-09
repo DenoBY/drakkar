@@ -79,6 +79,19 @@ package struct DarwinProcessTable: ProcessTable {
         return Set(pids.prefix(count).filter { $0 > 0 })
     }
 
+    /// The shell leads the terminal's session, or is the child of the `login` that leads it; a program the shell
+    /// started is the shell's child.
+    package func isSessionShell(_ pid: Int32) -> Bool {
+        guard pid > 0 else { return false }
+        let session = getsid(pid)
+        guard session > 0 else { return false }
+        if session == pid { return true }
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return false }
+        return Int32(info.pbi_ppid) == session
+    }
+
     /// The process's `KERN_PROCARGS2` record: its arguments and environment.
     private static func record(of pid: Int32) -> [UInt8]? {
         guard pid > 0, let size = argumentsMax() else { return nil }

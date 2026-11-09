@@ -1487,8 +1487,9 @@ private final class DemoServices: Sendable {
             inventory: worktrees,
             occupancy: DemoOccupancy(),
             backlog: backlog,
-            commandLines: realCommandLines ? SystemProcessCommandLines() : DemoCommandLines(),
+            commandLines: realCommandLines ? DarwinProcessTable() : DemoCommandLines(),
             leftBehind: HostWorktrees(client: client),
+            serverProbe: DarwinServerProbe(),
             workspaceFiles: DemoWorkspaceFiles(visibleToGit: visibleToGit),
             asksFirstWorkspaceSetup: asksFirstWorkspaceSetup
         )

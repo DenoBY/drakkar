@@ -83,6 +83,16 @@ package struct ProcTable: ProcessTable {
         )
     }
 
+    /// The shell leads the terminal's session, or is the child of the `login` that leads it; a program the shell
+    /// started is the shell's child.
+    package func isSessionShell(_ pid: Int32) -> Bool {
+        guard pid > 0 else { return false }
+        let session = getsid(pid)
+        guard session > 0 else { return false }
+        if session == pid { return true }
+        return Self.statFields(try? POSIX.readAll("\(root)/\(pid)/stat"))?.parent == session
+    }
+
     /// What a `/proc/<pid>/stat` tells: the name, the 2nd field, and the parent and group, the 4th and 5th.
     struct Stat: Equatable {
         var name: String

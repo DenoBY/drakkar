@@ -143,7 +143,9 @@ final class AppScreensHarness {
                 ),
                 flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: homes.claude.root),
                 preferences: HostProjectPreferences(client: thisMac.client),
+                commandLines: DarwinProcessTable(),
                 leftBehind: HostWorktrees(client: thisMac.client),
+                serverProbe: DarwinServerProbe(),
                 automations: connections?.services ?? automations
             ),
             thisMac: thisMac

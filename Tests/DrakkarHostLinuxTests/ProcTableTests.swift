@@ -50,6 +50,22 @@ struct ProcTableTests {
         #expect(table.environmentValue("PATH", of: Int32.max) == .unreadable)
         #expect(table.owner(of: Int32.max) == nil)
         #expect(table.members(ofGroup: 0).isEmpty)
+        #expect(!table.isSessionShell(0))
+        #expect(!table.isSessionShell(Int32.max))
+    }
+
+    @Test func aSessionLeaderIsTheShellAndAProgramItsChildStartedIsNot() throws {
+        let table = ProcTable()
+        let leader = getsid(0)
+        try #require(leader > 0)
+        #expect(table.isSessionShell(leader))
+        let child = Process()
+        child.executableURL = URL(filePath: "/bin/sleep")
+        child.arguments = ["30"]
+        try child.run()
+        defer { child.terminate() }
+        // A child of the session's leader counts as the shell, as a shell under `login` does.
+        #expect(table.isSessionShell(child.processIdentifier) == (getpid() == leader))
     }
 
     @Test func statIsReadAfterTheLastParenthesisOfTheName() {

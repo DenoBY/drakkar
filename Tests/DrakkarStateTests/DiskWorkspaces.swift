@@ -1,4 +1,5 @@
 import DrakkarHost
+import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
@@ -237,7 +238,9 @@ final class DiskWorkspaces {
             occupancy: MachineProcesses.onThisMac(claude: claudeHome),
             preferences: preferences,
             flowCommands: runner,
+            commandLines: DarwinProcessTable(),
             leftBehind: MachineProcesses.onThisMac(claude: claudeHome),
+            serverProbe: DarwinServerProbe(),
             supportFolder: base.appending(path: "support", directoryHint: .isDirectory)
         )
     }
@@ -562,7 +565,7 @@ final class DiskWorkspaces {
 
     /// Waits until `pid` runs as `argv0`: the shell that starts it execs it a moment later.
     private static func waitUntilStarted(_ pid: Int32, as argv0: String) async throws {
-        guard await eventually({ SystemProcessCommandLines().arguments(of: pid)?.first == argv0 }) else {
+        guard await eventually({ DarwinProcessTable().arguments(of: pid)?.first == argv0 }) else {
             throw CocoaError(.executableLoad)
         }
     }

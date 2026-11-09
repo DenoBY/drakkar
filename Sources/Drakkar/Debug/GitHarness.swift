@@ -84,7 +84,9 @@ final class GitHarness {
                 inventory: HostWorktrees(client: thisMac.client),
                 occupancy: HostWorktrees(client: thisMac.client),
                 preferences: HostProjectPreferences(client: thisMac.client),
+                commandLines: DarwinProcessTable(),
                 leftBehind: HostWorktrees(client: thisMac.client),
+                serverProbe: DarwinServerProbe(),
             ),
             thisMac: thisMac
         )

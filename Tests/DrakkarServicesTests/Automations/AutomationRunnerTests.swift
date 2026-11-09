@@ -276,7 +276,7 @@ struct AutomationRunnerTests {
         #expect(
             await eventually {
                 guard
-                    case .value(let value) = SystemProcessCommandLines()
+                    case .value(let value) = DarwinProcessTable()
                         .environmentValue(DrakkarEnvironment.automationRun, of: ourPID)
                 else { return false }
                 return value == mark

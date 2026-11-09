@@ -1,32 +1,6 @@
 import Darwin
+import DrakkarModel
 import Foundation
-
-/// What the processes of a background command do at one moment.
-package struct ShellActivity: Sendable, Hashable {
-    /// True when its process, or a process it started, listens on a TCP port of its own, outside the system's
-    /// range for temporary ports.
-    package var listens: Bool
-    /// The processor time its processes have used, with that of the processes they waited for.
-    package var processorTime: Duration
-
-    package init(listens: Bool, processorTime: Duration = .zero) {
-        self.listens = listens
-        self.processorTime = processorTime
-    }
-}
-
-/// Tells what the background commands of an agent do, so the agent does not wait for a server: one never
-/// ends on its own.
-package protocol ServerProbe: Sendable {
-    /// Reads what the commands of `commands` do under process `pid`.
-    ///
-    /// - Parameters:
-    ///   - commands: Shell commands the agent runs in the background, by task id.
-    ///   - pid: The agent's process, which started them.
-    /// - Returns: What the processes of each command do, by task id; a command with no process under `pid`
-    ///   is left out.
-    func activity(of commands: [String: String], under pid: Int32) async -> [String: ShellActivity]
-}
 
 /// ``ServerProbe`` from the kernel (`proc_listchildpids`, `KERN_PROCARGS2`, `proc_pidfdinfo`,
 /// `proc_pid_rusage`): nothing is launched, no file read.
@@ -41,10 +15,10 @@ package protocol ServerProbe: Sendable {
 /// A server listens on the port it was told (`npm run dev` on 5173, `php artisan serve` on 8000); tests and
 /// builds that serve for a while bind port 0, and the system gives them one of its temporary ports. So only
 /// a listening socket outside that range (`net.inet.ip.portrange.first`…`last`) makes a server.
-package struct SystemServerProbe: ServerProbe {
+package struct DarwinServerProbe: ServerProbe {
     private let commandLines: any ProcessCommandLines
 
-    package init(commandLines: any ProcessCommandLines = SystemProcessCommandLines()) {
+    package init(commandLines: any ProcessCommandLines = DarwinProcessTable()) {
         self.commandLines = commandLines
     }
 
@@ -107,7 +81,7 @@ private struct ProcessTree {
     }
 
     /// The topmost processes under `root` whose arguments hold `command`, both as
-    /// ``SystemServerProbe/words(_:)``; `claimed`, processes other commands took, and what runs under them
+    /// ``DarwinServerProbe/words(_:)``; `claimed`, processes other commands took, and what runs under them
     /// are left out.
     mutating func runners(of command: String, under root: Int32, skipping claimed: Set<Int32>) -> [Int32] {
         var found: [Int32] = []
@@ -158,10 +132,10 @@ private struct ProcessTree {
         return read
     }
 
-    /// The arguments of `pid` as ``SystemServerProbe/words(_:)``; empty when they cannot be read.
+    /// The arguments of `pid` as ``DarwinServerProbe/words(_:)``; empty when they cannot be read.
     mutating func arguments(of pid: Int32) -> String {
         if let known = words[pid] { return known }
-        let read = commandLines.arguments(of: pid).map { SystemServerProbe.words($0.joined(separator: " ")) } ?? ""
+        let read = commandLines.arguments(of: pid).map { DarwinServerProbe.words($0.joined(separator: " ")) } ?? ""
         words[pid] = read
         return read
     }

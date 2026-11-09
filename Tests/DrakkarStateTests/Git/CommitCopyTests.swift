@@ -1,4 +1,5 @@
 import DrakkarHost
+import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -91,7 +92,9 @@ private final class DiskRepository {
                 environment: [:],
                 inventory: DiskWorktreeInventory.onThisMac(git: client, claude: claudeHome, home: base),
                 occupancy: FakeOccupancy(),
-                leftBehind: MachineProcesses.onThisMac(claude: claudeHome)
+                commandLines: DarwinProcessTable(),
+                leftBehind: MachineProcesses.onThisMac(claude: claudeHome),
+                serverProbe: DarwinServerProbe()
             ),
             thisMac: .inProcess()
         )

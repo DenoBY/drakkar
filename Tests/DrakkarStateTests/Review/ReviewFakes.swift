@@ -1,5 +1,6 @@
 import DrakkarCore
 import DrakkarHost
+import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -723,7 +724,9 @@ struct ReviewHarness {
                 environment: [:],
                 inventory: worktrees,
                 occupancy: worktrees,
-                leftBehind: MachineProcesses.onThisMac()
+                commandLines: DarwinProcessTable(),
+                leftBehind: MachineProcesses.onThisMac(),
+                serverProbe: DarwinServerProbe()
             ),
             thisMac: .inProcess()
         )

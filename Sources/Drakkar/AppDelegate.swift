@@ -175,7 +175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             build: build,
             trash: environment.gitTrash,
             storage: ThisMacHost.storage(in: folder, appState: appState),
-            claude: ClaudeFolders(root: environment.claudeHome.root),
+            claude: environment.claudeFolders,
             home: environment.home,
             languageServers: Self.languageServerSetup(locator)
         )
@@ -627,7 +627,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: environment.claudeHome.root),
             backlog: HostBacklogStorage(client: client, failed: ThisMacHost.failed),
             preferences: HostProjectPreferences(client: client, failed: ThisMacHost.failed),
+            commandLines: DarwinProcessTable(),
             leftBehind: HostWorktrees(client: client),
+            serverProbe: DarwinServerProbe(),
             asksFirstWorkspaceSetup: true,
             workspaceRuns: HostWorkspaceRunLog(client: client, failed: ThisMacHost.failed),
             supportFolder: folder.url,
@@ -656,7 +658,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         build: String = build,
         trash: @escaping DarwinPlatform.Trash = DarwinPlatform.finderTrash,
         storage: HostStorage,
-        claude: ClaudeFolders = ClaudeFolders(root: ClaudeHome().root),
+        claude: ClaudeFolders = ClaudeFolders(
+            environment: ProcessInfo.processInfo.environment,
+            home: NSHomeDirectory()
+        ),
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         languageServers: LanguageServerSetup = languageServerSetup(.standard())
     ) -> LocalHost {

@@ -53,7 +53,8 @@ package struct StoreServices: Sendable {
     package var preferences: (any ProjectPreferencesStorage)?
     /// Runs the commands of flow checks.
     package var flowCommands: any ProcessRunner
-    /// Reads the command line of the program running in a pane, for "Close the pane?".
+    /// Reads the command line of the program running in a pane of this Mac, for "Close the pane?": this Mac's
+    /// process table, as its host reads it.
     package var commandLines: any ProcessCommandLines
     /// Finds and stops what agents left running in a worktree Delete removes, on its machine.
     package var leftBehind: any LeftBehindProcesses
@@ -104,9 +105,9 @@ package struct StoreServices: Sendable {
         backlog: (any BacklogStorage)? = nil,
         preferences: (any ProjectPreferencesStorage)? = nil,
         flowCommands: any ProcessRunner = SystemProcessRunner(),
-        commandLines: any ProcessCommandLines = SystemProcessCommandLines(),
+        commandLines: any ProcessCommandLines,
         leftBehind: any LeftBehindProcesses,
-        serverProbe: any ServerProbe = SystemServerProbe(),
+        serverProbe: any ServerProbe,
         workspaceFiles: (any WorkspaceFileTools)? = nil,
         asksFirstWorkspaceSetup: Bool = false,
         workspaceRuns: any WorkspaceRunRecording = WorkspaceRunCache(send: nil),

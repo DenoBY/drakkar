@@ -2,9 +2,9 @@ import Darwin
 import Foundation
 import Testing
 
-@testable import DrakkarServices
+@testable import DrakkarHostDarwin
 
-@Suite("SystemServerProbe")
+@Suite("DarwinServerProbe")
 struct ServerProbeTests {
     /// Runs `command` in the background as Claude Code's Bash tool does: in a shell whose `-c` script
     /// `eval`s it single-quoted.
@@ -28,7 +28,7 @@ struct ServerProbeTests {
     }
 
     /// The commands of `commands` that listen on a port of their own under `pid`.
-    private static func listening(_ probe: SystemServerProbe, _ commands: [String: String], under pid: Int32) async
+    private static func listening(_ probe: DarwinServerProbe, _ commands: [String: String], under pid: Int32) async
         -> Set<String>
     {
         Set(await probe.activity(of: commands, under: pid).filter(\.value.listens).keys)
@@ -56,7 +56,7 @@ struct ServerProbeTests {
         defer { for shell in shells { end(shell.processIdentifier) } }
         let commands = ["srv": server, "slp": quiet, "gone": "make lint"]
 
-        let probe = SystemServerProbe()
+        let probe = DarwinServerProbe()
         var found: Set<String> = []
         // python takes a moment to start and bind.
         #expect(
@@ -78,7 +78,7 @@ struct ServerProbeTests {
         let shells = try [runInBackground(tests), runInBackground(both)]
         defer { for shell in shells { end(shell.processIdentifier) } }
 
-        let probe = SystemServerProbe()
+        let probe = DarwinServerProbe()
         var found: Set<String> = []
         #expect(
             await eventually {
@@ -99,7 +99,7 @@ struct ServerProbeTests {
         let shells = try [runInBackground(tests), runInBackground(both)]
         defer { for shell in shells { end(shell.processIdentifier) } }
 
-        let probe = SystemServerProbe()
+        let probe = DarwinServerProbe()
         var found: Set<String> = []
         #expect(
             await eventually {
@@ -123,7 +123,7 @@ struct ServerProbeTests {
         defer { for shell in shells { end(shell.processIdentifier) } }
         let commands = ["busy": busy, "quiet": quiet]
 
-        let probe = SystemServerProbe()
+        let probe = DarwinServerProbe()
         let first = await probe.activity(of: commands, under: getpid())
         try await Task.sleep(for: .milliseconds(500))
         let second = await probe.activity(of: commands, under: getpid())
@@ -135,7 +135,7 @@ struct ServerProbeTests {
 
     @Test("The system's range for temporary ports is read, or the one macOS uses by default")
     func temporaryPorts() {
-        let range = SystemServerProbe.temporaryPorts()
+        let range = DarwinServerProbe.temporaryPorts()
         #expect(range.lowerBound > 1024)
         #expect(range.upperBound <= 65535)
     }
@@ -144,11 +144,11 @@ struct ServerProbeTests {
     func words() {
         let wrapper =
             #"source /Users/me/.claude/shell-snapshots/snapshot-zsh.sh 2>/dev/null || true && eval 'sleep 120; echo '"'"'it'"'"''"'"'s done'"'"'' < /dev/null && pwd -P >| /tmp/claude-4726-cwd"#
-        let arguments = SystemServerProbe.words(wrapper)
-        #expect(arguments.contains(SystemServerProbe.words("sleep 120; echo 'it''s done'")))
-        #expect(arguments.contains(SystemServerProbe.words("sleep  120;\necho its done")))
-        #expect(!arguments.contains(SystemServerProbe.words("leep 120")))
-        #expect(!arguments.contains(SystemServerProbe.words("sleep 12")))
-        #expect(SystemServerProbe.words(" \n ").isEmpty)
+        let arguments = DarwinServerProbe.words(wrapper)
+        #expect(arguments.contains(DarwinServerProbe.words("sleep 120; echo 'it''s done'")))
+        #expect(arguments.contains(DarwinServerProbe.words("sleep  120;\necho its done")))
+        #expect(!arguments.contains(DarwinServerProbe.words("leep 120")))
+        #expect(!arguments.contains(DarwinServerProbe.words("sleep 12")))
+        #expect(DarwinServerProbe.words(" \n ").isEmpty)
     }
 }
