@@ -156,7 +156,7 @@ struct WorkspaceWaitTests {
     /// Has the agent in `pane` run into the usage limit, used up until `resetsAt`.
     private func limit(_ creator: Creator, resetsAt: Date, to pane: PaneModel) {
         let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: resetsAt))
-        _ = creator.store.statusLine(usage, fromAgent: pane.agentID)
+        creator.store.noteUsage(usage, ofAgent: pane.agentID)
         creator.send(.stopFailure, error: "rate_limit", to: pane)
     }
 

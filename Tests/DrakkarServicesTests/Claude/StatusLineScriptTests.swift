@@ -33,7 +33,7 @@ struct StatusLineScriptTests {
         let support: AppSupportFolder
         let script: URL
         let claudeConfig: URL
-        let server = LocalHookServer(token: "t0k")
+        let server = LocalHookServer(receiver: RecordingHookReceiver(), token: "t0k")
         let received = Received()
 
         /// Writes the proxy waiting `seconds` for the server's line.

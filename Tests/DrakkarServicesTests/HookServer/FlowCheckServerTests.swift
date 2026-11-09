@@ -47,7 +47,9 @@ struct FlowCheckServerTests {
         // Long enough for a loaded machine to send the request in full: a shorter one cut the connection
         // before the request was read (NSURLErrorDomain -1005). The margin keeps the check's own deadline
         // out of the way.
+        let receiver = RecordingHookReceiver()
         let server = LocalHookServer(
+            receiver: receiver,
             token: "t0k",
             timing: HookServerTiming(requestTimeout: .seconds(5), flowCheckMargin: .seconds(40))
         )
@@ -75,14 +77,15 @@ struct FlowCheckServerTests {
 
         // A real hook after it is the first event: the check never reached the stream.
         _ = try await post(endpoint.url, token: "t0k")
-        var events = server.events.makeAsyncIterator()
+        var events = receiver.events.makeAsyncIterator()
         #expect(await events.next()?.endsTurn == true)
         await server.stop()
     }
 
     @Test("A busy check pool refuses more checks with 503, while /hook still answers")
     func separatePool() async throws {
-        let server = LocalHookServer(token: "t0k", maxConnections: 4, maxLongRequests: 2)
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k", maxConnections: 4, maxLongRequests: 2)
         let endpoint = try await server.start()
         let gate = Gate()
         await server.provideFlowChecks { _ in
@@ -110,7 +113,8 @@ struct FlowCheckServerTests {
 
     @Test("A copy takes a slot of the checks' pool for as long as it copies; a check finds it full")
     func copyTakesLongSlot() async throws {
-        let server = LocalHookServer(token: "t0k", maxConnections: 4, maxLongRequests: 1)
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k", maxConnections: 4, maxLongRequests: 1)
         let endpoint = try await server.start()
         let gate = Gate()
         await server.provideAgentCopyFiles { _ in
@@ -136,7 +140,12 @@ struct FlowCheckServerTests {
     func deadline() async throws {
         // The default request timeout, 10 s, does not cut the request before it is read, as 200 ms did
         // under load; once it is read, only the check's deadline, 1 s plus the margin, ends it.
-        let server = LocalHookServer(token: "t0k", timing: HookServerTiming(flowCheckMargin: .milliseconds(300)))
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(
+            receiver: receiver,
+            token: "t0k",
+            timing: HookServerTiming(flowCheckMargin: .milliseconds(300))
+        )
         let endpoint = try await server.start()
         let (ends, ended) = AsyncStream.makeStream(of: Bool.self)
         await server.provideFlowChecks { _ in
@@ -157,7 +166,8 @@ struct FlowCheckServerTests {
 
     @Test("A check without a line is 400, without the token 401; neither reaches the provider")
     func refused() async throws {
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         let asked = Mutex(0)
         await server.provideFlowChecks { _ in

@@ -169,7 +169,7 @@ struct BenchProject {
                     statusLineCommand: homes.ownStatusLine
                 )
             ]),
-            hookServer: LocalHookServer(),
+            hookServer: LocalHookServer(receiver: UnheardHooks()),
             sessions: sessions
                 ?? ClaudeSessions(home: ClaudeFolders(root: homes.claude.root), watcher: watcher, follower: watcher),
             settings: FileSettingsStore(folder: support),
@@ -340,4 +340,13 @@ struct SilentNotifier: Notifier {
     func clear(tabID: String) async {}
     func refreshPending() async {}
     func pendingCounts() async -> AsyncStream<Int> { AsyncStream { _ in } }
+}
+
+/// Hooks nobody reads: the benchmarks start no agent.
+private struct UnheardHooks: HookReceiver {
+    func receiveHook(_ body: Data, of agent: AgentKind, agentID: String?) async -> [AgentEvent]? { [] }
+
+    func receiveStatusLine(_ body: Data, of agent: AgentKind, agentID: String?) async {}
+
+    func forget(session: String) async {}
 }

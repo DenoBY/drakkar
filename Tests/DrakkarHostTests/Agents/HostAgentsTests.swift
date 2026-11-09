@@ -91,6 +91,26 @@ struct HostAgentsTests {
         #expect(told.status == .done)
         await client.disconnect()
     }
+
+    @Test("A hook read for a hook server gives the events it told; a gone session is forgotten with its agent")
+    func readForAHookServer() async throws {
+        let claude = try LocalDisk().makeFolder(named: "drakkar-host-claude")
+        defer { try? FileManager.default.removeItem(at: claude) }
+        let host = InProcessHost(claude: ClaudeFolders(root: claude))
+        let receipt = await host.engine.readHook(
+            HookRequest(route: .hook, agentID: "pane-1", body: hook("UserPromptSubmit", #","prompt":"hi""#))
+        )
+        #expect(receipt.answer == .empty)
+        #expect(receipt.events.map(\.status) == [.working])
+        #expect(
+            await host.engine.readHook(HookRequest(route: .hook, agentID: nil, body: Array("{}".utf8))).events == []
+        )
+        var agents = HostAgents()
+        _ = agents.read(HookRequest(route: .hook, agentID: "pane-1", body: hook("Stop")), at: Date())
+        agents.forget(session: session)
+        #expect(agents.snapshot.isEmpty)
+        await host.engine.forgetAgentSession(session)
+    }
 }
 
 @Test("The agents' settings file posts the status hooks to the host and runs its status line, the user's command in it")

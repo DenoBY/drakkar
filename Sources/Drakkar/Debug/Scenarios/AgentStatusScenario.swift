@@ -546,7 +546,7 @@ enum AgentStatusScenario {
                 + "limit (status line, UserPromptSubmit, StopFailure rate_limit)"
         ) {
             let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: reset))
-            _ = s.app.store.statusLine(usage, fromAgent: agent.agentID)
+            s.app.store.noteUsage(usage, ofAgent: agent.agentID)
             send(.userPromptSubmit, from: agent, s: s)
             send(.stopFailure, error: "rate_limit", from: agent, s: s)
         }
@@ -581,7 +581,7 @@ enum AgentStatusScenario {
                 + "StopFailure rate_limit)"
         ) {
             let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: soon))
-            _ = s.app.store.statusLine(usage, fromAgent: agent.agentID)
+            s.app.store.noteUsage(usage, ofAgent: agent.agentID)
             send(.stopFailure, error: "rate_limit", from: agent, s: s)
         }
         var told = 0

@@ -25,18 +25,18 @@ struct StatusLineStateTests {
         let second = try #require(project.split(.sideBySide, kind: .claude, in: tab))
         #expect(project.mainContextMeter == nil)
 
-        _ = store.statusLine(status(percent: 49), fromAgent: first.agentID)
+        store.noteUsage(status(percent: 49), ofAgent: first.agentID)
         #expect(first.contextPercent == 49)
         #expect(project.mainContextMeter == nil)
 
-        _ = store.statusLine(status(percent: 50), fromAgent: first.agentID)
+        store.noteUsage(status(percent: 50), ofAgent: first.agentID)
         #expect(project.mainContextMeter == ContextMeter(percent: 50))
         #expect(project.mainContextMeter?.level == .warning)
 
-        _ = store.statusLine(status(percent: 74), fromAgent: first.agentID)
+        store.noteUsage(status(percent: 74), ofAgent: first.agentID)
         #expect(project.mainContextMeter?.level == .warning)
 
-        _ = store.statusLine(status(percent: 81), fromAgent: second.agentID)
+        store.noteUsage(status(percent: 81), ofAgent: second.agentID)
         #expect(project.mainContextMeter?.percent == 81)
         #expect(project.mainContextMeter?.level == .critical)
 
@@ -51,20 +51,20 @@ struct StatusLineStateTests {
         let store = harness.store
         let first = project.newTab(.claude)
         let pane = try #require(first.orderedPanes.first)
-        _ = store.statusLine(status(percent: 53), fromAgent: pane.agentID)
+        store.noteUsage(status(percent: 53), ofAgent: pane.agentID)
         #expect(project.mainContextMeter == ContextMeter(percent: 53))
         #expect(project.contextMeter(of: first) == ContextMeter(percent: 53))
 
         let second = project.newTab(.claude)
         let other = try #require(second.orderedPanes.first)
-        _ = store.statusLine(status(percent: 31), fromAgent: other.agentID)
+        store.noteUsage(status(percent: 31), ofAgent: other.agentID)
         #expect(project.listsTabRows(at: project.main.path))
         #expect(project.mainContextMeter == nil)
         #expect(project.contextMeter(of: first) == ContextMeter(percent: 53))
         #expect(project.contextMeter(of: second) == nil)
 
         let split = try #require(project.split(.stacked, kind: .claude, in: second))
-        _ = store.statusLine(status(percent: 80), fromAgent: split.agentID)
+        store.noteUsage(status(percent: 80), ofAgent: split.agentID)
         #expect(project.contextMeter(of: second) == ContextMeter(percent: 80))
         #expect(project.contextMeter(of: first) == ContextMeter(percent: 53))
 
@@ -82,7 +82,7 @@ struct StatusLineStateTests {
         let workspace = try #require(project.workspaces.first)
         let first = try #require(project.tabs(for: workspace).first)
         let pane = try #require(first.orderedPanes.first)
-        _ = store.statusLine(status(percent: 60), fromAgent: pane.agentID)
+        store.noteUsage(status(percent: 60), ofAgent: pane.agentID)
         #expect(project.contextMeter(for: workspace) == ContextMeter(percent: 60))
 
         _ = project.addTab(in: workspace.path, kind: .shell, start: nil)
@@ -90,7 +90,7 @@ struct StatusLineStateTests {
         #expect(project.contextMeter(of: first) == ContextMeter(percent: 60))
     }
 
-    @Test("The line has the ticked parts and is kept on the pane; an unknown pane still gets it")
+    @Test("The line has the ticked parts; what the host tells of the usage is kept on the pane")
     func rendersForPane() async throws {
         let harness = Harness()
         let project = await harness.open()
@@ -99,11 +99,13 @@ struct StatusLineStateTests {
         var settings = store.settings
         settings.statusLineSegments.context = false
         await store.saveSettings(settings)
-        let line = store.statusLine(status(percent: 60), fromAgent: pane.agentID)
+        let line = store.statusLine(status(percent: 60))
         #expect(line == StatusLineRenderer.render(status(percent: 60), segments: settings.statusLineSegments))
         #expect(!line.contains("60%"))
+        #expect(pane.usage == nil)
+        store.noteUsage(status(percent: 60), ofAgent: pane.agentID)
         #expect(pane.usage == status(percent: 60))
-        let unknown = store.statusLine(status(percent: 60), fromAgent: "nobody")
-        #expect(unknown == line)
+        store.noteUsage(status(percent: 70), ofAgent: "nobody")
+        #expect(pane.usage == status(percent: 60))
     }
 }

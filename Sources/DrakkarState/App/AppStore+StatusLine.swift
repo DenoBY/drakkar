@@ -24,22 +24,26 @@ package struct ContextMeter: Sendable, Hashable {
 }
 
 extension AppStore {
-    /// Keeps what the agent of the pane `agentID` reported for the status line and returns Drakkar's
-    /// line for it.
+    /// Returns Drakkar's line for what an agent reported for its status line.
     ///
-    /// The line is rendered whatever the mode: the proxy prints it only in the Drakkar mode. A pane
-    /// Drakkar does not know still gets its line.
+    /// The line is rendered whatever the mode: the proxy prints it only in the Drakkar mode.
+    ///
+    /// - Parameter status: What the agent reported for the status line.
+    /// - Returns: The line with ANSI colours.
+    package func statusLine(_ status: AgentUsage) -> String {
+        StatusLineRenderer.render(status, segments: settings.statusLineSegments)
+    }
+
+    /// Keeps what the agent of the pane `agentID` reported for its status line, as this Mac's host tells it.
     ///
     /// - Parameters:
-    ///   - status: What the agent reported for the status line.
-    ///   - agentID: The pane the proxy runs in, `nil` when it named none.
-    /// - Returns: The line with ANSI colours.
-    package func statusLine(_ status: AgentUsage, fromAgent agentID: String?) -> String {
+    ///   - status: What the agent reported.
+    ///   - agentID: The pane the status line runs in, `nil` when it named none.
+    package func noteUsage(_ status: AgentUsage, ofAgent agentID: String?) {
         if status.hasLimits { lastLimits = status }
         if let agentID, let pane = place(ofAgent: agentID)?.pane, pane.kind.isAgent, pane.usage != status {
             pane.usage = status
         }
-        return StatusLineRenderer.render(status, segments: settings.statusLineSegments)
     }
 
     /// The command of the user's own status line in an agent's settings, `nil` when there is none.

@@ -74,7 +74,7 @@ final class AppScreensHarness {
             userConfigPath: folder.file("lsp.json").path(percentEncoded: false),
             cacheDirectory: folder.file("lsp").path(percentEncoded: false)
         )
-        let thisMac = AppDelegate.makeThisMac(
+        let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
             storage: ThisMacHost.storage(in: folder, appState: appState),
             claude: ClaudeFolders(root: homes.claude.root),
             home: homes.home,
@@ -122,7 +122,7 @@ final class AppScreensHarness {
                         statusLineCommand: homes.ownStatusLine
                     )
                 ]),
-                hookServer: LocalHookServer(),
+                hookServer: LocalHookServer(receiver: thisMacHooks),
                 sessions: HostSessionStore(client: thisMac.client),
                 settings: FileSettingsStore(folder: folder),
                 appState: appState,

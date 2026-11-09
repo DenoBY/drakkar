@@ -42,8 +42,10 @@ struct MCPServerTests {
         return ((response as? HTTPURLResponse)?.statusCode ?? 0, json)
     }
 
-    private func started() async throws -> (LocalHookServer, HookEndpoint) {
-        let server = LocalHookServer(token: "t0k", version: "1.2.3")
+    private func started(
+        receiver: RecordingHookReceiver = RecordingHookReceiver()
+    ) async throws -> (LocalHookServer, HookEndpoint) {
+        let server = LocalHookServer(receiver: receiver, token: "t0k", version: "1.2.3")
         await server.provideMCPTools(FakeTools())
         return (server, try await server.start())
     }
@@ -79,7 +81,8 @@ struct MCPServerTests {
         "Before the store is ready, or without a pane, the list has no tools of workspaces, for an agent that has none"
     )
     func listForAnyone() async throws {
-        let waiting = LocalHookServer(token: "t0k", version: "1.2.3")
+        let receiver = RecordingHookReceiver()
+        let waiting = LocalHookServer(receiver: receiver, token: "t0k", version: "1.2.3")
         let early = try await waiting.start()
         let (ready, endpoint) = try await started()
         let list = #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#
@@ -118,7 +121,8 @@ struct MCPServerTests {
 
     @Test("Without the token /mcp is refused; GET gets 405, other paths 404, /hook still takes events")
     func routing() async throws {
-        let (server, endpoint) = try await started()
+        let receiver = RecordingHookReceiver()
+        let (server, endpoint) = try await started(receiver: receiver)
         let ping = #"{"jsonrpc":"2.0","id":1,"method":"ping"}"#
         #expect(try await post(ping, to: endpoint.mcpURL, token: nil).status == 401)
         #expect(try await post(ping, to: endpoint.mcpURL, token: "wrong").status == 401)
@@ -129,7 +133,7 @@ struct MCPServerTests {
 
         let hook = #"{"hook_event_name":"Stop","session_id":"\#(testSession)","cwd":"/tmp/x"}"#
         #expect(try await post(hook, to: endpoint.url).status == 200)
-        var events = server.events.makeAsyncIterator()
+        var events = receiver.events.makeAsyncIterator()
         #expect(await events.next()?.endsTurn == true)
         await server.stop()
     }

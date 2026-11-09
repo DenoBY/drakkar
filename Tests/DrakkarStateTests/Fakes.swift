@@ -790,7 +790,6 @@ final class FakeLocator: AgentLocator, Sendable {
 }
 
 struct FakeHookServer: HookServer {
-    var events: AsyncStream<AgentEvent> { AsyncStream { _ in } }
 
     func start() async throws(HookServerError) -> HookEndpoint {
         HookEndpoint(url: URL(filePath: "/hook"), token: "t")
@@ -1010,6 +1009,8 @@ struct Harness {
     let occupancy = FakeOccupancy()
     let commandLines = FakeCommandLines()
     let serverProbe = FakeServerProbe()
+    /// Hands hooks to this Mac's in-process host, as the app's hook server does.
+    let hooks = EngineHookRelay()
     let entries = FakeEntryDropper()
     let locator = FakeLocator()
     let notifier = FakeNotifier()
@@ -1105,7 +1106,7 @@ struct Harness {
                 createFolder: { files.add($0, .folder) },
                 automations: automations
             ),
-            thisMac: .inProcess()
+            thisMac: .inProcess(hooks: hooks)
         )
         // A shell serves as soon as it is found to listen; the tests of the wait before that set it.
         store.serverSettle = .zero

@@ -44,7 +44,7 @@ final class GitHarness {
         let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
         let appState = FileAppStateStore(folder: folder)
         let homes = SandboxHomes(root: root)
-        let thisMac = AppDelegate.makeThisMac(
+        let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
             trash: { _ = try trash($0) },
             storage: ThisMacHost.storage(in: folder, appState: appState),
             claude: ClaudeFolders(root: homes.claude.root),
@@ -71,7 +71,7 @@ final class GitHarness {
                         statusLineCommand: homes.ownStatusLine
                     )
                 ]),
-                hookServer: LocalHookServer(),
+                hookServer: LocalHookServer(receiver: thisMacHooks),
                 sessions: HostSessionStore(client: thisMac.client),
                 settings: FileSettingsStore(folder: folder),
                 appState: appState,

@@ -26,8 +26,9 @@ struct AgentCopyFilesTests {
     /// Opens a repository whose `.worktreeinclude` names `vendor/` and `.claude/settings.local.json`,
     /// both ignored by git, with a setup that leaves a trace, and makes a workspace of it.
     private func fixture(syncing notes: Bool = false) async throws -> Fixture {
-        let server = LocalHookServer(token: "t0k")
-        let disk = try await DiskWorkspaces(hookServer: server)
+        let relay = EngineHookRelay()
+        let server = LocalHookServer(receiver: relay, token: "t0k")
+        let disk = try await DiskWorkspaces(hookServer: server, hooks: relay)
         await disk.app.start(launchDirectory: nil)
         let endpoint = try await server.start()
         let repo = disk.repo()

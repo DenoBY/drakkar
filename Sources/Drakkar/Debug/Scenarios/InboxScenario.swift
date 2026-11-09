@@ -1377,7 +1377,7 @@ enum InboxScenario {
                 + "works and runs into the limit (status line, SessionStart, UserPromptSubmit, StopFailure rate_limit)"
         ) {
             let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: reset))
-            _ = s.app.store.statusLine(usage, fromAgent: pane.agentID)
+            s.app.store.noteUsage(usage, ofAgent: pane.agentID)
             // The session Drakkar launched the agent with: hooks of another one would not reach its pane.
             let session = try s.found(pane.sessionID, "the session Drakkar started the agent with")
             for (name, error) in [

@@ -10,7 +10,9 @@ import Testing
 
 /// The real hook server, keeping every event it delivers so a test can tell who reported.
 final class RecordingHookServer: HookServer {
-    let server = LocalHookServer()
+    /// Hands the hooks to the app's host, which tells their events.
+    let relay = EngineHookRelay()
+    let server: LocalHookServer
     /// Every event delivered so far.
     final class Log: Sendable {
         let events = Mutex<[AgentEvent]>([])
@@ -25,7 +27,8 @@ final class RecordingHookServer: HookServer {
     init() {
         let (stream, continuation) = AsyncStream.makeStream(of: AgentEvent.self)
         events = stream
-        let source = server.events
+        server = LocalHookServer(receiver: relay)
+        let source = relay.events
         let received = received
         forwarding = Task {
             for await event in source {
@@ -228,7 +231,8 @@ struct LiveClaudeTests {
             flows: flows,
             // The real plugins: claude reads them.
             flowPlugins: { FlowPluginWriter(folder: $0) },
-            flowsOnDisk: flowsOnDisk
+            flowsOnDisk: flowsOnDisk,
+            hooks: hooks.relay
         )
         try await prepare(disk)
         await disk.app.start(launchDirectory: nil)
@@ -1281,7 +1285,8 @@ struct LiveClaudeTests {
             repositories: ["ivroshe/api", "ivroshe/web", "ivroshe/docs"],
             hookServer: hooks,
             serviceRunner: runner,
-            flowPlugins: { FlowPluginWriter(folder: $0) }
+            flowPlugins: { FlowPluginWriter(folder: $0) },
+            hooks: hooks.relay
         )
         await disk.app.start(launchDirectory: nil)
         let endpoint = try await hooks.start()

@@ -171,7 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // One store of state.json for the windows and this Mac's host, whose projects' preferences are in it.
         let appState = FileAppStateStore(folder: folder)
         let locator = environment.languageServerLocator
-        let thisMac = Self.makeThisMac(
+        let (thisMac, thisMacHooks) = Self.makeThisMacEngine(
             build: build,
             trash: environment.gitTrash,
             storage: ThisMacHost.storage(in: folder, appState: appState),
@@ -189,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 settings: settingsStore,
                 sounds: sounds,
                 appState: appState,
-                thisMac: thisMac.client
+                thisMac: (thisMac.client, thisMacHooks)
             ),
             thisMac: thisMac
         )
@@ -556,8 +556,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settings: FileSettingsStore,
         sounds: NotificationSoundPlayer,
         appState: FileAppStateStore,
-        thisMac client: HostClient
+        thisMac: (client: HostClient, hooks: EngineHooks)
     ) -> StoreServices {
+        let (client, hooks) = thisMac
         let git = HostGitClient(client: client)
         let folder = environment.folder
         // The claude a shell pane falls back to is looked for in this launch's home.
@@ -604,7 +605,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 remover: HostWorkspaceMaker(client: client)
             ),
             adapters: adapters,
-            hookServer: LocalHookServer(version: version, dialects: adapters.hookDialects),
+            hookServer: LocalHookServer(receiver: hooks, version: version, dialects: adapters.hookDialects),
             // Its sessions too: the host reads Claude Code's files and keeps their index.
             sessions: HostSessionStore(client: client, failed: ThisMacHost.failed),
             settings: settings,
@@ -665,6 +666,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         languageServers: LanguageServerSetup = languageServerSetup(.standard())
     ) -> LocalHost {
+        makeThisMacEngine(
+            build: build,
+            trash: trash,
+            storage: storage,
+            claude: claude,
+            home: home,
+            languageServers: languageServers
+        ).host
+    }
+
+    /// This Mac's host: its engine runs in the app on the macOS platform and is reached in memory.
+    ///
+    /// - Parameters:
+    ///   - build: The app's build, which the host runs too.
+    ///   - trash: Where the host's git moves what a conflict's choice removes: the Finder's Trash, or a
+    ///     scenario's own.
+    ///   - storage: Where the host keeps the projects' backlogs, Review's notes and preferences.
+    ///   - claude: The folder of Claude Code whose sessions and running processes the host reads.
+    ///   - home: The home folder the agents' rules of where their copies live start from.
+    ///   - languageServers: Where the host finds the editors' language servers.
+    /// - Returns: The host, for ``AppStore``, and the receiver of its agents' hooks, for the hook server.
+    static func makeThisMacEngine(
+        build: String = build,
+        trash: @escaping DarwinPlatform.Trash = DarwinPlatform.finderTrash,
+        storage: HostStorage,
+        claude: ClaudeFolders = ClaudeFolders(
+            environment: ProcessInfo.processInfo.environment,
+            home: NSHomeDirectory()
+        ),
+        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        languageServers: LanguageServerSetup = languageServerSetup(.standard())
+    ) -> (host: LocalHost, hooks: EngineHooks) {
         // A new id each launch: nothing kept on disk names this Mac's host yet.
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: build)
         // The engine starts its programs as the rest of the app does, with the user's shell environment.
@@ -678,11 +711,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             home: home,
             languageServers: languageServers
         )
-        return LocalHost(
+        let host = LocalHost(
             hostId: identity.hostId,
             build: build,
             connect: { await engine.connectInMemory() }
         )
+        return (host, EngineHooks(engine: engine))
     }
 
     /// Where this Mac's host finds the editors' language servers: the user's shell `PATH` and the folders a Dock

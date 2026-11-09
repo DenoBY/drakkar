@@ -1,12 +1,21 @@
 import DrakkarModel
 import Foundation
 
-/// Claude Code's hooks as the hook server reads them: the hook input JSON, the status line input and the
+/// Claude Code's hooks as the hook server answers them: the hook input JSON, the status line input and the
 /// `hookSpecificOutput` replies.
 package struct ClaudeHookDialect: AgentHookDialect {
-    package typealias Translator = ClaudeHookTranslator
-
     package init() {}
+
+    /// Context for `SessionStart` and `SubagentStart`, a check for a `PreToolUse` of a file-editing tool
+    /// (``EditGuard``).
+    package func reply(toHook body: Data) -> AgentHookReply? {
+        guard let hook = try? ClaudeHookEvent(json: body, agentID: nil) else { return nil }
+        return switch hook.name {
+        case .sessionStart, .subagentStart: .context
+        case .preToolUse where EditGuard.checks(hook): .editCheck
+        default: .empty
+        }
+    }
 
     package func usage(statusLine body: Data) throws -> AgentUsage {
         try ClaudeStatusLineInput.usage(json: body)
@@ -38,23 +47,5 @@ package struct ClaudeHookDialect: AgentHookDialect {
         }
 
         let hookSpecificOutput: Specific
-    }
-}
-
-extension ClaudeHookTranslator: AgentHookTranslator {
-    package static func read(_ body: Data, agentID: String?, receivedAt: Date) throws -> ClaudeHookEvent {
-        var event = try ClaudeHookEvent(json: body, agentID: agentID)
-        event.receivedAt = receivedAt
-        return event
-    }
-
-    /// Context for `SessionStart` and `SubagentStart`, a check for a `PreToolUse` of a file-editing tool
-    /// (``EditGuard``).
-    package static func reply(to hook: ClaudeHookEvent) -> AgentHookReply {
-        switch hook.name {
-        case .sessionStart, .subagentStart: .context
-        case .preToolUse where EditGuard.checks(hook): .editCheck
-        default: .empty
-        }
     }
 }

@@ -112,6 +112,7 @@ final class DiskWorkspaces {
     ///     `Default`, instead of `flows` in memory.
     ///   - hasInbox: Gives the app an Inbox over `<base>/support`.
     ///   - gitThroughHost: Reaches git through this Mac's in-process host, as the app does, rather than directly.
+    ///   - hooks: Hands the hooks of a real hook server to this Mac's in-process host; `nil` for none.
     /// - Throws: When a folder or a git command fails.
     init(
         repositories: [String] = ["repo"],
@@ -126,7 +127,8 @@ final class DiskWorkspaces {
         flowPlugins: (AppSupportFolder) -> any FlowPlugins = { _ in FakeFlowPlugins() },
         flowsOnDisk: Bool = false,
         hasInbox: Bool = false,
-        gitThroughHost: Bool = false
+        gitThroughHost: Bool = false,
+        hooks: EngineHookRelay? = nil
     ) async throws {
         self.gitThroughHost = gitThroughHost
         let folder = FileManager.default.temporaryDirectory
@@ -157,7 +159,8 @@ final class DiskWorkspaces {
             runner: self.serviceRunner,
             home: base
         )
-        let thisMac: LocalHost = gitThroughHost ? .inProcess(processes: self.serviceRunner) : .inProcess()
+        let thisMac: LocalHost =
+            gitThroughHost ? .inProcess(processes: self.serviceRunner, hooks: hooks) : .inProcess(hooks: hooks)
         app = AppStore(
             services: Self.services(
                 base: base,

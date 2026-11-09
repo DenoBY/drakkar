@@ -973,7 +973,6 @@ struct HarnessLocator: AgentLocator {
 }
 
 struct HarnessHookServer: HookServer {
-    var events: AsyncStream<AgentEvent> { AsyncStream { _ in } }
 
     func start() async throws(HookServerError) -> HookEndpoint {
         HookEndpoint(url: URL(string: "http://127.0.0.1:9/hook") ?? URL(filePath: "/"), token: "demo")

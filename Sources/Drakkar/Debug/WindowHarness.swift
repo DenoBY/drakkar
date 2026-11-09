@@ -267,7 +267,7 @@ final class WindowHarness {
                     windowSize: 1_000_000,
                     percent: percent
                 )
-                _ = store.statusLine(AgentUsage(model: "Opus 5.5", context: context), fromAgent: pane.agentID)
+                store.noteUsage(AgentUsage(model: "Opus 5.5", context: context), ofAgent: pane.agentID)
             }
         }
         // No events left unseen, except in the notices state.
@@ -372,7 +372,7 @@ final class WindowHarness {
     private func showTabRows(_ project: ProjectStore) async {
         func report(_ percent: Int, for pane: PaneModel) {
             let context = AgentUsage.Context(usedTokens: percent * 10_000, windowSize: 1_000_000, percent: percent)
-            _ = store.statusLine(AgentUsage(model: "Opus 5.5", context: context), fromAgent: pane.agentID)
+            store.noteUsage(AgentUsage(model: "Opus 5.5", context: context), ofAgent: pane.agentID)
         }
         func send(
             _ pane: PaneModel,
@@ -2038,8 +2038,6 @@ private actor DemoHookServer: HookServer {
             if losesPort { continuation.yield() }
         }
     }
-
-    nonisolated var events: AsyncStream<AgentEvent> { AsyncStream { _ in } }
 
     func start() async throws(HookServerError) -> HookEndpoint {
         HookEndpoint(url: URL(string: "http://127.0.0.1:9/hook") ?? URL(filePath: "/"), token: "demo")

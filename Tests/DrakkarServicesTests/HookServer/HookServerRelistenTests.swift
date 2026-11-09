@@ -9,7 +9,11 @@ private let testSession = "1b6e0007-4c2d-4e8f-9a1b-2c3d4e5f6a7b"
 struct HookServerRelistenTests {
     @Test("A listener that fails binds its port again, so the URL agents run with keeps working")
     func relistensOnSamePort() async throws {
-        let server = LocalHookServer(token: "t0k", timing: HookServerTiming(relistenDelays: [.milliseconds(20)]))
+        let server = LocalHookServer(
+            receiver: RecordingHookReceiver(),
+            token: "t0k",
+            timing: HookServerTiming(relistenDelays: [.milliseconds(20)])
+        )
         let endpoint = try await server.start()
         let failed = try #require(await server.listenerID)
         await server.listenerFailed(failed, reason: "test")
@@ -28,7 +32,11 @@ struct HookServerRelistenTests {
     @Test("A port that cannot be had back is reported; the next start listens on a new port")
     func reportsLostPort() async throws {
         // No attempts to bind the same port again: the failure is final at once.
-        let server = LocalHookServer(token: "t0k", timing: HookServerTiming(relistenDelays: []))
+        let server = LocalHookServer(
+            receiver: RecordingHookReceiver(),
+            token: "t0k",
+            timing: HookServerTiming(relistenDelays: [])
+        )
         _ = try await server.start()
         var outages = server.outages.makeAsyncIterator()
         let failed = try #require(await server.listenerID)

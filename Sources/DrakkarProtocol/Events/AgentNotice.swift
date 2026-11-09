@@ -41,3 +41,44 @@ package struct AgentRecord: Codable, Hashable, Sendable {
     /// The key of the agent's events.
     package var key: String { agentID ?? sessionID }
 }
+
+extension HostClient {
+    /// Follows what the host tells of its agents, from the start of its journal.
+    ///
+    /// A subscriber that fell behind goes on where it stopped; a journal that no longer holds the start gives a
+    /// snapshot, which tells no notice: what an agent did before is not told again.
+    ///
+    /// - Parameter host: The host the client connects to, whose journal it starts at.
+    /// - Returns: The notices in the host's order; the stream ends when the host refuses the topic.
+    package nonisolated func agentNotices(of host: HostID) -> AsyncStream<AgentNotice> {
+        let (stream, continuation) = AsyncStream.makeStream(of: AgentNotice.self)
+        let task = Task { [weak self] in
+            var position = EventPosition(hostId: host, seq: 0)
+            while !Task.isCancelled {
+                guard let self else { break }
+                do {
+                    for try await delivery in await events([.agents], after: position) {
+                        if case .event(let event) = delivery,
+                            let notice = try? JSONDecoder().decode(
+                                AgentNotice.self,
+                                from: JSONEncoder().encode(event.payload)
+                            )
+                        {
+                            continuation.yield(notice)
+                        }
+                        position = delivery.position
+                    }
+                    break
+                } catch let lagged as SubscriptionLagged {
+                    position = lagged.position ?? position
+                } catch {
+                    // The host refused: it keeps no such topic.
+                    break
+                }
+            }
+            continuation.finish()
+        }
+        continuation.onTermination = { _ in task.cancel() }
+        return stream
+    }
+}

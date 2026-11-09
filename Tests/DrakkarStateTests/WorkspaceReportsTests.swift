@@ -823,7 +823,7 @@ struct WorkspaceReportsTests {
     /// Has the agent of `child` run into the usage limit with `message`, used up until `resetsAt`.
     private func limit(_ creator: Creator, _ child: Child, message: String?, resetsAt: Date) {
         let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: resetsAt))
-        _ = creator.store.statusLine(usage, fromAgent: child.pane.agentID)
+        creator.store.noteUsage(usage, ofAgent: child.pane.agentID)
         creator.send(.stopFailure, message: message, error: "rate_limit", to: child.pane)
     }
 

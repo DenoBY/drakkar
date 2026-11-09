@@ -381,8 +381,8 @@ package final class AppStore {
             await self?.editScope(ofAgent: agentID)
         }
         await services.hookServer.provideMCPTools(DrakkarTools(app: self))
-        await services.hookServer.provideStatusLine { [weak self] agentID, status in
-            await self?.statusLine(status, fromAgent: agentID) ?? ""
+        await services.hookServer.provideStatusLine { [weak self] _, status in
+            await self?.statusLine(status) ?? ""
         }
         await services.hookServer.provideFlowChecks { [weak self] request in
             await self?.flowChecks.reply(to: request)
@@ -814,12 +814,17 @@ package final class AppStore {
         return nil
     }
 
+    /// Follows what this Mac's host tells of its agents: the events of their hooks and what their status lines
+    /// report.
     private func listenForHooks() {
-        let events = services.hookServer.events
+        let notices = machines.thisMac.client.agentNotices(of: services.thisMacId)
         tasks.append(
             Task { [weak self] in
-                for await event in events {
-                    self?.handle(event)
+                for await notice in notices {
+                    switch notice {
+                    case .event(let event): self?.handle(event)
+                    case .usage(let agentID, let usage): self?.noteUsage(usage, ofAgent: agentID)
+                    }
                 }
             }
         )

@@ -313,7 +313,7 @@ extension InboxStoreTests {
         agent.app.taskDeadlineCheckInterval = .milliseconds(20)
         let reset = Date().addingTimeInterval(0.2)
         let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: reset))
-        _ = agent.app.statusLine(usage, fromAgent: agent.pane.agentID)
+        agent.app.noteUsage(usage, ofAgent: agent.pane.agentID)
         agent.send(.stopFailure, error: "rate_limit")
         #expect(agent.pane.displayStatus == .limit(resetsAt: reset))
         #expect(await agent.followedStatus() == .working)

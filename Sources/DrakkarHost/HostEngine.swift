@@ -457,7 +457,15 @@ package actor HostEngine {
     ///
     /// - Returns: The answer to the agent: 400 for a body that is not the route's.
     package func receiveHook(_ request: HookRequest) -> HookAnswer {
-        guard let reading = agents.read(request, at: Date()) else { return .badRequest }
+        readHook(request).answer
+    }
+
+    /// Reads a hook of an agent on this machine, tells the subscribers of `agents` what it changed, and returns
+    /// the events it told, for a hook server that answers the hook itself, such as this Mac's.
+    ///
+    /// - Returns: The answer and the events: 400 and none for a body that is not the route's.
+    package func readHook(_ request: HookRequest) -> HookReceipt {
+        guard let reading = agents.read(request, at: Date()) else { return HookReceipt(answer: .badRequest) }
         if let log = reading.log { platform.log.info(log.message, detail: log.detail) }
         for notice in reading.notices {
             guard let payload = try? JSONValue(encoding: notice) else { continue }
@@ -468,7 +476,16 @@ package actor HostEngine {
             }
             publish(.agents, key: key, kind: request.route.rawValue, payload: payload)
         }
-        return reading.answer
+        let events = reading.notices.compactMap { notice -> AgentEvent? in
+            if case .event(let event) = notice { event } else { nil }
+        }
+        return HookReceipt(answer: reading.answer, events: events)
+    }
+
+    /// Forgets what the hooks told of the session `session`, whose process is gone without telling, such as one of
+    /// a pane that closed.
+    package func forgetAgentSession(_ session: String) {
+        agents.forget(session: session)
     }
 
     /// The last of each agent, the `agents` topic's snapshot.

@@ -86,11 +86,9 @@ package struct AgentCopyRequest: Sendable, Hashable {
 /// failed: the hook then links the agent's own files itself.
 package typealias AgentCopyFilesProvider = @Sendable (AgentCopyRequest) async -> Bool
 
-/// Receives the hook events of the agents Drakkar started.
+/// Receives the hooks of the agents Drakkar started and answers them; their events go to this Mac's host
+/// (``HookReceiver``), whose `agents` topic tells them.
 package protocol HookServer: Sendable {
-    /// The agents' events, translated from their hooks, in arrival order; one consumer.
-    var events: AsyncStream<AgentEvent> { get }
-
     /// Yields each time the listener failed and its port could not be had back: agents no longer
     /// reach Drakkar until ``listenAgain()`` binds a new port and the hook settings are written
     /// again. One consumer.
@@ -154,8 +152,8 @@ package protocol HookServer: Sendable {
     /// empty, and the agent is not woken.
     func provideWorkspaceReports(_ provider: @escaping WorkspaceReportsProvider) async
 
-    /// Forgets what it keeps of the session `session`, whose process is gone without telling, such as one of a
-    /// pane that closed or exited.
+    /// Forgets what the hooks told of the session `session`, whose process is gone without telling, such as one of
+    /// a pane that closed or exited.
     func forget(session: String)
 }
 
@@ -192,17 +190,18 @@ package enum HookServerError: Error, Sendable, Hashable {
 /// `HookServer` on HTTP over TCP on 127.0.0.1, at a port the system picks.
 ///
 /// A request is accepted only with the token in `X-Drakkar-Token`, so other local processes cannot
-/// fake agent status or call tools. `POST /hook` takes hook events, read in the dialect of the agent
-/// `X-Drakkar-Agent-Kind` names (``AgentHookDialect``): every one gets an empty reply, Drakkar watches and
+/// fake agent status or call tools. `POST /hook` takes hook events, which the receiver reads
+/// (``HookReceiver``) and the server answers in the dialect of the agent `X-Drakkar-Agent-Kind` names
+/// (``AgentHookDialect``): every one gets an empty reply, Drakkar watches and
 /// never decides, except the start of a session or a subagent, whose reply may carry context for the agent,
 /// such as the projects of a workspace of a folder of several, and a file edit, whose reply refuses a file
 /// outside the workspace of the agent. `POST /mcp`
 /// is Drakkar's MCP server (Streamable HTTP, plain JSON replies, no session); `GET /mcp` gets 405, as there is no
-/// stream of server messages. `POST /statusline` takes the status line input of an agent and answers
-/// with Drakkar's line as plain text.
+/// stream of server messages. `POST /statusline` takes the status line input of an agent, hands it to the
+/// receiver, and answers with Drakkar's line as plain text.
 ///
 /// `POST /flow?line=<id>&check=<fingerprint>&limit=<s>` runs a flow line's check (`FlowCheckProvider`) and
-/// answers with its decision. It is not a hook event: nothing reaches `events`. A check may run a test
+/// answers with its decision. It is not a hook event: nothing reaches the receiver. A check may run a test
 /// suite, so such a request waits up to its line's limit plus 5 s instead of the 10 s of the others,
 /// and once its head is read it moves to a pool of its own: busy checks never take the slots status
 /// hooks need.
@@ -221,9 +220,7 @@ package enum HookServerError: Error, Sendable, Hashable {
 package actor LocalHookServer: HookServer {
     private static let log = Logger(subsystem: "dev.drakkar", category: "hooks")
 
-    package nonisolated let events: AsyncStream<AgentEvent>
-    private let continuation: AsyncStream<AgentEvent>.Continuation
-    private let feed: AgentEventFeed
+    private let receiver: any HookReceiver
     package nonisolated let outages: AsyncStream<Void>
     private let outageSink: AsyncStream<Void>.Continuation
     package nonisolated let unexpandedMCPHeaders: AsyncStream<AgentKind>
@@ -251,6 +248,7 @@ package actor LocalHookServer: HookServer {
     /// Creates a stopped server.
     ///
     /// - Parameters:
+    ///   - receiver: Reads the hooks and status lines, this Mac's host.
     ///   - token: Secret the requests must carry; a fresh random one by default.
     ///   - maxConnections: Connections served at once; more are closed as they arrive.
     ///   - maxLongRequests: Flow checks and copies answered at once, apart from `maxConnections`; more
@@ -260,6 +258,7 @@ package actor LocalHookServer: HookServer {
     ///   - timing: How long requests and answers may take.
     ///   - dialects: How each agent's hooks read and are answered.
     package init(
+        receiver: any HookReceiver,
         token: String = LocalHookServer.makeToken(),
         maxConnections: Int = 32,
         maxLongRequests: Int = 16,
@@ -268,6 +267,7 @@ package actor LocalHookServer: HookServer {
         timing: HookServerTiming = HookServerTiming(),
         dialects: AgentHookDialects = AgentAdapters.hookDialects
     ) {
+        self.receiver = receiver
         self.token = token
         self.version = version
         self.dialects = dialects
@@ -275,8 +275,6 @@ package actor LocalHookServer: HookServer {
         slots = ConnectionSlots(limit: maxConnections)
         longSlots = ConnectionSlots(limit: maxLongRequests)
         reportSlots = ConnectionSlots(limit: maxReportWaits)
-        (events, continuation) = AsyncStream.makeStream(of: AgentEvent.self, bufferingPolicy: .bufferingNewest(1024))
-        feed = AgentEventFeed(translations: dialects.translations(), continuation: continuation)
         (outages, outageSink) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         (unexpandedMCPHeaders, unexpandedSink) = AsyncStream.makeStream(
             of: AgentKind.self,
@@ -286,7 +284,6 @@ package actor LocalHookServer: HookServer {
 
     deinit {
         listener?.cancel()
-        continuation.finish()
         outageSink.finish()
         unexpandedSink.finish()
     }
@@ -353,7 +350,7 @@ package actor LocalHookServer: HookServer {
         }
         let handler = RequestHandler(
             token: token,
-            feed: feed,
+            receiver: receiver,
             unexpandedMCPHeaders: unexpandedSink,
             contexts: contexts,
             editScopes: editScopes,
@@ -421,7 +418,8 @@ package actor LocalHookServer: HookServer {
     }
 
     package nonisolated func forget(session: String) {
-        feed.forget(session: session)
+        let receiver = receiver
+        Task { await receiver.forget(session: session) }
     }
 
     /// Flow checks and copies being answered now.
@@ -439,7 +437,6 @@ package actor LocalHookServer: HookServer {
         listener?.cancel()
         listener = nil
         endpoint = nil
-        continuation.finish()
         outageSink.finish()
         unexpandedSink.finish()
     }
@@ -565,7 +562,7 @@ struct RequestHandler: Sendable {
     private static let log = Logger(subsystem: "dev.drakkar", category: "hooks")
 
     let token: String
-    let feed: AgentEventFeed
+    let receiver: any HookReceiver
     let unexpandedMCPHeaders: AsyncStream<AgentKind>.Continuation
     let contexts: SessionContextSource
     let editScopes: EditScopeSource
@@ -587,15 +584,14 @@ struct RequestHandler: Sendable {
         /// A wait for reports of the workspaces the agent in the pane `agentID` created; the reply holds
         /// them, or is empty by `deadline`.
         case reports(agentID: String, deadline: Duration)
-        /// A session or subagent of `agent` started in the pane `agentID` (`event` has a
-        /// ``AgentEvent/contextMoment``); the reply may carry context for it.
-        case sessionStart(agent: AgentKind, agentID: String, event: AgentEvent)
-        /// A file-editing tool of `agent` is about to run in the pane `agentID`; the reply may refuse it.
-        case editGuard(agent: AgentKind, agentID: String, body: Data)
+        /// A hook of `agent` in the pane `agentID`; the reply may carry context for a session that starts, or
+        /// refuse a file edit.
+        case hook(agent: AgentKind, agentID: String?, body: Data)
         /// An MCP message; ``MCPResponder`` answers it, which may take as long as creating worktrees.
         case mcp(HTTPRequest)
-        /// The status line input of the pane `agentID`; the reply is Drakkar's line.
-        case statusLine(agentID: String?, status: AgentUsage)
+        /// The status line input `body` of `agent` in the pane `agentID`, which reads as `status`; the reply is
+        /// Drakkar's line.
+        case statusLine(agent: AgentKind, agentID: String?, body: Data, status: AgentUsage)
     }
 
     /// Refuses a request by its head, before its body is read.
@@ -634,7 +630,7 @@ struct RequestHandler: Sendable {
         unexpandedMCPHeaders.yield(head.agentKind)
     }
 
-    /// Publishes the event in a request that passed `check(_:)` and returns what to answer with.
+    /// Returns what to answer a request that passed `check(_:)` with.
     func handle(_ request: HTTPRequest) -> Reply {
         let route = Route(target: request.head.path)
         if route == .mcp {
@@ -661,29 +657,27 @@ struct RequestHandler: Sendable {
         }
         if route == .statusLine {
             guard let status = try? dialect.usage(statusLine: request.body) else { return .status(.badRequest) }
-            return .statusLine(agentID: agent, status: status)
+            return .statusLine(agent: kind, agentID: agent, body: request.body, status: status)
         }
-        do {
-            let reading = try feed.publish(request.body, of: kind, agentID: agent, receivedAt: Date())
-            return reply(to: reading, of: kind, agentID: agent, body: request.body)
-        } catch {
-            Self.log.error("Unreadable hook event: \(String(describing: error), privacy: .public)")
-            return .status(.badRequest)
-        }
+        return .hook(agent: kind, agentID: agent, body: request.body)
     }
 
-    /// The reply to a published hook event: context for a starting session, a check of a file edit,
-    /// an empty reply for the rest.
-    private func reply(to reading: AgentHookReading, of kind: AgentKind, agentID: String?, body: Data) -> Reply {
-        guard let agentID else { return .status(.ok) }
-        switch reading.reply {
-        case .context where contexts.isSet:
-            guard let event = reading.event else { return .status(.ok) }
-            return .sessionStart(agent: kind, agentID: agentID, event: event)
-        case .editCheck where editScopes.isSet:
-            return .editGuard(agent: kind, agentID: agentID, body: body)
-        default:
-            return .status(.ok)
+    /// The reply to a hook once the receiver read it: context for a starting session, a check of a file edit,
+    /// an empty reply for the rest; 400 for a body that is not a hook of the agent.
+    func hookResponse(agent: AgentKind, agentID: String?, body: Data) async -> Data {
+        guard let events = await receiver.receiveHook(body, of: agent, agentID: agentID) else {
+            Self.log.error("Unreadable hook event")
+            return HTTPStatus.badRequest.response
+        }
+        guard let agentID else { return HTTPStatus.ok.response }
+        switch dialects[agent].reply(toHook: body) {
+        case .context?:
+            guard let event = events.first(where: { $0.contextMoment != nil }) else { return HTTPStatus.ok.response }
+            return await sessionStartResponse(agent: agent, agentID: agentID, event: event)
+        case .editCheck?:
+            return await editScopes.response(agentID: agentID, body: body, dialect: dialects[agent])
+        case .empty?, nil:
+            return HTTPStatus.ok.response
         }
     }
 
@@ -819,50 +813,12 @@ struct LongAnswer: Sendable {
     }
 }
 
-/// Translates the hook events of every connection in the order they are read and publishes them.
-final class AgentEventFeed: Sendable {
-    private let translations: [AgentKind: any AgentHookTranslation]
-    private let continuation: AsyncStream<AgentEvent>.Continuation
-
-    /// Makes a feed of `translations` into `continuation`; the default agent's translation takes the hooks
-    /// of a kind without one.
-    init(translations: [AgentKind: any AgentHookTranslation], continuation: AsyncStream<AgentEvent>.Continuation) {
-        self.translations = translations
-        self.continuation = continuation
-    }
-
-    /// Forgets what the translations keep of `session`.
-    func forget(session: String) {
-        for translation in translations.values {
-            translation.forget(session: session)
-        }
-    }
-
-    /// Reads the hook `body` of `agent`, publishes the agent event it tells, if any, and returns it with what
-    /// the reply holds.
-    ///
-    /// - Throws: When the body is not a hook of the agent.
-    func publish(_ body: Data, of agent: AgentKind, agentID: String?, receivedAt: Date) throws -> AgentHookReading {
-        guard let translation = translations[agent] ?? translations[.defaultAgent] else {
-            return AgentHookReading(event: nil, reply: .empty)
-        }
-        // Yields under the translation's lock: the stream keeps the order of the translation.
-        return try translation.translate(body, agentID: agentID, receivedAt: receivedAt) { event in
-            continuation.yield(event)
-        }
-    }
-}
-
 /// The provider of session context, set once the app store is ready and read by every connection.
 final class SessionContextSource: Sendable {
     private let provider = Mutex<SessionContextProvider?>(nil)
 
     func set(_ provider: @escaping SessionContextProvider) {
         self.provider.withLock { $0 = provider }
-    }
-
-    var isSet: Bool {
-        provider.withLock { $0 != nil }
     }
 
     func context(for agentID: String, event: AgentEvent) async -> String? {
@@ -877,10 +833,6 @@ final class EditScopeSource: Sendable {
 
     func set(_ provider: @escaping EditScopeProvider) {
         self.provider.withLock { $0 = provider }
-    }
-
-    var isSet: Bool {
-        provider.withLock { $0 != nil }
     }
 
     /// The reply to the file edit `body` of the pane `agentID`: a refusal in `dialect`, or an empty reply.
@@ -1080,21 +1032,16 @@ private final class HookConnection: Sendable {
         switch reply {
         case .status(let status):
             respond(status.response)
-        case .sessionStart(let agent, let agentID, let event):
+        case .hook(let agent, let agentID, let body):
             let handler = self.handler
             Task {
-                let reply = await handler.sessionStartResponse(agent: agent, agentID: agentID, event: event)
-                self.respond(reply)
+                self.respond(await handler.hookResponse(agent: agent, agentID: agentID, body: body))
             }
-        case .editGuard(let agent, let agentID, let body):
-            let source = handler.editScopes
-            let dialect = handler.dialects[agent]
-            Task {
-                self.respond(await source.response(agentID: agentID, body: body, dialect: dialect))
-            }
-        case .statusLine(let agentID, let status):
+        case .statusLine(let agent, let agentID, let body, let status):
             let source = handler.statusLines
+            let receiver = handler.receiver
             Task {
+                await receiver.receiveStatusLine(body, of: agent, agentID: agentID)
                 self.respond(await source.response(agentID: agentID, status: status))
             }
         case .mcp(let request):

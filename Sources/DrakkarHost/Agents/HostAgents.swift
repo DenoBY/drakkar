@@ -42,6 +42,18 @@ package struct HookAnswer: Sendable, Hashable {
     package static let badRequest = HookAnswer(status: 400, body: [])
 }
 
+/// What reading a hook told: the answer to the agent and the events published.
+package struct HookReceipt: Sendable {
+    package var answer: HookAnswer
+    /// The agents' events, in the order they were told; none for a status line.
+    package var events: [AgentEvent]
+
+    package init(answer: HookAnswer, events: [AgentEvent] = []) {
+        self.answer = answer
+        self.events = events
+    }
+}
+
 /// How a host reads one agent's hooks: its adapter's dialect, kept for the life of the host.
 protocol AgentHookReader: Sendable {
     /// The event a hook's input tells, `nil` for one Drakkar does not follow.
@@ -137,6 +149,12 @@ struct HostAgents {
 
     /// How many agents the host keeps: one that died without its `SessionEnd` would otherwise stay for ever.
     static let limit = 256
+
+    /// Forgets `session` in every reader and drops the agent it was the session of.
+    mutating func forget(session: String) {
+        for kind in readers.keys { readers[kind]?.forget(session: session) }
+        for record in records.values where record.sessionID == session { records[record.key] = nil }
+    }
 
     /// Keeps `record`, dropping the agent heard of longest ago past ``limit``.
     ///

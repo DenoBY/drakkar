@@ -722,7 +722,8 @@ struct WorktreeHooksTests {
         let setup = try await Setup()
         try await Self.ignoreClaudeFiles(in: setup)
         try setup.temp.write("lib\n", to: "my repo/vendor.txt")
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         let asked = Mutex<[AgentCopyRequest]>([])
         let tools = LocalWorkspaceFileTools(
@@ -772,7 +773,8 @@ struct WorktreeHooksTests {
     func linksWhenDrakkarDidNot() async throws {
         let setup = try await Setup()
         try await Self.ignoreClaudeFiles(in: setup)
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         await server.provideAgentCopyFiles { _ in false }
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
@@ -789,7 +791,8 @@ struct WorktreeHooksTests {
     func linksWhenDrakkarCouldNot() async throws {
         let setup = try await Setup()
         try await Self.ignoreClaudeFiles(in: setup)
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         let tools = LocalWorkspaceFileTools(
             runner: NoShellRunner(setup.runner),
@@ -830,7 +833,12 @@ struct WorktreeHooksTests {
         #expect(text.contains(deadline))
         try text.replacingOccurrences(of: deadline, with: "-m 3600 ")
             .write(toFile: script, atomically: true, encoding: .utf8)
-        let server = LocalHookServer(token: "t0k", timing: HookServerTiming(copyDeadline: .seconds(1)))
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(
+            receiver: receiver,
+            token: "t0k",
+            timing: HookServerTiming(copyDeadline: .seconds(1))
+        )
         let endpoint = try await server.start()
         let stopped = Mutex(false)
         await server.provideAgentCopyFiles { _ in
@@ -862,7 +870,8 @@ struct WorktreeHooksTests {
         #expect(text.contains(deadline))
         let short = text.replacingOccurrences(of: deadline, with: "-m 1 ")
         try short.write(toFile: script, atomically: true, encoding: .utf8)
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         await server.provideAgentCopyFiles { _ in
             try? await Task.sleep(for: .seconds(3))
@@ -886,7 +895,8 @@ struct WorktreeHooksTests {
         try await setup.git("commit", "--quiet", "-m", "ignore")
         try setup.temp.write("secret\n", to: "my repo/docs/private/plan.md")
         try setup.temp.write("todo\n", to: "my repo/notes/todo.md")
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
         let tools = LocalWorkspaceFileTools(
             runner: setup.runner,
@@ -917,7 +927,8 @@ struct WorktreeHooksTests {
     func copyListWithoutDrakkar() async throws {
         let setup = try await Setup()
         let folder = setup.temp.url.appending(path: "agents/main", directoryHint: .isDirectory)
-        let server = LocalHookServer(token: "t0k")
+        let receiver = RecordingHookReceiver()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
         let gone = try await server.start()
         await server.stop()
         let hooks: [(String, HookEndpoint?)] = [("agent-q1", nil), ("agent-q2", gone)]

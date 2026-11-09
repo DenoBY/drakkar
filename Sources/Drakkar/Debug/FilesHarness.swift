@@ -44,7 +44,7 @@ final class FilesHarness {
         let appState = FileAppStateStore(folder: support)
         // The demo root is the repository the window shows: homes there would turn up in its tree and changes.
         let homes = SandboxHomes(root: support.url)
-        let thisMac = AppDelegate.makeThisMac(
+        let (thisMac, thisMacHooks) = AppDelegate.makeThisMacEngine(
             storage: ThisMacHost.storage(in: support, appState: appState),
             claude: ClaudeFolders(root: homes.claude.root),
             home: homes.home
@@ -69,7 +69,7 @@ final class FilesHarness {
                     statusLineCommand: homes.ownStatusLine
                 )
             ]),
-            hookServer: LocalHookServer(),
+            hookServer: LocalHookServer(receiver: thisMacHooks),
             sessions: HostSessionStore(client: thisMac.client),
             settings: FileSettingsStore(folder: support),
             appState: appState,
