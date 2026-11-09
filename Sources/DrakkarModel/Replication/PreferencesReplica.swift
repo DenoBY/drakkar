@@ -89,11 +89,13 @@ package struct PreferencesReplica: Codable, Hashable, Sendable {
                 guard held[Self.wholeField] == nil else { continue }
                 wrote = replica.write(value, to: Self.wholeField, of: key, now: now) || wrote
             case .set:
-                for member in Set((value.arrayValue ?? []).compactMap(\.stringValue)).sorted() where held[member] == nil {
+                for member in Set((value.arrayValue ?? []).compactMap(\.stringValue)).sorted() where held[member] == nil
+                {
                     wrote = replica.write(.bool(true), to: member, of: key, now: now) || wrote
                 }
             case .map:
-                for (name, value) in (value.objectValue ?? [:]).sorted(by: { $0.key < $1.key }) where held[name] == nil {
+                for (name, value) in (value.objectValue ?? [:]).sorted(by: { $0.key < $1.key }) where held[name] == nil
+                {
                     wrote = replica.write(value, to: name, of: key, now: now) || wrote
                 }
             }
@@ -146,7 +148,10 @@ package struct PreferencesReplica: Codable, Hashable, Sendable {
         return wrote
     }
 
-    /// The change that brings `entry`'s shared settings to what the replica holds; `nil` when they are the same.
+    /// Returns the change that brings the shared settings of `entry` to what the replica holds.
+    ///
+    /// - Parameter entry: The project's entry as the machine keeps it.
+    /// - Returns: The change; `nil` when they are the same.
     package func change(of entry: ProjectPreferences) -> ProjectPreferencesChange? {
         let fields = Self.settings(of: entry)
         var values: [String: JSONValue] = [:]
@@ -184,8 +189,9 @@ package struct PreferencesReplica: Codable, Hashable, Sendable {
         (try? JSONValue(encoding: entry))?.objectValue ?? [:]
     }
 
-    /// True for the value an entry holds for a setting at its default: none or false for a whole value, no member,
-    /// no key. An empty Copy list is not the default list.
+    /// True for the value an entry holds for a setting at its default.
+    ///
+    /// None or false for a whole value, no member, no key; an empty Copy list is not the default list.
     private static func isDefault(_ value: JSONValue, shape: SharedPreferences.Shape) -> Bool {
         switch shape {
         case .whole: value.isNull || value == .bool(false)

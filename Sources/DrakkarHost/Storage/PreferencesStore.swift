@@ -187,7 +187,9 @@ actor PreferencesStore {
     ///
     /// - Returns: How far the replica goes after, and whether the entry changed.
     /// - Throws: When the changed entry does not decode.
-    func applyReplica(_ changes: ReplicaChanges, of root: URL) async throws -> (position: ReplicaPosition, changed: Bool) {
+    func applyReplica(_ changes: ReplicaChanges, of root: URL) async throws
+        -> (position: ReplicaPosition, changed: Bool)
+    {
         let project = key(of: root)
         await seedReplica(of: root)
         let file = await replicas.change(project) { file in

@@ -47,6 +47,7 @@ package struct HybridClock: Codable, Hashable, Sendable {
     /// Returns the time of a new write: past every time made or seen, at `now` once the wall clock is past them.
     ///
     /// - Parameter now: The wall clock in milliseconds since 1970.
+    /// - Returns: The time, of this clock's replica.
     package mutating func tick(now: Int64) -> HybridTime {
         if now > millis {
             millis = now

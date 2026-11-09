@@ -69,9 +69,11 @@ struct ConnectionSyncSamplesTests {
 
         let entries = await config.snapshot().entries
         let objects = try JSONDecoder().decode(JSONValue.self, from: Data(Self.sample.utf8))["connections"]?.arrayValue
-        let byName = Dictionary(uniqueKeysWithValues: (objects ?? []).compactMap { object in
-            object["name"]?.stringValue.map { ($0, object) }
-        })
+        let byName = Dictionary(
+            uniqueKeysWithValues: (objects ?? []).compactMap { object in
+                object["name"]?.stringValue.map { ($0, object) }
+            }
+        )
         #expect(entries.count == 5)
         for entry in entries {
             let connection = try #require(entry.allowed)

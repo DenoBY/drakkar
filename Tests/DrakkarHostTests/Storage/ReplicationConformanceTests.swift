@@ -119,7 +119,9 @@ extension HostSuites.HostConformanceTests {
             let onMac = try #require(await mac.load(project: Self.onMac))
             #expect(onMac.tasks.map(\.title) == ["Added on the server", "One, from the other machine"])
             #expect(await agent.load(project: Self.onServer) == onMac)
-            #expect(await HostBacklogStorage(client: otherClient, delay: .zero).load(project: "/home/me/sundial") == onMac)
+            #expect(
+                await HostBacklogStorage(client: otherClient, delay: .zero).load(project: "/home/me/sundial") == onMac
+            )
         }
     }
 

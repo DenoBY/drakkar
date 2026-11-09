@@ -44,7 +44,10 @@ package struct ReplicaSync: Sendable {
         switch data {
         case .backlog:
             let call = BacklogCall.position(project: peer.project)
-            return try await peer.client.call(RPCMethod<BacklogCall, ReplicaPosition>(call.method, changesState: false), call)
+            return try await peer.client.call(
+                RPCMethod<BacklogCall, ReplicaPosition>(call.method, changesState: false),
+                call
+            )
         case .sharedPreferences:
             let call = PreferencesCall.position(root: Self.root(peer))
             return try await peer.client.call(

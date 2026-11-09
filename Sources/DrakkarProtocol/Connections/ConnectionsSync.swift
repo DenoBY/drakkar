@@ -61,11 +61,15 @@ package enum ConnectionsSync {
             try await host.delete(gone)
             report.removed = gone
         }
-        for connection in source.connections.sorted(by: { $0.name < $1.name }) where kept[connection.name] != connection {
+        for connection in source.connections.sorted(by: { $0.name < $1.name }) where kept[connection.name] != connection
+        {
             try await host.put(connection)
             report.put.append(connection.name)
         }
-        let stamps = Dictionary(try await host.secrets().map { ($0.key, $0.stamp) }, uniquingKeysWith: { first, _ in first })
+        let stamps = Dictionary(
+            try await host.secrets().map { ($0.key, $0.stamp) },
+            uniquingKeysWith: { first, _ in first }
+        )
         let unwanted = stamps.keys.filter { source.secrets[$0] == nil }.sorted()
         if !unwanted.isEmpty {
             try await host.deleteSecrets(unwanted)

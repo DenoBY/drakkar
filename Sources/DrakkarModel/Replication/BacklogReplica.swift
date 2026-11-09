@@ -50,7 +50,10 @@ package struct BacklogReplica: Codable, Hashable, Sendable {
 
     /// A replica of id `id` holding `backlog` as its own writes, for a backlog kept before replicas.
     ///
-    /// - Parameter now: The wall clock in milliseconds since 1970.
+    /// - Parameters:
+    ///   - id: The new replica's id.
+    ///   - backlog: The backlog kept before.
+    ///   - now: The wall clock in milliseconds since 1970.
     package init(id: String, holding backlog: Backlog, now: Int64) {
         replica = Replica(id: id)
         for (index, task) in backlog.tasks.enumerated() {
@@ -86,7 +89,9 @@ package struct BacklogReplica: Codable, Hashable, Sendable {
                 let task = Self.task(of: fields),
                 let numbered = fields[Field.number]?.time
             else { continue }
-            live.append(Live(record: record, task: task, order: fields[Field.order]?.value.doubleValue ?? 0, numbered: numbered))
+            live.append(
+                Live(record: record, task: task, order: fields[Field.order]?.value.doubleValue ?? 0, numbered: numbered)
+            )
         }
         let kept = replica.value(of: Field.nextNumber, in: Self.backlogRecord)?.intValue ?? 1
         var next = max(kept, highest + 1)
@@ -183,7 +188,12 @@ package struct BacklogReplica: Codable, Hashable, Sendable {
             wrote = replica.write(.number(Double(number)), to: Field.number, of: record, now: now) || wrote
         }
         if wrote {
-            replica.write(.number(Double(view.backlog.nextNumber)), to: Field.nextNumber, of: Self.backlogRecord, now: now)
+            replica.write(
+                .number(Double(view.backlog.nextNumber)),
+                to: Field.nextNumber,
+                of: Self.backlogRecord,
+                now: now
+            )
         }
         return wrote
     }

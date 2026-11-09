@@ -7,6 +7,7 @@ extension Connection {
     ///
     /// - Parameter project: The root, on that machine, of the project the connection's folder is bound to; `nil` for
     ///   every project.
+    /// - Returns: The connection as the machine keeps it.
     /// - Throws: When the connection does not encode.
     package func synced(project: String?) throws -> SyncedConnection {
         SyncedConnection(name: name, definition: try JSONValue(encoding: self), project: project)
