@@ -103,6 +103,404 @@ enum StorageSamples {
         }
         """#
 
+    /// ``backlog`` as a replica of id `mac-sundial`, as a host writes it once the machine synced it: its clock is in
+    /// 2100, so a change made now is stamped the same on every run.
+    static let backlogReplica = #"""
+        {
+          "replica" : {
+            "replica" : {
+              "clock" : {
+                "counter" : 16,
+                "millis" : 4102444800000,
+                "node" : "mac-sundial"
+              },
+              "position" : {
+                "latest" : {
+                  "mac-sundial" : {
+                    "counter" : 16,
+                    "millis" : 4102444800000,
+                    "node" : "mac-sundial"
+                  }
+                }
+              },
+              "records" : {
+                "" : {
+                  "nextNumber.mac-sundial" : {
+                    "time" : {
+                      "counter" : 16,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : 4
+                  }
+                },
+                "00000000-0000-4000-8000-000000000001" : {
+                  "body" : {
+                    "time" : {
+                      "counter" : 8,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : "`a.swift:12`"
+                  },
+                  "createdAt" : {
+                    "time" : {
+                      "counter" : 9,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : 800000000
+                  },
+                  "label" : {
+                    "time" : {
+                      "counter" : 10,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : "bug"
+                  },
+                  "number" : {
+                    "time" : {
+                      "counter" : 11,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : 1
+                  },
+                  "order" : {
+                    "time" : {
+                      "counter" : 15,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : 1
+                  },
+                  "projects" : {
+                    "time" : {
+                      "counter" : 12,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : [
+
+                    ]
+                  },
+                  "state" : {
+                    "time" : {
+                      "counter" : 13,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : {
+                      "link" : {
+                        "workspace" : {
+                          "_0" : {
+                            "branch" : "fix/git-log",
+                            "path" : "/Users/dev/Projects/sundial/.worktrees/ws-1"
+                          }
+                        }
+                      },
+                      "status" : "inProgress"
+                    }
+                  },
+                  "title" : {
+                    "time" : {
+                      "counter" : 14,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : "Git log keeps the old branch"
+                  }
+                },
+                "00000000-0000-4000-8000-000000000002" : {
+                  "body" : {
+                    "time" : {
+                      "counter" : 0,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : ""
+                  },
+                  "createdAt" : {
+                    "time" : {
+                      "counter" : 1,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : 800000000
+                  },
+                  "label" : {
+                    "time" : {
+                      "counter" : 2,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : null
+                  },
+                  "number" : {
+                    "time" : {
+                      "counter" : 3,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : 2
+                  },
+                  "order" : {
+                    "time" : {
+                      "counter" : 7,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : 0
+                  },
+                  "projects" : {
+                    "time" : {
+                      "counter" : 4,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : [
+                      "web",
+                      "api"
+                    ]
+                  },
+                  "state" : {
+                    "time" : {
+                      "counter" : 5,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : {
+                      "commit" : "1234567",
+                      "doneAt" : 800000000,
+                      "link" : {
+                        "mainSession" : {
+                          "paneID" : "11111111-2222-3333-4444-555555555555",
+                          "sessionID" : "abc"
+                        }
+                      },
+                      "status" : "done"
+                    }
+                  },
+                  "title" : {
+                    "time" : {
+                      "counter" : 6,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : "Show the Todo count"
+                  }
+                }
+              }
+            }
+          },
+          "root" : "/Users/dev/Projects/sundial",
+          "version" : 2
+        }
+        """#
+
+    /// ``backlogReplica`` after #1 was edited and #2 deleted: the deleted task keeps no text.
+    static let backlogReplicaChanged = #"""
+        {
+          "replica" : {
+            "replica" : {
+              "clock" : {
+                "counter" : 21,
+                "millis" : 4102444800000,
+                "node" : "mac-sundial"
+              },
+              "position" : {
+                "latest" : {
+                  "mac-sundial" : {
+                    "counter" : 21,
+                    "millis" : 4102444800000,
+                    "node" : "mac-sundial"
+                  }
+                }
+              },
+              "records" : {
+                "" : {
+                  "nextNumber.mac-sundial" : {
+                    "time" : {
+                      "counter" : 16,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : 4
+                  }
+                },
+                "00000000-0000-4000-8000-000000000001" : {
+                  "body" : {
+                    "time" : {
+                      "counter" : 20,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : ""
+                  },
+                  "createdAt" : {
+                    "time" : {
+                      "counter" : 9,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : 800000000
+                  },
+                  "label" : {
+                    "time" : {
+                      "counter" : 10,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : "bug"
+                  },
+                  "number" : {
+                    "time" : {
+                      "counter" : 11,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : 1
+                  },
+                  "order" : {
+                    "time" : {
+                      "counter" : 15,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : 1
+                  },
+                  "projects" : {
+                    "time" : {
+                      "counter" : 12,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : [
+
+                    ]
+                  },
+                  "state" : {
+                    "time" : {
+                      "counter" : 13,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : {
+                      "link" : {
+                        "workspace" : {
+                          "_0" : {
+                            "branch" : "fix/git-log",
+                            "path" : "/Users/dev/Projects/sundial/.worktrees/ws-1"
+                          }
+                        }
+                      },
+                      "status" : "inProgress"
+                    }
+                  },
+                  "title" : {
+                    "time" : {
+                      "counter" : 21,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : "Git log keeps the old branch, again"
+                  }
+                },
+                "00000000-0000-4000-8000-000000000002" : {
+                  "body" : {
+                    "time" : {
+                      "counter" : 0,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : ""
+                  },
+                  "createdAt" : {
+                    "time" : {
+                      "counter" : 1,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : 800000000
+                  },
+                  "label" : {
+                    "time" : {
+                      "counter" : 2,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : null
+                  },
+                  "number" : {
+                    "time" : {
+                      "counter" : 3,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : 2
+                  },
+                  "order" : {
+                    "time" : {
+                      "counter" : 7,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : 0
+                  },
+                  "projects" : {
+                    "time" : {
+                      "counter" : 19,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : [
+
+                    ]
+                  },
+                  "removed" : {
+                    "time" : {
+                      "counter" : 17,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : true
+                  },
+                  "state" : {
+                    "time" : {
+                      "counter" : 5,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : {
+                      "commit" : "1234567",
+                      "doneAt" : 800000000,
+                      "link" : {
+                        "mainSession" : {
+                          "paneID" : "11111111-2222-3333-4444-555555555555",
+                          "sessionID" : "abc"
+                        }
+                      },
+                      "status" : "done"
+                    }
+                  },
+                  "title" : {
+                    "time" : {
+                      "counter" : 18,
+                      "millis" : 4102444800000,
+                      "node" : "mac-sundial"
+                    },
+                    "value" : ""
+                  }
+                }
+              }
+            }
+          },
+          "root" : "/Users/dev/Projects/sundial",
+          "version" : 2
+        }
+        """#
+
     /// A backlog of fields left out, an entry that cannot be read, a label and a link of another build.
     static let backlogOld = #"""
         {"version": 1, "tasks": [

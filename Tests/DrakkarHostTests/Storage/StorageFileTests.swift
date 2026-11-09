@@ -103,6 +103,26 @@ struct StorageFileTests {
         #expect(try await Self.syncPosition(of: again) == position)
     }
 
+    @Test("A backlog replica is read from its file and written after a change as the host writes it")
+    func backlogReplica() async throws {
+        let disk = try await Disk()
+        defer { disk.remove() }
+        try disk.write(StorageSamples.backlogReplica, in: "backlog")
+        let storage = disk.backlog
+        let read = try #require(await storage.load(project: Self.project))
+        #expect(read.tasks.map(\.number) == [2, 1])
+        #expect(read.nextNumber == 4)
+        #expect(read.task(1)?.body == "`a.swift:12`")
+        #expect(read.task(2)?.projects == ["web", "api"])
+        var changed = read
+        try changed.edit(1, title: "Git log keeps the old branch, again", body: "")
+        _ = try changed.delete(2, listed: { _ in false })
+        storage.keep(changed, project: Self.project, previous: read)
+        await storage.flush()
+        #expect(try disk.text(in: "backlog") == StorageSamples.backlogReplicaChanged)
+        #expect(await disk.backlog.load(project: Self.project) == changed)
+    }
+
     @Test("A write that fails turns no write off: the next one goes through, and the backlog syncs once it is on disk")
     func failedWrite() async throws {
         let disk = try await Disk()
