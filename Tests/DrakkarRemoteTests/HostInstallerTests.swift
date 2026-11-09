@@ -33,10 +33,12 @@ actor FakeShell: RemoteShell {
     /// The check as the server's script prints it.
     static func printed(_ check: ServerCheck) -> String {
         var lines = [
-            ServerCheck.marker, "os=\(check.os)", "arch=\(check.architecture)", "kernel=6.8.0", "libc=musl",
-            "home=\(check.home)", "folder=\(check.hostFolder)", "free=\((check.diskFreeBytes ?? 0) / 1024)",
-            "memory=\((check.memoryBytes ?? 0) / 1024)",
+            ServerCheck.marker, "os=\(check.os)", "arch=\(check.architecture)", "kernel=6.8.0",
+            "libc=\(check.cLibrary?.rawValue ?? "musl")", "home=\(check.home)", "folder=\(check.hostFolder)",
+            "free=\((check.diskFreeBytes ?? 0) / 1024)", "memory=\((check.memoryBytes ?? 0) / 1024)",
         ]
+        if !check.systemName.isEmpty { lines.append("system=\(check.systemName)") }
+        if !check.user.isEmpty { lines.append("user=\(check.user)") }
         if check.homeExists { lines.append("home-exists=1") }
         if check.hostFolderWritable { lines.append("writable=1") }
         if check.systemd { lines.append("systemd=1") }
@@ -114,6 +116,8 @@ struct ServerCheckTests {
             os=Linux
             arch=aarch64
             kernel=6.8.0
+            system=Alpine Linux v3.20
+            user=dev
             libc=musl
             home=/home/dev
             home-exists=1
@@ -130,6 +134,7 @@ struct ServerCheckTests {
             """
         let check = try #require(ServerCheck(parsing: output))
         #expect(check.os == "Linux" && check.architecture == "aarch64" && check.cLibrary == .musl)
+        #expect(check.systemName == "Alpine Linux v3.20" && check.user == "dev")
         #expect(check.diskFreeBytes == 512 << 20 && check.memoryBytes == 2 << 30)
         #expect(check.installedBuilds == ["0.0.0+a", "0.0.0+b"] && check.installedDigest == "abc")
         #expect(check.problems == [.notEnoughDisk, .noSSH, .noGit, .tooLittleMemory, .noLinger])
