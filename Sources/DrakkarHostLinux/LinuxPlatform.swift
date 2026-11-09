@@ -28,6 +28,10 @@ package struct LinuxPlatform: HostPlatform {
     package private(set) var terminals: any HostTerminals = NoTerminals()
     private let freedesktopTrash = FreedesktopTrash()
 
+    /// The user's login shell from the password database, as `login` finds it: the daemon's own environment need
+    /// not carry the user's `SHELL`.
+    package var shell: String { TerminalEnvironment.loginShell }
+
     /// Moves the item to the user's trash, as the file managers of Linux do: the home's, or its volume's.
     package func trash(_ item: URL) throws {
         try freedesktopTrash.trash(item.path(percentEncoded: false))
