@@ -130,15 +130,28 @@ struct PreferencesService: CallService {
             }
             call.changed(.preferences, key: change.root.path(percentEncoded: false), naming: true)
             return .value(Empty())
+        case .position, .changes, .apply:
+            return try await synced(request, call: call)
+        }
+    }
+
+    /// Answers a call of a sync of the shared settings' replica; refuses one its file does not keep: the next run
+    /// would read another, of another id.
+    private func synced(_ request: PreferencesCall, call: HostCall) async throws -> CallReply {
+        switch request {
         case .position(let root):
-            return .value(await store.position(of: root))
+            guard let position = await store.position(of: root) else { throw HostError.internal }
+            return .value(position)
         case .changes(let root, let since):
-            return .streamed(await store.changes(of: root, since: since))
+            guard let changes = await store.changes(of: root, since: since) else { throw HostError.internal }
+            return .streamed(changes)
         case .apply(let root, let changes):
-            let applied = await store.applyReplica(changes, of: root)
+            guard let applied = await store.applyReplica(changes, of: root) else { throw HostError.internal }
             // Another machine's change: every client reads it, the one that brought it too.
             if applied.changed { call.changed(.preferences, key: root.path(percentEncoded: false)) }
             return .streamed(applied.position)
+        case .load, .change:
+            throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the sync")
         }
     }
 }

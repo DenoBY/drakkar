@@ -151,6 +151,17 @@ struct StorageFileTests {
         #expect(try disk.text(in: "backlog")?.contains(#""version" : 2"#) == true)
     }
 
+    @Test("Shared settings whose replica file is of a newer build are not synced, and the file stays as it is")
+    func newerSharedSettingsReplica() async throws {
+        let disk = try await Disk()
+        defer { disk.remove() }
+        let newer = #"{"version": 99, "root": "/Users/dev/Projects/sundial", "replica": {}}"#
+        try disk.write(newer, in: "shared-preferences")
+        let peer = ReplicaPeer(client: disk.client, project: Self.project)
+        await #expect(throws: HostError.self) { try await ReplicaSync(.sharedPreferences).position(of: peer) }
+        #expect(try disk.text(in: "shared-preferences") == newer)
+    }
+
     @Test("A backlog of an older shape reads as the app read it and is written as the app wrote it")
     func olderBacklog() async throws {
         let disk = try await Disk()

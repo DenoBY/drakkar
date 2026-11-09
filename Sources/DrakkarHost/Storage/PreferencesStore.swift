@@ -188,31 +188,42 @@ actor PreferencesStore {
         try outcome.get()
     }
 
-    /// How far the replica of a project's shared settings goes.
-    func position(of root: URL) async -> ReplicaPosition {
+    /// How far the replica of a project's shared settings goes; `nil` for a replica its file does not keep
+    /// (``syncedReplica(of:)``).
+    func position(of root: URL) async -> ReplicaPosition? {
         await inTurn { store in
-            await store.seedReplica(of: root)
-            return await store.replicas.content(of: store.key(of: root)).replica.position
+            await store.syncedReplica(of: root)?.position
         }
     }
 
-    /// The writes of the replica of a project's shared settings `position` does not cover.
-    func changes(of root: URL, since position: ReplicaPosition) async -> ReplicaChanges {
+    /// The writes of the replica of a project's shared settings `position` does not cover; `nil` for a replica its
+    /// file does not keep.
+    func changes(of root: URL, since position: ReplicaPosition) async -> ReplicaChanges? {
         await inTurn { store in
-            await store.seedReplica(of: root)
-            return await store.replicas.content(of: store.key(of: root)).replica.changes(since: position)
+            await store.syncedReplica(of: root)?.changes(since: position)
         }
+    }
+
+    /// The replica of a project's shared settings, seeded and on disk, to go to other machines; `nil` for one its
+    /// file does not keep, unreadable, of a newer Drakkar or not written: the next run would read another, of
+    /// another id, and its writes would come to the other machines twice.
+    private func syncedReplica(of root: URL) async -> PreferencesReplica? {
+        await seedReplica(of: root)
+        let project = key(of: root)
+        guard await replicas.readyToSync(project) else { return nil }
+        return await replicas.content(of: project).replica
     }
 
     /// Lays another machine's changes over the replica of a project's shared settings, then over its entry.
     ///
     /// A shared setting this Drakkar cannot read, as of a newer one, stays out of the entry; the others go in.
     ///
-    /// - Returns: How far the replica goes after, and whether the entry changed.
-    func applyReplica(_ changes: ReplicaChanges, of root: URL) async -> (position: ReplicaPosition, changed: Bool) {
+    /// - Returns: How far the replica goes after, and whether the entry changed; `nil` for a replica its file does not
+    ///   keep, which takes nothing.
+    func applyReplica(_ changes: ReplicaChanges, of root: URL) async -> (position: ReplicaPosition, changed: Bool)? {
         await inTurn { store in
             let project = store.key(of: root)
-            await store.seedReplica(of: root)
+            guard await store.syncedReplica(of: root) != nil else { return nil }
             let file = await store.replicas.change(project) { file in
                 var file = file
                 file.replica.apply(changes)
