@@ -142,31 +142,6 @@ struct GroupAgentTests {
         #expect(await fixture.disk.app.sessionStartContext(forAgent: fixture.agent, event: .subagentStart) == nil)
     }
 
-    @Test("The agent edits its folder and projects; a project left out, the root and another workspace are read-only")
-    func editScope() async throws {
-        let fixture = try await fixture()
-        let (disk, root, group) = (fixture.disk, fixture.root, fixture.group)
-        await root.newWorkspace(request(disk, ["web", "docs"], branch: "other"))
-        let other = try #require(disk.app.workspaceGroups.first { $0.id != group.id })
-        let scope = try #require(disk.app.editScope(ofAgent: fixture.agent))
-        let folders = Set(scope.folders.map(PathKey.normalized))
-        #expect(folders.contains(PathKey.normalized(group.folder)))
-        #expect(folders.isSuperset(of: group.members.map { PathKey.normalized($0.worktree) }))
-        let docs = disk.repo("ivroshe/docs")
-        #expect(scope.projectsLeftOut.map(PathKey.normalized) == [PathKey.normalized(docs)])
-        let readOnly = Set(scope.readOnly.map(PathKey.normalized))
-        #expect(readOnly.contains(PathKey.normalized(root.main.path)))
-        #expect(readOnly.contains(PathKey.normalized(docs)))
-        #expect(readOnly.contains(PathKey.normalized(other.folder)))
-        #expect(readOnly.isDisjoint(with: folders))
-        let refusal = scope.refusal(of: docs.appending(path: "README.md").path(percentEncoded: false), inProject: docs)
-        #expect(refusal.contains("is in project docs, which workspace"))
-        #expect(refusal.contains("add_workspace_project"))
-        // The root has no git: its files are links to one original.
-        #expect(scope.sharedRoot.map { PathKey.normalized($0.root) } == PathKey.normalized(root.main.path))
-        #expect(scope.sharedRoot?.projects.count == 3)
-    }
-
     @Test("A subagent's copy holds every project, shows once under the workspace, and goes whole once all are merged")
     func subagentCopy() async throws {
         let fixture = try await fixture()

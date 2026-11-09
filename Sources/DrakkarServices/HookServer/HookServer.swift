@@ -32,10 +32,6 @@ package struct WorkspaceReportAnswer: Sendable {
 /// named none) and returns Drakkar's line for it, ANSI colours included.
 package typealias StatusLineProvider = @Sendable (_ agentID: String?, _ status: AgentUsage) async -> String
 
-/// Returns the folders the agent in the pane `agentID` may edit files in; `nil` lets it edit anywhere,
-/// as the main checkout's agent does.
-package typealias EditScopeProvider = @Sendable (_ agentID: String) async -> AgentEditScope?
-
 /// A hook of a flow line, posted to `/flow` by a flow plugin's `hooks.json`.
 package struct FlowCheckRequest: Sendable, Hashable {
     /// The agent whose hook posted it, whose ``FlowDialect`` reads it.
@@ -103,13 +99,6 @@ package protocol HookServer: Sendable {
     /// Only replies to `SessionStart` carry it; every other event still gets an empty reply.
     func provideSessionContext(_ provider: @escaping SessionContextProvider) async
 
-    /// Sets where the edit scope of a workspace's agent comes from.
-    ///
-    /// A `PreToolUse` of a file-editing tool then waits for it, and its reply refuses a file outside
-    /// the scope (``AgentHookDialect/editRefusal(for:scope:)``); until then, and for an agent without a
-    /// scope, the reply is empty.
-    func provideEditScopes(_ provider: @escaping EditScopeProvider) async
-
     /// Sets who answers the MCP tools at `HookEndpoint.mcpURL`; until then calls say to wait.
     func provideMCPTools(_ handler: any MCPToolHandler) async
 
@@ -140,9 +129,6 @@ extension HookServer {
     package func listenAgain() async throws(HookServerError) -> HookEndpoint {
         try await start()
     }
-
-    /// A server no agent's hooks reach, such as a fake in a harness, has no edits to refuse.
-    package func provideEditScopes(_ provider: @escaping EditScopeProvider) async {}
 
     /// A server no hook script reaches, such as a fake in a harness, wakes no agent.
     package func provideWorkspaceReports(_ provider: @escaping WorkspaceReportsProvider) async {}
@@ -200,7 +186,6 @@ package actor LocalHookServer: HookServer {
     private let longSlots: ConnectionSlots
     private let reportSlots: ConnectionSlots
     private let contexts = SessionContextSource()
-    private let editScopes = EditScopeSource()
     private let mcpTools = MCPToolSource()
     private let statusLines = StatusLineSource()
     private let flowChecks = FlowCheckSource()
@@ -321,7 +306,6 @@ package actor LocalHookServer: HookServer {
             receiver: receiver,
             unexpandedMCPHeaders: unexpandedSink,
             contexts: contexts,
-            editScopes: editScopes,
             statusLines: statusLines,
             flowChecks: flowChecks,
             workspaceReports: workspaceReports,
@@ -355,10 +339,6 @@ package actor LocalHookServer: HookServer {
 
     package func provideSessionContext(_ provider: @escaping SessionContextProvider) {
         contexts.set(provider)
-    }
-
-    package func provideEditScopes(_ provider: @escaping EditScopeProvider) async {
-        editScopes.set(provider)
     }
 
     package func provideMCPTools(_ handler: any MCPToolHandler) {
@@ -527,7 +507,6 @@ struct RequestHandler: Sendable {
     let receiver: any HookReceiver
     let unexpandedMCPHeaders: AsyncStream<AgentKind>.Continuation
     let contexts: SessionContextSource
-    let editScopes: EditScopeSource
     let statusLines: StatusLineSource
     let flowChecks: FlowCheckSource
     let workspaceReports: WorkspaceReportSource
@@ -620,12 +599,11 @@ struct RequestHandler: Sendable {
         return .hook(agent: kind, agentID: agent, body: request.body)
     }
 
-    /// The reply to a hook once the receiver read it in its turn (`read`): context for a starting session, a check
-    /// of a file edit, an empty reply for the rest; 400 for a body that is not a hook of the agent.
+    /// The reply to a hook once the receiver read it in its turn (`read`): context for a starting session, the
+    /// receiver's answer to a file edit, an empty reply for the rest; 400 for a body that is not a hook of the agent.
     func hookResponse(
         agent: AgentKind,
         agentID: String?,
-        body: Data,
         read: @Sendable () async -> AgentHookReading?
     ) async -> Data {
         guard let reading = await read() else {
@@ -640,7 +618,8 @@ struct RequestHandler: Sendable {
             }
             return await sessionStartResponse(agent: agent, agentID: agentID, event: event)
         case .editCheck:
-            return await editScopes.response(agentID: agentID, body: body, dialect: dialects[agent])
+            // The host checked the edit against the agent's scope as it read the hook.
+            return reading.output.map { HTTPStatus.ok.response(json: $0) } ?? HTTPStatus.ok.response
         case .empty:
             return HTTPStatus.ok.response
         }
@@ -759,23 +738,6 @@ final class SessionContextSource: Sendable {
     func context(for agentID: String, event: AgentEvent) async -> String? {
         guard let provider = provider.withLock({ $0 }) else { return nil }
         return await provider(agentID, event)
-    }
-}
-
-/// The edit scope provider, set once the app store is ready and read by every connection.
-final class EditScopeSource: Sendable {
-    private let provider = Mutex<EditScopeProvider?>(nil)
-
-    func set(_ provider: @escaping EditScopeProvider) {
-        self.provider.withLock { $0 = provider }
-    }
-
-    /// The reply to the file edit `body` of the pane `agentID`: a refusal in `dialect`, or an empty reply.
-    func response(agentID: String, body: Data, dialect: any AgentHookDialect) async -> Data {
-        guard let provider = provider.withLock({ $0 }), let scope = await provider(agentID),
-            let output = dialect.editRefusal(for: body, scope: scope)
-        else { return HTTPStatus.ok.response }
-        return HTTPStatus.ok.response(json: output)
     }
 }
 
@@ -972,7 +934,7 @@ private final class HookConnection: Sendable {
             // Queued here, on the serial queue, in the order the requests were read.
             let read = handler.receiver.queueHook(body, of: agent, agentID: agentID)
             Task {
-                self.respond(await handler.hookResponse(agent: agent, agentID: agentID, body: body, read: read))
+                self.respond(await handler.hookResponse(agent: agent, agentID: agentID, read: read))
             }
         case .statusLine(let agent, let agentID, let body, let status):
             let source = handler.statusLines

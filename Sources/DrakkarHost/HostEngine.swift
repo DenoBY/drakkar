@@ -50,6 +50,10 @@ package actor HostEngine {
     private nonisolated let hookOrder = HookOrder()
     /// Gives the agents' copies the files of their workspaces.
     private nonisolated let agentCopies: AgentCopyFiller
+    /// Where each agent may edit files.
+    private nonisolated let editScopes: EditScopes
+    /// The folders an agent writes in its normal work, writable from any workspace: Claude Code's and the temporary.
+    private nonisolated let alwaysWritable: [URL]
     /// The journal of notices for clients that were away (`notices.*`).
     let notices: NoticeBook
     /// Keeps the machine awake while its work goes on (`power.*`).
@@ -138,6 +142,10 @@ package actor HostEngine {
             agents: agents,
             log: platform.log
         ) { toldNews.yield($0) }
+        let groups = WorkspaceGroupStore(backing: storage.groups)
+        let scopes = EditScopes(lists: lists, groups: groups, preferences: preferences)
+        editScopes = scopes
+        alwaysWritable = EditGuard.writable(in: claude)
         let maker = DiskWorkspaceMaker(
             platform: platform,
             agents: agents,
@@ -200,12 +208,13 @@ package actor HostEngine {
             ),
             WorkspaceService(
                 settings: WorkspaceSettingsDisk(log: platform.log, git: git),
-                groups: WorkspaceGroupStore(backing: storage.groups),
+                groups: groups,
                 maker: maker,
                 agentFiles: AgentFilesSync(platform: platform, agents: agents),
                 runLog: WorkspaceRunFile(folder: storage.folder, log: platform.log),
                 inventory: inventory,
                 lists: lists,
+                scopes: scopes,
                 processes: MachineProcesses(table: platform.processTable, probes: probes)
             ),
             MoveService(mover: mover),
@@ -559,7 +568,10 @@ package actor HostEngine {
     package nonisolated func queueHook(_ request: HookRequest, copyDeadline: Duration = AgentCopyPost.deadline)
         -> HookOrder.Pending<HookAnswer>
     {
-        guard request.route == .copy else { return hookOrder.enqueue { await self.readHook(request).answer } }
+        guard request.route == .copy else {
+            let read = queueRead(request)
+            return .now { await read.value(or: HookReceipt(answer: .empty)).answer }
+        }
         return .now { await self.copy(request, within: copyDeadline) }
     }
 
@@ -575,7 +587,9 @@ package actor HostEngine {
     ///
     /// - Returns: What reading it gave: its answer, the events it told and what a reply may hold.
     package nonisolated func queueRead(_ request: HookRequest) -> HookOrder.Pending<HookReceipt> {
-        hookOrder.enqueue { await self.readHook(request) }
+        let read = hookOrder.enqueue { await self.readInOrder(request) }
+        // The answer to an edit waits for nothing queued after it.
+        return .now { await self.answer(read.value(or: HookReceipt(answer: .empty)), to: request) }
     }
 
     /// Queues forgetting the session `session` after every request queued before (``forgetAgentSession(_:)``).
@@ -644,10 +658,35 @@ package actor HostEngine {
     ///
     /// The body is parsed before the engine's actor takes it: a large hook holds up nothing else.
     ///
-    /// - Returns: The answer, the events and what a reply may hold: 400 and none for a body that is not the route's.
+    /// - Returns: The answer, a refusal of an edit outside the agent's scope among them, the events and what a reply
+    ///   may hold: 400 and none for a body that is not the route's.
     package nonisolated func readHook(_ request: HookRequest) async -> HookReceipt {
+        await answer(await readInOrder(request), to: request)
+    }
+
+    /// Reads a hook or a status line as ``readHook(_:)`` does, without its answer to an edit.
+    private nonisolated func readInOrder(_ request: HookRequest) async -> HookReceipt {
         guard let input = HostAgents.parse(request) else { return HookReceipt(answer: .badRequest) }
-        return await read(input, of: request)
+        var receipt = await read(input, of: request)
+        receipt.edit = input.edit
+        return receipt
+    }
+
+    /// The receipt of a read hook with its answer: the agent's refusal of a file edit outside the scope of the pane's
+    /// place, as it is now (``EditScopes``); the receipt as it was for any other hook, and an agent placed nowhere.
+    private nonisolated func answer(_ receipt: HookReceipt, to request: HookRequest) async -> HookReceipt {
+        guard let edit = receipt.edit, let workspace = request.agentID.flatMap(places.workspace(of:)),
+            let scope = await editScopes.scope(of: workspace),
+            let reason = EditScopeCheck.refusal(
+                ofEditing: edit.path,
+                cwd: edit.cwd,
+                scope: scope,
+                writable: alwaysWritable
+            )
+        else { return receipt }
+        var answered = receipt
+        answered.answer = .json(HostAgents.editRefusal(reason, of: request.agent))
+        return answered
     }
 
     /// Reads a parsed hook or status line and tells the subscribers of `agents` what it changed.

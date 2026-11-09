@@ -1,5 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
+import Synchronization
 
 #if canImport(FoundationEssentials)
     import FoundationEssentials
@@ -21,6 +22,8 @@ struct WorkspaceService: CallService {
     let inventory: DiskWorktreeInventory
     /// The projects' lists of workspaces, which the host follows once listed.
     let lists: WorkspaceLists
+    /// The agents' edit scopes, which know the folders without git laid out and the workspaces being created.
+    let scopes: EditScopes
     /// What keeps worktrees busy and what agents left running there.
     let processes: MachineProcesses
     /// The setup and teardown going on, for a stop.
@@ -373,7 +376,11 @@ struct WorkspaceService: CallService {
             let layout = try await made {
                 try await maker.layout(for: project, root: root, legacyFolder: legacyFolder, isRepository: isRepository)
             }
-            if isRepository { await lists.laidOut(project, as: layout) }
+            if isRepository {
+                await lists.laidOut(project, as: layout)
+            } else {
+                scopes.laidOut(folder: project, as: layout)
+            }
             return .value(layout)
         case .nextFreeName(let project, let layout, let excluding):
             return .value(
@@ -406,11 +413,14 @@ struct WorkspaceService: CallService {
     ) -> CallReply {
         let job = CreationJob<WorkspaceCreationLine>()
         let maker = maker
+        let made = MadeFolders(scopes: scopes)
         Task {
             do {
                 let tell: @Sendable (WorkspaceCreationEvent) -> Void = { event in
                     switch event {
-                    case .added: job.keep(.event(event))
+                    case .added(let workspace):
+                        made.add(workspace.path)
+                        job.keep(.event(event))
                     case .copied: job.progress(.event(event))
                     }
                 }
@@ -421,8 +431,10 @@ struct WorkspaceService: CallService {
                     preferences: preferences,
                     events: tell
                 )
+                made.end()
                 job.end(with: .done(prepared))
             } catch {
+                made.end()
                 job.end(with: .failed(DiskWorkspaceMaker.worktreeError(error)))
             }
         }
@@ -433,16 +445,21 @@ struct WorkspaceService: CallService {
     private func createGroup(_ options: GroupWorkspaceOptions) -> CallReply {
         let job = CreationJob<GroupCreationLine>()
         let maker = maker
+        let made = MadeFolders(scopes: scopes)
         Task {
             do throws(GroupCreationError) {
                 let prepared = try await maker.createGroup(options) { event in
                     switch event {
-                    case .added: job.keep(.event(event))
+                    case .added(let folder):
+                        made.add(folder)
+                        job.keep(.event(event))
                     case .copied: job.progress(.event(event))
                     }
                 }
+                made.end()
                 job.end(with: .done(prepared))
             } catch {
+                made.end()
                 job.end(with: .failed(error))
             }
         }
@@ -467,5 +484,29 @@ struct WorkspaceService: CallService {
         } catch {
             throw HostError.worktree(DiskWorkspaceMaker.worktreeError(error))
         }
+    }
+}
+
+/// The folders one creation made, which the edit scopes count as being created until the creation ends.
+private final class MadeFolders: Sendable {
+    private let scopes: EditScopes
+    private let folders = Mutex<[URL]>([])
+
+    init(scopes: EditScopes) {
+        self.scopes = scopes
+    }
+
+    func add(_ folder: URL) {
+        folders.withLock { $0.append(folder) }
+        scopes.creating(folder)
+    }
+
+    /// Ends the creation: none of its folders is being created any more.
+    func end() {
+        let made = folders.withLock { folders in
+            defer { folders = [] }
+            return folders
+        }
+        for folder in made { scopes.created(folder) }
     }
 }

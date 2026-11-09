@@ -2,7 +2,7 @@ import DrakkarModel
 import Foundation
 import Testing
 
-@testable import DrakkarServices
+@testable import DrakkarHost
 
 @Suite("Edit scope check")
 struct EditScopeCheckTests {

@@ -58,8 +58,8 @@ struct AgentWorkspaceBrokerTests {
         #expect(await broker.call(tool: DrakkarMCPTools.workspaceInfo, arguments: [:], agentID: "stranger").isError)
     }
 
-    @Test("A workspace's agent may edit its folder; the main checkout's agent is not limited")
-    func editScope() async throws {
+    @Test("A workspace's agent is told to edit only its folder; the main checkout's agent is not limited")
+    func editRule() async throws {
         let setup = await open()
         let (broker, agent, store) = (setup.broker, setup.agent, setup.harness.store)
         defer { withExtendedLifetime(setup.harness) {} }
@@ -70,18 +70,12 @@ struct AgentWorkspaceBrokerTests {
         let instructions = try #require(await broker.instructions(forAgent: agent))
         let rule = "Edit only files in \(own); the main checkout and other workspaces are read-only"
         #expect(instructions.contains(rule))
-        let scope = try #require(store.editScope(ofAgent: agent))
-        #expect(scope.name == "ws-3")
-        #expect(scope.folders == [folder])
-        #expect(scope.readOnly == [project.main.path])
 
         let main = project.addTab(in: project.main.path, kind: .shell, start: nil).orderedPanes.first
         let mainAgent = try #require(main?.agentID)
-        #expect(store.editScope(ofAgent: mainAgent) == nil)
         let mainInstructions = try #require(await broker.instructions(forAgent: mainAgent))
         #expect(!mainInstructions.contains("Edit only"))
         #expect(!mainInstructions.contains("synced files"))
-        #expect(store.editScope(ofAgent: "stranger") == nil)
     }
 
     @Test("The instructions of a workspace's agent tell of the full setup only when it is set and allowed; not main's")

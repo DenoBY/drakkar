@@ -387,9 +387,6 @@ package final class AppStore {
                 reason: reason
             )
         }
-        await services.hookServer.provideEditScopes { [weak self] agentID in
-            await self?.editScope(ofAgent: agentID)
-        }
         await services.hookServer.provideMCPTools(DrakkarTools(app: self))
         await services.hookServer.provideStatusLine { [weak self] _, status in
             await self?.statusLine(status) ?? ""

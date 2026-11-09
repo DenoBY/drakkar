@@ -1461,10 +1461,8 @@ struct SubagentCopiesTests {
         #expect(await eventually { !disk.exists(URL(filePath: inner)) })
     }
 
-    @Test(
-        "A claude in a tab of an agent's copy edits that copy, its workspace and their copies, and its copies go there"
-    )
-    func copyTabScope() async throws {
+    @Test("A claude in a tab of an agent's copy puts its copies where its workspace's go")
+    func copyTabCopies() async throws {
         let fixture = try await fixture()
         let (disk, project) = (fixture.disk, fixture.project)
         let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "scoped")
@@ -1474,15 +1472,8 @@ struct SubagentCopiesTests {
         await project.refreshGit()
         let model = try #require(copy(fixture, at: path))
         let tab = project.addTab(in: model.path, kind: .shell, start: nil)
-        let pane = try #require(tab.orderedPanes.first)
 
         #expect(project.workspaceEnvironment(of: tab)[WorkspaceEnvironment.agentWorktrees] == agents)
-        let scope = try #require(disk.app.editScope(ofAgent: pane.agentID))
-        let keys = { (urls: [URL]) in Set(urls.map(PathKey.normalized)) }
-        #expect(keys(scope.folders) == keys([model.path, workspace.path]))
-        let agentsKey = PathKey.normalized(URL(filePath: agents, directoryHint: .isDirectory))
-        #expect(keys(scope.extraFolders).contains(agentsKey))
-        #expect(keys(scope.readOnly).contains(PathKey.normalized(project.main.path)))
     }
 
     @Test("Another Drakkar's clean copy stays: neither its stop nor opening the project nor Clean up removes it")

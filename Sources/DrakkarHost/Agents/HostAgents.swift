@@ -40,6 +40,19 @@ package struct HookAnswer: Sendable, Hashable {
     /// The HTTP status.
     package var status: Int
     package var body: [UInt8]
+    /// What the body is, such as the agent's JSON output refusing an edit.
+    package var contentType: String
+
+    package init(status: Int, body: [UInt8], contentType: String = "text/plain; charset=utf-8") {
+        self.status = status
+        self.body = body
+        self.contentType = contentType
+    }
+
+    /// The agent's JSON output to a hook, such as a refusal of a file edit.
+    package static func json(_ body: [UInt8]) -> HookAnswer {
+        HookAnswer(status: 200, body: body, contentType: "application/json")
+    }
 
     package static let empty = HookAnswer(status: 200, body: [])
     /// Work that goes on past its deadline, such as a copy into an agent's copy.
@@ -50,11 +63,14 @@ package struct HookAnswer: Sendable, Hashable {
 
 /// What reading a hook told: the answer to the agent, the events published and what a hook server's reply may hold.
 package struct HookReceipt: Sendable {
+    /// The answer, a refusal of a file edit outside the agent's scope among them.
     package var answer: HookAnswer
     /// The agents' events, in the order they were told; none for a status line.
     package var events: [AgentEvent]
     /// What the reply to the hook may hold where a hook server answers it, such as this Mac's.
     package var reply: AgentHookReply
+    /// The file the hook edits, which the answer checks against the agent's scope once the hook is read.
+    var edit: EditedFile?
 
     package init(answer: HookAnswer, events: [AgentEvent] = [], reply: AgentHookReply = .empty) {
         self.answer = answer
@@ -63,12 +79,21 @@ package struct HookReceipt: Sendable {
     }
 }
 
+/// The file a hook of a file-editing tool edits, as the agent's tool named it.
+struct EditedFile: Sendable, Hashable {
+    var path: String
+    /// The agent's working directory, a relative `path` is taken from; `nil` when the hook did not tell it.
+    var cwd: String?
+}
+
 /// A hook's input one agent's reader parsed, outside the host's actor.
 struct ParsedHook: Sendable {
     /// What the reply to the hook may hold.
     var reply: AgentHookReply
     /// The reader's own reading of the input, which only it opens.
     var input: any Sendable
+    /// The file the hook edits, `nil` for a hook of no file-editing tool.
+    var edit: EditedFile?
 }
 
 /// How a host reads one agent's hooks: its adapter's dialect, kept for the life of the host.
@@ -84,6 +109,8 @@ protocol AgentHookReader: Sendable {
     ///
     /// - Throws: When the body is not the agent's status line input.
     static func usage(fromStatusLine body: [UInt8]) throws -> AgentUsage
+    /// The agent's output to a hook that refuses its file edit for `reason`, addressed to the agent.
+    static func editRefusal(_ reason: String) -> [UInt8]
     /// The event a parsed hook tells, `nil` for one Drakkar does not follow or another reader parsed.
     mutating func event(from hook: ParsedHook, at now: Date) -> AgentEvent?
     /// Forgets what it keeps of `session`.
@@ -94,8 +121,9 @@ protocol AgentHookReader: Sendable {
 
 /// The agents of a host as their hooks tell: the events read from each hook, and the last of each agent.
 ///
-/// It only follows: no hook waits on it for a decision. A hook that would get context or an edit check on the Mac
-/// gets an empty answer here, which lets the agent go on as without Drakkar.
+/// It only follows: no hook waits on it for a decision. The engine answers an edit check after the reading
+/// (``HostEngine``); a hook that would get context on the Mac gets an empty answer here, which lets the agent go on
+/// as without Drakkar.
 struct HostAgents {
     /// The readers by agent; a kind none reads goes to the default agent's.
     private var readers: [AgentKind: any AgentHookReader]
@@ -123,6 +151,16 @@ struct HostAgents {
     enum Input: Sendable {
         case hook(ParsedHook, agent: AgentKind)
         case statusLine(AgentUsage, agent: AgentKind)
+
+        /// The file a hook edits, `nil` for any other input.
+        var edit: EditedFile? {
+            if case .hook(let hook, _) = self { hook.edit } else { nil }
+        }
+    }
+
+    /// The output of `agent` to a hook that refuses its file edit for `reason`.
+    static func editRefusal(_ reason: String, of agent: AgentKind) -> [UInt8] {
+        readerTypes[readerKind(of: agent)]?.editRefusal(reason) ?? []
     }
 
     /// The kind whose reader reads the hooks of `agent`; a kind none reads goes to the default agent's.

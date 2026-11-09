@@ -2,7 +2,7 @@ import DrakkarModel
 import Foundation
 import Testing
 
-@testable import DrakkarServices
+@testable import DrakkarHost
 
 @Suite("Edit guard")
 struct EditGuardTests {
@@ -26,16 +26,33 @@ struct EditGuardTests {
         }
 
         /// The guard's reply to `tool` on `path`, with no folder writable but the scope's.
-        func reply(_ tool: String = "Edit", path: String, cwd: String? = nil) -> Data? {
+        func reply(_ tool: String = "Edit", path: String, cwd: String? = nil) -> [UInt8]? {
             let key = tool == "NotebookEdit" ? "notebook_path" : "file_path"
-            var input: [String: Any] = [
-                "hook_event_name": "PreToolUse", "session_id": "s-1", "tool_name": tool,
-                "tool_input": [key: path, "content": "x"],
+            let input: [String: Any] = [
+                "hook_event_name": "PreToolUse", "session_id": EditGuardTests.session, "tool_name": tool,
+                "tool_input": [key: path, "content": "x"], "cwd": cwd ?? WorkspaceEnvironment.path(of: workspace),
             ]
-            input["cwd"] = cwd ?? WorkspaceEnvironment.path(of: workspace)
             let body = (try? JSONSerialization.data(withJSONObject: input)) ?? Data()
-            return EditGuard.output(for: body, scope: scope, writable: [])
+            return EditGuardTests.reply(to: body, scope: scope, writable: [])
         }
+    }
+
+    static let session = "5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10"
+
+    /// The host's answer to the hook `body` of an agent whose scope is `scope`: Claude Code's refusal, `nil` when the
+    /// edit may go ahead.
+    static func reply(to body: Data, scope: AgentEditScope, writable: [URL]) -> [UInt8]? {
+        guard let hook = try? ClaudeHookReader.parse(hook: [UInt8](body), agentID: "pane-1"), let edit = hook.edit,
+            let reason = EditScopeCheck.refusal(ofEditing: edit.path, cwd: edit.cwd, scope: scope, writable: writable)
+        else { return nil }
+        return ClaudeHookReader.editRefusal(reason)
+    }
+
+    private static func write(_ target: String) -> Data {
+        Data(
+            #"{"hook_event_name":"PreToolUse","session_id":"\#(session)","tool_name":"Write","tool_input":{"file_path":"\#(target)"}}"#
+                .utf8
+        )
     }
 
     @Test("Each file-editing tool's file is read from its own input key")
@@ -52,7 +69,7 @@ struct EditGuardTests {
         let layout = try Layout()
         let target = layout.path(layout.main, "Sources/a.swift")
         let reply = try #require(layout.reply("Write", path: target))
-        let json = try #require(try JSONSerialization.jsonObject(with: reply) as? [String: Any])
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(reply)) as? [String: Any])
         let output = try #require(json["hookSpecificOutput"] as? [String: String])
         #expect(output["hookEventName"] == "PreToolUse")
         #expect(output["permissionDecision"] == "deny")
@@ -71,32 +88,30 @@ struct EditGuardTests {
     @Test("The temporary folders stay open but for the read-only ones in them; other tools and broken input pass")
     func writableAndOthers() throws {
         let layout = try Layout()
-        func write(_ target: String) -> Data {
-            Data(#"{"hook_event_name":"PreToolUse","tool_name":"Write","tool_input":{"file_path":"\#(target)"}}"#.utf8)
-        }
-        let scratch = write(layout.temp.url.appending(path: "scratch/notes.md").path(percentEncoded: false))
-        #expect(EditGuard.output(for: scratch, scope: layout.scope) == nil)
-        #expect(EditGuard.output(for: scratch, scope: layout.scope, writable: []) != nil)
-        let main = write(layout.path(layout.main, "a.swift"))
-        #expect(EditGuard.output(for: main, scope: layout.scope) != nil)
-        #expect(EditGuard.output(for: write("/tmp/drakkar-edit-guard/a.txt"), scope: layout.scope) == nil)
-        let bash = Data(#"{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"rm x"}}"#.utf8)
-        #expect(EditGuard.output(for: bash, scope: layout.scope, writable: []) == nil)
-        #expect(EditGuard.output(for: write(""), scope: layout.scope, writable: []) == nil)
-        #expect(EditGuard.output(for: Data("{".utf8), scope: layout.scope, writable: []) == nil)
+        let open = EditGuard.writable(in: ClaudeFolders(root: URL(filePath: "/drakkar-edit-guard-home/.claude")))
+        let scratch = Self.write(layout.temp.url.appending(path: "scratch/notes.md").path(percentEncoded: false))
+        #expect(Self.reply(to: scratch, scope: layout.scope, writable: open) == nil)
+        #expect(Self.reply(to: scratch, scope: layout.scope, writable: []) != nil)
+        let main = Self.write(layout.path(layout.main, "a.swift"))
+        #expect(Self.reply(to: main, scope: layout.scope, writable: open) != nil)
+        #expect(Self.reply(to: Self.write("/tmp/drakkar-edit-guard/a.txt"), scope: layout.scope, writable: open) == nil)
+        let bash = Data(
+            #"{"hook_event_name":"PreToolUse","session_id":"\#(Self.session)","tool_name":"Bash","tool_input":{"command":"rm x"}}"#
+                .utf8
+        )
+        #expect(Self.reply(to: bash, scope: layout.scope, writable: []) == nil)
+        #expect(Self.reply(to: Self.write(""), scope: layout.scope, writable: []) == nil)
+        #expect(Self.reply(to: Data("{".utf8), scope: layout.scope, writable: []) == nil)
     }
 
     @Test("Claude Code's plans, memory and todos stay writable; its settings and CLAUDE.md do not")
     func claudeHome() throws {
         let layout = try Layout()
-        let home = ClaudeHome(root: URL(filePath: "/drakkar-edit-guard-home/.claude", directoryHint: .isDirectory))
-        let writable = EditGuard.writable(in: home)
-        func reply(_ file: String) -> Data? {
-            let path = home.root.appending(path: file).path(percentEncoded: false)
-            let body = Data(
-                #"{"hook_event_name":"PreToolUse","tool_name":"Write","tool_input":{"file_path":"\#(path)"}}"#.utf8
-            )
-            return EditGuard.output(for: body, scope: layout.scope, writable: writable)
+        let claude = ClaudeFolders(root: URL(filePath: "/drakkar-edit-guard-home/.claude", directoryHint: .isDirectory))
+        let writable = EditGuard.writable(in: claude)
+        func reply(_ file: String) -> [UInt8]? {
+            let path = claude.root.appending(path: file).path(percentEncoded: false)
+            return Self.reply(to: Self.write(path), scope: layout.scope, writable: writable)
         }
         #expect(reply("plans/quiet-river.md") == nil)
         #expect(reply("projects/-repo/memory/MEMORY.md") == nil)

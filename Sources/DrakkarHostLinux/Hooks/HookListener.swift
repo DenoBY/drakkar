@@ -269,7 +269,8 @@ private final class HookRequests: ChannelInboundHandler {
                         handler.respond(
                             context: context,
                             status: HTTPResponseStatus(statusCode: answer.status),
-                            body: answer.body
+                            body: answer.body,
+                            contentType: answer.contentType
                         )
                     }
                 }
@@ -277,11 +278,16 @@ private final class HookRequests: ChannelInboundHandler {
         }
     }
 
-    private func respond(context: ChannelHandlerContext, status: HTTPResponseStatus, body: [UInt8]) {
+    private func respond(
+        context: ChannelHandlerContext,
+        status: HTTPResponseStatus,
+        body: [UInt8],
+        contentType: String = HookAnswer.empty.contentType
+    ) {
         var headers = HTTPHeaders()
         headers.add(name: "Content-Length", value: String(body.count))
         headers.add(name: "Connection", value: "close")
-        if !body.isEmpty { headers.add(name: "Content-Type", value: "text/plain; charset=utf-8") }
+        if !body.isEmpty { headers.add(name: "Content-Type", value: contentType) }
         let head = HTTPResponseHead(version: .http1_1, status: status, headers: headers)
         context.write(Self.wrapOutboundOut(.head(head)), promise: nil)
         if !body.isEmpty {

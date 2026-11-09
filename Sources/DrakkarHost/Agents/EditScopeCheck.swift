@@ -1,9 +1,14 @@
 import DrakkarModel
-import Foundation
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// Decides whether an agent may edit a file, by its ``AgentEditScope``.
 ///
-/// Each agent's ``AgentHookDialect`` reads which file a hook edits and writes the refusal its agent
+/// Each agent's ``AgentHookReader`` reads which file a hook edits and writes the refusal its agent
 /// understands; the check itself is the same for every agent.
 ///
 /// The check fails open on purpose: it stops an agent's accidental edits, not a hostile agent.
@@ -62,16 +67,22 @@ enum EditScopeCheck {
     }
 
     private static func resolved(_ folders: [URL]) -> [String] {
-        folders.map { lexical(FilePaths.realPath(of: $0)) }
+        folders.map { lexical(ClaudeFolders.realPath(of: $0)) }
     }
 
     /// The file's path with `..` removed before links are followed, and after.
     static func spellings(of given: String, cwd: String) -> [String] {
-        let expanded = (given as NSString).expandingTildeInPath
+        let expanded = expandingTilde(given)
         let absolute = expanded.hasPrefix("/") ? expanded : cwd + "/" + expanded
         let plain = URL(filePath: lexical(absolute), directoryHint: .notDirectory)
         let raw = URL(filePath: absolute, directoryHint: .notDirectory)
-        return [FilePaths.realPath(of: plain), FilePaths.realPath(of: raw)].map(lexical)
+        return [ClaudeFolders.realPath(of: plain), ClaudeFolders.realPath(of: raw)].map(lexical)
+    }
+
+    /// `path` with a leading `~` taken as the user's home folder, as a shell takes it.
+    private static func expandingTilde(_ path: String) -> String {
+        guard path == "~" || path.hasPrefix("~/") else { return path }
+        return FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false) + "/" + path.dropFirst(2)
     }
 
     /// `path` with empty, `.` and `..` components removed without touching the disk.

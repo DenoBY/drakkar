@@ -57,10 +57,6 @@ final class RecordingHookServer: HookServer {
         await server.provideSessionContext(provider)
     }
 
-    func provideEditScopes(_ provider: @escaping EditScopeProvider) async {
-        await server.provideEditScopes(provider)
-    }
-
     func provideMCPTools(_ handler: any MCPToolHandler) async {
         await server.provideMCPTools(handler)
     }

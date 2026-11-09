@@ -112,6 +112,20 @@ actor WorkspaceLists {
         return try await turns.run { try await self.read(key, origin: origin) }
     }
 
+    /// Where the workspaces of `project` live, `nil` for a project never laid out as a repository.
+    func layout(of project: URL) -> WorktreeLayout? {
+        projects[Self.key(project)]?.layout
+    }
+
+    /// The last list of `project`, read now when none was; `nil` for a project never laid out or whose list cannot
+    /// be read.
+    func current(of project: URL) async -> Inventory? {
+        let key = Self.key(project)
+        if let listed = projects[key]?.listed { return listed }
+        guard projects[key] != nil else { return nil }
+        return try? await turns.run { try await self.read(key, origin: nil) }
+    }
+
     /// Reads a project's list, tells how it differs from the last, and follows the folders it now has.
     private func read(_ key: String, origin: String?) async throws -> Inventory {
         guard let project = projects[key] else { throw HostError.refused(.notLaidOut) }

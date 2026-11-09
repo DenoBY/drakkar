@@ -18,6 +18,8 @@ final class RecordingHookReceiver: QueuedHookReceiver, Sendable {
     private let read: Read
     let statusLines = Mutex<[Data]>([])
     let forgotten = Mutex<[String]>([])
+    /// The output it answers a file edit of each pane with, as the host's refusal; none for a pane not in it.
+    let editAnswers = Mutex<[String: Data]>([:])
     /// Fills the agents' copies posted to `/copy`; without it nothing is done for them.
     let fill = Mutex<(@Sendable (AgentCopyPost) async -> Bool)?>(nil)
 
@@ -38,9 +40,10 @@ final class RecordingHookReceiver: QueuedHookReceiver, Sendable {
 
     func receiveHook(_ body: Data, of agent: AgentKind, agentID: String?) async -> AgentHookReading? {
         guard let told = read(body, agentID) else { return nil }
-        guard let event = told.event else { return AgentHookReading(events: [], reply: told.reply) }
+        let output = told.reply == .editCheck ? agentID.flatMap { id in editAnswers.withLock { $0[id] } } : nil
+        guard let event = told.event else { return AgentHookReading(events: [], reply: told.reply, output: output) }
         continuation.yield(event)
-        return AgentHookReading(events: [event], reply: told.reply)
+        return AgentHookReading(events: [event], reply: told.reply, output: output)
     }
 
     func receiveStatusLine(_ body: Data, of agent: AgentKind, agentID: String?) async {

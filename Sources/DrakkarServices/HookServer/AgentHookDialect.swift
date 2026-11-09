@@ -23,14 +23,6 @@ package protocol AgentHookDialect: Sendable {
     ///   - moment: What starts.
     /// - Returns: The hook's output.
     func contextOutput(_ context: String, at moment: AgentContextMoment) -> Data
-
-    /// Returns the reply body refusing the file edit in `body` outside `scope`.
-    ///
-    /// - Parameters:
-    ///   - body: A hook whose reading's reply is ``AgentHookReply/editCheck``.
-    ///   - scope: Where the agent may edit.
-    /// - Returns: The refusal, `nil` when the edit may go ahead.
-    func editRefusal(for body: Data, scope: AgentEditScope) -> Data?
 }
 
 /// The agents' hook dialects, by kind.

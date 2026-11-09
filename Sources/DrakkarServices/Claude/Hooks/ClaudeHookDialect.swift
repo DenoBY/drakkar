@@ -25,10 +25,6 @@ package struct ClaudeHookDialect: AgentHookDialect {
         return (try? encoder.encode(output)) ?? Data()
     }
 
-    package func editRefusal(for body: Data, scope: AgentEditScope) -> Data? {
-        EditGuard.output(for: body, scope: scope)
-    }
-
     private struct SessionStartOutput: Encodable {
         struct Specific: Encodable {
             let hookEventName: String

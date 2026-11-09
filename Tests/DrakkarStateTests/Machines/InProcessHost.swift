@@ -86,7 +86,11 @@ final class EngineHookRelay: HookReceiver, Sendable {
         let receipt = await engine.readHook(request)
         guard receipt.answer != .badRequest else { return nil }
         for event in receipt.events { continuation.yield(event) }
-        return AgentHookReading(events: receipt.events, reply: receipt.reply)
+        return AgentHookReading(
+            events: receipt.events,
+            reply: receipt.reply,
+            output: receipt.answer.body.isEmpty ? nil : Data(receipt.answer.body)
+        )
     }
 
     func receiveStatusLine(_ body: Data, of agent: AgentKind, agentID: String?) async {
@@ -106,7 +110,11 @@ final class EngineHookRelay: HookReceiver, Sendable {
             let receipt = await read.value(or: HookReceipt(answer: .empty))
             guard receipt.answer != .badRequest else { return nil }
             for event in receipt.events { continuation.yield(event) }
-            return AgentHookReading(events: receipt.events, reply: receipt.reply)
+            return AgentHookReading(
+                events: receipt.events,
+                reply: receipt.reply,
+                output: receipt.answer.body.isEmpty ? nil : Data(receipt.answer.body)
+            )
         }
     }
 

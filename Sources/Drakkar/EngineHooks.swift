@@ -13,7 +13,12 @@ struct EngineHooks: HookReceiver {
         let read = engine.queueRead(HookRequest(route: .hook, agent: agent, agentID: agentID, body: [UInt8](body)))
         return {
             let receipt = await read.value(or: HookReceipt(answer: .empty))
-            return receipt.answer == .badRequest ? nil : AgentHookReading(events: receipt.events, reply: receipt.reply)
+            guard receipt.answer != .badRequest else { return nil }
+            return AgentHookReading(
+                events: receipt.events,
+                reply: receipt.reply,
+                output: receipt.answer.body.isEmpty ? nil : Data(receipt.answer.body)
+            )
         }
     }
 
