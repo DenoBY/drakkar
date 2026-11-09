@@ -89,21 +89,30 @@ package final class ProcessOutput: Sendable {
     }
 
     /// Ends the stream after what was queued: with `error`, or after the exit.
+    ///
+    /// The handler of ``whenConsumerLeaves(_:)`` goes with it: the program is done, and a handler that holds the
+    /// runner, which holds this output, would keep both and the program's pipes for good.
     package func finish(throwing error: (any Error)? = nil) {
-        let reader = state.withLock { state -> CheckedContinuation<Void, Never>? in
-            guard state.end == nil else { return nil }
+        let (reader, left) = state.withLock { state -> (CheckedContinuation<Void, Never>?, (@Sendable () -> Void)?) in
+            guard state.end == nil else { return (nil, nil) }
             state.end = .some(error)
-            defer { state.reader = nil }
-            return state.reader
+            defer {
+                state.reader = nil
+                state.left = nil
+            }
+            return (state.reader, state.left)
         }
+        // Released here, outside the lock: its captures may end their lives with it.
+        _ = left
         reader?.resume()
     }
 
-    /// Calls `handler` once if the caller leaves before the end, at once if it left already.
+    /// Calls `handler` once if the caller leaves before the stream ends, at once if it left already; never once the
+    /// runner ended the stream.
     package func whenConsumerLeaves(_ handler: @escaping @Sendable () -> Void) {
         let leftAlready = state.withLock { state in
             guard !state.gone else { return true }
-            state.left = handler
+            if state.end == nil { state.left = handler }
             return false
         }
         if leftAlready { handler() }

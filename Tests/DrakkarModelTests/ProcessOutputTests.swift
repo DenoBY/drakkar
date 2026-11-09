@@ -64,4 +64,25 @@ struct ProcessOutputTests {
         #expect(try await events.next() == .stdout(Data([1])))
         await #expect(throws: ProcessError.timedOut(executable: "x")) { _ = try await events.next() }
     }
+
+    @Test("The end lets the leave handler go, and with it what it holds: the runner, its program and its pipes")
+    func endReleasesTheHandler() async throws {
+        final class Runner: Sendable {}
+        weak var released: Runner?
+        let output = ProcessOutput()
+        do {
+            let runner = Runner()
+            released = runner
+            output.whenConsumerLeaves { _ = runner }
+        }
+        #expect(released != nil)
+        output.finish()
+        #expect(released == nil)
+        let told = Mutex(0)
+        output.whenConsumerLeaves { told.withLock { $0 += 1 } }
+        var events: AsyncThrowingStream<ProcessEvent, any Error>? = output.events
+        _ = events
+        events = nil
+        #expect(told.withLock { $0 } == 0)
+    }
 }
