@@ -41,6 +41,15 @@ package struct LinuxPlatform: HostPlatform {
         ProcessStartTime.of(pid)
     }
 
+    /// `FileManager`'s date, else the birth time statx tells, which ext4, XFS, Btrfs and tmpfs keep.
+    package func creationDate(ofPath path: String) -> Date? {
+        if let date = FileCreationDate.of(path) { return date }
+        var seconds: CLongLong = 0
+        var nanoseconds: CUnsignedInt = 0
+        guard drakkar_birth_time(path, &seconds, &nanoseconds) == 0 else { return nil }
+        return Date(timeIntervalSince1970: Double(seconds) + Double(nanoseconds) / 1_000_000_000)
+    }
+
     package func runningPrograms() -> Set<String>? {
         Set(VersionCleanup.runningPrograms())
     }

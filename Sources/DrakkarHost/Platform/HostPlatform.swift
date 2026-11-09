@@ -38,6 +38,12 @@ package protocol HostPlatform: Sendable {
     /// - Returns: When it started, that no process runs with it, or that the machine does not tell.
     func processStart(of pid: Int32) -> ProcessStart
 
+    /// Tells when an item was made, such as the gitdir of a worktree, which dates when git added it.
+    ///
+    /// - Parameter path: The item; its links are followed.
+    /// - Returns: The date, `nil` when the item is gone or its file system keeps none.
+    func creationDate(ofPath path: String) -> Date?
+
     /// Moves an item to the machine's trash, from which the user can take it back.
     ///
     /// - Parameter item: A file, folder or link.
@@ -94,6 +100,11 @@ extension HostPlatform {
     /// Knows no start of a process.
     package func processStart(of pid: Int32) -> ProcessStart { .unknown }
 
+    /// The creation date `FileManager` reads (``FileCreationDate``).
+    package func creationDate(ofPath path: String) -> Date? {
+        FileCreationDate.of(path)
+    }
+
     /// Copies with plain reads and writes (``FileTreeCopy``).
     package func copy(_ source: String, to destination: String, event: (FileCopyEvent) -> FileCopyStep) -> Int32? {
         FileTreeCopy.copy(source, to: destination, event: event)
@@ -103,6 +114,15 @@ extension HostPlatform {
     package func excludeFromBackup(_ folder: URL) throws {}
     /// Does not tell what runs.
     package func runningPrograms() -> Set<String>? { nil }
+}
+
+/// The creation date of an item as `FileManager` reads it: on a Mac the file system's; on Linux Foundation may tell
+/// none, and the Linux platform reads the birth time itself.
+package enum FileCreationDate {
+    /// When the item at `path` was made, `nil` when it is gone or no date is told.
+    package static func of(_ path: String) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: path))?[.creationDate] as? Date
+    }
 }
 
 /// When a process started, as the machine tells it.

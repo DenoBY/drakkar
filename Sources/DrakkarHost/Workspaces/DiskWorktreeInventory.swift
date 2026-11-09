@@ -15,6 +15,7 @@ package struct DiskWorktreeInventory: WorktreeInventory {
     private let agents: AgentRegistry
     private let probes: [AgentKind: any AgentCopyProbe]
     private let home: URL
+    private let creationDate: @Sendable (String) -> Date?
     private let log: any HostLog
 
     /// Creates the inventory.
@@ -24,18 +25,21 @@ package struct DiskWorktreeInventory: WorktreeInventory {
     ///   - agents: The agents whose conventions and locks tell their copies.
     ///   - probes: Each agent's probe, which tells which workspace a copy of its own is for.
     ///   - home: The user's home folder, for the agents' path rules.
+    ///   - creationDate: When the item at a path was made: the gitdir's dates its worktree.
     ///   - log: Where a learned parent that does not read or cannot be kept is told of.
     package init(
         git: any GitClient,
         agents: AgentRegistry,
         probes: [AgentKind: any AgentCopyProbe],
         home: URL,
+        creationDate: @escaping @Sendable (String) -> Date?,
         log: any HostLog
     ) {
         self.git = git
         self.agents = agents
         self.probes = probes
         self.home = home
+        self.creationDate = creationDate
         self.log = log
     }
 
@@ -64,7 +68,7 @@ package struct DiskWorktreeInventory: WorktreeInventory {
                 markerFiles: markerNames.filter { Self.exists(gitdir.appending(path: $0)) },
                 marker: WorktreeMarkers.read(gitdir: gitdir, log: log)
             )
-            madeAt[entry.path] = Self.creationDate(of: gitdir)
+            madeAt[entry.path] = creationDate(gitdir.path(percentEncoded: false))
         }
         let context = ClassifierContext(
             mainRoot: main.path,
@@ -243,12 +247,6 @@ package struct DiskWorktreeInventory: WorktreeInventory {
 
     private static func exists(_ url: URL) -> Bool {
         FileManager.default.fileExists(atPath: url.path(percentEncoded: false))
-    }
-
-    /// When the gitdir was made, which is when git added its worktree.
-    private static func creationDate(of gitdir: URL) -> Date? {
-        let attributes = try? FileManager.default.attributesOfItem(atPath: gitdir.path(percentEncoded: false))
-        return attributes?[.creationDate] as? Date
     }
 
     /// True when the gitdir belongs to a worktree in the host's trash: marked, with its record still there.

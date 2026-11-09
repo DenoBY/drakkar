@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 #include <sys/syscall.h>
 #include <termios.h>
 #include <unistd.h>
@@ -142,4 +143,13 @@ int drakkar_copy_file_range(int source, int destination) {
       return errno;
     }
   }
+}
+
+int drakkar_birth_time(const char *path, long long *seconds, unsigned int *nanoseconds) {
+  struct statx info;
+  if (statx(AT_FDCWD, path, 0, STATX_BTIME, &info) != 0) return errno;
+  if (!(info.stx_mask & STATX_BTIME)) return ENODATA;
+  *seconds = info.stx_btime.tv_sec;
+  *nanoseconds = info.stx_btime.tv_nsec;
+  return 0;
 }

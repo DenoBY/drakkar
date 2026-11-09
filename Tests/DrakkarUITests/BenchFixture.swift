@@ -189,6 +189,7 @@ struct BenchProject {
                 agents: AgentAdapters.registry,
                 probes: probes,
                 home: homes.home,
+                creationDate: FileCreationDate.of,
                 log: SilentLog()
             ),
             occupancy: MachineProcesses(table: DarwinProcessTable(), probes: probes),

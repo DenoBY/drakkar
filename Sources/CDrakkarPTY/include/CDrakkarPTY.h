@@ -70,4 +70,9 @@ int drakkar_pidfd_open(pid_t pid, int *fd);
 ///   empty gets read.
 int drakkar_copy_file_range(int source, int destination);
 
+/// When the item at `path` was made, by statx's birth time, its links followed.
+///
+/// @return 0, or an errno: ENODATA when the file system keeps no birth time or does not tell it.
+int drakkar_birth_time(const char *path, long long *seconds, unsigned int *nanoseconds);
+
 #endif

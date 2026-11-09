@@ -133,6 +133,7 @@ package actor HostEngine {
                     agents: agents,
                     probes: probes,
                     home: home,
+                    creationDate: { platform.creationDate(ofPath: $0) },
                     log: platform.log
                 ),
                 processes: MachineProcesses(table: platform.processTable, probes: probes)

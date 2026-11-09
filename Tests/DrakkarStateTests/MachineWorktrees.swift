@@ -22,6 +22,7 @@ extension DiskWorktreeInventory {
             agents: AgentAdapters.registry,
             probes: [.claude: ClaudeCopyProbe.onThisMac(claude: claude)],
             home: home,
+            creationDate: FileCreationDate.of,
             log: SilentLog()
         )
     }
