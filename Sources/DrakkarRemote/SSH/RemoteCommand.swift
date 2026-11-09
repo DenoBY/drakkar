@@ -22,12 +22,7 @@ package struct RemoteCommand: Sendable, Hashable {
     /// - Returns: The command.
     /// - Throws: `RemoteCommandError` for a build that is not a plain version string.
     package static func hostProxy(build: String) throws(RemoteCommandError) -> RemoteCommand {
-        let allowed = build.unicodeScalars.allSatisfy {
-            $0.isASCII && ($0.properties.isAlphabetic || "0123456789.-_+".unicodeScalars.contains($0))
-        }
-        guard !build.isEmpty, allowed, !build.hasPrefix("."), !build.contains("..") else {
-            throw RemoteCommandError(build: build)
-        }
+        guard HostBuildName.isValid(build) else { throw RemoteCommandError(build: build) }
         // `$HOME` stays outside the quotes so the remote shell expands it.
         return RemoteCommand(line: "exec \"$HOME\"/.drakkar-host/bin/\(build)/drakkar-host proxy --stdio")
     }
