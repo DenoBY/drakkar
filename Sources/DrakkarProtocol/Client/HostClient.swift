@@ -83,6 +83,9 @@ package actor HostClient {
 
     /// Who the client is to its host: the events of a change it made name it.
     package nonisolated var clientInfo: ClientInfo { identity.client }
+    /// The id of the client's connection in the handshake: the host names it as the origin of the changes the
+    /// client makes.
+    package nonisolated let connectionID = UUID()
 
     /// Every change of `state`, for the one owner that reconnects and shows the machine's status.
     package nonisolated let stateChanges: AsyncStream<State>
@@ -150,7 +153,8 @@ package actor HostClient {
             protocolVersion: ProtocolVersion.current,
             build: identity.build,
             client: identity.client,
-            capabilities: identity.capabilities
+            capabilities: identity.capabilities,
+            connection: connectionID
         )
         let result: InitializeResult
         do {

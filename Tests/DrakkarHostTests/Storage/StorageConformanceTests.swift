@@ -193,4 +193,19 @@ extension HostConformanceTests {
         #expect(await own.next() == .some(Self.project))
         #expect(await first.load(project: Self.project).tasks.count == 2)
     }
+
+    @Test(arguments: HostKind.allCases)
+    func twoClientsOfOneInstallationHearOfEachOthersChanges(kind: HostKind) async throws {
+        let host = kind.start()
+        // The app and a background program of one Mac name the same installation.
+        let app = HostBacklogStorage(client: try await client("this-mac", of: host), delay: .zero)
+        let background = HostBacklogStorage(client: try await client("this-mac", of: host), delay: .zero)
+        var heard = app.changes().makeAsyncIterator()
+        #expect(await heard.next() == .some(nil))
+        var backlog = Backlog()
+        try backlog.add(title: "One", at: Self.now)
+        background.keep(backlog, project: Self.project, previous: Backlog())
+        await background.flush()
+        #expect(await heard.next() == .some(Self.project))
+    }
 }

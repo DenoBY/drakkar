@@ -279,7 +279,7 @@ enum HostStorageCalls {
     /// - Returns: The keys in the host's order; `nil` when the host cannot tell which keys changed, as when the
     ///   subscription starts or after a gap in its journal: then any may have.
     static func changes(of topic: EventTopic, on client: HostClient) -> AsyncStream<String?> {
-        let own = client.clientInfo.id
+        let own = client.connectionID.uuidString
         return AsyncStream { continuation in
             let task = Task {
                 var position: EventPosition?

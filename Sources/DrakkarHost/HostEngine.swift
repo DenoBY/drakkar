@@ -157,7 +157,9 @@ package actor HostEngine {
         guard var client = clients[key] else { return }
         if method == RPCMethod.initialize.name {
             do {
-                client.info = try RPCCoding.decode(RPCRequest<InitializeParams>.self, from: message).params.client
+                let params = try RPCCoding.decode(RPCRequest<InitializeParams>.self, from: message).params
+                client.info = params.client
+                client.origin = params.connection.uuidString
             } catch {
                 send(RPCFailure(id: id, error: error), on: client.connection)
                 return
@@ -202,7 +204,7 @@ package actor HostEngine {
             method: method,
             message: incoming.message,
             connection: client.connection,
-            origin: client.info?.id ?? ""
+            origin: client.origin
         )
         let log = platform.log
         let changes = changes
@@ -419,6 +421,8 @@ private struct Client {
     var isIntroduced = false
     /// Who the client said it is in the handshake.
     var info: ClientInfo?
+    /// The connection the client named in the handshake: the origin of its changes.
+    var origin = ""
     /// The id of the next stream the host sends; never used twice on a connection.
     var nextStream: UInt32 = 1
     /// Reads under way, which `$/cancel` stops.
