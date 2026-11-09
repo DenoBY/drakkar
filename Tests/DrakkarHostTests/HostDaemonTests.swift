@@ -178,8 +178,9 @@ extension HostSuites {
                 // No systemd yet: the daemon starts in the background.
                 let background = try await home.handshake(program: program)
                 let systemd = try await home.withFakeSystemd()
-                // The proxy goes on with the running daemon, and has the unit take over.
-                #expect(try await systemd.handshake(program: program).runId == background.runId, "\(machine)")
+                // The proxy has the unit take over and goes on with whichever daemon answers by then: the one in the
+                // background, or already the unit's.
+                #expect(try await systemd.handshake(program: program).hostId == background.hostId, "\(machine)")
                 let calls = try await home.run("cat '\(home.path)/calls'").output
                 #expect(calls.contains("systemctl --user enable --now \(Self.instance(build))"), "\(machine)")
                 var after: InitializeResult?
