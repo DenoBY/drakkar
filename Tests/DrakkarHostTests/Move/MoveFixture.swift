@@ -99,7 +99,7 @@ final class MoveWorkspace: Sendable {
         "src/app.txt", "feature.txt", "tool.sh", "notes/todo.md", "big.bin", ".env", "README.md",
     ]
 
-    /// Makes a project with one workspace on `side`'s machine.
+    /// Makes a project with one workspace on the machine of `side`.
     static func make(on side: MoveSide, bigBytes: Int = 2_500_000) async throws -> MoveWorkspace {
         let root = try await side.disk.makeFolder(named: "drakkar-move")
         let project = root.appending(path: "project", directoryHint: .isDirectory)
@@ -176,16 +176,24 @@ final class MoveWorkspace: Sendable {
             + #""message":{"role":"user","content":"Move me"}}"# + "\n"
     }
 
-    /// Makes the project's place on `target`'s machine: a clone of this project's `main`, as Add to does with a
+    /// Makes the project's place on the machine of `target`: a clone of the branch `main` here, as Add to does with a
     /// bundle.
-    func place(on target: MoveSide) async throws -> MovePlace {
+    func place(on target: MoveSide, in folder: URL? = nil) async throws -> MovePlace {
         let bundle = root.appending(path: "main.bundle")
         try await side.git(["bundle", "create", "-q", bundle.path(percentEncoded: false), "main"], in: project)
         let bytes = try await side.disk.read(bundle)
-        let targetRoot = try await target.disk.makeFolder(named: "drakkar-move-place")
+        var targetRoot = try await target.disk.makeFolder(named: "drakkar-move-place")
+        if let folder {
+            try await target.disk.remove(targetRoot)
+            targetRoot = folder
+            try await target.disk.makeFolders(folder)
+        }
         let copied = targetRoot.appending(path: "main.bundle")
         try await target.disk.write([(copied, bytes)])
-        try await target.git(["clone", "-q", "-b", "main", copied.path(percentEncoded: false), "project"], in: targetRoot)
+        try await target.git(
+            ["clone", "-q", "-b", "main", copied.path(percentEncoded: false), "project"],
+            in: targetRoot
+        )
         let targetProject = targetRoot.appending(path: "project", directoryHint: .isDirectory)
         let layout = try await HostWorkspaceMaker(client: target.client).layout(
             for: targetProject,
@@ -234,14 +242,17 @@ struct MovedState: Equatable, CustomStringConvertible {
 
     var description: String { "\(branch)@\(head)\n\(status)\nfiles: \(files.keys.sorted())" }
 
-    /// Reads the workspace at `workspace` on `side`'s machine.
+    /// Reads the workspace at `workspace` on the machine of `side`.
     static func read(_ workspace: URL, on side: MoveSide) async throws -> MovedState {
         var files: [String: Data] = [:]
         for path in MoveWorkspace.files {
             files[path] = try await side.disk.read(workspace.appending(path: path))
         }
         return MovedState(
-            status: try await side.git(["status", "--porcelain=v2", "--untracked-files=all", "--no-renames"], in: workspace),
+            status: try await side.git(
+                ["status", "--porcelain=v2", "--untracked-files=all", "--no-renames"],
+                in: workspace
+            ),
             head: try await side.git(["rev-parse", "HEAD"], in: workspace),
             branch: try await side.git(["symbolic-ref", "--short", "HEAD"], in: workspace),
             files: files,

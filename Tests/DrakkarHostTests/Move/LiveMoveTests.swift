@@ -1,0 +1,185 @@
+import DrakkarHost
+import DrakkarModel
+import DrakkarProtocol
+import Foundation
+import Synchronization
+import Testing
+
+/// A workspace with a real Claude Code session moves from this Mac's host to a live server, whose Claude Code then
+/// resumes the conversation; by hand only.
+///
+/// `DRAKKAR_LIVE_MOVE` is the docker container whose user `dev` is signed in to Claude Code in `~/.claude` with a
+/// proxy in its `settings.json`; `DRAKKAR_LIVE_MOVE_HOST` the Linux `drakkar-host` of this checkout;
+/// `DRAKKAR_LIVE_MOVE_CLAUDE` the version of Claude Code the server's host is brought to. Everything goes in a
+/// home of the test's own there, removed after it: the user's `~/.claude` is only read, its sign-in copied.
+@Suite(
+    "A workspace with a live session moves to a live server",
+    .enabled(if: ProcessInfo.processInfo.environment["DRAKKAR_LIVE_MOVE"] != nil)
+)
+struct LiveMoveTests {
+    private let environment = ProcessInfo.processInfo.environment
+    private var container: String { environment["DRAKKAR_LIVE_MOVE"] ?? "" }
+    private let docker = "/usr/local/bin/docker"
+
+    /// Runs `script` in the container as `dev`.
+    @discardableResult
+    private func run(_ script: String, user: String = "dev") async throws -> String {
+        let result = try await runToEnd([docker, "exec", "-i", "-u", user, container, "bash", "-c", script])
+        guard result.status == 0 else {
+            throw FixtureError(description: "\(script.prefix(160)) exited \(result.status): \(result.errors)")
+        }
+        return result.output
+    }
+
+    @Test("Claude Code is brought to the Mac's version, and resumes the moved session by id and by path")
+    func move() async throws {
+        let version = try #require(environment["DRAKKAR_LIVE_MOVE_CLAUDE"].flatMap(ClaudeVersion.init))
+        let binary = try #require(environment["DRAKKAR_LIVE_MOVE_HOST"])
+        let home = "/tmp/dmove-" + UUID().uuidString.prefix(8).lowercased()
+        let config = "\(home)/.drakkar-host/claude/config"
+        do {
+            try await prepare(home: home, config: config, binary: binary)
+            try await move(home: home, config: config, version: version)
+        } catch {
+            try? await tearDown(home: home)
+            throw error
+        }
+        try await tearDown(home: home)
+    }
+
+    /// Makes the home of the test's own, its host and the agents' Claude Code folder with the user's sign-in.
+    private func prepare(home: String, config: String, binary: String) async throws {
+        try await run("install -d -m 700 '\(home)' '\(home)/bin' '\(home)/.drakkar-host' '\(config)'")
+        let staged = "/var/tmp/" + URL(filePath: home).lastPathComponent + "-host"
+        _ = try await runToEnd([docker, "cp", binary, "\(container):\(staged)"])
+        try await run(
+            "install -o dev -g dev -m 755 '\(staged)' '\(home)/bin/drakkar-host' && rm '\(staged)'",
+            user: "root"
+        )
+        try await run(
+            "cp /home/dev/.claude/.credentials.json /home/dev/.claude/settings.json '\(config)/' && chmod 600 '\(config)'/*"
+        )
+    }
+
+    private func move(home: String, config: String, version: ClaudeVersion) async throws {
+        // This Mac's host, its Claude Code folder one of the test's own.
+        let disk = LocalDisk()
+        let macClaude = try disk.makeFolder(named: "drakkar-live-move-claude")
+        defer { try? FileManager.default.removeItem(at: macClaude) }
+        let mac = try await MoveSide.connect(
+            InProcessHost(claude: ClaudeFolders(root: macClaude)),
+            claude: macClaude,
+            keepsSessionsByID: false
+        )
+        let program = "\(home)/bin/drakkar-host"
+        let build = try LinuxFixture.build(from: try await runToEnd([docker, "exec", container, program, "version"]))
+        let machine = LinuxMachine(
+            name: "live",
+            shell: [docker, "exec", "-i", "-u", "dev", "-e", "HOME=\(home)", container, "sh", "-c"],
+            environment: nil,
+            hostProgram: program,
+            identity: HostEngine.Identity(hostId: HostID(rawValue: "live"), build: build),
+            ssh: nil,
+            image: nil
+        )
+        let server = try await MoveSide.connect(
+            LinuxStdioHost(machine: machine),
+            claude: URL(filePath: config),
+            keepsSessionsByID: true
+        )
+
+        let moving = try await MoveWorkspace.make(on: mac, bigBytes: 100_000)
+        // The session that moves is a real one: Claude Code on the server talks it, in a folder of its own.
+        try disk.remove(mac.sessionsFolder(of: moving.workspace, id: moving.id))
+        let session = UUID().uuidString.lowercased()
+        let word = "lighthouse-\(Int.random(in: 1000...9999))"
+        let talk = "\(home)/talk"
+        try await run(
+            "mkdir -p '\(home)/talk-config' '\(talk)' && cp '\(config)'/.credentials.json '\(config)'/settings.json "
+                + "'\(home)/talk-config/' && cd '\(talk)' && HOME='\(home)' CLAUDE_CONFIG_DIR='\(home)/talk-config' "
+                + "DISABLE_AUTOUPDATER=1 timeout 180 /home/dev/.local/bin/claude -p --session-id \(session) "
+                + "'Remember the code word \(word). Reply with just: noted.'"
+        )
+        let transcript = try await run("cat '\(home)'/talk-config/projects/*/\(session).jsonl")
+        try await disk.write(
+            transcript,
+            to: mac.sessionsFolder(of: moving.workspace, id: moving.id).appending(path: "\(session).jsonl")
+        )
+        // One copy of a session on a machine: the server's goes.
+        try await run("rm -rf '\(home)/talk-config' '\(talk)'")
+
+        let place = try await moving.place(on: server, in: URL(filePath: "\(home)/place", directoryHint: .isDirectory))
+        let steps = Mutex<[MoveProgress]>([])
+        let result = try await WorkspaceMove(
+            source: mac.client,
+            target: server.client,
+            sourceClaude: FakeClaude(version.description),
+            targetClaude: HostClaudeSetup(client: server.client),
+            reconnectWait: .seconds(120)
+        )
+        .run(
+            MovePlan(
+                id: UUID(),
+                workspace: moving.workspace,
+                copy: MoveWorkspace.copy,
+                project: place.project,
+                layout: place.layout,
+                from: "This Mac",
+                to: "dev-server"
+            )
+        ) { step in
+            steps.withLock { $0.append(step) }
+        }
+        print("live move: \(steps.withLock { $0.filter { if case .sending = $0 { false } else { true } } })")
+        #expect(steps.withLock { $0.contains(.updatingClaude(version)) })
+        let arrived = result.arrival.workspace.path.path(percentEncoded: false)
+        let moved = try #require(result.transcripts[session])
+        #expect(
+            moved.path(percentEncoded: false)
+                == "\(config)/projects/\(ProjectFolderName.workspace(moving.id))/\(session).jsonl"
+        )
+        #expect(try await !mac.disk.exists(moving.workspace))
+
+        let claude = "\(home)/.drakkar-host/claude/versions/\(version)/linux-arm64/claude"
+        let variables =
+            "HOME='\(home)' CLAUDE_CONFIG_DIR='\(config)' CLAUDE_CODE_PROJECT_DIR_NAME=\(ProjectFolderName.workspace(moving.id)) "
+            + "DISABLE_AUTOUPDATER=1"
+        let byID = try await run(
+            "cd '\(arrived)' && \(variables) timeout 180 '\(claude)' -p --resume \(session) "
+                + "'What code word did I ask you to remember? Reply with just the word.'"
+        )
+        print("live resume by id: \(byID.trimmingCharacters(in: .whitespacesAndNewlines))")
+        #expect(byID.contains(word))
+        let byPath = try await run(
+            "cd '\(arrived)' && \(variables) timeout 180 '\(claude)' -p --resume '\(moved.path(percentEncoded: false))' "
+                + "'Say the code word once more. Reply with just the word.'"
+        )
+        print("live resume by path: \(byPath.trimmingCharacters(in: .whitespacesAndNewlines))")
+        #expect(byPath.contains(word))
+        // The note reaches the agent with the user's message, as a UserPromptSubmit hook's context.
+        let hook = #"{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"\#(result.note)"}}"#
+        try await write(hook, to: "\(home)/note.json")
+        let settings =
+            #"{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"cat \#(home)/note.json"}]}]}}"#
+        try await write(settings, to: "\(home)/note-settings.json")
+        let noted = try await run(
+            "cd '\(arrived)' && \(variables) timeout 180 '\(claude)' -p --resume \(session) --settings '\(home)/note-settings.json' "
+                + "'Where is this project now? Reply with just its absolute path.'"
+        )
+        print("live note: \(noted.trimmingCharacters(in: .whitespacesAndNewlines))")
+        #expect(noted.contains(arrived.hasSuffix("/") ? String(arrived.dropLast()) : arrived))
+        await mac.client.disconnect()
+        _ = try? await server.client.call(.shutdown, Empty())
+        await server.client.disconnect()
+    }
+
+    /// Writes `text` to `file` in the container, past the shell's quoting.
+    private func write(_ text: String, to file: String) async throws {
+        try await run("echo \(Data(text.utf8).base64EncodedString()) | base64 -d > '\(file)'")
+    }
+
+    /// Stops the test's daemon, whatever became of the test, and removes its home.
+    private func tearDown(home: String) async throws {
+        try await run("pkill -f '^\(home)/bin/drakkar-host' || true; rm -rf '\(home)'")
+    }
+}
