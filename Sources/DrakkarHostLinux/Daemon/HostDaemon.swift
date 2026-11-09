@@ -102,7 +102,8 @@ package actor HostDaemon: HostDaemonControl {
             POSIX.closeDescriptor(lock)
             return 1
         }
-        let engine = makeEngine(hostId, platform, daemon)
+        let terminals = SessionTerminals(folder: folder, sessions: daemon.sessions, logger: logger)
+        let engine = makeEngine(hostId, platform.with(terminals: terminals), daemon)
         await daemon.settle(after: previous)
         POSIX.closeDescriptor(lock)
         Signals.handle([SIGTERM, SIGINT]) { _ in Task { await daemon.terminate() } }

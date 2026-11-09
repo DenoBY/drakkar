@@ -13,7 +13,7 @@ actor SessionSupervisor {
     /// A session the daemon met, and its connection, which ends when the session does.
     private struct Session {
         let hello: SessionHello
-        let connection: FrameConnection
+        let link: SessionLink
     }
 
     private let folder: String
@@ -48,11 +48,11 @@ actor SessionSupervisor {
             let path = folder + "/" + name
             let identity = FileIdentity(of: path)
             switch await Self.meet(path) {
-            case .met(let hello, let connection):
-                sessions[id] = Session(hello: hello, connection: connection)
+            case .met(let hello, let link):
+                sessions[id] = Session(hello: hello, link: link)
                 logger.info("Met session \(id) of build \(hello.build), process \(hello.pid).")
                 Task {
-                    _ = await connection.ended()
+                    _ = await link.connection.ended()
                     await self.forget(id)
                 }
             case .absent:
@@ -69,8 +69,24 @@ actor SessionSupervisor {
         await ended()
     }
 
+    /// The link to a session the daemon met, `nil` for one it did not.
+    func link(_ id: SessionID) -> SessionLink? {
+        sessions[id]?.link
+    }
+
+    /// The sessions the daemon met.
+    var running: [TerminalSessionInfo] {
+        sessions.map {
+            TerminalSessionInfo(
+                sessionId: TerminalSessionID(rawValue: $0.key.rawValue),
+                startedAt: $0.value.hello.startedAt
+            )
+        }
+        .sorted { $0.startedAt < $1.startedAt }
+    }
+
     private enum Meeting {
-        case met(SessionHello, FrameConnection)
+        case met(SessionHello, SessionLink)
         case absent
         case unanswered
     }
@@ -84,29 +100,25 @@ actor SessionSupervisor {
         } catch {
             return .unanswered
         }
-        let connection = FrameConnection(transport: transport, role: .client)
+        // A local socket cannot drop silently: no heartbeat.
+        let connection = FrameConnection(transport: transport, role: .client, configuration: .inMemory)
         await connection.start()
-        let request = RPCRequest(
-            id: RequestID(rawValue: 1),
-            method: RPCMethod.sessionHello.name,
-            params: SessionHelloParams(sessionProtocolVersion: SessionProtocol.version)
-        )
+        let link = SessionLink(connection: connection)
+        await link.start()
         let timer = Task {
             try await Task.sleep(for: helloTimeout)
             await connection.close()
         }
         defer { timer.cancel() }
-        guard let json = try? RPCCoding.encode(request), (try? connection.sendRPC(json)) != nil else {
+        do {
+            let hello = try await link.call(
+                .sessionHello,
+                SessionHelloParams(sessionProtocolVersion: SessionProtocol.version)
+            )
+            return .met(hello, link)
+        } catch {
             await connection.close()
             return .unanswered
         }
-        var replies = connection.rpcMessages.makeAsyncIterator()
-        guard let reply = await replies.next(),
-            let answer = try? RPCCoding.decode(RPCSuccess<SessionHello>.self, from: reply)
-        else {
-            await connection.close()
-            return .unanswered
-        }
-        return .met(answer.result, connection)
     }
 }

@@ -171,13 +171,19 @@ let appTargets: [Target] = [
     .executableTarget(
         name: "Drakkar",
         dependencies: [
-            "DrakkarCore", "DrakkarHost", "DrakkarHostDarwin", "DrakkarModel", "DrakkarProtocol", "DrakkarServices",
-            "DrakkarState", "DrakkarTerminal", "DrakkarUI",
+            "DrakkarCore", "DrakkarHost", "DrakkarHostDarwin", "DrakkarModel", "DrakkarProtocol", "DrakkarRemote",
+            "DrakkarServices", "DrakkarState", "DrakkarTerminal", "DrakkarUI",
         ],
         swiftSettings: mainActor
     ),
     // ssh to servers: the Mac's side of a remote machine.
     .target(name: "DrakkarRemote", dependencies: ["DrakkarModel", "DrakkarProtocol"], swiftSettings: strict),
+    // The command a surface of a server's terminal runs: it attaches to the session through the app.
+    .executableTarget(
+        name: "drakkar-remote",
+        dependencies: ["DrakkarProtocol", "DrakkarRemote"],
+        swiftSettings: strict
+    ),
     .testTarget(
         name: "DrakkarRemoteTests",
         dependencies: ["DrakkarModel", "DrakkarProtocol", "DrakkarRemote"],
@@ -237,7 +243,7 @@ let appTargets: [Target] = [
             .target(
                 name: "DrakkarHostLinux",
                 dependencies: [
-                    "DrakkarHost", "DrakkarModel", "DrakkarProtocol",
+                    "CDrakkarPTY", "CGhosttyVT", "DrakkarHost", "DrakkarModel", "DrakkarProtocol",
                     .product(name: "NIOCore", package: "swift-nio"),
                     .product(name: "NIOHTTP1", package: "swift-nio"),
                     .product(name: "NIOPosix", package: "swift-nio"),
@@ -245,7 +251,16 @@ let appTargets: [Target] = [
                 ],
                 swiftSettings: strict
             ),
-            .testTarget(name: "DrakkarHostLinuxTests", dependencies: ["DrakkarHostLinux"], swiftSettings: strict),
+            // posix_spawn with a working folder and a controlling terminal, and the pseudo-terminal itself.
+            .target(name: "CDrakkarPTY", cSettings: [.define("_GNU_SOURCE")]),
+            // libghostty-vt of Scripts/build_ghostty_vt.sh, the sessions' headless terminal: its include and lib
+            // folders come as -Xcc -I and -Xlinker -L, since the manifest does not know the target architecture.
+            .systemLibrary(name: "CGhosttyVT"),
+            .testTarget(
+                name: "DrakkarHostLinuxTests",
+                dependencies: ["CGhosttyVT", "DrakkarHostLinux", "DrakkarProtocol"],
+                swiftSettings: strict
+            ),
             // The host a server runs: `Scripts/build_host.sh` builds it as one static binary.
             .executableTarget(
                 name: "drakkar-host",

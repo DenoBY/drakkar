@@ -8,40 +8,46 @@ import Logging
 /// a user systemd to talk to (no bus, no login session, no lingering) the session only leaves the starter's
 /// session (`setsid`), and the log says why.
 package enum SessionLauncher {
-    /// Starts `drakkar-host session <id> -- <program…>` of this binary and returns at once.
+    /// Starts `drakkar-host session <id> … -- <program…>` of this binary and returns at once.
     ///
     /// - Parameters:
-    ///   - id: The session's id.
-    ///   - program: The program the session runs, then its arguments.
+    ///   - command: The session's id, folder, size and program; its `detach` is not passed on.
+    ///   - environment: The program's environment, `NAME=value`; `nil` for this process's.
     ///   - logger: Where the way it starts, and why, is told.
     /// - Throws: `SystemError` when no process could be started.
-    package static func start(_ id: SessionID, program: [String], logger: Logger) async throws(SystemError) {
+    package static func start(_ command: SessionCommand, environment: [String]? = nil, logger: Logger)
+        async throws(SystemError)
+    {
         guard let own = Spawn.ownProgram else {
             throw SystemError("readlink", path: "/proc/self/exe", reason: "does not read")
         }
-        let session = [own, "session", id.rawValue, "--"] + program
+        var command = command
+        command.detach = false
+        let id = command.id
+        let session = [own, "session"] + command.arguments
         switch await userSystemd() {
         case .available(let systemdRun):
             _ = try Spawn.start(
-                [systemdRun, "--user", "--scope", "--collect", "--unit=drakkar-session-\(id)", "--"] + session
+                [systemdRun, "--user", "--scope", "--collect", "--unit=drakkar-session-\(id)", "--"] + session,
+                environment: environment
             )
         case .unavailable(let reason):
             logger.info("Session \(id) starts without a scope of its own: \(reason).")
-            _ = try Spawn.start(session)
+            _ = try Spawn.start(session, environment: environment)
         }
     }
 
-    /// `drakkar-host session <id> --detach -- <program…>`: starts the session as the daemon does, and returns.
+    /// `drakkar-host session <id> --detach … -- <program…>`: starts the session as the daemon does, and returns.
     ///
     /// - Returns: 0 once it is started, 1 when it could not be.
-    package static func detach(_ id: SessionID, program: [String]) async -> Int32 {
+    package static func detach(_ command: SessionCommand) async -> Int32 {
         let logFile = (try? HostFolder.ofCurrentUser()).flatMap { try? $0.logFile() }
         let logger = LinuxPlatform(logFile: logFile, process: "session").logger
         do {
-            try await start(id, program: program, logger: logger)
+            try await start(command, logger: logger)
             return 0
         } catch {
-            logger.error("Session \(id) cannot be started: \(error)")
+            logger.error("Session \(command.id) cannot be started: \(error)")
             return 1
         }
     }

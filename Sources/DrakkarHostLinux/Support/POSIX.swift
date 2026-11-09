@@ -4,6 +4,11 @@
     import Glibc
 #endif
 
+/// libc read, for code where a `read()` of its own hides it.
+private func readDescriptor(_ descriptor: Int32, _ buffer: UnsafeMutableRawPointer?, _ count: Int) -> Int {
+    read(descriptor, buffer, count)
+}
+
 /// Small helpers over libc.
 package enum POSIX {
     /// Writes all of `bytes` to `descriptor`, retrying short writes and interruptions.
@@ -23,6 +28,37 @@ package enum POSIX {
                 offset += written
             }
             return true
+        }
+    }
+
+    /// What one read of a descriptor gave.
+    enum Read: Sendable {
+        case bytes([UInt8])
+        /// Nothing came within the wait.
+        case idle
+        /// The other end closed, or the read failed.
+        case closed
+    }
+
+    /// The most bytes one read takes.
+    static let readSize = 64 * 1024
+
+    /// Reads what is there, blocking for at most `wait`: a reader that must stop can look between reads.
+    static func readAvailable(_ descriptor: Int32, waitingAtMost wait: Duration) -> Read {
+        var watched = pollfd(fd: descriptor, events: Int16(POLLIN), revents: 0)
+        let (seconds, attoseconds) = wait.components
+        let milliseconds = Int32(clamping: seconds * 1000 + attoseconds / 1_000_000_000_000_000)
+        while true {
+            let ready = poll(&watched, 1, milliseconds)
+            if ready == 0 { return .idle }
+            if ready > 0 { break }
+            guard errno == EINTR else { return .closed }
+        }
+        var buffer = [UInt8](repeating: 0, count: readSize)
+        while true {
+            let count = buffer.withUnsafeMutableBytes { readDescriptor(descriptor, $0.baseAddress, $0.count) }
+            if count > 0 { return .bytes(Array(buffer.prefix(count))) }
+            guard count < 0, errno == EINTR else { return .closed }
         }
     }
 

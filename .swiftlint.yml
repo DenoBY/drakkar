@@ -101,9 +101,9 @@ custom_rules:
     message: "ARCH-4/ARCH-5: UI goes through DrakkarState and DrakkarTerminal"
     severity: error
   ghostty_outside_terminal:
-    excluded: "Sources/DrakkarTerminal/.*"
+    excluded: "(Sources/DrakkarTerminal|Sources/DrakkarHostLinux/Terminal|Tests/DrakkarHostLinuxTests/Terminal)/.*"
     regex: "\\bghostty_[a-z_]+\\s*\\("
-    message: "ARCH-4: ghostty_* is called only in DrakkarTerminal"
+    message: "ARCH-4: ghostty_* is called only in DrakkarTerminal, libghostty-vt only in DrakkarHostLinux/Terminal"
     severity: error
   todo_needs_issue:
     regex: "\\b(TODO|FIXME)\\b(?!\\(#\\d+\\))"

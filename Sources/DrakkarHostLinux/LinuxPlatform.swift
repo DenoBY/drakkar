@@ -1,6 +1,13 @@
 import DrakkarHost
+import DrakkarModel
+import DrakkarProtocol
 import Logging
 
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 #if canImport(Musl)
     import Musl
 #elseif canImport(Glibc)
@@ -8,11 +15,28 @@ import Logging
 #endif
 
 /// The engine's platform on Linux.
+///
+/// It does not follow folders (`files.watch`) or keep a trash yet: both are refused.
 package struct LinuxPlatform: HostPlatform {
     package let system: HostSystem
     package let log: any HostLog
     /// The same log, for what the host's processes tell besides the engine's failures: starts, handovers, stops.
     package let logger: Logger
+    package let processes: any ProcessRunner = SpawnRunner()
+    package let watcher: (any FolderWatcher)? = nil
+    /// The daemon's sessions; a process that runs none refuses terminals.
+    package private(set) var terminals: any HostTerminals = NoTerminals()
+
+    package func trash(_ item: URL) throws {
+        throw HostError.refused(.notOnThisMachine)
+    }
+
+    /// The platform with the terminals of the daemon's sessions.
+    func with(terminals: any HostTerminals) -> LinuxPlatform {
+        var platform = self
+        platform.terminals = terminals
+        return platform
+    }
 
     /// Creates the platform of this machine.
     ///
@@ -36,6 +60,29 @@ package struct LinuxPlatform: HostPlatform {
     /// The operating system and CPU of this machine.
     package static var currentSystem: HostSystem {
         HostSystem(os: "linux", arch: Uname.current.machine)
+    }
+}
+
+/// The terminals of a host process that runs no sessions, such as `proxy`.
+private struct NoTerminals: HostTerminals {
+    func open(_ params: TerminalOpenParams) async throws(HostError) -> TerminalLaunch {
+        throw .refused(.notOnThisMachine)
+    }
+
+    func attach(_ params: TerminalAttachParams, input: InboundStream) async throws(HostError) -> any TerminalFeed {
+        throw .notFound
+    }
+
+    func resize(_ params: TerminalResizeParams) async throws(HostError) {
+        throw .notFound
+    }
+
+    func close(_ session: TerminalSessionID) async throws(HostError) {
+        throw .notFound
+    }
+
+    func list() async -> [TerminalSessionInfo] {
+        []
     }
 }
 

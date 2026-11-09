@@ -2,7 +2,7 @@
 # Builds libghostty-vt, Ghostty's headless VT emulator, as a static library for Linux musl: the one
 # drakkar-host links for its terminal sessions.
 #
-#   Scripts/build_ghostty_vt.sh <aarch64|x86_64>
+#   Scripts/build_ghostty_vt.sh <aarch64|x86_64> [musl|gnu]
 #
 # Pinned apart from GhosttyKit: the host's screen snapshot needs the VT formatter of libghostty-vt
 # 1.0, while GhosttyKit's commit formats blank cells, erased backgrounds and trailing blank rows
@@ -13,7 +13,9 @@
 # environment's proxy, and checked; Zig and the build run in Docker. Zig cross-compiles, so either
 # architecture builds on either host; a library for the host's own architecture is also linked into
 # a small C check and run. The result is .build/ghostty-vt/<arch>/lib/libghostty-vt.a and
-# include/ghostty/; a Swift target links it with -Xcc -I<dir>/include -Xlinker -L<dir>/lib.
+# include/ghostty/; a Swift target links it with -Xcc -I<dir>/include -Xlinker -L<dir>/lib. musl, the
+# default, is for drakkar-host; gnu, in .build/ghostty-vt/<arch>-gnu, for the host's tests on a glibc
+# toolchain (its check is built, not run: the build runs on Alpine).
 # Docker's layer cache keys the build on the archive, Zig and flags, so a second run takes seconds.
 set -eu
 
@@ -31,13 +33,21 @@ ALPINE_IMAGE=alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51
 case "${1:-}" in
   aarch64 | x86_64) ARCH=$1 ;;
   *)
-    echo "usage: $0 <aarch64|x86_64>" >&2
+    echo "usage: $0 <aarch64|x86_64> [musl|gnu]" >&2
+    exit 2
+    ;;
+esac
+case "${2:-musl}" in
+  musl) LIBC=musl STATIC=-static SUFFIX= ;;
+  gnu) LIBC=gnu STATIC= SUFFIX=-gnu ;;
+  *)
+    echo "usage: $0 <aarch64|x86_64> [musl|gnu]" >&2
     exit 2
     ;;
 esac
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-OUT=$ROOT/.build/ghostty-vt/$ARCH
+OUT=$ROOT/.build/ghostty-vt/$ARCH$SUFFIX
 CACHE=${DRAKKAR_CACHE:-$HOME/.cache/drakkar}
 case "$(uname -m)" in
   arm64 | aarch64) NATIVE=aarch64 ;;
@@ -66,9 +76,10 @@ fi
 # Assembled next to its final place and renamed: an interrupted build never passes for a finished one.
 rm -rf "$OUT.partial"
 docker build \
-  --build-arg TARGET="$ARCH-linux-musl" \
+  --build-arg TARGET="$ARCH-linux-$LIBC" \
+  --build-arg STATIC="$STATIC" \
   --build-arg ZIG_BUILD_FLAGS="$ZIG_BUILD_FLAGS" \
-  --build-arg RUN_CHECK="$([ "$ARCH" = "$NATIVE" ] && echo 1 || echo 0)" \
+  --build-arg RUN_CHECK="$([ "$ARCH" = "$NATIVE" ] && [ "$LIBC" = musl ] && echo 1 || echo 0)" \
   --output type=local,dest="$OUT.partial" \
   -f - "$CONTEXT" <<EOF
 ARG BUILDARCH
@@ -88,7 +99,7 @@ ARG ZIG_BUILD_FLAGS
 RUN --mount=type=cache,target=/root/.cache/zig cd /src/ghostty-$GHOSTTY_VT_COMMIT \\
   && /zig/zig build \$ZIG_BUILD_FLAGS -Dtarget=\$TARGET --prefix /out \\
   && rm -rf /out/lib/*.so* /out/lib/pkgconfig /out/lib/cmake /out/share
-# A static musl executable that feeds a terminal VT and formats it back with the snapshot's options:
+# An executable, static for musl, that feeds a terminal VT and formats it back with the snapshot's options:
 # the archive links on its own, and the formatter restores the text and the modes.
 COPY <<'CHECK' /check.c
 #include <ghostty/vt.h>
@@ -119,7 +130,8 @@ int main(void) {
 }
 CHECK
 ARG RUN_CHECK
-RUN /zig/zig cc -target \$TARGET -static -O2 -I/out/include -o /check /check.c /out/lib/libghostty-vt.a \\
+ARG STATIC
+RUN /zig/zig cc -target \$TARGET \$STATIC -O2 -I/out/include -o /check /check.c /out/lib/libghostty-vt.a \\
   && if [ "\$RUN_CHECK" = 1 ]; then /check; fi
 
 FROM scratch
@@ -127,4 +139,4 @@ COPY --from=build /out /
 EOF
 rm -rf "$OUT"
 mv "$OUT.partial" "$OUT"
-echo "libghostty-vt $GHOSTTY_VT_COMMIT for $ARCH-linux-musl: $OUT ($(wc -c <"$OUT/lib/libghostty-vt.a" | tr -d ' ') bytes)"
+echo "libghostty-vt $GHOSTTY_VT_COMMIT for $ARCH-linux-$LIBC: $OUT ($(wc -c <"$OUT/lib/libghostty-vt.a" | tr -d ' ') bytes)"

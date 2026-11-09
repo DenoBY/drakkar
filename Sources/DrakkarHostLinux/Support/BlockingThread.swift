@@ -19,3 +19,25 @@ enum BlockingThread {
         Task { _ = await run(body) }
     }
 }
+
+/// One thread of its own for a run of blocking calls in order, such as the writes to a terminal: cheaper than a
+/// thread a call, and a call waits for the one before it.
+final class BlockingLane: Sendable {
+    private let pool = NIOThreadPool(numberOfThreads: 1)
+
+    init() {
+        pool.start()
+    }
+
+    /// Runs `body` on the lane's thread after what was asked of it before.
+    ///
+    /// - Returns: What `body` returns, `nil` once the lane is shut down.
+    func run<T: Sendable>(_ body: @escaping @Sendable () -> T) async -> T? {
+        try? await pool.runIfActive(body)
+    }
+
+    /// Lets the thread go once what it runs ends.
+    func shutDown() async {
+        try? await pool.shutdownGracefully()
+    }
+}

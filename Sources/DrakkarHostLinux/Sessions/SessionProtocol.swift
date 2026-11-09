@@ -52,3 +52,17 @@ extension RPCMethod where Params == SessionHelloParams, Result == SessionHello {
     /// The handshake on a session's socket.
     static var sessionHello: Self { Self("session.hello", changesState: false) }
 }
+
+// Besides its handshake and `session.resync`, a session answers the `terminal.*` calls of its own terminal as a
+// host does: `attach`, `detach`, `resize` and `close`; the daemon passes a client's on.
+
+/// The params of `session.resync`.
+struct SessionResyncParams: Codable, Sendable {
+    /// The stream of `terminal.attach` whose client is behind.
+    var streamId: UInt32
+}
+
+extension RPCMethod where Params == SessionResyncParams, Result == Empty {
+    /// Sends a stream a snapshot of a new epoch: its client's queue on the daemon's connection dropped output.
+    static var sessionResync: Self { Self("session.resync", changesState: false) }
+}

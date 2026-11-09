@@ -1,0 +1,95 @@
+#include "CDrakkarPTY.h"
+
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <spawn.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <termios.h>
+#include <unistd.h>
+
+static int add_stdio(posix_spawn_file_actions_t *actions, int target, int fd, int flags) {
+  if (fd < 0) return posix_spawn_file_actions_addopen(actions, target, "/dev/null", flags, 0);
+  return posix_spawn_file_actions_adddup2(actions, fd, target);
+}
+
+int drakkar_spawn(const drakkar_spawn_request *request, pid_t *pid) {
+  posix_spawn_file_actions_t actions;
+  int status = posix_spawn_file_actions_init(&actions);
+  if (status != 0) return status;
+  posix_spawnattr_t attributes;
+  status = posix_spawnattr_init(&attributes);
+  if (status != 0) {
+    posix_spawn_file_actions_destroy(&actions);
+    return status;
+  }
+  if (request->terminal != NULL) {
+    // Opened without O_NOCTTY by the leader of a new session, the terminal becomes its controlling one.
+    status = posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, request->terminal, O_RDWR, 0);
+    if (status == 0) status = posix_spawn_file_actions_adddup2(&actions, STDIN_FILENO, STDOUT_FILENO);
+    if (status == 0) status = posix_spawn_file_actions_adddup2(&actions, STDIN_FILENO, STDERR_FILENO);
+  } else {
+    status = add_stdio(&actions, STDIN_FILENO, request->stdin_fd, O_RDONLY);
+    if (status == 0) status = add_stdio(&actions, STDOUT_FILENO, request->stdout_fd, O_WRONLY);
+    if (status == 0) status = add_stdio(&actions, STDERR_FILENO, request->stderr_fd, O_WRONLY);
+  }
+  if (status == 0 && request->directory != NULL) {
+    status = posix_spawn_file_actions_addchdir_np(&actions, request->directory);
+  }
+  // The threads of Swift's runtime block most signals and a child inherits the mask of the thread that starts
+  // it; what the host handles or ignores goes back to its default too.
+  sigset_t defaults;
+  sigfillset(&defaults);
+  sigdelset(&defaults, SIGKILL);
+  sigdelset(&defaults, SIGSTOP);
+  sigset_t unblocked;
+  sigemptyset(&unblocked);
+  short flags = POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK;
+  if (request->new_session) {
+    flags |= POSIX_SPAWN_SETSID;
+  } else if (request->new_group) {
+    flags |= POSIX_SPAWN_SETPGROUP;
+    if (status == 0) status = posix_spawnattr_setpgroup(&attributes, 0);
+  }
+  if (status == 0) status = posix_spawnattr_setsigdefault(&attributes, &defaults);
+  if (status == 0) status = posix_spawnattr_setsigmask(&attributes, &unblocked);
+  if (status == 0) status = posix_spawnattr_setflags(&attributes, flags);
+  if (status == 0) {
+    status = request->search_path
+                 ? posix_spawnp(pid, request->program, &actions, &attributes, request->argv, request->envp)
+                 : posix_spawn(pid, request->program, &actions, &attributes, request->argv, request->envp);
+  }
+  posix_spawnattr_destroy(&attributes);
+  posix_spawn_file_actions_destroy(&actions);
+  return status;
+}
+
+int drakkar_pty_open(unsigned short cols, unsigned short rows, int *controller, char *terminal, size_t size) {
+  int fd = posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
+  if (fd < 0) return errno;
+  if (grantpt(fd) != 0 || unlockpt(fd) != 0) {
+    int error = errno;
+    close(fd);
+    return error;
+  }
+  int error = ptsname_r(fd, terminal, size);
+  if (error != 0) {
+    close(fd);
+    return error;
+  }
+  struct winsize window = {.ws_row = rows, .ws_col = cols};
+  if (ioctl(fd, TIOCSWINSZ, &window) != 0) {
+    error = errno;
+    close(fd);
+    return error;
+  }
+  *controller = fd;
+  return 0;
+}
+
+int drakkar_pty_resize(int controller, unsigned short cols, unsigned short rows) {
+  struct winsize window = {.ws_row = rows, .ws_col = cols};
+  return ioctl(controller, TIOCSWINSZ, &window) == 0 ? 0 : errno;
+}

@@ -7,6 +7,8 @@
 #   DRAKKAR_HOST_BUILD  the build the binary reports and a Mac matches exactly; by default
 #                       0.0.0+<commit>, with .dirty for uncommitted changes
 #   DRAKKAR_HOST_OUT    the folder the binary goes to; build/host by default
+#   DRAKKAR_GHOSTTY_VT  the folder of libghostty-vt for the architecture (lib/, include/); by default
+#                       .build/ghostty-vt/<arch>, which on macOS Scripts/build_ghostty_vt.sh makes first
 #
 # The build runs on Linux, in swift:<version>-noble with the Static Linux SDK of the same version, with the
 # package versions Package.resolved pins. On macOS the script runs itself in that image in Docker: built from
@@ -59,13 +61,18 @@ if [ "$(uname -s)" = Darwin ]; then
     mkdir -p "$out"
     out=$(cd "$out" && pwd)
     volume="drakkar-host-build-$(printf '%s' "$PWD" | shasum -a 256 | cut -c1-12)"
+    vt=${DRAKKAR_GHOSTTY_VT:-}
+    if [ -z "$vt" ]; then
+        sh Scripts/build_ghostty_vt.sh "$arch" >&2
+        vt=$PWD/.build/ghostty-vt/$arch
+    fi
     # A proxy of this Mac goes into the container by name only: its value stays out of the command line.
     # The lock keeps two builds of this checkout, of either CPU, from sharing its volume at once.
     exec docker run --rm \
         -e HTTPS_PROXY -e HTTP_PROXY -e NO_PROXY -e https_proxy -e http_proxy -e no_proxy \
         -e DRAKKAR_HOST_BUILD="$DRAKKAR_HOST_BUILD" -e DRAKKAR_HOST_WORK=/work -e DRAKKAR_HOST_OUT=/out \
-        -e DRAKKAR_HOST_SDKS=/sdk \
-        -v "$PWD":/repo:ro -v "$volume":/work -v drakkar-host-sdk:/sdk -v "$out":/out \
+        -e DRAKKAR_HOST_SDKS=/sdk -e DRAKKAR_GHOSTTY_VT=/ghostty-vt \
+        -v "$PWD":/repo:ro -v "$volume":/work -v drakkar-host-sdk:/sdk -v "$out":/out -v "$vt":/ghostty-vt:ro \
         "$SWIFT_IMAGE" flock /work/.lock sh /repo/Scripts/build_host.sh "$arch"
 fi
 
@@ -94,6 +101,12 @@ else
 fi
 sdks="$*"
 
+vt=${DRAKKAR_GHOSTTY_VT:-$PWD/.build/ghostty-vt/$arch}
+if [ ! -f "$vt/lib/libghostty-vt.a" ]; then
+    echo "No libghostty-vt in $vt: Scripts/build_ghostty_vt.sh $arch makes it." >&2
+    exit 1
+fi
+
 work=${DRAKKAR_HOST_WORK:-.build/host}/$arch
 out=${DRAKKAR_HOST_OUT:-build/host}
 mkdir -p "$work/src" "$out"
@@ -109,7 +122,7 @@ scratch="$work/scratch"
 # $sdks is unquoted: it is empty or a flag and a path without spaces.
 set -- --package-path "$work/src" --scratch-path "$scratch" -c release --swift-sdk "$arch-swift-linux-musl" \
     $sdks --force-resolved-versions --explicit-target-dependency-import-check error \
-    --product drakkar-host -Xswiftc -Osize
+    --product drakkar-host -Xswiftc -Osize -Xcc -I"$vt/include" -Xlinker -L"$vt/lib"
 swift build "$@"
 binary="$(swift build "$@" --show-bin-path)/drakkar-host"
 

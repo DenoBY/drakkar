@@ -1,3 +1,5 @@
+import CDrakkarPTY
+
 #if canImport(FoundationEssentials)
     import FoundationEssentials
 #else
@@ -11,6 +13,21 @@
 
 /// Starts programs with `posix_spawn`: Swift must not call `fork()`.
 package enum Spawn {
+    /// How a program starts besides its arguments and environment.
+    struct Options {
+        /// The folder it starts in, `nil` for the host's.
+        var directory: String?
+        /// The descriptors that become its stdin, stdout and stderr, `nil` for `/dev/null`.
+        var stdin: Int32?
+        var stdout: Int32?
+        var stderr: Int32?
+        /// The path of a pseudo-terminal's other end: the program, in a session of its own, gets it as its stdio
+        /// and controlling terminal.
+        var terminal: String?
+        /// A process group of its own, which a stop of the whole group reaches.
+        var ownGroup = false
+    }
+
     /// Starts a program with stdin, stdout and stderr on `/dev/null`, the signals the host handles or ignores
     /// back to their defaults, and none blocked.
     ///
@@ -23,38 +40,38 @@ package enum Spawn {
     /// - Returns: The child's pid.
     /// - Throws: `SystemError` when the program cannot be started.
     package static func start(_ arguments: [String], environment: [String]? = nil) throws(SystemError) -> pid_t {
+        try start(arguments, environment: environment, options: Options())
+    }
+
+    /// Starts a program as ``start(_:environment:)`` does, with its own folder, stdio and process group.
+    static func start(_ arguments: [String], environment: [String]?, options: Options) throws(SystemError) -> pid_t {
         guard let program = arguments.first else { throw SystemError("posix_spawn", path: nil, reason: "no program") }
-        var actions = posix_spawn_file_actions_t()
-        posix_spawn_file_actions_init(&actions)
-        defer { posix_spawn_file_actions_destroy(&actions) }
-        posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)
-        posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0)
-        posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0)
-        var attributes = posix_spawnattr_t()
-        posix_spawnattr_init(&attributes)
-        defer { posix_spawnattr_destroy(&attributes) }
-        var defaults = sigset_t()
-        sigemptyset(&defaults)
-        for number in [SIGPIPE, SIGHUP, SIGTERM, SIGINT] { sigaddset(&defaults, number) }
-        posix_spawnattr_setsigdefault(&attributes, &defaults)
-        // The threads Swift's runtime and Dispatch run on block most signals, and a child inherits the mask of
-        // the thread that starts it: a program started so would never see SIGTERM or SIGHUP.
-        var unblocked = sigset_t()
-        sigemptyset(&unblocked)
-        posix_spawnattr_setsigmask(&attributes, &unblocked)
-        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETSIGMASK))
         let environment = environment ?? ProcessInfo.processInfo.environment.map { "\($0.key)=\($0.value)" }
         let argv = arguments.map { strdup($0) } + [nil]
         let envp = environment.map { strdup($0) } + [nil]
+        let path = strdup(program)
+        let directory = options.directory.map { strdup($0) }
+        let terminal = options.terminal.map { strdup($0) }
         defer {
-            for pointer in argv + envp { free(pointer) }
+            for pointer in argv + envp + [path, directory ?? nil, terminal ?? nil] { free(pointer) }
         }
         var pid: pid_t = 0
         let status = argv.withUnsafeBufferPointer { argv in
             envp.withUnsafeBufferPointer { envp in
-                program.hasPrefix("/")
-                    ? posix_spawn(&pid, program, &actions, &attributes, argv.baseAddress, envp.baseAddress)
-                    : posix_spawnp(&pid, program, &actions, &attributes, argv.baseAddress, envp.baseAddress)
+                var request = drakkar_spawn_request(
+                    program: path,
+                    argv: argv.baseAddress,
+                    envp: envp.baseAddress,
+                    directory: directory.flatMap { UnsafePointer($0) },
+                    stdin_fd: options.stdin ?? -1,
+                    stdout_fd: options.stdout ?? -1,
+                    stderr_fd: options.stderr ?? -1,
+                    terminal: terminal.flatMap { UnsafePointer($0) },
+                    new_session: options.terminal == nil ? 0 : 1,
+                    new_group: options.ownGroup ? 1 : 0,
+                    search_path: program.hasPrefix("/") ? 0 : 1
+                )
+                return drakkar_spawn(&request, &pid)
             }
         }
         guard status == 0 else { throw SystemError("posix_spawn", path: program, code: status) }
