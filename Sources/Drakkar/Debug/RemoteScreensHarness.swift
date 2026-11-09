@@ -79,11 +79,11 @@ final class RemoteScreensHarness {
         held.append(sessions)
     }
 
-    /// Sessions of all machines: two of docs-update's sessions on dev-1, two on home-server, offline;
+    /// Sessions of all machines: two of the sample sessions on dev-1, two on home-server, offline;
     /// remote-sessions-filter lists home-server's, remote-sessions-loading dev-3's while they load.
     func showSessions(of project: ProjectStore) {
-        for index in [1, 2] { marks.places[.session("row-menu-\(index)")] = "dev-1" }
-        for index in [4, 5] { marks.places[.session("row-menu-\(index)")] = "home-server" }
+        for index in [1, 2] { marks.places[.session("\(index)")] = "dev-1" }
+        for index in [4, 5] { marks.places[.session("\(index)")] = "home-server" }
         switch state {
         case "remote-sessions-filter": marks.filters[.sessions] = "home-server"
         case "remote-sessions-loading":

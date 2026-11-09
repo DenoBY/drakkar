@@ -85,7 +85,7 @@ final class WindowHarness {
             thisMac: thisMac.client,
             withCopies: state.hasPrefix("worktrees") || state == "tabrows-copies",
             manyCopies: manyCopies,
-            withSessions: state.hasPrefix("rowmenu") || state.hasPrefix("remote-sessions"),
+            withSessions: state.hasPrefix("rowmenu"),
             realCommandLines: state == "closepane-live",
             asksFirstWorkspaceSetup: state == "setupquestion",
             visibleToGit: Self.visibleToGit(in: state),
