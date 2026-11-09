@@ -69,12 +69,17 @@ package struct ProjectPreferencesChange: Codable, Sendable, Hashable {
     /// Returns `entries` with the change laid over the project's: the entry goes last, as an entry kept
     /// does, and one left with nothing in it is gone.
     ///
-    /// - Parameter entries: The entries as the host keeps them.
+    /// - Parameters:
+    ///   - entries: The entries as the host keeps them.
+    ///   - key: The project a root names: entries whose roots have one key are one project's.
     /// - Returns: The new entries.
     /// - Throws: When the changed entry does not decode.
-    package func applied(to entries: [ProjectPreferences]) throws -> [ProjectPreferences] {
-        let key = Self.key(of: root)
-        var fields = try entries.last { Self.key(of: $0.root) == key }.map(Self.fields(of:)) ?? [:]
+    package func applied(
+        to entries: [ProjectPreferences],
+        key: (URL) -> String = Self.key(of:)
+    ) throws -> [ProjectPreferences] {
+        let project = key(root)
+        var fields = try entries.last { key($0.root) == project }.map(Self.fields(of:)) ?? [:]
         for name in removed { fields[name] = nil }
         fields.merge(values) { _, new in new }
         fields["root"] = try Self.fields(of: ProjectPreferences(root: root))["root"]
@@ -82,7 +87,7 @@ package struct ProjectPreferencesChange: Codable, Sendable, Hashable {
             ProjectPreferences.self,
             from: JSONEncoder().encode(JSONValue.object(fields))
         )
-        var entries = entries.filter { Self.key(of: $0.root) != key }
+        var entries = entries.filter { key($0.root) != project }
         if !entry.isEmpty { entries.append(entry) }
         return entries
     }
@@ -94,8 +99,8 @@ package struct ProjectPreferencesChange: Codable, Sendable, Hashable {
         return fields
     }
 
-    /// The root's path without a trailing slash: one project however its root was written.
-    private static func key(of root: URL) -> String {
+    /// The root's path without a trailing slash: one project however the slash was written.
+    package static func key(of root: URL) -> String {
         let path = root.path(percentEncoded: false)
         return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }

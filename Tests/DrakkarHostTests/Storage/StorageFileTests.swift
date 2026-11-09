@@ -6,7 +6,7 @@ import Testing
 
 /// The host's backlogs and Review notes on disk: the files the app wrote before read and written the same, through
 /// this Mac's client, and what the host does with a broken file or one of a newer build.
-@Suite("Host storage on disk", .serialized)
+@Suite("Host storage on disk", .serialized, .hangGuard)
 struct StorageFileTests {
     /// A host keeping its data in a temporary folder, and a client of it.
     private struct Disk {
@@ -29,6 +29,7 @@ struct StorageFileTests {
 
         var backlog: HostBacklogStorage { HostBacklogStorage(client: client, delay: .zero) }
         var notes: HostReviewNotesStore { HostReviewNotesStore(client: client, delay: .zero) }
+        var preferences: HostProjectPreferences { HostProjectPreferences(client: client, delay: .zero) }
 
         /// The project's file in `name`.
         func file(in name: String) -> URL {
@@ -169,6 +170,30 @@ struct StorageFileTests {
         notes.keep(Self.changed([:]), project: Self.project, previous: [:])
         await notes.flush()
         #expect(try disk.text(in: "review-notes") == newer)
+    }
+
+    @Test("Settings kept under a link to a project's folder and under its real path are the one project's entry")
+    func preferencesOfOneFolderUnderTwoPaths() async throws {
+        let disk = try await Disk()
+        defer { disk.remove() }
+        // The temporary folder is under `/var`, which macOS links into `/private`.
+        let real = disk.folder.appending(path: "sundial", directoryHint: .isDirectory)
+        let link = disk.folder.appending(path: "link", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+        let preferences = disk.preferences
+        var branch = ProjectPreferences(root: link)
+        branch.lastBranchType = "fix"
+        preferences.keep(branch, previous: ProjectPreferences(root: link))
+        var favourites = ProjectPreferences(root: real)
+        favourites.favouritesOnly = true
+        preferences.keep(favourites, previous: ProjectPreferences(root: real))
+        await preferences.flush()
+
+        let kept = await preferences.load()
+        #expect(kept.count == 1)
+        #expect(kept.first?.lastBranchType == "fix")
+        #expect(kept.first?.favouritesOnly == true)
     }
 
     /// The change the samples were changed with: a note added and the first removed, a draft added and one
