@@ -121,7 +121,7 @@ package protocol MoveSheetModel: AnyObject, Observable {
     func press(_ action: MoveSheetAction)
 }
 
-/// Sizes of the move sheets: 560 wide, lines 30 tall in a framed list, steps 26 tall.
+/// Sizes of the move sheets: 560 wide, lines 32 tall in a framed list, steps 28 tall.
 enum MoveSheetMetrics {
     static let width = Scale.length(560)
     static let lineHeight = Scale.length(32)
@@ -350,7 +350,7 @@ extension MachineCard {
     static func move<Model: MoveSheetModel>(_ model: Model) -> MachineCard {
         let card = MachineCard(width: MoveSheetMetrics.width) { AnyView(MoveSheetView(model: model)) }
         card.onCancel = {
-            let escape = model.sheet.buttons.first { $0.action == .cancel || $0.action == .close }
+            let escape = model.sheet.buttons.first { ($0.action == .cancel || $0.action == .close) && $0.isEnabled }
             if let escape { model.press(escape.action) }
         }
         return card

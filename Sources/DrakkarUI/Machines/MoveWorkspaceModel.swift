@@ -158,6 +158,7 @@ package final class MoveWorkspaceModel: MoveSheetModel {
 
     // MARK: - What the connection tells
 
+    /// A step began, its share done when it sends bytes: the steps before it are done.
     package func started(_ step: MoveStep, share: Double = 0) {
         lostAt = nil
         progress[step] = .running(share)
@@ -166,6 +167,7 @@ package final class MoveWorkspaceModel: MoveSheetModel {
         }
     }
 
+    /// A step ended well.
     package func finished(_ step: MoveStep) {
         progress[step] = .done
     }
@@ -176,17 +178,20 @@ package final class MoveWorkspaceModel: MoveSheetModel {
         progress[.send] = .interrupted("reconnecting…")
     }
 
+    /// A step failed and the move was taken back: why, and what the machine printed.
     package func failed(_ step: MoveStep, reason: String, output: String? = nil) {
         progress[step] = .failed("")
         // The steps it did not reach do not show after the rollback.
         stage = .failed(step, reason: reason, output: output)
     }
 
+    /// The workspace is on the target, its source cleaned up.
     package func moved() {
         for step in steps { progress[step] = .done }
         stage = .done
     }
 
+    /// The workspace is on the target, but the source could not clean up its copy: why.
     package func movedButKept(_ error: String) {
         for step in steps where step != .cleanUp { progress[step] = .done }
         progress[.cleanUp] = .interrupted("kept")
@@ -195,16 +200,13 @@ package final class MoveWorkspaceModel: MoveSheetModel {
 
     // MARK: - The sheet
 
+    /// A button, link or tick of the sheet.
     package func press(_ action: MoveSheetAction) {
         switch action {
         case .confirm:
-            guard facts.blocker == nil else { return }
-            stage = .moving
-            progress = [:]
-            mover.move(stopAgent: facts.agentWorking, runSetup: runSetup && facts.setup != nil)
+            start()
         case .cancel:
-            if stage == .moving { mover.cancel() }
-            onClose()
+            cancel()
         case .close:
             onClose()
         case .retry:
@@ -220,6 +222,22 @@ package final class MoveWorkspaceModel: MoveSheetModel {
         }
     }
 
+    /// Move, unless only the user can solve what stops it.
+    private func start() {
+        guard facts.blocker == nil else { return }
+        stage = .moving
+        progress = [:]
+        mover.move(stopAgent: facts.agentWorking, runSetup: runSetup && facts.setup != nil)
+    }
+
+    /// Cancel: the move is taken back before Switch; after it the workspace is on the target, and nothing is.
+    private func cancel() {
+        guard progress[.switchOver] != .done else { return }
+        if stage == .moving { mover.cancel() }
+        onClose()
+    }
+
+    /// What the sheet shows at the stage the move is at.
     package var sheet: MoveSheet {
         var sheet = MoveSheet(title: "Move \(facts.workspace)", route: "\(facts.from) → \(facts.to)")
         switch stage {

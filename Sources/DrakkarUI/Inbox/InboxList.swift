@@ -161,7 +161,7 @@ final class InboxListColumn: Surface {
                 selected: machines.filter(.inbox),
                 allTitle: "Any"
             ) { [weak machines] name in machines?.setFilter(.inbox, to: name) },
-            width: MachineFilterMenu.width
+            width: MachineMetrics.filterMenuWidth
         )
         machineMenu = menu
         let anchor = machineChip.convert(machineChip.bounds, to: nil)

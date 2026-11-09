@@ -102,6 +102,12 @@ struct MachineSheetsTests {
         #expect(model.sheet.note == "The move continues from 62% when dev-1 is back. Nothing changed on This Mac.")
         model.finished(.switchOver)
         #expect(model.sheet.buttons.first?.isEnabled == false)
+        // After Switch nothing is taken back, Esc included.
+        var closed = false
+        model.onClose = { closed = true }
+        model.press(.cancel)
+        #expect(!closed)
+        #expect(!recorder.asked.contains("cancel"))
     }
 
     @Test func aFailureShowsOnlyTheStepsItReachedAndWhatStays() {

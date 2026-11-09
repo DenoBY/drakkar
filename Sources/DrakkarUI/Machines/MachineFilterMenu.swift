@@ -3,8 +3,6 @@ import DrakkarCore
 
 /// The menu of a Machine filter chip: every machine, then each one that holds something, with its count.
 enum MachineFilterMenu {
-    static let width = Scale.length(240)
-
     /// `✓ All machines  22`, `This Mac  12`, `dev-1  7`, `home-server  3 · offline`.
     @MainActor
     static func entries(

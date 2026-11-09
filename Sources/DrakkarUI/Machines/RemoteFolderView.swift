@@ -93,12 +93,14 @@ package final class RemoteFolderModel {
         browser.list(path, on: machine)
     }
 
+    /// Picks another server and lists the path there.
     package func pick(machine name: String) {
         guard name != machine else { return }
         machine = name
         load()
     }
 
+    /// What the server answered of the folder listed.
     package func listed(_ listing: RemoteListing) {
         self.listing = listing
     }
@@ -159,24 +161,27 @@ package final class RemoteFolderModel {
         return false
     }
 
+    /// Open: the folder as a project on the machine.
     package func open() {
         guard canOpen else { return }
         browser.open(target, on: machine)
         onClose()
     }
 
+    /// Adds the folder as the place on the machine of the project with the same origin.
     package func addToMatch() {
         guard let match else { return }
         browser.addAsPlace(of: match.project, target, on: machine)
         onClose()
     }
 
+    /// Reconnect of a machine that does not answer.
     package func reconnect() {
         browser.reconnect(machine)
     }
 }
 
-/// Sizes of Open folder on a server: 620 wide, the machine field 170, rows 30, the list at most ten rows.
+/// Sizes of Open folder on a server: 620 wide, the machine field 170, rows 30, the list eight rows tall.
 enum RemoteFolderMetrics {
     static let width = Scale.length(620)
     static let machineWidth = Scale.length(170)

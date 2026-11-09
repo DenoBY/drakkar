@@ -41,6 +41,8 @@ enum MachineMetrics {
     static let bannerGap = Scale.length(6)
     /// Move to › with a machine and its project's folder.
     static let moveMenuWidth = Scale.length(280)
+    /// A Machine filter's menu and the Scratch window's machine menu.
+    static let filterMenuWidth = Scale.length(240)
 }
 
 extension MachineTone {

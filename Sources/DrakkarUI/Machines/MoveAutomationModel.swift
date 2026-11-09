@@ -61,6 +61,7 @@ package final class MoveAutomationModel: MoveSheetModel {
         self.mover = mover
     }
 
+    /// The steps the move takes, waiting for a run and the clone only when they are needed.
     package var steps: [AutomationMoveStep] {
         var steps: [AutomationMoveStep] = []
         if facts.runningSince != nil { steps.append(.waitForRun) }
@@ -68,11 +69,13 @@ package final class MoveAutomationModel: MoveSheetModel {
         return steps + [.send, .importing, .deleteOnSource]
     }
 
+    /// A step began: the steps before it are done.
     package func started(_ step: AutomationMoveStep) {
         progress[step] = .running(0)
         for earlier in steps.prefix(while: { $0 != step }) { progress[earlier] = .done }
     }
 
+    /// The move failed and nothing changed: why.
     package func failed(_ reason: String) {
         stage = .failed(reason)
     }
@@ -82,6 +85,7 @@ package final class MoveAutomationModel: MoveSheetModel {
         onClose()
     }
 
+    /// A button or link of the sheet.
     package func press(_ action: MoveSheetAction) {
         switch action {
         case .confirm, .retry:
@@ -103,6 +107,7 @@ package final class MoveAutomationModel: MoveSheetModel {
         }
     }
 
+    /// What the sheet shows at the stage the move is at.
     package var sheet: MoveSheet {
         var sheet = MoveSheet(title: "Move \(facts.automation)", route: "\(facts.from) → \(facts.to)")
         sheet.intro =

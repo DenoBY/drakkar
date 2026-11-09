@@ -3,7 +3,7 @@ import Foundation
 /// Why this Mac is kept awake now or not, as its host's `AwakeStatus` tells it, with the servers' agents beside:
 /// the line `Now: …` under Keep this Mac awake in Settings › General.
 package struct AwakeNow: Hashable, Sendable {
-    /// What closing the lid does, as the check on a MacBook found (phase 5).
+    /// What closing the lid does, as a check on a MacBook found.
     package enum Lid: Hashable, Sendable {
         /// Closing the lid sleeps the Mac anyway.
         case sleeps

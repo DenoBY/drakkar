@@ -99,6 +99,7 @@ package final class AddToMachineModel {
         return "A folder of several repositories is added as a folder on \(machine) for now."
     }
 
+    /// Picks a way; a folder is checked at once, a way the place cannot take is not picked.
     package func pick(_ way: AddWay) {
         guard reasonOff(way) == nil else { return }
         self.way = way
@@ -123,12 +124,14 @@ package final class AddToMachineModel {
         }
     }
 
+    /// True while the button may add: a path, and for a folder its check passed.
     package var canConfirm: Bool {
         guard stage == .choose, folderWithoutGit == nil, !path.isEmpty else { return false }
         if way == .folder { return folderCheck != nil && problem == nil }
         return true
     }
 
+    /// The button: adds the place by the way picked, or opens New workspace once it is there.
     package func confirm() {
         switch stage {
         case .choose:
@@ -153,8 +156,11 @@ package final class AddToMachineModel {
         onClose()
     }
 
+    /// Choose…: picks the folder on the machine.
     package func chooseFolder() { adder.chooseFolder() }
+    /// Set up git access…: the machine's key for its hostings.
     package func setUpGitAccess() { adder.setUpGitAccess() }
+    /// git init…: makes a repository of the folder without git.
     package func initializeGit() { adder.initializeGit() }
 
     /// Send from this Mac instead, after origin could not be reached.
@@ -164,6 +170,7 @@ package final class AddToMachineModel {
 
     // MARK: - What the connection tells
 
+    /// The clone's share done and git's progress line, as the machine reports them.
     package func cloned(_ share: Double, _ line: String) {
         stage = .cloning(share, line)
     }
@@ -199,11 +206,13 @@ package final class AddToMachineModel {
         folderCheck = found
     }
 
+    /// The way failed: the choice comes back with the reason.
     package func failed(_ problem: AddProblem) {
         self.problem = problem
         stage = .choose
     }
 
+    /// The machine has the place: its folder and its head, such as `main at a41c9e2`.
     package func added(path: String, head: String) {
         stage = .done(path: path, head: head)
     }
@@ -216,6 +225,7 @@ package final class AddToMachineModel {
         return origin.map { "origin \($0)" } ?? ""
     }
 
+    /// The footer's keys in the stage the card is at.
     package var hints: [KeyHint] {
         switch stage {
         case .choose:

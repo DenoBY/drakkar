@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// The machines automations run on (phase 3): Where to run, the label in the tree, the move to another machine, the
+/// The machines automations run on: Where to run, the label in the tree, the move to another machine, the
 /// machine without a sandbox, the offline one whose automations are read-only.
 ///
 /// Without a server there is no Where to run, and every automation runs on this Mac as before.

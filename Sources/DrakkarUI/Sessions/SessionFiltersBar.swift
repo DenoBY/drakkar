@@ -112,7 +112,7 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
                 selected: machines.filter(.sessions),
                 allTitle: "All machines"
             ) { [weak machines] name in machines?.setFilter(.sessions, to: name) },
-            width: MachineFilterMenu.width
+            width: MachineMetrics.filterMenuWidth
         )
         machineMenu = menu
         let anchor = machine.convert(machine.bounds, to: nil)

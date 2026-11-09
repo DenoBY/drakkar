@@ -137,7 +137,7 @@ package struct MachineProblem: Hashable, Sendable {
 /// What lives on which machine in the project window's mixed lists, and how each machine is reached: the labels
 /// after names, the machine filters, the offline and lost states.
 ///
-/// The connection (2.7) fills it from the machines' hosts; without it, or without a server, nothing shows a machine.
+/// The connection fills it from the machines' hosts; without it, or without a server, nothing shows a machine.
 @Observable
 @MainActor
 package final class MachineMarks {

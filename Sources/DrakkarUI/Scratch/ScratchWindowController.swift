@@ -71,7 +71,7 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
 
     // MARK: - Render
 
-    /// The machine of the session (П3): the header's button, the confirmation, a start that failed there; `nil`
+    /// The machine of the session: the header's button, the confirmation, a start that failed there; `nil`
     /// keeps Scratch on this Mac without a button.
     package var machine: ScratchMachineModel? {
         didSet {
@@ -80,8 +80,8 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         }
     }
 
-    /// The machine's confirmation is up.
-    private var isAskingMachine = false
+    /// The machine whose confirmation is up.
+    private var askedMachine: String?
 
     private func render() {
         showHeader()
@@ -101,19 +101,20 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         header.machine.isHidden = false
         header.machine.show(machine.shown)
         header.needsLayout = true
-        if let asked = machine.asking, !isAskingMachine {
-            isAskingMachine = true
+        // Each machine asked about shows once; one asked again after its confirmation went shows anew.
+        if let asked = machine.asking, asked != askedMachine {
+            askedMachine = asked
             confirm(
                 title: "Start a new session on \(asked)?",
                 consequence: "This agent stops. Its session stays in the history, and you can resume it on "
                     + "\(machine.current).",
                 action: "Start on \(asked)",
                 cancel: { [weak self] in
-                    self?.isAskingMachine = false
+                    self?.askedMachine = nil
                     machine.cancelAsk()
                 },
                 run: { [weak self] in
-                    self?.isAskingMachine = false
+                    self?.askedMachine = nil
                     machine.confirm()
                 }
             )
@@ -135,7 +136,7 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
             return .item(item)
         }
         button.isOn = true
-        PopupMenu(entries, width: MachineFilterMenu.width).show(
+        PopupMenu(entries, width: MachineMetrics.filterMenuWidth).show(
             in: window,
             anchor: button.convert(button.bounds, to: nil),
             placement: .belowLeading

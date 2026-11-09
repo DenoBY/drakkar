@@ -17,8 +17,7 @@ import Foundation
 /// (with `attach` found), `unfold`, `continue` (Continue pressed), `gitlog` (the Git log open
 /// under the list), `stars` (three favourites), `favourites` (the
 /// same with the Favourites toggle on), `nofavourites` (the toggle on, nothing starred), `notices`
-/// (the Session screen at a last turn with a task list, a long output line, peer messages and a recap), `machines`
-/// (sessions of this Mac, dev-1 and home-server offline), `machines-filter`, `machines-loading`, `machines-empty`.
+/// (the Session screen at a last turn with a task list, a long output line, peer messages and a recap).
 ///
 /// `DRAKKAR_SESSIONS_ROOT=<repository>` opens that repository with its real sessions from
 /// `~/.claude/projects` instead; `session` there opens the newest one.
@@ -67,9 +66,7 @@ final class SessionsHarness {
                 ClaudeAdapter(
                     locator: LoginShellClaudeLocator(runner: runner),
                     writeHookFiles: { endpoint in
-                        HookFiles(
-                            settings: try ThisMacHost.writeAgentFiles(for: endpoint, in: support, shim: nil).settings
-                        )
+                        HookFiles(settings: try ThisMacHost.writeAgentFiles(for: endpoint, in: support, shim: nil).settings)
                     },
                     statusLineCommand: homes.ownStatusLine
                 )
@@ -93,7 +90,6 @@ final class SessionsHarness {
         )
         store = AppStore(services: services, thisMac: thisMac)
         hooks.sessions = mode
-        if state.hasPrefix("machines") { mode.machines = Self.machines(for: state) }
         coordinator = WindowCoordinator(
             store: store,
             pool: TerminalPool(app: terminalApp, store: store),
@@ -126,24 +122,6 @@ final class SessionsHarness {
             }
             await self.build()
         }
-    }
-
-    /// Sessions of all machines (screen 9): s2, s5 and s9 on dev-1, s11 and s14 on home-server, offline since 14:02;
-    /// machines-filter lists home-server's, machines-loading dev-1's while they load, machines-empty dev-3's.
-    private static func machines(for state: String) -> MachineMarks {
-        let machines = MachinesHarnessFixture.machines(for: "sessions", projects: URL(filePath: "/"))
-        let marks = MachineMarks(machines: machines)
-        for id in ["s2", "s5", "s9"] { marks.places[.session(id)] = "dev-1" }
-        for id in ["s11", "s14"] { marks.places[.session(id)] = "home-server" }
-        switch state {
-        case "machines-filter": marks.filters[.sessions] = "home-server"
-        case "machines-loading":
-            marks.filters[.sessions] = "dev-3"
-            marks.loading = ["dev-3"]
-        case "machines-empty": marks.filters[.sessions] = "dev-3"
-        default: break
-        }
-        return marks
     }
 
     /// The starred sessions: Fix reattach, TerminalSurface protocol design, Port the session kitten.

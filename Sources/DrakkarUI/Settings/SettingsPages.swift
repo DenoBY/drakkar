@@ -360,7 +360,7 @@ struct SettingsPageView: View {
                 ) { $0.askBeforeClosingWorkingAgent = $1 }
             }
             SettingsGroup(title: "SLEEP") {
-                // Told why the Mac is kept awake now, the switch counts only this Mac's work (phase 5).
+                // Told why the Mac is kept awake now, the switch counts only this Mac's work.
                 if let awake = model.awake {
                     SettingsRow(.sleep, highlighted: lit(.sleep)) {
                         VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {

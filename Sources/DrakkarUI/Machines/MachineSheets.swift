@@ -2,7 +2,7 @@ import AppKit
 import DrakkarState
 import SwiftUI
 
-/// The sheets of a project's machines a window opens, and what the connection (2.7) hands over to fill them.
+/// The sheets of a project's machines a window opens, and what the connection hands over to fill them.
 ///
 /// Every factory answers `nil` until the connection sets it: the item that opens the sheet then does nothing.
 @MainActor

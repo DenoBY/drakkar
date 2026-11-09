@@ -9,7 +9,7 @@ package enum ScratchMachineRequest: Hashable, Sendable {
     case signIn(String)
 }
 
-/// The machine of the Scratch window (П3): the button after its name, the confirmation before another machine, the
+/// The machine of the Scratch window: the button after its name, the confirmation before another machine, the
 /// start that failed there.
 ///
 /// Without a server there is no button and Scratch runs on this Mac, as before.
@@ -38,6 +38,7 @@ package final class ScratchMachineModel {
     /// The button shows only while there is a server to pick.
     package var showsButton: Bool { machines.hasServers }
 
+    /// The machine the header's button shows.
     package var shown: MachineSummary { machines.machine(named: current) ?? machines.thisMac }
 
     /// A machine picked in the menu: at once while nothing runs, after the confirmation otherwise; a machine that does
@@ -51,12 +52,14 @@ package final class ScratchMachineModel {
         }
     }
 
+    /// The confirmation agreed: a new session on the machine it asked about.
     package func confirm() {
         guard let name = asking else { return }
         asking = nil
         start(on: name)
     }
 
+    /// The confirmation cancelled: the session stays where it is.
     package func cancelAsk() {
         asking = nil
     }
@@ -77,6 +80,7 @@ package final class ScratchMachineModel {
         start(on: machines.thisMac.name)
     }
 
+    /// Sign in again… on the machine where claude did not start.
     package func signIn() {
         perform(.signIn(current))
     }

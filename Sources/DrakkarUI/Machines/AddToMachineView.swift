@@ -7,6 +7,9 @@ enum AddToMachineMetrics {
     static let width = Scale.length(600)
     static let optionPadding = Scale.length(10)
     static let labelWidth = Scale.length(56)
+    /// The ring of a way: a thick accent ring when picked, a thin border otherwise.
+    static let radioOn: CGFloat = 4
+    static let radioOff: CGFloat = 1
 }
 
 /// The Add to <machine> card.
@@ -104,7 +107,10 @@ struct AddToMachineView: View {
         let reason = model.reasonOff(way)
         return HStack(alignment: .top, spacing: DesignTokens.Space.s10) {
             Circle()
-                .strokeBorder((isOn ? Theme.Color.accent : Theme.Color.borderControl).color, lineWidth: isOn ? 4 : 1)
+                .strokeBorder(
+                    (isOn ? Theme.Color.accent : Theme.Color.borderControl).color,
+                    lineWidth: isOn ? AddToMachineMetrics.radioOn : AddToMachineMetrics.radioOff
+                )
                 .frame(width: MachineMetrics.check, height: MachineMetrics.check)
                 .padding(.top, DesignTokens.Space.s2)
             VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {

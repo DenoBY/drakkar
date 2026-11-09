@@ -70,6 +70,7 @@ package final class RemoveFromMachineModel {
         return lines
     }
 
+    /// Remove: the place goes to the Trash of its machine, unless workspaces are still there.
     package func confirm() {
         guard reasonOff == nil else { return }
         remove()
