@@ -18,7 +18,8 @@ import Synchronization
 /// close, closepane (Close the pane? over a shell
 /// running `npm run dev`), closepane-live (⌘W on real shells, see `closeLivePanes`), closetab, closetab-two,
 /// closeothers (see `askToCloseTabs`), ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken,
-/// nwname, created, exited (ring-buffer's claude exited with 1), exited-clean (the same with 0), notfound, wserror,
+/// nwname, nw-machines (-menu, -dev, -only: ``MachinesHarnessFixture``), created, exited (ring-buffer's claude
+/// exited with 1), exited-clean (the same with 0), notfound, wserror,
 /// nogit, nogit-init, firstcommit, multi, multi-nw, multi-add, multi-added, multi-branch, multi-log, multi-runsetup,
 /// multi-setupfailed (a folder of several repositories, see `multiRepo(in:)`),
 /// gitlog, gitlog-sessions, gitlog-files, gitlog-nosidebar, resized, resized-files, picker, picker-search,
@@ -590,6 +591,42 @@ final class WindowHarness {
         return true
     }
 
+    /// New workspace of a project on this Mac and dev-1 (``MachinesHarnessFixture``), its Machine menu open for
+    /// nw-machines-menu.
+    private func showNewWorkspaceMachines(
+        _ state: String,
+        controller: ProjectWindowController,
+        window: NSWindow
+    ) async {
+        controller.newWorkspaceMachines = { project in
+            MachinesHarnessFixture.newWorkspace(project: project.project.name, state: state)
+        }
+        if state == "nw-machines-only" {
+            controller.newWorkspace(filledWith: NewWorkspaceRequest(branchType: "feature", base: "feature/login"))
+        } else {
+            controller.newWorkspaceWithOptions(nil)
+        }
+        guard state == "nw-machines-menu" else { return }
+        await settle()
+        // The Machine select opens its menu on a press, as a click does.
+        let select = views(of: NSView.self, in: window.contentView).first { $0.accessibilityLabel() == "Machine" }
+        if let select,
+            let press = NSEvent.mouseEvent(
+                with: .leftMouseDown,
+                location: select.convert(NSPoint(x: 4, y: 4), to: nil),
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: 1
+            )
+        {
+            select.mouseDown(with: press)
+        }
+    }
+
     /// Runs the store actions that lead to a state: dialogs, errors, new workspaces.
     private func runFlow(
         _ state: String,
@@ -602,6 +639,8 @@ final class WindowHarness {
             controller.newWorkspaceWithOptions(nil)
         case "shareddb-strip":
             await project.newWorkspace(agent: .claude)
+        case "nw-machines", "nw-machines-menu", "nw-machines-dev", "nw-machines-only":
+            await showNewWorkspaceMachines(state, controller: controller, window: window)
         case "nw", "nwtaken", "nwname":
             controller.newWorkspaceWithOptions(nil)
             guard state != "nw" else { return }
