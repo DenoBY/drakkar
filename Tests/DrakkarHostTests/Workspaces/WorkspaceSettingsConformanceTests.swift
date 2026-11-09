@@ -6,28 +6,27 @@ import Testing
 
 /// `workspace.settings.*`: what every host reads and writes of a project's workspace settings the same.
 extension HostSuites.HostConformanceTests {
-    /// A project folder with `workspace.json` holding `config`, a script beside it and `.worktreeinclude`.
-    private func settingsProject(config: String) throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appending(path: "drakkar-conformance-\(UUID().uuidString)", directoryHint: .isDirectory)
+    /// A project folder on `disk` with `workspace.json` holding `config`, a script beside it and `.worktreeinclude`.
+    private func settingsProject(config: String, on disk: any TestDisk) async throws -> URL {
+        let root = try await disk.makeFolder(named: "drakkar-conformance")
         let folder = root.appending(path: WorkspaceConfig.folderPath, directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try Data(config.utf8).write(to: folder.appending(path: "workspace.json"))
-        try Data("echo hi\n".utf8).write(to: folder.appending(path: "setup.sh"))
-        try Data(".env\n".utf8).write(to: root.appending(path: ".worktreeinclude"))
+        try await disk.write([
+            (folder.appending(path: "workspace.json"), Data(config.utf8)),
+            (folder.appending(path: "setup.sh"), Data("echo hi\n".utf8)),
+            (root.appending(path: ".worktreeinclude"), Data(".env\n".utf8)),
+        ])
         return root
     }
 
-    // In process only: the test makes its files on this Mac's disk, not through the host's (`host.disk`).
-    @Test(arguments: [HostKind.inProcess])
+    @Test(arguments: HostKind.allCases)
     func workspaceSettingsAreReadAndWrittenOnTheHost(kind: HostKind) async throws {
         let host = try kind.start()
         let client = client(of: host)
         try await client.connect(over: try await host.connect())
         let settings = HostWorkspaceSettings(client: client)
         let config = #"{"setup": "make up", "ports": {"web": 3000}}"#
-        let root = try settingsProject(config: config)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = try await settingsProject(config: config, on: host.disk)
+        defer { if host.disk is LocalDisk { try? FileManager.default.removeItem(at: root) } }
 
         let files = try await settings.files(of: root, copyListFiles: [".worktreeinclude", ".missing"])
         #expect(files.config == Data(config.utf8))

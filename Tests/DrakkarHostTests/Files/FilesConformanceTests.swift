@@ -16,27 +16,29 @@ extension HostSuites.HostConformanceTests {
         return (HostProjectFiles(client: client), client)
     }
 
-    // In process only: the test makes its files on this Mac's disk, not through the host's (`host.disk`).
-    @Test(arguments: [HostKind.inProcess])
+    @Test(arguments: HostKind.allCases)
     func whatIsAtAPathIsAFileAFolderOrNothingLinksFollowedAsFileManagerTells(kind: HostKind) async throws {
         let host = try kind.start()
         let (files, _) = try await files(of: host)
-        let folder = FileManager.default.temporaryDirectory.appending(path: "kind-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let disk = host.disk
+        let folder = try await disk.makeFolder(named: "kind")
+        defer { if disk is LocalDisk { try? FileManager.default.removeItem(at: folder) } }
         let inner = folder.appending(path: "inner", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: inner, withIntermediateDirectories: true)
+        try await disk.makeFolders(inner)
         let file = folder.appending(path: "notes.txt")
-        try Data("notes\n".utf8).write(to: file)
+        try await disk.write("notes\n", to: file)
         let linkToFolder = folder.appending(path: "to-inner")
-        try FileManager.default.createSymbolicLink(at: linkToFolder, withDestinationURL: inner)
+        try await disk.makeLink(at: linkToFolder, to: inner)
         let brokenLink = folder.appending(path: "to-nothing")
-        try FileManager.default.createSymbolicLink(at: brokenLink, withDestinationURL: folder.appending(path: "gone"))
+        try await disk.makeLink(at: brokenLink, to: folder.appending(path: "gone"))
         let expected: [(URL, FileKind?)] = [
             (inner, .folder), (file, .file), (linkToFolder, .folder), (brokenLink, nil),
             (folder.appending(path: "missing"), nil), (file.appending(path: "below-a-file"), nil),
         ]
         for (url, kind) in expected {
             #expect(try await files.kind(of: url) == kind, "\(url.lastPathComponent)")
+            // FileManager tells the same of this Mac's disk.
+            guard disk is LocalDisk else { continue }
             var isFolder: ObjCBool = false
             let exists = FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isFolder)
             #expect(kind == (exists ? (isFolder.boolValue ? .folder : .file) : nil), "\(url.lastPathComponent)")

@@ -36,6 +36,9 @@ protocol TestDisk: Sendable {
     /// Makes the file executable.
     func makeExecutable(_ file: URL) async throws
 
+    /// Makes a symbolic link at `link` to `destination`, which need not exist.
+    func makeLink(at link: URL, to destination: URL) async throws
+
     /// Runs `arguments` in `folder` as the host runs its programs, with a git identity of the tests'.
     func run(_ arguments: [String], in folder: URL) async throws -> ProgramResult
 }
@@ -100,6 +103,10 @@ struct LocalDisk: TestDisk {
 
     func makeExecutable(_ file: URL) throws {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path(percentEncoded: false))
+    }
+
+    func makeLink(at link: URL, to destination: URL) throws {
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: destination)
     }
 
     func run(_ arguments: [String], in folder: URL) async throws -> ProgramResult {
@@ -190,6 +197,10 @@ struct MachineDisk: TestDisk {
 
     func makeExecutable(_ file: URL) async throws {
         try await check("chmod 755 \(Self.quoted(file))\n")
+    }
+
+    func makeLink(at link: URL, to destination: URL) async throws {
+        try await check("ln -s \(Self.quoted(destination)) \(Self.quoted(link))\n")
     }
 
     func run(_ arguments: [String], in folder: URL) async throws -> ProgramResult {
