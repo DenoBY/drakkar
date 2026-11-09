@@ -17,7 +17,8 @@ actor SessionSupervisor {
     }
 
     private let folder: String
-    private let files: String?
+    /// The folder of what the sessions are given, a folder per session; `nil` when there is none.
+    nonisolated let files: String?
     private let logger: Logger
     private var sessions: [SessionID: Session] = [:]
     private var ended: @Sendable () async -> Void = {}

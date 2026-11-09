@@ -87,8 +87,10 @@ struct SessionTerminals: HostTerminals {
     {
         _ = try await link(session)
         guard let id = SessionID(session.rawValue) else { throw .notFound }
+        // The folder the supervisor removes with the session: a file anywhere else would stay.
+        guard let files = sessions.files else { throw .refused(.notOnThisMachine) }
         do {
-            let pastes = try folder.sessionFilesFolder() + "/" + id.rawValue
+            let pastes = files + "/" + id.rawValue
             try HostFolder.makeDirectory(pastes)
             // A folder of its own for each paste: the names clients give repeat, image.png most of all.
             let paste = try Self.newFolder(in: pastes)

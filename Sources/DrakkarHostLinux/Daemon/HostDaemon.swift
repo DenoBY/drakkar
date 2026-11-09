@@ -39,11 +39,14 @@ package actor HostDaemon: HostDaemonControl {
         socketPath = run + "/daemon.sock"
         lockPath = run + "/daemon.lock"
         self.logger = logger
-        sessions = SessionSupervisor(
-            folder: run + "/sessions",
-            files: try? folder.sessionFilesFolder(),
-            logger: logger
-        )
+        let files: String?
+        do {
+            files = try folder.sessionFilesFolder()
+        } catch {
+            logger.error("The sessions' files cannot be kept, a paste is refused: \(error)")
+            files = nil
+        }
+        sessions = SessionSupervisor(folder: run + "/sessions", files: files, logger: logger)
     }
 
     /// How long the daemon waits for the one it took over from to end, before it looks at what still runs.

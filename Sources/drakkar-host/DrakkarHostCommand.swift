@@ -95,14 +95,11 @@ enum DrakkarHostCommand {
         )
     }
 
-    /// The server's folder of Claude Code: `CLAUDE_CONFIG_DIR`, as Claude Code itself takes it, else `~/.claude`.
+    /// The server's folder of Claude Code, found as Claude Code finds it.
     private static var claudeFolders: ClaudeFolders {
         let environment = ProcessInfo.processInfo.environment
-        if let config = environment["CLAUDE_CONFIG_DIR"], config.hasPrefix("/") {
-            return ClaudeFolders(root: URL(filePath: config, directoryHint: .isDirectory))
-        }
         let home = (try? HostFolder.ofCurrentUser().home) ?? environment["HOME"] ?? "/"
-        return ClaudeFolders(root: URL(filePath: home, directoryHint: .isDirectory).appending(path: ".claude"))
+        return ClaudeFolders(environment: environment, home: home)
     }
 
     /// The options of `daemon`, `nil` for an unknown one.
