@@ -1,5 +1,47 @@
 import DrakkarModel
 
+/// The workspace an agent runs in, as the client that placed it names it.
+package struct AgentWorkspace: Codable, Hashable, Sendable {
+    /// The main checkout of the workspace's project.
+    package var project: String
+    /// The workspace's folder: the main checkout, a worktree or the folder of a workspace of several repositories.
+    package var folder: String
+    /// The id of the workspace's marker, `nil` for the main checkout and any folder without one.
+    package var id: String?
+
+    package init(project: String, folder: String, id: String? = nil) {
+        self.project = project
+        self.folder = folder
+        self.id = id
+    }
+}
+
+/// Where a client runs an agent: its pane and the workspace that pane belongs to.
+///
+/// The host keeps it from the agent's start, or from its terminal's open for an agent a shell pane may run, until
+/// `agent.forget`: the workspace of an agent is its pane's, not the folder its hooks say it is in, which it may leave.
+package struct AgentPlacement: Codable, Hashable, Sendable {
+    /// The pane, as `X-Drakkar-Agent` names it in the agent's hooks.
+    package var agentID: String
+    /// The workspace, `nil` for a pane outside every project, such as Scratch's.
+    package var workspace: AgentWorkspace?
+
+    package init(agentID: String, workspace: AgentWorkspace?) {
+        self.agentID = agentID
+        self.workspace = workspace
+    }
+}
+
+/// The params of `agent.forget`: a pane that closed.
+package struct AgentForgetParams: Codable, Hashable, Sendable {
+    /// The pane.
+    package var agentID: String
+
+    package init(agentID: String) {
+        self.agentID = agentID
+    }
+}
+
 /// The params of `agent.start`: an agent's program as its adapter launches it, which the host runs in a terminal of
 /// its own machine.
 package struct AgentStartParams: Codable, Hashable, Sendable {
@@ -17,6 +59,8 @@ package struct AgentStartParams: Codable, Hashable, Sendable {
     package var environment: [String: String]
     /// The size of the surface that shows it.
     package var size: TerminalSize
+    /// Its pane and workspace, which the host keeps until `agent.forget`; `nil` from a client that places none.
+    package var placement: AgentPlacement?
 
     package init(
         agent: AgentKind,
@@ -25,7 +69,8 @@ package struct AgentStartParams: Codable, Hashable, Sendable {
         command: [String],
         commandLine: String,
         environment: [String: String],
-        size: TerminalSize
+        size: TerminalSize,
+        placement: AgentPlacement? = nil
     ) {
         self.agent = agent
         self.sessionID = sessionID
@@ -34,15 +79,34 @@ package struct AgentStartParams: Codable, Hashable, Sendable {
         self.commandLine = commandLine
         self.environment = environment
         self.size = size
+        self.placement = placement
     }
 
     /// The terminal the agent runs in.
     package var terminal: TerminalOpenParams {
-        TerminalOpenParams(cwd: cwd, command: command, commandLine: commandLine, environment: environment, size: size)
+        TerminalOpenParams(
+            cwd: cwd,
+            command: command,
+            commandLine: commandLine,
+            environment: environment,
+            size: size,
+            placement: placement
+        )
     }
 }
 
 extension RPCMethod where Params == AgentStartParams, Result == TerminalLaunch {
     /// Starts an agent in a terminal of the host: a command the surface runs, or a session it attaches to.
     package static var agentStart: Self { Self("agent.start", changesState: true) }
+}
+
+extension RPCMethod where Params == AgentPlacement, Result == Empty {
+    /// Places an agent a pane may run without a start of its own, such as one typed in a shell pane whose surface
+    /// runs its shell itself; a pane placed again moves to the workspace it names.
+    package static var agentPlace: Self { Self("agent.place", changesState: false) }
+}
+
+extension RPCMethod where Params == AgentForgetParams, Result == Empty {
+    /// Forgets the placement of a pane that closed.
+    package static var agentForget: Self { Self("agent.forget", changesState: false) }
 }

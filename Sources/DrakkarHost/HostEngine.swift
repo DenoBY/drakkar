@@ -44,6 +44,8 @@ package actor HostEngine {
     private var journal: EventJournal
     /// The agents of the machine as their hooks tell, for the `agents` topic.
     private var agents = HostAgents()
+    /// The workspace of each agent pane, as the clients placed it.
+    private nonisolated let places: AgentPlaces
     /// Gives the agents' copies the files of their workspaces.
     private nonisolated let agentCopies: AgentCopyFiller
 
@@ -92,13 +94,15 @@ package actor HostEngine {
             .claude: ClaudeCopyProbe(home: claude, processStart: { platform.processStart(of: $0) })
         ]
         let preferences = PreferencesStore(backing: storage.preferences, folderName: platform.folderName(ofRealPath:))
+        let places = AgentPlaces()
+        self.places = places
         agentCopies = AgentCopyFiller(git: git, platform: platform, agents: agents, preferences: preferences)
         var services: [any CallService] = [
             GitService(git: git),
             FilesService(files: files, watcher: platform.watcher, watches: Watches()),
             SearchService(files: files),
-            TerminalService(terminals: platform.terminals, attachments: Attachments()),
-            AgentService(terminals: platform.terminals),
+            TerminalService(terminals: platform.terminals, attachments: Attachments(), places: places),
+            AgentService(terminals: platform.terminals, places: places),
             ReviewService(
                 rollbacker: BlockRollbacker(git: git, files: files),
                 notes: ReviewNotesService(
@@ -538,9 +542,19 @@ package actor HostEngine {
         agents.forget(session: session)
     }
 
-    /// The last of each agent, the `agents` topic's snapshot.
+    /// The last of each agent, the `agents` topic's snapshot: each with the workspace its pane was placed in.
     private func agentsSnapshot() -> JSONValue {
-        (try? JSONValue(encoding: agents.snapshot)) ?? .array([])
+        let records = agents.snapshot.map { record in
+            var placed = record
+            placed.workspace = record.agentID.flatMap(places.workspace(of:))
+            return placed
+        }
+        return (try? JSONValue(encoding: records)) ?? .array([])
+    }
+
+    /// The workspace the client placed the agent pane `agentID` in, `nil` for a pane placed in none or not placed.
+    package nonisolated func workspace(ofAgent agentID: String) -> AgentWorkspace? {
+        places.workspace(of: agentID)
     }
 
     /// Adds an event to the journal and sends it to every client subscribed to its topic.

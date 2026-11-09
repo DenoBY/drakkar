@@ -201,6 +201,8 @@ extension AppStore {
         // A start begun meanwhile, such as a Restart, takes the pane: this one's answer is dropped then.
         let attempt = UUID()
         pane.agentStartAttempt = attempt
+        let placement = agentPlacement(of: pane)
+        agentPlacements.started(placement)
         let opened: TerminalLaunch
         do {
             opened = try await machines.thisMac.client.call(
@@ -212,7 +214,8 @@ extension AppStore {
                     command: [launch.executable.path(percentEncoded: false)] + launch.arguments,
                     commandLine: launch.commandLine,
                     environment: launch.environment.merging(environment) { _, own in own },
-                    size: TerminalSize(grid: pane.terminalGrid)
+                    size: TerminalSize(grid: pane.terminalGrid),
+                    placement: placement
                 )
             )
         } catch {
@@ -223,7 +226,11 @@ extension AppStore {
             return
         }
         // Re-check after await: the pane may have been closed, or its agent started again, meanwhile.
-        guard runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else { return }
+        guard runningAgent(pane.agentID) != nil else {
+            agentPlacements.forgetAgain(pane.agentID)
+            return
+        }
+        guard pane.agentStartAttempt == attempt else { return }
         // A server's session needs an attaching surface, which a pane of this Mac does not make yet.
         guard case .direct(let direct) = opened, let commandLine = direct.commandLine else {
             cannotLaunchAgent(in: pane, start: start)

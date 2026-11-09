@@ -37,19 +37,23 @@ package struct TerminalOpenParams: Codable, Hashable, Sendable {
     package var environment: [String: String]
     /// The size of the surface that shows it.
     package var size: TerminalSize
+    /// The pane and its workspace, for an agent its shell may run; `nil` for a terminal of no pane.
+    package var placement: AgentPlacement?
 
     package init(
         cwd: String?,
         command: [String]?,
         commandLine: String? = nil,
         environment: [String: String],
-        size: TerminalSize
+        size: TerminalSize,
+        placement: AgentPlacement? = nil
     ) {
         self.cwd = cwd
         self.command = command
         self.commandLine = commandLine
         self.environment = environment
         self.size = size
+        self.placement = placement
     }
 }
 

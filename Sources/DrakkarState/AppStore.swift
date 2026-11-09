@@ -153,6 +153,8 @@ package final class AppStore {
     package let inboxPanes: InboxPanes
     /// The machines and the clients of their hosts.
     package let machines: MachineStore
+    /// Tells this Mac's host where the agent of each pane works.
+    let agentPlacements: AgentPlacements
 
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored private var preferences: [ProjectPreferences] = []
@@ -263,6 +265,7 @@ package final class AppStore {
         services.thisMacId = thisMac.hostId
         self.services = services
         machines = MachineStore(thisMac: thisMac)
+        agentPlacements = AgentPlacements(client: machines.thisMac.client)
         subagentActivity = SubagentActivity(copyNames: services.agents.subagentCopyNames)
         sleepKeeper = SleepKeeper(sleepGuard: services.sleepGuard)
         trash = TrashKeeper(services: services)
@@ -1416,6 +1419,8 @@ package final class AppStore {
 
     /// Saves the windows and tabs a moment after the last change.
     func scheduleSave() {
+        // Every change of the panes a window keeps comes here: a pane opened, moved or closed.
+        placeAgents()
         guard !restoring else { return }
         saveTask?.cancel()
         saveTask = Task { [weak self] in

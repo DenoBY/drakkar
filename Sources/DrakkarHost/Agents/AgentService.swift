@@ -1,15 +1,26 @@
 import DrakkarProtocol
 
-/// The `agent.*` group: the agents a client starts in terminals of the host's machine.
+/// The `agent.*` group: the agents a client starts in terminals of the host's machine, and the workspace of each
+/// agent pane (``AgentPlaces``).
 struct AgentService: CallService {
     let terminals: any HostTerminals
+    let places: AgentPlaces
 
     var group: String { "agent" }
 
     func answer(_ call: HostCall) async throws -> CallReply {
         switch call.method {
         case RPCMethod.agentStart.name:
-            return .value(try await terminals.open(try call.params(AgentStartParams.self).terminal))
+            let params = try call.params(AgentStartParams.self)
+            // Placed before the program runs: its first hook may come before the answer does.
+            if let placement = params.placement { places.place(placement) }
+            return .value(try await terminals.open(params.terminal))
+        case RPCMethod.agentPlace.name:
+            places.place(try call.params(AgentPlacement.self))
+            return .value(Empty())
+        case RPCMethod.agentForget.name:
+            places.forget(try call.params(AgentForgetParams.self).agentID)
+            return .value(Empty())
         default:
             throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: call.method)
         }

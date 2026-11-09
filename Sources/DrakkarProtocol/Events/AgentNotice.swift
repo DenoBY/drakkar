@@ -29,13 +29,23 @@ package struct AgentRecord: Codable, Hashable, Sendable {
     package var usage: AgentUsage?
     /// When the host last heard of it.
     package var at: Date
+    /// The workspace of its pane as the pane was placed (``AgentPlacement``), `nil` for one placed in none.
+    package var workspace: AgentWorkspace?
 
-    package init(agentID: String?, sessionID: String, status: AgentStatus?, usage: AgentUsage?, at: Date) {
+    package init(
+        agentID: String?,
+        sessionID: String,
+        status: AgentStatus?,
+        usage: AgentUsage?,
+        at: Date,
+        workspace: AgentWorkspace? = nil
+    ) {
         self.agentID = agentID
         self.sessionID = sessionID
         self.status = status
         self.usage = usage
         self.at = at
+        self.workspace = workspace
     }
 
     /// The key of the agent's events.

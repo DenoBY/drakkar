@@ -7,13 +7,15 @@ import DrakkarProtocol
 struct TerminalService: CallService {
     let terminals: any HostTerminals
     let attachments: Attachments
+    /// Where the agents of the panes whose terminals it opens work.
+    let places: AgentPlaces
 
     var group: String { "terminal" }
 
     func answer(_ call: HostCall) async throws -> CallReply {
         switch call.method {
         case RPCMethod.terminalOpen.name:
-            return .value(try await terminals.open(try call.params(TerminalOpenParams.self)))
+            return .value(try await open(try call.params(TerminalOpenParams.self)))
         case RPCMethod.terminalAttach.name:
             let params = try call.params(TerminalAttachParams.self)
             let input = await call.connection.inboundStream(params.inputStream)
@@ -59,6 +61,12 @@ struct TerminalService: CallService {
         default:
             throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: call.method)
         }
+    }
+
+    /// Opens a terminal, its pane placed first: the agent its shell runs may send a hook before the answer goes.
+    private func open(_ params: TerminalOpenParams) async throws -> TerminalLaunch {
+        if let placement = params.placement { places.place(placement) }
+        return try await terminals.open(params)
     }
 
     /// Sends the feed's chunks on the stream until the session ends or the attachment stops; a stop sends the
