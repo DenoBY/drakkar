@@ -85,7 +85,7 @@ final class WindowHarness {
             thisMac: thisMac.client,
             withCopies: state.hasPrefix("worktrees") || state == "tabrows-copies",
             manyCopies: manyCopies,
-            withSessions: state.hasPrefix("rowmenu"),
+            withSessions: state.hasPrefix("rowmenu") || state.hasPrefix("remote-sessions"),
             realCommandLines: state == "closepane-live",
             asksFirstWorkspaceSetup: state == "setupquestion",
             visibleToGit: Self.visibleToGit(in: state),
@@ -1183,6 +1183,7 @@ final class WindowHarness {
             store: store
         )
         await settle()
+        if remote.state.hasPrefix("remote-sessions") { remote.showSessions(of: drakkar) }
         // Its tab came forward meanwhile: the Backlog again.
         if remote.state == "remote-backlog" { drakkar.show(.backlog) }
         if remote.state == "remote-picker" { controller.openProjectPicker(nil) }

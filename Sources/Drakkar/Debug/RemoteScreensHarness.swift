@@ -3,7 +3,7 @@ import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// The project window with servers, for comparing the remote screens 4, 6–9, 11, 14, 15 and the bell with the draft.
+/// The project window with servers: labels, links, sheets, Sessions, Inbox, Backlog, the bell and Scratch.
 ///
 /// `DRAKKAR_HARNESS=window` with:
 ///
@@ -17,6 +17,7 @@ import Foundation
 /// - remote-folder-<browse, loading, empty, error, offline, match>, remote-picker (the "+" menu);
 /// - remote-inbox, remote-inbox-filter (dev-1's items while they load), remote-inbox-offline; remote-backlog;
 /// - remote-bell (the history with the machines' problems and what happened without this Mac);
+/// - remote-sessions, -sessions-filter, -sessions-loading (Sessions of all machines);
 /// - remote-scratch, -scratch-menu, -scratch-ask, -scratch-nosign (the Scratch window's machine).
 ///
 /// Sample machines: this Mac, dev-1, home-server offline since 14:02, dev-2 with its sign-in expired, dev-3.
@@ -71,6 +72,26 @@ final class RemoteScreensHarness {
         hooks.machines = marks
         hooks.machineSheets = sheets
         hooks.machineBell = bell
+        guard state.hasPrefix("remote-sessions") else { return }
+        let sessions = SessionsMode()
+        sessions.machines = marks
+        hooks.sessions = sessions
+        held.append(sessions)
+    }
+
+    /// Sessions of all machines: two of docs-update's sessions on dev-1, two on home-server, offline;
+    /// remote-sessions-filter lists home-server's, remote-sessions-loading dev-3's while they load.
+    func showSessions(of project: ProjectStore) {
+        for index in [1, 2] { marks.places[.session("row-menu-\(index)")] = "dev-1" }
+        for index in [4, 5] { marks.places[.session("row-menu-\(index)")] = "home-server" }
+        switch state {
+        case "remote-sessions-filter": marks.filters[.sessions] = "home-server"
+        case "remote-sessions-loading":
+            marks.filters[.sessions] = "dev-3"
+            marks.loading = ["dev-3"]
+        default: break
+        }
+        project.show(.sessions)
     }
 
     /// Puts drakkar's window in the state: what lives where, then the sheet or menu the state shows.

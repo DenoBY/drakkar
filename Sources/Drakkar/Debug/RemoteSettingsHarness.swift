@@ -2,7 +2,7 @@ import AppKit
 import DrakkarUI
 import Foundation
 
-/// Settings with servers, for the remote screens 12, 13 and 16 (`DRAKKAR_HARNESS=app`):
+/// Settings with servers (`DRAKKAR_HARNESS=app`):
 /// settings-automations-where (Morning logs on dev-1), -where-menu (its Where to run open), -where-move (the move of
 /// Weekly prices to dev-1), -where-running (the same while it runs), -where-moving (the move under way),
 /// -where-moveerr (it failed), -where-noplace (to dev-2, which lacks the project), -where-offline (Chat requests on
