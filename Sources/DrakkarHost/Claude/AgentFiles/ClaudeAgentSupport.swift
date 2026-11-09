@@ -126,10 +126,11 @@ package enum ClaudeAgentSupport {
         guard profile.tools else {
             // Only the status hooks: the settings of a clean start, under the settings' own name.
             let settings = folder.appending(path: HookSettings.fileName, directoryHint: .notDirectory)
+            // A server's own: 0600, as every file of its host.
             try AgentFileFailure.write(
                 HookSettings.cleanJSON(for: address, statusLine: statusLine),
                 to: settings,
-                mode: 0o644
+                mode: 0o600
             )
             return Written(settings: settings, leftOut: leftOut)
         }
@@ -173,14 +174,15 @@ package enum ClaudeAgentSupport {
     ///   - support: The host's `support/` folder.
     ///   - user: The user's own Claude Code on the server, found as it finds itself: a `statusLine` command in its
     ///     `settings.json` is what the line runs, as Mine does on the Mac; without one it prints Drakkar's line.
-    /// - Returns: The settings file, for `--settings`.
+    /// - Returns: The files written, the settings file for `--settings`, and what was left out, which the caller logs.
     /// - Throws: ``AgentFileFailure`` when the settings file cannot be written.
-    @discardableResult
-    package static func write(hookURL: String, in support: URL, user: ClaudeFolders) throws(AgentFileFailure) -> URL {
+    package static func write(hookURL: String, in support: URL, user: ClaudeFolders) throws(AgentFileFailure)
+        -> Written
+    {
         let own = (try? StoredFile.read(user.settings)).flatMap { $0 }.flatMap(Self.statusLineCommand(in:))
         // A server's files hold no token and no MCP server yet: its agents get the token from their environment.
         let address = HookAddress(hookURL: hookURL, mcpURL: "", token: "")
-        return try write(for: address, profile: .server(own: own), in: support).settings
+        return try write(for: address, profile: .server(own: own), in: support)
     }
 
     /// The `statusLine.command` of a Claude Code settings file, `nil` when it names none.
@@ -220,8 +222,8 @@ package struct AgentFileFailure: Error, Sendable, Hashable {
     }
 
     /// Writes `data` to `file` through a temporary file renamed over it, created with `mode`, so a script never
-    /// exists with wider permissions.
-    static func write(_ data: Data, to file: URL, mode: mode_t) throws(AgentFileFailure) {
+    /// exists with wider permissions; a `nil` mode leaves it the permissions the umask gives.
+    static func write(_ data: Data, to file: URL, mode: mode_t?) throws(AgentFileFailure) {
         do {
             try StoredFile.write(data, to: file, mode: mode)
         } catch {

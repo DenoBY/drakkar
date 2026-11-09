@@ -136,7 +136,8 @@ package enum HookSettings {
         try AgentFileFailure.write(
             json(for: address, worktreeHooks: worktreeHooks, statusLine: statusLine),
             to: file,
-            mode: 0o644
+            // As the app always wrote it: what the umask gives, the token being in the MCP config only.
+            mode: nil
         )
         return file
     }
@@ -155,7 +156,7 @@ package enum HookSettings {
         statusLine: URL? = nil
     ) throws(AgentFileFailure) -> URL {
         let file = folder.appending(path: cleanFileName, directoryHint: .notDirectory)
-        try AgentFileFailure.write(cleanJSON(for: address, statusLine: statusLine), to: file, mode: 0o644)
+        try AgentFileFailure.write(cleanJSON(for: address, statusLine: statusLine), to: file, mode: nil)
         return file
     }
 

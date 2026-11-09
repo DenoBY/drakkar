@@ -36,22 +36,22 @@ enum StoredFile {
     }
 
     /// Replaces `file` with `data` in one step, the file 0600 (or `mode`) from its creation on, making its folder
-    /// when needed.
+    /// when needed; a `nil` mode leaves the file the permissions the process's umask gives.
     ///
     /// The data goes to a new temporary file next to it, which `rename(2)` then puts in its place: a crash
     /// mid-write leaves the old file whole.
     ///
     /// - Throws: ``Failure``.
-    static func write(_ data: Data, to file: URL, mode: mode_t = 0o600) throws(Failure) {
+    static func write(_ data: Data, to file: URL, mode: mode_t? = 0o600) throws(Failure) {
         let folder = file.deletingLastPathComponent()
         let temporary = folder.appending(path: ".\(file.lastPathComponent).\(UUID().uuidString).tmp")
         let path = temporary.path(percentEncoded: false)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode)
+            let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode ?? 0o666)
             guard descriptor >= 0 else { throw Descriptor.lastError }
             // The process's umask could take bits off the mode asked for.
-            fchmod(descriptor, mode)
+            if let mode { fchmod(descriptor, mode) }
             try Descriptor(descriptor).writeAll(data)
             guard rename(path, file.path(percentEncoded: false)) == 0 else { throw Descriptor.lastError }
         } catch {

@@ -61,6 +61,11 @@ struct HookFileSamplesTests {
         #expect(try text(mcpConfig) == HookFileSamples.mcpConfig)
         for script in [statusLine, scripts.create, scripts.remove] { #expect(try mode(script) == 0o700) }
         #expect(try mode(mcpConfig) == 0o600)
+        // The settings as the app always wrote them: what the umask gives a new file.
+        let plain = temp.url.appending(path: "plain")
+        #expect(FileManager.default.createFile(atPath: plain.path(percentEncoded: false), contents: Data()))
+        #expect(try mode(files.settings) == mode(plain))
+        #expect(try files.cleanSettings.map(mode) == mode(plain))
         let settings = HookSettings.json(for: endpoint.address, worktreeHooks: scripts, statusLine: statusLine)
         #expect(try Data(contentsOf: files.settings) == settings)
         let clean = try #require(files.cleanSettings)

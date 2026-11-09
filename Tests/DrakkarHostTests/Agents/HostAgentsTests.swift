@@ -189,7 +189,11 @@ func agentSupport() throws {
     try FileManager.default.createDirectory(at: user.root, withIntermediateDirectories: true)
     try Data(#"{"statusLine":{"type":"command","command":"echo it's mine"}}"#.utf8)
         .write(to: user.root.appending(path: "settings.json"))
-    let settings = try ClaudeAgentSupport.write(hookURL: "http://127.0.0.1:4100/hook", in: root, user: user)
+    let written = try ClaudeAgentSupport.write(hookURL: "http://127.0.0.1:4100/hook", in: root, user: user)
+    #expect(written.leftOut.isEmpty)
+    let settings = written.settings
+    let attributes = try FileManager.default.attributesOfItem(atPath: settings.path(percentEncoded: false))
+    #expect(attributes[.posixPermissions] as? Int == 0o600)
     let json = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: settings))
     #expect(json.value(atPath: "hooks.Stop")?.arrayValue?.count == 1)
     #expect(

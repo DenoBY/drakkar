@@ -240,11 +240,15 @@ package actor HostDaemon: HostDaemonControl {
         guard let hooks else { return }
         do {
             let support = try folder.machineFolder() + "/support"
-            try ClaudeAgentSupport.write(
+            let written = try ClaudeAgentSupport.write(
                 hookURL: hooks.endpoint.hookURL,
                 in: URL(filePath: support, directoryHint: .isDirectory),
                 user: ClaudeFolders(environment: ProcessInfo.processInfo.environment, home: folder.home)
             )
+            // The agents start without these, the shells without status.
+            for failure in written.leftOut {
+                logger.error("Not written: \(failure.path): \(failure.reason)")
+            }
         } catch {
             logger.error("The agents' settings file cannot be written: \(error)")
         }
