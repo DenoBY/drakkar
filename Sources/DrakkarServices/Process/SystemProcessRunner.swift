@@ -32,85 +32,88 @@ package struct SystemProcessRunner: ProcessRunner {
     }
 
     package func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
-        AsyncThrowingStream { continuation in
-            let base = request.inheritsEnvironment ? baseEnvironment ?? SessionEnvironment.current : [:]
-            let environment = base.merging(request.environment) { _, new in new }.filter {
-                !request.removedEnvironment.contains($0.key)
-            }
-            guard let executable = Self.resolve(request.executable, searchPath: environment["PATH"]) else {
-                request.streamedInput?.end()
-                continuation.finish(throwing: ProcessError.executableNotFound(request.executable))
-                return
-            }
-            let script: URL?
-            do {
-                script = try request.script.map(ScriptFile.write)
-            } catch {
-                request.streamedInput?.end()
-                continuation.finish(
-                    throwing: ProcessError.launchFailed(executable: request.executable, reason: "\(error)")
-                )
-                return
-            }
-            let process = Process()
-            process.executableURL = executable
-            process.arguments = request.arguments + (script.map { [$0.path(percentEncoded: false)] } ?? [])
-            process.environment = environment
-            if let directory = request.currentDirectory {
-                process.currentDirectoryURL = directory
-            }
-            let stdout = Pipe()
-            let stderr = Pipe()
-            let stdin = request.input != nil || request.streamedInput != nil ? Pipe() : nil
-            process.standardOutput = stdout
-            process.standardError = stderr
-            process.standardInput = stdin ?? FileHandle.nullDevice
+        let output = ProcessOutput()
+        start(request, into: output)
+        return output.events
+    }
 
-            let run = RunningProcess(
-                process: process,
-                pipes: [stdout.fileHandleForReading, stderr.fileHandleForReading],
-                continuation: continuation,
-                name: request.executable,
-                script: script,
-                input: request.streamedInput
+    /// Starts the program; its output goes to `output`, which holds the pipes back when the caller reads slowly.
+    func start(_ request: ProcessRequest, into continuation: ProcessOutput) {
+        let base = request.inheritsEnvironment ? baseEnvironment ?? SessionEnvironment.current : [:]
+        let environment = base.merging(request.environment) { _, new in new }.filter {
+            !request.removedEnvironment.contains($0.key)
+        }
+        guard let executable = Self.resolve(request.executable, searchPath: environment["PATH"]) else {
+            request.streamedInput?.end()
+            continuation.finish(throwing: ProcessError.executableNotFound(request.executable))
+            return
+        }
+        let script: URL?
+        do {
+            script = try request.script.map(ScriptFile.write)
+        } catch {
+            request.streamedInput?.end()
+            continuation.finish(
+                throwing: ProcessError.launchFailed(executable: request.executable, reason: "\(error)")
             )
-            stdout.fileHandleForReading.readabilityHandler = { handle in run.read(handle, as: ProcessEvent.stdout) }
-            stderr.fileHandleForReading.readabilityHandler = { handle in run.read(handle, as: ProcessEvent.stderr) }
-            let drain = drainAfterExit
-            process.terminationHandler = { process in
-                run.exited(process.terminationStatus, drainFor: drain)
-            }
-            continuation.onTermination = { termination in
-                // A run that ended removed its script already; a shell still running after a cancel
-                // keeps reading the script from its open descriptor.
-                if case .cancelled = termination {
-                    run.terminate(grace: request.terminationGrace)
-                    if let script {
-                        ScriptFile.remove(script)
-                    }
-                }
-            }
+            return
+        }
+        let process = Process()
+        process.executableURL = executable
+        process.arguments = request.arguments + (script.map { [$0.path(percentEncoded: false)] } ?? [])
+        process.environment = environment
+        if let directory = request.currentDirectory {
+            process.currentDirectoryURL = directory
+        }
+        let stdout = Pipe()
+        let stderr = Pipe()
+        let stdin = request.input != nil || request.streamedInput != nil ? Pipe() : nil
+        process.standardOutput = stdout
+        process.standardError = stderr
+        process.standardInput = stdin ?? FileHandle.nullDevice
 
-            do {
-                try process.run()
-            } catch {
-                run.failedToLaunch(error)
-                return
+        let run = RunningProcess(
+            process: process,
+            pipes: [stdout.fileHandleForReading, stderr.fileHandleForReading],
+            output: continuation,
+            name: request.executable,
+            script: script,
+            input: request.streamedInput
+        )
+        run.listen(stdout.fileHandleForReading, as: ProcessEvent.stdout)
+        run.listen(stderr.fileHandleForReading, as: ProcessEvent.stderr)
+        let drain = drainAfterExit
+        process.terminationHandler = { process in
+            run.exited(process.terminationStatus, drainFor: drain)
+        }
+        continuation.whenConsumerLeaves {
+            // A run that ended removed its script already; a shell still running after a cancel
+            // keeps reading the script from its open descriptor.
+            run.terminate(grace: request.terminationGrace)
+            if let script {
+                ScriptFile.remove(script)
             }
-            if request.stopsProcessGroup {
-                run.leadOwnGroup()
-            }
-            if let stdin, let input = request.input {
-                Self.write(input, to: stdin.fileHandleForWriting)
-            }
-            if let stdin, let input = request.streamedInput {
-                Self.pump(input, to: stdin.fileHandleForWriting)
-            }
-            if let timeout = request.timeout {
-                // Weak: a finished run must not stay in memory until a long timeout fires.
-                DispatchQueue.processDeadlines.asyncAfter(deadline: .now() + timeout.timeInterval) { [weak run] in
-                    run?.timeOut(grace: request.terminationGrace)
-                }
+        }
+
+        do {
+            try process.run()
+        } catch {
+            run.failedToLaunch(error)
+            return
+        }
+        if request.stopsProcessGroup {
+            run.leadOwnGroup()
+        }
+        if let stdin, let input = request.input {
+            Self.write(input, to: stdin.fileHandleForWriting)
+        }
+        if let stdin, let input = request.streamedInput {
+            Self.pump(input, to: stdin.fileHandleForWriting)
+        }
+        if let timeout = request.timeout {
+            // Weak: a finished run must not stay in memory until a long timeout fires.
+            DispatchQueue.processDeadlines.asyncAfter(deadline: .now() + timeout.timeInterval) { [weak run] in
+                run?.timeOut(grace: request.terminationGrace)
             }
         }
     }
@@ -205,11 +208,13 @@ private final class RunningProcess: Sendable {
         var finished = false
         /// The process leads a process group of its own, which `terminate` stops whole.
         var leadsGroup = false
+        /// Descriptors of the pipes not read while the caller has ``ProcessOutput/limit`` bytes to read.
+        var paused: Set<Int32> = []
     }
 
     private let process: Process
     private let pipes: [FileHandle]
-    private let continuation: AsyncThrowingStream<ProcessEvent, any Error>.Continuation
+    private let continuation: ProcessOutput
     private let name: String
     /// The request's script file, removed before the run ends: the caller may look for it as soon as
     /// the stream is over.
@@ -225,7 +230,7 @@ private final class RunningProcess: Sendable {
     init(
         process: Process,
         pipes: [FileHandle],
-        continuation: AsyncThrowingStream<ProcessEvent, any Error>.Continuation,
+        output continuation: ProcessOutput,
         name: String,
         script: URL?,
         input: ProcessInput?
@@ -252,10 +257,16 @@ private final class RunningProcess: Sendable {
         state.withLock { $0.leadsGroup = leads }
     }
 
-    func read(_ handle: FileHandle, as event: (Data) -> ProcessEvent) {
+    /// Reads `handle` as it brings data.
+    func listen(_ handle: FileHandle, as event: @escaping @Sendable (Data) -> ProcessEvent) {
+        handle.readabilityHandler = { [self] handle in read(handle, as: event) }
+    }
+
+    private func read(_ handle: FileHandle, as event: @escaping @Sendable (Data) -> ProcessEvent) {
         let data = handle.availableData
         guard data.isEmpty else {
             continuation.yield(event(data))
+            if !continuation.hasRoom { pause(handle, as: event) }
             return
         }
         handle.readabilityHandler = nil
@@ -264,6 +275,19 @@ private final class RunningProcess: Sendable {
             return state.openPipes.isEmpty && state.status != nil
         }
         if done { finish() }
+    }
+
+    /// Stops reading `handle` until the caller has read enough: the program then waits on a full pipe.
+    private func pause(_ handle: FileHandle, as event: @escaping @Sendable (Data) -> ProcessEvent) {
+        handle.readabilityHandler = nil
+        let descriptor = handle.fileDescriptor
+        state.withLock { _ = $0.paused.insert(descriptor) }
+        let output = continuation
+        Task { [self] in
+            await output.waitForRoom()
+            state.withLock { _ = $0.paused.remove(descriptor) }
+            listen(handle, as: event)
+        }
     }
 
     func exited(_ status: Int32, drainFor drain: Duration) {
@@ -284,8 +308,9 @@ private final class RunningProcess: Sendable {
     /// them late; a pipe a grandchild keeps open and quiet has nothing to read and is cut.
     private func endDrain(after drain: Duration, deadline: ContinuousClock.Instant) {
         DispatchQueue.processDeadlines.asyncAfter(deadline: .now() + drain.timeInterval) { [self] in
-            let open = state.withLock { $0.openPipes }
-            if ContinuousClock.now < deadline, open.contains(where: Self.hasUnread) {
+            let (open, paused) = state.withLock { ($0.openPipes, $0.paused) }
+            // A pipe held back for the caller is read on, however long the caller takes.
+            if !paused.isEmpty || (ContinuousClock.now < deadline && open.contains(where: Self.hasUnread)) {
                 endDrain(after: drain, deadline: deadline)
                 return
             }

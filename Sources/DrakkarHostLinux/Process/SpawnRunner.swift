@@ -27,15 +27,15 @@ package struct SpawnRunner: ProcessRunner {
     package init() {}
 
     package func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
-        AsyncThrowingStream { continuation in
-            let run = Task { await Self.run(request, into: continuation) }
-            continuation.onTermination = { _ in run.cancel() }
-        }
+        let output = ProcessOutput()
+        let run = Task { await Self.run(request, into: output) }
+        output.whenConsumerLeaves { run.cancel() }
+        return output.events
     }
 
     private static func run(
         _ request: ProcessRequest,
-        into continuation: AsyncThrowingStream<ProcessEvent, any Error>.Continuation
+        into continuation: ProcessOutput
     ) async {
         guard let program = executable(request.executable) else {
             request.streamedInput?.end()
@@ -84,8 +84,8 @@ package struct SpawnRunner: ProcessRunner {
         }
         let exited = ExitFlag()
         let readers = [
-            Task { await read(output.read, until: exited) { continuation.yield(.stdout(Data($0))) } },
-            Task { await read(errors.read, until: exited) { continuation.yield(.stderr(Data($0))) } },
+            Task { await read(output.read, until: exited, into: continuation) { .stdout(Data($0)) } },
+            Task { await read(errors.read, until: exited, into: continuation) { .stderr(Data($0)) } },
         ]
         let target = request.stopsProcessGroup ? -pid : pid
         let stopper = Stopper(target: target, grace: request.terminationGrace)
@@ -142,15 +142,22 @@ package struct SpawnRunner: ProcessRunner {
         }
     }
 
-    /// Reads a pipe to its end, or until the program exited and nothing came for ``drainWait``.
-    private static func read(_ descriptor: Int32, until exited: ExitFlag, deliver: @Sendable ([UInt8]) -> Void) async {
+    /// Reads a pipe to its end, or until the program exited and nothing came for ``drainWait``; while the caller
+    /// has ``ProcessOutput/limit`` bytes to read, the pipe is not read, and the program waits on it.
+    private static func read(
+        _ descriptor: Int32,
+        until exited: ExitFlag,
+        into output: ProcessOutput,
+        as event: @Sendable ([UInt8]) -> ProcessEvent
+    ) async {
         let lane = BlockingLane()
         var quietSince: ContinuousClock.Instant?
         reading: while true {
             switch await lane.run({ POSIX.readAvailable(descriptor, waitingAtMost: readWait) }) ?? .closed {
             case .bytes(let bytes):
-                deliver(bytes)
+                output.yield(event(bytes))
                 quietSince = nil
+                if !output.hasRoom { await output.waitForRoom() }
             case .idle where exited.isRaised:
                 let since = quietSince ?? .now
                 quietSince = since

@@ -12,7 +12,8 @@ extension HostSuites {
     struct LanguageServerConformanceTests {
         /// A language server in POSIX sh: it frames messages as one does, answers `initialize` with its folder and
         /// `FAKE_VAR`, echoes a `drakkar/echo` request whole, says its last words on stderr and ends on
-        /// `drakkar/die`, and ends on `exit` or the end of its stdin; with `FAKE_PIDFILE` it writes its pid there.
+        /// `drakkar/die`, answers `drakkar/flood` with a string of `size` letters, and ends on `exit` or the end of its
+        /// stdin; with `FAKE_PIDFILE` it writes its pid there.
         static let server = #"""
             #!/bin/sh
             [ -z "$FAKE_PIDFILE" ] || echo $$ >"$FAKE_PIDFILE"
@@ -31,6 +32,13 @@ extension HostSuites {
                 initialize) result="{\"capabilities\":{},\"cwd\":\"$(pwd)\",\"env\":\"$FAKE_VAR\"}" ;;
                 drakkar/echo) result=$body ;;
                 drakkar/die) echo "the fake server's last words" >&2; exit 3 ;;
+                drakkar/flood)
+                  size=$(printf '%s' "$body" | sed -n 's/.*"size":\([0-9][0-9]*\).*/\1/p')
+                  head="{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":\""
+                  printf 'Content-Length: %s\r\n\r\n%s' "$(( ${#head} + size + 2 ))" "$head"
+                  head -c "$size" /dev/zero | tr '\0' a
+                  printf '"}'
+                  continue ;;
                 exit) exit 0 ;;
                 *) result=null ;;
               esac
@@ -164,6 +172,32 @@ extension HostSuites {
             #expect(try await reader.next() == nil)
             #expect(await !channel.isRunning())
             #expect(await channel.errorTail(waitingUpTo: .seconds(5)) == "the fake server's last words")
+            await channel.stop()
+        }
+
+        @Test(arguments: HostKind.allCases)
+        func outputLargerThanTheHostHoldsComesWhole(kind: HostKind) async throws {
+            let host = try kind.start()
+            let project = try await Project(on: host.disk)
+            defer { Task { try? await host.disk.remove(project.root) } }
+            let servers = try await connected(host)
+            let channel = try await servers.start(
+                LanguageServerLaunch(
+                    executable: project.server,
+                    arguments: [],
+                    directory: project.path,
+                    environment: [:]
+                )
+            )
+            var reader = FrameReader(channel.output)
+            // Three times what the host's runner lets wait for the connection: it stops reading and goes on.
+            let size = 3 * ProcessOutput.defaultLimit
+            channel.send(Self.frame(#"{"jsonrpc":"2.0","id":3,"method":"drakkar/flood","params":{"size":\#(size)}}"#))
+            let flood = try #require(try await reader.next())
+            let head = #"{"jsonrpc":"2.0","id":3,"result":""#
+            #expect(flood.hasPrefix(head))
+            #expect(flood.utf8.count == head.utf8.count + size + 2)
+            #expect(flood.utf8.dropFirst(head.utf8.count).prefix(size).allSatisfy { $0 == UInt8(ascii: "a") })
             await channel.stop()
         }
 
