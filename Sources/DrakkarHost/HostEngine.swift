@@ -33,7 +33,7 @@ package actor HostEngine {
 
     package nonisolated let identity: Identity
     /// The run of this engine: it keeps no `requestKey` results from an earlier one.
-    private let runId = UUID()
+    private let runId: UUID
     private let platform: any HostPlatform
     private let daemon: (any HostDaemonControl)?
     private let configuration: FrameConnection.Configuration
@@ -89,7 +89,9 @@ package actor HostEngine {
         configuration: FrameConnection.Configuration = FrameConnection.Configuration()
     ) {
         self.identity = identity
-        journal = EventJournal(hostId: identity.hostId, capacity: Self.journalCapacity)
+        let runId = UUID()
+        self.runId = runId
+        journal = EventJournal(hostId: identity.hostId, runId: runId, capacity: Self.journalCapacity)
         self.platform = platform
         self.daemon = daemon
         self.configuration = configuration
@@ -484,7 +486,8 @@ package actor HostEngine {
                         hostId: identity.hostId,
                         head: journal.head,
                         snapshots: nil,
-                        events: events
+                        events: events,
+                        runId: runId
                     )
                 case .snapshotNeeded:
                     // A topic without state of its own says only that the client knows nothing older.
@@ -495,7 +498,8 @@ package actor HostEngine {
                         hostId: identity.hostId,
                         head: journal.head,
                         snapshots: snapshots,
-                        events: []
+                        events: [],
+                        runId: runId
                     )
                 }
                 reply(id, result, on: client.connection)

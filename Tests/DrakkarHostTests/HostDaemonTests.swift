@@ -439,7 +439,7 @@ extension HostSuites.HostDaemonTests {
             let client = home.client()
             _ = try await client.connect(over: try home.proxy())
             var deliveries = await client.events([.agents]).makeAsyncIterator()
-            guard case .snapshot(_, _, let snapshots) = try await deliveries.next() else {
+            guard case .snapshot(_, let snapshots) = try await deliveries.next() else {
                 Issue.record("No snapshot of the agents on \(machine)")
                 continue
             }

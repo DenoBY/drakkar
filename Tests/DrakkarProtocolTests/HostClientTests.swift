@@ -194,11 +194,11 @@ struct HostClientTests {
         let host = TestHost()
         let client = try await connected(to: host)
         var deliveries = await client.events([.agents]).makeAsyncIterator()
-        guard case .snapshot(_, let head, let snapshots)? = try await deliveries.next() else {
+        guard case .snapshot(let position, let snapshots)? = try await deliveries.next() else {
             Issue.record("the first delivery is not a snapshot")
             return
         }
-        #expect(head == 0)
+        #expect(position.seq == 0)
         #expect(snapshots.map(\.topic) == [.agents])
         await host.publish(.inbox)
         await host.publish(.agents)
@@ -226,11 +226,42 @@ struct HostClientTests {
             await host.publish(.agents)
         }
         try await reconnect(client, to: host)
-        guard case .snapshot(_, let head, _)? = try await deliveries.next() else {
+        guard case .snapshot(let position, _)? = try await deliveries.next() else {
             Issue.record("expected a snapshot after the journal moved on")
             return
         }
-        #expect(head == 5)
+        #expect(position.seq == 5)
+    }
+
+    @Test func restartedHostSendsASnapshotRatherThanTheTailOfItsNewRun() async throws {
+        let host = TestHost()
+        let client = try await connected(to: host)
+        var deliveries = await client.events([.agents]).makeAsyncIterator()
+        _ = try await deliveries.next()
+        for _ in 0..<2 {
+            await host.publish(.agents)
+        }
+        #expect(try await deliveries.next()?.seq == 1)
+        #expect(try await deliveries.next()?.seq == 2)
+        await host.drop()
+        #expect(await eventually { await client.state == .disconnected })
+        // The new run counts from 1 again and goes past where the subscriber stopped: its tail after 2 would
+        // skip the run's first two events.
+        await host.restart()
+        for _ in 0..<4 {
+            await host.publish(.agents)
+        }
+        try await reconnect(client, to: host)
+        guard case .snapshot(let position, _)? = try await deliveries.next() else {
+            Issue.record("expected a snapshot from the host's new run")
+            return
+        }
+        #expect(position.seq == 4)
+        #expect(position.runId == (await host.runId))
+        await host.publish(.agents)
+        #expect(
+            try await deliveries.next()?.position == EventPosition(hostId: host.hostId, runId: await host.runId, seq: 5)
+        )
     }
 
     @Test func endingTheLastSubscriptionUnsubscribes() async throws {

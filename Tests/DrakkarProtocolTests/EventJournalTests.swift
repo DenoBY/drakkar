@@ -1,5 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
+import Foundation
 import Testing
 
 struct EventJournalTests {
@@ -69,7 +70,7 @@ struct EventJournalTests {
 struct EventCursorTests {
     static let host = HostID(rawValue: "h1")
 
-    func event(_ seq: UInt64, host: HostID = host) -> HostEvent {
+    func event(_ seq: UInt64, host: HostID = host, run: UUID? = nil) -> HostEvent {
         HostEvent(
             hostId: host,
             seq: seq,
@@ -77,7 +78,8 @@ struct EventCursorTests {
             key: "a",
             kind: "status",
             payload: .null,
-            at: Timestamp(rawValue: 0)
+            at: Timestamp(rawValue: 0),
+            runId: run
         )
     }
 
@@ -92,13 +94,16 @@ struct EventCursorTests {
 
     @Test func firstReplayIsASnapshotThenLiveEvents() {
         var cursor = EventCursor()
-        cursor.connected(to: Self.host)
+        cursor.connected(to: Self.host, run: nil)
         #expect(cursor.since == nil)
         cursor.replayRequested()
         let deliveries = cursor.apply(result(head: 10, events: [], snapshot: true))
         #expect(
             deliveries == [
-                .snapshot(hostId: Self.host, head: 10, [TopicSnapshot(topic: .agents, payload: .object([:]))])
+                .snapshot(
+                    EventPosition(hostId: Self.host, seq: 10),
+                    [TopicSnapshot(topic: .agents, payload: .object([:]))]
+                )
             ]
         )
         #expect(cursor.receive(event(12)) == [.event(event(12))])
@@ -107,7 +112,7 @@ struct EventCursorTests {
 
     @Test func liveEventsDuringTheReplayWaitAndRepeatsDrop() {
         var cursor = EventCursor()
-        cursor.connected(to: Self.host)
+        cursor.connected(to: Self.host, run: nil)
         cursor.replayRequested()
         #expect(cursor.receive(event(13)).isEmpty)
         #expect(cursor.receive(event(12)).isEmpty)
@@ -119,7 +124,7 @@ struct EventCursorTests {
 
     @Test func liveEventsCoveredBySnapshotDrop() {
         var cursor = EventCursor()
-        cursor.connected(to: Self.host)
+        cursor.connected(to: Self.host, run: nil)
         cursor.replayRequested()
         _ = cursor.receive(event(9))
         _ = cursor.receive(event(11))
@@ -130,28 +135,69 @@ struct EventCursorTests {
 
     @Test func reconnectResumesFromLastSeq() {
         var cursor = EventCursor()
-        cursor.connected(to: Self.host)
+        cursor.connected(to: Self.host, run: nil)
         cursor.replayRequested()
         _ = cursor.apply(result(head: 5, events: [], snapshot: true))
         _ = cursor.receive(event(6))
-        cursor.connected(to: Self.host)
+        cursor.connected(to: Self.host, run: nil)
         #expect(cursor.since == 6)
     }
 
     @Test func anotherHostStartsFromNothing() {
         var cursor = EventCursor()
-        cursor.connected(to: Self.host)
+        cursor.connected(to: Self.host, run: nil)
         cursor.replayRequested()
         _ = cursor.apply(result(head: 5, events: [], snapshot: true))
-        cursor.connected(to: HostID(rawValue: "h2"))
+        cursor.connected(to: HostID(rawValue: "h2"), run: nil)
         #expect(cursor.since == nil)
         #expect(cursor.receive(event(7)).isEmpty)
+    }
+
+    @Test func anotherRunOfTheHostStartsFromNothing() {
+        let first = UUID()
+        let second = UUID()
+        var cursor = EventCursor()
+        cursor.connected(to: Self.host, run: first)
+        cursor.replayRequested()
+        _ = cursor.apply(result(head: 5, events: [], snapshot: true))
+        #expect(cursor.receive(event(6, run: first)) == [.event(event(6, run: first))])
+        cursor.connected(to: Self.host, run: second)
+        #expect(cursor.since == nil)
+        #expect(cursor.receive(event(7, run: first)).isEmpty)
+    }
+
+    @Test func aPositionResumesOnlyInItsRun() {
+        let run = UUID()
+        var same = EventCursor(after: EventPosition(hostId: Self.host, runId: run, seq: 6))
+        same.connected(to: Self.host, run: run)
+        #expect(same.since == 6)
+        var restarted = EventCursor(after: EventPosition(hostId: Self.host, runId: run, seq: 6))
+        restarted.connected(to: Self.host, run: UUID())
+        #expect(restarted.since == nil)
+        // A position whose run is not known counts in the run the connection reached.
+        var unknown = EventCursor(after: EventPosition(hostId: Self.host, seq: 6))
+        unknown.connected(to: Self.host, run: run)
+        #expect(unknown.since == 6)
+        #expect(unknown.runId == run)
+    }
+
+    @Test func deliveriesTellTheirRun() {
+        let run = UUID()
+        var cursor = EventCursor()
+        cursor.connected(to: Self.host, run: run)
+        cursor.replayRequested()
+        var replay = result(head: 5, events: [], snapshot: true)
+        replay.runId = run
+        let snapshot = cursor.apply(replay)
+        #expect(snapshot.map(\.position) == [EventPosition(hostId: Self.host, runId: run, seq: 5)])
+        let live = cursor.receive(event(6, run: run))
+        #expect(live.map(\.position) == [EventPosition(hostId: Self.host, runId: run, seq: 6)])
     }
 
     @Test func journalAndCursorReplayAGapExactly() {
         var journal = EventJournal(hostId: Self.host, capacity: 100)
         var cursor = EventCursor()
-        cursor.connected(to: Self.host)
+        cursor.connected(to: Self.host, run: nil)
         cursor.replayRequested()
         _ = cursor.apply(EventsSubscribeResult(hostId: Self.host, head: journal.head, snapshots: [], events: []))
         var seen: [UInt64] = []
