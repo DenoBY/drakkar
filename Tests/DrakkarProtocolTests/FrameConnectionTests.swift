@@ -259,6 +259,29 @@ struct FrameConnectionTests {
         withExtendedLifetime(stream) {}
     }
 
+    @Test func terminalStreamThatEndsBehindASlowClientEndsOnItsLastScreen() async throws {
+        let (host, client) = await connectionPair()
+        await host.open(1, policy: .dropsWhenLagging)
+        let stream = await client.inboundStream(1)
+        for index in 0..<32 {
+            try host.send(chunk(1, index))
+        }
+        let end = UInt64(32 * 32 * 1024)
+        let bye = Array("bye".utf8)
+        try host.send(DataChunk(stream: 1, epoch: 1, offset: end, flags: [.snapshot, .lastScreen], bytes: bye))
+        try host.send(DataChunk(stream: 1, offset: end, flags: .end, bytes: []))
+        // The client reads nothing until its queue is long past lagging.
+        try await Task.sleep(for: .milliseconds(1500))
+        var chunks: [DataChunk] = []
+        for try await chunk in stream {
+            chunks.append(chunk)
+        }
+        #expect(chunks.count < 32, "the queue did not drop")
+        let tail = chunks.suffix(2)
+        #expect(tail.first?.flags == .snapshot && tail.first?.bytes == bye && tail.first?.epoch == 1)
+        #expect(tail.last?.flags == .end && tail.last?.epoch == 1)
+    }
+
     @Test func dataBeyondTheLargestWindowEndsTheConnection() async throws {
         let (clientEnd, hostEnd) = InMemoryTransport.pair()
         var configuration = FrameConnection.Configuration()

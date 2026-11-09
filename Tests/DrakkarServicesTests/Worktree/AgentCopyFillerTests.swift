@@ -17,7 +17,10 @@ struct AgentCopyFillerTests {
             git: TempRepository.client,
             platform: DarwinPlatform(processes: shell),
             agents: AgentAdapters.registry,
-            preferences: PreferencesStore(backing: KeptPreferences(preferences))
+            preferences: PreferencesStore(
+                backing: KeptPreferences(preferences),
+                replicas: ProjectFileStore(folder: nil, log: SilentLog())
+            )
         )
     }
 

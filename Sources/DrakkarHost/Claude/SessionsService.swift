@@ -18,6 +18,8 @@ struct SessionsService: CallService {
     let watches: Watches
     /// What the live streams follow the disk with; `nil` on a machine that cannot, which refuses them.
     let watcher: (any FolderWatcher)?
+    /// Moves the sessions of a workspace that moves to another machine.
+    let mover: SessionMover
 
     var group: String { "sessions" }
 
@@ -48,8 +50,33 @@ struct SessionsService: CallService {
             return .value(Empty())
         case .hasTranscript, .saveIndex, .projects:
             return await lookup(request)
+        case .export, .import, .release, .abort:
+            return try await move(request)
         case .watch, .follow, .watchLive:
             throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: call.method)
+        }
+    }
+
+    /// The answer to a call of a workspace's move.
+    private func move(_ request: SessionsCall) async throws -> CallReply {
+        do {
+            switch request {
+            case .export(let move, let workspace, let workspaceID):
+                return .streamed(try await mover.export(move, workspace: workspace, workspaceID: workspaceID))
+            case .import(let move, let workspace, let workspaceID, let files):
+                return .streamed(
+                    try await mover.import(move, workspace: workspace, workspaceID: workspaceID, files: files)
+                )
+            case .release(let move):
+                try await mover.release(move)
+            case .abort(let move):
+                try await mover.abort(move)
+            default:
+                throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of a move")
+            }
+            return .value(Empty())
+        } catch let refusal as MoveRefusal {
+            throw HostError.move(refusal)
         }
     }
 

@@ -154,7 +154,7 @@ actor SessionSupervisor {
         do {
             let hello = try await link.call(
                 .sessionHello,
-                SessionHelloParams(sessionProtocolVersion: SessionProtocol.version)
+                SessionHelloParams(sessionProtocolVersion: SessionProtocol.version, holdsLastScreen: true)
             )
             return .met(hello, link)
         } catch {

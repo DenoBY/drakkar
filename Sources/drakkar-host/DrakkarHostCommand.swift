@@ -100,6 +100,10 @@ enum DrakkarHostCommand {
             claudeSetup: setup,
             gitAccess: gitAccess(home: home, platform: platform, proxy: { setup.proxy() }),
             languageServers: languageServers(),
+            connections: ConnectionStore(
+                folder: storage.folder?.appending(path: ConnectionStore.folderName, directoryHint: .isDirectory),
+                log: platform.log
+            ),
             daemon: daemon
         )
     }

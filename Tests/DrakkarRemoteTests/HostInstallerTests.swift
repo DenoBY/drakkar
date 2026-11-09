@@ -1,0 +1,247 @@
+import DrakkarModel
+import DrakkarProtocol
+import Foundation
+import Testing
+
+@testable import DrakkarRemote
+
+/// A machine's shell that answers the check and the install as told, and keeps what it was given.
+actor FakeShell: RemoteShell {
+    var check: ServerCheck
+    /// What the install command prints; `nil` installs: it prints the done line.
+    var installOutput: String?
+    private(set) var uploads: [[UInt8]] = []
+    private(set) var runs = 0
+
+    init(check: ServerCheck) {
+        self.check = check
+    }
+
+    func setInstallOutput(_ output: String?) {
+        installOutput = output
+    }
+
+    func run(_ command: RemoteCommand, input: [UInt8], limit: Duration?) async throws(SSHFailure) -> RemoteRun {
+        runs += 1
+        if command.line.contains(ServerCheck.marker) {
+            return RemoteRun(status: 0, output: "banner of .bashrc\n" + Self.printed(check), errors: "")
+        }
+        uploads.append(input)
+        return RemoteRun(status: 0, output: installOutput ?? HostInstaller.doneLine, errors: "")
+    }
+
+    /// The check as the server's script prints it.
+    static func printed(_ check: ServerCheck) -> String {
+        var lines = [
+            ServerCheck.marker, "os=\(check.os)", "arch=\(check.architecture)", "kernel=6.8.0", "libc=musl",
+            "home=\(check.home)", "folder=\(check.hostFolder)", "free=\((check.diskFreeBytes ?? 0) / 1024)",
+            "memory=\((check.memoryBytes ?? 0) / 1024)",
+        ]
+        if check.homeExists { lines.append("home-exists=1") }
+        if check.hostFolderWritable { lines.append("writable=1") }
+        if check.systemd { lines.append("systemd=1") }
+        if check.linger { lines.append("linger=1") }
+        lines += check.tools.map { "tool=\($0.key):\($0.value)" }
+        lines += check.installedBuilds.map { "build=\($0)" }
+        if let digest = check.installedDigest { lines.append("digest=\(digest)") }
+        return lines.joined(separator: "\n") + "\n"
+    }
+}
+
+/// A folder with a host binary of x86_64: random bytes, as the installer never runs it on the Mac.
+final class BinaryFolder: Sendable {
+    let path: String
+    let binary: Data
+
+    init(xz: Bool = false) throws {
+        path = FileManager.default.temporaryDirectory.path + "/dhb-" + UUID().uuidString.prefix(8)
+        try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+        binary = Data((0..<200_000).map { UInt8(truncatingIfNeeded: $0 &* 31 &+ $0 / 7) })
+        let file = URL(filePath: path + "/drakkar-host-x86_64" + (xz ? ".xz" : ""))
+        try (xz ? (binary as NSData).compressed(using: .lzma) as Data : binary).write(to: file)
+    }
+
+    var binaries: HostBinaries { HostBinaries(folder: path, build: "100") }
+
+    deinit {
+        try? FileManager.default.removeItem(atPath: path)
+    }
+}
+
+extension ServerCheck {
+    /// A server that has all Drakkar needs.
+    static var ready: ServerCheck {
+        var check = ServerCheck()
+        check.os = "Linux"
+        check.architecture = "x86_64"
+        check.home = "/home/drakkar"
+        check.homeExists = true
+        check.hostFolder = "/home/drakkar/.drakkar-host"
+        check.hostFolderWritable = true
+        check.diskFreeBytes = 8 << 30
+        check.memoryBytes = 8 << 30
+        check.tools = Dictionary(uniqueKeysWithValues: ServerCheck.tools.map { ($0, "/usr/bin/" + $0) })
+        return check
+    }
+}
+
+struct GzipTests {
+    @Test func gzipOfTheMacReadsWithGzip() async throws {
+        #expect(Gzip.crc32(Array("123456789".utf8)) == 0xcbf4_3926)
+        let bytes = (0..<300_000).map { UInt8(truncatingIfNeeded: $0 % 251 &* 7) }
+        let folder = try ShortDirectory()
+        let file = folder.directory.file("x.gz")
+        try Data(try Gzip.compress(bytes)).write(to: URL(filePath: file))
+        let process = Process()
+        process.executableURL = URL(filePath: "/usr/bin/gzip")
+        process.arguments = ["-dc", file]
+        let output = Pipe()
+        process.standardOutput = output
+        try process.run()
+        let decompressed = try output.fileHandleForReading.readToEnd() ?? Data()
+        process.waitUntilExit()
+        #expect(process.terminationStatus == 0)
+        #expect([UInt8](decompressed) == bytes)
+    }
+}
+
+struct ServerCheckTests {
+    @Test func readsTheFactsAfterTheMarker() throws {
+        let output = """
+            Welcome to the server
+            os=Darwin
+            drakkar-check 1
+            os=Linux
+            arch=aarch64
+            kernel=6.8.0
+            libc=musl
+            home=/home/dev
+            home-exists=1
+            folder=/home/dev/.drakkar-host
+            writable=1
+            free=524288
+            memory=2097152
+            systemd=1
+            tool=gzip:/bin/gzip
+            tool=sha256sum:/usr/bin/sha256sum
+            build=0.0.0+a
+            build=0.0.0+b
+            digest=abc
+            """
+        let check = try #require(ServerCheck(parsing: output))
+        #expect(check.os == "Linux" && check.architecture == "aarch64" && check.cLibrary == .musl)
+        #expect(check.diskFreeBytes == 512 << 20 && check.memoryBytes == 2 << 30)
+        #expect(check.installedBuilds == ["0.0.0+a", "0.0.0+b"] && check.installedDigest == "abc")
+        #expect(check.problems == [.notEnoughDisk, .noSSH, .noGit, .tooLittleMemory, .noLinger])
+        #expect(!check.problems.contains { $0.blocksInstall })
+        #expect(ServerCheck(parsing: "sh: not found") == nil)
+    }
+
+    @Test func unsupportedServersBlockTheInstall() {
+        var check = ServerCheck.ready
+        check.os = "FreeBSD"
+        #expect(HostInstaller.blockingFailure(of: check) == .unsupportedSystem(os: "FreeBSD", architecture: "x86_64"))
+        check = .ready
+        check.architecture = "riscv64"
+        #expect(check.problems == [.unsupportedSystem])
+        check = .ready
+        check.tools["sha256sum"] = nil
+        #expect(HostInstaller.blockingFailure(of: check) == .missingTools(["sha256sum"]))
+        check = .ready
+        check.homeExists = false
+        #expect(HostInstaller.blockingFailure(of: check) == .noHome)
+        #expect(HostInstaller.blockingFailure(of: .ready) == nil)
+    }
+
+    /// The scripts go in single quotes through the user's login shell, which may be fish, which reads `\` inside
+    /// them, or csh, which reads `!` and takes no line break there.
+    @Test func scriptsSurviveAnyLoginShell() {
+        for script in [ServerCheck.script, HostInstaller.installScript] {
+            #expect(!script.contains("\\") && !script.contains("!"))
+        }
+        let lines = [
+            ServerCheck.command(build: "0.0.0+a"), HostInstaller.installCommand(build: "0.0.0+a", digest: "ab"),
+        ]
+        #expect(lines.allSatisfy { !$0.line.contains("\n") })
+        #expect(
+            ServerCheck.command(build: "0.0.0+a").line.hasPrefix("'/bin/sh' '-c' 'b=$1; root=$HOME/.drakkar-host; ")
+        )
+    }
+}
+
+struct HostInstallerTests {
+    @Test func uploadsTheBinaryInGzipWithItsDigest() async throws {
+        for xz in [false, true] {
+            let folder = try BinaryFolder(xz: xz)
+            let shell = FakeShell(check: .ready)
+            let installer = HostInstaller(shell: shell, binaries: folder.binaries)
+            try await installer.install()
+            let uploads = await shell.uploads
+            #expect(uploads.count == 1)
+            let payload = try folder.binaries.payload(for: "x86_64")
+            #expect(uploads.first == payload.compressed)
+            #expect(payload.size == UInt64(folder.binary.count))
+            #expect(payload.sha256.count == 64)
+        }
+    }
+
+    @Test func sameBinaryOnTheServerIsNotSentAgain() async throws {
+        let folder = try BinaryFolder()
+        var check = ServerCheck.ready
+        check.installedDigest = try folder.binaries.payload(for: "x86_64").sha256
+        let shell = FakeShell(check: check)
+        try await HostInstaller(shell: shell, binaries: folder.binaries).install()
+        #expect(await shell.uploads.isEmpty)
+    }
+
+    @Test func fullDiskRefusesBeforeTheUpload() async throws {
+        let folder = try BinaryFolder()
+        var check = ServerCheck.ready
+        check.diskFreeBytes = 4 << 20
+        let shell = FakeShell(check: check)
+        let needed = UInt64(folder.binary.count) + HostInstaller.headroomBytes
+        await #expect(throws: HostInstallFailure.notEnoughSpace(free: 4 << 20, needed: needed)) {
+            try await HostInstaller(shell: shell, binaries: folder.binaries).install()
+        }
+        #expect(await shell.uploads.isEmpty)
+    }
+
+    @Test func buildThatCannotNameAFolderRunsNothing() async throws {
+        let folder = try BinaryFolder()
+        let shell = FakeShell(check: .ready)
+        let installer = HostInstaller(shell: shell, binaries: HostBinaries(folder: folder.path, build: "1 0/../x"))
+        await #expect(throws: HostInstallFailure.invalidBuild("1 0/../x")) { try await installer.install() }
+        #expect(await shell.runs == 0)
+    }
+
+    @Test func noBinaryForTheServersCPU() async throws {
+        let folder = try BinaryFolder()
+        var check = ServerCheck.ready
+        check.architecture = "aarch64"
+        await #expect(throws: HostInstallFailure.noBinary("aarch64")) {
+            try await HostInstaller(shell: FakeShell(check: check), binaries: folder.binaries).install()
+        }
+    }
+
+    @Test func readsWhyTheServerRefused() {
+        func outcome(_ output: String, errors: String = "") -> HostInstallFailure? {
+            do throws(HostInstallFailure) {
+                try HostInstaller.outcome(of: RemoteRun(status: 3, output: output, errors: errors), needed: 50 << 20)
+                return nil
+            } catch {
+                return error
+            }
+        }
+        #expect(outcome("drakkar-install done") == nil)
+        #expect(outcome("drakkar-install failed write 1024") == .notEnoughSpace(free: 1 << 20, needed: 50 << 20))
+        #expect(outcome("drakkar-install failed write 1048576") == .damagedOnTheWay)
+        #expect(outcome("drakkar-install failed checksum 1048576") == .damagedOnTheWay)
+        #expect(
+            outcome("drakkar-install failed run 1048576", errors: "sh: Permission denied")
+                == .doesNotRun("sh: Permission denied")
+        )
+        let reported = #"drakkar-install reported {"arch":"x86_64","build":"99","os":"linux","protocolVersion":1}"#
+        #expect(outcome(reported + "\ndrakkar-install failed build 1048576") == .wrongBuild("99"))
+        #expect(outcome("", errors: "gzip: not found") == .failed("gzip: not found"))
+    }
+}

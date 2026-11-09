@@ -1,0 +1,185 @@
+import DrakkarModel
+import DrakkarProtocol
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
+#endif
+
+/// What a workspace holds, read for a move: its ``MoveFingerprint`` and the folders it leaves behind.
+struct MoveSnapshot: Sendable {
+    var fingerprint: MoveFingerprint
+    /// Folders git does not track that are repositories of their own.
+    var left: [String]
+
+    /// The arguments of the status a fingerprint keeps: the index's object names and modes of every path, without
+    /// the renames, which differ with the machine's settings.
+    static let statusArguments = ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--no-renames"]
+
+    /// Reads the workspace at `workspace` as it is now on the machine it leaves: every file git does not track but
+    /// ignores, and the files of `copyLines` git ignores.
+    ///
+    /// - Throws: `MoveRefusal` for a workspace that cannot move as it is, `GitError` when git fails.
+    static func read(_ workspace: URL, copyLines: [String], git: CLIGitClient) async throws -> MoveSnapshot {
+        let (head, branch) = try await commit(of: workspace, git: git)
+        let entries = try await statusEntries(of: workspace, git: git)
+        if let conflict = entries.first(where: { $0.hasPrefix("u ") }) {
+            throw MoveRefusal.operationInProgress("conflict in \(MoveFingerprint.path(ofStatus: conflict))")
+        }
+        var files: [String: String] = [:]
+        var left: [String] = []
+        var carried: [String] = []
+        for entry in entries {
+            switch entry.first {
+            case "1":
+                let fields = entry.split(separator: " ", maxSplits: 2)
+                // Y, the working copy against the index: a path changed there goes whole, one removed goes as such.
+                if fields.count > 1, fields[1].count == 2, fields[1].last != ".", fields[1].last != "D" {
+                    carried.append(MoveFingerprint.path(ofStatus: entry))
+                }
+            case "?":
+                let path = MoveFingerprint.path(ofStatus: entry)
+                if path.hasSuffix("/") { left.append(path) } else { carried.append(path) }
+            default:
+                continue
+            }
+        }
+        let copies = try await copyFiles(of: copyLines, in: workspace, leaving: Set(carried), git: git)
+        left += copies.left
+        for path in carried + copies.files {
+            if let entry = try fileEntry(workspace.appending(path: path)) { files[path] = entry }
+        }
+        return MoveSnapshot(
+            fingerprint: MoveFingerprint(
+                head: head,
+                branch: branch,
+                status: entries.filter { !$0.hasPrefix("?") }.sorted(),
+                files: files
+            ),
+            left: left.sorted()
+        )
+    }
+
+    /// Reads the copy at `workspace` on the machine the workspace moves to: its commit, what git tells of the
+    /// paths it tracks, and the files at `paths`.
+    static func read(_ workspace: URL, paths: some Sequence<String>, git: CLIGitClient) async throws -> MoveFingerprint
+    {
+        let (head, branch) = try await commit(of: workspace, git: git)
+        let entries = try await statusEntries(of: workspace, git: git)
+        var files: [String: String] = [:]
+        for path in paths {
+            if let entry = try? fileEntry(workspace.appending(path: path)) { files[path] = entry }
+        }
+        return MoveFingerprint(
+            head: head,
+            branch: branch,
+            status: entries.filter { !$0.hasPrefix("?") }.sorted(),
+            files: files
+        )
+    }
+
+    /// The commit and the branch checked out in `workspace`.
+    ///
+    /// - Throws: `MoveRefusal.detachedHead` without a branch.
+    static func commit(of workspace: URL, git: CLIGitClient) async throws -> (head: String, branch: String) {
+        let head = CLIGitClient.trimmed(try await git.git(["rev-parse", "--verify", "HEAD"], in: workspace))
+        let branch = CLIGitClient.trimmed(
+            try await git.git(["symbolic-ref", "--quiet", "--short", "HEAD"], in: workspace, accepting: [0, 1])
+        )
+        guard !branch.isEmpty else { throw MoveRefusal.detachedHead }
+        return (head, branch)
+    }
+
+    /// The entries of the status a fingerprint keeps, ignored paths left out.
+    static func statusEntries(of workspace: URL, git: CLIGitClient) async throws -> [String] {
+        let output = try await git.git(statusArguments, in: workspace).stdout
+        return try output.split(separator: 0).map { entry in
+            // A name git cannot tell in UTF-8 would not come along, and its file would be lost with the workspace.
+            guard let text = String(bytes: entry, encoding: .utf8) else { throw MoveRefusal.unreadableName }
+            return text
+        }
+        .filter { !$0.hasPrefix("#") }
+    }
+
+    /// The files of `lines` git ignores in `workspace`, folders read through, and the folders among them that are
+    /// repositories of their own; `leaving` is carried already.
+    private static func copyFiles(
+        of lines: [String],
+        in workspace: URL,
+        leaving: Set<String>,
+        git: CLIGitClient
+    ) async throws -> (files: [String], left: [String]) {
+        guard !lines.isEmpty else { return ([], []) }
+        var files: [String] = []
+        var left: [String] = []
+        for path in try await git.untrackedPaths(matching: lines, in: workspace) where !leaving.contains(path) {
+            guard path.hasSuffix("/") else {
+                files.append(path)
+                continue
+            }
+            walk(String(path.dropLast()), in: workspace, files: &files, left: &left)
+        }
+        return (files.filter { !leaving.contains($0) }, left)
+    }
+
+    /// Adds the files under `folder` to `files`, and the repositories of their own under it to `left`.
+    private static func walk(_ folder: String, in workspace: URL, files: inout [String], left: inout [String]) {
+        let url = workspace.appending(path: folder, directoryHint: .isDirectory)
+        guard !WorkspaceFileCopier.holdsRepository(atPath: url.path(percentEncoded: false)) else {
+            left.append(folder + "/")
+            return
+        }
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: url.path(percentEncoded: false))) ?? []
+        for name in names.sorted() {
+            let path = folder + "/" + name
+            var info = stat()
+            guard lstat(workspace.appending(path: path).path(percentEncoded: false), &info) == 0 else { continue }
+            if info.st_mode & S_IFMT == S_IFDIR {
+                walk(path, in: workspace, files: &files, left: &left)
+            } else {
+                files.append(path)
+            }
+        }
+    }
+
+    /// What ``MoveFingerprint`` keeps of the file or link at `url`; `nil` for anything else, or nothing there.
+    static func fileEntry(_ url: URL) throws -> String? {
+        let path = url.path(percentEncoded: false)
+        var info = stat()
+        guard lstat(path, &info) == 0 else { return nil }
+        switch info.st_mode & S_IFMT {
+        case S_IFLNK:
+            guard let target = DiskFiles.linkDestination(path) else { return nil }
+            return MoveFingerprint.entry(
+                executable: false,
+                link: true,
+                sha256: SHA256Digest.hex(of: Data(target.utf8))
+            )
+        case S_IFREG:
+            let descriptor = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
+            guard descriptor >= 0 else { throw Descriptor.lastError }
+            let file = Descriptor(descriptor)
+            var hasher = SHA256Digest.Hasher()
+            while true {
+                let piece = try file.piece(upTo: 1 << 20)
+                if piece.isEmpty { break }
+                hasher.update(piece)
+            }
+            return MoveFingerprint.entry(
+                executable: info.st_mode & S_IXUSR != 0,
+                link: false,
+                sha256: hasher.finalizeHex()
+            )
+        default:
+            return nil
+        }
+    }
+}

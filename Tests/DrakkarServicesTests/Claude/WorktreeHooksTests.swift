@@ -723,7 +723,10 @@ struct WorktreeHooksTests {
             git: CLIGitClient(runner: runner),
             platform: DarwinPlatform(processes: shell ?? runner),
             agents: AgentAdapters.registry,
-            preferences: PreferencesStore(backing: PreferencesFile(folder: nil, log: SilentLog()))
+            preferences: PreferencesStore(
+                backing: PreferencesFile(folder: nil, log: SilentLog()),
+                replicas: ProjectFileStore(folder: nil, log: SilentLog())
+            )
         )
     }
 

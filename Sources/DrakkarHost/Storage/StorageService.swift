@@ -69,14 +69,39 @@ struct BacklogService: CallService {
         case .change(let project, let changes):
             let renumbered = Mutex<[Int: Int]>([:])
             await files.change(project) { file in
-                let applied = changes.applied(to: file.backlog)
-                renumbered.withLock { $0 = applied.renumbered }
-                return BacklogFile(root: project, backlog: applied.backlog)
+                var file = file
+                let numbers = file.replica.change(changes, now: HybridClock.millis(of: Date()))
+                renumbered.withLock { $0 = numbers }
+                return file
             }
             call.changed(.backlog, key: project, naming: true)
             let numbers = renumbered.withLock { $0 }.sorted { $0.key < $1.key }
             return .value(BacklogChangeAnswer(renumbered: numbers.map { .init(from: $0.key, to: $0.value) }))
+        case .position(let project):
+            try await checkReplica(project)
+            return .value(await files.content(of: project).replica.position)
+        case .changes(let project, let since):
+            try await checkReplica(project)
+            return .streamed(await files.content(of: project).replica.changes(since: since))
+        case .apply(let project, let changes):
+            try await checkReplica(project)
+            let changed = Mutex(false)
+            let file = await files.change(project) { file in
+                var file = file
+                let backlogChanged = file.replica.apply(changes, now: HybridClock.millis(of: Date()))
+                changed.withLock { $0 = backlogChanged }
+                return file
+            }
+            // Another machine's change: every client reads it, the one that brought it too.
+            if changed.withLock({ $0 }) { call.changed(.backlog, key: project) }
+            return .streamed(file.replica.position)
         }
+    }
+
+    /// Refuses to sync a replica its file does not keep: the next run would read another, of another id, and its
+    /// tasks would come to the other machines twice.
+    private func checkReplica(_ project: String) async throws(HostError) {
+        guard await files.writes(project) else { throw .internal }
     }
 }
 
@@ -103,6 +128,15 @@ struct PreferencesService: CallService {
             }
             call.changed(.preferences, key: change.root.path(percentEncoded: false), naming: true)
             return .value(Empty())
+        case .position(let root):
+            return .value(await store.position(of: root))
+        case .changes(let root, let since):
+            return .streamed(await store.changes(of: root, since: since))
+        case .apply(let root, let changes):
+            let applied = await store.applyReplica(changes, of: root)
+            // Another machine's change: every client reads it, the one that brought it too.
+            if applied.changed { call.changed(.preferences, key: root.path(percentEncoded: false)) }
+            return .streamed(applied.position)
         }
     }
 }

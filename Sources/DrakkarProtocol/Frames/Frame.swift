@@ -156,6 +156,11 @@ package struct DataFlags: OptionSet, Sendable, Hashable {
     package static let end = DataFlags(rawValue: 1 << 1)
     /// Terminal input, client to host.
     package static let input = DataFlags(rawValue: 1 << 2)
+    /// The screen at the stream's end, flagged `snapshot` too and of a newer epoch.
+    ///
+    /// It is for a client whose queue dropped DATA before the end: a send queue to a client sends it, this flag
+    /// cleared, only after such a drop.
+    package static let lastScreen = DataFlags(rawValue: 1 << 3)
 }
 
 /// The payload of a `credit` frame.

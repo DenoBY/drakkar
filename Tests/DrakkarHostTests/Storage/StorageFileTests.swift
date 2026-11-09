@@ -14,9 +14,11 @@ struct StorageFileTests {
         let host: InProcessHost
         let client: HostClient
 
-        init() async throws {
-            folder = FileManager.default.temporaryDirectory.appending(path: "host-storage-\(UUID().uuidString)")
-            host = InProcessHost(storage: .inFolder(folder, log: SilentLog()))
+        /// A host of its own on `folder`, a new one by default.
+        init(folder: URL? = nil) async throws {
+            self.folder =
+                folder ?? FileManager.default.temporaryDirectory.appending(path: "host-storage-\(UUID().uuidString)")
+            host = InProcessHost(storage: .inFolder(self.folder, log: SilentLog()))
             client = HostClient(
                 identity: HostClient.Identity(
                     build: host.identity.build,
@@ -45,8 +47,14 @@ struct StorageFileTests {
             try Data(text.utf8).write(to: file)
         }
 
-        func text(in name: String) throws -> String? {
-            guard let data = FileManager.default.contents(atPath: file(in: name).path(percentEncoded: false)) else {
+        /// The text of the project's file in `name`; with a `version`, of the file of that older layout kept beside it.
+        func text(in name: String, version: Int? = nil) throws -> String? {
+            var file = file(in: name)
+            if let version {
+                let base = file.deletingPathExtension().lastPathComponent
+                file = file.deletingLastPathComponent().appending(path: "\(base).v\(version).json")
+            }
+            guard let data = FileManager.default.contents(atPath: file.path(percentEncoded: false)) else {
                 return nil
             }
             return String(bytes: data, encoding: .utf8)
@@ -60,7 +68,7 @@ struct StorageFileTests {
     private static let project = StorageSamples.project
     private static let later = Date(timeIntervalSinceReferenceDate: 800_000_600)
 
-    @Test("A backlog the app wrote is read and, changed, written as the app wrote it")
+    @Test("A backlog the app wrote before replicas reads the same, becomes a replica at once and stays beside it")
     func backlogAsTheAppWroteIt() async throws {
         let disk = try await Disk()
         defer { disk.remove() }
@@ -68,17 +76,23 @@ struct StorageFileTests {
         let storage = disk.backlog
         let read = try #require(await storage.load(project: Self.project))
         #expect(read.tasks.map(\.number) == [2, 1])
+        let replica = try #require(try disk.text(in: "backlog"))
+        #expect(replica.contains(#""version" : 2"#))
+        #expect(try disk.text(in: "backlog", version: 1) == StorageSamples.backlog)
         var changed = read
         try changed.add(title: "Added on another Mac", label: .idea, at: Self.later)
         try changed.edit(1, title: "Git log keeps the old branch, again", body: "")
         try changed.delete(4, listed: { _ in false })
         storage.keep(changed, project: Self.project, previous: read)
         await storage.flush()
-        #expect(try disk.text(in: "backlog") == StorageSamples.backlogChanged)
         #expect(await disk.backlog.load(project: Self.project) == changed)
+        // Another run reads the same replica: its tasks are the same records.
+        let again = try await Disk(folder: disk.folder)
+        #expect(await again.backlog.load(project: Self.project) == changed)
+        #expect(try disk.text(in: "backlog", version: 1) == StorageSamples.backlog)
     }
 
-    @Test("A backlog of an older shape reads as the app read it and is written as the app wrote it")
+    @Test("A backlog of an older shape reads as the app read it, changed and read again")
     func olderBacklog() async throws {
         let disk = try await Disk()
         defer { disk.remove() }
@@ -95,7 +109,11 @@ struct StorageFileTests {
         try changed.edit(3, title: "Old task, edited", body: "now with a body")
         storage.keep(changed, project: Self.project, previous: read)
         await storage.flush()
-        #expect(try disk.text(in: "backlog") == StorageSamples.backlogOldChanged)
+        let again = try await Disk(folder: disk.folder)
+        let reread = try #require(await again.backlog.load(project: Self.project))
+        #expect(reread == changed)
+        #expect(reread.task(8)?.title == "Added on another Mac")
+        #expect(try disk.text(in: "backlog", version: 1) == StorageSamples.backlogOld)
     }
 
     @Test("Review notes the app wrote, of the current and an older shape, are written after a change as the app did")

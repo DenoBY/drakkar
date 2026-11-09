@@ -8,10 +8,16 @@ import Testing
 /// A host in memory that answers the handshake: what `RemoteHostClient` needs to see a machine online.
 actor MemoryHost {
     private(set) var hostId = HostID(rawValue: "server-1")
+    /// The build the handshake reports.
+    private(set) var build = "100"
     let runId = UUID()
     private(set) var connection: FrameConnection?
     private(set) var handshakes = 0
     var refuses = false
+
+    func setBuild(_ build: String) {
+        self.build = build
+    }
 
     func setRefuses(_ refuses: Bool) {
         self.refuses = refuses
@@ -45,7 +51,7 @@ actor MemoryHost {
             handshakes += 1
             let result = InitializeResult(
                 hostId: hostId,
-                build: "100",
+                build: build,
                 protocolVersion: ProtocolVersion.current,
                 capabilities: [],
                 os: "linux",

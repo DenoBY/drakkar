@@ -8,13 +8,22 @@
 /// A terminal stream that falls behind (more unsent than the window, or its oldest chunk older
 /// than `lagAge`) loses its queued DATA, and its owner sends a snapshot of a newer epoch: the
 /// terminal never stops for a slow client. Other streams wait for credits.
+///
+/// A terminal stream that ends sends its last screen before its `end` (`DataFlags.lastScreen`): once the program
+/// is gone, no owner is left to answer a drop with a snapshot, so the queue answers it with that screen.
 package struct OutboundQueue: Sendable {
     /// What happens to a stream's DATA when the client is slower than its source.
     package enum StreamPolicy: Sendable {
         /// The DATA waits for credits: files, transfers, large answers.
         case reliable
-        /// The DATA is dropped for a snapshot: terminals.
+        /// The DATA is dropped for a snapshot: a terminal's output to a client. Its last screen waits in the
+        /// queue and goes only after a drop.
         case dropsWhenLagging
+        /// The DATA is dropped for a snapshot, but the stream goes to a peer that passes it on to clients of its
+        /// own, as a session's to its daemon: the last screen goes along for the peer to hold for them.
+        case dropsWhenLaggingToRelay
+
+        var drops: Bool { self != .reliable }
     }
 
     /// The age of the oldest unsent chunk at which a terminal stream counts as lagging.
@@ -77,20 +86,20 @@ package struct OutboundQueue: Sendable {
 
     /// Whether a terminal stream has unsent DATA that may start lagging.
     package var hasDroppableData: Bool {
-        streams.values.contains { $0.policy == .dropsWhenLagging && $0.bytes > 0 }
+        streams.values.contains { $0.policy.drops && $0.bytes > 0 }
     }
 
     /// Queues a frame.
     ///
     /// A chunk of an older epoch than its stream's is dropped; a chunk of a newer epoch drops
     /// everything queued of the older ones. After the stream lagged, its chunks wait for the
-    /// newer epoch, except `end`.
+    /// newer epoch, except `end`, which ends the stream at whatever epoch it reached.
     ///
     /// - Parameters:
     ///   - frame: The frame; it must pass `Frame.validate()`.
     ///   - now: The current time, the age of a DATA chunk.
     package mutating func enqueue(_ frame: Frame, at now: Duration) {
-        guard case .data(let chunk) = frame else {
+        guard case .data(var chunk) = frame else {
             enqueueControl(frame)
             return
         }
@@ -100,20 +109,44 @@ package struct OutboundQueue: Sendable {
         }
         var queue = streams[chunk.stream, default: StreamQueue()]
         defer { streams[chunk.stream] = queue }
+        if chunk.flags.contains(.lastScreen) {
+            enqueueLastScreen(chunk, in: &queue, at: now)
+            return
+        }
         if chunk.epoch > queue.epoch {
             queue.epoch = chunk.epoch
             queue.removeAll()
             snapshots.keep { $0.stream != chunk.stream }
         }
+        if chunk.flags.contains(.end), chunk.epoch < queue.epoch { chunk.epoch = queue.epoch }
         guard chunk.epoch == queue.epoch, !queue.awaitsNewEpoch || chunk.flags.contains(.end) else { return }
         if chunk.flags.contains(.snapshot) {
             snapshots.append(chunk)
             return
         }
+        append(chunk, to: &queue, at: now)
+    }
+
+    private mutating func append(_ chunk: DataChunk, to queue: inout StreamQueue, at now: Duration) {
         queue.append(chunk, at: now)
         if !queue.inRotation {
             queue.inRotation = true
             rotation.append(chunk.stream)
+        }
+    }
+
+    /// Queues a piece of the screen at a terminal stream's end: the snapshot the stream needs if its DATA was
+    /// dropped, or is dropped before its `end` goes.
+    private mutating func enqueueLastScreen(_ chunk: DataChunk, in queue: inout StreamQueue, at now: Duration) {
+        guard queue.policy.drops, chunk.epoch >= queue.epoch else { return }
+        if queue.awaitsNewEpoch || chunk.epoch == queue.epoch {
+            // The DATA before it was dropped, or the screen's first pieces already became the snapshot.
+            queue.adopt(epoch: chunk.epoch)
+            snapshots.append(chunk.asSnapshot)
+        } else if queue.policy == .dropsWhenLaggingToRelay {
+            append(chunk, to: &queue, at: now)
+        } else {
+            queue.hold(chunk)
         }
     }
 
@@ -194,13 +227,20 @@ package struct OutboundQueue: Sendable {
     /// - Parameters:
     ///   - windowSize: The connection's window: more unsent than this is lagging.
     ///   - now: The current time.
-    /// - Returns: The streams whose DATA was dropped: each needs a snapshot of a newer epoch.
+    /// - Returns: The streams whose DATA was dropped and that hold no last screen: each needs a snapshot of a
+    ///   newer epoch.
     package mutating func dropLagging(windowSize: Int, at now: Duration) -> [UInt32] {
         var lagging: [UInt32] = []
-        for (stream, queue) in streams where queue.policy == .dropsWhenLagging && !queue.awaitsNewEpoch {
-            guard let oldest = queue.oldestAt, queue.bytes > windowSize || now - oldest > lagAge else { continue }
-            streams[stream]?.dropForSnapshot()
-            lagging.append(stream)
+        for (stream, queue) in streams where queue.policy.drops && !queue.awaitsNewEpoch {
+            guard let oldest = queue.oldestDataAt, queue.bytes > windowSize || now - oldest > lagAge else { continue }
+            let screen = streams[stream]?.dropForSnapshot() ?? []
+            if screen.isEmpty {
+                lagging.append(stream)
+            } else {
+                for piece in screen {
+                    snapshots.append(piece)
+                }
+            }
             lastLagDropAt = now
         }
         return lagging.sorted()
@@ -215,9 +255,16 @@ private struct StreamQueue: Sendable {
     private(set) var bytes = 0
     private var chunks = Fifo<(chunk: DataChunk, at: Duration)>()
 
+    /// The screen at the stream's end, kept back unless the DATA before it is dropped.
+    private var held: [DataChunk] = []
+
     var isEmpty: Bool { chunks.isEmpty }
-    var oldestAt: Duration? { chunks.first?.at }
     var firstSize: Int? { chunks.first?.chunk.bytes.count }
+
+    /// When the oldest DATA a drop would lose was queued: not the stream's `end` or its last screen.
+    var oldestDataAt: Duration? {
+        chunks.elements.first { !$0.chunk.flags.contains(.end) && !$0.chunk.flags.contains(.lastScreen) }?.at
+    }
 
     mutating func append(_ chunk: DataChunk, at now: Duration) {
         chunks.append((chunk, now))
@@ -233,14 +280,50 @@ private struct StreamQueue: Sendable {
 
     mutating func removeAll() {
         chunks = Fifo()
+        held = []
         bytes = 0
         awaitsNewEpoch = false
     }
 
+    mutating func hold(_ piece: DataChunk) {
+        if held.first.map({ $0.epoch != piece.epoch }) ?? false { held = [] }
+        held.append(piece)
+    }
+
+    /// Moves the stream to the epoch of its last screen, which became its snapshot; its `end` goes in that epoch.
+    mutating func adopt(epoch newer: UInt32) {
+        epoch = newer
+        awaitsNewEpoch = false
+        var ends = Fifo<(chunk: DataChunk, at: Duration)>()
+        for var entry in chunks.elements {
+            entry.chunk.epoch = newer
+            ends.append(entry)
+        }
+        chunks = ends
+    }
+
     /// Drops the queued DATA but `end`, which the client needs whatever it missed.
-    mutating func dropForSnapshot() {
+    ///
+    /// - Returns: The stream's last screen, the snapshot that covers the drop; empty when its owner is to send one.
+    mutating func dropForSnapshot() -> [DataChunk] {
+        let screen = held + chunks.elements.map(\.chunk).filter { $0.flags.contains(.lastScreen) }
+        held = []
         chunks.keep { $0.chunk.flags.contains(.end) }
         bytes = chunks.elements.reduce(0) { $0 + $1.chunk.bytes.count }
-        awaitsNewEpoch = true
+        guard let first = screen.first else {
+            awaitsNewEpoch = true
+            return []
+        }
+        adopt(epoch: first.epoch)
+        return screen.map(\.asSnapshot)
+    }
+}
+
+extension DataChunk {
+    /// The piece of a last screen as the snapshot it becomes.
+    fileprivate var asSnapshot: DataChunk {
+        var chunk = self
+        chunk.flags.remove(.lastScreen)
+        return chunk
     }
 }

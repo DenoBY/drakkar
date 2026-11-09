@@ -70,6 +70,8 @@ package actor HostEngine {
     ///     the user's own, as on a Mac.
     ///   - languageServers: Where the editors' language servers, which `lsp.*` runs, find their programs; `nil` for a
     ///     host that runs none, as in a test of something else.
+    ///   - connections: The copy of the Mac's connections the host keeps, which `connection.*` serves; `nil` where they
+    ///     come from, on a Mac.
     ///   - daemon: The daemon the engine runs in, `nil` inside the app.
     ///   - configuration: The timings of its connections.
     package init(
@@ -82,6 +84,7 @@ package actor HostEngine {
         claudeSetup: ClaudeSetup? = nil,
         gitAccess: GitAccess? = nil,
         languageServers: LanguageServerSetup? = nil,
+        connections: ConnectionStore? = nil,
         daemon: (any HostDaemonControl)? = nil,
         configuration: FrameConnection.Configuration = FrameConnection.Configuration()
     ) {
@@ -95,7 +98,14 @@ package actor HostEngine {
         let probes: [AgentKind: any AgentCopyProbe] = [
             .claude: ClaudeCopyProbe(home: claude, processStart: { platform.processStart(of: $0) })
         ]
-        let preferences = PreferencesStore(backing: storage.preferences, folderName: platform.folderName(ofRealPath:))
+        let preferences = PreferencesStore(
+            backing: storage.preferences,
+            replicas: ProjectFileStore(
+                folder: storage.folder(named: PreferencesReplicaFile.folderName),
+                log: platform.log
+            ),
+            folderName: platform.folderName(ofRealPath:)
+        )
         let places = AgentPlaces()
         self.places = places
         agentCopies = AgentCopyFiller(git: git, platform: platform, agents: agents, preferences: preferences)
@@ -115,6 +125,33 @@ package actor HostEngine {
             agents: agents,
             log: platform.log
         ) { toldNews.yield($0) }
+        let maker = DiskWorkspaceMaker(
+            platform: platform,
+            agents: agents,
+            teardowns: TrashTeardownLedger(folder: storage.folder, log: platform.log)
+        )
+        let moves = MoveFolders(
+            root: storage.folder(named: MoveFolders.folderName)
+                ?? FileManager.default.temporaryDirectory.appending(
+                    path: "drakkar-moves-\(UUID().uuidString.lowercased())",
+                    directoryHint: .isDirectory
+                )
+        )
+        let homePath = home.path(percentEncoded: false)
+        let mover = WorkspaceMover(
+            maker: maker,
+            platform: platform,
+            folders: moves,
+            home: homePath.count > 1 && homePath.hasSuffix("/") ? String(homePath.dropLast()) : homePath
+        )
+        let sessions = ClaudeSessions(
+            home: claude,
+            watcher: platform.watcher ?? NoFolderWatcher(),
+            follower: platform.follower,
+            log: platform.log,
+            index: storage.folder.map { SessionIndexFile.inside($0, build: identity.build) },
+            isRunning: { ClaudeSessions.isRunning($0, processStart: platform.processStart(of:)) }
+        )
         var services: [any CallService] = [
             GitService(git: git),
             FilesService(files: files, watcher: platform.watcher, watches: Watches()),
@@ -135,35 +172,34 @@ package actor HostEngine {
             ),
             PreferencesService(store: preferences),
             SessionsService(
-                sessions: ClaudeSessions(
-                    home: claude,
-                    watcher: platform.watcher ?? NoFolderWatcher(),
-                    follower: platform.follower,
-                    log: platform.log,
-                    index: storage.folder.map { SessionIndexFile.inside($0, build: identity.build) },
-                    isRunning: { ClaudeSessions.isRunning($0, processStart: platform.processStart(of:)) }
-                ),
+                sessions: sessions,
                 projects: ClaudeProjects(home: claude),
                 watches: Watches(),
-                watcher: platform.watcher
+                watcher: platform.watcher,
+                mover: SessionMover(
+                    home: claude,
+                    folders: moves,
+                    gates: mover.gates,
+                    platform: platform,
+                    byWorkspaceID: claudeSetup != nil,
+                    running: { await sessions.liveSessions() }
+                )
             ),
             WorkspaceService(
                 settings: WorkspaceSettingsDisk(log: platform.log, git: git),
                 groups: WorkspaceGroupStore(backing: storage.groups),
-                maker: DiskWorkspaceMaker(
-                    platform: platform,
-                    agents: agents,
-                    teardowns: TrashTeardownLedger(folder: storage.folder, log: platform.log)
-                ),
+                maker: maker,
                 agentFiles: AgentFilesSync(platform: platform, agents: agents),
                 runLog: WorkspaceRunFile(folder: storage.folder, log: platform.log),
                 inventory: inventory,
                 lists: lists,
                 processes: MachineProcesses(table: platform.processTable, probes: probes)
             ),
+            MoveService(mover: mover),
         ]
         if let claudeSetup { services.append(ClaudeService(setup: claudeSetup, watches: Watches())) }
         if let gitAccess { services.append(GitAccessService(access: gitAccess)) }
+        if let connections { services.append(ConnectionService(store: connections)) }
         if let languageServers {
             services.append(
                 LanguageServerService(setup: languageServers, processes: platform.processes, runs: LanguageServerRuns())

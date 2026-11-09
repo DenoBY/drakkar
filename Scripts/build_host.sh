@@ -4,8 +4,9 @@
 # than 28 MiB, or does not report the build it was given.
 #
 # Usage: Scripts/build_host.sh aarch64|x86_64
-#   DRAKKAR_HOST_BUILD  the build the binary reports and a Mac matches exactly; by default
-#                       0.0.0+<commit>, with .dirty for uncommitted changes
+#   DRAKKAR_HOST_BUILD  the build the binary reports and a Mac matches exactly; by default this checkout's,
+#                       as Scripts/build_name.sh prints it (VERSION+<commit>, .dirty for uncommitted changes);
+#                       Scripts/package_app.sh passes the app's
 #   DRAKKAR_HOST_OUT    the folder the binary goes to; build/host by default
 #   DRAKKAR_GHOSTTY_VT  the folder of libghostty-vt for the architecture (lib/, include/); by default
 #                       .build/ghostty-vt/<arch>, which on macOS Scripts/build_ghostty_vt.sh makes first
@@ -37,12 +38,7 @@ case $arch in
 esac
 
 if [ -z "${DRAKKAR_HOST_BUILD:-}" ]; then
-    if commit=$(git rev-parse --short=12 HEAD 2>/dev/null); then
-        DRAKKAR_HOST_BUILD="0.0.0+$commit"
-        [ -z "$(git status --porcelain 2>/dev/null)" ] || DRAKKAR_HOST_BUILD="$DRAKKAR_HOST_BUILD.dirty"
-    else
-        DRAKKAR_HOST_BUILD=0.0.0+local
-    fi
+    DRAKKAR_HOST_BUILD=$(sh Scripts/build_name.sh)
 fi
 # It names the binary's folder on a server, ~/.drakkar-host/bin/<build>/, and goes into a Swift string.
 case $DRAKKAR_HOST_BUILD in

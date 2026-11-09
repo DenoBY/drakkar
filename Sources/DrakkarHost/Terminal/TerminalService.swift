@@ -80,9 +80,10 @@ struct TerminalService: CallService {
         defer { resyncs.cancel() }
         var last: DataChunk?
         for await chunk in feed.chunks {
+            // A last screen goes to the stream's queue, which holds it for a drop.
             stream.send(chunk)
-            last = chunk
             if chunk.flags.contains(.end) { return }
+            if !chunk.flags.contains(.lastScreen) { last = chunk }
         }
         stream.send(
             DataChunk(stream: 0, epoch: last?.epoch ?? 0, offset: last.map(Self.after) ?? 0, flags: .end, bytes: [])

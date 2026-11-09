@@ -43,6 +43,8 @@ package enum HostError: Error, Hashable, Sendable {
     case agentFiles(AgentFilesError)
     /// Installing, setting up or signing in the host's Claude Code failed, as `ClaudeSetupFailure` tells.
     case claude(ClaudeSetupFailure)
+    /// A step of moving a workspace between machines was refused, as `MoveRefusal` tells.
+    case move(MoveRefusal)
 
     /// The kind on the wire.
     package var kind: String {
@@ -66,6 +68,7 @@ package enum HostError: Error, Hashable, Sendable {
         case .worktree: "worktree"
         case .agentFiles: "agentFiles"
         case .claude: "claude"
+        case .move: "move"
         }
     }
 
@@ -91,13 +94,14 @@ package enum HostError: Error, Hashable, Sendable {
         case .worktree: -32016
         case .agentFiles: -32017
         case .claude: -32018
+        case .move: -32019
         }
     }
 }
 
 extension HostError: Codable {
     private enum CodingKeys: String, CodingKey {
-        case kind, reason, git, files, rollback, sessions, workspaceFiles, worktree, agentFiles, claude
+        case kind, reason, git, files, rollback, sessions, workspaceFiles, worktree, agentFiles, claude, move
     }
 
     package init(from decoder: any Decoder) throws {
@@ -128,6 +132,7 @@ extension HostError: Codable {
         case "worktree": .worktree(try container.decode(WorktreeError.self, forKey: .worktree))
         case "agentFiles": .agentFiles(try container.decode(AgentFilesError.self, forKey: .agentFiles))
         case "claude": .claude(try container.decode(ClaudeSetupFailure.self, forKey: .claude))
+        case "move": .move(try container.decode(MoveRefusal.self, forKey: .move))
         default: nil
         }
     }
@@ -158,6 +163,7 @@ extension HostError: Codable {
         case .worktree(let error): try container.encode(error, forKey: .worktree)
         case .agentFiles(let error): try container.encode(error, forKey: .agentFiles)
         case .claude(let failure): try container.encode(failure, forKey: .claude)
+        case .move(let refusal): try container.encode(refusal, forKey: .move)
         default: break
         }
     }

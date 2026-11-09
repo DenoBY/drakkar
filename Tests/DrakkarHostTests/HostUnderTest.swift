@@ -136,7 +136,8 @@ struct InProcessHost: HostUnderTest {
         platform: any HostPlatform = Self.systemPlatform,
         storage: HostStorage = .inMemory,
         claude: ClaudeFolders = Self.noClaude,
-        agents: AgentRegistry = AgentRegistry([])
+        agents: AgentRegistry = AgentRegistry([]),
+        connections: ConnectionStore? = nil
     ) {
         engine = HostEngine(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
@@ -144,7 +145,8 @@ struct InProcessHost: HostUnderTest {
             storage: storage,
             claude: claude,
             agents: agents,
-            languageServers: .plain(environment: TestProcesses.environment)
+            languageServers: .plain(environment: TestProcesses.environment),
+            connections: connections
         )
     }
 

@@ -310,9 +310,13 @@ extension HostSuites {
             }
         }
 
-        /// The unit instance of a build.
+        /// The unit instance of a build, as systemd escapes it: `-` would read as `/`, and `+` is not allowed.
         static func instance(_ build: String) -> String {
-            "drakkar-host@\(build.replacingOccurrences(of: "+", with: "\\x2b")).service"
+            let escaped = build.replacingOccurrences(of: "-", with: "\\x2d").replacingOccurrences(
+                of: "+",
+                with: "\\x2b"
+            )
+            return "drakkar-host@\(escaped).service"
         }
 
         /// A `systemctl` with a user manager that answers: it logs its calls and starts an instance's daemon as
@@ -322,7 +326,7 @@ extension HostSuites {
             echo "systemctl $*" >>"$HOME/calls"
             [ "$2" = enable ] || exit 0
             instance=${4#drakkar-host@}
-            build=$(printf '%s' "${instance%.service}" | sed 's/\\x2b/+/g')
+            build=$(printf '%s' "${instance%.service}" | sed -e 's/\\x2b/+/g' -e 's/\\x2d/-/g')
             unit="$HOME/.config/systemd/user/drakkar-host@.service"
             exec_start=$(sed -n 's/^ExecStart=//p' "$unit" | sed "s/%I/$build/")
             eval "set -- $exec_start"

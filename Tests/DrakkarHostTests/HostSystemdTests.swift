@@ -29,8 +29,8 @@ extension HostSuites {
             private func check(_ server: SystemdServer) async throws {
                 let old = server.build
                 let next = server.nextBuild
-                let oldUnit = "drakkar-host@\(old.replacingOccurrences(of: "+", with: "\\x2b")).service"
-                let nextUnit = "drakkar-host@\(next.replacingOccurrences(of: "+", with: "\\x2b")).service"
+                let oldUnit = HostDaemonTests.instance(old)
+                let nextUnit = HostDaemonTests.instance(next)
 
                 // A daemon started in the background before the unit, as before systemd answered: the next proxy
                 // moves it under its unit and goes on with the unit's daemon, which took over.

@@ -36,6 +36,16 @@ package enum SessionsCall: Codable, Hashable, Sendable {
     /// The folders the agent has worked in that still exist, most recently active first, on a stream; none under
     /// `worktreesRoot`, the configured root of workspaces.
     case projects(worktreesRoot: URL?)
+    /// On the machine a workspace leaves: packs the sessions that ran in it as the bytes of the move's
+    /// ``MovePart/sessions`` part, kept out of the agent's folder until the move is done (``SessionsExport``).
+    case export(move: UUID, workspace: URL, workspaceID: UUID)
+    /// On the machine it moves to: lays the move's sessions into the agent's folder of the workspace that will be
+    /// at `workspace` (``SessionsImport``); each file must hash as `files`, from ``SessionsExport``, says.
+    case `import`(move: UUID, workspace: URL, workspaceID: UUID, files: [String: String])
+    /// On the machine it left, once the other took the workspace: removes the sessions that moved.
+    case release(move: UUID)
+    /// On either machine, before the move is committed: takes back what `export` or `import` did.
+    case abort(move: UUID)
 
     /// The method's name.
     package var method: String {
@@ -51,12 +61,45 @@ package enum SessionsCall: Codable, Hashable, Sendable {
         case .hasTranscript: "sessions.hasTranscript"
         case .saveIndex: "sessions.saveIndex"
         case .projects: "sessions.projects"
+        case .export: "sessions.export"
+        case .import: "sessions.import"
+        case .release: "sessions.release"
+        case .abort: "sessions.abort"
         }
     }
 
     /// True for the call that changes what the host keeps: it carries a `requestKey`.
     package var changesState: Bool {
-        if case .rename = self { true } else { false }
+        switch self {
+        case .rename, .export, .import, .release, .abort: true
+        case .list, .watch, .transcript, .follow, .live, .watchLive, .stop, .hasTranscript, .saveIndex, .projects: false
+        }
+    }
+}
+
+/// The sessions a move takes along, as `sessions.export` packed them.
+package struct SessionsExport: Codable, Hashable, Sendable {
+    /// The ids of the sessions.
+    package var sessions: [String]
+    /// Their files by their path in the agent's folder of the workspace, each with the SHA-256 of its bytes.
+    package var files: [String: String]
+    /// The bytes of the move's sessions part; `nil` when there are no sessions.
+    package var package: MovePackage?
+
+    package init(sessions: [String], files: [String: String], package: MovePackage?) {
+        self.sessions = sessions
+        self.files = files
+        self.package = package
+    }
+}
+
+/// The sessions as `sessions.import` laid them out on the machine a workspace moved to.
+package struct SessionsImport: Codable, Hashable, Sendable {
+    /// The transcript of each session by its id: what the agent resumes there.
+    package var transcripts: [String: URL]
+
+    package init(transcripts: [String: URL]) {
+        self.transcripts = transcripts
     }
 }
 
