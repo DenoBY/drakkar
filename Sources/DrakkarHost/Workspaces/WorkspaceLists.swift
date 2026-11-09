@@ -156,7 +156,10 @@ actor WorkspaceLists {
             listed: Set((project.listed?.entries ?? []).map { WorktreePaths.realPath($0.worktree.path) }),
             records: records
         )
-        let streams = folders.map { watcher.changes(under: $0, latency: Self.latency) }
+        // By their real paths, which the filter compares with: inotify tells paths as its root was given.
+        let streams = wanted.map {
+            watcher.changes(under: URL(filePath: $0, directoryHint: .isDirectory), latency: Self.latency)
+        }
         projects[key]?.watch = Task { [weak self] in
             await withTaskGroup(of: Void.self) { group in
                 for stream in streams {
