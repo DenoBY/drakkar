@@ -597,7 +597,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             notifier: environment.notifier(playSound: playSound),
             fileWatcher: watcher,
             folderWatcher: HostFolderWatcher(client: client),
-            files: SystemFileProbe(),
+            files: ThisMacHost.fileProbe(of: client),
             playSound: playSound,
             // Without its .zshenv, a zsh pointed at the folder would skip the user's rc files.
             shellIntegration: integrationReady ? integration : nil,

@@ -17,6 +17,13 @@ struct WorkspaceCopier: Sendable {
     /// The reason given for a folder skipped because it is a repository or a worktree of its own.
     static let nestedRepositoryReason = "a git repository or worktree of its own; not copied"
 
+    /// True when the folder at `path` has a `.git` file, folder or link: a checkout of its own.
+    static func holdsRepository(atPath path: String) -> Bool {
+        var info = stat()
+        let folder = path.hasSuffix("/") ? String(path.dropLast()) : path
+        return lstat(folder + "/.git", &info) == 0
+    }
+
     /// Copies the untracked files of the main checkout that match `patterns` into `workspace`.
     ///
     /// Git matches the patterns (gitignore syntax, `!` negations included) and names a wholly
@@ -267,7 +274,7 @@ struct WorkspaceCopier: Sendable {
             return
         }
         let isFolder = (info.st_mode & S_IFMT) == S_IFDIR
-        if isFolder, NestedRepositories.holdsRepository(atPath: source) {
+        if isFolder, Self.holdsRepository(atPath: source) {
             tally.fail(relative, reason: nestedRepositoryReason)
             return
         }
@@ -369,7 +376,7 @@ private let copyStatus: copyfile_callback_t = { what, stage, _, source, _, conte
     switch (what, stage) {
     case (COPYFILE_RECURSE_DIR, COPYFILE_START):
         // An agent's worktree under a copied `.claude/` would be a second checkout sharing the git data.
-        if let source, NestedRepositories.holdsRepository(atPath: String(cString: source)) {
+        if let source, WorkspaceCopier.holdsRepository(atPath: String(cString: source)) {
             tally.skipRepository(String(cString: source))
             return COPYFILE_SKIP
         }

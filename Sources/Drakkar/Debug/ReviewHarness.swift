@@ -89,7 +89,7 @@ final class ReviewHarness {
             notifier: HarnessNotifier(),
             fileWatcher: SystemFileWatcher(folders: FSEventsWatcher()),
             folderWatcher: HostFolderWatcher(client: thisMac.client),
-            files: SystemFileProbe(),
+            files: ThisMacHost.fileProbe(of: thisMac.client),
             inventory: homes.inventory(git: git),
         )
         store = AppStore(services: services, thisMac: thisMac)

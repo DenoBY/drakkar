@@ -24,6 +24,20 @@ enum ThisMacHost {
     nonisolated static let failed: CallFailure = { method, error in
         log.error("\(method, privacy: .public) failed: \(error.kind, privacy: .public)")
     }
+
+    /// The probe of files whose repositories in a folder the host of `client` finds; one it cannot reach finds
+    /// none, and the failure is logged.
+    nonisolated static func fileProbe(of client: HostClient) -> SystemFileProbe {
+        let files = HostProjectFiles(client: client, failed: failed)
+        return SystemFileProbe { folder in
+            do {
+                return try await files.nestedRepositories(in: folder)
+            } catch {
+                log.error("files.nestedRepositories failed: \(String(describing: error), privacy: .private)")
+                return []
+            }
+        }
+    }
 }
 
 /// The projects' preferences of this Mac's host in the app's `state.json`, beside the app's own state.

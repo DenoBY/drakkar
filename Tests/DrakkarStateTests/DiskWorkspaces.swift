@@ -16,6 +16,10 @@ struct DiskFileProbe: FileProbe {
         }
         return isFolder.boolValue ? .folder : .file
     }
+
+    func nestedRepositories(in folder: URL) async -> [URL] {
+        SystemFileProbe.byName(NestedRepositories.firstLevel(in: folder))
+    }
 }
 
 /// Repositories on disk opened in one app store on the real git client, the real worktree manager,

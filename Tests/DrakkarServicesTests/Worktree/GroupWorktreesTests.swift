@@ -79,7 +79,7 @@ struct GroupWorktreesTests {
             layout: try await manager.groupLayout(for: root.url, isRepository: isRepository, settings: root.settings),
             rootPreferences: rootPreferences,
             projects: projects,
-            allProjects: (isRepository ? [root.url] : []) + NestedRepositories.firstLevel(in: root.url)
+            allProjects: (isRepository ? [root.url] : []) + SystemFileProbe.byName(NestedRepositories.firstLevel(in: root.url))
         )
     }
 

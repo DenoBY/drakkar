@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import DrakkarState
@@ -973,6 +974,11 @@ final class FakeFiles: FileProbe, Sendable {
 
     func kind(of url: URL) -> FileKind? {
         known.withLock { $0[url.standardizedFileURL.path(percentEncoded: false)] }
+    }
+
+    /// Reads the disk, which the made-up folders leave alone: they hold nothing.
+    func nestedRepositories(in folder: URL) async -> [URL] {
+        SystemFileProbe.byName(NestedRepositories.firstLevel(in: folder))
     }
 }
 

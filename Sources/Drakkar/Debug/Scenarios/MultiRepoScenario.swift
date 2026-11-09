@@ -21,7 +21,7 @@ enum MultiRepoScenario {
     static let scenario = Scenario(
         block: .workspaces,
         covers: ScenarioPaths(
-            "Sources/DrakkarServices/Files/NestedRepositories.swift",
+            "Sources/DrakkarHost/Files/NestedRepositories.swift",
             "Sources/DrakkarServices/Worktree/GroupWorktrees.swift",
             "Sources/DrakkarServices/Worktree/GitWorktreeManager+Groups.swift",
             "Sources/DrakkarServices/Worktree/GitWorktreeManager+Rollback.swift",
