@@ -142,6 +142,17 @@ package final class WindowHooks {
     /// Asks macOS to bring the app in front of the user's other apps; a scenario's launch never asks.
     package var activateApp: () -> Void = { NSApp.activate() }
 
+    // MARK: - Machines (2.7)
+
+    /// What lives on which machine, for the labels, machine filters and link states of the window; `nil` shows
+    /// nothing of servers.
+    package var machines: MachineMarks?
+    /// The sheets of a project's machines: Add to, Remove from, Open folder on a server, Move to; `nil` hides
+    /// their menu items.
+    package var machineSheets: MachineSheets?
+    /// The machines' problems in the bell and what happened without this Mac; `nil` shows none.
+    package var machineBell: MachineBell?
+
     /// Creates hooks that do nothing until they are set.
     package init() {}
 

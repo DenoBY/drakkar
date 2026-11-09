@@ -37,6 +37,7 @@ final class InboxScreen: FlippedView, InboxCardActions {
         self.pool = pool
         self.hooks = hooks
         list = InboxListColumn(store: store)
+        list.machines = hooks.machines
         pane = InboxTerminalPane(store: store, pool: pool, hooks: hooks)
         statusBar = InboxStatusBar()
         super.init(frame: .zero)

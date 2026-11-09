@@ -1,0 +1,106 @@
+import AppKit
+import DrakkarModel
+import DrakkarState
+
+/// The servers in the Workspaces sidebar: a workspace's machine label, its link to the agent there, the problems
+/// of the machines above the list, Move to › in its menu.
+extension WorkspacesSidebar {
+    /// The banners of the machines whose workspaces the list shows, once each, above YOUR BRANCH.
+    func appendBanners(_ project: ProjectStore, into order: inout [Slot]) {
+        let wanted =
+            hooks.machines?.banners(for: project.workspaces.map { MarkedThing.workspace($0.path.path) }) ?? []
+        if banners.map(\.banner) != wanted {
+            banners.forEach { $0.removeFromSuperview() }
+            banners = wanted.map { banner in
+                let view = MachineBannerView()
+                view.show(banner)
+                view.onAction = { [weak self] in self?.hooks.machines?.machines.perform(banner.request) }
+                return view
+            }
+        }
+        for (index, banner) in banners.enumerated() {
+            order.append(Slot(banner, 0, index == 0 ? 0 : MachineMetrics.bannerGap))
+        }
+    }
+
+    /// The machine of `workspace` on its row: the label after the name, the link in place of the note, the grey
+    /// of a machine that does not answer, the move under way.
+    func markMachine(of workspace: WorkspaceModel, in content: inout WorkspaceRowContent) {
+        guard let marks = hooks.machines else { return }
+        let path = workspace.path.path
+        content.machine = marks.machine(of: .workspace(path))
+        guard content.machine != nil else { return }
+        if let link = marks.link(ofWorkspace: path) {
+            content.note = link.rowNote(after: content.note)
+            switch link {
+            case .lost, .signInExpired:
+                content.status = .error
+                content.noteColor = Theme.Color.statusError
+            case .detached:
+                content.status = .quiet
+                content.isFaint = true
+            case .reconnecting, .updating:
+                break
+            }
+        } else if marks.isOffline(.workspace(path)) {
+            content.note = "was \(content.note)"
+            content.status = .quiet
+            content.isFaint = true
+        }
+        if let move = marks.moves[path] {
+            content.note = move.note
+            content.noteColor = Theme.Color.textMuted
+        }
+    }
+
+    /// Move to › with the project's other machines, after Push and create PR…; none while the project lives on
+    /// one machine.
+    func moveItems(for workspace: WorkspaceModel, in project: ProjectStore) -> [MenuEntry] {
+        guard let sheets = hooks.machineSheets else { return [] }
+        let targets = sheets.moveTargets(project, workspace)
+        guard !targets.isEmpty else { return [] }
+        var item = MenuItem("Move to", icon: .server)
+        item.showsMore = true
+        item.submenu = { [weak self, weak project, weak workspace] in
+            let entries: [MenuEntry] = targets.map { target in
+                var row = MenuItem(target.machine.name, icon: target.machine.icon) {
+                    guard let self, let project, let workspace else { return }
+                    self.showMove(workspace, to: target.machine.name, in: project)
+                }
+                row.iconColor = Theme.Color.textMuted
+                row.note = target.note
+                row.isEnabled = target.isEnabled
+                return .item(row)
+            }
+            return PopupMenu(entries, width: MachineMetrics.moveMenuWidth)
+        }
+        return [.item(item)]
+    }
+
+    /// The Move sheet of `workspace` to `machine` over the window.
+    private func showMove(_ workspace: WorkspaceModel, to machine: String, in project: ProjectStore) {
+        guard let window, let model = hooks.machineSheets?.move(project, workspace, machine) else { return }
+        MachineSheets.present(model, over: window)
+    }
+
+    /// The row menu of a workspace on a machine that does not answer: only what leaves the machine alone, the
+    /// reason under it.
+    func offlineEntries(_ entries: [MenuEntry], for workspace: WorkspaceModel) -> [MenuEntry] {
+        let thing = MarkedThing.workspace(workspace.path.path)
+        guard let marks = hooks.machines, marks.isOffline(thing), let machine = marks.machine(of: thing) else {
+            return entries
+        }
+        let kept: Set<String> = ["Copy path"]
+        let greyed: [MenuEntry] = entries.map { entry in
+            guard case .item(var item) = entry, !kept.contains(item.title) else { return entry }
+            item.isEnabled = false
+            item.submenu = nil
+            item.showsMore = false
+            return .item(item)
+        }
+        var reason = MenuItem("\(machine.name) is \(machine.health.word)")
+        reason.isEnabled = false
+        reason.disabledColor = Theme.Color.textMuted
+        return greyed + [.divider, .item(reason)]
+    }
+}

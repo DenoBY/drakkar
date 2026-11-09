@@ -54,6 +54,9 @@ private enum PickerKey {
 final class ProjectPickerMenu: Surface, OverlayMenu {
     /// Open folder…: the macOS folder panel.
     var onOpenFolder: (() -> Void)?
+    /// Open folder on a server…: the folder picker over the servers; `nil` hides the row.
+    private let onOpenOnServer: (() -> Void)?
+    private let openOnServer: MenuRowView?
     /// A project of OPEN PROJECTS, by root.
     var onShowOpen: ((URL) -> Void)?
     /// A project of RECENT PROJECTS, by root.
@@ -77,11 +80,17 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
     private var onClose: (() -> Void)?
     private weak var host: OverlayHost?
 
-    init(list: ProjectPickerList) {
+    init(list: ProjectPickerList, openOnServer: (() -> Void)? = nil) {
         self.list = list
         var folderItem = MenuItem("Open folder…", icon: .folder)
         folderItem.iconColor = Theme.Color.textBody
         openFolder = MenuRowView(item: folderItem, entryIndex: 0)
+        onOpenOnServer = openOnServer
+        self.openOnServer = openOnServer.map { _ in
+            var item = MenuItem("Open folder on a server…", icon: .server)
+            item.iconColor = Theme.Color.textBody
+            return MenuRowView(item: item, entryIndex: 1)
+        }
         super.init(
             background: Theme.Color.surfaceChrome,
             border: Theme.Color.borderControl,
@@ -112,6 +121,11 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
         [searchIcon, searchField, clearHint, openFolder, divider, listArea].forEach(addSubview)
         openFolder.onHover = { [weak self] in self?.highlight(0) }
         openFolder.onPick = { [weak self] _ in self?.targets.first?.pick() }
+        if let row = self.openOnServer {
+            addSubview(row)
+            row.onHover = { [weak self] in self?.highlight(1) }
+            row.onPick = { [weak self] _ in self?.targets[1].pick() }
+        }
         build(query: "")
     }
 
@@ -159,7 +173,8 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
 
     /// Search row, Open folder… and the divider under it.
     private var fixedHeight: CGFloat {
-        PickerMetrics.searchHeight + Metrics.menuRowHeight + PickerMetrics.dividerMargin * 2 + 1
+        PickerMetrics.searchHeight + Metrics.menuRowHeight * (openOnServer == nil ? 1 : 2)
+            + PickerMetrics.dividerMargin * 2 + 1
     }
 
     /// Fills the list with the projects matching `query`.
@@ -167,6 +182,10 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
         content.subviews.forEach { $0.removeFromSuperview() }
         headers = []
         targets = [(openFolder, { [weak self] in self?.pick { $0.onOpenFolder?() } })]
+        if let openOnServer {
+            targets.append((openOnServer, { [weak self] in self?.pick { $0.onOpenOnServer?() } }))
+            openOnServer.isHighlighted = false
+        }
         highlighted = nil
         openFolder.isHighlighted = false
         let shown = list.filtered(by: query)
@@ -185,7 +204,8 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
         scrollView.contentView.scroll(to: .zero)
         scrollView.reflectScrolledClipView(scrollView.contentView)
         // A search picks its best row at once: ↵ opens it.
-        if !query.isEmpty, targets.count > 1 { highlight(1) }
+        let fixedRows = openOnServer == nil ? 1 : 2
+        if !query.isEmpty, targets.count > fixedRows { highlight(fixedRows) }
         needsLayout = true
     }
 
@@ -327,7 +347,12 @@ final class ProjectPickerMenu: Surface, OverlayMenu {
         )
         y += PickerMetrics.searchHeight
         openFolder.frame = NSRect(x: padding, y: y, width: inner, height: Metrics.menuRowHeight)
-        y += Metrics.menuRowHeight + PickerMetrics.dividerMargin
+        y += Metrics.menuRowHeight
+        if let openOnServer {
+            openOnServer.frame = NSRect(x: padding, y: y, width: inner, height: Metrics.menuRowHeight)
+            y += Metrics.menuRowHeight
+        }
+        y += PickerMetrics.dividerMargin
         let inset = PickerMetrics.dividerInset
         divider.frame = NSRect(x: padding + inset, y: y, width: inner - inset * 2, height: 1)
         y += 1 + PickerMetrics.dividerMargin

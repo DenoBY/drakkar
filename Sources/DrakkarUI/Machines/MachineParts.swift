@@ -27,6 +27,11 @@ enum MachineMetrics {
     static let removeWidth = Scale.length(460)
     /// A field beside the small buttons, a little taller than they are.
     static let smallFieldHeight = Scale.length(30)
+    /// A machine's banner above a list: `padding: 8px 10px`, 6 under it.
+    static let bannerPadding = NSSize(width: Scale.length(10), height: Scale.length(8))
+    static let bannerGap = Scale.length(6)
+    /// Move to › with a machine and its project's folder.
+    static let moveMenuWidth = Scale.length(280)
 }
 
 extension MachineTone {

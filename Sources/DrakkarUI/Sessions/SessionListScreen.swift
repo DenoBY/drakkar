@@ -16,11 +16,15 @@ final class SessionListScreen: Panel {
     private var answeredReveals = 0
     /// The list had the keyboard when an empty result hid it.
     private var listLostKeyboard = false
+    /// The machines of the sessions; `nil` lists this Mac's without labels.
+    private let machines: MachineMarks?
 
-    init(store: SessionsStore) {
+    init(store: SessionsStore, machines: MachineMarks? = nil) {
         self.store = store
+        self.machines = machines
         filters = SessionFiltersBar(store: store)
-        let actions = SessionRowActions(
+        filters.machines = machines
+        var actions = SessionRowActions(
             view: { [weak store] row in store?.view(row.summary) },
             goToTab: { [weak store] row in store?.project.goToTab(of: row.liveness) },
             continueSession: { [weak store] row in Task { await store?.continueSession(row) } },
@@ -36,6 +40,8 @@ final class SessionListScreen: Panel {
             mainName: { [weak store] in store?.project.mainName ?? "" },
             renameNote: { [weak store] in store?.renameNote ?? "" },
         )
+        actions.machine = { [weak machines] row in machines?.machine(of: .session(row.id)) }
+        actions.reconnect = { [weak machines] machine in machines?.machines.perform(.reconnect(machine.name)) }
         list = SessionListView(actions: actions)
         empty = EmptyResult()
         super.init(fill: Theme.Color.surfaceTerminal)
@@ -66,10 +72,20 @@ final class SessionListScreen: Panel {
         let project = store.project
         // Worked out off the main actor; nothing to show until the first one is ready.
         guard let listing = store.listed else { return }
-        let rows = listing.rows
+        let picked = machines?.filter(.sessions)
+        let groups = Self.groups(of: listing, on: picked, machines: machines)
+        let rows = groups.flatMap(\.rows)
         let selected = store.selectedRow(in: rows)
         filters.show(listing, mainName: project.mainName, hasBranches: project.repository.isGit)
-        list.show(listing.groups, selectedID: selected?.id, renamingID: store.renamingID, query: store.filter.query)
+        if let machines {
+            filters.showMachines(
+                machines.filterChoices(for: listing.rows.map { .session($0.id) }),
+                shown: rows.count,
+                of: listing.searched
+            )
+        }
+        list.show(groups, selectedID: selected?.id, renamingID: store.renamingID, query: store.filter.query)
+        let loading = picked.map { machines?.loading.contains($0) == true } ?? false
         let isEmpty = store.isLoaded && rows.isEmpty
         // Hiding the list takes the keyboard to the window; it comes back with the rows.
         if isEmpty, list.hasKeyboard { listLostKeyboard = true }
@@ -79,7 +95,13 @@ final class SessionListScreen: Panel {
             listLostKeyboard = false
             if window?.firstResponder === window { list.focus() }
         }
-        if isEmpty { empty.show(store.filter, searched: listing.searched, hasFavourites: !store.favourites.isEmpty) }
+        if isEmpty {
+            if let picked, !store.filter.narrows {
+                empty.showMachine(picked, loading: loading)
+            } else {
+                empty.show(store.filter, searched: listing.searched, hasFavourites: !store.favourites.isEmpty)
+            }
+        }
         // Asked for a row the list may not hold yet: its turn comes with the listing that has it.
         let isAsked = store.revealRequests != answeredReveals && selected?.id == store.selectedID
         if isAsked { answeredReveals = store.revealRequests }
@@ -89,10 +111,23 @@ final class SessionListScreen: Panel {
         }
     }
 
+    /// The groups of `listing` with only the sessions of `machine`; every session for `nil`.
+    static func groups(of listing: SessionListing, on machine: String?, machines: MachineMarks?) -> [SessionGroup] {
+        guard let machine, let machines else { return listing.groups }
+        return listing.groups.compactMap { group in
+            var group = group
+            group.rows = group.rows.filter { machines.passes(.session($0.id), filter: machine) }
+            return group.rows.isEmpty ? nil : group
+        }
+    }
+
     // MARK: - Keys
 
     private func handle(_ key: SessionFiltersBar.ListKey) {
-        let rows = store.listed?.rows ?? []
+        let rows =
+            store.listed.map {
+                Self.groups(of: $0, on: machines?.filter(.sessions), machines: machines).flatMap(\.rows)
+            } ?? []
         switch key {
         case .up: store.moveSelection(by: -1, in: rows)
         case .down: store.moveSelection(by: 1, in: rows)
@@ -102,7 +137,10 @@ final class SessionListScreen: Panel {
     }
 
     private func handle(_ event: NSEvent) -> Bool {
-        let rows = store.listed?.rows ?? []
+        let rows =
+            store.listed.map {
+                Self.groups(of: $0, on: machines?.filter(.sessions), machines: machines).flatMap(\.rows)
+            } ?? []
         switch event.keyCode {
         case SessionKey.upArrow:
             store.moveSelection(by: -1, in: rows)
@@ -182,6 +220,19 @@ private final class EmptyResult: NSView {
     }
 
     override var isFlipped: Bool { true }
+
+    /// The sessions of `machine`, still on their way or none yet.
+    func showMachine(_ machine: String, loading: Bool) {
+        isNoFavourites = false
+        icon.data = Icon.server.pathData
+        icon.lineWidth = Icon.server.strokeWidth
+        title.stringValue = loading ? "Loading sessions from \(machine)…" : "No sessions on \(machine) yet"
+        hint.attributedStringValue = Self.wrapped(
+            loading ? "The list comes as \(machine) answers." : "Sessions of claude on \(machine) show up here."
+        )
+        clear.isHidden = true
+        needsLayout = true
+    }
 
     func show(_ filter: SessionFilter, searched: Int, hasFavourites: Bool) {
         isNoFavourites = filter.favouritesOnly && !hasFavourites
