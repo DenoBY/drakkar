@@ -61,6 +61,10 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     case holdsCopiedDrakkarFolder(workspace: URL)
     /// Removes the `.drakkar/workspace/` Drakkar copied into the folder of a workspace without git.
     case removeCopiedDrakkarFolder(folder: URL)
+    /// The workspace run log of the host's projects; the answer is ``WorkspaceRuns`` on a stream.
+    case runsLoad
+    /// Changes the workspace run log.
+    case runsChange(change: WorkspaceRunChange)
 
     /// The method's name.
     package var method: String {
@@ -87,6 +91,8 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
         case .stopScript: "workspace.script.stop"
         case .holdsCopiedDrakkarFolder: "workspace.drakkarFolder.isCopied"
         case .removeCopiedDrakkarFolder: "workspace.drakkarFolder.removeCopied"
+        case .runsLoad: "workspace.runs.load"
+        case .runsChange: "workspace.runs.change"
         }
     }
 
@@ -94,10 +100,10 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     package var changesState: Bool {
         switch self {
         case .settingsSave, .excludeEdit, .create, .createGroup, .addGroupProject, .assignPorts, .changeMarker, .provideRootFiles,
-            .linkRootFiles, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .removeCopiedDrakkarFolder:
+            .linkRootFiles, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .removeCopiedDrakkarFolder, .runsChange:
             true
         case .settingsGet, .excludeGet, .copyMatches, .drakkarFolderFiles, .layout, .nextFreeName, .nextFreeGroupName,
-            .holdsCopiedDrakkarFolder:
+            .holdsCopiedDrakkarFolder, .runsLoad:
             false
         }
     }

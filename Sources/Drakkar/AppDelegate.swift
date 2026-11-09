@@ -615,7 +615,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             backlog: HostBacklogStorage(client: client, failed: ThisMacHost.failed),
             preferences: HostProjectPreferences(client: client, failed: ThisMacHost.failed),
             asksFirstWorkspaceSetup: true,
-            workspaceRuns: WorkspaceRunLog(folder: folder),
+            workspaceRuns: HostWorkspaceRunLog(client: client, failed: ThisMacHost.failed),
             supportFolder: folder.url,
             agents: AgentAdapters.registry,
             automations: makeAutomationServices(

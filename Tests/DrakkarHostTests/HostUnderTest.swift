@@ -78,7 +78,7 @@ struct InProcessHost: HostUnderTest {
     /// The platform of ``systemPlatform`` with its programs run by `processes`.
     static func platform(processes: any ProcessRunner) -> any HostPlatform {
         #if canImport(DrakkarHostDarwin)
-            DarwinPlatform(processes: processes, trash: { _ in throw CocoaError(.featureUnsupported) })
+            DarwinPlatform(processes: processes, trash: { _ in throw CocoaError(.featureUnsupported) }, shell: "/bin/sh")
         #else
             RecordingPlatform(processes: processes)
         #endif

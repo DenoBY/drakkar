@@ -8,10 +8,11 @@ import Synchronization
     import Foundation
 #endif
 
-/// Where a host keeps the data its clients ask it to: the projects' backlogs, Review's notes and the projects'
-/// preferences.
+/// Where a host keeps the data its clients ask it to: the projects' backlogs, Review's notes, the projects'
+/// preferences and the workspace run log.
 package struct HostStorage: Sendable {
-    /// The host's data folder: `backlog/` and `review-notes/` go in it; `nil` keeps them only while the host runs.
+    /// The host's data folder: `backlog/`, `review-notes/` and `workspace-runs.json` go in it; `nil` keeps them only
+    /// while the host runs.
     package var folder: URL?
     /// Where the projects' preferences are kept.
     package var preferences: any PreferencesBacking

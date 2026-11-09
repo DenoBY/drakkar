@@ -46,8 +46,8 @@ package actor HostEngine {
     /// - Parameters:
     ///   - identity: Who the host is in the handshake.
     ///   - platform: The machine it runs on.
-    ///   - storage: Where it keeps the backlogs, Review's notes and the projects' preferences, and the index of
-    ///     the sessions.
+    ///   - storage: Where it keeps the backlogs, Review's notes and the projects' preferences, the index of the
+    ///     sessions and the workspace run log.
     ///   - claude: The folder of Claude Code whose sessions it reads.
     ///   - agents: The agents whose files its workspaces sync and whose copy folders git leaves out.
     ///   - configuration: The timings of its connections.
@@ -98,7 +98,8 @@ package actor HostEngine {
             ),
             WorkspaceService(
                 settings: WorkspaceSettingsDisk(log: platform.log),
-                maker: DiskWorkspaceMaker(platform: platform, agents: agents)
+                maker: DiskWorkspaceMaker(platform: platform, agents: agents),
+                runLog: WorkspaceRunFile(folder: storage.folder, log: platform.log)
             ),
         ]
         self.services = Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })

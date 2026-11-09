@@ -112,7 +112,7 @@ package struct StoreServices: Sendable {
         agentFiles: (any AgentFilesSyncing)? = nil,
         workspaceFiles: (any WorkspaceFileTools)? = nil,
         asksFirstWorkspaceSetup: Bool = false,
-        workspaceRuns: any WorkspaceRunRecording = WorkspaceRunLog(file: nil),
+        workspaceRuns: any WorkspaceRunRecording = WorkspaceRunCache(send: nil),
         supportFolder: URL? = nil,
         agents: AgentRegistry = AgentAdapters.registry,
         createFolder: @escaping @Sendable (URL) throws -> Void = StoreServices.createFolder(at:),

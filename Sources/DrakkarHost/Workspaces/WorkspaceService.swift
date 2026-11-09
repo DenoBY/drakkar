@@ -11,6 +11,8 @@ import DrakkarProtocol
 struct WorkspaceService: CallService {
     let settings: WorkspaceSettingsDisk
     let maker: DiskWorkspaceMaker
+    /// The last runs of the projects' setup and teardown.
+    let runLog: WorkspaceRunFile
     /// The setup and teardown going on, for a stop.
     let runs = ScriptRuns()
 
@@ -31,6 +33,11 @@ struct WorkspaceService: CallService {
         case .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .holdsCopiedDrakkarFolder,
             .removeCopiedDrakkarFolder:
             return try await script(request)
+        case .runsLoad:
+            return .streamed(await runLog.load())
+        case .runsChange(let change):
+            await runLog.change(change)
+            return .value(Empty())
         default:
             return try await make(request)
         }
@@ -114,7 +121,7 @@ struct WorkspaceService: CallService {
         switch request {
         case .settingsGet, .settingsSave, .excludeGet, .excludeEdit, .copyMatches, .drakkarFolderFiles, .create,
             .createGroup, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .holdsCopiedDrakkarFolder,
-            .removeCopiedDrakkarFolder:
+            .removeCopiedDrakkarFolder, .runsLoad, .runsChange:
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the maker")
         case .layout(let project, let root, let legacyFolder, let isRepository):
             return .value(
