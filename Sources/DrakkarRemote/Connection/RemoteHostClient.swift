@@ -12,6 +12,8 @@ import Foundation
 ///   not come back every few seconds. Only the first connect and the user's Reconnect may ask; an
 ///   automatic reconnect that would ask stops with `signInNeeded` instead.
 /// - A host that answers with another `hostId` than the machine's is never online.
+/// - With an installer, a machine without this build's host, or whose host answers with another build, gets it
+///   installed (`updating`), and the next connect runs it: its daemon takes over from the old one by handover.
 /// - Calls go through `client` in any status: while disconnected they fail with `offline` at once.
 package actor RemoteHostClient {
     /// Where the machine is, for its status in the window.
@@ -26,6 +28,8 @@ package actor RemoteHostClient {
         case reconnecting(since: Date)
         /// Still no connection after `offlineAfter`; attempts go on at the longest pause.
         case offline(since: Date)
+        /// This build's host is being installed on the machine.
+        case updating
         /// Attempts stopped until the user acts.
         case needsAttention(Problem)
     }
@@ -38,6 +42,8 @@ package actor RemoteHostClient {
         case refused(HostError)
         /// Another host answered: the address now leads to another server, or it was reinstalled.
         case wrongHost(HostID)
+        /// This build's host could not be installed.
+        case install(HostInstallFailure)
     }
 
     /// Timings of reconnecting.
@@ -51,6 +57,8 @@ package actor RemoteHostClient {
 
     private enum Outcome {
         case connected(InitializeResult, any HostTransport)
+        /// The machine has no host of this build, or one of another build answered.
+        case install
         case retry
         case attention(Problem)
         case cancelled
@@ -76,6 +84,7 @@ package actor RemoteHostClient {
     /// Where the machine is.
     package private(set) var status = Status.stopped
     private let link: any RemoteLink
+    private let installer: (any HostInstalling)?
     private let systemEvents: any SystemEventSource
     private let configuration: Configuration
     private let statusContinuation: AsyncStream<Status>.Continuation
@@ -96,18 +105,21 @@ package actor RemoteHostClient {
     ///   - client: The machine's `HostClient`; this object is the one consumer of its `stateChanges`.
     ///   - expectedHost: The machine's `hostId`; `nil` before the first install, when any is taken.
     ///   - link: The way to the machine, normally an `SSHConnection`.
+    ///   - installer: Puts this build's host on the machine; `nil` leaves a machine without it `needsAttention`.
     ///   - systemEvents: Wake and network changes.
     ///   - configuration: Timings of reconnecting.
     package init(
         client: HostClient,
         expectedHost: HostID? = nil,
         link: any RemoteLink,
+        installer: (any HostInstalling)? = nil,
         systemEvents: any SystemEventSource,
         configuration: Configuration = Configuration()
     ) {
         self.client = client
         self.expectedHost = expectedHost
         self.link = link
+        self.installer = installer
         self.systemEvents = systemEvents
         self.configuration = configuration
         (statusChanges, statusContinuation) = AsyncStream.makeStream(of: Status.self)
@@ -148,40 +160,91 @@ package actor RemoteHostClient {
 
     // MARK: - Loop
 
-    private func run() async {
-        var changes = client.stateChanges.makeAsyncIterator()
+    /// Where the loop is between attempts.
+    private struct LoopState {
+        /// Attempts since the last connect that went through or the user acted.
         var attempts = 0
         var lost: Drop?
-        // The first connect is the user's: it may ask.
+        /// Whether the next attempt is the user's and may ask; the first connect is.
         var interactive = true
+        /// Whether this build was installed since the last connect that went through: another install would not help.
+        var installed = false
+    }
+
+    private func run() async {
+        var changes = client.stateChanges.makeAsyncIterator()
+        var state = LoopState()
         while !Task.isCancelled {
-            publish(lost.map(lostStatus) ?? .connecting)
-            let outcome = await attempt(interactive: interactive)
-            interactive = false
+            publishAttempt(state)
+            let outcome = await attempt(interactive: state.interactive)
+            state.interactive = false
             switch outcome {
             case .cancelled:
                 return
+            case .install:
+                guard await install(&state) else { return }
             case .attention(let problem):
-                interactive = await attention(problem)
-                (attempts, lost) = (0, nil)
+                await needsUser(problem, &state)
             case .retry:
-                lost = lost ?? Drop()
-                attempts += 1
-                interactive = await pause(after: attempts, lost: lost)
+                await retry(&state)
             case .connected(let result, let transport):
+                state.installed = false
                 publish(.online(result))
                 guard await disconnected(&changes) else { return }
                 let reason = await link.ended(transport)
                 guard !Task.isCancelled else { return }
                 if let reason, !reason.retriesOnItsOwn {
-                    interactive = await attention(.ssh(reason))
-                    (attempts, lost) = (0, nil)
+                    await needsUser(.ssh(reason), &state)
                 } else {
-                    (attempts, lost) = (1, Drop())
-                    interactive = await pause(after: attempts, lost: lost)
+                    (state.attempts, state.lost) = (0, Drop())
+                    await retry(&state)
                 }
             }
         }
+    }
+
+    /// Installs this build's host after a connect found none there, or another build.
+    ///
+    /// - Returns: `false` when the loop was cancelled meanwhile.
+    private func install(_ state: inout LoopState) async -> Bool {
+        guard let installer, !state.installed else {
+            await needsUser(state.installed ? .install(.notTakenUp) : .ssh(.commandNotFound), &state)
+            return true
+        }
+        publish(.updating)
+        do {
+            try await installer.install()
+            state.installed = true
+            (state.attempts, state.lost) = (0, nil)
+        } catch {
+            guard !Task.isCancelled else { return false }
+            if error.retriesOnItsOwn {
+                await retry(&state)
+            } else {
+                await needsUser(.install(error), &state)
+            }
+        }
+        return true
+    }
+
+    /// Shows the attempt about to start; after an install the machine stays `updating` until the connect to the new
+    /// build is through.
+    private func publishAttempt(_ state: LoopState) {
+        if state.installed, state.lost == nil { return }
+        publish(state.lost.map(lostStatus) ?? .connecting)
+    }
+
+    /// Shows the problem and waits for the user; their attempt starts afresh.
+    private func needsUser(_ problem: Problem, _ state: inout LoopState) async {
+        state.interactive = await attention(problem)
+        (state.attempts, state.lost, state.installed) = (0, nil, false)
+    }
+
+    /// Counts a failed attempt and waits out its pause.
+    private func retry(_ state: inout LoopState) async {
+        state.lost = state.lost ?? Drop()
+        state.attempts += 1
+        state.interactive = await pause(after: state.attempts, lost: state.lost)
     }
 
     /// One connect: ssh, then the handshake, then the host's identity.
@@ -200,12 +263,19 @@ package actor RemoteHostClient {
             // The channel may tell more than the handshake: no drakkar-host there, a refused key.
             let reason = await link.ended(transport)
             guard !Task.isCancelled else { return .cancelled }
+            if reason == .commandNotFound { return .install }
             if let reason, !reason.retriesOnItsOwn { return .attention(.ssh(reason)) }
             return error == .offline ? .retry : .attention(.refused(error))
         }
         if let expectedHost, result.hostId != expectedHost {
             await client.disconnect()
             return .attention(.wrongHost(result.hostId))
+        }
+        // The proxy of this build answers only for a daemon of its build: another build there is another binary in
+        // this build's folder.
+        if installer != nil, case .connected(_, .hostUpdateNeeded) = await client.state {
+            await client.disconnect()
+            return .install
         }
         return .connected(result, transport)
     }
