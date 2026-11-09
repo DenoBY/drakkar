@@ -6,16 +6,19 @@ import CDrakkarPTY
     import Glibc
 #endif
 
-/// The end of a process that is not this one's child, waited for as an event: the kernel makes its pidfd readable
-/// when it ends. A machine under load lets a process end late, and a wait that gave up by the clock would go on as if
-/// it had.
+/// The end of a process that is not this one's child, waited for as an event.
+///
+/// The kernel makes the process's pidfd readable when it ends. A machine under load lets a process end late, and a
+/// wait that gave up by the clock would go on as if it had.
 enum ProcessEnd {
     /// How often the wait looks at `/proc` on a kernel without pidfds (before Linux 5.3).
     static let look: Duration = .milliseconds(20)
 
     /// Waits until the process `pid` ended, one not reaped yet included.
     ///
-    /// - Parameter limit: How long to wait at most; `nil` waits for the end itself.
+    /// - Parameters:
+    ///   - pid: The process.
+    ///   - limit: How long to wait at most; `nil` waits for the end itself.
     /// - Returns: Whether the process ended.
     @discardableResult
     static func wait(for pid: Int32, upTo limit: Duration? = nil) async -> Bool {
