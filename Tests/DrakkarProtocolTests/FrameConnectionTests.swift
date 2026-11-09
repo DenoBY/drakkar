@@ -328,9 +328,9 @@ struct ConnectionCoreTests {
 }
 
 /// Runs `read` in a task of its own: the task's value is what it failed with, `nil` when it read to the end.
-///
-/// The closure throws untyped: Swift 6.4.2 on Linux fails in IRGen on a task closure with typed throws.
 private func failure(of read: @escaping @Sendable () async throws -> [UInt8]) -> Task<HostError?, Never> {
+    // Workaround: the closure throws untyped, as Swift 6.4.2 on Linux crashes in IRGen on a task closure with typed
+    // throws. Remove when the Linux job, on 6.4.x or later, builds `throws(HostError)` in its place.
     Task {
         do {
             _ = try await read()

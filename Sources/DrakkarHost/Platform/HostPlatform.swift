@@ -31,9 +31,18 @@ package protocol HostPlatform: Sendable {
     /// - Parameter item: A file, folder or link.
     /// - Throws: When the item stays where it is, as on a volume without a trash.
     func trash(_ item: URL) throws
+
+    /// The name of a folder, given its real path, as the machine's apps name it: macOS drops the `/private` its
+    /// `/var`, `/tmp` and `/etc` link into.
+    ///
+    /// - Parameter realPath: A path with every link resolved.
+    func folderName(ofRealPath realPath: String) -> String
 }
 
 extension HostPlatform {
+    /// The real path as it is.
+    package func folderName(ofRealPath realPath: String) -> String { realPath }
+
     /// Follows a file through the platform's watcher of its folder.
     package var follower: any FileFollower { WatchedFileFollower(watcher: watcher) }
 

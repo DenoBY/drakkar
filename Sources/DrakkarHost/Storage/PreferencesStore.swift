@@ -111,25 +111,26 @@ package actor PreferencesFile: PreferencesBacking {
 /// setting and kept at once.
 actor PreferencesStore {
     private let backing: any PreferencesBacking
+    private let folderName: @Sendable (String) -> String
     private var entries: [ProjectPreferences]?
     private var lastSave: Task<Void, Never>?
 
-    init(backing: any PreferencesBacking) {
+    /// - Parameters:
+    ///   - backing: Where the preferences are kept.
+    ///   - folderName: The name of a folder on this machine, given its real path, as the app's stores name it.
+    init(backing: any PreferencesBacking, folderName: @escaping @Sendable (String) -> String = { $0 }) {
         self.backing = backing
+        self.folderName = folderName
     }
 
-    /// The project a root names on this machine, as the app's stores name it: every link resolved, without the
-    /// `/private` macOS links its folders into, without a trailing slash.
+    /// The project a root names on this machine, as the app's stores name it: every link resolved, as the machine
+    /// names its folders, without a trailing slash.
     ///
     /// The app reaches a project under whichever path it was opened by; one entry holds it.
-    static func key(of root: URL) -> String {
-        var path = DiskFiles.realPath(root.standardizedFileURL.path(percentEncoded: false))
-        if privateLinks.contains(where: { path.hasPrefix($0) }) { path.removeFirst("/private".count) }
+    private func key(of root: URL) -> String {
+        let path = folderName(DiskFiles.realPath(root.standardizedFileURL.path(percentEncoded: false)))
         return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
-
-    /// The folders macOS links into `/private`.
-    private static let privateLinks = ["/private/var/", "/private/tmp/", "/private/etc/"]
 
     /// Returns every entry.
     func load() async -> [ProjectPreferences] {
@@ -145,7 +146,7 @@ actor PreferencesStore {
     ///
     /// - Throws: When the changed entry does not decode.
     func apply(_ change: ProjectPreferencesChange) async throws {
-        let changed = try change.applied(to: await load(), key: Self.key(of:))
+        let changed = try change.applied(to: await load(), key: key(of:))
         entries = changed
         // Saves land in the order of their changes: an older one landing last would undo the newer.
         let previous = lastSave

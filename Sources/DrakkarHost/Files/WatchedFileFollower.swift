@@ -35,7 +35,7 @@ package struct WatchedFileFollower: FileFollower {
         return AsyncThrowingStream { continuation in
             let task = Task {
                 let path = file.path(percentEncoded: false)
-                let descriptor = open(path, O_RDONLY)
+                let descriptor = open(path, O_RDONLY | O_CLOEXEC)
                 guard descriptor >= 0 else {
                     return continuation.finish(throwing: FileWatchError.cannotOpen(path: path, errno: errno))
                 }

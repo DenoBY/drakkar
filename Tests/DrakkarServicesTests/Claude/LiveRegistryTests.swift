@@ -1,4 +1,5 @@
 import DrakkarHost
+import DrakkarHostDarwin
 import Foundation
 import Testing
 
@@ -7,16 +8,16 @@ import Testing
 
 @Suite("Live registry processes", .hangGuard)
 struct LiveRegistryTests {
-    /// When the process `pid` started, from the kernel, as this Mac's host reads it.
-    private static func processStart(of pid: Int32) -> Date? {
-        var info = proc_bsdinfo()
-        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
-        return Date(timeIntervalSince1970: Double(info.pbi_start_tvsec) + Double(info.pbi_start_tvusec) / 1_000_000)
-    }
+    /// This Mac's host platform, which tells when a process started.
+    private static let platform = DarwinPlatform(processes: SystemProcessRunner())
 
     private static func start(of pid: Int32) -> ProcessStart {
-        processStart(of: pid).map(ProcessStart.at) ?? .gone
+        platform.processStart(of: pid)
+    }
+
+    /// When the process `pid` started, as this Mac's host reads it.
+    private static func processStart(of pid: Int32) -> Date? {
+        if case .at(let date) = start(of: pid) { date } else { nil }
     }
 
     /// `date` as Claude Code writes `procStart`: `ps -o lstart=` in UTC.
