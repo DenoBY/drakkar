@@ -718,7 +718,7 @@ extension ProjectStore {
                 // Already gone: git pruned it, or the user did.
             } catch {
                 // The folder came back or the entry is not what it seems; the next refresh shows which.
-                notice = .failure(title: "\(copy.name) not forgotten", detail: String(describing: error))
+                notice = .failure(title: "\(copy.name) not forgotten", detail: Self.message(of: error))
                 return
             }
         }
