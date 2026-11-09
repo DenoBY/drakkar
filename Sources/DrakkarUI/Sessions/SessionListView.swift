@@ -21,6 +21,10 @@ struct SessionRowActions {
     var mainName: () -> String
     /// The note under the rename field on where else the new title shows.
     var renameNote: () -> String
+    /// The server a session lives on, for its label; `nil` on this Mac.
+    var machine: (SessionRow) -> MachineSummary? = { _ in nil }
+    /// Reconnect of an offline machine, in place of the buttons of its sessions.
+    var reconnect: (MachineSummary) -> Void = { _ in }
 }
 
 /// The scrolling list of sessions by day: headings and rows drawn, buttons only on the selected row.
@@ -229,6 +233,14 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
 
     private func buttonSpecs(for row: SessionRow) -> [ButtonSpec] {
         let actions = actions
+        // A machine that does not answer: its last list, read-only, Reconnect in place of the buttons.
+        if let machine = actions.machine(row), !machine.health.isReachable {
+            return [
+                ButtonSpec(title: "Reconnect", hint: "\(machine.name) is \(machine.health.word)") {
+                    actions.reconnect(machine)
+                }
+            ]
+        }
         var fork = ButtonSpec(title: "Fork", run: { actions.fork(row) })
         if case .removedWorkspace(let name) = row.place {
             fork.isEnabled = false
@@ -495,7 +507,21 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
             in: columns.messages,
             alignment: .right
         )
-        if let status = row.liveness.status { drawStatus(status, in: columns.status) }
+        if let machine = actions.machine(row), !machine.health.isReachable {
+            drawCentered(
+                NSAttributedString(
+                    // The column is narrow: since when is in the Reconnect button's tooltip.
+                    string: "offline",
+                    attributes: [
+                        .font: DesignTokens.Text.small.nsFont, .foregroundColor: Theme.Color.textFaint.nsColor,
+                    ]
+                ),
+                in: columns.status,
+                alignment: .left
+            )
+        } else if let status = row.liveness.status {
+            drawStatus(status, in: columns.status)
+        }
         let waiting = row.liveness.status == .needsYou
         drawCentered(
             NSAttributedString(
@@ -517,19 +543,36 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
         var title: NSRect
         var star: NSRect
         var tag: NSRect?
+        /// The machine's label, after the title and before the star: the title gives way first.
+        var machine: NSRect?
+    }
+
+    /// The label of a server after a title, in its state's colour.
+    private func machineLabel(_ machine: MachineSummary) -> NSAttributedString {
+        NSAttributedString(
+            string: machine.name,
+            attributes: [
+                .font: DesignTokens.Text.monoSmall.nsFont, .foregroundColor: machine.health.tone.color.nsColor,
+            ]
+        )
     }
 
     private func titleLayout(of row: SessionRow, in rect: NSRect, tag: NSAttributedString?) -> TitleLayout {
         typealias Dims = SessionListMetrics
         let tagWidth = tag.map { ceil($0.size().width) + Dims.tagPadding * 2 }
+        let machineWidth = actions.machine(row).map { ceil(machineLabel($0).size().width) + Dims.tagPadding * 2 }
         let line = row.summary.title.replacingOccurrences(of: "\n", with: " ")
         let titleWidth = ceil((line as NSString).size(withAttributes: [.font: DesignTokens.Text.body.nsFont]).width)
         var reserved = Dims.starGap + Dims.starSlot
         if let tagWidth { reserved += Dims.tagGap + tagWidth }
+        if let machineWidth { reserved += Dims.tagGap + machineWidth }
         var title = rect
         title.size.width = min(titleWidth, max(0, rect.width - reserved))
+        let machine = machineWidth.map {
+            NSRect(x: title.maxX + Dims.tagGap, y: rect.midY - Dims.tagHeight / 2, width: $0, height: Dims.tagHeight)
+        }
         let star = NSRect(
-            x: title.maxX + Dims.starGap,
+            x: (machine?.maxX ?? title.maxX) + Dims.starGap,
             y: rect.midY - Dims.starSlot / 2,
             width: Dims.starSlot,
             height: Dims.starSlot
@@ -537,7 +580,7 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
         let tagRect = tagWidth.map {
             NSRect(x: star.maxX + Dims.tagGap, y: rect.midY - Dims.tagHeight / 2, width: $0, height: Dims.tagHeight)
         }
-        return TitleLayout(title: title, star: star, tag: tagRect)
+        return TitleLayout(title: title, star: star, tag: tagRect, machine: machine)
     }
 
     private func sdkTag(isSelected: Bool) -> NSAttributedString {
@@ -589,10 +632,24 @@ private final class SessionListCanvas: NSView, NSTextFieldDelegate {
             path.stroke()
             drawCentered(tag, in: tagRect, alignment: .center)
         }
+        let machine = actions.machine(row)
+        if let machine, let machineRect = layout.machine {
+            let path = NSBezierPath(
+                roundedRect: machineRect.insetBy(dx: SessionLine.width / 2, dy: SessionLine.width / 2),
+                xRadius: DesignTokens.Radius.xs,
+                yRadius: DesignTokens.Radius.xs
+            )
+            machine.health.tone.frameColor.nsColor.setStroke()
+            path.lineWidth = SessionLine.width
+            if machine.health.tone == .offline { path.setLineDash(MachineMetrics.labelDash, count: 2, phase: 0) }
+            path.stroke()
+            drawCentered(machineLabel(machine), in: machineRect, alignment: .center)
+        }
+        let isFaint = machine.map { !$0.health.isReachable } ?? false
         drawMarked(
             row.summary.title,
             font: DesignTokens.Text.body.nsFont,
-            color: isSelected ? Theme.Color.textPrimary : Theme.Color.textBody,
+            color: isFaint ? Theme.Color.textMuted : (isSelected ? Theme.Color.textPrimary : Theme.Color.textBody),
             in: layout.title
         )
     }

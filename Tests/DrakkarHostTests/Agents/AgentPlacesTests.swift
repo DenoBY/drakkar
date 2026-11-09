@@ -32,7 +32,7 @@ struct AgentPlacesTests {
 
     private static func records(from client: HostClient) async throws -> [AgentRecord] {
         var deliveries = await client.events([.agents]).makeAsyncIterator()
-        guard case .snapshot(_, _, let snapshots) = try await deliveries.next() else { return [] }
+        guard case .snapshot(_, let snapshots) = try await deliveries.next() else { return [] }
         return try #require(snapshots.first?.payload).decode([AgentRecord].self)
     }
 

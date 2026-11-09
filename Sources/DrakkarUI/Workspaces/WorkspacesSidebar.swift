@@ -67,6 +67,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     /// Clean up is reading the copies or asking: a second click, such as a double-click's, does nothing.
     var isAskingCleanup = false
     let externalHeader = ExternalHeader()
+    /// The problems of the machines of the workspaces, once each above the list.
+    var banners: [MachineBannerView] = []
     private var order: [Slot] = []
     private var loop: ObservationLoop?
 
@@ -144,7 +146,10 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             command: "newWorkspace",
             in: project.app?.settings.keymap ?? [:]
         )
-        order.append(Slot(ownTitle, WorkspacesSidebarMetrics.labelHeight, 0))
+        appendBanners(project, into: &order)
+        order.append(
+            Slot(ownTitle, WorkspacesSidebarMetrics.labelHeight, banners.isEmpty ? 0 : MachineMetrics.bannerGap)
+        )
         let mainTabs = project.mainTabs
         mainRow.show(Self.mainContent(of: project, activeTab: activeTab, rootRow: rootRow))
         mainRow.showUnseen(project.unseenEvent(ofRow: project.main))
@@ -445,6 +450,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             content.diff = nil
         }
         content.runningSetup = project.runningSetup(at: workspace.path)
+        markMachine(of: workspace, in: &content)
         // A merge or rebase stopped halfway waits for the user, whatever its agent does: `merging · 2 conflicts`.
         if workspace.stoppedOperation != nil {
             content.status = .waiting
@@ -651,6 +657,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     }
 
     private func measuredHeight(of view: NSView, planned: CGFloat) -> CGFloat {
+        if let banner = view as? MachineBannerView { return banner.height(forWidth: bounds.width) }
         if let card = view as? WorkspaceErrorCard { return card.height(forWidth: bounds.width) }
         if let actions = view as? RowActionsView { return actions.height(forWidth: bounds.width) }
         if let row = view as? WorkspaceRowView { return row.height(forWidth: bounds.width) }
@@ -867,7 +874,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                         block: workspace.pushBlock
                     )
                 ),
-            ] + addProject + [
+            ] + moveItems(for: workspace, in: project) + addProject + [
                 .item(
                     MenuItem(
                         "Rename…",
@@ -894,7 +901,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         // Room for a reason on the right of "Push and create PR…" or "Run full setup".
         let fullSetupBlocked = !fullSetup.isEmpty && project.fullSetupBlock(at: path) != nil
         let blocked = workspace.mergeBlock != nil || workspace.pushBlock != nil || fullSetupBlocked
-        let menu = PopupMenu(entries, width: Metrics.rowMenuWidth + (blocked ? 110 : 0))
+        let menu = PopupMenu(offlineEntries(entries, for: workspace), width: Metrics.rowMenuWidth + (blocked ? 110 : 0))
         menu.show(in: window, anchor: nil, placement: .at(point))
     }
 

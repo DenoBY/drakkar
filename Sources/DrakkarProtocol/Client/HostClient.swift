@@ -178,7 +178,7 @@ package actor HostClient {
         resend(on: connection, compatibility: compatibility)
         if case .compatible = compatibility {
             for id in subscriptions.keys {
-                resubscribe(id, hostId: result.hostId, on: connection)
+                resubscribe(id, hostId: result.hostId, run: result.runId, on: connection)
             }
         }
         return result
@@ -738,14 +738,14 @@ package actor HostClient {
             Task { await self?.unsubscribe(id) }
         }
         if case .connected(let result, .compatible) = state, let connection {
-            resubscribe(id, hostId: result.hostId, on: connection)
+            resubscribe(id, hostId: result.hostId, run: result.runId, on: connection)
         }
         return deliveries
     }
 
-    private func resubscribe(_ id: UUID, hostId: HostID, on connection: FrameConnection) {
+    private func resubscribe(_ id: UUID, hostId: HostID, run: UUID, on connection: FrameConnection) {
         guard var subscription = subscriptions[id] else { return }
-        subscription.cursor.connected(to: hostId)
+        subscription.cursor.connected(to: hostId, run: run)
         subscription.cursor.replayRequested()
         subscription.generation += 1
         let generation = subscription.generation

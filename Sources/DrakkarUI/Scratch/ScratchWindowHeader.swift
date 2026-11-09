@@ -20,8 +20,11 @@ final class ScratchWindowHeader: Surface {
     }
 
     let history = ScratchHistoryButton()
+    /// The machine the session runs on, with its menu; hidden while there is no server.
+    let machine = ScratchMachineButton()
     var onHistory: (() -> Void)?
     var onNew: (() -> Void)?
+    var onMachine: (() -> Void)?
 
     private let mark = TextLabel("", style: DesignTokens.Text.small)
     private let name = TextLabel(ScratchStore.name, style: DesignTokens.Text.small, color: Theme.Color.textPrimary)
@@ -39,7 +42,9 @@ final class ScratchWindowHeader: Surface {
         new.hoverTextColor = Theme.Color.textPrimary
         new.onPress = { [weak self] in self?.onNew?() }
         history.onPress = { [weak self] in self?.onHistory?() }
-        [mark, name, status, history, new].forEach(addSubview)
+        machine.onPress = { [weak self] in self?.onMachine?() }
+        machine.isHidden = true
+        [mark, name, machine, status, history, new].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -82,6 +87,11 @@ final class ScratchWindowHeader: Surface {
             place(label, x: x, height: height, width: width)
             x += width + gap - PaneMetrics.headerSlack
         }
+        if !machine.isHidden {
+            let width = machine.fittingWidth
+            machine.frame = NSRect(x: x, y: buttonTop, width: width, height: Dims.headerButtonHeight)
+            x += width
+        }
         x += Dims.statusExtraGap + PaneMetrics.headerSlack
         let statusWidth = status.intrinsicContentSize.width
         status.frame = NSRect(x: x, y: 0, width: statusWidth, height: height)
@@ -112,6 +122,74 @@ final class ScratchWindowHeader: Surface {
 /// A button of the header, which a click reaches while another window has the keyboard.
 private final class FirstClickButton: ChromeButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// The header's machine: its icon, its name and a chevron; lit while its menu is open.
+package final class ScratchMachineButton: ChromeButton {
+    private let machineIcon = IconView(.mac, size: ScratchWindowMetrics.historyChevron, color: Theme.Color.textMuted)
+    private let label = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let chevron = IconView(
+        .chevronDown,
+        size: ScratchWindowMetrics.historyChevron,
+        color: Theme.Color.textMuted
+    )
+
+    init() {
+        super.init(style: .toolbar)
+        [machineIcon, label, chevron].forEach(addSubview)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    func show(_ machine: MachineSummary) {
+        machineIcon.icon = machine.icon
+        label.stringValue = machine.name
+        setAccessibilityLabel("Machine: \(machine.name)")
+        needsLayout = true
+    }
+
+    var fittingWidth: CGFloat {
+        typealias Dims = ScratchWindowMetrics
+        return Dims.historyChevron * 2 + label.fittingWidth + Dims.headerButtonGap * 2 + Dims.headerButtonPadding * 2
+    }
+
+    override package var isOn: Bool {
+        didSet { paint(bright: isOn) }
+    }
+
+    override package func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override package func mouseEntered(with event: NSEvent) {
+        super.mouseEntered(with: event)
+        paint(bright: true)
+    }
+
+    override package func mouseExited(with event: NSEvent) {
+        super.mouseExited(with: event)
+        paint(bright: isOn)
+    }
+
+    private func paint(bright: Bool) {
+        let color = bright ? Theme.Color.textPrimary : Theme.Color.textMuted
+        [machineIcon, chevron].forEach { $0.color = color }
+        label.color = color
+    }
+
+    override package func layout() {
+        super.layout()
+        typealias Dims = ScratchWindowMetrics
+        let side = Dims.historyChevron
+        var x = Dims.headerButtonPadding
+        machineIcon.frame = NSRect(x: x, y: (bounds.height - side) / 2, width: side, height: side)
+        x += side + Dims.headerButtonGap
+        let labelWidth = label.fittingWidth
+        place(label, x: x, height: bounds.height, width: labelWidth)
+        x += labelWidth + Dims.headerButtonGap
+        chevron.frame = NSRect(x: x, y: (bounds.height - side) / 2, width: side, height: side)
+    }
 }
 
 /// The header's list of sessions: the current one's name and a chevron; lit while its menu is open.
@@ -192,6 +270,7 @@ enum ScratchHistoryMenu {
     ///   - currentTitle: The name of the current session as the window's header shows it.
     ///   - now: The time their ages count from.
     ///   - calendar: The calendar of those ages.
+    ///   - machine: The server of a session, for its label; `nil` for this Mac's.
     ///   - pick: Runs when a session is picked.
     /// - Returns: The menu, to show.
     static func make(
@@ -199,10 +278,19 @@ enum ScratchHistoryMenu {
         currentTitle: String,
         now: Date,
         calendar: Calendar,
+        machine: (ScratchHistoryRow) -> MachineSummary? = { _ in nil },
         pick: @escaping (ScratchHistoryRow) -> Void
     ) -> PopupMenu {
         var entries: [MenuEntry] = rows.map { row in
             var item = MenuItem(row.isCurrent ? currentTitle : row.title) { pick(row) }
+            // A session of a server: its label; one of a machine that does not answer cannot be resumed.
+            if let server = machine(row) {
+                item.tag = server.name
+                if !server.health.isReachable {
+                    item.isEnabled = false
+                    item.disabledColor = Theme.Color.textMuted
+                }
+            }
             item.tick = row.isCurrent
             item.isCurrent = row.isCurrent
             item.note = SessionDates.short(row.date, now: now, calendar: calendar)

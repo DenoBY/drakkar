@@ -8,6 +8,8 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
     /// Opens the Workspace settings of the project rooted at the URL.
     var onWorkspaceSettings: ((URL) -> Void)?
     private let welcome: WelcomeStore
+    /// The projects' servers, and the machine whose projects are listed.
+    private let machines: MachinesModel?
     private let bar = Surface()
     private let search = WelcomeSearchField(placeholder: "Search projects")
     private let openButton = WelcomeOpenButton(title: "Open folder", shortcut: nil)
@@ -19,8 +21,9 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
     /// The rows changed while the window was off screen; they are built when it shows again.
     private var isStale = false
 
-    init(welcome: WelcomeStore) {
+    init(welcome: WelcomeStore, machines: MachinesModel? = nil) {
         self.welcome = welcome
+        self.machines = machines
         super.init(frame: .zero)
         bar.dividers = [.bottom]
         search.field.delegate = self
@@ -50,8 +53,7 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         if isStale { render() }
     }
 
-    private func render() {
-        let wanted = welcome.rows
+    private func render(_ wanted: [WelcomeRow]) {
         // Every agent's status reaches the rows; a window nobody sees does not rebuild them.
         guard window?.isVisible == true else {
             isStale = true
@@ -64,7 +66,12 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
                 switch row {
                 case .group(let group): GroupHeaderView(group, actions: self)
                 case .newGroup(let count): NewGroupView(projects: count, actions: self)
-                case .project(let project): ProjectRowView(project, actions: self)
+                case .project(let project):
+                    ProjectRowView(
+                        project,
+                        actions: self,
+                        places: machines?.hasServers == true ? machines?.serverPlaces(of: project.root) ?? [] : []
+                    )
                 }
             list.addSubview(view)
             return (row, view)
@@ -78,6 +85,36 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         // A name field that just opened takes the keyboard.
         DispatchQueue.main.async { [weak self] in
             self?.rows.forEach { $0.view.focusField() }
+        }
+    }
+
+    private func render() {
+        render(
+            Self.filtered(welcome.rows, by: machines, grouped: welcome.app.knownProjects.map { ($0.root, $0.group) })
+        )
+    }
+
+    /// The rows of the projects on the machine Welcome is filtered by, and the headers of groups that keep some,
+    /// each counting the projects it keeps; `grouped` is every known project's root and group.
+    static func filtered(
+        _ rows: [WelcomeRow],
+        by machines: MachinesModel?,
+        grouped: [(root: URL, group: String?)]
+    ) -> [WelcomeRow] {
+        guard let machines, machines.welcomeFilter != nil else { return rows }
+        let kept = rows.filter { row in
+            if case .project(let project) = row { return machines.showsOnWelcome(project.root) }
+            return true
+        }
+        // A group header stays only over a project it still has.
+        return kept.enumerated().compactMap { index, row in
+            guard case .group(var group) = row else { return row }
+            // A folded group lists no rows to look at: its projects are counted from the known ones.
+            group.projects = machines.welcomeCount(ofGroup: group.name, in: grouped)
+            if group.isCollapsed { return group.projects > 0 ? .group(group) : nil }
+            let next = kept.indices.contains(index + 1) ? kept[index + 1] : nil
+            if case .project(let project)? = next, project.group != nil { return .group(group) }
+            return nil
         }
     }
 

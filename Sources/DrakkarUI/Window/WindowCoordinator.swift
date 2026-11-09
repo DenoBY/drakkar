@@ -45,6 +45,9 @@ package final class WindowCoordinator {
         hooks.openWorkspaceSettings = { [weak self] project in self?.openWorkspaceSettings(for: project) }
     }
 
+    /// The Scratch window, once started: the connection gives it its machine.
+    package var scratch: ScratchWindowController? { scratchWindow }
+
     /// Starts following the store's windows.
     package func start() {
         scratchWindow = ScratchWindowController(store: store, pool: pool, hooks: hooks)

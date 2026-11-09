@@ -35,6 +35,10 @@ private enum HistoryKey {
 final class NoticeHistoryMenu: Surface, OverlayMenu {
     private let store: AppStore
     private let presenter: NoticePresenter
+    /// The machines' problems and what happened without this Mac; `nil` shows none.
+    private let bell: MachineBell?
+    /// Settings › Machines, for a machine's problem without a link of its own.
+    private let openMachines: () -> Void
     private let scrollView = ChromeScrollView()
     private let content = FlippedView()
     /// What the popover shows, top to bottom.
@@ -69,9 +73,14 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
     /// - Parameters:
     ///   - store: The app state, whose notice center it shows.
     ///   - presenter: Turns the notices into rows and runs their links.
-    init(store: AppStore, presenter: NoticePresenter) {
+    ///   - bell: The machines' problems and what happened without this Mac; `nil` for none.
+    ///   - openMachines: Opens Settings › Machines, for a machine's problem without a link of its own.
+    init(store: AppStore, presenter: NoticePresenter, bell: MachineBell? = nil, openMachines: @escaping () -> Void = {})
+    {
         self.store = store
         self.presenter = presenter
+        self.bell = bell
+        self.openMachines = openMachines
         super.init(
             background: Theme.Color.surfaceChrome,
             border: Theme.Color.borderControl,
@@ -107,6 +116,7 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
         let x = max(DesignTokens.Space.s8, min(rect.maxX - width, host.bounds.width - width - DesignTokens.Space.s8))
         frame = NSRect(x: x, y: rect.maxY + HistoryMetrics.anchorGap, width: width, height: 0)
         store.noticeCenter.openHistory()
+        bell?.opened()
         loop = ObservationLoop { [weak self] in self?.render() }
         host.present(self, scrim: false, dismissOnOutsideClick: { [weak self] in self?.close() }, focus: self)
         ticker = Task { [weak self] in
@@ -164,13 +174,59 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
             let style = NoticeView.Style.historyRow(time: nil, isMissed: false, isPinned: true)
             addRow("problem:\(problem.id)", face, style: style, isPinned: true, to: &pass)
         }
+        for row in bell?.rows ?? [] where row.kind == .problem {
+            let style = NoticeView.Style.historyRow(time: nil, isMissed: false, isPinned: true)
+            addRow("machine:\(row.machine)", face(of: row), style: style, isPinned: true, to: &pass)
+        }
+    }
+
+    /// A machine's row: its dot, the problem, the link that solves it.
+    private func face(of row: MachineBell.Row) -> NoticeFace {
+        var face = NoticeFace(mark: .dot(row.kind == .problem ? .error : .waiting), title: row.title, text: row.text)
+        face.links = [
+            .link(
+                NoticeAction(row.link, role: .open) { [weak self] in
+                    guard let self else { return }
+                    if let request = self.bell?.request(of: row) {
+                        self.bell?.machines.perform(request)
+                    } else {
+                        self.openMachines()
+                    }
+                }
+            )
+        ]
+        return face
+    }
+
+    /// What happened without this Mac, then the machines that need attention: rows over the history.
+    private func addMachineRows(to pass: inout Pass) -> Bool {
+        guard let bell else { return false }
+        var added = false
+        if let away = bell.away {
+            let face = NoticeFace(
+                mark: .dot(away.waiting > 0 ? .waiting : .done),
+                title: away.title,
+                text: away.text
+            )
+            let style = NoticeView.Style.historyRow(time: away.since, isMissed: !bell.awaySeen, isPinned: false)
+            addRow("machine:away", face, style: style, isPinned: false, to: &pass)
+            added = true
+        }
+        for row in bell.rows where row.kind == .attention {
+            if added { addLine(above: "machine:\(row.machine)", to: &pass) }
+            let style = NoticeView.Style.historyRow(time: nil, isMissed: false, isPinned: false)
+            addRow("machine:\(row.machine)", face(of: row), style: style, isPinned: false, to: &pass)
+            added = true
+        }
+        return added
     }
 
     /// The rows of the history, newest first, or the empty state.
     private func addHistory(to pass: inout Pass) {
         let center = store.noticeCenter
         let history = center.history.sorted { $0.updatedAt > $1.updatedAt }
-        guard !history.isEmpty else {
+        let hasMachineRows = addMachineRows(to: &pass)
+        guard !history.isEmpty || hasMachineRows else {
             if empty == nil { pass.changed = true }
             let view = empty ?? EmptyHistoryView()
             empty = view
@@ -181,7 +237,7 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
         empty = nil
         let now = center.now
         for (index, row) in presenter.historyRows(of: history).enumerated() {
-            if index > 0 { addLine(above: row.key, to: &pass) }
+            if index > 0 || hasMachineRows { addLine(above: row.key, to: &pass) }
             let age = ShortAge.text(since: Date(timeIntervalSinceNow: -Self.seconds(now - row.updatedAt)))
             let style = NoticeView.Style.historyRow(time: age, isMissed: row.isMissed, isPinned: false)
             addRow(row.key, row.face, style: style, isPinned: false, to: &pass)

@@ -160,6 +160,7 @@ package final class TitleBarView: Surface {
                     ),
                 operation: selected.inProgress
             )
+            branchButton.showMachine(hooks.machines?.machine(of: .branch(selected.project.root.path)))
         } else {
             branchButton.isHidden = true
         }
@@ -491,7 +492,17 @@ package final class TitleBarView: Surface {
     }
 
     private func presentPicker(_ projectList: WelcomeStore, in nsWindow: NSWindow) {
-        let menu = ProjectPickerMenu(list: projectList.pickerList(for: model))
+        // Open folder on a server… only while there is a server to open it on.
+        let hooks = hooks
+        let opensOnServer = hooks.machines?.machines.hasServers == true && hooks.machineSheets != nil
+        let menu = ProjectPickerMenu(
+            list: projectList.pickerList(for: model),
+            openOnServer: opensOnServer
+                ? { [weak nsWindow] in
+                    guard let nsWindow, let picker = hooks.machineSheets?.openFolder() else { return }
+                    MachineSheets.present(picker, over: nsWindow)
+                } : nil
+        )
         menu.onOpenFolder = { [weak self] in self?.onOpenFolder?() }
         menu.onShowOpen = { root in projectList.showOpen(root) }
         menu.onOpenRecent = { [weak self, weak model] root in
@@ -528,10 +539,11 @@ package final class TitleBarView: Surface {
     /// naming the problems.
     private func renderBell() {
         let center = store.noticeCenter
-        let missed = center.missedCount
+        let bell = hooks.machineBell
+        let missed = center.missedCount + (bell?.missed ?? 0)
         let problems = center.problems
         bellButton.title = missed > 0 ? "\(missed)" : ""
-        if !problems.isEmpty {
+        if !problems.isEmpty || bell?.hasProblem == true {
             bellButton.textColor = Theme.Color.statusError
             bellButton.hoverTextColor = nil
         } else if missed > 0 {
@@ -542,7 +554,8 @@ package final class TitleBarView: Surface {
             bellButton.hoverTextColor = Theme.Color.textPrimary
         }
         let presenter = self.presenter
-        let name = (["Notifications"] + problems.map { presenter.face(of: $0).title }).joined(separator: " · ")
+        let titles = problems.map { presenter.face(of: $0).title } + (bell?.problemTitles ?? [])
+        let name = (["Notifications"] + titles).joined(separator: " · ")
         bellButton.toolTip = Keymap.tip(name, command: "showNotifications", in: store.settings.keymap)
         needsLayout = true
     }
@@ -556,7 +569,10 @@ package final class TitleBarView: Surface {
     /// Opens the history of notices under the bell; an open one stays.
     package func showNotifications() {
         guard history == nil, let nsWindow = window else { return }
-        let menu = NoticeHistoryMenu(store: store, presenter: presenter)
+        let hooks = hooks
+        let menu = NoticeHistoryMenu(store: store, presenter: presenter, bell: hooks.machineBell) {
+            hooks.openSettings?("machines")
+        }
         history = menu
         bellButton.isOn = true
         let anchor = bellButton.convert(bellButton.bounds, to: nil)
@@ -784,13 +800,29 @@ private final class BranchButton: ChromeButton {
     private let branchIcon = IconView(.branch, size: TitleBarMetrics.branchIcon, color: Theme.Color.statusRemote)
     private let name = TextLabel("", font: Typography.monoRow, color: Theme.Color.textBody)
     private let counts = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
+    /// `· dev-1` after the branch and its counts: the machine of the copy shown, its state only in its colour.
+    private let machine = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let chevron = IconView(.chevronDown, size: TitleBarMetrics.chevron, color: Theme.Color.textMuted)
 
     init() {
         super.init(style: .secondary)
         setAccessibilityIdentifier(TitleBarView.branchIdentifier)
         name.lineBreakMode = .byTruncatingMiddle
-        [branchIcon, name, counts, chevron].forEach(addSubview)
+        [branchIcon, name, counts, machine, chevron].forEach(addSubview)
+    }
+
+    /// Shows the server of the copy after the branch, nothing for this Mac.
+    func showMachine(_ summary: MachineSummary?) {
+        machine.stringValue = summary.map { "· \($0.name)" } ?? ""
+        machine.color =
+            switch summary?.health.tone {
+            case .offline: Theme.Color.textFaint
+            case .attention: Theme.Color.statusWaiting
+            case .error: Theme.Color.statusError
+            case .normal, nil: Theme.Color.textMuted
+            }
+        machine.toolTip = summary.map { "\($0.name) · \($0.health.word)" }
+        needsLayout = true
     }
 
     /// Shows the branch and its counts, or in their place what stopped halfway on it.
@@ -839,6 +871,7 @@ private final class BranchButton: ChromeButton {
         var width =
             DesignTokens.Space.s10 * 2 + Dims.branchIcon + DesignTokens.Space.s8 + DesignTokens.Space.s8 + Dims.chevron
         if !counts.stringValue.isEmpty { width += DesignTokens.Space.s8 + counts.fittingWidth }
+        if !machine.stringValue.isEmpty { width += DesignTokens.Space.s6 + machine.fittingWidth }
         return width
     }
 
@@ -864,6 +897,11 @@ private final class BranchButton: ChromeButton {
             let width = counts.fittingWidth
             place(counts, x: x, height: height, width: width)
             x += width + DesignTokens.Space.s8
+        }
+        if !machine.stringValue.isEmpty {
+            let width = machine.fittingWidth
+            place(machine, x: x - DesignTokens.Space.s2, height: height, width: width)
+            x += width + DesignTokens.Space.s6
         }
         let chevronSize = TitleBarMetrics.chevron
         chevron.frame = NSRect(x: x, y: (height - chevronSize) / 2, width: chevronSize, height: chevronSize)

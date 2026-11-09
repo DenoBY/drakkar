@@ -21,6 +21,8 @@ enum WelcomeMetrics {
     static let navHeight = Scale.length(32)
     static let navPadding = Scale.length(10)
     static let navIcon: CGFloat = 15
+    /// Between Projects and the MACHINES group.
+    static let machinesTop = Scale.length(8)
     static let settingsIcon: CGFloat = 16
     /// The Settings row sits under a divider: `padding-top: 8px`.
     static let footerTop = Scale.length(8)

@@ -1,0 +1,347 @@
+import AppKit
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+/// The project window with servers: labels, links, sheets, Sessions, Inbox, Backlog, the bell and Scratch.
+///
+/// `DRAKKAR_HARNESS=window` with:
+///
+/// - remote-labels (ring-buffer on dev-1, the branch button on it), remote-reconnecting, remote-offline,
+///   remote-offline-menu, remote-lost, remote-signin, remote-updating (ring-buffer's link to dev-1), remote-moving
+///   (fix-reattach on its way, its row);
+/// - remote-move-<check, working, noplace, nospace, many, progress, lost, failed, clauderr, done, kept>: Move
+///   fix-reattach to dev-1 (dev-3 for noplace), and remote-moveto: its row menu with Move to ›;
+/// - remote-addto-<choose, cloning, sending, folder, errorigin, errspace, errlink, nogit, done>, remote-remove,
+///   remote-remove-blocked;
+/// - remote-folder-<browse, loading, empty, error, offline, match>, remote-picker (the "+" menu);
+/// - remote-inbox, remote-inbox-filter (dev-1's items while they load), remote-inbox-offline; remote-backlog;
+/// - remote-bell (the history with the machines' problems and what happened without this Mac);
+/// - remote-sessions, -sessions-filter, -sessions-loading (Sessions of all machines);
+/// - remote-scratch, -scratch-menu, -scratch-ask, -scratch-nosign (the Scratch window's machine).
+///
+/// Sample machines: this Mac, dev-1, home-server offline since 14:02, dev-2 with its sign-in expired, dev-3.
+@MainActor
+final class RemoteScreensHarness {
+    let state: String
+    let marks: MachineMarks
+    let sheets = MachineSheets()
+    let bell: MachineBell
+    private let quiet = QuietMachines()
+    /// The models the window shows, held while it does.
+    private var held: [AnyObject] = []
+
+    init(state: String) {
+        self.state = state
+        let machines = MachinesHarnessFixture.machines(
+            for: "remote",
+            projects: FileManager.default.homeDirectoryForCurrentUser
+        )
+        machines.servers = Self.servers(for: state)
+        marks = MachineMarks(machines: machines)
+        bell = MachineBell(machines: machines)
+        sheets.moveTargets = { project, workspace in
+            MoveTarget.targets(
+                of: project.project.name,
+                from: "This Mac",
+                machines: machines.servers.filter { $0.name != "dev-2" },
+                places: ["dev-1": "~/projects/\(project.project.name)"]
+            )
+            .filter { _ in !workspace.isMain }
+        }
+        sheets.openFolder = { [quiet] in RemoteFolderModel(servers: machines.servers, browser: quiet) }
+    }
+
+    /// dev-1 as the state wants it, then the other sample servers.
+    private static func servers(for state: String) -> [MachineSummary] {
+        var dev1 = MachinesHarnessFixture.dev1
+        switch state {
+        case "remote-offline", "remote-offline-menu", "remote-inbox-offline": dev1.health = .offline(since: "14:20")
+        case "remote-signin": dev1.health = .failed("sign-in expired")
+        case "remote-updating": dev1.health = .updating
+        case "remote-reconnecting": dev1.health = .connecting
+        default: break
+        }
+        var dev3 = MachinesHarnessFixture.dev3
+        dev3.health = .attention("setup-token expires in 3 days")
+        return [dev1, MachinesHarnessFixture.home, MachinesHarnessFixture.dev2, dev3]
+    }
+
+    /// Gives the window its machines.
+    func install(in hooks: WindowHooks) {
+        hooks.machines = marks
+        hooks.machineSheets = sheets
+        hooks.machineBell = bell
+        guard state.hasPrefix("remote-sessions") else { return }
+        let sessions = SessionsMode()
+        sessions.machines = marks
+        hooks.sessions = sessions
+        held.append(sessions)
+    }
+
+    /// Sessions of all machines: two of the sample sessions on dev-1, two on home-server, offline;
+    /// remote-sessions-filter lists home-server's, remote-sessions-loading dev-3's while they load.
+    func showSessions(of project: ProjectStore) {
+        for index in [1, 2] { marks.places[.session("\(index)")] = "dev-1" }
+        for index in [4, 5] { marks.places[.session("\(index)")] = "home-server" }
+        switch state {
+        case "remote-sessions-filter": marks.filters[.sessions] = "home-server"
+        case "remote-sessions-loading":
+            marks.filters[.sessions] = "dev-3"
+            marks.loading = ["dev-3"]
+        default: break
+        }
+        project.show(.sessions)
+    }
+
+    /// Puts drakkar's window in the state: what lives where, then the sheet or menu the state shows.
+    func apply(
+        to project: ProjectStore,
+        window: NSWindow,
+        sidebar: WorkspacesSidebar?,
+        scratch: ScratchWindowController?,
+        store: AppStore
+    ) async {
+        let workspace = { (name: String) in project.workspaces.first { $0.folderName == name } }
+        guard let ring = workspace("ring-buffer"), let fix = workspace("fix-reattach") else { return }
+        marks.places[.workspace(ring.path.path)] = "dev-1"
+        marks.places[.branch(project.project.root.path)] = "dev-1"
+        if let tab = project.tab(for: ring) { project.activate(tab) }
+        showLink(of: ring.path.path)
+        if state == "remote-moving" { marks.moves[fix.path.path] = MoveMark(target: "dev-1", share: 0.62) }
+        if state == "remote-offline-menu" { sidebar?.showMenu(forWorkspace: "ring-buffer") }
+        if state == "remote-moveto" { sidebar?.showMenu(forWorkspace: "fix-reattach") }
+        presentSheet(of: fix, project: project.project.name, over: window)
+        if state == "remote-bell" {
+            bell.cameBack(AwaySummary(since: "23:40", events: 12, waiting: 2, machines: ["dev-1", "dev-3"]))
+        }
+        if state.hasPrefix("remote-inbox") { markInbox(store) }
+        if state.hasPrefix("remote-scratch") { showScratch(scratch, store: store) }
+    }
+
+    /// The sheet the state shows over the window: Move, Add to, Remove from, Open folder on a server.
+    private func presentSheet(of fix: WorkspaceModel, project: String, over window: NSWindow) {
+        if state.hasPrefix("remote-move-") { MachineSheets.present(move(fix, project: project), over: window) }
+        if state.hasPrefix("remote-addto") { MachineSheets.present(addTo(project), over: window) }
+        if state.hasPrefix("remote-remove") { MachineSheets.present(remove(project), over: window) }
+        if state.hasPrefix("remote-folder") { MachineSheets.present(folder(), over: window) }
+    }
+
+    private func showLink(of path: String) {
+        let link: PaneLink? =
+            switch state {
+            case "remote-reconnecting": .reconnecting
+            case "remote-offline", "remote-offline-menu": .detached(since: "14:20")
+            case "remote-lost": .lost(at: "03:12")
+            case "remote-signin": .signInExpired
+            case "remote-updating": .updating
+            default: nil
+            }
+        marks.links[path] = link
+    }
+
+    // MARK: - Move
+
+    private func move(_ workspace: WorkspaceModel, project: String) -> MoveWorkspaceModel {
+        let stage = state.replacing("remote-move-", with: "")
+        var facts = MoveFacts(
+            workspace: workspace.name,
+            project: project,
+            from: "This Mac",
+            to: stage == "noplace" ? "dev-3" : "dev-1",
+            branch: workspace.name
+        )
+        facts.commitsNotInOrigin = 3
+        facts.uncommitted = stage == "many" ? 128 : 4
+        facts.untracked = stage == "many" ? 41 : 2
+        facts.claudeTabs = 2
+        facts.inHistory = stage == "many" ? 4 : (stage == "noplace" ? 1 : 0)
+        facts.copyFiles = [".env", "config/local.toml"]
+        facts.left = stage == "many" ? ["vendor/kitty"] : []
+        facts.setup = "uv sync"
+        facts.size = "3.5 MB"
+        facts.agentWorking = stage == "working"
+        facts.needsPlace = stage == "noplace"
+        facts.claudeUpdate =
+            ["progress", "lost", "clauderr"].contains(stage)
+            ? VersionChange(from: "2.1.94", to: "2.1.96") : nil
+        if stage == "nospace" { facts.blocker = .noSpace(free: "80 MB", needed: "1.2 GB") }
+        let model = MoveWorkspaceModel(facts: facts, mover: quiet)
+        held.append(model)
+        guard !["check", "working", "noplace", "nospace", "many"].contains(stage) else { return model }
+        model.press(.confirm)
+        switch stage {
+        case "progress":
+            model.finished(.updateClaude)
+            model.started(.send, share: 0.6)
+        case "lost":
+            model.finished(.updateClaude)
+            model.lost(at: 62)
+        case "failed":
+            model.finished(.send)
+            model.finished(.importing)
+            model.failed(.verify, reason: "src/daemon/conn.py changed during the move.")
+        case "clauderr":
+            model.failed(
+                .updateClaude,
+                reason: "dev-1 couldn't download Claude Code: no connection to storage.googleapis.com.",
+                output: "claude install 2.1.96\nError: download failed: connect ETIMEDOUT storage.googleapis.com:443"
+            )
+        case "kept":
+            model.movedButKept("rm: cannot remove '.drakkar/worktrees/fix-reattach/.venv': Permission denied")
+        default:
+            model.moved()
+        }
+        return model
+    }
+
+    // MARK: - Add to, Remove from
+
+    private func addTo(_ project: String) -> AddToMachineModel {
+        let stage = state.replacing("remote-addto-", with: "")
+        let model = AddToMachineModel(
+            project: stage == "nogit" ? "notes" : project,
+            machine: "dev-4",
+            origin: stage == "nogit" ? nil : "github.com:DenoBY/\(project)",
+            path: "~/projects/\(project)",
+            folderWithoutGit: stage == "nogit" ? "~/Documents/notes" : nil,
+            adder: quiet
+        )
+        held.append(model)
+        switch stage {
+        case "cloning":
+            model.confirm()
+            model.cloned(0.48, "Receiving objects: 48% (5,210/10,850) · 12.4 MB · 3.1 MB/s")
+        case "sending":
+            model.pick(.send)
+            model.confirm()
+            model.sent(packed: "212 MB", share: 0.61, line: "129 of 212 MB · 8.3 MB/s")
+        case "folder":
+            model.path = "~/src/\(project)"
+            model.pick(.folder)
+            model.folderChecked(
+                "\(project): shares the first commit, origin github.com:DenoBY/\(project) · on main, clean"
+            )
+        case "errorigin":
+            model.failed(
+                .noOriginAccess(
+                    "git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository."
+                )
+            )
+        case "errspace": model.failed(.noSpace(free: "0.9 GB", needed: "2.4 GB", in: "/home"))
+        case "errlink":
+            model.path = "~/src/other"
+            model.pick(.folder)
+            model.failed(.notThisRepository(folder: "~/src/other", origin: "github.com:acme/other"))
+        case "done": model.added(path: "~/projects/\(project)", head: "main at a41c9e2")
+        default: break
+        }
+        return model
+    }
+
+    private func remove(_ project: String) -> RemoveFromMachineModel {
+        var facts = PlaceRemovalFacts(project: project, machine: "dev-1", path: "~/projects/\(project)")
+        if state == "remote-remove-blocked" {
+            facts.workspaces = 2
+        } else {
+            facts.uncommitted = 3
+            facts.branchesOnlyHere = ["spike/ring-buffer", "wip"]
+            facts.automations = ["Morning logs"]
+        }
+        let model = RemoveFromMachineModel(facts: facts) {}
+        held.append(model)
+        return model
+    }
+
+    // MARK: - Open folder on a server
+
+    private func folder() -> RemoteFolderModel {
+        let stage = state.replacing("remote-folder-", with: "")
+        let servers = marks.machines.servers.filter { $0.name == "dev-1" || $0.name == "home-server" }
+        let model = RemoteFolderModel(
+            servers: servers,
+            machine: stage == "offline" ? "home-server" : "dev-1",
+            path: stage == "empty" ? "~/projects/archive/" : stage == "error" ? "/root/" : "~/projects/",
+            browser: quiet
+        )
+        held.append(model)
+        switch stage {
+        case "loading": break
+        case "empty": model.listed(.folders([]))
+        case "error":
+            model.listed(.denied("Permission denied for deploy. Drakkar works as the ssh user; pick a folder it owns."))
+        default:
+            model.listed(
+                .folders([
+                    RemoteFolder("drakkar", isGit: true, note: "drakkar's place"),
+                    RemoteFolder("backend", isGit: true, note: "open"),
+                    RemoteFolder("familiar", isGit: true),
+                    RemoteFolder("infra", isGit: true),
+                    RemoteFolder("archive"),
+                    RemoteFolder("scratch"),
+                ])
+            )
+            model.selected = "familiar"
+            if stage == "match" {
+                model.matched(OriginMatch(project: "familiar", origin: "github.com:DenoBY/familiar"))
+            }
+        }
+        return model
+    }
+
+    // MARK: - Inbox, Scratch
+
+    /// The first two items come from dev-1, the last from home-server; dev-1's still load in -filter.
+    private func markInbox(_ store: AppStore) {
+        let items = store.inbox.visibleItems
+        for item in items.prefix(2) { marks.places[.inboxItem(item.id.uuidString)] = "dev-1" }
+        if let last = items.last, items.count > 2 { marks.places[.inboxItem(last.id.uuidString)] = "home-server" }
+        if state == "remote-inbox-filter" {
+            marks.filters[.inbox] = "dev-1"
+            marks.loading = ["dev-1"]
+        }
+    }
+
+    private func showScratch(_ scratch: ScratchWindowController?, store: AppStore) {
+        let model = ScratchMachineModel(machines: marks.machines) { _ in }
+        model.sessions = ["remote-sample": "dev-1"]
+        scratch?.machine = model
+        held.append(model)
+        store.scratch.show()
+        switch state {
+        case "remote-scratch-nosign":
+            model.isTalking = { false }
+            model.pick("dev-1")
+            model.failedToStart("Claude sign-in expired on dev-1.")
+        case "remote-scratch-ask":
+            model.isTalking = { true }
+            model.pick("dev-1")
+        default: break
+        }
+    }
+
+    /// Fills the backlog's first two tasks' machines: they run in ring-buffer on dev-1.
+    func markBacklog(of project: ProjectStore) {
+        for task in project.rootBacklog?.tasks.prefix(2) ?? [] { marks.places[.task("\(task.number)")] = "dev-1" }
+    }
+}
+
+/// Machines that answer nothing: the harness sets every stage itself.
+@MainActor
+private final class QuietMachines: WorkspaceMoving, PlaceAdding, RemoteFolderBrowsing {
+    func move(stopAgent: Bool, runSetup: Bool) {}
+    func cancel() {}
+    func retry() {}
+    func resolve(_ blocker: MoveBlocker) {}
+    func addOtherWays() {}
+    func add(_ way: AddWay, at path: String) {}
+    func chooseFolder() {}
+    func check(folder: String) {}
+    func setUpGitAccess() {}
+    func newWorkspace() {}
+    func initializeGit() {}
+    func list(_ path: String, on machine: String) {}
+    func open(_ path: String, on machine: String) {}
+    func addAsPlace(of project: String, _ path: String, on machine: String) {}
+    func reconnect(_ machine: String) {}
+}

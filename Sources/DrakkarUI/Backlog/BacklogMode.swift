@@ -58,6 +58,9 @@ final class BacklogController {
     }
 
     var backlog: BacklogStore? { project?.rootBacklog }
+
+    /// The machines of the tasks' workspaces and agents, for their labels.
+    var machines: MachineMarks? { hooks?.machines }
     var tasks: [BacklogTask] { backlog?.tasks ?? [] }
 
     func task(_ number: Int?) -> BacklogTask? {

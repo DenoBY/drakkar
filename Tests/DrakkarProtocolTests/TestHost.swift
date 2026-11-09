@@ -40,7 +40,7 @@ actor TestHost {
     let hostId: HostID
     var build: String
     /// A new run forgets the results of changes, as a restarted host does.
-    private(set) var runId = UUID()
+    private(set) var runId: UUID
     private var lateDownloads: [RequestID] = []
     /// `events.subscribe` fails with this instead of subscribing.
     var subscribeError: HostError?
@@ -62,7 +62,9 @@ actor TestHost {
     init(hostId: HostID = HostID(rawValue: "host-1"), build: String = "100", journalCapacity: Int = 100) {
         self.hostId = hostId
         self.build = build
-        journal = EventJournal(hostId: hostId, capacity: journalCapacity)
+        let runId = UUID()
+        self.runId = runId
+        journal = EventJournal(hostId: hostId, runId: runId, capacity: journalCapacity)
     }
 
     func setLosesChangeAnswers(_ loses: Bool) {
@@ -81,10 +83,11 @@ actor TestHost {
         snapshotPayload = payload
     }
 
-    /// Starts a new run: the results of earlier changes are forgotten.
+    /// Starts a new run: the results of earlier changes and the journal are forgotten, and `seq` counts anew.
     func restart() {
         runId = UUID()
         results = [:]
+        journal = EventJournal(hostId: hostId, runId: runId, capacity: journal.capacity)
     }
 
     /// Answers the `lateDownload` calls so far with `stream`.
@@ -208,12 +211,30 @@ actor TestHost {
             subscribed.formUnion(params.topics)
             switch journal.replay(since: params.since, topics: params.topics) {
             case .tail(let events):
-                reply(id, EventsSubscribeResult(hostId: hostId, head: journal.head, snapshots: nil, events: events))
+                reply(
+                    id,
+                    EventsSubscribeResult(
+                        hostId: hostId,
+                        head: journal.head,
+                        snapshots: nil,
+                        events: events,
+                        runId: runId
+                    )
+                )
             case .snapshotNeeded:
                 let snapshots = params.topics.sorted { $0.rawValue < $1.rawValue }.map {
                     TopicSnapshot(topic: $0, payload: snapshotPayload)
                 }
-                reply(id, EventsSubscribeResult(hostId: hostId, head: journal.head, snapshots: snapshots, events: []))
+                reply(
+                    id,
+                    EventsSubscribeResult(
+                        hostId: hostId,
+                        head: journal.head,
+                        snapshots: snapshots,
+                        events: [],
+                        runId: runId
+                    )
+                )
             }
         case RPCMethod.eventsUnsubscribe.name:
             if let params = try? RPCCoding.decode(RPCRequest<EventsUnsubscribeParams>.self, from: message).params {

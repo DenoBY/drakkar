@@ -45,6 +45,7 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         OverlayHost.of(window)?.dialogSizes = store
         content.header.onNew = { [weak self] in self?.askForNew() }
         content.header.onHistory = { [weak self] in self?.showHistory() }
+        content.header.onMachine = { [weak self] in self?.showMachines() }
         content.body.exitStrip.onPrimary = { [weak store] in store?.scratch.new() }
         content.body.exitStrip.onSecondary = { [weak self] in self?.resumeEnded() }
         window.takesKey = { [weak self] event in self?.takeKeyAfterExit(event) ?? false }
@@ -70,11 +71,91 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
 
     // MARK: - Render
 
+    /// The machine of the session: the header's button, the confirmation, a start that failed there; `nil`
+    /// keeps Scratch on this Mac without a button.
+    package var machine: ScratchMachineModel? {
+        didSet {
+            machine?.isTalking = { [weak self] in self?.store.scratch.isBusy ?? false }
+            loop = ObservationLoop { [weak self] in self?.render() }
+        }
+    }
+
+    /// The machine whose confirmation is up.
+    private var askedMachine: String?
+
     private func render() {
         showHeader()
+        showMachine()
         updateBody()
         settleFocus()
         updateShown()
+    }
+
+    /// The machine's button, and the confirmation while another machine waits for it.
+    private func showMachine() {
+        let header = content.header
+        guard let machine, machine.showsButton else {
+            header.machine.isHidden = true
+            return
+        }
+        header.machine.isHidden = false
+        header.machine.show(machine.shown)
+        header.needsLayout = true
+        // Each machine asked about shows once; one asked again after its confirmation went shows anew.
+        if let asked = machine.asking, asked != askedMachine {
+            askedMachine = asked
+            confirm(
+                title: "Start a new session on \(asked)?",
+                consequence: "This agent stops. Its session stays in the history, and you can resume it on "
+                    + "\(machine.current).",
+                action: "Start on \(asked)",
+                cancel: { [weak self] in
+                    self?.askedMachine = nil
+                    machine.cancelAsk()
+                },
+                run: { [weak self] in
+                    self?.askedMachine = nil
+                    machine.confirm()
+                }
+            )
+        }
+    }
+
+    /// The machine menu: this Mac, then the servers; one that does not answer greyed with since when.
+    private func showMachines() {
+        guard let machine, let window else { return }
+        let button = content.header.machine
+        let entries: [MenuEntry] = machine.machines.all.map { summary in
+            var item = MenuItem(summary.name, icon: summary.icon) { machine.pick(summary.name) }
+            item.iconColor = Theme.Color.textMuted
+            item.tick = summary.name == machine.current
+            item.note = ScratchMachineModel.note(of: summary)
+            if case .failed = summary.health { item.noteColor = Theme.Color.statusError }
+            item.isEnabled = summary.health.isReachable
+            item.disabledColor = Theme.Color.textMuted
+            return .item(item)
+        }
+        button.isOn = true
+        PopupMenu(entries, width: MachineMetrics.filterMenuWidth).show(
+            in: window,
+            anchor: button.convert(button.bounds, to: nil),
+            placement: .belowLeading
+        ) { [weak button] in button?.isOn = false }
+    }
+
+    /// Why claude did not start on a server, with Sign in again… and Use This Mac.
+    private func machineProblem(_ reason: String, machine: ScratchMachineModel) -> EmptyStateView {
+        let kind = store.scratch.pane?.kind ?? .defaultAgent
+        return EmptyStateView(
+            glyph: (kind.mark, kind.markColor),
+            dot: .error,
+            title: "\(kind.name) can't start on \(machine.current)",
+            detail: reason,
+            actions: [
+                ChromeButton("Sign in again…", style: .primary) { machine.signIn() },
+                ChromeButton("Use This Mac", style: .secondary) { machine.useThisMac() },
+            ]
+        )
     }
 
     private func updateShown() {
@@ -160,6 +241,14 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
 
     private func updateBody() {
         let scratch = store.scratch
+        if let machine, let reason = machine.startProblem {
+            content.body.show(
+                .message(id: "machine \(machine.current) \(reason)") {
+                    self.machineProblem(reason, machine: machine)
+                }
+            )
+            return
+        }
         switch scratch.screen {
         case .starting:
             content.body.show(.caret)
@@ -321,7 +410,11 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
             store.scratch.new()
             return
         }
-        confirm(title: "Start a new session?", action: "Start new") { [weak self] in self?.store.scratch.new() }
+        confirm(
+            title: "Start a new session?",
+            consequence: "This agent stops. Its session stays in the history, and you can resume it.",
+            action: "Start new"
+        ) { [weak self] in self?.store.scratch.new() }
     }
 
     private func ask(toResume row: ScratchHistoryRow) {
@@ -330,7 +423,11 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
             resume(row)
             return
         }
-        confirm(title: "Resume another session?", action: "Resume") { [weak self] in self?.resume(row) }
+        confirm(
+            title: "Resume another session?",
+            consequence: "This agent stops. Its session stays in the history, and you can resume it.",
+            action: "Resume"
+        ) { [weak self] in self?.resume(row) }
     }
 
     private func resume(_ row: ScratchHistoryRow) {
@@ -346,12 +443,18 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
     }
 
     /// Asks before `run` stops the agent, which has work going.
-    private func confirm(title: String, action: String, run: @escaping () -> Void) {
+    private func confirm(
+        title: String,
+        consequence: String,
+        action: String,
+        cancel cancelled: @escaping () -> Void = {},
+        run: @escaping () -> Void
+    ) {
         guard let window else { return }
         let scratch = store.scratch
         let confirmation = BusyAgentsDialog(
             title: title,
-            consequence: "This agent stops. Its session stays in the history, and you can resume it.",
+            consequence: consequence,
             places: [],
             action: action,
             extra: [
@@ -365,7 +468,10 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
             ]
         )
         let dialog = confirmation.dialog
-        let cancel: () -> Void = { [weak dialog] in dialog?.close() }
+        let cancel: () -> Void = { [weak dialog] in
+            dialog?.close()
+            cancelled()
+        }
         let accept: () -> Void = { [weak dialog] in
             dialog?.close()
             run()
@@ -388,8 +494,10 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
                 rows: rows,
                 currentTitle: currentTitle,
                 now: Date(),
-                calendar: .current
-            ) { [weak self] row in self?.ask(toResume: row) }
+                calendar: .current,
+                machine: { [weak self] row in self?.machine?.machine(ofSession: row.id) },
+                pick: { [weak self] row in self?.ask(toResume: row) }
+            )
             button.isOn = true
             menu.show(
                 in: window,

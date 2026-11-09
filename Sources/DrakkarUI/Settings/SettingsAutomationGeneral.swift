@@ -95,13 +95,19 @@ struct AutomationGeneralFields: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: FlowsSettingsMetrics.propRowGap) {
-            projectRow
-            whenRow
-            runFirstRow
-            runAfterRow
-            showRow
-            agentRow
-            tasksAtOnceRow
+            machineStrips
+            if let machines = model.automationMachines, machines.showsWhere { whereRow(machines) }
+            Group {
+                projectRow
+                whenRow
+                runFirstRow
+                runAfterRow
+                showRow
+                agentRow
+                tasksAtOnceRow
+            }
+            // Its machine does not answer, or it is on its way: nothing is queued.
+            .disabled(model.automationMachines?.isReadOnly(slug) == true)
         }
         .padding(
             EdgeInsets(
@@ -141,6 +147,65 @@ struct AutomationGeneralFields: View {
         )
         .accessibilityLabel(label)
         .accessibilityValue(options.first { $0.id == selected }?.label ?? "")
+    }
+
+    // MARK: - Where to run
+
+    private static let connectServer = "\u{0}connect"
+
+    /// This Mac, then the servers with what is wrong there, then Connect a server….
+    private func whereRow(_ machines: AutomationMachines) -> some View {
+        var options =
+            machines.machines.all.map { machine in
+                SettingsOption(
+                    id: machine.name,
+                    label: machine.name,
+                    note: machines.note(of: machine),
+                    noteColor: {
+                        if case .failed = machine.health { return Theme.Color.statusError }
+                        return nil
+                    }()
+                )
+            }
+        // A line between the machines and Connect a server….
+        options[options.count - 1].isSeparated = true
+        options.append(SettingsOption(id: Self.connectServer, label: "Connect a server…"))
+        return AutomationFieldRow(label: "Where to run") {
+            select(
+                "Where to run",
+                options: options,
+                selected: machines.machine(of: slug).name,
+                width: AutomationsMetrics.projectWidth,
+                listWidth: FlowsSettingsMetrics.choiceListWidth
+            ) { id in
+                if id == Self.connectServer {
+                    machines.machines.perform(.connectServer)
+                } else {
+                    machines.pick(id, for: slug, named: entry.displayName)
+                }
+            }
+            .disabled(machines.isReadOnly(slug))
+            AutomationHint(text: machines.runsNote(of: slug))
+        }
+    }
+
+    /// Over the fields: the machine that does not answer, or cannot run commands without a sandbox.
+    @ViewBuilder private var machineStrips: some View {
+        if let machines = model.automationMachines {
+            let machine = machines.machine(of: slug)
+            if case .offline(let since) = machine.health {
+                AutomationMachineStrip(
+                    dot: .quiet,
+                    text: "No connection to \(machine.name) since \(since). \(entry.displayName) keeps running "
+                        + "there; this is its state as of then.",
+                    link: "Reconnect"
+                ) { machines.machines.perform(.reconnect(machine.name)) }
+            } else if let problem = machines.sandboxProblem(of: slug) {
+                AutomationMachineStrip(dot: .error, text: problem, link: "Fix on \(machine.name)…") {
+                    machines.machines.perform(.fixSandbox(machine.name))
+                }
+            }
+        }
     }
 
     // MARK: - Project

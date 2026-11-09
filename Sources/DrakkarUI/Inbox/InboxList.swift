@@ -21,6 +21,15 @@ final class InboxListColumn: Surface {
     private let shown = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let chip = FilterChip(name: "Project")
     private var filterMenu: PopupMenu?
+    /// Machine: the items of one machine; shown while they come from more than one.
+    private let machineChip = FilterChip(name: "Machine")
+    private var machineMenu: PopupMenu?
+    /// The machines the items come from, their labels and the Machine filter; `nil` shows this Mac's alone.
+    var machines: MachineMarks?
+    /// The problems of the machines of the items, once each above the rows.
+    private var banners: [MachineBannerView] = []
+    /// `Loading dev-1's items…` over the rows, or why none is left.
+    private let note = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
     private let scroll = ChromeScrollView()
     private let rows = InboxRowsView()
     private var rowViews: [UUID: InboxRowView] = [:]
@@ -34,8 +43,14 @@ final class InboxListColumn: Surface {
         chip.emptyValue = "Any"
         chip.onClick = { [weak self] in self?.toggleMenu() }
         chip.onClear = { [weak store] in store?.inbox.setFilter(.any) }
+        machineChip.emptyValue = "Any"
+        machineChip.isHidden = true
+        machineChip.onClick = { [weak self] in self?.toggleMachineMenu() }
+        machineChip.onClear = { [weak self] in self?.machines?.setFilter(.inbox, to: nil) }
+        note.isHidden = true
+        rows.addSubview(note)
         segments.onChange = { [weak store] index in store?.inbox.setView(index == 0 ? .inbox : .archive) }
-        [segments, shown, chip].forEach(head.addSubview)
+        [segments, shown, machineChip, chip].forEach(head.addSubview)
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.documentView = rows
@@ -59,7 +74,8 @@ final class InboxListColumn: Surface {
         segments.setCount(inbox.askingCount > 0 ? inbox.askingCount : nil, at: 0)
         segments.selectedIndex = inbox.view == .inbox ? 0 : 1
         renderChip()
-        let items = inbox.visibleItems
+        let items = machineItems(inbox.visibleItems)
+        renderMachines(all: inbox.visibleItems, shown: items)
         let now = Date()
         var kept: [UUID: InboxRowView] = [:]
         for item in items {
@@ -78,7 +94,8 @@ final class InboxListColumn: Surface {
                 look: InboxItemLook(item, store: store),
                 isAsking: inbox.isAsking(item),
                 project: placeName(of: item),
-                now: now
+                now: now,
+                machine: machines?.machine(of: .inboxItem(item.id.uuidString))
             )
             row.isSelected = item.id == inbox.selectedID
             kept[item.id] = row
@@ -92,6 +109,67 @@ final class InboxListColumn: Surface {
     /// Lights the row of `id` while its menu is open.
     func showsMenu(of id: UUID, _ isOpen: Bool) {
         rowViews[id]?.isMenuOpen = isOpen
+    }
+
+    /// The items the Machine filter leaves.
+    private func machineItems(_ items: [InboxItem]) -> [InboxItem] {
+        guard let machines, let picked = machines.filter(.inbox) else { return items }
+        return items.filter { machines.passes(.inboxItem($0.id.uuidString), filter: picked) }
+    }
+
+    /// The Machine chip, the banners of the machines that do not answer, the loading line and the empty filter.
+    private func renderMachines(all: [InboxItem], shown items: [InboxItem]) {
+        guard let machines else { return }
+        let things = all.map { MarkedThing.inboxItem($0.id.uuidString) }
+        let choices = machines.filterChoices(for: things)
+        let picked = machines.filter(.inbox)
+        machineChip.isHidden = choices.isEmpty && picked == nil
+        machineChip.show(value: picked, isOpen: machineMenu != nil)
+        if picked != nil { shown.stringValue = "\(items.count) of \(all.count)" }
+        let wanted = machines.banners(for: items.map { .inboxItem($0.id.uuidString) }).filter { $0.kind == .offline }
+        if banners.map(\.banner) != wanted {
+            banners.forEach { $0.removeFromSuperview() }
+            banners = wanted.map { problem in
+                let view = MachineBannerView()
+                view.show(problem, text: "\(problem.text). Its items as of then.")
+                view.onAction = { [weak machines] in machines?.machines.perform(problem.request) }
+                rows.addSubview(view)
+                return view
+            }
+        }
+        let loading = machines.loading.filter { name in picked == nil || picked == name }.sorted()
+        if let name = loading.first {
+            note.stringValue = "Loading \(name)'s items…"
+        } else if items.isEmpty, let picked, !all.isEmpty {
+            note.stringValue = "No items match. Nothing from \(picked) here."
+        } else {
+            note.stringValue = ""
+        }
+        note.isHidden = note.stringValue.isEmpty
+    }
+
+    private func toggleMachineMenu() {
+        if let machineMenu {
+            machineMenu.close()
+            return
+        }
+        guard let window, let machines else { return }
+        let things = store.inbox.visibleItems.map { MarkedThing.inboxItem($0.id.uuidString) }
+        let menu = PopupMenu(
+            MachineFilterMenu.entries(
+                machines.filterChoices(for: things),
+                selected: machines.filter(.inbox),
+                allTitle: "Any"
+            ) { [weak machines] name in machines?.setFilter(.inbox, to: name) },
+            width: MachineMetrics.filterMenuWidth
+        )
+        machineMenu = menu
+        let anchor = machineChip.convert(machineChip.bounds, to: nil)
+        menu.show(in: window, anchor: anchor, placement: .belowTrailing) { [weak self] in
+            self?.machineMenu = nil
+            self?.render()
+        }
+        render()
     }
 
     private func placeName(of item: InboxItem) -> String {
@@ -216,10 +294,23 @@ final class InboxListColumn: Surface {
             height: segmentsSize.height
         )
         var right = width - Dims.headRight
-        if !chip.isHidden {
-            let chipSize = chip.fittingSize
+        // Project, then Machine at the right edge.
+        if !machineChip.isHidden {
+            // A narrow column drops the chip's name first, keeping its value: `dev-1 ×`.
+            let project = chip.isHidden ? 0 : chip.fittingSize.width + DesignTokens.Space.s8
+            let room = right - project - segments.frame.maxX - DesignTokens.Space.s8
+            machineChip.showsName = true
+            if machineChip.fittingSize.width > room {
+                machineChip.showsName = false
+                machineChip.toolTip = "Machine: \(machines?.filter(.inbox) ?? "Any")"
+            } else {
+                machineChip.toolTip = nil
+            }
+        }
+        for view in [machineChip, chip] where !view.isHidden {
+            let chipSize = view.fittingSize
             right -= chipSize.width
-            chip.frame = NSRect(
+            view.frame = NSRect(
                 x: right,
                 y: (Dims.headHeight - chipSize.height) / 2,
                 width: chipSize.width,
@@ -227,11 +318,29 @@ final class InboxListColumn: Surface {
             )
             right -= DesignTokens.Space.s8
         }
-        let shownWidth = shown.stringValue.isEmpty ? 0 : shown.fittingWidth
+        // The count goes before it would run into Inbox | Archive.
+        let fitsShown = right - shown.fittingWidth >= segments.frame.maxX + DesignTokens.Space.s8
+        let shownWidth = shown.stringValue.isEmpty || !fitsShown ? 0 : shown.fittingWidth
         head.place(shown, x: right - shownWidth, height: Dims.headHeight, width: shownWidth)
         scroll.frame = NSRect(x: 0, y: Dims.headHeight, width: width, height: max(0, bounds.height - Dims.headHeight))
         let documentWidth = scroll.contentSize.width
         var y = Dims.rowsInset
+        let inner = documentWidth - Dims.rowsInset * 2
+        for banner in banners {
+            let height = banner.height(forWidth: inner)
+            banner.frame = NSRect(x: Dims.rowsInset, y: y, width: inner, height: height)
+            y += height + MachineMetrics.bannerGap
+        }
+        if !note.isHidden {
+            let height = note.fittingHeight(width: inner - DesignTokens.Space.s16)
+            note.frame = NSRect(
+                x: Dims.rowsInset + DesignTokens.Space.s8,
+                y: y + DesignTokens.Space.s6,
+                width: inner - DesignTokens.Space.s16,
+                height: height
+            )
+            y += height + DesignTokens.Space.s12
+        }
         for id in order {
             rowViews[id]?.frame = NSRect(
                 x: Dims.rowsInset,
@@ -288,13 +397,17 @@ final class InboxRowView: PressControl {
     private let title = TextLabel("", style: DesignTokens.Text.body, color: Theme.Color.textBody)
     private let time = TextLabel("", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let sub = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    /// The server the item comes from, after its title: the title gives way first, then the label.
+    private let machineLabel = MachineLabelView(name: "", tone: .normal)
+    private var isFaint = false
     private var isNew = false
     private var look: InboxItemLook?
     private var origin = ""
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        [dot, title, time, sub].forEach(addSubview)
+        [dot, title, time, sub, machineLabel].forEach(addSubview)
+        machineLabel.isHidden = true
         setAccessibilityElement(true)
     }
 
@@ -303,8 +416,21 @@ final class InboxRowView: PressControl {
         fatalError("init(coder:) is not supported")
     }
 
-    func show(_ item: InboxItem, look: InboxItemLook, isAsking: Bool, project: String, now: Date) {
+    func show(
+        _ item: InboxItem,
+        look: InboxItemLook,
+        isAsking: Bool,
+        project: String,
+        now: Date,
+        machine: MachineSummary? = nil
+    ) {
         title.stringValue = item.title
+        machineLabel.isHidden = machine == nil
+        if let machine {
+            machineLabel.name = machine.name
+            machineLabel.tone = machine.health.tone
+        }
+        isFaint = machine.map { !$0.health.isReachable } ?? false
         time.stringValue = InboxFormat.rowTime(item.createdAt, now: now)
         isNew = !item.isSeen
         self.look = look
@@ -320,7 +446,7 @@ final class InboxRowView: PressControl {
     private func restyle() {
         guard let look else { return }
         title.use(isNew ? DesignTokens.Text.bodyStrong : DesignTokens.Text.body)
-        title.color = isNew ? Theme.Color.textPrimary : Theme.Color.textBody
+        title.color = isFaint ? Theme.Color.textMuted : (isNew ? Theme.Color.textPrimary : Theme.Color.textBody)
         time.color = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
         let rest = isSelected ? Theme.Color.textBody : Theme.Color.textMuted
         // A word that carries no state of its own reads as the rest of the line.
@@ -397,13 +523,20 @@ final class InboxRowView: PressControl {
         let right = bounds.width - Dims.rowInset
         let timeWidth = time.fittingWidth
         place(time, x: right - timeWidth, top: Dims.rowTop, height: Dims.rowTitle, width: timeWidth)
-        place(
-            title,
-            x: x,
-            top: Dims.rowTop,
-            height: Dims.rowTitle,
-            width: max(0, right - timeWidth - DesignTokens.Space.s10 - x)
-        )
+        let titleRoom = max(0, right - timeWidth - DesignTokens.Space.s10 - x)
+        let labelWidth = machineLabel.isHidden ? 0 : min(machineLabel.fittingWidth, titleRoom)
+        let labelRoom = labelWidth == 0 ? 0 : labelWidth + DesignTokens.Space.s6
+        let titleWidth = min(title.fittingWidth, max(0, titleRoom - labelRoom))
+        place(title, x: x, top: Dims.rowTop, height: Dims.rowTitle, width: titleWidth)
+        if !machineLabel.isHidden {
+            let height = MachineLabelView.height
+            machineLabel.frame = NSRect(
+                x: x + titleWidth + DesignTokens.Space.s6,
+                y: Dims.rowTop + (Dims.rowTitle - height) / 2,
+                width: labelWidth,
+                height: height
+            )
+        }
         place(
             sub,
             x: x,

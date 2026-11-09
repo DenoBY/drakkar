@@ -62,6 +62,10 @@ package final class PaneView: Surface {
     private let exitStrip = ExitStrip(.paneExited)
     private let retiredStrip = ExitStrip(.retired)
     private let startStrip = ExitStrip(.startFailed)
+    /// How the pane reaches its agent on a server, when not plainly: one strip of each kind, at most one shown.
+    private let linkStrips: [ExitStrip.Kind: ExitStrip] = [
+        .linkLost: ExitStrip(.linkLost), .linkSignIn: ExitStrip(.linkSignIn), .linkQuiet: ExitStrip(.linkQuiet),
+    ]
     private let setupStrip = SetupStrip()
     private var notFound: EmptyStateView?
     private weak var terminal: TerminalView?
@@ -86,6 +90,14 @@ package final class PaneView: Surface {
         addSubview(exitStrip)
         addSubview(retiredStrip)
         addSubview(startStrip)
+        linkStrips.values.forEach { strip in
+            strip.isHidden = true
+            addSubview(strip)
+        }
+        linkStrips[.linkLost]?.onSecondary = { [weak self] in
+            guard let self else { return }
+            self.project?.openShell(in: self.pane)
+        }
         addSubview(setupStrip)
         setupStrip.isHidden = true
         setupStrip.actions = makeSetupActions()
@@ -192,6 +204,7 @@ package final class PaneView: Surface {
         if let retirement = pane.retirement { retiredStrip.show(.retired(retirement)) }
         startStrip.isHidden = pane.startFailure == nil
         if let failure = pane.startFailure { startStrip.show(.startFailed(at: failure)) }
+        showLink(in: project)
         let setup = tab.flatMap { project.setupStrip(in: $0) }.flatMap { $0.pane === pane ? $0.status : nil }
         setupStrip.isHidden = setup == nil
         if let setup { setupStrip.show(setup) }
@@ -311,12 +324,15 @@ package final class PaneView: Surface {
         header.frame = NSRect(x: 0, y: 0, width: bounds.width, height: headerHeight)
         layoutHeader()
         // A pane whose terminal did not start has no process to exit, so the two strips share the bottom.
-        let noStrip = exitStrip.isHidden && startStrip.isHidden && retiredStrip.isHidden
+        let noStrip =
+            exitStrip.isHidden && startStrip.isHidden && retiredStrip.isHidden
+            && linkStrips.values.allSatisfy(\.isHidden)
         let exitHeight: CGFloat = noStrip ? 0 : PaneMetrics.exitStripHeight
         let bottom = NSRect(x: 0, y: bounds.height - exitHeight, width: bounds.width, height: exitHeight)
         exitStrip.frame = bottom
         retiredStrip.frame = bottom
         startStrip.frame = bottom
+        linkStrips.values.forEach { $0.frame = bottom }
         let setupHeight: CGFloat = setupStrip.isHidden ? 0 : SetupStrip.height
         setupStrip.frame = NSRect(
             x: 0,
@@ -488,4 +504,44 @@ private final class PaneHeader: Surface {
     }
 
     override func menu(for event: NSEvent) -> NSMenu? { nil }
+}
+
+extension PaneView {
+    /// The strip of the pane's link to its agent on a server: a lost session, an expired sign-in, or the grey words
+    /// of a link that comes back by itself; none on this Mac.
+    fileprivate func showLink(in project: ProjectStore) {
+        let marks = hooks.machines
+        let path = tab.map { project.workspace(of: $0).path.path }
+        let machine = path.flatMap { marks?.machine(of: .workspace($0)) }
+        let link = path.flatMap { marks?.link(ofWorkspace: $0) }
+        let kind: ExitStrip.Kind? =
+            switch link {
+            case nil: nil
+            case .lost: .linkLost
+            case .signInExpired: .linkSignIn
+            case .reconnecting, .detached, .updating: .linkQuiet
+            }
+        // An exit of its own comes first: the agent ended, whatever its machine does.
+        let shown = exitStrip.isHidden && retiredStrip.isHidden && startStrip.isHidden ? kind : nil
+        for (strip, view) in linkStrips {
+            view.isHidden = strip != shown
+        }
+        guard let shown, let link, let machine, let strip = linkStrips[shown] else { return }
+        strip.show(.link(link, on: machine.name))
+        if pane.kind.isAgent {
+            status.show(
+                pane.displayStatus,
+                word: link.word,
+                color: link.isQuiet ? Theme.Color.textMuted : Theme.Color.statusError
+            )
+        }
+        strip.onPrimary = { [weak self] in
+            guard let self else { return }
+            if case .signInExpired = link {
+                marks?.machines.perform(.signIn(machine.name))
+            } else {
+                self.project?.restart(self.pane)
+            }
+        }
+    }
 }

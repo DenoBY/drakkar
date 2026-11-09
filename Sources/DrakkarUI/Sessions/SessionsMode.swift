@@ -11,6 +11,9 @@ package final class SessionsMode: WorkAreaProvider {
     /// Creates the provider for ``WindowHooks/sessions``.
     package init() {}
 
+    /// The machines of the sessions, for their labels and the Machine filter; `nil` lists this Mac's alone.
+    package var machines: MachineMarks?
+
     private func store(for project: ProjectStore) -> SessionsStore {
         if let store = stores.object(forKey: project) { return store }
         let store = SessionsStore(project: project)
@@ -23,7 +26,7 @@ package final class SessionsMode: WorkAreaProvider {
     }
 
     package func makeWorkArea(for project: ProjectStore) -> NSView {
-        SessionsArea(store: store(for: project))
+        SessionsArea(store: store(for: project), machines: machines)
     }
 
     package func makeStatusBar(for project: ProjectStore) -> NSView? {
@@ -41,9 +44,9 @@ private final class SessionsArea: NSView {
     private var loop: ObservationLoop?
     private var isFollowing = false
 
-    init(store: SessionsStore) {
+    init(store: SessionsStore, machines: MachineMarks?) {
         self.store = store
-        list = SessionListScreen(store: store)
+        list = SessionListScreen(store: store, machines: machines)
         super.init(frame: .zero)
         addSubview(list)
         loop = ObservationLoop { [weak self] in self?.render() }

@@ -260,13 +260,16 @@ package final class ProjectRowView: WelcomeHoverRow, WelcomeListRow {
     private let tabs: [TabLineView]
     private let field: WelcomeNameField?
     private let hints: EditKeyHints?
+    /// The project's servers after its path, each with `offline since …` while it is offline.
+    private let labels: [(label: MachineLabelView, offline: TextLabel?)]
     var menuOpen = false {
         didSet { updateLook() }
     }
 
-    init(_ row: WelcomeProjectRow, actions: any WelcomeRowActions) {
+    init(_ row: WelcomeProjectRow, actions: any WelcomeRowActions, places: [MachinePlace] = []) {
         self.row = row
         self.actions = actions
+        labels = places.map(Self.label)
         chevronView = chevron(row.isExpanded)
         tile = ProjectTile(
             initials: row.initials,
@@ -306,6 +309,10 @@ package final class ProjectRowView: WelcomeHoverRow, WelcomeListRow {
         }
         super.init(cornerRadius: WelcomeMetrics.projectRadius)
         [chevronView, tile, name, path, tabCount, when, more, open].forEach(addSubview)
+        for (label, offline) in labels {
+            addSubview(label)
+            if let offline { addSubview(offline) }
+        }
         if row.isExpanded {
             addSubview(note)
             tabs.forEach(addSubview)
@@ -367,6 +374,38 @@ package final class ProjectRowView: WelcomeHoverRow, WelcomeListRow {
         more.isOn = menuOpen
     }
 
+    /// The label of a server, with `offline since …` after it while the server is offline.
+    private static func label(_ place: MachinePlace) -> (label: MachineLabelView, offline: TextLabel?) {
+        let health = place.machine.health
+        let label = MachineLabelView(name: place.machine.name, tone: health.tone)
+        guard !health.isReachable else { return (label, nil) }
+        return (label, TextLabel(health.word, style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted))
+    }
+
+    /// The path, then the labels of the project's servers; the path gives way first.
+    private func layoutPathLine(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat) {
+        let gap = DesignTokens.Space.s6
+        let tail = labels.reduce(CGFloat(0)) { sum, item in
+            sum + gap + item.label.fittingWidth + (item.offline.map { gap + $0.fittingWidth } ?? 0)
+        }
+        let pathWidth = min(path.fittingWidth, max(0, width - tail))
+        path.frame = NSRect(x: x, y: y, width: pathWidth, height: height)
+        var left = x + pathWidth
+        let labelHeight = MachineLabelView.height
+        for (label, offline) in labels {
+            left += gap
+            let labelWidth = label.fittingWidth
+            label.frame = NSRect(x: left, y: y + (height - labelHeight) / 2, width: labelWidth, height: labelHeight)
+            left += labelWidth
+            if let offline {
+                left += gap
+                let offlineWidth = offline.fittingWidth
+                offline.frame = NSRect(x: left, y: y, width: offlineWidth, height: height)
+                left += offlineWidth
+            }
+        }
+    }
+
     override package func layout() {
         super.layout()
         typealias Dims = WelcomeMetrics
@@ -419,7 +458,7 @@ package final class ProjectRowView: WelcomeHoverRow, WelcomeListRow {
             let pathHeight = DesignTokens.Text.monoSmall.lineHeight
             let top = (header - nameHeight - pathHeight) / 2
             name.frame = NSRect(x: x, y: top, width: textWidth, height: nameHeight)
-            path.frame = NSRect(x: x, y: top + nameHeight, width: textWidth, height: pathHeight)
+            layoutPathLine(x: x, y: top + nameHeight, width: textWidth, height: pathHeight)
         }
 
         guard row.isExpanded else { return }

@@ -1,0 +1,353 @@
+import AppKit
+import DrakkarState
+import DrakkarUI
+import Foundation
+import os
+
+/// Sample machines for the harness states of the machine screens: this Mac, `dev-1` online, `home-server`
+/// offline since 14:02, `dev-2` with its sign-in expired, `dev-3` updating; Connect a server to `dev-4` and its
+/// setup.
+///
+/// States (`DRAKKAR_HARNESS=app`): machines-welcome, -welcome-none (no server yet), -welcome-filter (dev-1's
+/// projects); machines-connect-<pick, empty, connecting, hostkey, code, nokey, nokey-shown, nokey-password,
+/// nokey-added, unreachable, notlinux>; machines-setup-<req, req-block, req-password, req-running, req-fixed,
+/// req-failed, install, signin, signin-signed, signin-token, git, project, done>; settings-machines-<dev, home,
+/// dev2, dev3, mac, empty, remove>. `DRAKKAR_HARNESS=window` with nw-machines, -menu, -dev, -only: New
+/// workspace of a project on this Mac and dev-1.
+@MainActor
+enum MachinesHarnessFixture {
+    static let thisMac = MachineSummary(name: "This Mac", address: "MacBook Pro · always on", kind: .thisMac)
+    static let dev1 = MachineSummary(name: "dev-1", address: "deploy@10.0.4.12")
+    static let home = MachineSummary(
+        name: "home-server",
+        address: "deno@home-server.local",
+        health: .offline(since: "14:02")
+    )
+    static let dev2 = MachineSummary(
+        name: "dev-2",
+        address: "deno@dev-2.example.net",
+        health: .failed("sign-in expired")
+    )
+    static let dev3 = MachineSummary(name: "dev-3", address: "deno@dev-3.example.net", health: .updating)
+
+    /// The machines of `state`; the projects under `~/Projects` named `drakkar`, `Primrose` and `apex_lap` have
+    /// server places.
+    static func machines(for state: String, projects: URL) -> MachinesModel {
+        let servers = state.hasSuffix("-none") || state.hasSuffix("-empty") ? [] : [dev1, home, dev2, dev3]
+        let model = MachinesModel(thisMac: thisMac, servers: servers, details: details) { action in
+            Self.logger.info("machine action: \(String(describing: action), privacy: .public)")
+        }
+        if !servers.isEmpty {
+            let folder = { (name: String) in projects.appending(path: name, directoryHint: .isDirectory) }
+            model.places = [
+                folder("drakkar"): [MachinePlace(machine: dev1, path: "~/projects/drakkar")],
+                folder("Primrose"): [MachinePlace(machine: home, path: "~/website")],
+                folder("apex_lap"): [MachinePlace(machine: dev1, path: "~/srv/apex_lap")],
+            ]
+        }
+        if state.hasSuffix("-filter") { model.welcomeFilter = dev1.name }
+        switch state {
+        case "settings-machines-home": model.selected = home.name
+        case "settings-machines-dev2": model.selected = dev2.name
+        case "settings-machines-dev3": model.selected = dev3.name
+        case "settings-machines-mac": model.selected = thisMac.name
+        case "settings-machines-remove":
+            model.selected = dev1.name
+            model.askToRemove(dev1.name)
+        default: model.selected = servers.isEmpty ? nil : dev1.name
+        }
+        return model
+    }
+
+    private static let logger = Logger(subsystem: "dev.drakkar", category: "app")
+
+    private static var details: [String: MachineDetail] {
+        var dev1 = MachineDetail()
+        dev1.system = "Ubuntu 24.04"
+        dev1.architecture = "x86_64"
+        dev1.port = 22
+        dev1.fromSSHConfig = true
+        dev1.hostVersion = "0.1.0 (1842)"
+        dev1.uptime = "3 days"
+        dev1.workingAgents = 2
+        dev1.claude = ClaudeFacts(version: "2.1.96", updatingTo: "2.1.97")
+        dev1.signIn = SignInFacts(method: .account, account: "deno@example.com")
+        dev1.git = GitFacts(hostings: [
+            GitHosting(host: "github.com", projects: 2, access: .fetchAndPush),
+            GitHosting(host: "gitlab.com", projects: 1, access: .denied("Permission denied (publickey)")),
+            GitHosting(host: "git.home.lan", projects: 1),
+        ])
+        dev1.commits = "Novak.J · deno@example.com"
+        dev1.projects = [
+            MachineProject(name: "drakkar", path: "~/projects/drakkar", workspaces: 2),
+            MachineProject(name: "backend", path: "~/srv/backend", workspaces: 1),
+        ]
+        dev1.sync = SyncFacts(connections: true, synced: 5, instructions: true)
+
+        var home = MachineDetail()
+        home.architecture = "aarch64"
+        home.hostVersion = "0.1.0 (1842)"
+        home.asOf = "14:02"
+        home.lastError = "ssh: connect to host home-server.local port 22: Operation timed out."
+        home.signIn = SignInFacts(method: .token, until: "3 Sep 2027")
+        home.sync = SyncFacts(connections: true, instructions: true)
+        home.projects = [MachineProject(name: "website", path: "~/website", workspaces: 1)]
+
+        var dev2 = MachineDetail()
+        dev2.system = "Debian 12"
+        dev2.architecture = "x86_64"
+        dev2.hostVersion = "0.1.0 (1842)"
+        dev2.uptime = "12 days"
+        dev2.signIn = SignInFacts(method: .account, account: "deno@example.com", expiredOn: "6 Nov")
+        dev2.git = GitFacts(unreachableOrigin: "gitlab.com:acme/api")
+
+        var dev3 = MachineDetail()
+        dev3.system = "Alpine 3.20"
+        dev3.architecture = "aarch64"
+        dev3.hostVersion = "0.1.0 (1842)"
+        dev3.updating = HostUpdate(from: "0.1.0", to: "0.2.0", share: 0.68)
+        dev3.signIn = SignInFacts(method: .token, daysLeft: 12)
+        dev3.noSystemd = true
+
+        var mac = MachineDetail()
+        mac.system = "macOS 27"
+        mac.architecture = "arm64"
+        mac.hostVersion = "0.1.0 (1842)"
+        mac.claude = ClaudeFacts(version: "2.1.89", ownPath: "~/.local/bin")
+        mac.projects = (1...6).map { MachineProject(name: "p\($0)", path: "", workspaces: 0) }
+
+        return [
+            Self.dev1.name: dev1, Self.home.name: home, Self.dev2.name: dev2, Self.dev3.name: dev3,
+            thisMac.name: mac,
+        ]
+    }
+
+    // MARK: - Connect a server
+
+    /// Connect a server in the stage `state` names, its connection a stand-in that answers nothing.
+    static func connect(for state: String, connector: SampleConnector) -> ConnectServerModel {
+        let stage = state.replacing("machines-connect-", with: "")
+        let hosts =
+            stage == "empty"
+            ? []
+            : [
+                SSHHostChoice(name: "dev-1", address: "deploy@10.0.4.12", isAdded: true),
+                SSHHostChoice(name: "dev-4", address: "deploy@dev-4.example.net"),
+                SSHHostChoice(name: "dev-5", address: "deno@10.0.4.15", jump: "jump"),
+            ]
+        let model = ConnectServerModel(hosts: hosts, connector: connector)
+        if stage == "pick" {
+            model.query = "dev"
+            model.queryChanged()
+        }
+        guard stage != "pick", stage != "empty" else { return model }
+        model.confirm()
+        tell(model, stage)
+        return model
+    }
+
+    /// What the connection tells in the stage named `stage`.
+    private static func tell(_ model: ConnectServerModel, _ stage: String) {
+        if stage.hasPrefix("nokey") {
+            lacksKey(model, stage)
+            return
+        }
+        switch stage {
+        case "connecting": model.reached(.ssh)
+        case "hostkey":
+            model.asksHostKey(type: "ED25519", fingerprint: "SHA256:Qm3uX0h2tq9Yv8kHc1JZbE7pR4sWf6nL0aDk2Gv9k9Q")
+        case "code": model.asks("(deploy@dev-4.example.net) Verification code:")
+        case "unreachable": model.unreachable("ssh: connect to host dev-4.example.net port 22: Operation timed out.")
+        case "notlinux": model.notLinux("macOS (Darwin arm64)")
+        default: break
+        }
+    }
+
+    /// The server knows no key of this Mac, in the stage of adding it `stage` names.
+    private static func lacksKey(_ model: ConnectServerModel, _ stage: String) {
+        model.lacksKey()
+        switch stage {
+        case "nokey-shown": model.toggleCommands()
+        case "nokey-password": model.confirm()
+        case "nokey-added": model.keyAdded()
+        default: break
+        }
+    }
+
+    // MARK: - Setup
+
+    /// The setup of `dev-4` at the step `state` names.
+    static func setup(for state: String, setting: SampleSetting) -> MachineSetupModel {
+        let step = state.replacing("machines-setup-", with: "")
+        let model = MachineSetupModel(
+            machine: "dev-4",
+            subtitle: "deploy@dev-4.example.net · Ubuntu 24.04 · x86_64",
+            requirements: requirements(blocking: step == "req-block"),
+            setting: setting
+        )
+        fill(model, installing: step == "install")
+        if step.hasPrefix("req") {
+            fix(model, step)
+        } else {
+            walk(model, to: step)
+        }
+        return model
+    }
+
+    private static func requirements(blocking: Bool) -> [ServerRequirement] {
+        var requirements = [
+            ServerRequirement(.system, .met, title: "Linux x86_64", detail: "Ubuntu 24.04"),
+            ServerRequirement(.disk, .met, title: "Disk space in ~", detail: "41 GB free"),
+            blocking
+                ? ServerRequirement(.memory, .blocking, title: "Memory: 2 GB — Claude Code needs 4 GB", detail: "2 GB")
+                : ServerRequirement(.memory, .met, title: "Memory", detail: "8 GB"),
+            ServerRequirement(.tools, .met, title: "git, bash, curl", detail: "git 2.43"),
+            ServerRequirement(
+                .linger,
+                .warning,
+                title: "Linger is off",
+                detail: "agents stop when you log out",
+                why: (
+                    "Linger.", "Without it, systemd stops drakkar-host and its agents when you log out of the server."
+                ),
+                command: "sudo loginctl enable-linger deploy",
+                fixedTitle: "Linger is on"
+            ),
+            ServerRequirement(
+                .sandbox,
+                .warning,
+                title: "bubblewrap is missing",
+                detail: "automations with commands",
+                why: (
+                    "bubblewrap", "sandboxes automations that run commands. Without it they don't start; agents work."
+                ),
+                command: "sudo apt install bubblewrap",
+                fixedTitle: "bubblewrap is there"
+            ),
+        ]
+        if blocking { requirements.removeAll { $0.kind == .sandbox } }
+        return requirements
+    }
+
+    /// What the server tells of the install, the sign-in, git and the projects.
+    private static func fill(_ model: MachineSetupModel, installing: Bool) {
+        model.installItems = [
+            InstallItem("Upload drakkar-host 0.1.0", detail: "4.1 MB · sha256 ok", progress: .done),
+            InstallItem("Start drakkar-host", detail: "systemd user unit", progress: .done),
+            InstallItem("Install Claude Code 2.1.89", progress: installing ? .running(0.62) : .done),
+        ]
+        model.signInURL = "https://claude.ai/oauth/authorize?code=true&client_id=9d1c…&state=Xk2p"
+        model.serverKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGk2…r7Qw drakkar@dev-4"
+        model.hostings = [
+            GitHosting(host: "github.com", keysPage: "https://github.com/settings/keys", projects: 2),
+            GitHosting(host: "gitlab.com", keysPage: "https://gitlab.com/-/user_settings/ssh_keys", projects: 1),
+            GitHosting(host: "git.home.lan:2222", projects: 1),
+        ]
+        model.commitName = "Novak.J"
+        model.commitEmail = "deno@example.com"
+        model.projects = [
+            SetupProjectChoice(
+                name: "drakkar",
+                origin: "github.com:DenoBY/drakkar",
+                note: "Clone from origin into ~/projects/drakkar. Its Backlog and shared settings come along."
+            ),
+            SetupProjectChoice(name: "backend", origin: "gitlab.com:acme/backend", note: "Open on this Mac."),
+        ]
+        model.pickedProject = "drakkar"
+    }
+
+    /// The fix of linger in the state `step` names.
+    private static func fix(_ model: MachineSetupModel, _ step: String) {
+        switch step {
+        case "req-password": model.askToFix(.linger)
+        case "req-running":
+            model.askToFix(.linger)
+            model.sudoPassword = "secret"
+            model.runFix(.linger)
+        case "req-fixed": model.fixed(.linger)
+        case "req-failed":
+            model.fixed(.linger, failure: "deploy is not in the sudoers file. This incident will be reported.")
+        default: break
+        }
+    }
+
+    /// Goes through the steps up to the one `step` names, as the user and the server would.
+    private static func walk(_ model: MachineSetupModel, to step: String) {
+        model.confirm()
+        guard step != "install" else { return }
+        model.confirm()
+        if step.hasPrefix("signin") {
+            if step == "signin-signed" {
+                model.signedIn = ClaudeSignedIn(account: "deno@example.com", method: .account)
+            }
+            if step == "signin-token" { model.method = .token }
+            return
+        }
+        model.signedIn(ClaudeSignedIn(account: "deno@example.com", method: .account))
+        model.accessChecked("github.com", .fetchAndPush)
+        model.accessChecked("gitlab.com", .denied("Permission denied (publickey)"))
+        guard step != "git" else { return }
+        model.confirm()
+        guard step != "project" else { return }
+        model.placed("drakkar", path: "~/projects/drakkar")
+    }
+
+    // MARK: - New workspace
+
+    /// The machines of a project on this Mac and dev-1, as New workspace offers them.
+    static func newWorkspace(project: String, state: String) -> NewWorkspaceMachines {
+        let machines = NewWorkspaceMachines(
+            project: project,
+            places: [
+                NewWorkspacePlace(
+                    machine: thisMac,
+                    path: "~/Projects/\(project)",
+                    workspacesFolder: "~/.drakkar/worktrees/\(project)-1a2b3c4d",
+                    branches: ["main", "feature/login"]
+                ),
+                NewWorkspacePlace(
+                    machine: dev1,
+                    path: "~/projects/\(project)",
+                    workspacesFolder: "~/projects/\(project)/.worktrees",
+                    setup: "uv sync",
+                    mainNote: "a41c9e2, 1 behind origin/main",
+                    branches: ["main"]
+                ),
+                NewWorkspacePlace(
+                    machine: home,
+                    path: "~/projects/\(project)",
+                    workspacesFolder: "~/projects/\(project)/.worktrees"
+                ),
+            ],
+            selected: state == "nw-machines-dev" || state == "nw-machines-only" ? dev1.name : nil,
+            addable: ["dev-4"],
+            originBranches: ["main", "feature/login"]
+        ) { action in
+            logger.info("new workspace action: \(String(describing: action), privacy: .public)")
+        }
+        return machines
+    }
+}
+
+/// A connection for Connect a server that does nothing: the harness sets the stage itself.
+@MainActor
+final class SampleConnector: ServerConnecting {
+    func connect(to target: ConnectTarget) {}
+    func trustHostKey() {}
+    func answer(_ secret: String) {}
+    func addKey(password: String) {}
+    func useAnotherKey() {}
+    func cancel() {}
+}
+
+/// A setup that does nothing: the harness moves the steps itself.
+@MainActor
+final class SampleSetting: MachineSetting {
+    func fix(_ requirement: ServerRequirement.Kind, sudoPassword: String) {}
+    func checkAgain() {}
+    func install() {}
+    func signIn(_ method: ClaudeSignInMethod, secret: String) {}
+    func checkAccess(_ hosting: String) {}
+    func addProject(_ name: String) {}
+    func newWorkspace() {}
+}
