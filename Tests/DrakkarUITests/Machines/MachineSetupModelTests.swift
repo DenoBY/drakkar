@@ -10,8 +10,11 @@ private final class RecordingSetting: MachineSetting {
     }
     func checkAgain() { calls.append("check") }
     func install() { calls.append("install") }
+    func prepareSignIn(_ method: ClaudeSignInMethod?) { calls.append("prepare \(method?.rawValue ?? "none")") }
     func signIn(_ method: ClaudeSignInMethod, secret: String) { calls.append("signIn \(method.rawValue) \(secret)") }
+    func keepSync(instructions: Bool, connections: Bool) { calls.append("sync \(instructions) \(connections)") }
     func checkAccess(_ hosting: String) { calls.append("access \(hosting)") }
+    func setIdentity(name: String, email: String) { calls.append("identity \(name) \(email)") }
     func addProject(_ name: String) { calls.append("add \(name)") }
     func newWorkspace() { calls.append("newWorkspace") }
 }
@@ -90,12 +93,22 @@ struct MachineSetupModelTests {
         #expect(model.actionTitle == "Sign in")
         #expect(!model.canConfirm)
         model.method = .token
+        #expect(setting.calls.last == "prepare token")
         model.signInSecret = " sk-ant-oat01-x "
         model.confirm()
         #expect(setting.calls.last == "signIn token sk-ant-oat01-x")
         #expect(model.step == .signIn)
+        model.signInFailed("Invalid token")
+        #expect(model.signInFailure == "Invalid token")
+        model.syncConnections = false
         model.signedIn(ClaudeSignedIn(account: "me@example.com", method: .token))
+        #expect(model.signInFailure == nil)
+        #expect(setting.calls.last == "sync true false")
         #expect(model.step == .git)
+        model.commitName = " Me "
+        model.commitEmail = "me@example.com"
+        model.confirm()
+        #expect(setting.calls.last == "identity Me me@example.com")
     }
 
     @Test func aSignInFoundIsKeptOrChanged() {

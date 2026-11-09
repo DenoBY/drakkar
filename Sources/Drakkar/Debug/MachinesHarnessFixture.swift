@@ -346,8 +346,11 @@ final class SampleSetting: MachineSetting {
     func fix(_ requirement: ServerRequirement.Kind, sudoPassword: String) {}
     func checkAgain() {}
     func install() {}
+    func prepareSignIn(_ method: ClaudeSignInMethod?) {}
     func signIn(_ method: ClaudeSignInMethod, secret: String) {}
+    func keepSync(instructions: Bool, connections: Bool) {}
     func checkAccess(_ hosting: String) {}
+    func setIdentity(name: String, email: String) {}
     func addProject(_ name: String) {}
     func newWorkspace() {}
 }

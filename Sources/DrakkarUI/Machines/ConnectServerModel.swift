@@ -30,11 +30,14 @@ package struct ConnectTarget: Hashable, Sendable {
     /// `user@host`.
     package var address: String
     package var port: Int
+    /// The `Host` of `~/.ssh/config` it is, whose settings ssh then takes; `nil` for `user@host` typed.
+    package var configHost: String?
 
-    package init(name: String, address: String, port: Int = 22) {
+    package init(name: String, address: String, port: Int = 22, configHost: String? = nil) {
         self.name = name
         self.address = address
         self.port = port
+        self.configHost = configHost
     }
 
     /// The host part of the address.
@@ -172,7 +175,7 @@ package final class ConnectServerModel {
         let port = Int(port.trimmingCharacters(in: .whitespaces)) ?? 0
         guard (1...65_535).contains(port) else { return nil }
         if let host = matches.first(where: { $0.name == highlighted && !$0.isAdded }) {
-            return ConnectTarget(name: host.name, address: host.address, port: port)
+            return ConnectTarget(name: host.name, address: host.address, port: port, configHost: host.name)
         }
         let typed = query.trimmingCharacters(in: .whitespaces)
         guard Self.isAddress(typed) else { return nil }

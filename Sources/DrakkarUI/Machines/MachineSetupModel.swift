@@ -215,10 +215,16 @@ package protocol MachineSetting: AnyObject {
     func checkAgain()
     /// Uploads and starts the host, installs Claude Code.
     func install()
+    /// The way to sign in shown changed: the account's page is asked for ahead; `nil` while no way is shown.
+    func prepareSignIn(_ method: ClaudeSignInMethod?)
     /// Signs Claude in on the server the way chosen, with the code, token or key pasted.
     func signIn(_ method: ClaudeSignInMethod, secret: String)
+    /// The sign-in step is left forward: what the user chose to sync to the server.
+    func keepSync(instructions: Bool, connections: Bool)
     /// Asks the hosting from the server with git, as Check access does.
     func checkAccess(_ hosting: String)
+    /// Gives the server's git the commits' name and email where it has none.
+    func setIdentity(name: String, email: String)
     /// Puts the project on the server: the sheet of how it gets there follows.
     func addProject(_ name: String)
     /// Opens New workspace on the server.
@@ -250,12 +256,18 @@ package final class MachineSetupModel {
     /// The user asked to sign in another way though a sign-in is there.
     package private(set) var changingSignIn = false
     package var method: ClaudeSignInMethod = .account {
-        didSet { if method != oldValue { signInSecret = "" } }
+        didSet {
+            guard method != oldValue else { return }
+            signInSecret = ""
+            if choosesSignIn { setting?.prepareSignIn(method) }
+        }
     }
     /// The page claude.ai signs in on, for the account.
     package var signInURL: String?
     /// The code claude.ai shows, the token or the key pasted.
     package var signInSecret = ""
+    /// Why the last sign-in did not take, in the words of the server's Claude Code; `nil` once one is under way.
+    package private(set) var signInFailure: String?
     package var syncInstructions = true
     package var syncConnections = true
 
@@ -380,19 +392,28 @@ package final class MachineSetupModel {
             advance(to: .signIn)
         case .signIn:
             if choosesSignIn {
+                signInFailure = nil
                 setting.signIn(method, secret: signInSecret.trimmingCharacters(in: .whitespaces))
                 signInSecret = ""
             } else {
-                advance(to: .git)
+                leaveSignIn()
             }
         case .git:
-            advance(to: .project)
+            leaveGit(setting)
         case .project:
             guard let pickedProject else { return }
             setting.addProject(pickedProject)
         case .done:
             setting.newWorkspace()
         }
+    }
+
+    /// Continue on Git access: the commits' name and email go to the server, when both are there.
+    private func leaveGit(_ setting: any MachineSetting) {
+        let name = commitName.trimmingCharacters(in: .whitespaces)
+        let email = commitEmail.trimmingCharacters(in: .whitespaces)
+        if !name.isEmpty, !email.isEmpty { setting.setIdentity(name: name, email: email) }
+        advance(to: .project)
     }
 
     /// Back: the step before.
@@ -472,19 +493,34 @@ package final class MachineSetupModel {
     package func changeSignIn() {
         changingSignIn = true
         method = signedIn?.method ?? .account
+        setting?.prepareSignIn(method)
     }
 
     /// Keep this sign-in.
     package func keepSignIn() {
         changingSignIn = false
         signInSecret = ""
+        signInFailure = nil
+        setting?.prepareSignIn(nil)
     }
 
     /// The server signed in: the sign-in step can move on.
     package func signedIn(_ signIn: ClaudeSignedIn) {
         signedIn = signIn
         changingSignIn = false
-        if step == .signIn { advance(to: .git) }
+        signInFailure = nil
+        signInURL = nil
+        if step == .signIn { leaveSignIn() }
+    }
+
+    /// The sign-in did not take: why, in the words of the server's Claude Code.
+    package func signInFailed(_ reason: String) {
+        signInFailure = reason
+    }
+
+    private func leaveSignIn() {
+        setting?.keepSync(instructions: syncInstructions, connections: syncConnections)
+        advance(to: .git)
     }
 
     // MARK: - Git
