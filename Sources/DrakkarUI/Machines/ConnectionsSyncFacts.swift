@@ -3,7 +3,7 @@ import DrakkarCore
 import SwiftUI
 
 /// Where the connections go: this Mac is the source, every machine with Sync connections on gets them all.
-package struct ConnectionsSync: Hashable, Sendable {
+package struct ConnectionsSyncFacts: Hashable, Sendable {
     /// A machine the connections go to.
     package struct Target: Hashable, Sendable {
         package var machine: String
@@ -64,7 +64,7 @@ package struct ConnectionsSync: Hashable, Sendable {
 /// The line under Settings › Connections' description: where the connections go, Manage; a failed sync in red
 /// with Retry.
 struct ConnectionsSyncLine: View {
-    var sync: ConnectionsSync
+    var sync: ConnectionsSyncFacts
     var manage: () -> Void
     var retry: (String) -> Void
     @Environment(\.settingsFonts) private var fonts

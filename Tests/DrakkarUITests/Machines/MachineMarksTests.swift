@@ -184,11 +184,11 @@ struct MachineMarksTests {
     }
 
     @Test func theSyncLineMarksAnOfflineMachine() {
-        let sync = ConnectionsSync(targets: [.init("dev-1"), .init("home", offlineSince: "14:02")])
+        let sync = ConnectionsSyncFacts(targets: [.init("dev-1"), .init("home", offlineSince: "14:02")])
         #expect(sync.isShown)
         #expect(sync.parts.map(\.text).joined() == "Synced to dev-1, home (offline)")
         #expect(sync.parts.filter(\.isMuted).map(\.text) == [" (offline)"])
         #expect(sync.tip == "home: offline since 14:02 — gets the changes when it connects")
-        #expect(!ConnectionsSync(targets: []).isShown)
+        #expect(!ConnectionsSyncFacts(targets: []).isShown)
     }
 }

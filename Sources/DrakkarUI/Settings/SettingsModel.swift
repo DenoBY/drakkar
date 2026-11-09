@@ -61,7 +61,7 @@ package final class SettingsModel {
     /// Why this Mac is kept awake now, for the line under Keep this Mac awake; `nil` keeps the switch as it was.
     package var awake: AwakeNow?
     /// Where the connections go: the line under Settings › Connections' description; `nil` shows none.
-    package var connectionsSync: ConnectionsSync?
+    package var connectionsSync: ConnectionsSyncFacts?
     /// The machines automations run on: Where to run, the labels in the tree, Move; `nil` keeps them on this Mac.
     package var automationMachines: AutomationMachines?
     /// Text in the search field over the page list.

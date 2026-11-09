@@ -32,7 +32,7 @@ enum RemoteSettingsHarness {
                 : AwakeNow(holding: true, agents: 2)
         }
         if state.hasPrefix("settings-connections-sync") {
-            model.connectionsSync = ConnectionsSync(
+            model.connectionsSync = ConnectionsSyncFacts(
                 targets: [.init("dev-1"), .init("dev-2"), .init("home-server", offlineSince: "14:02")],
                 failure: state == "settings-connections-syncfail"
                     ? .init(machine: "dev-2", reason: "connection dropped at 14:20") : nil
