@@ -40,6 +40,7 @@ enum WorkspaceScenario {
             "Sources/DrakkarState/Project/ProjectStore+ChildWorkspaces.swift",
             "Sources/DrakkarState/Agents/ProjectStore+MergedChildren.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Worktrees.swift",
+            "Sources/DrakkarUI/Components/FinderPaths.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+RowMenu.swift",
             "Sources/DrakkarState/Project/ProjectStore+RowMenu.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+Delete.swift",
@@ -553,6 +554,11 @@ enum WorkspaceScenario {
             let links = UIProbe.subtree(row).compactMap { $0 as? ChromeButton }
                 .filter { !$0.isHiddenOrHasHiddenAncestor }.map(\.title)
             try ScenarioCheckFailure.requireEqual(links, ["Forget", "Show where it was"], "the links in the block")
+            // The nearest folder still there on this Mac: the one the workspace was in.
+            let shown = try s.ui.button("Show where it was", in: window, inside: row).toolTip ?? ""
+            let above = (workspace.path.deletingLastPathComponent().path(percentEncoded: false) as NSString)
+                .abbreviatingWithTildeInPath
+            try s.check(shown.hasSuffix(above), "the hint names \(above)", got: shown)
             let nameX = try s.found(nameLabel(name, in: row), "the name on the row").frame.minX
             let forget = try s.ui.button("Forget", in: window, inside: row)
             try ScenarioCheckFailure.requireEqual(
