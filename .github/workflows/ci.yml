@@ -93,7 +93,9 @@ jobs:
               v*) version=${GITHUB_REF_NAME#v} ;;
             esac
           fi
-          VERSION="$version" Scripts/package_app.sh release
+          # No Docker on this runner for drakkar-host: the package goes without it until this job takes the
+          # binaries of host-linux, built with this package's build.
+          VERSION="$version" DRAKKAR_HOST_BINARIES=none Scripts/package_app.sh release
           codesign --verify --strict build/Drakkar.app
           plutil -lint build/Drakkar.app/Contents/Info.plist
           test -f build/Drakkar.app/Contents/Resources/Drakkar.icns

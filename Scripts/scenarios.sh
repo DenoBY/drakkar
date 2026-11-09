@@ -180,7 +180,8 @@ fi
 caffeinate -d -u -w $$ &
 
 printf 'Building %s… ' "$app"
-if APP_PATH=$app APP_NAME="Drakkar Scenarios" BUNDLE_ID=dev.drakkar.scenarios \
+# No scenario reaches a server: the app goes without drakkar-host, which takes Docker minutes to build.
+if APP_PATH=$app APP_NAME="Drakkar Scenarios" BUNDLE_ID=dev.drakkar.scenarios DRAKKAR_HOST_BINARIES=none \
     Scripts/package_app.sh debug >build/scenarios-build.log 2>&1; then
     echo ok
 else

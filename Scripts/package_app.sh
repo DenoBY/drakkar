@@ -1,9 +1,12 @@
 #!/bin/sh
 # Assembles build/Drakkar.app from the SwiftPM build: binary, Ghostty
-# resources, icon, Info.plist, signature.
+# resources, icon, drakkar-host for servers, Info.plist, signature.
 # Usage: Scripts/package_app.sh [debug|release]  (VERSION=0.1.0 to stamp)
 #        APP_PATH=build/Other.app APP_NAME="Drakkar Other" for a bundle beside the everyday one
 #        SIGN_IDENTITY="Apple Development: …" to choose the certificate, SIGN_IDENTITY=- for ad hoc
+#        DRAKKAR_HOST_BINARIES=<folder> to take drakkar-host-aarch64 and -x86_64 of this build from there
+#        rather than build them with Scripts/build_host.sh (Docker); =none for an app without them, which
+#        cannot install its host on a server
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -12,6 +15,7 @@ VERSION=${VERSION:-0.0.0}
 # The one build of the app and the drakkar-host it carries, VERSION+<commit>[.dirty]: a Mac and the host of its
 # servers match it exactly. Taken before anything builds.
 BUILD=$(VERSION=$VERSION sh Scripts/build_name.sh)
+HOST_BINARIES=${DRAKKAR_HOST_BINARIES:-}
 # Agent and test builds pass their own id: macOS asks for notifications once per id.
 BUNDLE_ID=${BUNDLE_ID:-dev.drakkar}
 # Another bundle id needs another path: replacing the bundle a running Drakkar came from with a
@@ -36,6 +40,26 @@ cp -R Licenses "$APP/Contents/Resources/Licenses"
 
 # Rendered from assets/logo.svg by Scripts/render_icon.sh and committed.
 cp assets/Drakkar.icns "$APP/Contents/Resources/Drakkar.icns"
+
+# drakkar-host for each CPU a server may have, xz-compressed: the app unpacks the one a server needs and sends
+# it over ssh (HostBinaries), so the server downloads nothing. compression_tool writes the xz the app's NSData reads.
+if [ "$HOST_BINARIES" != none ]; then
+    if [ -z "$HOST_BINARIES" ]; then
+        HOST_BINARIES=build/host-package
+        for arch in aarch64 x86_64; do
+            DRAKKAR_HOST_BUILD=$BUILD DRAKKAR_HOST_OUT=$HOST_BINARIES Scripts/build_host.sh "$arch"
+        done
+    fi
+    for arch in aarch64 x86_64; do
+        binary=$HOST_BINARIES/drakkar-host-$arch
+        # A binary of another build would be installed on every connect and never taken up.
+        if ! LC_ALL=C grep -qaF "$BUILD" "$binary"; then
+            echo "$binary is not of the build $BUILD: Scripts/build_host.sh with DRAKKAR_HOST_BUILD=$BUILD makes it." >&2
+            exit 1
+        fi
+        compression_tool -encode -a lzma -i "$binary" -o "$APP/Contents/Resources/drakkar-host-$arch.xz"
+    done
+fi
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
