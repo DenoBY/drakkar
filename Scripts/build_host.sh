@@ -119,10 +119,19 @@ printf '/// The build this binary is, which a Mac matches exactly.\nlet hostBuil
 grep -qxF "let hostBuild = \"$DRAKKAR_HOST_BUILD\"" "$stamp"
 
 scratch="$work/scratch"
+# A section per function, so the linker leaves out what nothing calls, and code folded only where no address of it
+# is taken: --icf=all folds what Swift's runtime tells apart, and the host stops answering.
 # $sdks is unquoted: it is empty or a flag and a path without spaces.
 set -- --package-path "$work/src" --scratch-path "$scratch" -c release --swift-sdk "$arch-swift-linux-musl" \
     $sdks --force-resolved-versions --explicit-target-dependency-import-check error \
-    --product drakkar-host -Xswiftc -Osize -Xcc -I"$vt/include" -Xlinker -L"$vt/lib"
+    --product drakkar-host -Xswiftc -Osize -Xswiftc -Xfrontend -Xswiftc -function-sections \
+    -Xcc -ffunction-sections -Xcc -fdata-sections -Xcc -I"$vt/include" -Xlinker -L"$vt/lib" -Xlinker --icf=safe
+# The build compiles again neither for other flags nor for another libghostty-vt: a change of either starts afresh.
+inputs="$* $(cksum <"$vt/lib/libghostty-vt.a")"
+if [ "$(cat "$work/inputs" 2>/dev/null)" != "$inputs" ]; then
+    rm -rf "$scratch/out" "$scratch"/*-swift-linux-musl
+    printf '%s' "$inputs" >"$work/inputs"
+fi
 swift build "$@"
 binary="$(swift build "$@" --show-bin-path)/drakkar-host"
 
