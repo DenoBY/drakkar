@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -715,6 +716,7 @@ struct ReviewHarness {
                 fileWatcher: FakeWatcher(),
                 folderWatcher: FakeWatcher(),
                 files: files,
+                workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
                 environment: [:],
                 inventory: worktrees,
                 occupancy: worktrees,

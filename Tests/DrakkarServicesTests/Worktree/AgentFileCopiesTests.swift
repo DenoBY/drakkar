@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarHostDarwin
 import DrakkarModel
 import Foundation
 import Testing
@@ -11,7 +12,12 @@ import Testing
 /// checkout's files alone.
 @Suite("Agent file copies", .enabled(if: TempRepository.gitAvailable, "git is not installed"))
 struct AgentFileCopiesTests {
-    let manager = GitWorktreeManager(git: TempRepository.client, runner: TempRepository.runner, shell: "/bin/sh")
+    let manager = GitWorktreeManager(
+        git: TempRepository.client,
+        workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+        runner: TempRepository.runner,
+        shell: "/bin/sh"
+    )
 
     private static let instructions = "Project rules\n"
     private static let skill = "---\nname: build\n---\n"
@@ -191,7 +197,7 @@ struct AgentFileCopiesTests {
             into: workspace,
             roots: ClaudeAgent.files.roots,
             files: ClaudeAgent.files,
-            runner: TempRepository.runner
+            platform: DarwinPlatform(processes: TempRepository.runner)
         )
         #expect(repo.read(".claude/skills/own.md", in: workspace) == "mine\n")
         #expect(!repo.exists(".claude/skills/build", in: workspace))
@@ -337,7 +343,7 @@ struct AgentFileCopiesTests {
             into: workspace,
             roots: ["docs/private"],
             files: ClaudeAgent.files,
-            runner: TempRepository.runner
+            platform: DarwinPlatform(processes: TempRepository.runner)
         )
         #expect(!FileManager.default.fileExists(atPath: outside.appending(path: "private").path(percentEncoded: false)))
     }

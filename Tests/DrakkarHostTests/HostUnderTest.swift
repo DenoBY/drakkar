@@ -132,13 +132,15 @@ struct InProcessHost: HostUnderTest {
     init(
         platform: any HostPlatform = Self.systemPlatform,
         storage: HostStorage = .inMemory,
-        claude: ClaudeFolders = Self.noClaude
+        claude: ClaudeFolders = Self.noClaude,
+        agents: AgentRegistry = AgentRegistry([])
     ) {
         engine = HostEngine(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
             platform: platform,
             storage: storage,
-            claude: claude
+            claude: claude,
+            agents: agents
         )
     }
 

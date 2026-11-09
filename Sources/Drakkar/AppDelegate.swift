@@ -587,7 +587,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ])
         return StoreServices(
             git: git,
-            worktrees: environment.worktrees(git: git, runner: runner, shell: shell),
+            worktrees: environment.worktrees(
+                git: git,
+                workspaceSettings: HostWorkspaceSettings(client: client),
+                maker: HostWorkspaceMaker(client: client),
+                runner: runner,
+                shell: shell
+            ),
             adapters: adapters,
             hookServer: LocalHookServer(version: version, dialects: adapters.hookDialects),
             // Its sessions too: the host reads Claude Code's files and keeps their index.
@@ -598,6 +604,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             fileWatcher: watcher,
             folderWatcher: HostFolderWatcher(client: client),
             files: ThisMacHost.fileProbe(of: client),
+            workspaceSettings: HostWorkspaceSettings(client: client),
             playSound: playSound,
             // Without its .zshenv, a zsh pointed at the folder would skip the user's rc files.
             shellIntegration: integrationReady ? integration : nil,
@@ -641,7 +648,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: build)
         // The engine starts its programs as the rest of the app does, with the user's shell environment.
         let platform = DarwinPlatform(processes: SystemProcessRunner(), trash: trash)
-        let engine = HostEngine(identity: identity, platform: platform, storage: storage, claude: claude)
+        let engine = HostEngine(
+            identity: identity,
+            platform: platform,
+            storage: storage,
+            claude: claude,
+            agents: AgentAdapters.registry
+        )
         return LocalHost(
             hostId: identity.hostId,
             build: build,

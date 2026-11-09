@@ -571,7 +571,10 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             case .tryAgain:
                 Task { await project.retryWorkspace() }
             case .showFolder:
-                NSWorkspace.shared.activateFileViewerSelecting([project.workspacesFolderToReveal()])
+                let folder = project.workspacesFolder
+                NSWorkspace.shared.activateFileViewerSelecting([
+                    FinderPaths.isFolder(folder) ? folder : project.project.root
+                ])
             case .deleteLeftBehind:
                 self.deleteLeftBehind(of: error, from: project)
             case .dismiss:

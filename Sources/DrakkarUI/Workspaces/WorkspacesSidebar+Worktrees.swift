@@ -231,7 +231,7 @@ extension WorkspacesSidebar {
             self?.confirmCleanup(under: key.parentPath, tab: key.tab)
         }
         delete.isEnabled = clean != 0
-        let folder = Self.copiesFolder(copies.map(\.path)).map(project.nearestFolder(to:))
+        let folder = Self.copiesFolder(copies.map(\.path)).map(FinderPaths.nearestFolder(to:))
         var reveal = MenuItem(
             "Show folder in Finder",
             hint: folder.map { ($0.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath }
@@ -376,7 +376,7 @@ extension WorkspacesSidebar {
 
     /// Forget · Show where it was, on the third line of a missing workspace's block.
     func missingLinks(for workspace: WorkspaceModel, project: ProjectStore) -> [RowAction] {
-        let shown = project.folderToReveal(of: workspace)
+        let shown = FinderPaths.nearestFolder(to: workspace.path)
         let display = (shown.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath
         return [
             RowAction(title: "Forget") { [weak project, weak workspace] in
@@ -480,7 +480,7 @@ extension WorkspacesSidebar {
             ),
             .item(terminal),
         ]
-        entries += revealItems(for: copy.path, revealing: isMissing ? project.folderToReveal(of: copy) : nil)
+        entries += revealItems(for: copy.path, revealing: isMissing ? FinderPaths.nearestFolder(to: copy.path) : nil)
         entries.append(.divider)
         if copy.lock != nil, !isMissing {
             let unlock: () -> Void = { [weak self, weak copy] in

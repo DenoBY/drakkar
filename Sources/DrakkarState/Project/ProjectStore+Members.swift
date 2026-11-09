@@ -103,7 +103,7 @@ extension ProjectStore {
             }
         }
         membersLoading -= 1
-        syncGroupModels()
+        await syncGroupModels()
     }
 
     /// How many members are read at once: each read runs its git processes one after another, and a folder

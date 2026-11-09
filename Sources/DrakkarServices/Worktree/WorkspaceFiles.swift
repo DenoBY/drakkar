@@ -1,18 +1,6 @@
 import DrakkarModel
 import Foundation
 
-/// Why a Workspace settings file could not be written.
-package enum WorkspaceFilesError: Error, Sendable, Hashable {
-    /// `.drakkar/workspace/workspace.json` appeared meanwhile; it is never overwritten.
-    case configExists
-    /// `.drakkar/workspace/workspace.json` no longer holds the bytes the caller read; it is left as it is.
-    case changedMeanwhile
-    /// Writing a file failed.
-    case writeFailed(path: String, reason: String)
-    /// A file that exists could not be read as text; it is left as it was.
-    case readFailed(path: String, reason: String)
-}
-
 /// The files the Workspace settings window reads and writes: `.drakkar/workspace/workspace.json`, the
 /// `.drakkar/workspace/` line of `info/exclude`, and what the copy patterns match.
 package enum WorkspaceFiles {

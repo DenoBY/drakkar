@@ -75,11 +75,18 @@ package final class WindowCoordinator {
             store.select(project)
             project.openInbox()
             inbox.showHandled()
-        } else if store.isReady, !isOpeningForInbox, let root = store.projectToOpenForInbox {
-            // With no project known, Welcome stays and the request waits for a project.
+        } else if store.isReady, !isOpeningForInbox {
             isOpeningForInbox = true
             Task { [weak self] in
-                await self?.store.open(root)
+                // With no project known, Welcome stays and the request waits for a project.
+                guard let root = await self?.store.projectToOpenForInbox() else {
+                    self?.isOpeningForInbox = false
+                    return
+                }
+                // Re-check after await: a project may have opened for it, or the request been handled.
+                if let self, self.store.inbox.itemToShow != nil, self.store.windows.first?.selectedProject == nil {
+                    await self.store.open(root)
+                }
                 self?.isOpeningForInbox = false
             }
         }

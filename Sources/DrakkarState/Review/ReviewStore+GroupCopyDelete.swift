@@ -158,7 +158,7 @@ extension ReviewStore {
             )
         }
         // A folder that stayed keeps its agents, stopped.
-        app.restoreRetiredTabs(batch: batch, in: worktrees)
+        await app.restoreRetiredTabs(batch: batch, in: worktrees)
     }
 
     /// Removes every project's copy of `facts` by its plan, each through the store of its repository, into

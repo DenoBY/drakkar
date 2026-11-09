@@ -135,7 +135,7 @@ package struct AgentFileResolution: Sendable, Hashable {
     }
 }
 
-/// ``AgentFilesSyncing`` on the record and snapshot ``AgentFileCopies`` leaves in each copy's gitdir.
+/// ``AgentFilesSyncing`` on the record and snapshot the host's `AgentFileCopies` leaves in each copy's gitdir.
 ///
 /// A copy's branch counts as merged into its base when the base's history holds its HEAD and that HEAD
 /// has work of the copy's own since the last sync: a commit made there (its HEAD's reflog) or the HEAD a

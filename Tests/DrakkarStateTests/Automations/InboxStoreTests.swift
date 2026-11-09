@@ -267,14 +267,14 @@ struct InboxStoreTests {
         fixture.harness.files.add(old, .folder)
         fixture.harness.files.add(new, .folder)
         fixture.app.knownProjects = []
-        #expect(fixture.app.projectToOpenForInbox == nil)
+        #expect(await fixture.app.projectToOpenForInbox() == nil)
         let now = Date()
         fixture.app.knownProjects = [
             Project(root: old, lastOpened: now.addingTimeInterval(-100)),
             Project(root: gone, lastOpened: now),
             Project(root: new, lastOpened: now.addingTimeInterval(-10)),
         ]
-        #expect(fixture.app.projectToOpenForInbox == new)
+        #expect(await fixture.app.projectToOpenForInbox() == new)
     }
 
     @Test("A second click sends one answer; a label that is not offered or a closed question sends none")

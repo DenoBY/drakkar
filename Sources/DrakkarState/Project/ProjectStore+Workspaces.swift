@@ -358,13 +358,12 @@ extension ProjectStore {
         }
     }
 
-    /// The folder to show for a failed workspace: the workspaces folder, or the project when there is none.
-    package func workspacesFolderToReveal() -> URL {
-        let folder = project.root.appending(
+    /// The folder new workspaces go to inside the project, which may not be made yet.
+    package var workspacesFolder: URL {
+        project.root.appending(
             path: app?.settings.inRepositoryWorktreesFolder ?? Settings.oldDefaultWorktreesFolder,
             directoryHint: .isDirectory
         )
-        return services.files.kind(of: folder) == .folder ? folder : project.root
     }
 
     /// The branch type of the project's last new workspace, `nil` before the first or when it had none.

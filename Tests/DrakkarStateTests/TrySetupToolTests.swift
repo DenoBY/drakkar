@@ -122,6 +122,7 @@ struct TrySetupToolTests {
         let fixture = try await fixture()
         let repo = fixture.disk.repo()
         try fixture.disk.write(".drakkar/workspace/setup.sh", "echo one\n", in: repo)
+        await fixture.project.reloadWorkspaceSettings()
         let saved = await fixture.tools.call(
             tool: WorkspaceSettingsMCPTools.saveWorkspaceSettings,
             arguments: ["setup": "sh .drakkar/workspace/setup.sh"],
@@ -133,6 +134,7 @@ struct TrySetupToolTests {
         #expect(fixture.project.workspaceSettings().runsWithoutAsking)
 
         try fixture.disk.write(".drakkar/workspace/setup.sh", "echo two\n", in: repo)
+        await fixture.project.reloadWorkspaceSettings()
         let settings = fixture.project.workspaceSettings()
         #expect(settings.pending == nil && !settings.runsWithoutAsking)
         let trial = await fixture.trial()

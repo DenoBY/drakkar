@@ -134,6 +134,8 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         guard let info = info(forAgent: agentID) else {
             return .error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
         }
+        // The agent may have just edited the files of workspace settings: the tools see them as they are now.
+        for project in [info.project] + info.project.members { await project.reloadWorkspaceSettings() }
         switch tool {
         case DrakkarMCPTools.workspaceInfo:
             return MCPToolResult(text: Self.text(of: await workspaceInfo(info)))

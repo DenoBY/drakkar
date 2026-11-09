@@ -56,6 +56,7 @@ package actor HostEngine {
     ///   - storage: Where it keeps the backlogs, Review's notes and the projects' preferences, and the index of
     ///     the sessions.
     ///   - claude: The folder of Claude Code whose sessions it reads.
+    ///   - agents: The agents whose files its workspaces sync and whose copy folders git leaves out.
     ///   - claudeSetup: The Claude Code the host installs and signs in for its agents, which `claude.*` serves; `nil`
     ///     where the agents run the user's own, as on a Mac.
     ///   - daemon: The daemon the engine runs in, `nil` inside the app.
@@ -65,6 +66,7 @@ package actor HostEngine {
         platform: any HostPlatform,
         storage: HostStorage,
         claude: ClaudeFolders,
+        agents: AgentRegistry,
         claudeSetup: ClaudeSetup? = nil,
         daemon: (any HostDaemonControl)? = nil,
         configuration: FrameConnection.Configuration = FrameConnection.Configuration()
@@ -108,6 +110,10 @@ package actor HostEngine {
                 projects: ClaudeProjects(home: claude),
                 watches: Watches(),
                 watcher: platform.watcher
+            ),
+            WorkspaceService(
+                settings: WorkspaceSettingsDisk(log: platform.log),
+                maker: DiskWorkspaceMaker(platform: platform, agents: agents)
             ),
         ]
         if let claudeSetup { services.append(ClaudeService(setup: claudeSetup, watches: Watches())) }

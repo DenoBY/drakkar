@@ -326,15 +326,15 @@ package final class SessionsStore {
     }
 
     /// Continues a session in a new tab.
-    package func continueSession(_ row: SessionRow) {
+    package func continueSession(_ row: SessionRow) async {
         guard row.continueProblem == nil else { return }
-        project.reopen(row.summary, as: .continuing)
+        await project.reopen(row.summary, as: .continuing)
     }
 
     /// Starts a new conversation from a session in a new tab; the session stays as it is.
-    package func fork(_ row: SessionRow) {
+    package func fork(_ row: SessionRow) async {
         if case .removedWorkspace = row.place { return }
-        project.reopen(row.summary, as: .fork)
+        await project.reopen(row.summary, as: .fork)
     }
 
     /// Turns the title of a row into a field.

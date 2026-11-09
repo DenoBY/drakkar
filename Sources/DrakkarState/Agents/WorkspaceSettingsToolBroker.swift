@@ -99,6 +99,8 @@ final class WorkspaceSettingsToolBroker {
             return .error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
         }
         let caller = Caller(project: place.project, place: place.project, tab: place.tab, agent: place.pane.kind)
+        // The agent may have just edited the files: what the tools read and compare is how they are now.
+        for project in [place.project] + place.project.members { await project.reloadWorkspaceSettings() }
         switch tool {
         case WorkspaceSettingsMCPTools.saveWorkspaceSettings:
             return await saveTool(arguments, app: app, for: caller)
@@ -226,7 +228,7 @@ final class WorkspaceSettingsToolBroker {
         let folderNote: String?
         do {
             // As `ProjectWorkspaceSettings.read`: a file that is a JSON object holds the settings.
-            let bytes = try await WorkspaceFiles.readConfig(in: caller.root)
+            let bytes = try await caller.project.readWorkspaceSettingsFiles().configToChange()
             if let bytes, let config = try? WorkspaceConfig.decode(bytes) {
                 saved = try await saveToFile(
                     arguments,
@@ -426,16 +428,19 @@ final class WorkspaceSettingsToolBroker {
         // Rewriting would change the file's format even with nothing to change in it.
         let writtenBytes =
             rewritesFile
-            ? try await WorkspaceFiles.replaceConfig(
-                setup: setup,
-                teardown: teardown,
-                fullSetup: fullSetup,
-                copy: copy,
-                sync: sync,
-                removedPresets: presets,
-                in: caller.root,
-                expecting: bytes
-            ) : bytes
+            ? try await caller.project.writeWorkspaceConfig(
+                .replace(
+                    WorkspaceConfigEdit(
+                        setup: setup,
+                        teardown: teardown,
+                        fullSetup: fullSetup,
+                        copy: copy,
+                        sync: sync,
+                        removedPresets: presets
+                    ),
+                    expecting: bytes
+                )
+            ) ?? Data() : bytes
         // Read after the await: the preferences may have changed meanwhile.
         let kept = app.preferences(for: caller.root)
         let pendingBefore = kept.pendingCommands

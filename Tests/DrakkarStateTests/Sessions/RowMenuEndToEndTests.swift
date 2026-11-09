@@ -134,7 +134,7 @@ struct RowMenuEndToEndTests {
         #expect(menu.total == 10)
 
         let first = try #require(menu.sessions.first)
-        project.continueSession(first)
+        await project.continueSession(first)
         let tab = try #require(project.tab(for: workspace))
         #expect(project.activeTab === tab)
         let pane = try #require(tab.agentPane)
@@ -289,7 +289,7 @@ struct RowMenuEndToEndTests {
         #expect(parentMenu.sessions.map(\.id) == ["parent"])
         #expect(project.tab(for: child) == nil && project.tab(for: parent) == nil)
 
-        project.continueSession(try #require(childMenu.sessions.first))
+        await project.continueSession(try #require(childMenu.sessions.first))
         let tab = try #require(project.tab(for: child))
         #expect(project.tab(for: parent) == nil)
         let pane = try #require(tab.agentPane)

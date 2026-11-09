@@ -17,7 +17,7 @@ private struct DiskProbe: FileProbe {
     }
 
     func nestedRepositories(in folder: URL) async -> [URL] {
-        SystemFileProbe.byName(NestedRepositories.firstLevel(in: folder))
+        HostFileProbe.byName(NestedRepositories.firstLevel(in: folder))
     }
 }
 
@@ -65,7 +65,7 @@ private final class DiskRepository {
         app = AppStore(
             services: StoreServices(
                 git: client,
-                worktrees: GitWorktreeManager(git: client, runner: runner, shell: "/bin/zsh", home: base),
+                worktrees: GitWorktreeManager(git: client, workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()), runner: runner, shell: "/bin/zsh", home: base),
                 adapters: AgentAdapterSet([
                     ClaudeAdapter(
                         locator: FakeLocator(),
@@ -80,6 +80,7 @@ private final class DiskRepository {
                 fileWatcher: FakeWatcher(),
                 folderWatcher: FakeWatcher(),
                 files: DiskProbe(),
+                workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
                 environment: [:],
                 inventory: GitWorktreeInventory(
                     git: client,

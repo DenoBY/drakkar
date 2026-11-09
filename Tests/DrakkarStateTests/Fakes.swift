@@ -472,7 +472,7 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         preferences: ProjectPreferences
     ) -> (outcome: SetupOutcome?, Void)? {
         guard checksApproval.withLock({ $0 }) else { return nil }
-        let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences)
+        let settings = ProjectWorkspaceSettings.onDisk(project: project, preferences: preferences)
         guard let text = settings[keyPath: command] else { return (nil, ()) }
         return settings.approvalNeeded(for: text, preferences: preferences).map { ($0, ()) }
     }
@@ -967,18 +967,21 @@ struct FakeWorkspaceFiles: WorkspaceFileTools {
 /// Files and folders that exist, by normalized path.
 final class FakeFiles: FileProbe, Sendable {
     private let known = Mutex<[String: FileKind]>([:])
+    /// Runs before each answer, with the path asked about: what changes there changes while the caller waits.
+    let beforeAnswer = Mutex<(@Sendable (URL) async -> Void)?>(nil)
 
     func add(_ url: URL, _ kind: FileKind) {
         known.withLock { $0[url.standardizedFileURL.path(percentEncoded: false)] = kind }
     }
 
-    func kind(of url: URL) -> FileKind? {
-        known.withLock { $0[url.standardizedFileURL.path(percentEncoded: false)] }
+    func kind(of url: URL) async -> FileKind? {
+        if let hook = beforeAnswer.withLock({ $0 }) { await hook(url) }
+        return known.withLock { $0[url.standardizedFileURL.path(percentEncoded: false)] }
     }
 
     /// Reads the disk, which the made-up folders leave alone: they hold nothing.
     func nestedRepositories(in folder: URL) async -> [URL] {
-        SystemFileProbe.byName(NestedRepositories.firstLevel(in: folder))
+        HostFileProbe.byName(NestedRepositories.firstLevel(in: folder))
     }
 }
 
@@ -1066,6 +1069,7 @@ struct Harness {
                 fileWatcher: fileWatcher,
                 folderWatcher: fileWatcher,
                 files: files,
+                workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
                 environment: [:],
                 shellIntegration: ShellIntegration(folder: AppSupportFolder(url: URL(filePath: "/support/"))),
                 sleepGuard: sleepGuard,
@@ -1079,7 +1083,12 @@ struct Harness {
                 flowCommands: flowCommands,
                 commandLines: commandLines,
                 serverProbe: probe ?? serverProbe,
-                workspaceFiles: workspaceFiles,
+                // Real git: the fake one sees no files, and these tools read what git sees on the disk.
+                workspaceFiles: workspaceFiles
+                    ?? LocalWorkspaceFileTools(
+                        runner: SystemProcessRunner(),
+                        git: CLIGitClient(runner: SystemProcessRunner())
+                    ),
                 asksFirstWorkspaceSetup: asksFirstWorkspaceSetup,
                 supportFolder: supportFolder,
                 createFolder: { files.add($0, .folder) },

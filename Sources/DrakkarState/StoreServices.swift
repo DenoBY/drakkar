@@ -26,6 +26,8 @@ package struct StoreServices: Sendable {
     package var folderWatcher: any FolderWatcher
     /// Tells whether files and folders exist.
     package var files: any FileProbe
+    /// Reads and writes the files of the projects' workspace settings on their machine.
+    package var workspaceSettings: any WorkspaceSettingsStore
     /// Environment the panes inherit, for the proxy exceptions of the launchers.
     package var environment: [String: String]
     /// Plays the sound of a notice shown inside the app: a macOS sound by name or a file of the user's.
@@ -90,6 +92,7 @@ package struct StoreServices: Sendable {
         fileWatcher: any FileWatcher,
         folderWatcher: any FolderWatcher,
         files: any FileProbe,
+        workspaceSettings: any WorkspaceSettingsStore,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         playSound: @escaping @Sendable (NotificationSound) -> Void = { _ in },
         shellIntegration: ShellIntegration? = nil,
@@ -130,6 +133,7 @@ package struct StoreServices: Sendable {
         self.fileWatcher = fileWatcher
         self.folderWatcher = folderWatcher
         self.files = files
+        self.workspaceSettings = workspaceSettings
         self.environment = environment
         self.playSound = playSound
         self.shellIntegration = shellIntegration

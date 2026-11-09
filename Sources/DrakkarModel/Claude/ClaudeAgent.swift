@@ -1,8 +1,11 @@
-import DrakkarModel
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
-/// What Claude Code's adapter tells general code: its files, where its copies go, how it locks them and
-/// the variables of its sessions.
+/// What Claude Code's adapter tells general code, on the Mac and on a server's host alike: its files, where its
+/// copies go and how it locks them; the variables of its sessions are the Mac's (`DrakkarServices`).
 package enum ClaudeAgent {
     /// Claude Code's files: `CLAUDE.md`, `.claude/` and `CLAUDE.local.md`, without the per-workspace
     /// `settings.local.json` and the runtime state Claude Code keeps there.
@@ -48,7 +51,7 @@ package enum ClaudeAgent {
     package static let copyListFile = ".worktreeinclude"
 
     /// The file in a copy's gitdir where Claude Code writes the commit it made the copy from.
-    static let baseFileName = "CLAUDE_BASE"
+    package static let baseFileName = "CLAUDE_BASE"
 
     /// What a workspace copies by default: its own `settings.local.json`, which a synced `.claude` never
     /// carries.
@@ -70,22 +73,11 @@ package enum ClaudeAgent {
         )
     )
 
-    /// The variables a Claude Code session sets for what it runs, which Drakkar drops from what it
-    /// inherits: passed on, `CLAUDE_CODE_CHILD_SESSION` makes every `claude` Drakkar starts switch
-    /// transcript saving off.
-    package static let sessionVariables = SessionVariables(
-        names: ["CLAUDECODE", "CLAUDE_PID"],
-        prefix: "CLAUDE_CODE_",
-        // The user's own configuration, not session state.
-        keptPrefixes: ["CLAUDE_CODE_USE_"],
-        keptNames: ["CLAUDE_CODE_OAUTH_TOKEN"]
-    )
-
     /// Reads a lock Claude Code took while its process runs; `nil` for any other reason.
     ///
     /// Claude Code writes `claude agent <name> (pid 123 start <lstart>)` and the session form; `start`
     /// lets a reused pid be told apart from the process that took the lock.
-    static func lock(reason: String) -> AgentLock? {
+    package static func lock(reason: String) -> AgentLock? {
         let claudeLock = #/claude (agent|session) (.{1,255}) \(pid (\d{1,10})(?: start (.{1,255}))?\)/#
         guard let match = reason.wholeMatch(of: claudeLock), let pid = Int(match.output.3) else { return nil }
         return AgentLock(

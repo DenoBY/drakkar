@@ -26,7 +26,8 @@ struct AttachTests {
             platform: PlayedPlatform(terminals: terminals),
             storage: .inMemory,
             // Not there: the user's own is never read by a test.
-            claude: ClaudeFolders(root: URL(filePath: folder.directory.path + "/no-claude"))
+            claude: ClaudeFolders(root: URL(filePath: folder.directory.path + "/no-claude")),
+            agents: AgentRegistry([])
         )
         client = HostClient(
             identity: HostClient.Identity(

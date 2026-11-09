@@ -87,6 +87,7 @@ struct SharedDatabaseWarningStateTests {
         #expect(project.setupStatus(at: path) == .sharedDatabase)
 
         try writeConfig(#"{"setup": "make up"}"#, in: root)
+        await project.reloadWorkspaceSettings()
         project.promoteSharedDatabaseStrips()
         guard case .setupReady(let ready) = project.setupStatus(at: path) else {
             Issue.record("expected Setup ready")

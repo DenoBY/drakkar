@@ -94,6 +94,7 @@ enum DrakkarHostCommand {
             platform: platform,
             storage: storage,
             claude: setup.folders.claudeFolders,
+            agents: AgentRegistry([ClaudeAgent.profile]),
             claudeSetup: setup,
             daemon: daemon
         )

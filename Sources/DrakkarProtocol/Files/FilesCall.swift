@@ -16,6 +16,8 @@ package enum FilesCall: Codable, Hashable, Sendable {
     case entries(folder: URL)
     /// The repositories on the first level of `folder`, in no order.
     case nestedRepositories(folder: URL)
+    /// What is at `path`, links followed: a file, a folder, or `null` for nothing.
+    case kind(path: URL)
     case ignoredFiles(entries: [String], root: URL, limit: Int, includingExcluded: Bool)
     case read(file: URL)
     case readPrefix(file: URL, limit: Int)
@@ -40,6 +42,7 @@ package enum FilesCall: Codable, Hashable, Sendable {
         case .listLeavingOut: "files.listLeavingOut"
         case .entries: "files.entries"
         case .nestedRepositories: "files.nestedRepositories"
+        case .kind: "files.kind"
         case .ignoredFiles: "files.ignoredFiles"
         case .read: "files.read"
         case .readPrefix: "files.readPrefix"
@@ -60,7 +63,7 @@ package enum FilesCall: Codable, Hashable, Sendable {
         switch self {
         case .write, .createFile, .move, .trash: true
         case .list, .listLeavingOut, .entries, .ignoredFiles, .read, .readPrefix, .size, .modificationDate, .snapshot,
-            .watch, .unwatch, .nestedRepositories:
+            .watch, .unwatch, .nestedRepositories, .kind:
             false
         }
     }
@@ -71,7 +74,7 @@ package enum FilesCall: Codable, Hashable, Sendable {
         case .list, .listLeavingOut, .entries, .ignoredFiles, .read, .readPrefix, .snapshot, .write, .watch,
             .nestedRepositories:
             true
-        case .size, .modificationDate, .createFile, .move, .trash, .unwatch: false
+        case .size, .modificationDate, .kind, .createFile, .move, .trash, .unwatch: false
         }
     }
 }

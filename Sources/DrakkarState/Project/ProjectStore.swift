@@ -84,6 +84,12 @@ package final class ProjectStore: Identifiable {
     }
     /// Counts changes of the files that hold workspace settings; open Workspace settings reload on it.
     package internal(set) var workspaceConfigRevision = 0
+    /// The files of the project's workspace settings as its machine last told them (``reloadWorkspaceSettings()``):
+    /// what ``workspaceSettings()`` reads.
+    package internal(set) var workspaceSettingsFiles = WorkspaceSettingsFiles()
+    /// How many reads of ``workspaceSettingsFiles`` began, and the latest one taken: an older read that ends
+    /// last does not replace a newer one.
+    @ObservationIgnored var workspaceSettingsReads = (began: 0, taken: 0)
     /// How many Workspace settings sheets of the project are open.
     ///
     /// The UI counts them as they show and close. An agent's save shows no notice while one is: the
@@ -167,6 +173,8 @@ package final class ProjectStore: Identifiable {
     /// Streams on the workspaces folder outside the project and on `<common dir>/worktrees` outside it,
     /// by normalized path.
     @ObservationIgnored var folderWatchTasks: [String: Task<Void, Never>] = [:]
+    /// Calls of ``updateFolderWatches()`` so far: only the last one to start changes the watches.
+    @ObservationIgnored var folderWatchUpdates = 0
     /// Leaves out the events of agents' copies and other worktrees inside the watched folders.
     @ObservationIgnored var watchFilter = WorktreeEventFilter()
     /// The worktrees as last read, for their gitdirs, locks and nesting.
@@ -583,8 +591,9 @@ package final class ProjectStore: Identifiable {
 
     /// Reads the repository state and starts watching the folder.
     func load() async {
+        await reloadWorkspaceSettings()
         await refreshRepository()
-        startWatching()
+        await startWatching()
         await tellMergeStashes()
         // Subagents of an earlier run are gone: their clean copies have nothing left to give.
         let copies = subagentCopies().map(\.copy)

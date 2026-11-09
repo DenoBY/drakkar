@@ -9,7 +9,12 @@ import Testing
 
 @Suite("GitWorktreeManager", .enabled(if: TempRepository.gitAvailable, "git is not installed"))
 struct WorktreeManagerTests {
-    let manager = GitWorktreeManager(git: TempRepository.client, runner: TempRepository.runner, shell: "/bin/sh")
+    let manager = GitWorktreeManager(
+        git: TempRepository.client,
+        workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+        runner: TempRepository.runner,
+        shell: "/bin/sh"
+    )
 
     /// A repository with one commit, its workspace layout under a root next to it, and empty preferences.
     private struct Project {
@@ -79,7 +84,7 @@ struct WorktreeManagerTests {
         let halfAdded = project.url.appending(path: ".git/worktrees/ws-9", directoryHint: .isDirectory)
         let (manager, url, layout) = (manager, project.url, project.layout)
         let named = Mutex<Task<String, any Error>?>(nil)
-        try await manager.addGate.run {
+        try await manager.disk.addGate.run {
             try FileManager.default.createDirectory(at: halfAdded, withIntermediateDirectories: true)
             let checkout = url.deletingLastPathComponent().appending(path: "ws-9/.git").path(percentEncoded: false)
             try Data("\(checkout)\n".utf8).write(to: halfAdded.appending(path: "gitdir"))
@@ -444,7 +449,7 @@ struct WorktreeManagerTests {
         try project.repo.write(".env", "SECRET=1\n")
         project.preferences.copyPaths = [".env", ".drakkar/workspace/"]
         #expect(
-            ProjectWorkspaceSettings.read(project: project.url, preferences: project.preferences).copy == [".env"]
+            ProjectWorkspaceSettings.onDisk(project: project.url, preferences: project.preferences).copy == [".env"]
         )
 
         let created = try await create(in: project)
@@ -744,7 +749,7 @@ struct WorktreeManagerTests {
     }
 
     private func approve(_ project: inout Project) throws {
-        let settings = ProjectWorkspaceSettings.read(project: project.url, preferences: project.preferences)
+        let settings = ProjectWorkspaceSettings.onDisk(project: project.url, preferences: project.preferences)
         guard case .repository(let commands) = settings.commandSource else {
             throw WorktreeError.notAWorkspace(project.url)
         }
@@ -1015,6 +1020,7 @@ struct WorktreeManagerTests {
         project.preferences.setupCommand = "true"
         let broken = GitWorktreeManager(
             git: TempRepository.client,
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
             runner: TempRepository.runner,
             shell: "/nonexistent/drakkar-shell"
         )
@@ -1071,7 +1077,12 @@ struct WorktreeManagerTests {
         var project = try await project()
         project.preferences.setupCommand = "npm run dev"
         let runner = EndlessSetupRunner(printing: "ready on :3000\n")
-        let running = GitWorktreeManager(git: TempRepository.client, runner: runner, shell: "/bin/sh")
+        let running = GitWorktreeManager(
+            git: TempRepository.client,
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            runner: runner,
+            shell: "/bin/sh"
+        )
         let (url, layout, preferences) = (project.url, project.layout, project.preferences)
         let task = Task {
             try await running.create(
@@ -1094,6 +1105,7 @@ struct WorktreeManagerTests {
         let printed = (1...3_000).map { "line \($0)\n" }.joined()
         let running = GitWorktreeManager(
             git: TempRepository.client,
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
             runner: EndlessSetupRunner(printing: printed, exit: 1),
             shell: "/bin/sh"
         )

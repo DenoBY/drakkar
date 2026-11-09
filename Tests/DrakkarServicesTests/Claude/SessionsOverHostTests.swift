@@ -47,7 +47,8 @@ struct SessionsOverHostTests {
                 identity: HostEngine.Identity(hostId: HostID(rawValue: "mac"), build: "test"),
                 platform: platform,
                 storage: .inMemory,
-                claude: home
+                claude: home,
+                agents: AgentRegistry([])
             )
             direct = ClaudeSessions(home: home, watcher: directWatcher, follower: directWatcher)
             client = HostClient(
@@ -159,7 +160,9 @@ struct SessionsOverHostTests {
         let rootPath = fixture.path(fixture.root)
         let text = String(repeating: "x", count: 4096)
         var lines = [Lines.user("u", "Hello", cwd: rootPath)]
-        lines += (0..<800).map { Lines.assistant("a\($0)", parent: $0 == 0 ? "u" : "a\($0 - 1)", "\($0) \(text)", cwd: rootPath) }
+        lines += (0..<800).map {
+            Lines.assistant("a\($0)", parent: $0 == 0 ? "u" : "a\($0 - 1)", "\($0) \(text)", cwd: rootPath)
+        }
         let file = try fixture.temp.write(lines.joined(separator: "\n") + "\n", to: "claude/projects/x/long.jsonl")
         let direct = try await fixture.direct.transcript(at: file)
         #expect(TranscriptLine.lines(from: [], to: direct).count > 1)

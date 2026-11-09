@@ -56,16 +56,20 @@ extension AppStore {
 
     /// The project that opens for a click on a banner while no project window is open: the last one opened whose
     /// folder is still there, `nil` when there is none.
-    package var projectToOpenForInbox: URL? {
-        knownProjects.lastOpenedFirst.first { folderExists($0.root) }?.root
+    package func projectToOpenForInbox() async -> URL? {
+        for project in knownProjects.lastOpenedFirst where await folderExists(project.root) {
+            return project.root
+        }
+        return nil
     }
 
     /// True when a request to show an Inbox item is sure to open: the first window shows a project, or a project
     /// can open for it.
     ///
     /// Without either the request would wait for a project with nothing on the screen.
-    package var canShowInbox: Bool {
-        windows.first?.selectedProject != nil || projectToOpenForInbox != nil
+    package func canShowInbox() async -> Bool {
+        if windows.first?.selectedProject != nil { return true }
+        return await projectToOpenForInbox() != nil
     }
 
     /// Group names in display order: the saved groups, then any only a project still names.
@@ -359,8 +363,8 @@ extension AppStore {
         services.agents
     }
 
-    /// True when a folder exists at `url`.
-    package func folderExists(_ url: URL) -> Bool {
-        services.files.kind(of: url) == .folder
+    /// True when a folder exists at `url`; false too when its machine cannot tell.
+    package func folderExists(_ url: URL) async -> Bool {
+        await services.files.isFolder(url) == true
     }
 }

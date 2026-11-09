@@ -99,7 +99,13 @@ final class AppScreensHarness {
         store = AppStore(
             services: StoreServices(
                 git: git,
-                worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
+                worktrees: homes.worktrees(
+                    git: git,
+                    workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
+                    maker: HostWorkspaceMaker(client: thisMac.client),
+                    runner: runner,
+                    shell: "/bin/zsh"
+                ),
                 adapters: AgentAdapterSet([
                     ClaudeAdapter(
                         locator: locator,
@@ -115,6 +121,7 @@ final class AppScreensHarness {
                 fileWatcher: watcher,
                 folderWatcher: HostFolderWatcher(client: thisMac.client),
                 files: ThisMacHost.fileProbe(of: thisMac.client),
+                workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
                 // Import reads only the harness's home: a variable pointing elsewhere would reach the user's settings.
                 environment: connections == nil ? ProcessInfo.processInfo.environment : [:],
                 inventory: homes.inventory(git: git),

@@ -4,28 +4,13 @@ import Foundation
 /// The folders of the workspaces of a folder of several repositories on disk: the links to the root's files,
 /// Drakkar's own copies in a folder without git and the folders of subagents' copies.
 extension GitWorktreeManager {
-    package func rootFileNames(_ root: URL, leaving: [URL], preferences: ProjectPreferences) async throws -> [String] {
-        let names = try RootFileLinks.linkedNames(root: root, leaving: leaving, agents: agents)
-        var info = stat()
-        guard !names.isEmpty, lstat(root.appending(path: ".git").path(percentEncoded: false), &info) == 0 else {
-            let settings = ProjectWorkspaceSettings.read(project: root, preferences: preferences, agents: agents)
-            let taken = PlainRootCopies(settings: settings, root: root, entries: names, agents: agents).taken
-            return names.filter { !taken.contains($0) }
-        }
-        // A file the root's repository does not ignore is its work, or in the workspace's worktree already.
-        let ignored = try await copier.ignored(names, in: root)
-        return names.filter { ignored.contains($0) || ignored.contains($0 + "/") }
-    }
-
     package func linkRootFiles(
         _ root: URL,
         into folder: URL,
         leaving: [URL],
         preferences: ProjectPreferences
     ) async throws -> [FailedCopy] {
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let names = try await rootFileNames(root, leaving: leaving, preferences: preferences)
-        return RootFileLinks.link(names, of: root, into: folder)
+        try await maker.linkRootFiles(root, into: folder, leaving: leaving, preferences: preferences)
     }
 
     package func unlinkRootFiles(_ root: URL, in folder: URL) async throws {

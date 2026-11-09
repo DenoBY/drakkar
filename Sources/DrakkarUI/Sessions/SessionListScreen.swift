@@ -23,8 +23,8 @@ final class SessionListScreen: Panel {
         let actions = SessionRowActions(
             view: { [weak store] row in store?.view(row.summary) },
             goToTab: { [weak store] row in store?.project.goToTab(of: row.liveness) },
-            continueSession: { [weak store] row in store?.continueSession(row) },
-            fork: { [weak store] row in store?.fork(row) },
+            continueSession: { [weak store] row in Task { await store?.continueSession(row) } },
+            fork: { [weak store] row in Task { await store?.fork(row) } },
             beginRename: { [weak store] row in store?.beginRename(row.id) },
             rename: { [weak store] row, title in
                 Task { await store?.rename(row.id, to: title) }

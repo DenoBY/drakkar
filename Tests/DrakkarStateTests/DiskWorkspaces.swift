@@ -3,22 +3,26 @@ import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarState
 
-/// `FileProbe` on the real disk.
-struct DiskFileProbe: FileProbe {
-    func kind(of url: URL) -> FileKind? {
-        var isFolder: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isFolder) else {
-            return nil
-        }
-        return isFolder.boolValue ? .folder : .file
+/// `FileProbe` on the real disk, as the host reads it; a test can act before an answer or make a path unknown.
+final class DiskFileProbe: FileProbe, Sendable {
+    /// Runs before each answer, with the path asked about: what changes there changes while the caller waits.
+    let beforeAnswer = Mutex<(@Sendable (URL) async -> Void)?>(nil)
+    /// The normalized paths the machine cannot tell of, as without a connection.
+    let unknown = Mutex<Set<String>>([])
+
+    func kind(of url: URL) async throws(FileProbeError) -> FileKind? {
+        if let hook = beforeAnswer.withLock({ $0 }) { await hook(url) }
+        if unknown.withLock({ $0.contains(PathKey.normalized(url)) }) { throw .unknown }
+        return DiskFiles.kind(of: url)
     }
 
     func nestedRepositories(in folder: URL) async -> [URL] {
-        SystemFileProbe.byName(NestedRepositories.firstLevel(in: folder))
+        HostFileProbe.byName(NestedRepositories.firstLevel(in: folder))
     }
 }
 
@@ -60,6 +64,8 @@ final class DiskWorkspaces {
     private let claude: ClaudeDoubles
     private let serviceRunner: any ProcessRunner
     private let fileWatcher: any FileWatcher
+    /// What the stores see of the disk.
+    let files = DiskFileProbe()
     /// Whether the stores reach git through this Mac's in-process host, as the app does, rather than directly.
     private let gitThroughHost: Bool
     /// What tells the app's port ledger which ports are in use, and the blocks it gives out.
@@ -159,6 +165,7 @@ final class DiskWorkspaces {
                 thisMac: gitThroughHost ? thisMac : nil
             )
             .watching(with: fileWatcher)
+            .probing(with: files)
             .following(self.flows)
             .worktrees(removals)
             .locating(with: locator)
@@ -198,7 +205,7 @@ final class DiskWorkspaces {
         let claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
         return StoreServices(
             git: client,
-            worktrees: GitWorktreeManager(git: client, runner: runner, shell: "/bin/sh", home: base),
+            worktrees: GitWorktreeManager(git: client, workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()), runner: runner, shell: "/bin/sh", home: base),
             adapters: AgentAdapterSet([
                 ClaudeAdapter(
                     locator: FakeLocator(),
@@ -213,6 +220,7 @@ final class DiskWorkspaces {
             fileWatcher: FakeWatcher(),
             folderWatcher: FakeWatcher(),
             files: DiskFileProbe(),
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
             environment: [:],
             inventory: GitWorktreeInventory(
                 git: client,
@@ -237,6 +245,7 @@ final class DiskWorkspaces {
         RemovalSpy(
             GitWorktreeManager(
                 git: CLIGitClient(runner: runner),
+                workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
                 runner: runner,
                 shell: "/bin/sh",
                 home: home,
@@ -283,6 +292,7 @@ final class DiskWorkspaces {
                 thisMac: gitThroughHost ? thisMac : nil
             )
             .watching(with: fileWatcher)
+            .probing(with: files)
             .following(flows)
             .worktrees(removals)
             .locating(with: locator)
@@ -601,6 +611,13 @@ private struct ClaudeDoubles {
 }
 
 extension StoreServices {
+    /// The services with `files` in place of theirs.
+    fileprivate func probing(with files: any FileProbe) -> StoreServices {
+        var services = self
+        services.files = files
+        return services
+    }
+
     /// The services with `watcher` in place of theirs.
     fileprivate func watching(with watcher: any FileWatcher) -> StoreServices {
         var services = self

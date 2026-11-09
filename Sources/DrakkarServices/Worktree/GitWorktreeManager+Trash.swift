@@ -174,9 +174,7 @@ extension GitWorktreeManager {
     /// Records in the worktree's marker that it came back from the trash.
     private func noteCameBack(_ path: URL) async {
         do {
-            guard var marker = try await markers.read(in: path) else { return }
-            marker.cameBackFromTrash = true
-            try await markers.write(marker, in: path)
+            try await maker.changeMarker(of: path, .cameBackFromTrash)
         } catch {
             Self.trashLog.error("Marking a restored worktree failed: \(String(describing: error), privacy: .private)")
         }

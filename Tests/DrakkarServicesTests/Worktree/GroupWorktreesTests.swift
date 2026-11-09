@@ -11,7 +11,12 @@ import Testing
     .enabled(if: TempRepository.gitAvailable, "git is not installed")
 )
 struct GroupWorktreesTests {
-    let manager = GitWorktreeManager(git: TempRepository.client, runner: TempRepository.runner, shell: "/bin/sh")
+    let manager = GitWorktreeManager(
+        git: TempRepository.client,
+        workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+        runner: TempRepository.runner,
+        shell: "/bin/sh"
+    )
 
     /// A folder holding `api`, `web` and `docs`, each a repository with one commit, and files of its own;
     /// workspaces go to a location beside it.
@@ -79,7 +84,8 @@ struct GroupWorktreesTests {
             layout: try await manager.groupLayout(for: root.url, isRepository: isRepository, settings: root.settings),
             rootPreferences: rootPreferences,
             projects: projects,
-            allProjects: (isRepository ? [root.url] : []) + SystemFileProbe.byName(NestedRepositories.firstLevel(in: root.url))
+            allProjects: (isRepository ? [root.url] : [])
+                + HostFileProbe.byName(NestedRepositories.firstLevel(in: root.url))
         )
     }
 
@@ -558,7 +564,7 @@ struct GroupWorktreesTests {
         )
         #expect(await AgentFilesSync(git: TempRepository.client).record(of: folder)?.roots.contains("notes") == true)
         #expect(
-            try await manager.rootFileNames(
+            try await manager.disk.rootFileNames(
                 root.url,
                 leaving: options.allProjects + [root.location],
                 preferences: options.rootPreferences

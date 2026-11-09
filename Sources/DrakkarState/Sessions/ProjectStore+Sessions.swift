@@ -81,16 +81,19 @@ extension ProjectStore {
     ///
     /// A session of a workspace whose tab is open joins that tab as a split, since a workspace has
     /// one tab; any other gets a tab of its own.
-    package func reopen(_ session: SessionSummary, as reopen: SessionReopen) {
+    package func reopen(_ session: SessionSummary, as reopen: SessionReopen) async {
         let start: AgentStart =
             switch reopen {
             case .continuing: .resume(sessionID: session.id)
             case .fork: .fork(sessionID: session.id, newSessionID: UUID())
             }
         // The agent finds a session by the folder it was started in, so the pane starts there;
-        // the copy's own folder only when that one is gone.
+        // the copy's own folder only when that one is gone, or its machine cannot tell.
+        let isThere = await services.files.isFolder(session.cwd) == true
+        // Re-check after await: the project may have closed; what follows is read as it is now.
+        guard !isClosed else { return }
         func folder(or fallback: URL) -> URL {
-            services.files.kind(of: session.cwd) == .folder ? session.cwd : fallback
+            isThere ? session.cwd : fallback
         }
         switch place(of: session) {
         case .workspace(_, let path):

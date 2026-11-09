@@ -258,7 +258,7 @@ extension ProjectStore {
             )
         }
         // It is back, or never went: its agents stay, stopped.
-        app.restoreRetiredTabs(batch: batch, in: [child.path])
+        await app.restoreRetiredTabs(batch: batch, in: [child.path])
     }
 
     /// Reads `merged` again as Delete would and returns the steps that remove it, `nil` when it changed

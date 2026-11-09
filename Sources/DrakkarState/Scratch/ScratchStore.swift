@@ -313,7 +313,10 @@ package final class ScratchStore {
                 startFailure = .notConnected
                 return
             }
-            start(target)
+            let isReady = await folderIsReady(target.folder)
+            // Re-check after await: a newer request may have replaced this one.
+            guard preparingID == id else { return }
+            start(target, folderIsReady: isReady)
         }
     }
 
@@ -373,11 +376,12 @@ package final class ScratchStore {
             ?? URL(filePath: setting, directoryHint: .isDirectory)
     }
 
-    private func start(_ target: ScratchTarget) {
+    /// Starts the agent of `target` once its folder is ready; `folderIsReady` `nil` when its machine could not tell.
+    private func start(_ target: ScratchTarget, folderIsReady: Bool?) {
         preparingID = nil
         if let empty = target.replacedEmptySession { forget(empty) }
-        guard folderIsReady(target.folder) else {
-            startFailure = .folderNotFound(target.folder)
+        guard folderIsReady == true else {
+            startFailure = folderIsReady == nil ? .notConnected : .folderNotFound(target.folder)
             // The agent it replaced may have left a session nothing can resume.
             app?.scheduleSave()
             return
@@ -398,9 +402,13 @@ package final class ScratchStore {
         app?.scheduleSave()
     }
 
-    /// True when `folder` is there, the default one made if needed.
-    private func folderIsReady(_ folder: URL) -> Bool {
-        if services.files.kind(of: folder) == .folder { return true }
+    /// True when `folder` is there, the default one made if needed; `nil` when its machine cannot tell.
+    private func folderIsReady(_ folder: URL) async -> Bool? {
+        switch await services.files.isFolder(folder) {
+        case true?: return true
+        case nil: return nil
+        case false?: break
+        }
         guard PathKey.normalized(folder) == PathKey.normalized(defaultFolder) else { return false }
         do {
             try services.createFolder(folder)

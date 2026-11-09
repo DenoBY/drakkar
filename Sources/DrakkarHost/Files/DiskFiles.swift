@@ -69,6 +69,14 @@ package struct DiskFiles: ProjectFiles, FileReader {
     }
 
     /// What `stat` says of the file a path stands for, its links followed; `nil` when there is none.
+    /// What is at `url`, links followed, as `FileManager.fileExists(atPath:isDirectory:)` tells it: `nil` when
+    /// nothing can be found there.
+    package static func kind(of url: URL) -> FileKind? {
+        var info = stat()
+        guard stat(url.path(percentEncoded: false), &info) == 0 else { return nil }
+        return info.st_mode & S_IFMT == S_IFDIR ? .folder : .file
+    }
+
     private func status(of file: URL) throws -> stat? {
         var info = stat()
         guard stat(file.path(percentEncoded: false), &info) != 0 else { return info }

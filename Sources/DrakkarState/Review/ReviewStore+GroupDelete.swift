@@ -219,10 +219,10 @@ extension ReviewStore {
         }
         // The members first: the root makes records from the markers they list.
         for store in project.members + [project] { await store.refreshGit() }
-        project.syncGroupModels()
+        await project.syncGroupModels()
         notice = notice ?? firstProblem ?? Self.deletedNotice(facts, folderStays: folderStays, batch: batch, app: app)
         // A folder that stayed keeps its agents, stopped.
-        app.restoreRetiredTabs(batch: batch, in: worktrees)
+        await app.restoreRetiredTabs(batch: batch, in: worktrees)
     }
 
     /// Keeps the record of a workspace whose folder stayed with the projects that did not go: it is still

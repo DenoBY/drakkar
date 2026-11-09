@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import os
@@ -26,7 +27,14 @@ extension AppStore {
         let member = place.project.members.first { $0.project.root.lastPathComponent == request.copy.lastPathComponent }
         let root = (member ?? place.project).project.root
         let preferences = preferences(for: root)
-        let settings = ProjectWorkspaceSettings.read(project: root, preferences: preferences, agents: services.agents)
+        let settings: ProjectWorkspaceSettings
+        do {
+            let files = try await services.workspaceSettings.files(of: root, copyListFiles: services.agents.copyListFiles)
+            settings = ProjectWorkspaceSettings.read(files, preferences: preferences, agents: services.agents)
+        } catch {
+            Self.agentCopyLog.error("No copy list for \(copy, privacy: .private): \(String(describing: error))")
+            return false
+        }
         do {
             // An empty list still copies the workspace's `.drakkar/workspace/`.
             let result = try await services.workspaceFiles.copyIntoAgentCopy(

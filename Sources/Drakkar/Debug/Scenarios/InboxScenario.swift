@@ -1486,11 +1486,8 @@ enum InboxScenario {
         } expect: {
             let window = try s.found(s.app.store.windows.first, "a project window")
             let project = try s.found(window.selectedProject, "the project in it")
-            try ScenarioCheckFailure.requireEqual(
-                project.project.root,
-                s.app.store.projectToOpenForInbox,
-                "the last project opened"
-            )
+            let last = await s.app.store.projectToOpenForInbox()
+            try ScenarioCheckFailure.requireEqual(project.project.root, last, "the last project opened")
             try s.check(project.isInboxOpen, "the Inbox open", got: "closed")
             try ScenarioCheckFailure.requireEqual(run.inbox.selectedID, item.id, "the record selected")
             try s.check(run.inbox.itemToShow == nil, "the request handled", got: "still waiting")

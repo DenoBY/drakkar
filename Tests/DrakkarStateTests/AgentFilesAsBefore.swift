@@ -1,7 +1,9 @@
-import DrakkarHost
+import DrakkarHostDarwin
+import DrakkarModel
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 extension DiskWorkspaces {
@@ -17,7 +19,13 @@ extension DiskWorkspaces {
             }
         }
         let files = ClaudeAgent.files
-        await AgentFileCopies.provide(from: base, into: copy, roots: files.roots, files: files, runner: runner)
+        await AgentFileCopies.provide(
+            from: base,
+            into: copy,
+            roots: files.roots,
+            files: files,
+            platform: DarwinPlatform(processes: runner)
+        )
         let sync = AgentFilesSync(git: CLIGitClient(runner: runner))
         #expect(await sync.record(of: copy) != nil)
     }

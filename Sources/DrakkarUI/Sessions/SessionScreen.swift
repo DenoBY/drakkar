@@ -304,7 +304,8 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
     // MARK: - Actions
 
     private func fork() {
-        store.fork(store.row(of: viewer.summary))
+        let row = store.row(of: viewer.summary)
+        Task { await store.fork(row) }
     }
 
     /// Where Continue resumes when not in the session's own folder: the main checkout for a removed workspace.
@@ -318,7 +319,7 @@ final class SessionScreen: Panel, TranscriptViewDelegate, NSTextFieldDelegate {
         if case .inTab = row.liveness {
             store.project.goToTab(of: row.liveness)
         } else {
-            store.continueSession(row)
+            Task { await store.continueSession(row) }
         }
     }
 

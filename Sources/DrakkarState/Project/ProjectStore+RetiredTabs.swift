@@ -136,10 +136,12 @@ extension ProjectStore {
         // Re-check after await: the tab may have closed, this pane resumed already, or the folder gone.
         guard pane.retirement == retirement, let tab = tab(of: pane) else { return }
         let folder = resumeFolder(of: tab, after: retirement)
-        guard services.files.kind(of: folder) == .folder else {
-            notice = .failure(title: "Not resumed", detail: "The folder to resume in is gone.")
+        if let problem = await problem(ofResumeFolder: folder) {
+            notice = .failure(title: "Not resumed", detail: problem)
             return
         }
+        // Re-check after await: the tab may have closed, or this pane resumed already.
+        guard pane.retirement == retirement, self.tab(of: pane) === tab else { return }
         let title = title(of: tab)
         pane.retirement = nil
         pane.directory = folder
@@ -165,6 +167,15 @@ extension ProjectStore {
 
     /// The folder a retired agent of `tab` resumes in: the one another agent of the tab resumed in, the
     /// parent workspace its copy merged into while that is listed, else the main checkout.
+    /// Why the agent cannot resume in `folder`: it is gone, or its machine cannot tell; `nil` when it is there.
+    private func problem(ofResumeFolder folder: URL) async -> String? {
+        switch await services.files.isFolder(folder) {
+        case true?: nil
+        case false?: "The folder to resume in is gone."
+        case nil: "Not connected — couldn't find the folder to resume in. Try again."
+        }
+    }
+
     private func resumeFolder(of tab: TabModel, after retirement: PaneRetirement) -> URL {
         if tab.orderedPanes.contains(where: { $0.retirement == nil }), let resumed = workspace(at: tab.workspacePath) {
             return resumed.path
@@ -178,9 +189,13 @@ extension ProjectStore {
 extension AppStore {
     /// Gives back the agents the removal `batch` retired in those of `folders` that are on disk: the
     /// removal stopped before them, or Undo brought them back.
-    func restoreRetiredTabs(batch: UUID, in folders: [URL]) {
-        let present = Set(folders.filter { services.files.kind(of: $0) == .folder }.map(PathKey.normalized))
+    func restoreRetiredTabs(batch: UUID, in folders: [URL]) async {
+        var present: Set<String> = []
+        for folder in folders where await services.files.isFolder(folder) == true {
+            present.insert(PathKey.normalized(folder))
+        }
         guard !present.isEmpty else { return }
+        // Re-check after await: the projects are taken as they are now.
         for project in projects {
             project.restoreRetiredTabs(batch: batch, at: present)
         }

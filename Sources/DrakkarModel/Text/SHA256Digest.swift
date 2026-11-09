@@ -45,16 +45,89 @@ package enum SHA256Digest {
         var digest: [UInt8] = []
         digest.reserveCapacity(32)
         for word in state {
-            for shift in stride(from: 24, through: 0, by: -8) { digest.append(UInt8(truncatingIfNeeded: word >> shift)) }
+            for shift in stride(from: 24, through: 0, by: -8) {
+                digest.append(UInt8(truncatingIfNeeded: word >> shift))
+            }
         }
         return digest
     }
 
-    private static func compress(_ block: UnsafeRawBufferPointer, _ state: inout [UInt32], _ w: inout [UInt32]) {
+    /// A digest fed in pieces, for bytes too many to hold at once, such as a folder's files.
+    package struct Hasher: Sendable {
+        private var state = SHA256Digest.initialState
+        private var pending: [UInt8] = []
+        private var length: UInt64 = 0
+        private var schedule = [UInt32](repeating: 0, count: 64)
+
+        package init() {}
+
+        /// Adds `bytes` to what is hashed.
+        package mutating func update<Bytes: Sequence>(_ bytes: Bytes) where Bytes.Element == UInt8 {
+            pending.append(contentsOf: bytes)
+            var offset = 0
+            var state = state
+            var schedule = schedule
+            pending.withUnsafeBytes { buffer in
+                while offset + 64 <= buffer.count {
+                    SHA256Digest.compress(
+                        UnsafeRawBufferPointer(rebasing: buffer[offset..<offset + 64]),
+                        &state,
+                        &schedule
+                    )
+                    offset += 64
+                }
+            }
+            self.state = state
+            self.schedule = schedule
+            length &+= UInt64(offset)
+            pending.removeFirst(offset)
+        }
+
+        /// Returns the digest in lowercase hex; the hasher is spent.
+        package consuming func finalizeHex() -> String {
+            var hex = ""
+            hex.reserveCapacity(64)
+            for byte in finalize() {
+                hex.append(SHA256Digest.hexDigits[Int(byte >> 4)])
+                hex.append(SHA256Digest.hexDigits[Int(byte & 0x0f)])
+            }
+            return hex
+        }
+
+        /// Returns the 32 bytes of the digest; the hasher is spent.
+        package consuming func finalize() -> [UInt8] {
+            let bits = (length &+ UInt64(pending.count)) &* 8
+            var tail = pending + [0x80]
+            while tail.count % 64 != 56 { tail.append(0) }
+            for index in (0..<8).reversed() { tail.append(UInt8(truncatingIfNeeded: bits >> (8 * UInt64(index)))) }
+            var state = state
+            var schedule = schedule
+            tail.withUnsafeBytes { buffer in
+                for offset in stride(from: 0, to: buffer.count, by: 64) {
+                    SHA256Digest.compress(
+                        UnsafeRawBufferPointer(rebasing: buffer[offset..<offset + 64]),
+                        &state,
+                        &schedule
+                    )
+                }
+            }
+            var digest: [UInt8] = []
+            digest.reserveCapacity(32)
+            for word in state {
+                for shift in stride(from: 24, through: 0, by: -8) {
+                    digest.append(UInt8(truncatingIfNeeded: word >> shift))
+                }
+            }
+            return digest
+        }
+    }
+
+    fileprivate static func compress(_ block: UnsafeRawBufferPointer, _ state: inout [UInt32], _ w: inout [UInt32]) {
         for index in 0..<16 {
             let at = index * 4
             w[index] =
-                UInt32(block[at]) << 24 | UInt32(block[at + 1]) << 16 | UInt32(block[at + 2]) << 8 | UInt32(block[at + 3])
+                UInt32(block[at]) << 24 | UInt32(block[at + 1]) << 16 | UInt32(block[at + 2]) << 8
+                | UInt32(block[at + 3])
         }
         for index in 16..<64 {
             let s0 = rotate(w[index - 15], 7) ^ rotate(w[index - 15], 18) ^ (w[index - 15] >> 3)
@@ -99,9 +172,9 @@ package enum SHA256Digest {
         (value >> count) | (value << (32 - count))
     }
 
-    private static let hexDigits = Array("0123456789abcdef")
+    fileprivate static let hexDigits = Array("0123456789abcdef")
 
-    private static let initialState: [UInt32] = [
+    fileprivate static let initialState: [UInt32] = [
         0x6a09_e667, 0xbb67_ae85, 0x3c6e_f372, 0xa54f_f53a, 0x510e_527f, 0x9b05_688c, 0x1f83_d9ab, 0x5be0_cd19,
     ]
 

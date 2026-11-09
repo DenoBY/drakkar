@@ -18,9 +18,9 @@ struct NestedRepositoriesTests {
         try folder.write("notes/todo.md", "x\n")
         try folder.write("README.md", "x\n")
         try await TempRepository.git(["init", "--quiet", "tools/deep"], in: folder.url)
-        let found = SystemFileProbe.byName(NestedRepositories.firstLevel(in: folder.url))
+        let found = HostFileProbe.byName(NestedRepositories.firstLevel(in: folder.url))
         #expect(found.map(\.lastPathComponent) == ["api", "infra", "web"])
-        let probe = SystemFileProbe { NestedRepositories.firstLevel(in: $0) }
+        let probe = HostFileProbe { DiskFiles.kind(of: $0) } nestedRepositories: { NestedRepositories.firstLevel(in: $0) }
         #expect(await probe.nestedRepositories(in: folder.url) == found)
     }
 

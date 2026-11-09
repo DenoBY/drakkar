@@ -215,6 +215,7 @@ extension WorkspaceSettingsTests {
         let harness = Harness(root: root)
         let project = try await allowedProject(harness)
         try write(".drakkar/workspace/setup.sh", "echo two\n", in: root)
+        await project.reloadWorkspaceSettings()
         var settings = project.workspaceSettings()
         #expect(settings.changedScripts == [".drakkar/workspace/setup.sh"] && !settings.isApproved)
         #expect(settings.pending?.removals == [.teardown] && !settings.runsWithoutAsking)
