@@ -82,11 +82,22 @@ package enum SessionProcess {
             logger.error("session \(id): \(error)")
             return 1
         }
+        // Listening before it has its name, as the daemon's socket does: between bind and listen a daemon that dials
+        // it is refused, takes it for a socket nobody listens on and removes it, and the session is never met.
+        let draft = String(socket.dropLast(".sock".count)) + ".new"
+        unlink(draft)
         let server: UnixSocketServer
         do {
-            server = try await UnixSocketServer.listen(at: socket)
+            server = try await UnixSocketServer.listen(at: draft)
         } catch {
             logger.error("session \(id): \(error)")
+            kill(-programPid, SIGHUP)
+            return 1
+        }
+        guard rename(draft, socket) == 0 else {
+            logger.error("session \(id): \(SystemError("rename", path: socket))")
+            await server.close()
+            unlink(draft)
             kill(-programPid, SIGHUP)
             return 1
         }
