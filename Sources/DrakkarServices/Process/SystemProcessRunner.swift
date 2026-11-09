@@ -38,6 +38,7 @@ package struct SystemProcessRunner: ProcessRunner {
                 !request.removedEnvironment.contains($0.key)
             }
             guard let executable = Self.resolve(request.executable, searchPath: environment["PATH"]) else {
+                request.streamedInput?.end()
                 continuation.finish(throwing: ProcessError.executableNotFound(request.executable))
                 return
             }
@@ -45,6 +46,7 @@ package struct SystemProcessRunner: ProcessRunner {
             do {
                 script = try request.script.map(ScriptFile.write)
             } catch {
+                request.streamedInput?.end()
                 continuation.finish(
                     throwing: ProcessError.launchFailed(executable: request.executable, reason: "\(error)")
                 )
@@ -59,7 +61,7 @@ package struct SystemProcessRunner: ProcessRunner {
             }
             let stdout = Pipe()
             let stderr = Pipe()
-            let stdin = request.input.map { _ in Pipe() }
+            let stdin = request.input != nil || request.streamedInput != nil ? Pipe() : nil
             process.standardOutput = stdout
             process.standardError = stderr
             process.standardInput = stdin ?? FileHandle.nullDevice
@@ -69,7 +71,8 @@ package struct SystemProcessRunner: ProcessRunner {
                 pipes: [stdout.fileHandleForReading, stderr.fileHandleForReading],
                 continuation: continuation,
                 name: request.executable,
-                script: script
+                script: script,
+                input: request.streamedInput
             )
             stdout.fileHandleForReading.readabilityHandler = { handle in run.read(handle, as: ProcessEvent.stdout) }
             stderr.fileHandleForReading.readabilityHandler = { handle in run.read(handle, as: ProcessEvent.stderr) }
@@ -100,6 +103,9 @@ package struct SystemProcessRunner: ProcessRunner {
             if let stdin, let input = request.input {
                 Self.write(input, to: stdin.fileHandleForWriting)
             }
+            if let stdin, let input = request.streamedInput {
+                Self.pump(input, to: stdin.fileHandleForWriting)
+            }
             if let timeout = request.timeout {
                 // Weak: a finished run must not stay in memory until a long timeout fires.
                 DispatchQueue.processDeadlines.asyncAfter(deadline: .now() + timeout.timeInterval) { [weak run] in
@@ -122,6 +128,27 @@ package struct SystemProcessRunner: ProcessRunner {
             // The process may close stdin early; that is its choice, not a failure of the run.
             try? handle.write(contentsOf: data)
             try? handle.close()
+        }
+    }
+
+    /// Writes what the caller writes to a running program's stdin, in order, on a serial queue of its own, as
+    /// ``write(_:to:)`` does, and closes it once the input is closed or ended.
+    private static func pump(_ input: ProcessInput, to handle: FileHandle) {
+        // A program that exits without reading stdin must not kill the app with SIGPIPE.
+        _ = fcntl(handle.fileDescriptor, F_SETNOSIGPIPE, 1)
+        let queue = DispatchQueue(label: "dev.drakkar.process-input", qos: .userInitiated)
+        Task {
+            while let piece = await input.next() {
+                await withCheckedContinuation { written in
+                    queue.async {
+                        // A program that closed stdin is gone or done reading; its end comes on its own.
+                        try? handle.write(contentsOf: piece.bytes)
+                        written.resume()
+                    }
+                }
+                piece.done()
+            }
+            queue.async { try? handle.close() }
         }
     }
 
@@ -187,6 +214,8 @@ private final class RunningProcess: Sendable {
     /// The request's script file, removed before the run ends: the caller may look for it as soon as
     /// the stream is over.
     private let script: URL?
+    /// The stdin the caller writes as the program runs, ended with the run.
+    private let input: ProcessInput?
     private let state: Mutex<State>
 
     /// The longest a run waits after the exit for pipes that keep bringing data: a grandchild
@@ -198,13 +227,15 @@ private final class RunningProcess: Sendable {
         pipes: [FileHandle],
         continuation: AsyncThrowingStream<ProcessEvent, any Error>.Continuation,
         name: String,
-        script: URL?
+        script: URL?,
+        input: ProcessInput?
     ) {
         self.process = process
         self.pipes = pipes
         self.continuation = continuation
         self.name = name
         self.script = script
+        self.input = input
         self.state = Mutex(State(openPipes: Set(pipes.map(\.fileDescriptor))))
     }
 
@@ -279,6 +310,7 @@ private final class RunningProcess: Sendable {
         // Breaks the process → handler → self cycle, which would keep the pipes open.
         process.terminationHandler = nil
         if let script { ScriptFile.remove(script) }
+        input?.end()
         continuation.finish(
             throwing: ProcessError.launchFailed(executable: name, reason: error.localizedDescription)
         )
@@ -328,6 +360,7 @@ private final class RunningProcess: Sendable {
         // Breaks the process → handler → self cycle.
         process.terminationHandler = nil
         if let script { ScriptFile.remove(script) }
+        input?.end()
         if outcome.timedOut {
             continuation.finish(throwing: ProcessError.timedOut(executable: name))
         } else {

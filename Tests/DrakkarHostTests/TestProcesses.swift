@@ -60,7 +60,7 @@ struct TestProcesses: ProcessRunner {
             let output = Pipe()
             let errors = Pipe()
             // A pipe for input only when there is some: each one holds two descriptors.
-            let input = request.input == nil ? nil : Pipe()
+            let input = request.input == nil && request.streamedInput == nil ? nil : Pipe()
             process.standardOutput = output
             process.standardError = errors
             process.standardInput = input ?? FileHandle.nullDevice
@@ -71,17 +71,13 @@ struct TestProcesses: ProcessRunner {
             do {
                 try process.run()
             } catch {
+                request.streamedInput?.end()
                 continuation.finish(
                     throwing: ProcessError.launchFailed(executable: request.executable, reason: "\(error)")
                 )
                 return
             }
-            if let bytes = request.input, let input {
-                Thread.detachNewThread {
-                    input.fileHandleForWriting.write(bytes)
-                    try? input.fileHandleForWriting.close()
-                }
-            }
+            if let input { feed(request, to: input.fileHandleForWriting) }
             // Each pipe has its own reader: a full one would stall the process. stdout goes on as it comes, so a
             // caller that stops reading stops the program, as the app's runner does.
             let collected = Collected()
@@ -97,6 +93,7 @@ struct TestProcesses: ProcessRunner {
                     try? handle.close()
                     guard collected.add(bytes, isOutput: isOutput) else { return }
                     running.waitUntilExit()
+                    request.streamedInput?.end()
                     let stderr = collected.both.1
                     if !stderr.isEmpty { continuation.yield(.stderr(stderr)) }
                     continuation.yield(.exited(running.terminationStatus))
@@ -104,6 +101,37 @@ struct TestProcesses: ProcessRunner {
                 }
             }
         }
+    }
+}
+
+/// Writes the request's stdin and closes it: its bytes at once, or what the caller writes as the program runs, a
+/// thread a write, until the input ends.
+private func feed(_ request: ProcessRequest, to handle: FileHandle) {
+    if let bytes = request.input {
+        Thread.detachNewThread {
+            handle.write(bytes)
+            try? handle.close()
+        }
+        return
+    }
+    guard let input = request.streamedInput else { return }
+    #if canImport(Darwin)
+        // A program that exits without reading stdin must not kill the tests with SIGPIPE.
+        _ = fcntl(handle.fileDescriptor, F_SETNOSIGPIPE, 1)
+    #else
+        signal(SIGPIPE, SIG_IGN)
+    #endif
+    Task {
+        while let piece = await input.next() {
+            await withCheckedContinuation { written in
+                Thread.detachNewThread {
+                    try? handle.write(contentsOf: piece.bytes)
+                    written.resume()
+                }
+            }
+            piece.done()
+        }
+        try? handle.close()
     }
 }
 

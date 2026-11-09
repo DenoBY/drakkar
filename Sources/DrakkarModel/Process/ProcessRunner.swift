@@ -29,6 +29,9 @@ package struct ProcessRequest: Sendable, Hashable {
     package var stopsProcessGroup = false
     /// Bytes written to stdin before it is closed, `nil` for `/dev/null`.
     package var input: Data?
+    /// stdin its caller writes while the program runs, such as a language server's, in place of ``input``; the
+    /// runner ends it once the program is gone.
+    package var streamedInput: ProcessInput?
     /// Time limit after which the process is terminated, `nil` for none.
     package var timeout: Duration?
     /// Time between SIGTERM and SIGKILL when the run is cancelled or times out.

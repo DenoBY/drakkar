@@ -38,6 +38,7 @@ package struct SpawnRunner: ProcessRunner {
         into continuation: AsyncThrowingStream<ProcessEvent, any Error>.Continuation
     ) async {
         guard let program = executable(request.executable) else {
+            request.streamedInput?.end()
             continuation.finish(throwing: ProcessError.executableNotFound(request.executable))
             return
         }
@@ -45,6 +46,7 @@ package struct SpawnRunner: ProcessRunner {
         var scriptFile: String?
         if let script = request.script {
             guard let file = writeScript(script) else {
+                request.streamedInput?.end()
                 continuation.finish(throwing: ProcessError.launchFailed(executable: program, reason: "no script file"))
                 return
             }
@@ -52,8 +54,10 @@ package struct SpawnRunner: ProcessRunner {
             arguments.append(file)
         }
         defer { if let scriptFile { unlink(scriptFile) } }
-        let input = request.input == nil ? nil : Pipe()
-        guard let output = Pipe(), let errors = Pipe(), request.input == nil || input != nil else {
+        let wantsInput = request.input != nil || request.streamedInput != nil
+        let input = wantsInput ? Pipe() : nil
+        guard let output = Pipe(), let errors = Pipe(), !wantsInput || input != nil else {
+            request.streamedInput?.end()
             continuation.finish(throwing: ProcessError.launchFailed(executable: program, reason: "no pipe"))
             return
         }
@@ -68,20 +72,15 @@ package struct SpawnRunner: ProcessRunner {
             pid = try Spawn.start(arguments, environment: environment(of: request), options: options)
         } catch {
             for pipe in [output, errors] + (input.map { [$0] } ?? []) { pipe.closeBoth() }
+            request.streamedInput?.end()
             continuation.finish(throwing: ProcessError.launchFailed(executable: program, reason: "\(error)"))
             return
         }
         output.closeWrite()
         errors.closeWrite()
-        input?.closeRead()
-        if let input, let bytes = request.input {
-            let descriptor = input.write
-            Task {
-                _ = await BlockingThread.run {
-                    POSIX.writeAll(descriptor, Array(bytes))
-                    POSIX.closeDescriptor(descriptor)
-                }
-            }
+        if let input {
+            input.closeRead()
+            feed(request, to: input.write)
         }
         let exited = ExitFlag()
         let readers = [
@@ -102,6 +101,7 @@ package struct SpawnRunner: ProcessRunner {
             Task { await stopper.stop(timedOut: false) }
         }
         timer?.cancel()
+        request.streamedInput?.end()
         await stopper.exited()
         exited.raise()
         for reader in readers {
@@ -115,6 +115,31 @@ package struct SpawnRunner: ProcessRunner {
         }
         continuation.yield(.exited(status))
         continuation.finish()
+    }
+
+    /// Writes the request's stdin to the pipe on a thread of its own and closes it: its bytes at once, or what the
+    /// caller writes as the program runs, in order, until the input is closed or ended.
+    private static func feed(_ request: ProcessRequest, to descriptor: Int32) {
+        if let bytes = request.input {
+            Task {
+                _ = await BlockingThread.run {
+                    POSIX.writeAll(descriptor, Array(bytes))
+                    POSIX.closeDescriptor(descriptor)
+                }
+            }
+            return
+        }
+        guard let input = request.streamedInput else { return }
+        Task {
+            let lane = BlockingLane()
+            while let piece = await input.next() {
+                // A program that closed stdin is gone or done reading; its end comes on its own.
+                _ = await lane.run { POSIX.writeAll(descriptor, piece.bytes) }
+                piece.done()
+            }
+            await lane.shutDown()
+            POSIX.closeDescriptor(descriptor)
+        }
     }
 
     /// Reads a pipe to its end, or until the program exited and nothing came for ``drainWait``.
