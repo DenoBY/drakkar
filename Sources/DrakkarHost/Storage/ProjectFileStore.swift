@@ -47,8 +47,16 @@ actor ProjectFileStore<Content: ProjectFileContent> {
         contents[project] = content
         // What an older layout became is written at once: read again, it could become something else, such as a
         // replica of another id. The older file stays beside it.
-        if let older, keep(older, of: project) { write(content, of: project) }
+        // One not written stays as it is for this run.
+        if let older, !keep(older, of: project) || !write(content, of: project) { keptFiles.insert(project) }
         return content
+    }
+
+    /// True when what is kept for `project` goes to its file, or the store keeps everything in memory: false for a
+    /// file this run does not write, unreadable, of a newer Drakkar or of an older layout not kept.
+    func writes(_ project: String) -> Bool {
+        _ = content(of: project)
+        return folder == nil || !keptFiles.contains(project)
     }
 
     /// Changes what is kept for `project` and writes it.
@@ -121,19 +129,29 @@ actor ProjectFileStore<Content: ProjectFileContent> {
         }
     }
 
-    private func write(_ content: Content, of project: String) {
-        guard let file = file(of: project), !keptFiles.contains(project) else { return }
+    /// Writes what is kept for `project` to its file.
+    ///
+    /// - Returns: False when it was not written.
+    @discardableResult
+    private func write(_ content: Content, of project: String) -> Bool {
+        guard let file = file(of: project), !keptFiles.contains(project) else { return false }
         do throws(StoredFile.Failure) {
-            if content.isEmpty { return try StoredFile.remove(file) }
+            if content.isEmpty {
+                try StoredFile.remove(file)
+                return true
+            }
             let data: Data
             do {
                 data = try StoredFile.encode(content)
             } catch {
-                return log.error("\(Content.name) not written: it does not encode")
+                log.error("\(Content.name) not written: it does not encode")
+                return false
             }
             try StoredFile.write(data, to: file)
+            return true
         } catch {
             log.error("\(Content.name) not written", detail: error.reason)
+            return false
         }
     }
 
@@ -156,8 +174,8 @@ actor ProjectFileStore<Content: ProjectFileContent> {
 
 /// What a project's file in `backlog/` holds: the machine's replica of the project's backlog.
 ///
-/// A file of version 1 held the backlog alone; read, it becomes the tasks of a new replica, written as version 2 with
-/// the next change.
+/// A file of version 1 held the backlog alone; read, it becomes the tasks of a new replica, written as version 2 at
+/// once, the old file kept beside it as `<name>.v1.json`.
 struct BacklogFile: ProjectFileContent {
     static let currentVersion = 2
     static let name = "Backlog"

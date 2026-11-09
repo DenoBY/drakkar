@@ -119,6 +119,8 @@ actor PreferencesStore {
     private let replicas: ProjectFileStore<PreferencesReplicaFile>
     private var entries: [ProjectPreferences]?
     private var lastSave: Task<Void, Never>?
+    /// The last call that touches entries and replicas, which the next waits for (``inTurn(_:)``).
+    private var turn: Task<Void, Never>?
 
     /// - Parameters:
     ///   - backing: Where the preferences are kept.
@@ -158,56 +160,90 @@ actor PreferencesStore {
     ///
     /// - Throws: When the changed entry does not decode.
     func apply(_ change: ProjectPreferencesChange) async throws {
-        let project = key(of: change.root)
-        await seedReplica(of: change.root)
-        try await save(change)
-        let entry = entry(of: project) ?? ProjectPreferences(root: change.root)
-        let named = Array(change.values.keys) + change.removed
-        let now = HybridClock.millis(of: Date())
-        await replicas.change(project) { file in
-            var file = file
-            file.replica.record(entry, keys: named, now: now)
-            return file
+        let outcome = await inTurn { store -> Result<Void, any Error> in
+            let project = store.key(of: change.root)
+            await store.seedReplica(of: change.root)
+            do {
+                try await store.save(change)
+            } catch {
+                return .failure(error)
+            }
+            let entry = await store.entry(of: project) ?? ProjectPreferences(root: change.root)
+            let named = Array(change.values.keys) + change.removed
+            let now = HybridClock.millis(of: Date())
+            await store.replicas.change(project) { file in
+                var file = file
+                file.replica.record(entry, keys: named, now: now)
+                return file
+            }
+            return .success(())
         }
+        try outcome.get()
     }
 
     /// How far the replica of a project's shared settings goes.
     func position(of root: URL) async -> ReplicaPosition {
-        await seedReplica(of: root)
-        return await replicas.content(of: key(of: root)).replica.position
+        await inTurn { store in
+            await store.seedReplica(of: root)
+            return await store.replicas.content(of: store.key(of: root)).replica.position
+        }
     }
 
     /// The writes of the replica of a project's shared settings `position` does not cover.
     func changes(of root: URL, since position: ReplicaPosition) async -> ReplicaChanges {
-        await seedReplica(of: root)
-        return await replicas.content(of: key(of: root)).replica.changes(since: position)
+        await inTurn { store in
+            await store.seedReplica(of: root)
+            return await store.replicas.content(of: store.key(of: root)).replica.changes(since: position)
+        }
     }
 
     /// Lays another machine's changes over the replica of a project's shared settings, then over its entry.
     ///
+    /// A shared setting this Drakkar cannot read, as of a newer one, stays out of the entry; the others go in.
+    ///
     /// - Returns: How far the replica goes after, and whether the entry changed.
-    /// - Throws: When the changed entry does not decode.
-    func applyReplica(_ changes: ReplicaChanges, of root: URL) async throws
-        -> (position: ReplicaPosition, changed: Bool)
-    {
-        let project = key(of: root)
-        await seedReplica(of: root)
-        let file = await replicas.change(project) { file in
-            var file = file
-            file.replica.apply(changes)
-            return file
+    func applyReplica(_ changes: ReplicaChanges, of root: URL) async -> (position: ReplicaPosition, changed: Bool) {
+        await inTurn { store in
+            let project = store.key(of: root)
+            await store.seedReplica(of: root)
+            let file = await store.replicas.change(project) { file in
+                var file = file
+                file.replica.apply(changes)
+                return file
+            }
+            let entry = await store.entry(of: project) ?? ProjectPreferences(root: root)
+            guard let change = file.replica.change(of: entry) else { return (file.replica.position, false) }
+            if (try? await store.save(change)) != nil { return (file.replica.position, true) }
+            var parts = change.values.sorted { $0.key < $1.key }.map { key, value in
+                ProjectPreferencesChange(root: change.root, values: [key: value], removed: [])
+            }
+            if !change.removed.isEmpty {
+                parts.append(ProjectPreferencesChange(root: change.root, values: [:], removed: change.removed))
+            }
+            var changed = false
+            for part in parts where (try? await store.save(part)) != nil { changed = true }
+            return (file.replica.position, changed)
         }
-        let entry = entry(of: project) ?? ProjectPreferences(root: root)
-        guard let change = file.replica.change(of: entry) else { return (file.replica.position, false) }
-        try await save(change)
-        return (file.replica.position, true)
+    }
+
+    /// Runs `body` once the calls before it that touch entries and replicas have run: each reads an entry and its
+    /// replica and writes them, and a change landing between its steps would be undone.
+    private func inTurn<Value: Sendable>(_ body: @escaping @Sendable (isolated PreferencesStore) async -> Value) async
+        -> Value
+    {
+        let previous = turn
+        let run = Task {
+            await previous?.value
+            return await body(self)
+        }
+        turn = Task { _ = await run.value }
+        return await run.value
     }
 
     /// Takes in what a project's entry set before its replica, at the replica's first use.
     private func seedReplica(of root: URL) async {
         let project = key(of: root)
-        guard await replicas.content(of: project).replica.isUnused, let entry = entry(of: project, in: await load())
-        else { return }
+        guard await replicas.content(of: project).replica.isUnused, let entry = await entry(of: project) else { return }
         let now = HybridClock.millis(of: Date())
         await replicas.change(project) { file in
             var file = file
@@ -217,12 +253,8 @@ actor PreferencesStore {
     }
 
     /// The entry of the project `project` names, as kept.
-    private func entry(of project: String) -> ProjectPreferences? {
-        entry(of: project, in: entries ?? [])
-    }
-
-    private func entry(of project: String, in entries: [ProjectPreferences]) -> ProjectPreferences? {
-        entries.last { key(of: $0.root) == project }
+    private func entry(of project: String) async -> ProjectPreferences? {
+        await load().last { key(of: $0.root) == project }
     }
 
     /// Lays `change` over its project's entry and keeps the entries.

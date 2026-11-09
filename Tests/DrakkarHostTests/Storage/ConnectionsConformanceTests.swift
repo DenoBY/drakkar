@@ -153,9 +153,11 @@ extension HostSuites.HostConformanceTests {
     }
 
     @Test func aHostThatDoesNotSyncConnectionsHasNoSuchMethods() async throws {
-        let connections = HostConnections(client: try await connectionsClient(of: InProcessHost()))
+        let host = InProcessHost()
+        let connections = HostConnections(client: try await connectionsClient(of: host))
         await #expect(throws: HostError.versionMismatch) {
             _ = try await connections.list()
         }
+        withExtendedLifetime(host) {}
     }
 }

@@ -64,10 +64,13 @@ struct BacklogService: CallService {
             let numbers = renumbered.withLock { $0 }.sorted { $0.key < $1.key }
             return .value(BacklogChangeAnswer(renumbered: numbers.map { .init(from: $0.key, to: $0.value) }))
         case .position(let project):
+            try await checkReplica(project)
             return .value(await files.content(of: project).replica.position)
         case .changes(let project, let since):
+            try await checkReplica(project)
             return .streamed(await files.content(of: project).replica.changes(since: since))
         case .apply(let project, let changes):
+            try await checkReplica(project)
             let changed = Mutex(false)
             let file = await files.change(project) { file in
                 var file = file
@@ -79,6 +82,12 @@ struct BacklogService: CallService {
             if changed.withLock({ $0 }) { call.changed(.backlog, key: project) }
             return .streamed(file.replica.position)
         }
+    }
+
+    /// Refuses to sync a replica its file does not keep: the next run would read another, of another id, and its
+    /// tasks would come to the other machines twice.
+    private func checkReplica(_ project: String) async throws(HostError) {
+        guard await files.writes(project) else { throw .internal }
     }
 }
 
@@ -110,12 +119,7 @@ struct PreferencesService: CallService {
         case .changes(let root, let since):
             return .streamed(await store.changes(of: root, since: since))
         case .apply(let root, let changes):
-            let applied: (position: ReplicaPosition, changed: Bool)
-            do {
-                applied = try await store.applyReplica(changes, of: root)
-            } catch {
-                throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "a setting of another shape")
-            }
+            let applied = await store.applyReplica(changes, of: root)
             // Another machine's change: every client reads it, the one that brought it too.
             if applied.changed { call.changed(.preferences, key: root.path(percentEncoded: false)) }
             return .streamed(applied.position)

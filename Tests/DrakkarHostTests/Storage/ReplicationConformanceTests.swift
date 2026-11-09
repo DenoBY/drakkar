@@ -42,10 +42,16 @@ extension HostSuites.HostConformanceTests {
         failures.allSatisfy { $0 == nil }
     }
 
+    /// Keeps hosts in this process alive to here: a client holds no engine, and one let go stops answering.
+    private static func keepRunning(_ hosts: InProcessHost...) {
+        withExtendedLifetime(hosts) {}
+    }
+
     @Test(arguments: HostKind.allCases)
     func backlogsOfTwoMachinesComeTogetherFieldByField(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
-            let macClient = try await replicaClient("mac", of: InProcessHost())
+            let macHost = InProcessHost()
+            let macClient = try await replicaClient("mac", of: macHost)
             let serverClient = try await replicaClient("mac", of: host)
             let mac = HostBacklogStorage(client: macClient, delay: .zero)
             let server = HostBacklogStorage(client: serverClient, delay: .zero)
@@ -82,6 +88,7 @@ extension HostSuites.HostConformanceTests {
             let position = try await sync.apply(changes, to: spokes[0])
             #expect(position == (try await sync.position(of: spokes[0])))
             #expect(await server.load(project: Self.onServer) == (await mac.load(project: Self.onMac)))
+            Self.keepRunning(macHost)
         }
     }
 
@@ -122,13 +129,15 @@ extension HostSuites.HostConformanceTests {
             #expect(
                 await HostBacklogStorage(client: otherClient, delay: .zero).load(project: "/home/me/sundial") == onMac
             )
+            Self.keepRunning(macHost, other)
         }
     }
 
     @Test(arguments: HostKind.allCases)
     func sharedSettingsReachTheOtherMachineAndItsOwnStay(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
-            let macClient = try await replicaClient("mac", of: InProcessHost())
+            let macHost = InProcessHost()
+            let macClient = try await replicaClient("mac", of: macHost)
             let serverClient = try await replicaClient("mac", of: host)
             let mac = HostProjectPreferences(client: macClient, delay: .zero)
             let server = HostProjectPreferences(client: serverClient, delay: .zero)
@@ -166,6 +175,27 @@ extension HostSuites.HostConformanceTests {
             await server.flush()
             #expect(Self.noFailures(try await sync.run(hub: hub, spokes: spokes)))
             #expect(await mac.load()?.first?.favouriteBranches == ["refs/heads/dev"])
+
+            // A change on the server while the Mac's change comes to it: both stay, on both.
+            let macBefore = try #require(await mac.load()?.first)
+            var starred = macBefore
+            starred.favouriteSessions = ["s1"]
+            mac.keep(starred, previous: macBefore)
+            await mac.flush()
+            let serverBefore = try #require(await server.load()?.first)
+            var flowed = serverBefore
+            flowed.flow = "review"
+            server.keep(flowed, previous: serverBefore)
+            async let kept: Void = server.flush()
+            async let synced = sync.run(hub: hub, spokes: spokes)
+            _ = await kept
+            _ = try await synced
+            #expect(Self.noFailures(try await sync.run(hub: hub, spokes: spokes)))
+            for entry in [try #require(await mac.load()?.first), try #require(await server.load()?.first)] {
+                #expect(entry.flow == "review")
+                #expect(entry.favouriteSessions == ["s1"])
+            }
+            Self.keepRunning(macHost)
         }
     }
 
@@ -175,7 +205,8 @@ extension HostSuites.HostConformanceTests {
         let second = HostKind.linuxStdio(names[names.count > 1 ? 1 : 0])
         try await first.withFreshHost { one, _ in
             try await second.withFreshHost { two, _ in
-                let macClient = try await replicaClient("mac", of: InProcessHost())
+                let macHost = InProcessHost()
+                let macClient = try await replicaClient("mac", of: macHost)
                 let oneClient = try await replicaClient("mac", of: one)
                 let twoClient = try await replicaClient("mac", of: two)
                 let sync = ReplicaSync(.backlog)
@@ -212,6 +243,7 @@ extension HostSuites.HostConformanceTests {
                 #expect(Set(together.tasks.map(\.title)) == ["Edited on the Mac", "From one", "From two"])
                 #expect(Set(together.tasks.map(\.number)) == [1, 2, 3])
                 #expect(together.nextNumber == 4)
+                Self.keepRunning(macHost)
             }
         }
     }
