@@ -223,7 +223,7 @@ struct MissingWorkspaceTests {
 
         project.requestForget(workspace)
         project.answerClose(.stop)
-        #expect(project.workspaces.isEmpty)
+        #expect(await eventually { project.workspaces.isEmpty })
         #expect(project.tabs(for: workspace).isEmpty)
     }
 
@@ -248,7 +248,7 @@ struct MissingWorkspaceTests {
         #expect(project.dialog == .close(CloseRequest(tabIDs: [tab.id], forgetting: workspace.path)))
         project.removeTab(tab)
         #expect(project.dialog == nil)
-        #expect(project.workspaces.isEmpty)
+        #expect(await eventually { project.workspaces.isEmpty })
     }
 
     @Test("Forget does nothing to a workspace that is present")

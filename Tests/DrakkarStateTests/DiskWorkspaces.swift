@@ -220,7 +220,7 @@ final class DiskWorkspaces {
             fileWatcher: FakeWatcher(),
             folderWatcher: FakeWatcher(),
             files: DiskFileProbe(),
-            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog(), git: client),
             agentFiles: AgentFilesSync.onThisMac,
             environment: [:],
             inventory: DiskWorktreeInventory.onThisMac(git: client, claude: claudeHome, home: base),
