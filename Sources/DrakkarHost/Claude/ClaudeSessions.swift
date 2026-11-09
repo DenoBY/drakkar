@@ -310,8 +310,10 @@ package actor ClaudeSessions: SessionStore {
         let watcher = self.watcher
         return AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let updates = Task {
+                let changes = watcher.changes(under: root, latency: Self.watchLatency)
+                // Read once the watch is on: a transcript written before it is told by no event.
                 continuation.yield(await self.sessions(in: scope))
-                for await batch in watcher.changes(under: root, latency: Self.watchLatency) {
+                for await batch in changes {
                     guard batch.contains(where: { Self.touchesTranscripts($0, in: names) }) else { continue }
                     continuation.yield(await self.sessions(in: scope))
                 }
@@ -600,34 +602,40 @@ package actor ClaudeSessions: SessionStore {
         let watcher = self.watcher
         return AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let updates = Task {
-                continuation.yield(await self.liveSessions())
                 let home = self.home
-                var waited = false
+                var told = false
                 while !Task.isCancelled {
                     if Self.existingFolder(folder) != nil {
                         let changes = watcher.changes(under: folder, latency: Self.watchLatency)
-                        // A registry file written between the folder's appearing and its watch is told by no event:
-                        // the registry is read again once the watch is on.
-                        if waited { continuation.yield(await self.liveSessions()) }
+                        // Read once the watch is on: a registry file written before it is told by no event.
+                        continuation.yield(await self.liveSessions())
                         for await batch in changes {
                             guard batch.contains(where: { Self.touchesRegistry($0, folder: folder) }) else { continue }
                             continuation.yield(await self.liveSessions())
                         }
                         break
                     }
+                    // No registry yet: what runs, nothing, is told once.
+                    if !told {
+                        continuation.yield(await self.liveSessions())
+                        told = true
+                    }
                     // Until the registry exists, the closest folder above it is watched only for it to
                     // appear, not for the whole run.
                     guard let above = Self.closestExistingFolder(in: home) else { break }
-                    var appeared = false
-                    for await _ in watcher.changes(under: above, latency: Self.watchLatency)
-                    where Self.closestExistingFolder(in: home) != above
-                        || Self.existingFolder(folder) != nil
-                    {
-                        appeared = true
-                        break
+                    let appearing = watcher.changes(under: above, latency: Self.watchLatency)
+                    // Looked at again once the watch is on: what came before it is told by no event.
+                    var appeared = Self.closestExistingFolder(in: home) != above || Self.existingFolder(folder) != nil
+                    if !appeared {
+                        for await _ in appearing
+                        where Self.closestExistingFolder(in: home) != above
+                            || Self.existingFolder(folder) != nil
+                        {
+                            appeared = true
+                            break
+                        }
                     }
                     guard appeared else { break }
-                    waited = true
                 }
                 continuation.finish()
             }
