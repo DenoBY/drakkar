@@ -45,27 +45,50 @@ package struct StreamedAnswer: Codable, Hashable, Sendable, OpensStream {
         }
     }
 
-    /// Cuts a result's JSON into the chunks of `stream`, the last flagged `end`.
+    /// Cuts a result's JSON into the chunks of `stream`, the last flagged `end`, one at a time as they are
+    /// sent: a large result is never copied into chunks all at once.
     ///
     /// - Parameters:
     ///   - bytes: The result's JSON.
     ///   - stream: The stream id.
     /// - Returns: At least one chunk.
-    package static func chunks(of bytes: [UInt8], on stream: UInt32) -> [DataChunk] {
-        var chunks: [DataChunk] = []
-        var offset = 0
-        repeat {
-            let end = min(offset + DataChunk.maximumBytes, bytes.count)
-            chunks.append(
-                DataChunk(
+    package static func chunks(of bytes: [UInt8], on stream: UInt32) -> Chunks {
+        Chunks(bytes: bytes, stream: stream)
+    }
+
+    /// The chunks of a result, made as they are asked for.
+    package struct Chunks: Sequence, Sendable {
+        let bytes: [UInt8]
+        let stream: UInt32
+
+        package func makeIterator() -> Iterator {
+            Iterator(bytes: bytes, stream: stream)
+        }
+
+        package struct Iterator: IteratorProtocol {
+            let bytes: [UInt8]
+            let stream: UInt32
+            private var offset = 0
+            private var done = false
+
+            init(bytes: [UInt8], stream: UInt32) {
+                self.bytes = bytes
+                self.stream = stream
+            }
+
+            package mutating func next() -> DataChunk? {
+                guard !done else { return nil }
+                let end = Swift.min(offset + DataChunk.maximumBytes, bytes.count)
+                let chunk = DataChunk(
                     stream: stream,
                     offset: UInt64(offset),
                     flags: end == bytes.count ? .end : [],
                     bytes: Array(bytes[offset..<end])
                 )
-            )
-            offset = end
-        } while offset < bytes.count
-        return chunks
+                offset = end
+                done = end == bytes.count
+                return chunk
+            }
+        }
     }
 }

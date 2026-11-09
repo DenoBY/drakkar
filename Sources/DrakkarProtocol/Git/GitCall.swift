@@ -25,6 +25,7 @@ package enum GitCall: Codable, Hashable, Sendable {
     case log(query: LogQuery, repository: URL)
     case refs(repository: URL)
     case fileContents(path: String, revision: Revision, repository: URL)
+    case fileContentsPrefix(path: String, revision: Revision, limit: Int, repository: URL)
     case checkoutContents(path: String, revision: Revision, repository: URL)
     case commit(message: String, paths: [String], amend: Bool, repository: URL)
     case rollback(paths: [String], revision: String, deletingAdded: Bool, repository: URL)
@@ -120,6 +121,7 @@ package enum GitCall: Codable, Hashable, Sendable {
         case .log: "git.log"
         case .refs: "git.refs"
         case .fileContents: "git.fileContents"
+        case .fileContentsPrefix: "git.fileContentsPrefix"
         case .checkoutContents: "git.checkoutContents"
         case .commit: "git.commit"
         case .rollback: "git.rollback"
@@ -219,7 +221,7 @@ package enum GitCall: Codable, Hashable, Sendable {
             .unlockWorktree, .repairWorktree:
             true
         case .repositoryRoot, .hasCommits, .gitPath, .status, .diff, .numstat, .changedFiles, .mergeBase,
-            .commitCount, .defaultBranch, .log, .refs, .fileContents, .checkoutContents, .branchExists,
+            .commitCount, .defaultBranch, .log, .refs, .fileContents, .fileContentsPrefix, .checkoutContents, .branchExists,
             .remoteBranchExists, .uniqueCommits, .mergedBranches, .lostCommits, .tracking, .reflogTips, .renames,
             .headReflog, .revision, .mergeFile, .joinFile, .treeSize, .isAncestor, .remoteURL, .checkMerge,
             .holdsPatches, .mergeStashReason, .operationInProgress, .changesSinceStop, .unmergedFiles,
@@ -234,7 +236,7 @@ package enum GitCall: Codable, Hashable, Sendable {
     /// Whether the answer comes on a stream rather than in the RPC answer: it can outgrow an RPC frame.
     package var streamsAnswer: Bool {
         switch self {
-        case .status, .diff, .numstat, .changedFiles, .log, .refs, .fileContents, .checkoutContents,
+        case .status, .diff, .numstat, .changedFiles, .log, .refs, .fileContents, .fileContentsPrefix, .checkoutContents,
             .mergedBranches, .lostCommits, .reflogTips, .renames, .headReflog, .mergeFile, .joinFile, .checkMerge,
             .mergeStashReason, .operationInProgress, .changesSinceStop, .unmergedFiles, .conflictDetails,
             .workTreeContents, .worktrees, .symbolicLinks, .mergeStashes, .commitMessage, .branchesContaining,

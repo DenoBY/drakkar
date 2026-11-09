@@ -79,6 +79,15 @@ package struct HostGitClient: GitClient, GitDetails {
         try await perform(.fileContents(path: path, revision: revision, repository: repository), as: Data?.self)
     }
 
+    package func fileContents(_ path: String, at revision: Revision, in repository: URL, readingAtMost limit: Int)
+        async throws -> Data?
+    {
+        try await perform(
+            .fileContentsPrefix(path: path, revision: revision, limit: limit, repository: repository),
+            as: Data?.self
+        )
+    }
+
     package func checkoutContents(_ path: String, at revision: Revision, in repository: URL) async throws -> Data? {
         try await perform(.checkoutContents(path: path, revision: revision, repository: repository), as: Data?.self)
     }

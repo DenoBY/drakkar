@@ -57,6 +57,8 @@ struct GitService: CallService {
             return .streamed(try await git.refs(in: repository))
         case .fileContents(let path, let revision, let repository):
             return .streamed(try await git.fileContents(path, at: revision, in: repository))
+        case .fileContentsPrefix(let path, let revision, let limit, let repository):
+            return .streamed(try await git.fileContents(path, at: revision, in: repository, readingAtMost: limit))
         case .checkoutContents(let path, let revision, let repository):
             return .streamed(try await git.checkoutContents(path, at: revision, in: repository))
         case .commit(let message, let paths, let amend, let repository):
