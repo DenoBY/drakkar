@@ -7,21 +7,15 @@ import Testing
 
 @testable import DrakkarRemote
 
-/// Connect a server and its setup, as the cards drive them, on a clean Alpine server in Docker with the real
-/// `drakkar-host`: connect, check, install, online.
-@MainActor
-@Suite(
-    .serialized,
-    .enabled("needs Docker with a running daemon (docker info)") { await DockerSSHServer.dockerAvailable() },
-    .installFixture
-)
-struct MachineSetupIntegrationTests {
+// In the install tests' suite: one fixture, built once, and its servers one at a time; a suite of its own would build
+// the binaries at the same time in the same volume.
+extension HostInstallIntegrationTests {
+    /// Connect a server and its setup, as the cards drive them, on a clean Alpine server with the real
+    /// `drakkar-host`: connect, check, install, online.
+    @MainActor
     @Test(HangGuard(looks: 900))
-    func connectChecksInstallsAndComesOnline() async throws {
-        let fixture = try #require(InstallFixture.shared)
+    func theSetupCardsConnectCheckInstallAndComeOnline() async throws {
         let server = try await fixture.server()
-        let folder = try ShortDirectory()
-        let askpass = try AskpassServer.start(in: folder.directory)
         let build = fixture.current.build
         let command = try RemoteCommand.hostProxy(build: build)
         let connector = ServerConnector(
