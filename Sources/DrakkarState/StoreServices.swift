@@ -93,6 +93,7 @@ package struct StoreServices: Sendable {
         folderWatcher: any FolderWatcher,
         files: any FileProbe,
         workspaceSettings: any WorkspaceSettingsStore,
+        agentFiles: any AgentFilesSyncing,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         playSound: @escaping @Sendable (NotificationSound) -> Void = { _ in },
         shellIntegration: ShellIntegration? = nil,
@@ -109,7 +110,6 @@ package struct StoreServices: Sendable {
         commandLines: any ProcessCommandLines = SystemProcessCommandLines(),
         leftBehind: (any LeftBehindProcesses)? = nil,
         serverProbe: any ServerProbe = SystemServerProbe(),
-        agentFiles: (any AgentFilesSyncing)? = nil,
         workspaceFiles: (any WorkspaceFileTools)? = nil,
         asksFirstWorkspaceSetup: Bool = false,
         workspaceRuns: any WorkspaceRunRecording = WorkspaceRunCache(send: nil),
@@ -150,7 +150,7 @@ package struct StoreServices: Sendable {
         self.commandLines = commandLines
         self.leftBehind = leftBehind ?? SystemLeftBehindProcesses(commandLines: commandLines)
         self.serverProbe = serverProbe
-        self.agentFiles = agentFiles ?? AgentFilesSync(git: git, agents: agents)
+        self.agentFiles = agentFiles
         self.workspaceFiles =
             workspaceFiles
                 ?? LocalWorkspaceFileTools(

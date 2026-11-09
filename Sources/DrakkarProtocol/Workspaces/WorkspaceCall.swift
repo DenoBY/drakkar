@@ -71,7 +71,7 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
         trash: TrashRequest?,
         projects: [String]?
     )
-    /// Moves trashed worktrees back; the answer is the ``RestoreFailure`` list.
+    /// Moves trashed worktrees back; the answer is the ``RestoreFailure`` list on a stream.
     case restore(trashed: [TrashedWorktree])
     /// Erases trashed worktrees for good; the answer is a stream of ``PurgeLine``. `id` names the job, as for a
     /// removal.
@@ -81,7 +81,7 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     case trashed(root: URL?, projects: [URL])
     /// Removes the links to the root's files in the folder of a workspace of several repositories.
     case unlinkRootFiles(root: URL, folder: URL)
-    /// Which of the paths are links to the root's files; the answer is a `[String]`.
+    /// Which of the paths are links to the root's files; the answer is a `[String]` on a stream.
     case rootLinks(paths: [String], folder: URL, root: URL)
     /// The names in the folder of a workspace of several repositories, links to the root left out; the answer is a
     /// `[String]`.
@@ -98,6 +98,26 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     /// Removes the folder of a subagent's copy of a workspace of several repositories once only links are left;
     /// the answer is a `Bool`.
     case removeGroupCopyFolderIfOnlyLinks(folder: URL)
+    /// The record of a copy's synced files; the answer is an ``AgentFilesRecord`` or `null` on a stream.
+    case agentFilesRecord(copy: URL)
+    /// Checks for a merge either way and carries the synced files when one happened; the answer is an
+    /// ``AgentFilesCheck`` on a stream.
+    case agentFilesCheck(copy: URL, base: AgentFilesBase, mergedTip: String?)
+    /// Carries the synced files now; the answer is an ``AgentFilesCarry`` on a stream.
+    case agentFilesCarry(direction: AgentFilesDirection, copy: URL, base: AgentFilesBase)
+    /// Settles one open conflict in the copy; the answer is an ``AgentFilesCarry`` on a stream.
+    case agentFilesResolve(conflict: AgentFileConflict, copy: URL, base: AgentFilesBase)
+    /// Brings the base's edits of the paths into the copy; the answer is an ``AgentFilesCarry`` on a stream.
+    case agentFilesJoin(paths: [String], copy: URL, base: AgentFilesBase)
+    /// The changes on both sides since the snapshot; the answer is an ``AgentFilesReading`` on a stream.
+    case agentFilesSummary(copy: URL)
+    /// The copy's changes since the snapshot; the answer is the ``AgentFileChange`` list or `null` on a stream.
+    case agentFilesCopyChanges(copy: URL)
+    /// The three versions of one synced file; the answer is an ``AgentFileVersions`` or `null` on a stream.
+    case agentFilesVersions(path: String, copy: URL)
+    /// Writes the user's choices for synced files a merge stops on; the answer is the paths changed since, on a
+    /// stream.
+    case agentFilesResolveForMerge(resolutions: [AgentFileResolution], copy: URL, base: AgentFilesBase)
     /// The workspace run log of the host's projects; the answer is ``WorkspaceRuns`` on a stream.
     case runsLoad
     /// Changes the workspace run log.
@@ -140,6 +160,15 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
         case .removeGroupFolderIfEmpty: "workspace.groupFolder.removeIfEmpty"
         case .groupCopyProjects: "workspace.groupCopy.projects"
         case .removeGroupCopyFolderIfOnlyLinks: "workspace.groupCopy.removeIfOnlyLinks"
+        case .agentFilesRecord: "workspace.agentFiles.record"
+        case .agentFilesCheck: "workspace.agentFiles.check"
+        case .agentFilesCarry: "workspace.agentFiles.carry"
+        case .agentFilesResolve: "workspace.agentFiles.resolve"
+        case .agentFilesJoin: "workspace.agentFiles.join"
+        case .agentFilesSummary: "workspace.agentFiles.summary"
+        case .agentFilesCopyChanges: "workspace.agentFiles.copyChanges"
+        case .agentFilesVersions: "workspace.agentFiles.versions"
+        case .agentFilesResolveForMerge: "workspace.agentFiles.resolveForMerge"
         case .runsLoad: "workspace.runs.load"
         case .runsChange: "workspace.runs.change"
         }
@@ -151,11 +180,12 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
         case .settingsSave, .excludeEdit, .create, .createGroup, .addGroupProject, .assignPorts, .changeMarker, .provideRootFiles,
             .linkRootFiles, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .removeCopiedDrakkarFolder, .runsChange,
             .remove, .restore, .purge, .unlinkRootFiles, .removeOwnRootCopies, .removeGroupFolderIfEmpty,
-            .removeGroupCopyFolderIfOnlyLinks:
+            .removeGroupCopyFolderIfOnlyLinks, .agentFilesCheck, .agentFilesCarry, .agentFilesResolve, .agentFilesJoin,
+            .agentFilesResolveForMerge:
             true
         case .settingsGet, .excludeGet, .copyMatches, .drakkarFolderFiles, .layout, .nextFreeName, .nextFreeGroupName,
             .holdsCopiedDrakkarFolder, .runsLoad, .trashed, .rootLinks, .groupFolderEntries, .unchangedRootCopies,
-            .groupCopyProjects:
+            .groupCopyProjects, .agentFilesRecord, .agentFilesSummary, .agentFilesCopyChanges, .agentFilesVersions:
             false
         }
     }

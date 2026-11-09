@@ -47,3 +47,10 @@ extension WorktreeMarkerStore {
         try marker.encoded().write(to: file, options: .atomic)
     }
 }
+
+extension AgentFilesSync {
+    /// The sync of this Mac's own host, its git `git`.
+    init(git: any GitClient) {
+        self.init(git: git, platform: DarwinPlatform(processes: SystemProcessRunner()), agents: AgentAdapters.registry)
+    }
+}

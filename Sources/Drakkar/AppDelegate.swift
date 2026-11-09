@@ -604,6 +604,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             folderWatcher: HostFolderWatcher(client: client),
             files: ThisMacHost.fileProbe(of: client),
             workspaceSettings: HostWorkspaceSettings(client: client),
+            agentFiles: HostAgentFiles(client: client),
             playSound: playSound,
             // Without its .zshenv, a zsh pointed at the folder would skip the user's rc files.
             shellIntegration: integrationReady ? integration : nil,

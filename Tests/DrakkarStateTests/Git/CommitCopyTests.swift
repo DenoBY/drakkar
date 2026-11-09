@@ -81,6 +81,7 @@ private final class DiskRepository {
                 folderWatcher: FakeWatcher(),
                 files: DiskProbe(),
                 workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+                agentFiles: AgentFilesSync.onThisMac,
                 environment: [:],
                 inventory: GitWorktreeInventory(
                     git: client,

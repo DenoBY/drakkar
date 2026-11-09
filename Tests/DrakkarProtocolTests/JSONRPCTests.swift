@@ -90,6 +90,7 @@ struct JSONRPCTests {
         .sessions(.readFailed(path: "s.jsonl", reason: "Permission denied")), .sessions(.emptyTitle),
         .worktree(.nameTaken("ws-1")),
         .worktree(.git(.commandFailed(command: "worktree add", status: 128, message: "m"))),
+        .agentFiles(.elsewhere(base: "/repo")), .agentFiles(.busy),
     ]
 
     @Test(arguments: hostErrors)

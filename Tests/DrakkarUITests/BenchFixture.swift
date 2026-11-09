@@ -176,6 +176,7 @@ struct BenchProject {
                 NestedRepositories.firstLevel(in: $0)
             },
             workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            agentFiles: AgentFilesSync(platform: DarwinPlatform(processes: runner, shell: "/bin/zsh"), agents: AgentAdapters.registry),
             inventory: homes.inventory(git: git),
         )
         store = ProjectStore(project: Project(root: root), services: services, app: nil)

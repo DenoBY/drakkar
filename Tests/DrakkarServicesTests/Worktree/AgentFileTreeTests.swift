@@ -2,6 +2,7 @@ import DrakkarModel
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 /// Agent files are read one by one: a file or folder that cannot be read is named, never taken as
@@ -90,7 +91,7 @@ struct AgentFileTreeTests {
             let content = AgentFileTree.Content.data(Data("new\n".utf8), mode: 0o644)
             for content in [content, .absent] {
                 #expect(throws: AgentFileTree.Failure.changedMeanwhile) {
-                    try AgentFileTree.put(content, at: path, in: folder.url, expecting: .state(nil))
+                    try AgentFileTree.put(content, at: path, in: folder.url, expecting: .state(nil), copy: { _, _ in false })
                 }
             }
         }

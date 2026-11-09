@@ -221,6 +221,7 @@ final class DiskWorkspaces {
             folderWatcher: FakeWatcher(),
             files: DiskFileProbe(),
             workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            agentFiles: AgentFilesSync.onThisMac,
             environment: [:],
             inventory: GitWorktreeInventory(
                 git: client,

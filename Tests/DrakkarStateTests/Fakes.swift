@@ -1070,6 +1070,7 @@ struct Harness {
                 folderWatcher: fileWatcher,
                 files: files,
                 workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+                agentFiles: AgentFilesSync.onThisMac,
                 environment: [:],
                 shellIntegration: ShellIntegration(folder: AppSupportFolder(url: URL(filePath: "/support/"))),
                 sleepGuard: sleepGuard,

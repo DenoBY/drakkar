@@ -120,6 +120,7 @@ struct SessionFilesBenchmarks {
                 folderWatcher: FakeWatcher(),
                 files: files,
                 workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+                agentFiles: AgentFilesSync.onThisMac,
                 environment: [:],
                 inventory: FakeInventory(worktrees: worktrees)
             ),

@@ -103,6 +103,7 @@ package actor HostEngine {
                     agents: agents,
                     teardowns: TrashTeardownLedger(folder: storage.folder, log: platform.log)
                 ),
+                agentFiles: AgentFilesSync(platform: platform, agents: agents),
                 runLog: WorkspaceRunFile(folder: storage.folder, log: platform.log)
             ),
         ]

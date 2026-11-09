@@ -44,7 +44,7 @@ extension HostWorkspaceMaker: WorkspaceRemover {
 
     package func restore(_ trashed: [TrashedWorktree]) async -> [RestoreFailure] {
         do {
-            return try await value(.restore(trashed: trashed))
+            return try await streamed(.restore(trashed: trashed), as: [RestoreFailure].self)
         } catch {
             let reason = Self.unanswered(error)
             return trashed.map { RestoreFailure(record: $0, reason: reason) }
@@ -72,7 +72,7 @@ extension HostWorkspaceMaker: WorkspaceRemover {
 
     package func rootLinks(among paths: [String], in folder: URL, root: URL) async -> Set<String> {
         // Unknown links count as someone's work: nothing is removed over them.
-        let links: [String]? = try? await value(.rootLinks(paths: paths, folder: folder, root: root))
+        let links = try? await streamed(.rootLinks(paths: paths, folder: folder, root: root), as: [String].self)
         return Set(links ?? [])
     }
 

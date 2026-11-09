@@ -1,6 +1,17 @@
-import CryptoKit
 import DrakkarModel
-import Foundation
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
+#endif
 
 /// Reads and writes agent files below a folder without ever following a link.
 ///
@@ -10,6 +21,22 @@ import Foundation
 enum AgentFileTree {
     /// Most files one scan takes; a larger tree is not synced.
     static let fileLimit = 20_000
+
+    /// Copies one regular file to a path that must not exist, as the machine copies; false when it could not.
+    typealias FileCopy = @Sendable (_ source: String, _ destination: String) -> Bool
+
+    /// True when a folder on the way to `relative` under `folder` is a link: what lies past it is elsewhere.
+    static func passesThroughLink(_ relative: String, in folder: URL) -> Bool {
+        var current = folder
+        for component in relative.split(separator: "/").dropLast() {
+            // Without a trailing `/`, which would make lstat follow the link.
+            current.append(path: String(component), directoryHint: .notDirectory)
+            var info = stat()
+            guard lstat(current.path(percentEncoded: false), &info) == 0 else { return false }
+            if (info.st_mode & S_IFMT) == S_IFLNK { return true }
+        }
+        return false
+    }
     /// Prefix of the files a write stages next to the one it replaces.
     static let stagingPrefix = ".drakkar-carry-"
 
@@ -120,7 +147,7 @@ enum AgentFileTree {
         do {
             names = try FileManager.default.contentsOfDirectory(atPath: path(relative, in: folder))
         } catch {
-            scan.unreadable[relative] = error.localizedDescription
+            scan.unreadable[relative] = FileFailure.text(of: error)
             return
         }
         // A repository of its own, such as a skill cloned there, has its own history.
@@ -133,14 +160,14 @@ enum AgentFileTree {
     /// The file or link at `relative` under `folder`; `nil` when there is none, it is a folder, or a
     /// folder on the way is a link.
     static func state(of relative: String, in folder: URL) -> AgentFileState? {
-        guard !WorkspaceCopier.passesThroughLink(relative, in: folder) else { return nil }
+        guard !passesThroughLink(relative, in: folder) else { return nil }
         return state(atPath: path(relative, in: folder))
     }
 
     /// The contents of the file at `relative`, or the path a link there holds; `nil` for anything else,
     /// and when a folder on the way is a link.
     static func contents(of relative: String, in folder: URL) -> Data? {
-        guard !WorkspaceCopier.passesThroughLink(relative, in: folder) else { return nil }
+        guard !passesThroughLink(relative, in: folder) else { return nil }
         let full = path(relative, in: folder)
         guard let info = info(full) else { return nil }
         switch info.st_mode & S_IFMT {
@@ -152,7 +179,7 @@ enum AgentFileTree {
 
     /// The permission bits of the regular file at `relative`; `nil` for anything else.
     static func mode(of relative: String, in folder: URL) -> Int? {
-        guard !WorkspaceCopier.passesThroughLink(relative, in: folder),
+        guard !passesThroughLink(relative, in: folder),
             let info = info(path(relative, in: folder)), (info.st_mode & S_IFMT) == S_IFREG
         else { return nil }
         return Int(info.st_mode & 0o7777)
@@ -174,13 +201,8 @@ enum AgentFileTree {
     private static func state(atPath full: String, info: stat) throws(Unreadable) -> AgentFileState? {
         switch info.st_mode & S_IFMT {
         case S_IFLNK:
-            let destination: String
-            do {
-                destination = try FileManager.default.destinationOfSymbolicLink(atPath: full)
-            } catch {
-                throw Unreadable(reason: error.localizedDescription)
-            }
-            return AgentFileState(kind: .link, digest: Data(destination.utf8).sha256Hex, isText: false)
+            guard let destination = linkDestination(full) else { throw Unreadable(reason: lastError()) }
+            return AgentFileState(kind: .link, digest: SHA256Digest.hex(of: Data(destination.utf8)), isText: false)
         case S_IFREG:
             return try fileState(full)
         default:
@@ -196,7 +218,7 @@ enum AgentFileTree {
         guard fstat(descriptor, &info) == 0 else { throw Unreadable(reason: lastError()) }
         // It was a regular file when listed: anything else now was put there meanwhile.
         guard (info.st_mode & S_IFMT) == S_IFREG else { throw Unreadable(reason: "not a regular file any more") }
-        var hasher = SHA256()
+        var hasher = SHA256Digest.Hasher()
         var probe = Data()
         // Sized to the file, so a tree of small files does not take a large buffer each.
         let buffer = UnsafeMutableRawBufferPointer.allocate(
@@ -205,7 +227,7 @@ enum AgentFileTree {
         )
         defer { buffer.deallocate() }
         while true {
-            let count = Darwin.read(descriptor, buffer.baseAddress, buffer.count)
+            let count = systemRead(descriptor, buffer.baseAddress, buffer.count)
             if count < 0 {
                 guard errno == EINTR else { throw Unreadable(reason: lastError()) }
                 continue
@@ -215,12 +237,12 @@ enum AgentFileTree {
             if probe.count < AgentFileSet.binaryProbe {
                 probe.append(contentsOf: chunk.prefix(AgentFileSet.binaryProbe - probe.count))
             }
-            hasher.update(bufferPointer: chunk)
+            hasher.update(chunk)
         }
         let isText = Int(info.st_size) <= AgentFileSet.textLimit && !probe.contains(0)
         return AgentFileState(
             kind: .file(executable: info.st_mode & S_IXUSR != 0),
-            digest: hasher.finalize().map { String(format: "%02x", $0) }.joined(),
+            digest: hasher.finalizeHex(),
             isText: isText
         )
     }
@@ -228,8 +250,7 @@ enum AgentFileTree {
     private static func readFile(_ full: String) -> Data? {
         let descriptor = open(full, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
         guard descriptor >= 0 else { return nil }
-        let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-        return try? handle.readToEnd() ?? Data()
+        return try? Descriptor(descriptor).rest()
     }
 
     // MARK: - Staging
@@ -242,10 +263,11 @@ enum AgentFileTree {
         _ relative: String,
         from folder: URL,
         expecting expected: AgentFileState?,
-        into staging: URL
+        into staging: URL,
+        copy: FileCopy
     ) throws(Failure) -> Content {
         guard let expected else { return .absent }
-        guard !WorkspaceCopier.passesThroughLink(relative, in: folder) else { throw .throughLink }
+        guard !passesThroughLink(relative, in: folder) else { throw .throughLink }
         let full = path(relative, in: folder)
         switch expected.kind {
         case .link:
@@ -255,14 +277,15 @@ enum AgentFileTree {
             return .link(destination)
         case .file(let executable):
             try makeFolder(staging)
-            let copy = staging.appending(path: stagingPrefix + UUID().uuidString, directoryHint: .notDirectory)
-            let copyPath = copy.path(percentEncoded: false)
-            guard Self.copyFile(full, to: copyPath) else { throw .changedMeanwhile }
-            guard state(atPath: copyPath) == expected else {
-                unlink(copyPath)
+            let staged = staging.appending(path: stagingPrefix + UUID().uuidString, directoryHint: .notDirectory)
+            let stagedPath = staged.path(percentEncoded: false)
+            // The copy's own bytes are compared after: a link put in the file's place meanwhile copies another.
+            guard copy(full, stagedPath) else { throw .changedMeanwhile }
+            guard state(atPath: stagedPath) == expected else {
+                unlink(stagedPath)
                 throw .changedMeanwhile
             }
-            return .file(copy, executable: executable)
+            return .file(staged, executable: executable)
         }
     }
 
@@ -280,7 +303,8 @@ enum AgentFileTree {
         _ content: Content,
         at relative: String,
         in folder: URL,
-        expecting expected: Expectation
+        expecting expected: Expectation,
+        copy: FileCopy
     ) throws(Failure) {
         let components = relative.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
         guard !components.isEmpty, components.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else {
@@ -301,9 +325,9 @@ enum AgentFileTree {
             prune(components, in: folder)
             return
         }
-        let parent = (full as NSString).deletingLastPathComponent
+        let parent = full.lastIndex(of: "/").map { String(full[..<$0]) } ?? ""
         let staged = parent + "/" + stagingPrefix + UUID().uuidString
-        try write(content, to: staged)
+        try write(content, to: staged, copy: copy)
         // Read once more right before the rename: an agent may have written it meanwhile.
         if case .state(let state) = expected {
             do throws(Failure) {
@@ -359,10 +383,10 @@ enum AgentFileTree {
         return true
     }
 
-    private static func write(_ content: Content, to staged: String) throws(Failure) {
+    private static func write(_ content: Content, to staged: String, copy: FileCopy) throws(Failure) {
         switch content {
         case .file(let source, _):
-            guard copyFile(source.path(percentEncoded: false), to: staged) else { throw .io(lastError()) }
+            guard copy(source.path(percentEncoded: false), staged) else { throw .io(lastError()) }
         case .link(let destination):
             guard symlink(destination, staged) == 0 else { throw .io(lastError()) }
         case .data(let data, let mode):
@@ -398,7 +422,7 @@ enum AgentFileTree {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         } catch {
-            throw .io(error.localizedDescription)
+            throw .io(FileFailure.text(of: error))
         }
     }
 
@@ -413,13 +437,18 @@ enum AgentFileTree {
     }
 
     private static func linkDestination(_ full: String) -> String? {
-        try? FileManager.default.destinationOfSymbolicLink(atPath: full)
+        DiskFiles.linkDestination(full)
     }
 
-    /// Copies a regular file, never what a link at `source` points to; a clone where the disk can.
-    private static func copyFile(_ source: String, to destination: String) -> Bool {
-        let flags = copyfile_flags_t(COPYFILE_ALL | COPYFILE_NOFOLLOW_SRC | COPYFILE_CLONE | COPYFILE_EXCL)
-        return copyfile(source, destination, nil, flags) == 0
+    /// `read(2)`, which the tree's own ``read(_:roots:set:)`` hides.
+    private static func systemRead(_ descriptor: Int32, _ buffer: UnsafeMutableRawPointer?, _ count: Int) -> Int {
+        #if canImport(Darwin)
+            Darwin.read(descriptor, buffer, count)
+        #elseif canImport(Glibc)
+            Glibc.read(descriptor, buffer, count)
+        #else
+            Musl.read(descriptor, buffer, count)
+        #endif
     }
 
     private static func lastError() -> String {

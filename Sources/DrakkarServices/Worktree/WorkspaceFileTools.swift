@@ -308,7 +308,7 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
     /// Returns the workspace a copy was made from, as the hook's marker names it, once the copy proves to
     /// be the hook's in this project.
     private func parent(of copy: URL, in project: URL) async throws -> URL {
-        guard let gitdir = AgentFilesSync.linkedGitdir(of: copy),
+        guard let gitdir = Self.linkedGitdir(of: copy),
             let marker = WorktreeMarkerStore.read(gitdir: gitdir), marker.createdBy == .subagent,
             let parentPath = marker.parent,
             Self.registers(copy, gitdir: gitdir)
@@ -321,6 +321,20 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
             Set([common, parentCommon, projectCommon].map(GitWorktreeInventory.canonical)).count == 1
         else { throw WorktreeError.notAWorkspace(copy) }
         return parent
+    }
+
+    /// The gitdir a linked worktree's `.git` file names (`gitdir: <path>`); `nil` for anything else, such as the
+    /// main checkout's `.git` folder.
+    private static func linkedGitdir(of copy: URL) -> URL? {
+        let file = copy.appending(path: ".git", directoryHint: .notDirectory).path(percentEncoded: false)
+        var info = stat()
+        guard lstat(file, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, info.st_size < 4096,
+            let text = FileManager.default.contents(atPath: file).flatMap({ String(data: $0, encoding: .utf8) }),
+            let line = text.split(whereSeparator: \.isNewline).first, line.hasPrefix("gitdir: ")
+        else { return nil }
+        let path = String(line.dropFirst("gitdir: ".count))
+        let gitdir = path.hasPrefix("/") ? URL(filePath: path, directoryHint: .isDirectory) : copy.appending(path: path)
+        return gitdir.standardizedFileURL
     }
 
     /// True when the gitdir names `copy` as its worktree: a `.git` file copied or written elsewhere

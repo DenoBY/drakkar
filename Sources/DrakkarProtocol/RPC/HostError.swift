@@ -39,6 +39,8 @@ package enum HostError: Error, Hashable, Sendable {
     case workspaceFiles(WorkspaceFilesError)
     /// Making a workspace failed on the host, as `WorktreeError` tells.
     case worktree(WorktreeError)
+    /// A carry of a copy's synced files did not run on the host, as `AgentFilesError` tells.
+    case agentFiles(AgentFilesError)
 
     /// The kind on the wire.
     package var kind: String {
@@ -60,6 +62,7 @@ package enum HostError: Error, Hashable, Sendable {
         case .sessions: "sessions"
         case .workspaceFiles: "workspaceFiles"
         case .worktree: "worktree"
+        case .agentFiles: "agentFiles"
         }
     }
 
@@ -83,13 +86,14 @@ package enum HostError: Error, Hashable, Sendable {
         case .sessions: -32014
         case .workspaceFiles: -32015
         case .worktree: -32016
+        case .agentFiles: -32017
         }
     }
 }
 
 extension HostError: Codable {
     private enum CodingKeys: String, CodingKey {
-        case kind, reason, git, files, rollback, sessions, workspaceFiles, worktree
+        case kind, reason, git, files, rollback, sessions, workspaceFiles, worktree, agentFiles
     }
 
     package init(from decoder: any Decoder) throws {
@@ -98,18 +102,28 @@ extension HostError: Codable {
         switch kind {
         case "busy": self = .busy(try container.decode(BusyReason.self, forKey: .reason))
         case "refused": self = .refused(try container.decode(RefusalReason.self, forKey: .reason))
-        case "git": self = .git(try container.decode(GitError.self, forKey: .git))
-        case "files": self = .files(try container.decode(ProjectFilesError.self, forKey: .files))
-        case "rollback": self = .rollback(try container.decode(BlockRollbackError.self, forKey: .rollback))
-        case "sessions": self = .sessions(try container.decode(SessionStoreError.self, forKey: .sessions))
-        case "workspaceFiles":
-            self = .workspaceFiles(try container.decode(WorkspaceFilesError.self, forKey: .workspaceFiles))
-        case "worktree": self = .worktree(try container.decode(WorktreeError.self, forKey: .worktree))
         default:
-            guard let error = Self.withoutFields.first(where: { $0.kind == kind }) else {
+            if let error = try Self.failure(kind, in: container) {
+                self = error
+            } else if let error = Self.withoutFields.first(where: { $0.kind == kind }) {
+                self = error
+            } else {
                 throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "kind \(kind)")
             }
-            self = error
+        }
+    }
+
+    /// The failure of a layer of the host that `kind` names, as `container` carries it; `nil` for any other kind.
+    private static func failure(_ kind: String, in container: KeyedDecodingContainer<CodingKeys>) throws -> HostError? {
+        switch kind {
+        case "git": .git(try container.decode(GitError.self, forKey: .git))
+        case "files": .files(try container.decode(ProjectFilesError.self, forKey: .files))
+        case "rollback": .rollback(try container.decode(BlockRollbackError.self, forKey: .rollback))
+        case "sessions": .sessions(try container.decode(SessionStoreError.self, forKey: .sessions))
+        case "workspaceFiles": .workspaceFiles(try container.decode(WorkspaceFilesError.self, forKey: .workspaceFiles))
+        case "worktree": .worktree(try container.decode(WorktreeError.self, forKey: .worktree))
+        case "agentFiles": .agentFiles(try container.decode(AgentFilesError.self, forKey: .agentFiles))
+        default: nil
         }
     }
 
@@ -130,6 +144,7 @@ extension HostError: Codable {
         case .sessions(let error): try container.encode(error, forKey: .sessions)
         case .workspaceFiles(let error): try container.encode(error, forKey: .workspaceFiles)
         case .worktree(let error): try container.encode(error, forKey: .worktree)
+        case .agentFiles(let error): try container.encode(error, forKey: .agentFiles)
         default: break
         }
     }
@@ -174,6 +189,7 @@ extension HostError {
         case .sessions(let error): error
         case .workspaceFiles(let error): error
         case .worktree(let error): error
+        case .agentFiles(let error): error
         case .cancelled: CancellationError()
         default: self
         }

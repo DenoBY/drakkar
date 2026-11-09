@@ -11,6 +11,8 @@ import DrakkarProtocol
 struct WorkspaceService: CallService {
     let settings: WorkspaceSettingsDisk
     let maker: DiskWorkspaceMaker
+    /// Carries the synced files of the host's copies.
+    let agentFiles: AgentFilesSync
     /// The last runs of the projects' setup and teardown.
     let runLog: WorkspaceRunFile
     /// The setup and teardown going on, for a stop.
@@ -28,8 +30,6 @@ struct WorkspaceService: CallService {
             return try await files(request, call: call)
         case .create(let project, let layout, let options, let preferences):
             return create(options, in: project, layout: layout, preferences: preferences)
-        case .createGroup(let options):
-            return createGroup(options)
         case .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .holdsCopiedDrakkarFolder,
             .removeCopiedDrakkarFolder:
             return try await script(request)
@@ -38,13 +38,73 @@ struct WorkspaceService: CallService {
         case .unlinkRootFiles, .rootLinks, .groupFolderEntries, .unchangedRootCopies, .removeOwnRootCopies,
             .removeGroupFolderIfEmpty, .groupCopyProjects, .removeGroupCopyFolderIfOnlyLinks:
             return try await groupFolder(request)
+        case .agentFilesRecord, .agentFilesCheck, .agentFilesSummary, .agentFilesCopyChanges, .agentFilesVersions:
+            return try await syncedRead(request)
+        case .agentFilesCarry, .agentFilesResolve, .agentFilesJoin, .agentFilesResolveForMerge:
+            return try await syncedChange(request)
+        case .runsLoad, .runsChange:
+            return try await runs(request)
+        default:
+            return try await make(request)
+        }
+    }
+
+    /// Answers a call that reads the synced files of a copy; every answer comes on a stream, as files of any size may
+    /// be in it.
+    private func syncedRead(_ request: WorkspaceCall) async throws -> CallReply {
+        let sync = agentFiles
+        switch request {
+        case .agentFilesRecord(let copy):
+            return .streamed(await sync.record(of: copy))
+        case .agentFilesCheck(let copy, let base, let mergedTip):
+            return .streamed(await sync.check(copy, base: base, mergedTip: mergedTip))
+        case .agentFilesSummary(let copy):
+            return .streamed(await sync.summary(of: copy))
+        case .agentFilesCopyChanges(let copy):
+            do throws(AgentFilesError) {
+                return .streamed(try await sync.copyChanges(of: copy))
+            } catch {
+                throw HostError.agentFiles(error)
+            }
+        case .agentFilesVersions(let path, let copy):
+            return .streamed(await sync.versions(of: path, copy: copy))
+        default:
+            throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a read of the synced files")
+        }
+    }
+
+    /// Answers a carry of the synced files of a copy, its answer on a stream.
+    private func syncedChange(_ request: WorkspaceCall) async throws -> CallReply {
+        let sync = agentFiles
+        do throws(AgentFilesError) {
+            switch request {
+            case .agentFilesCarry(let direction, let copy, let base):
+                return .streamed(try await sync.carry(direction, copy: copy, base: base))
+            case .agentFilesResolve(let conflict, let copy, let base):
+                return .streamed(try await sync.resolve(conflict, copy: copy, base: base))
+            case .agentFilesJoin(let paths, let copy, let base):
+                return .streamed(try await sync.joinIntoCopy(paths, copy: copy, base: base))
+            case .agentFilesResolveForMerge(let resolutions, let copy, let base):
+                return .streamed(try await sync.resolveForMerge(resolutions, copy: copy, base: base))
+            default:
+                break
+            }
+        } catch {
+            throw HostError.agentFiles(error)
+        }
+        throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a carry of the synced files")
+    }
+
+    /// Answers a call of the workspace run log.
+    private func runs(_ request: WorkspaceCall) async throws -> CallReply {
+        switch request {
         case .runsLoad:
             return .streamed(await runLog.load())
         case .runsChange(let change):
             await runLog.change(change)
             return .value(Empty())
         default:
-            return try await make(request)
+            throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the run log")
         }
     }
 
@@ -65,7 +125,7 @@ struct WorkspaceService: CallService {
         case .purge(let id, let trashed, let teardown):
             return job(id, PurgeLine.self) { await maker.purge(trashed, teardown: teardown, $0) }
         case .restore(let trashed):
-            return .value(await maker.restore(trashed))
+            return .streamed(await maker.restore(trashed))
         case .trashed(let root, let projects):
             return .streamed(await maker.trashedWorktrees(root: root, projects: projects))
         default:
@@ -81,7 +141,7 @@ struct WorkspaceService: CallService {
             try await made { try await maker.unlinkRootFiles(root, in: folder) }
             return .value(Empty())
         case .rootLinks(let paths, let folder, let root):
-            return .value(await maker.rootLinks(among: paths, in: folder, root: root).sorted())
+            return .streamed(await maker.rootLinks(among: paths, in: folder, root: root).sorted())
         case .groupFolderEntries(let folder, let root):
             return .value(try await made { try await maker.groupFolderEntries(folder, root: root) })
         case .unchangedRootCopies(let folder):
@@ -192,15 +252,19 @@ struct WorkspaceService: CallService {
         }
     }
 
-    /// Answers a call that reads or changes what the maker owns, but a creation.
+    /// Answers a call that reads or changes what the maker owns, but the creation of one workspace.
     private func make(_ request: WorkspaceCall) async throws -> CallReply {
         switch request {
         case .settingsGet, .settingsSave, .excludeGet, .excludeEdit, .copyMatches, .drakkarFolderFiles, .create,
-            .createGroup, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .holdsCopiedDrakkarFolder,
+            .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .holdsCopiedDrakkarFolder,
             .removeCopiedDrakkarFolder, .runsLoad, .runsChange, .remove, .restore, .purge, .trashed, .unlinkRootFiles,
             .rootLinks, .groupFolderEntries, .unchangedRootCopies, .removeOwnRootCopies, .removeGroupFolderIfEmpty,
-            .groupCopyProjects, .removeGroupCopyFolderIfOnlyLinks:
+            .groupCopyProjects, .removeGroupCopyFolderIfOnlyLinks, .agentFilesRecord, .agentFilesCheck, .agentFilesCarry,
+            .agentFilesResolve, .agentFilesJoin, .agentFilesSummary, .agentFilesCopyChanges, .agentFilesVersions,
+            .agentFilesResolveForMerge:
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the maker")
+        case .createGroup(let options):
+            return createGroup(options)
         case .layout(let project, let root, let legacyFolder, let isRepository):
             return .value(
                 try await made {

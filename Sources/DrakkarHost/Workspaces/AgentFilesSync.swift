@@ -1,139 +1,18 @@
 import DrakkarModel
-import Foundation
 import Synchronization
-import os
 
-/// Where a copy's agent files go back to: its base's folder and the branch Drakkar compares it with.
-package struct AgentFilesBase: Sendable, Hashable {
-    /// The main checkout or the parent workspace.
-    package var folder: URL
-    /// Its branch, or the commit it is on when detached.
-    package var ref: String
-    /// The folder of the parent workspace a child was made from when that parent is gone: a record that
-    /// names it takes this base instead. `nil` otherwise.
-    package var replacing: URL?
-
-    package init(folder: URL, ref: String, replacing: URL? = nil) {
-        self.folder = folder
-        self.ref = ref
-        self.replacing = replacing
-    }
-}
-
-/// What one check of a copy found.
-package enum AgentFilesCheck: Sendable, Hashable {
-    /// The copy has no record: it was made with links, from a workspace without one, or by hand.
-    case notSynced
-    /// The copy has a record that does not decode, one a newer Drakkar wrote or a broken one: its files
-    /// are synced but unread, so nothing goes by itself.
-    case unreadRecord
-    /// The copy's base is not the one it was made from (its parent went away): nothing goes by itself.
-    /// The conflicts still open are given.
-    case elsewhere([AgentFileConflict])
-    /// No merge either way since the last check; the conflicts still open are given.
-    case unchanged([AgentFileConflict])
-    case carried(AgentFilesCarry)
-    /// Git or the disk failed; the check said nothing about the files.
-    case failed
-}
-
-/// Why a carry the user asked for did not run.
-package enum AgentFilesError: Error, Sendable, Hashable {
-    case notSynced
-    /// The base asked for is not the one the copy was made from, at `base`.
-    case elsewhere(base: String)
-    /// More than ``AgentFileTree/fileLimit`` agent files.
-    case tooManyFiles
-    /// Another Drakkar held the repository's carry lock too long.
-    case busy
-    /// No such conflict is open.
-    case noConflict
-    case failed(String)
-}
-
-/// Carries the edits of a copy's agent files into its base when its branch is merged there, and the
-/// base's into the copy when the base's branch is merged into the copy's.
-package protocol AgentFilesSyncing: Sendable {
-    /// The record of `copy`; `nil` when it is not synced.
-    func record(of copy: URL) async -> AgentFilesRecord?
-
-    /// Checks whether a merge either way happened since the last sync and carries the files when one did.
-    ///
-    /// - Parameters:
-    ///   - copy: The workspace or agent copy.
-    ///   - base: Where its files go back to.
-    ///   - mergedTip: The copy's tip Drakkar saw merged into the base, such as by Review's Merge.
-    /// - Returns: What the check found or carried.
-    func check(_ copy: URL, base: AgentFilesBase, mergedTip: String?) async -> AgentFilesCheck
-
-    /// Carries now, merged or not: for a squash or rebase Drakkar cannot tell from git.
-    ///
-    /// - Throws: `AgentFilesError`.
-    func carry(_ direction: AgentFilesDirection, copy: URL, base: AgentFilesBase) async throws(AgentFilesError)
-        -> AgentFilesCarry
-
-    /// Settles one open conflict by joining the base's changes into the copy's file.
-    ///
-    /// The lines both changed go between conflict markers, whichever way the conflict went. The base's version
-    /// becomes the agreed one, so once the user settles the markers a carry into the base takes the copy's file
-    /// as it is.
-    ///
-    /// - Throws: `AgentFilesError`.
-    func resolve(_ conflict: AgentFileConflict, copy: URL, base: AgentFilesBase)
-        async throws(AgentFilesError) -> AgentFilesCarry
-
-    /// Brings the base's edits of `paths` into the copy's files, the lines both changed between conflict
-    /// markers, as ``resolve(_:copy:base:)`` does, whether a carry left them open or Merge's check
-    /// found them overlapping before anything was carried.
-    ///
-    /// - Throws: `AgentFilesError`.
-    func joinIntoCopy(_ paths: [String], copy: URL, base: AgentFilesBase) async throws(AgentFilesError)
-        -> AgentFilesCarry
-
-    /// The copy's and the base's changes since the snapshot, and the agent files a side could not read,
-    /// whose changes are left out.
-    func summary(of copy: URL) async -> AgentFilesReading
-
-    /// The copy's changes since the snapshot, read without its base; `nil` when the copy is not synced.
-    ///
-    /// - Throws: `AgentFilesError` when its files, the snapshot or its record could not be read.
-    func copyChanges(of copy: URL) async throws(AgentFilesError) -> [AgentFileChange]?
-
-    /// The snapshot's, the copy's and the base's version of one agent file of `copy`.
-    func versions(of path: String, copy: URL) async -> AgentFileVersions?
-
-    /// Writes what the user chose for agent files a merge stops on, in one step under the carry lock: each
-    /// chosen content into the copy, or the file deleted there, and the base's version as the agreed one, so
-    /// that the carry after the merge takes the copy's file as it is.
-    ///
-    /// Every file is checked before any is written, and nothing is written when the copy's or the base's
-    /// file of any of them is no longer the one the choice was made against; a copy's file that already holds
-    /// its choice counts as unchanged. A file written in the moment between its check and its write, or a
-    /// failed write, stops the writes there: the files before it stay written, and the record says so.
-    /// - Returns: The paths whose copy or base changed since; none when every choice was written.
-    /// - Throws: `AgentFilesError`, as when a write failed.
-    func resolveForMerge(_ resolutions: [AgentFileResolution], copy: URL, base: AgentFilesBase)
-        async throws(AgentFilesError) -> [String]
-}
-
-/// What the user chose for one agent file a merge stops on, with the copy's and the base's file it was
-/// chosen against.
-package struct AgentFileResolution: Sendable, Hashable {
-    package var path: String
-    /// What the copy's file becomes; `nil` deletes it.
-    package var contents: Data?
-    /// The copy's file the choice was made against, `nil` when it had none.
-    package var copy: Data?
-    /// The base's file the choice was made against, `nil` when it had none.
-    package var base: Data?
-
-    package init(path: String, contents: Data?, copy: Data?, base: Data?) {
-        self.path = path
-        self.contents = contents
-        self.copy = copy
-        self.base = base
-    }
-}
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
+#endif
 
 /// ``AgentFilesSyncing`` on the record and snapshot the host's `AgentFileCopies` leaves in each copy's gitdir.
 ///
@@ -147,7 +26,6 @@ package struct AgentFileResolution: Sendable, Hashable {
 /// written. Every carry of every copy runs one at a time, and across Drakkars under a lock in the
 /// repository's common dir.
 package struct AgentFilesSync: AgentFilesSyncing {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
     /// HEAD reflog entries read for a commit made in the copy.
     static let reflogDepth = 200
     /// Commits made in the copy asked whether HEAD still has them, newest first.
@@ -160,8 +38,11 @@ package struct AgentFilesSync: AgentFilesSyncing {
     private let git: any GitClient
     /// The agents whose files a record names.
     private let agents: AgentRegistry
-    /// One carry or check at a time in this Drakkar (the same FIFO gate `git worktree add` uses).
-    private let gate = WorktreeAddGate()
+    /// Copies one file as the machine copies: a clone where its disk can.
+    private let copyFile: AgentFileTree.FileCopy
+    private let log: any HostLog
+    /// One carry or check at a time on this host.
+    private let gate = TurnGate()
     private let memory = Memory()
 
     /// What earlier checks learnt, so a refresh that finds nothing new spawns no git process.
@@ -181,14 +62,25 @@ package struct AgentFilesSync: AgentFilesSyncing {
         var mergedTip: String?
     }
 
-    /// Creates the sync.
+    /// Creates the sync of the host's disk.
     ///
     /// - Parameters:
-    ///   - git: Runs the git commands.
+    ///   - platform: The machine: its programs, copies and log.
     ///   - agents: The agents whose files a record names.
-    package init(git: any GitClient, agents: AgentRegistry = AgentAdapters.registry) {
+    package init(platform: any HostPlatform, agents: AgentRegistry) {
+        self.init(
+            git: CLIGitClient(runner: platform.processes, trash: { try platform.trash($0) }, log: platform.log),
+            platform: platform,
+            agents: agents
+        )
+    }
+
+    /// Creates the sync with its own git, such as one that counts the processes it runs or a demo's.
+    package init(git: any GitClient, platform: any HostPlatform, agents: AgentRegistry) {
         self.git = git
         self.agents = agents
+        log = platform.log
+        copyFile = { source, destination in platform.copy(source, to: destination) { _ in .proceed } == nil }
     }
 
     // MARK: - Reading
@@ -308,7 +200,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
         }
         guard Self.samePlace(record.base, base.folder) else { return .elsewhere(record.conflicts) }
         // Without git there is no merge to see: its files go only when asked (Carry).
-        guard PlainWorkspaceNotes.folder(of: copy) == nil else { return .unchanged(record.conflicts) }
+        guard WorkspaceNotes.folder(of: copy) == nil else { return .unchanged(record.conflicts) }
         // Before the memory of checks: a path comes back readable without any commit moving.
         let caughtUp = await catchUpSkipped(copy, base: base.folder, store: store, record: &record)
         let outcome = await checkCommits(copy, base: base, mergedTip: mergedTip, store: store, record: record)
@@ -347,7 +239,6 @@ package struct AgentFilesSync: AgentFilesSyncing {
         record.conflicts = []
         record.skipped[AgentFilesDirection.fromBase.rawValue] = nil
         try Self.writeRecord(record, in: store)
-        Self.log.info("Agent files of a copy whose base is gone now go to \(folder, privacy: .private)")
     }
 
     /// Carries the paths earlier carries set aside unread (``AgentFilesRecord/skipped``), each in its own
@@ -374,7 +265,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
                 if record != before { try Self.writeRecord(record, in: store) }
                 if reported == nil, !carry.carried.isEmpty || record.conflicts != before.conflicts { reported = carry }
             } catch {
-                Self.log.error("Carrying unread agent files failed: \(String(describing: error), privacy: .private)")
+                log.error("Carrying unread agent files failed", detail: String(describing: error))
                 record = before
             }
         }
@@ -436,7 +327,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
             if record != before { try Self.writeRecord(record, in: store) }
             outcome = carry.map(AgentFilesCheck.carried) ?? .unchanged(record.conflicts)
         } catch {
-            Self.log.error("Syncing agent files failed: \(String(describing: error), privacy: .private)")
+            log.error("Syncing agent files failed", detail: String(describing: error))
             memory.seen.withLock { $0[key] = (seen, .failed) }
             return .failed
         }
@@ -460,7 +351,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
         let headFile = gitdir.appending(path: "HEAD", directoryHint: .notDirectory)
         guard
             let head = FileManager.default.contents(atPath: headFile.path(percentEncoded: false))
-                .flatMap({ String(data: $0, encoding: .utf8) })?.trimmingCharacters(in: .whitespacesAndNewlines)
+                .flatMap({ String(data: $0, encoding: .utf8) })?.trimming(.whitespacesAndNewlines)
         else { return nil }
         var files = [headFile, common.appending(path: "packed-refs", directoryHint: .notDirectory)]
         if head.hasPrefix("ref: ") { files.append(common.appending(path: String(head.dropFirst(5)))) }
@@ -478,7 +369,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
         let file = gitdir.appending(path: "commondir", directoryHint: .notDirectory)
         guard
             let text = FileManager.default.contents(atPath: file.path(percentEncoded: false))
-                .flatMap({ String(data: $0, encoding: .utf8) })?.trimmingCharacters(in: .whitespacesAndNewlines),
+                .flatMap({ String(data: $0, encoding: .utf8) })?.trimming(.whitespacesAndNewlines),
             !text.isEmpty
         else { return nil }
         let common =
@@ -491,7 +382,12 @@ package struct AgentFilesSync: AgentFilesSyncing {
         let path = file.path(percentEncoded: false)
         var info = stat()
         guard lstat(path, &info) == 0 else { return path + " absent" }
-        return "\(path) \(info.st_ino) \(info.st_size) \(info.st_mtimespec.tv_sec).\(info.st_mtimespec.tv_nsec)"
+        #if canImport(Darwin)
+            let time = info.st_mtimespec
+        #else
+            let time = info.st_mtim
+        #endif
+        return "\(path) \(info.st_ino) \(info.st_size) \(time.tv_sec).\(time.tv_nsec)"
     }
 
     /// One check's copy, base and the commits it read.
@@ -637,7 +533,8 @@ package struct AgentFilesSync: AgentFilesSyncing {
                 base: base.folder,
                 store: store,
                 record: record,
-                agents: agents
+                agents: agents,
+                copyFile: copyFile
             )
             let carry = try await settle([conflict.path], in: pass, record: &record)
             try Self.writeRecord(record, in: store)
@@ -659,7 +556,8 @@ package struct AgentFilesSync: AgentFilesSyncing {
                 base: base.folder,
                 store: store,
                 record: record,
-                agents: agents
+                agents: agents,
+                copyFile: copyFile
             )
             let carry = try await settle(paths, in: pass, record: &record)
             try Self.writeRecord(record, in: store)
@@ -677,7 +575,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
             guard Self.samePlace(record.base, base.folder) else { throw .elsewhere(base: record.base) }
             let set = Self.fileSet(of: record, agents: agents)
             let write = try await withLock(of: copy) { () async throws(AgentFilesError) -> MergeWrite in
-                Self.writeForMerge(resolutions, set: set, copy: copy, base: base.folder, store: store)
+                writeForMerge(resolutions, set: set, copy: copy, base: base.folder, store: store)
             }
             if !write.written.isEmpty {
                 let written = Set(write.written)
@@ -713,7 +611,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
     ///
     /// A copy's file that already holds its choice counts as unchanged: a write cut short, or a merge that
     /// failed after it, is written again.
-    private static func writeForMerge(
+    private func writeForMerge(
         _ resolutions: [AgentFileResolution],
         set: AgentFileSet,
         copy: URL,
@@ -732,7 +630,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
                     changed.append(resolution.path)
                 }
             } catch {
-                return MergeWrite(failure: .failed(describe(error)))
+                return MergeWrite(failure: .failed(Self.describe(error)))
             }
         }
         guard changed.isEmpty else { return MergeWrite(changed: changed) }
@@ -746,7 +644,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
                 write.changed = [choice.resolution.path]
                 return write
             } catch {
-                write.failure = .failed(describe(error))
+                write.failure = .failed(Self.describe(error))
                 return write
             }
         }
@@ -757,7 +655,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
     ///
     /// - Returns: `nil` when either file is no longer the one the choice was made against.
     /// - Throws: `AgentFileTree.Failure` when the file cannot be written as it is, as through a link.
-    private static func prepare(
+    private func prepare(
         _ resolution: AgentFileResolution,
         set: AgentFileSet,
         copy: URL,
@@ -766,7 +664,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
     ) throws(AgentFileTree.Failure) -> ReadyChoice? {
         let path = resolution.path
         guard set.carries(path) else { return nil }
-        guard !WorkspaceCopier.passesThroughLink(path, in: copy) else { throw .throughLink }
+        guard !AgentFileTree.passesThroughLink(path, in: copy) else { throw .throughLink }
         let inCopy = AgentFileTree.contents(of: path, in: copy)
         guard inCopy == resolution.copy || inCopy == resolution.contents else { return nil }
         let there = AgentFileTree.state(of: path, in: copy)
@@ -776,7 +674,8 @@ package struct AgentFilesSync: AgentFilesSyncing {
                 path,
                 from: base,
                 expecting: AgentFileTree.state(of: path, in: base),
-                into: staging
+                into: staging,
+                copy: copyFile
             )
         } catch .changedMeanwhile {
             return nil
@@ -801,15 +700,15 @@ package struct AgentFilesSync: AgentFilesSyncing {
     /// The copy's file keeps its permission bits, or takes the base's for a file it had none of. The copy
     /// goes first: cut short between the two, the file stays a conflict rather than carrying the copy's old
     /// version over the base's.
-    private static func put(_ choice: ReadyChoice, copy: URL, base: URL, store: URL) throws(AgentFileTree.Failure) {
+    private func put(_ choice: ReadyChoice, copy: URL, base: URL, store: URL) throws(AgentFileTree.Failure) {
         let path = choice.resolution.path
         let content: AgentFileTree.Content =
             choice.resolution.contents.map { contents in
                 let mode = AgentFileTree.mode(of: path, in: copy) ?? AgentFileTree.mode(of: path, in: base) ?? 0o644
                 return .data(contents, mode: mode)
             } ?? .absent
-        try AgentFileTree.put(content, at: path, in: copy, expecting: .state(choice.there))
-        try AgentFileTree.put(choice.agreed, at: path, in: snapshot(in: store), expecting: .anything)
+        try AgentFileTree.put(content, at: path, in: copy, expecting: .state(choice.there), copy: copyFile)
+        try AgentFileTree.put(choice.agreed, at: path, in: Self.snapshot(in: store), expecting: .anything, copy: copyFile)
     }
 
     /// Joins the base's edits of each of `paths` into the copy in `pass`, under the repository's carry lock.
@@ -840,7 +739,15 @@ package struct AgentFilesSync: AgentFilesSyncing {
         let roots = record.roots
         var current = record
         let carry = try await withLock(of: copy) { () async throws(AgentFilesError) -> AgentFilesCarry in
-            var pass = Pass(direction: direction, copy: copy, base: base, store: store, record: current, agents: agents)
+            var pass = Pass(
+                direction: direction,
+                copy: copy,
+                base: base,
+                store: store,
+                record: current,
+                agents: agents,
+                copyFile: copyFile
+            )
             if let paths {
                 try await pass.run(paths: paths, roots: roots, git: git)
             } else {
@@ -849,16 +756,6 @@ package struct AgentFilesSync: AgentFilesSyncing {
             return pass.finish(into: &current)
         }
         record = current
-        if !carry.isEmpty {
-            let changed = carry.carried.count
-            let open = carry.conflicts.count
-            Self.log.info(
-                "Carried \(changed) agent files \(direction.rawValue, privacy: .public), \(open) conflicts"
-            )
-        }
-        if let aside = record.skipped[direction.rawValue] {
-            Self.log.info("Set aside \(aside.count) unreadable agent files \(direction.rawValue, privacy: .public)")
-        }
         return carry
     }
 
@@ -869,7 +766,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
     ) async throws(AgentFilesError) -> T {
         // A workspace's folder without git is its own: no other worktree shares its lock.
         let common: URL
-        if let notes = PlainWorkspaceNotes.folder(of: copy) {
+        if let notes = WorkspaceNotes.folder(of: copy) {
             try? FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
             common = notes
         } else {
@@ -895,7 +792,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
         if let gitdir = Self.linkedGitdir(of: copy) {
             return gitdir.appending(path: AgentFilesRecord.folderName, directoryHint: .isDirectory)
         }
-        if let notes = PlainWorkspaceNotes.folder(of: copy) {
+        if let notes = WorkspaceNotes.folder(of: copy) {
             return notes.appending(path: AgentFilesRecord.folderName, directoryHint: .isDirectory)
         }
         return try await gitCall { try await git.gitPath(AgentFilesRecord.folderName, in: copy) }
@@ -974,7 +871,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
         do {
             try record.encoded().write(to: file, options: .atomic)
         } catch {
-            throw .failed(error.localizedDescription)
+            throw .failed(FileFailure.text(of: error))
         }
     }
 
@@ -1002,12 +899,14 @@ package struct AgentFilesSync: AgentFilesSyncing {
         while true {
             if let pointer = realpath(existing, nil) {
                 defer { free(pointer) }
-                path = missing.reduce(String(cString: pointer)) { ($0 as NSString).appendingPathComponent($1) }
+                path = missing.reduce(String(cString: pointer)) { $0.hasSuffix("/") ? $0 + $1 : $0 + "/" + $1 }
                 break
             }
-            let up = (existing as NSString).deletingLastPathComponent
-            guard up != existing, !up.isEmpty else { break }
-            missing.insert((existing as NSString).lastPathComponent, at: 0)
+            let trimmed = existing.count > 1 && existing.hasSuffix("/") ? String(existing.dropLast()) : existing
+            guard let slash = trimmed.lastIndex(of: "/") else { break }
+            let up = slash == trimmed.startIndex ? "/" : String(trimmed[..<slash])
+            guard up != trimmed, !up.isEmpty else { break }
+            missing.insert(String(trimmed[trimmed.index(after: slash)...]), at: 0)
             existing = up
         }
         return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
@@ -1017,6 +916,8 @@ package struct AgentFilesSync: AgentFilesSyncing {
 /// One carry of a copy's agent files in one direction, under the gate and the lock.
 private struct Pass {
     let direction: AgentFilesDirection
+    /// Copies one file as the machine copies.
+    let copyFile: AgentFileTree.FileCopy
     let copy: URL
     let source: URL
     let target: URL
@@ -1042,9 +943,11 @@ private struct Pass {
         base: URL,
         store: URL,
         record: AgentFilesRecord,
-        agents: AgentRegistry
+        agents: AgentRegistry,
+        copyFile: @escaping AgentFileTree.FileCopy
     ) {
         self.direction = direction
+        self.copyFile = copyFile
         self.copy = copy
         (source, target) = direction == .toBase ? (copy, base) : (base, copy)
         snapshot = AgentFilesSync.snapshot(in: store)
@@ -1158,7 +1061,7 @@ private struct Pass {
         guard let copyState, let baseState, case .file = copyState.kind, case .file = baseState.kind,
             copyState.isText, baseState.isText, let mode = AgentFileTree.mode(of: path, in: copy)
         else { throw .changedMeanwhile }
-        let staged = try AgentFileTree.stage(path, from: base, expecting: baseState, into: staging)
+        let staged = try AgentFileTree.stage(path, from: base, expecting: baseState, into: staging, copy: copyFile)
         guard case .file(let stagedFile, _) = staged,
             let theirs = FileManager.default.contents(atPath: stagedFile.path(percentEncoded: false)),
             let ours = AgentFileTree.contents(of: path, in: copy)
@@ -1179,10 +1082,10 @@ private struct Pass {
                 in: copy
             )
         } catch {
-            throw .io(error.localizedDescription)
+            throw .io(FileFailure.text(of: error))
         }
-        try AgentFileTree.put(.data(joined, mode: mode), at: path, in: copy, expecting: .state(copyState))
-        try AgentFileTree.put(staged, at: path, in: snapshot, expecting: .anything)
+        try AgentFileTree.put(.data(joined, mode: mode), at: path, in: copy, expecting: .state(copyState), copy: copyFile)
+        try AgentFileTree.put(staged, at: path, in: snapshot, expecting: .anything, copy: copyFile)
     }
 
     /// The carry's result; the record's conflicts become those still open.
@@ -1252,7 +1155,7 @@ private struct Pass {
     /// one the write takes. A file grown past ``AgentFileSet/textLimit`` is checked too: it would go whole.
     private func bringsMarkers(_ path: String, source new: AgentFileState?) -> Bool {
         guard direction == .toBase, marked.contains(path), let new, case .file = new.kind,
-            case .file(let staged, _)? = try? AgentFileTree.stage(path, from: source, expecting: new, into: staging)
+            case .file(let staged, _)? = try? AgentFileTree.stage(path, from: source, expecting: new, into: staging, copy: copyFile)
         else { return false }
         let file = staged.path(percentEncoded: false)
         defer { unlink(file) }
@@ -1265,9 +1168,9 @@ private struct Pass {
     private func copyOver(_ path: String, source new: AgentFileState?, target: AgentFileTree.Expectation?)
         throws(AgentFileTree.Failure)
     {
-        let content = try AgentFileTree.stage(path, from: source, expecting: new, into: staging)
-        if let target { try AgentFileTree.put(content, at: path, in: self.target, expecting: target) }
-        try AgentFileTree.put(content, at: path, in: snapshot, expecting: .anything)
+        let content = try AgentFileTree.stage(path, from: source, expecting: new, into: staging, copy: copyFile)
+        if let target { try AgentFileTree.put(content, at: path, in: self.target, expecting: target, copy: copyFile) }
+        try AgentFileTree.put(content, at: path, in: snapshot, expecting: .anything, copy: copyFile)
     }
 
     /// Joins both sides' line changes of a text file into the target's; false when they overlap.
@@ -1281,7 +1184,7 @@ private struct Pass {
         guard let there, case .file = there.kind, let mode = AgentFileTree.mode(of: path, in: target) else {
             return false
         }
-        let staged = try AgentFileTree.stage(path, from: source, expecting: new, into: staging)
+        let staged = try AgentFileTree.stage(path, from: source, expecting: new, into: staging, copy: copyFile)
         guard case .file(let stagedFile, _) = staged,
             let theirs = FileManager.default.contents(atPath: stagedFile.path(percentEncoded: false)),
             let ours = AgentFileTree.contents(of: path, in: target)
@@ -1295,11 +1198,11 @@ private struct Pass {
             for (side, data) in zip(sides, [ours, agreed, theirs]) { try data.write(to: side) }
             joined = try await git.mergeFile(current: sides[0], base: sides[1], other: sides[2], in: copy)
         } catch {
-            throw .io(error.localizedDescription)
+            throw .io(FileFailure.text(of: error))
         }
         guard let joined else { return false }
-        try AgentFileTree.put(.data(joined, mode: mode), at: path, in: target, expecting: .state(there))
-        try AgentFileTree.put(staged, at: path, in: snapshot, expecting: .anything)
+        try AgentFileTree.put(.data(joined, mode: mode), at: path, in: target, expecting: .state(there), copy: copyFile)
+        try AgentFileTree.put(staged, at: path, in: snapshot, expecting: .anything, copy: copyFile)
         return true
     }
 

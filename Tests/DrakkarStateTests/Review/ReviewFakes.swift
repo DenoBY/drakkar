@@ -717,10 +717,10 @@ struct ReviewHarness {
                 folderWatcher: FakeWatcher(),
                 files: files,
                 workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+                agentFiles: agentFiles ?? AgentFilesSync.onThisMac,
                 environment: [:],
                 inventory: worktrees,
-                occupancy: worktrees,
-                agentFiles: agentFiles
+                occupancy: worktrees
             ),
             thisMac: .inProcess()
         )

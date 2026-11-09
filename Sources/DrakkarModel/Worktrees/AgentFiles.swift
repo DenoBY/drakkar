@@ -132,8 +132,8 @@ package struct AgentFileConflict: Sendable, Hashable, Codable {
 }
 
 /// How one side's agent file differs from the copy's snapshot.
-package struct AgentFileChange: Sendable, Hashable {
-    package enum Kind: Sendable, Hashable {
+package struct AgentFileChange: Sendable, Hashable, Codable {
+    package enum Kind: String, Sendable, Hashable, Codable {
         case added
         case modified
         case deleted
@@ -263,7 +263,7 @@ package struct AgentFilesRecord: Sendable, Hashable, Codable {
 }
 
 /// What one carry did.
-package struct AgentFilesCarry: Sendable, Hashable {
+package struct AgentFilesCarry: Sendable, Hashable, Codable {
     package var direction: AgentFilesDirection
     /// Files written to the target, as the source changed them.
     package var carried: [AgentFileChange]
@@ -289,9 +289,9 @@ package struct AgentFilesCarry: Sendable, Hashable {
 }
 
 /// An agent file or folder one side could not read; a carry leaves it alone on every side.
-package struct AgentFileUnreadable: Sendable, Hashable {
+package struct AgentFileUnreadable: Sendable, Hashable, Codable {
     /// Which of the three trees a carry compares.
-    package enum Side: String, Sendable, Hashable {
+    package enum Side: String, Sendable, Hashable, Codable {
         /// The workspace or agent copy.
         case workspace
         /// The folder its files go back to.
@@ -317,7 +317,7 @@ package struct AgentFileUnreadable: Sendable, Hashable {
 }
 
 /// A copy's agent files against its snapshot, for Review.
-package struct AgentFilesSummary: Sendable, Hashable {
+package struct AgentFilesSummary: Sendable, Hashable, Codable {
     /// The folder they go back to.
     package var base: URL
     package var roots: [String]
@@ -351,7 +351,7 @@ package struct AgentFilesSummary: Sendable, Hashable {
 }
 
 /// What a read of a copy's agent files against its snapshot found.
-package enum AgentFilesReading: Sendable, Hashable {
+package enum AgentFilesReading: Sendable, Hashable, Codable {
     /// The copy has no record: its agent files are not synced.
     case notSynced
     /// The comparison itself broke: its record, git or the number of files; `reason` says which.
@@ -361,7 +361,7 @@ package enum AgentFilesReading: Sendable, Hashable {
 }
 
 /// The three versions of a conflicted agent file; `nil` where that side has none.
-package struct AgentFileVersions: Sendable, Hashable {
+package struct AgentFileVersions: Sendable, Hashable, Codable {
     /// What both sides last agreed on.
     package var snapshot: Data?
     /// The copy's.

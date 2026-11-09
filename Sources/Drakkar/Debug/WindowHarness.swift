@@ -1,6 +1,7 @@
 import AppKit
 import DrakkarCore
 import DrakkarHost
+import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarServices
 import DrakkarState
@@ -1473,6 +1474,11 @@ private final class DemoServices: Sendable {
             folderWatcher: DemoWatcher(),
             files: HostFileProbe { DiskFiles.kind(of: $0) } nestedRepositories: { NestedRepositories.firstLevel(in: $0) },
             workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            agentFiles: AgentFilesSync(
+                git: git,
+                platform: DarwinPlatform(processes: SystemProcessRunner()),
+                agents: AgentAdapters.registry
+            ),
             inventory: worktrees,
             occupancy: DemoOccupancy(),
             backlog: backlog,

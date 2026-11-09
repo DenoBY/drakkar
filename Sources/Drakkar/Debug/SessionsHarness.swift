@@ -78,6 +78,7 @@ final class SessionsHarness {
             folderWatcher: HostFolderWatcher(client: thisMac.client),
             files: ThisMacHost.fileProbe(of: thisMac.client),
             workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
+            agentFiles: HostAgentFiles(client: thisMac.client),
             inventory: homes.inventory(git: git),
             preferences: HostProjectPreferences(client: thisMac.client),
         )
