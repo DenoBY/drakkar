@@ -38,8 +38,10 @@ enum AgentStatusScenario {
             "Sources/DrakkarState/Agents/AppStore+TaskDeadlines.swift",
             "Sources/DrakkarState/Tabs/PaneSubagents.swift",
             "Sources/DrakkarState/Tabs/PaneModel.swift",
-            "Sources/DrakkarServices/Claude/Hooks/BackgroundTaskOwners.swift",
-            "Sources/DrakkarServices/Claude/Hooks/ClaudeHookTranslator.swift",
+            "Sources/DrakkarModel/Claude/Hooks/BackgroundTaskOwners.swift",
+            "Sources/DrakkarModel/Claude/Hooks/ClaudeHookTranslator.swift",
+            // The deadlines of an agent's background tasks.
+            "Sources/DrakkarModel/Process/DurationSeconds.swift",
             "Sources/DrakkarServices/Process/ServerProbe.swift",
             "Sources/Drakkar/Debug/Scenarios/QuitBusyScenario.swift",
             "Sources/DrakkarState/Agents/AppStore+UsageLimit.swift",
