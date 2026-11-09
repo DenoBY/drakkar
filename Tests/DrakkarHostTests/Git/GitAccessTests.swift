@@ -109,6 +109,10 @@ struct GitAccessTests {
                     message: "Connection closed by 10.0.0.1 port 22\nfatal: Could not read from remote repository."
                 )
         )
+        let tunnel = "fatal: unable to access 'https://nowhere.invalid/a.git/': CONNECT tunnel failed, response 503"
+        #expect(GitRemoteAccess.reading(status: 128, errors: tunnel) == .unreachable(message: tunnel))
+        let firstTime = "Warning: Permanently added 'github.com' (ED25519) to the list of known hosts.\n" + key
+        #expect(GitRemoteAccess.reading(status: 128, errors: firstTime) == .denied(message: key))
         let noSSH = "sh: line 0: ssh: not found\nfatal: Could not read from remote repository.\n"
         guard case .failed = GitRemoteAccess.reading(status: 128, errors: noSSH + advice) else {
             Issue.record("A machine without ssh reads as a refusal")

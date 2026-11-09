@@ -245,15 +245,15 @@ extension GitRemoteAccess {
     static let unreachableSigns = [
         "could not resolve host", "could not resolve hostname", "name or service not known", "connection timed out",
         "operation timed out", "connection refused", "network is unreachable", "no route to host",
-        "failed to connect", "could not connect", "proxy",
+        "failed to connect", "could not connect", "proxy", "tunnel failed",
     ]
 
-    /// The last lines of git's errors without its advice that follows every failure over ssh, up to 500 characters:
-    /// what the user reads of them.
+    /// The last lines of git's errors, up to 500 characters: what the user reads of them, without git's advice that
+    /// follows every failure over ssh and ssh's note of a hosting's key it took.
     private static func lastLines(of errors: String) -> String {
         let advice = ["Please make sure you have the correct access rights", "and the repository exists."]
         let lines = errors.split(whereSeparator: \.isNewline).map { $0.trimming(.whitespaces) }
-            .filter { !$0.isEmpty && !advice.contains($0) }
+            .filter { !$0.isEmpty && !advice.contains($0) && !$0.hasPrefix("Warning: Permanently added ") }
         let text = lines.suffix(3).joined(separator: "\n")
         return text.count > 500 ? String(text.suffix(500)) : text
     }
