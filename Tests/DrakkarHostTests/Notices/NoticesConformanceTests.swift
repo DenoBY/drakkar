@@ -34,10 +34,17 @@ extension HostSuites.HostConformanceTests {
                 HostSuites.HostDaemonTests.Endpoint.self,
                 from: Data(try await home.run("cat \(home.hooksFile)").output.utf8)
             )
+            let body = TestHooks.body(name, session: session, extra)
+            let headers = "X-Drakkar-Token: \(endpoint.token)\\r\\nX-Drakkar-Agent: \(agent)"
+            // curl where the machine has it, as the fixtures' servers; bash's /dev/tcp where it has none, as the
+            // swift image Linux runs the tests in.
             let status = try await home.run(
-                "printf '%s' '\(TestHooks.body(name, session: session, extra))' | curl -s -o /dev/null -w '%{http_code}' "
+                "if command -v curl >/dev/null; then printf '%s' '\(body)' | curl -s -o /dev/null -w '%{http_code}' "
                     + "-H 'X-Drakkar-Token: \(endpoint.token)' -H 'X-Drakkar-Agent: \(agent)' --data-binary @- "
-                    + "http://127.0.0.1:\(endpoint.port)/hook"
+                    + "http://127.0.0.1:\(endpoint.port)/hook; else HOOK_BODY='\(body)' LC_ALL=C bash -c '"
+                    + "exec 3<>/dev/tcp/127.0.0.1/\(endpoint.port) && printf \"POST /hook HTTP/1.1\\r\\nHost: 127.0.0.1"
+                    + "\\r\\n\(headers)\\r\\nContent-Length: %d\\r\\nConnection: close\\r\\n\\r\\n%s\" "
+                    + "\"${#HOOK_BODY}\" \"$HOOK_BODY\" >&3 && read -r _ code _ <&3 && printf %s \"$code\"'; fi"
             )
             #expect(status.output == "200", "\(status.errors)")
         default:
