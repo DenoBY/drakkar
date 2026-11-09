@@ -42,9 +42,14 @@ extension HostSuites.HostConformanceTests {
         let madeAt = try #require(inventory.madeAt[entry.worktree.path])
         #expect(abs(madeAt.timeIntervalSinceNow) < 600)
 
-        // A process the user left in the worktree, marked as an agent's are, outside the host's own processes.
+        #if !canImport(DrakkarHostDarwin)
+            // This Linux machine's engine in the tests has no table of processes.
+            guard case .linuxStdio = kind else { return }
+        #endif
+        // A process the user left in the worktree, marked as an agent's are, outside the host's own processes: in a
+        // group of its own (`set -m`), which a runner that waits for its command's group does not wait for.
         let started = try await fixture.disk.run(
-            ["sh", "-c", "DRAKKAR_TEST_MARK=1 nohup sleep 120 >/dev/null 2>&1 & echo $!"],
+            ["sh", "-c", "set -m; DRAKKAR_TEST_MARK=1 sleep 120 </dev/null >/dev/null 2>&1 & echo $!"],
             in: made.workspace.path
         )
         let pid = try #require(Int32(started.output.trimming(.whitespacesAndNewlines)))
