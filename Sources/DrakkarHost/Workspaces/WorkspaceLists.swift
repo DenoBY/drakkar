@@ -28,8 +28,15 @@ actor WorkspaceLists {
         /// What the last read listed; `nil` before the first.
         var listed: Inventory?
         /// The folders watched, by their real paths.
-        var watched: [String] = []
-        var watch: Task<Void, Never>?
+        var watches: [String: Watch] = [:]
+        /// Which of the watched folders' changes read the list again.
+        var filter: ListEventFilter?
+    }
+
+    /// The stream of one watched folder.
+    private struct Watch {
+        let depth: WatchDepth
+        let task: Task<Void, Never>
     }
 
     /// Changes gather this long after the first of them before the list is read again.
@@ -77,7 +84,9 @@ actor WorkspaceLists {
 
     deinit {
         // The engine is gone: nobody is left to tell.
-        for project in projects.values { project.watch?.cancel() }
+        for project in projects.values {
+            for watch in project.watches.values { watch.task.cancel() }
+        }
     }
 
     /// Keeps where the workspaces of `project` live, for its list.
@@ -136,41 +145,75 @@ actor WorkspaceLists {
 
     // MARK: - Following
 
-    /// Watches the folders of a project's list that are there now: git's worktrees, or the common dir until the
-    /// first linked worktree makes them, and the workspaces folder.
+    /// Watches the folders of a project's list that are there now, each only as deep as the list needs: on Linux a
+    /// watch per folder, and a workspace's own folders, such as `node_modules`, would run into the user's limit.
+    ///
+    /// - git's worktrees folder, each worktree's gitdir in it and the gitdir's records; until the first linked
+    ///   worktree makes the folder, only what comes in the common dir;
+    /// - the workspaces folder, for the folders that come and go in it;
+    /// - each linked worktree's own folder, for its `.git`, which names its gitdir.
     private func follow(_ key: String) async {
-        guard let watcher, let project = projects[key] else { return }
-        guard let commonDir = try? await git.commonDir(in: project.url) else { return }
-        let worktrees = commonDir.appending(path: "worktrees", directoryHint: .isDirectory)
+        guard let watcher, let url = projects[key]?.url else { return }
+        guard let commonDir = try? await git.commonDir(in: url) else { return }
+        // Re-check after await: a later read may have listed other worktrees meanwhile.
+        guard let project = projects[key] else { return }
         let workspaces = project.layout.workspacesFolder(project: project.url)
-        var folders = [Self.isFolder(worktrees) ? worktrees : commonDir]
-        if Self.isFolder(workspaces) { folders.append(workspaces) }
-        let wanted = folders.map(WorktreePaths.realPath)
-        // Re-check after await: another read may have set the watch meanwhile.
-        guard projects[key]?.watched != wanted else { return }
-        projects[key]?.watch?.cancel()
-        projects[key]?.watched = wanted
-        let filter = ListEventFilter(
+        let wanted = Self.folders(
+            commonDir: commonDir,
+            workspaces: workspaces,
+            linked: (project.listed?.entries ?? []).filter { $0.kind != .main }.map(\.worktree.path)
+        )
+        projects[key]?.filter = ListEventFilter(
             commonDir: WorktreePaths.realPath(commonDir),
             workspaces: WorktreePaths.realPath(workspaces),
             listed: Set((project.listed?.entries ?? []).map { WorktreePaths.realPath($0.worktree.path) }),
             records: records
         )
-        // By their real paths, which the filter compares with: inotify tells paths as its root was given.
-        let streams = wanted.map {
-            watcher.changes(under: URL(filePath: $0, directoryHint: .isDirectory), latency: Self.latency)
+        for (folder, watch) in project.watches where wanted[folder] != watch.depth {
+            watch.task.cancel()
+            projects[key]?.watches[folder] = nil
         }
-        projects[key]?.watch = Task { [weak self] in
-            await withTaskGroup(of: Void.self) { group in
-                for stream in streams {
-                    group.addTask {
-                        for await events in stream where filter.touchesList(events) {
-                            await self?.reread(key)
-                        }
-                    }
+        for (folder, depth) in wanted where projects[key]?.watches[folder] == nil {
+            let stream = watcher.changes(
+                under: URL(filePath: folder, directoryHint: .isDirectory),
+                latency: Self.latency,
+                depth: depth
+            )
+            let task = Task { [weak self] in
+                for await events in stream {
+                    guard let self else { return }
+                    if await self.touchesList(key, events) { await self.reread(key) }
                 }
             }
+            projects[key]?.watches[folder] = Watch(depth: depth, task: task)
         }
+    }
+
+    /// The folders of a list to follow, by their real paths, which the filter compares with: inotify tells paths as
+    /// its root was given.
+    private static func folders(commonDir: URL, workspaces: URL, linked: [URL]) -> [String: WatchDepth] {
+        let worktrees = commonDir.appending(path: "worktrees", directoryHint: .isDirectory)
+        var wanted: [String: WatchDepth] = [:]
+        if isFolder(worktrees) {
+            wanted[WorktreePaths.realPath(worktrees)] = .levels(2)
+        } else {
+            wanted[WorktreePaths.realPath(commonDir)] = .levels(1)
+        }
+        if isFolder(workspaces) { wanted[WorktreePaths.realPath(workspaces)] = .levels(1) }
+        for worktree in linked where isFolder(worktree) {
+            wanted[WorktreePaths.realPath(worktree)] = .levels(1)
+        }
+        return wanted
+    }
+
+    /// Whether `events` of a project's folders can change its list.
+    private func touchesList(_ key: String, _ events: [FileEvent]) -> Bool {
+        projects[key]?.filter?.touchesList(events) ?? false
+    }
+
+    /// The folders a project's list follows, by their real paths, and how deep.
+    func followedFolders(of project: URL) -> [String: WatchDepth] {
+        (projects[Self.key(project)]?.watches ?? [:]).mapValues(\.depth)
     }
 
     // MARK: - Comparing
@@ -251,7 +294,10 @@ struct ListEventFilter: Sendable {
                 return parts.count <= 2 || (parts.count == 3 && records.contains(parts[2]))
             }
             if path == workspaces || listed.contains(path) { return true }
-            return Self.parent(of: path) == workspaces
+            let parent = Self.parent(of: path)
+            // A worktree's `.git` names its gitdir.
+            if listed.contains(parent), path.hasSuffix("/.git") { return true }
+            return parent == workspaces
         }
     }
 

@@ -47,6 +47,25 @@ struct InotifyWatcherTests {
         #expect(!seen.contains { $0.flags.contains(.mustRescan) })
     }
 
+    @Test func streamOfOneLevelWatchesItsRootAloneAndTellsOnlyItsEntries() async throws {
+        let changes = watcher.changes(under: folder, latency: .milliseconds(10), depth: .levels(1))
+        #expect(watcher.watchCount == 1)
+        try write("a/b/deep.txt")
+        try write("top.txt")
+        let seen = await events(in: changes) { $0.path == path("top.txt") }
+        #expect(!seen.contains { $0.path == path("a/b/deep.txt") })
+    }
+
+    @Test func streamOfTwoLevelsWatchesTheFoldersOfItsRootButNotDeeper() async throws {
+        let changes = watcher.changes(under: folder, latency: .milliseconds(10), depth: .levels(2))
+        // The root and a; b is at the last level, told but not watched.
+        #expect(watcher.watchCount == 2)
+        try FileManager.default.createDirectory(at: folder.appending(path: "c/d/e"), withIntermediateDirectories: true)
+        let seen = await events(in: changes) { $0.path == path("c/d") }
+        #expect(!seen.contains { $0.path == path("c/d/e") })
+        #expect(watcher.watchCount == 3)
+    }
+
     @Test func whatANewFolderGetsAtOnceIsToldAndItsLaterChangesToo() async throws {
         let changes = watcher.changes(under: folder, latency: .milliseconds(20))
         // Made faster than a watch of each new folder could be added: the folders' contents are read when added.

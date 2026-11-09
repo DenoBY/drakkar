@@ -24,7 +24,7 @@ struct WorkspaceListsTests {
         for path in [
             "/tmp/r/.git/worktrees", "/tmp/r/.git/worktrees/ws-2", "/private/tmp/r/.git/worktrees/ws-1/locked",
             "/tmp/r/.git/worktrees/ws-1/gitdir", "/tmp/r/.git/worktrees/ws-1/drakkar.json", "/w/repo/ws-3",
-            "/w/repo/ws-1", "/w/repo",
+            "/w/repo/ws-1", "/w/repo", "/w/repo/ws-1/.git",
         ] {
             #expect(touches(path), "\(path)")
         }
@@ -37,6 +37,7 @@ struct WorkspaceListsTests {
             "/tmp/r/.git/worktrees/ws-1/HEAD", "/tmp/r/.git/worktrees/ws-1/index",
             "/tmp/r/.git/worktrees/ws-1/logs/HEAD",
             "/tmp/r/.git/objects/ab/cdef", "/tmp/r/.git/refs/heads/main", "/w/repo/ws-1/src/a.swift",
+            "/w/repo/ws-1/node_modules", "/w/repo/ws-1/src/.git",
         ] {
             #expect(!touches(path), "\(path)")
         }

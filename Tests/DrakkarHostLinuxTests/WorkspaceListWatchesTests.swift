@@ -1,0 +1,125 @@
+import DrakkarModel
+import Foundation
+import Synchronization
+import Testing
+
+@testable import DrakkarHost
+@testable import DrakkarHostLinux
+
+/// What following a project's list of workspaces costs in inotify watches: a watch per folder of what the list
+/// needs, never per folder of what a workspace holds.
+@Suite(.hangGuard)
+struct WorkspaceListWatchesTests {
+    let base: URL
+    let repo: URL
+    let workspaces: URL
+
+    init() throws {
+        base = FileManager.default.temporaryDirectory.appending(path: "lists-" + UUID().uuidString)
+        repo = base.appending(path: "repo", directoryHint: .isDirectory)
+        workspaces = base.appending(path: "workspaces", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+    }
+
+    /// Runs git in `folder` to its end.
+    private func git(_ arguments: String..., in folder: URL) throws {
+        let process = Process()
+        process.executableURL = URL(filePath: "/usr/bin/env")
+        process.arguments =
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+            + arguments
+        process.currentDirectoryURL = folder
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        try #require(process.terminationStatus == 0, "git \(arguments.joined(separator: " "))")
+    }
+
+    private func addWorkspace(_ name: String) throws {
+        try git("worktree", "add", "--quiet", "-b", name, workspaces.appending(path: name).path, in: repo)
+    }
+
+    @Test func listFollowsEachWorkspaceAtAConstantCostWhateverItHolds() async throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        try git("init", "--quiet", "--initial-branch=main", in: repo)
+        try git("commit", "--quiet", "--allow-empty", "-m", "initial", in: repo)
+        for name in ["ws-1", "ws-2", "ws-3"] { try addWorkspace(name) }
+        // 2000 folders inside one workspace, as a node_modules: a whole tree would take a watch for each.
+        let modules = workspaces.appending(path: "ws-1/node_modules")
+        for index in 0..<1000 {
+            try FileManager.default.createDirectory(
+                at: modules.appending(path: "package-\(index)/lib"),
+                withIntermediateDirectories: true
+            )
+        }
+        let platform = LinuxPlatform(logFile: nil, process: "test")
+        let client = CLIGitClient(runner: platform.processes)
+        let watcher = InotifyWatcher(log: NoLog())
+        let told = Told()
+        let lists = WorkspaceLists(
+            inventory: DiskWorktreeInventory(
+                git: client,
+                agents: AgentRegistry([]),
+                probes: [:],
+                home: base,
+                creationDate: { _ in nil },
+                log: NoLog()
+            ),
+            git: client,
+            watcher: watcher,
+            agents: AgentRegistry([]),
+            log: NoLog()
+        ) { news in
+            told.names.withLock { $0.append("\(news.kind) \(news.event.workspace.lastPathComponent)") }
+        }
+        await lists.laidOut(repo, as: WorktreeLayout(root: base, repoKey: "workspaces"))
+
+        let listed = try await lists.list(repo, origin: "test")
+        #expect(listed.entries.count == 4)
+        // Per workspace: its gitdir in git's worktrees folder and its own folder for its .git; then that folder
+        // and the workspaces folder.
+        #expect(watcher.watchCount == 2 * 3 + 2)
+
+        try addWorkspace("ws-4")
+        #expect(await eventually { told.names.withLock { $0.contains("created ws-4") } })
+        #expect(await eventually { watcher.watchCount == 2 * 4 + 2 })
+        withExtendedLifetime(lists) {}
+    }
+
+    @Test func untilTheFirstWorkspaceOnlyTheWorktreesFolderComingIsFollowed() async throws {
+        defer { try? FileManager.default.removeItem(at: base) }
+        try git("init", "--quiet", "--initial-branch=main", in: repo)
+        try git("commit", "--quiet", "--allow-empty", "-m", "initial", in: repo)
+        let platform = LinuxPlatform(logFile: nil, process: "test")
+        let client = CLIGitClient(runner: platform.processes)
+        let watcher = InotifyWatcher(log: NoLog())
+        let lists = WorkspaceLists(
+            inventory: DiskWorktreeInventory(
+                git: client,
+                agents: AgentRegistry([]),
+                probes: [:],
+                home: base,
+                creationDate: { _ in nil },
+                log: NoLog()
+            ),
+            git: client,
+            watcher: watcher,
+            agents: AgentRegistry([]),
+            log: NoLog()
+        ) { _ in }
+        await lists.laidOut(repo, as: WorktreeLayout(root: base, repoKey: "workspaces"))
+
+        _ = try await lists.list(repo, origin: "test")
+        // The common dir alone, not its objects and refs.
+        #expect(watcher.watchCount == 1)
+        try addWorkspace("ws-1")
+        #expect(await eventually { watcher.watchCount == 2 * 1 + 2 })
+        withExtendedLifetime(lists) {}
+    }
+}
+
+/// What a list told, as `<kind> <workspace>`.
+private final class Told: Sendable {
+    let names = Mutex<[String]>([])
+}

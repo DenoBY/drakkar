@@ -43,6 +43,12 @@ package protocol FolderWatcher: Sendable {
     /// lost, as when the machine's connection dropped, come as one event for `root` with `mustRescan` too.
     func changes(under root: URL, latency: Duration) -> AsyncStream<[FileEvent]>
 
+    /// Streams batches of changes under `root` no deeper than `depth`, as ``changes(under:latency:)`` does.
+    ///
+    /// A watcher whose cost grows with the folders it follows, as inotify's with a watch per folder, watches no
+    /// deeper; one that follows a tree at the same cost whatever its size, as FSEvents, leaves out what is deeper.
+    func changes(under root: URL, latency: Duration, depth: WatchDepth) -> AsyncStream<[FileEvent]>
+
     /// Whether a stream can watch now. A machine out of what watching takes, such as Linux past the user's limit
     /// of inotify instances, cannot: a call that would watch is refused rather than left without changes.
     var canWatch: Bool { get }
@@ -51,4 +57,51 @@ package protocol FolderWatcher: Sendable {
 extension FolderWatcher {
     /// Always.
     package var canWatch: Bool { true }
+
+    /// The whole tree's changes, those deeper than `depth` left out.
+    package func changes(under root: URL, latency: Duration, depth: WatchDepth) -> AsyncStream<[FileEvent]> {
+        let tree = changes(under: root, latency: latency)
+        guard case .levels = depth else { return tree }
+        let rootPath = root.path(percentEncoded: false)
+        return AsyncStream { continuation in
+            let task = Task {
+                for await events in tree {
+                    let kept = events.filter { depth.covers($0, under: rootPath) }
+                    if !kept.isEmpty { continuation.yield(kept) }
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+}
+
+/// How deep under its root a stream of changes follows a tree.
+package enum WatchDepth: Sendable, Hashable {
+    /// The whole tree.
+    case tree
+    /// The root and what is at most this many levels below it, at least 1: 1 is the root's own entries, 2 also
+    /// the entries of its folders.
+    case levels(Int)
+
+    /// How many levels below `root` the item at `path` is: 0 for the root itself, `nil` for a path outside it.
+    package static func level(of path: String, under root: String) -> Int? {
+        let root = root.count > 1 && root.hasSuffix("/") ? String(root.dropLast()) : root
+        let path = path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+        if path == root { return 0 }
+        let prefix = root == "/" ? root : root + "/"
+        guard path.hasPrefix(prefix) else { return nil }
+        return path.dropFirst(prefix.count).split(separator: "/").count
+    }
+
+    /// Whether a stream this deep tells `event` under `root`.
+    ///
+    /// A rescan always counts, and so does a path the root does not name as its own, as a watcher may give it
+    /// under another name of the same folder: it is not known to be deeper.
+    package func covers(_ event: FileEvent, under root: String) -> Bool {
+        guard case .levels(let levels) = self, !event.flags.contains(.mustRescan),
+            let level = Self.level(of: event.path, under: root)
+        else { return true }
+        return level <= levels
+    }
 }

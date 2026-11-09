@@ -22,7 +22,8 @@ import Synchronization
 /// overflowed or the user's limit of watches leaves part of a tree unwatched, come as one event for the root with
 /// ``FileEvent/Flags/mustRescan``. A root that is missing, or goes, is waited for at the closest folder above it,
 /// and comes back as a `mustRescan` of it. A stream that can watch nothing at all, not even a folder above its root,
-/// tells `mustRescan` and ends.
+/// tells `mustRescan` and ends. A stream of a few levels watches only the folders whose entries are within them:
+/// a list of workspaces follows their folder, not what each holds.
 ///
 /// The lock is held for a watch at a time, never for reading a tree: a tree is read outside it, a folder's watch
 /// added before its contents are read, so what is made meanwhile comes as an event.
@@ -51,13 +52,28 @@ package final class InotifyWatcher: FolderWatcher {
         state.withLock { $0.streamCount }
     }
 
+    /// How many watches the instance holds, for every stream.
+    var watchCount: Int {
+        state.withLock { $0.watchCount }
+    }
+
     package func changes(under root: URL, latency: Duration) -> AsyncStream<[FileEvent]> {
+        changes(under: root, latency: latency, depth: .tree)
+    }
+
+    /// Watches the folders of the tree no deeper than `depth`: a folder at its last level is told of, not watched.
+    package func changes(under root: URL, latency: Duration, depth: WatchDepth) -> AsyncStream<[FileEvent]> {
         let rootPath = Self.plain(root.path(percentEncoded: false))
+        let levels: Int? =
+            switch depth {
+            case .tree: nil
+            case .levels(let levels): max(levels, 1)
+            }
         let (signals, signal) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         return AsyncStream { continuation in
             let subscribed: (id: Int, walks: [Watches.Walk])? = state.withLock { watches in
                 guard open(&watches) else { return nil }
-                return watches.subscribe(root: rootPath, signal: signal, log: log)
+                return watches.subscribe(root: rootPath, levels: levels, signal: signal, log: log)
             }
             guard let subscribed else {
                 // A refusal of the call is the caller's to give: this stream tells of nothing and ends.
@@ -246,6 +262,8 @@ struct Watches {
     /// One stream's tree.
     private struct Stream {
         let root: String
+        /// How many levels below the root it follows; `nil` for the whole tree.
+        let levels: Int?
         let signal: AsyncStream<Void>.Continuation
         let log: any HostLog
         /// The folder each of its watches is on.
@@ -275,17 +293,22 @@ struct Watches {
 
     var streamCount: Int { streams.count }
 
-    /// Starts a stream of the tree at `root`: its root watched, or waited for while it is missing.
+    /// How many watches are on the instance.
+    var watchCount: Int { owners.count }
+
+    /// Starts a stream of the tree at `root`, `levels` deep or whole: its root watched, or waited for while it is
+    /// missing.
     ///
     /// - Returns: The stream's id, and the walk of its root that watches the rest of the tree.
     mutating func subscribe(
         root: String,
+        levels: Int? = nil,
         signal: AsyncStream<Void>.Continuation,
         log: any HostLog
     ) -> (id: Int, walks: [Walk]) {
         let id = nextID
         nextID += 1
-        streams[id] = Stream(root: root, signal: signal, log: log)
+        streams[id] = Stream(root: root, levels: levels, signal: signal, log: log)
         return (id, establish(id, telling: false))
     }
 
@@ -312,11 +335,16 @@ struct Watches {
         streams[id]?.tell(path, flags)
     }
 
-    /// Watches the folder at `path` for the stream `id`, a folder of its tree a walk found.
+    /// Watches the folder at `path` for the stream `id`, a folder of its tree a walk found, unless it is as deep as
+    /// the stream follows.
     ///
     /// - Returns: Whether it is watched, and its contents are to be walked.
     mutating func watch(_ path: String, of id: Int) -> Bool {
-        guard streams[id]?.rootWatch != nil, let descriptor else { return false }
+        guard let stream = streams[id], stream.rootWatch != nil, let descriptor else { return false }
+        if let levels = stream.levels {
+            // Its entries would be deeper than the stream follows.
+            guard let level = WatchDepth.level(of: path, under: stream.root), level < levels else { return false }
+        }
         let watch = inotify_add_watch(descriptor, path, Self.mask | Self.notFollowing)
         guard watch >= 0 else {
             if errno == ENOSPC { overLimit(id) }
