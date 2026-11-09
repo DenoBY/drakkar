@@ -40,7 +40,19 @@ extension GitWorktreeManager {
     }
 
     package func removeOwnRootCopies(in folder: URL, roots: [String]) async throws {
-        try await Self.removeOwnCopies(in: folder, roots: roots)
+        // Before the notes go: the note of the copied `.drakkar/workspace/` is among them.
+        var failure: (any Error)?
+        do {
+            try await scripts.removeCopiedDrakkarFolder(in: folder)
+        } catch {
+            failure = error
+        }
+        do {
+            try await Self.removeOwnCopies(in: folder, roots: roots)
+        } catch {
+            failure = failure ?? error
+        }
+        if let failure { throw failure }
     }
 
     @concurrent

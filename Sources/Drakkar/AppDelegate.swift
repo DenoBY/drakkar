@@ -556,7 +556,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let shellClaude = environment.fakeClaude
         let runner = SystemProcessRunner()
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
-        let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
         let integration = ShellIntegration(folder: folder)
         let integrationReady: Bool
         do {
@@ -591,8 +590,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 git: git,
                 workspaceSettings: HostWorkspaceSettings(client: client),
                 maker: HostWorkspaceMaker(client: client),
-                runner: runner,
-                shell: shell
+                scripts: HostWorkspaceMaker(client: client)
             ),
             adapters: adapters,
             hookServer: LocalHookServer(version: version, dialects: adapters.hookDialects),

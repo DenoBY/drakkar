@@ -11,6 +11,8 @@ import DrakkarProtocol
 struct WorkspaceService: CallService {
     let settings: WorkspaceSettingsDisk
     let maker: DiskWorkspaceMaker
+    /// The setup and teardown going on, for a stop.
+    let runs = ScriptRuns()
 
     var group: String { "workspace" }
 
@@ -26,9 +28,52 @@ struct WorkspaceService: CallService {
             return create(options, in: project, layout: layout, preferences: preferences)
         case .createGroup(let options):
             return createGroup(options)
+        case .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .holdsCopiedDrakkarFolder,
+            .removeCopiedDrakkarFolder:
+            return try await script(request)
         default:
             return try await make(request)
         }
+    }
+
+    /// Answers a call of the setup and teardown of a workspace.
+    private func script(_ request: WorkspaceCall) async throws -> CallReply {
+        let maker = maker
+        switch request {
+        case .runScript(let script):
+            return run(script.id) { job in
+                await maker.run(script) { job.keep(.event(.started(command: $0))) }
+            }
+        case .runReadiedTeardown(let id, let teardown, let folder, let limit):
+            return run(id) { _ in await maker.runReadied(teardown, in: folder, limit: limit) }
+        case .readyTeardown(let script, let workspaceName):
+            return .value(await maker.readyTeardown(script, workspaceName: workspaceName))
+        case .stopScript(let id):
+            runs.stop(id)
+            return .value(Empty())
+        case .holdsCopiedDrakkarFolder(let workspace):
+            return .value(try await made { try await maker.holdsCopiedDrakkarFolder(workspace) })
+        case .removeCopiedDrakkarFolder(let folder):
+            try await made { try await maker.removeCopiedDrakkarFolder(in: folder) }
+            return .value(Empty())
+        default:
+            throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the scripts")
+        }
+    }
+
+    /// Starts the run `id` names and answers with the stream that follows it.
+    ///
+    /// The run goes on to its end apart from the call, unless `workspace.script.stop` stops it: the reply a repeat of
+    /// the call gets follows the same run.
+    private func run(
+        _ id: UUID,
+        _ body: @escaping @Sendable (CreationJob<ScriptLine>) async -> RanScript?
+    ) -> CallReply {
+        let job = CreationJob<ScriptLine>()
+        runs.start(id) {
+            job.end(with: .done(ScriptAnswer(ran: await body(job))))
+        }
+        return .live { await job.follow(into: $0) }
     }
 
     /// Answers a call that reads or changes the files of a project's settings: `workspace.json`, `info/exclude`,
@@ -68,7 +113,8 @@ struct WorkspaceService: CallService {
     private func make(_ request: WorkspaceCall) async throws -> CallReply {
         switch request {
         case .settingsGet, .settingsSave, .excludeGet, .excludeEdit, .copyMatches, .drakkarFolderFiles, .create,
-            .createGroup:
+            .createGroup, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .holdsCopiedDrakkarFolder,
+            .removeCopiedDrakkarFolder:
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the maker")
         case .layout(let project, let root, let legacyFolder, let isRepository):
             return .value(

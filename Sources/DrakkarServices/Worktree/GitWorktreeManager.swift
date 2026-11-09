@@ -2,18 +2,17 @@ import DrakkarCore
 import DrakkarModel
 import Foundation
 
-/// `WorktreeManager` on `git worktree`: the machine's host makes the worktrees, gives out their ports and writes
-/// their markers (``WorkspaceMaker``); setup, teardown and removal run here.
+/// `WorktreeManager` on `git worktree`: the machine's host makes the worktrees, gives out their ports, writes their
+/// markers (``WorkspaceMaker``) and runs their setup and teardown (``WorkspaceScripts``); removal runs here.
 package struct GitWorktreeManager: WorktreeManager {
     let git: any GitClient
     /// Reads the files of the projects' workspace settings on their machine.
     let workspaceSettings: any WorkspaceSettingsStore
     /// Makes the workspaces on their machine: worktrees, names, ports and markers.
     let maker: any WorkspaceMaker
-    private let runner: any ProcessRunner
-    private let shell: String
+    /// Runs the workspaces' setup and teardown on their machine.
+    let scripts: any WorkspaceScripts
     let home: URL
-    let markers: WorktreeMarkerStore
     let trash: WorktreeTrash
     /// The teardowns Delete readied, kept where the repository cannot write: the purge runs only these.
     let teardowns: TrashTeardownLedger
@@ -25,8 +24,7 @@ package struct GitWorktreeManager: WorktreeManager {
     ///   - git: Client for the git commands.
     ///   - workspaceSettings: Reads the files of the projects' workspace settings.
     ///   - maker: Makes the workspaces on their machine.
-    ///   - runner: Runner for the setup and teardown commands.
-    ///   - shell: Login shell for the setup and teardown commands, so they see the user's `PATH`.
+    ///   - scripts: Runs the workspaces' setup and teardown on their machine.
     ///   - home: The user's home folder, for a Location setting starting with `~/`.
     ///   - trash: Moves deleted worktrees aside for Undo.
     ///   - teardowns: Keeps the teardowns Delete readied for the purge, in Drakkar's data folder.
@@ -35,8 +33,7 @@ package struct GitWorktreeManager: WorktreeManager {
         git: any GitClient,
         workspaceSettings: any WorkspaceSettingsStore,
         maker: any WorkspaceMaker,
-        runner: any ProcessRunner,
-        shell: String,
+        scripts: any WorkspaceScripts,
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         trash: WorktreeTrash = WorktreeTrash(),
         teardowns: TrashTeardownLedger = TrashTeardownLedger(file: nil),
@@ -48,10 +45,8 @@ package struct GitWorktreeManager: WorktreeManager {
         self.git = git
         self.workspaceSettings = workspaceSettings
         self.maker = maker
-        self.runner = runner
-        self.shell = shell
+        self.scripts = scripts
         self.home = home
-        markers = WorktreeMarkerStore(git: git)
     }
 
     package func layout(for project: URL, settings: Settings) async throws -> WorktreeLayout {
@@ -106,7 +101,7 @@ package struct GitWorktreeManager: WorktreeManager {
             CreatedWorkspace(prepared),
             in: project,
             preferences: preferences,
-            environment: Self.scriptEnvironment(name: prepared.workspace.name, ports: prepared.ports),
+            variables: .given(name: prepared.workspace.name, ports: prepared.ports, groupPorts: nil, projects: nil),
             setupStarted: reports.setupStarted
         )
     }
@@ -132,36 +127,32 @@ package struct GitWorktreeManager: WorktreeManager {
         }
     }
 
-    /// Runs the setup command of a workspace that was just made, unless the caller runs it later.
+    /// Runs the setup command of a workspace that was just made, on its machine.
     ///
-    /// Setup sees the name `created` carries and `environment`. Cancelled once `setupStarted` was called, only the
-    /// setup stops: it ends as `.cancelled`.
+    /// Setup sees `variables`. Cancelled once `setupStarted` was called, only the setup stops: it ends as `.cancelled`.
     func setUp(
         _ created: CreatedWorkspace,
         in project: URL,
         preferences: ProjectPreferences,
-        environment: [String: String],
+        variables: ScriptVariables,
         setupStarted: (@Sendable (String) -> Void)? = nil
     ) async -> CreatedWorkspace {
         var created = created
-        let settings: ProjectWorkspaceSettings
+        let request = ScriptRequest(
+            script: .setup,
+            workspace: created.workspace.path,
+            project: project,
+            preferences: preferences,
+            variables: variables
+        )
         do {
-            settings = try await self.settings(of: project, preferences: preferences)
+            let ran = try await scripts.run(request) { setupStarted?($0) }
+            created.setup = ran?.outcome
+            created.setupRun = ran?.run
         } catch {
             // Nothing is run with settings nobody could read.
             created.failedCopies.append(FailedCopy(path: WorkspaceConfig.relativePath, reason: Self.reason(error)))
-            return created
         }
-        let ran = await runSetup(
-            settings: settings,
-            in: created.workspace.path,
-            project: project,
-            preferences: preferences,
-            environment: environment,
-            setupStarted: setupStarted
-        )
-        created.setup = ran?.outcome
-        created.setupRun = ran?.run
         return created
     }
 
@@ -186,30 +177,13 @@ package struct GitWorktreeManager: WorktreeManager {
         await maker.assignPorts(to: worktrees, in: project, layout: layout)
     }
 
-    /// Runs the setup command of `settings` in a workspace that was just made.
-    ///
-    /// - Returns: How it ended and its run, `nil` when there is no setup command.
-    func runSetup(
-        settings: ProjectWorkspaceSettings,
-        in workspace: URL,
-        project: URL,
-        preferences: ProjectPreferences,
-        environment: [String: String],
-        setupStarted: (@Sendable (String) -> Void)? = nil
-    ) async -> RanCommand? {
-        guard let command = settings.setup else { return nil }
-        var place = CommandPlace(workspace: workspace, project: project, use: .setup)
-        if let setupStarted { place.starting = { setupStarted(command) } }
-        return await run(command, settings: settings, preferences: preferences, in: place, environment: environment)
-    }
-
     package func setup(
         _ workspace: URL,
         in project: URL,
         preferences: ProjectPreferences,
         projects: [String]?
     ) async -> SetupOutcome? {
-        await rerun(\.setup, in: workspace, project: project, preferences: preferences, projects: projects)
+        await rerun(.setup, in: workspace, project: project, preferences: preferences, projects: projects)
     }
 
     package func fullSetup(
@@ -218,136 +192,33 @@ package struct GitWorktreeManager: WorktreeManager {
         preferences: ProjectPreferences,
         projects: [String]?
     ) async -> SetupOutcome? {
-        await rerun(\.fullSetup, in: workspace, project: project, preferences: preferences, projects: projects)
+        await rerun(.fullSetup, in: workspace, project: project, preferences: preferences, projects: projects)
     }
 
-    /// Runs the setup or the full setup of an existing workspace, as `command` picks it from the project's
-    /// settings; `nil` without one.
+    /// Runs the setup or the full setup of an existing workspace on its machine; `nil` without one.
     private func rerun(
-        _ command: KeyPath<ProjectWorkspaceSettings, String?>,
+        _ script: WorkspaceScript,
         in workspace: URL,
         project: URL,
         preferences: ProjectPreferences,
         projects: [String]?
     ) async -> SetupOutcome? {
-        let settings: ProjectWorkspaceSettings
+        let request = ScriptRequest(
+            script: script,
+            workspace: workspace,
+            project: project,
+            preferences: preferences,
+            variables: .marker(projects: projects)
+        )
         do {
-            settings = try await self.settings(of: project, preferences: preferences)
+            return try await scripts.run(request) { _ in }?.outcome
         } catch {
             return .couldNotStart(reason: Self.reason(error))
         }
-        guard let command = settings[keyPath: command] else {
-            return nil
-        }
-        // Both use `.setup`: a changed `.drakkar/workspace/` of the workspace stays, and the command does not run.
-        return await run(
-            command,
-            settings: settings,
-            preferences: preferences,
-            in: CommandPlace(workspace: workspace, project: project, use: .setup),
-            environment: await scriptEnvironment(of: workspace, projects: projects)
-        ).outcome
-    }
-
-    // MARK: - Setup and teardown
-
-    /// Runs a setup or teardown command in a workspace, unless it needs an approval it lacks.
-    ///
-    /// Every command, the repository's and those typed in Drakkar, runs with the main checkout's
-    /// `.drakkar/workspace/`: the workspace's branch or its agent may have changed the scripts it calls. One the
-    /// user did not type (the repository's, one waiting for Allow, one allowed) runs only when that copy
-    /// is exactly what was approved. Uncommitted changes there are never erased for it: setup does not
-    /// run then, teardown moves them aside first.
-    ///
-    /// - Returns: How the command ended, the run as the workspace run log keeps it, and where the
-    ///   workspace's own `.drakkar/workspace/` went if it was moved aside.
-    private func run(
-        _ command: String,
-        settings: ProjectWorkspaceSettings,
-        preferences: ProjectPreferences,
-        in place: CommandPlace,
-        environment: [String: String]
-    ) async -> RanCommand {
-        let started = Date()
-        let clock = ContinuousClock()
-        let start = clock.now
-        let attempt = await attempt(
-            command,
-            settings: settings,
-            preferences: preferences,
-            in: place,
-            environment: environment
-        )
-        return RanCommand(
-            outcome: attempt.outcome,
-            run: WorkspaceCommandRun(attempt.outcome, command: command, started: started, duration: clock.now - start),
-            setAside: attempt.setAside
-        )
-    }
-
-    /// Runs the command as ``run(_:settings:preferences:in:environment:)`` does, untimed.
-    private func attempt(
-        _ command: String,
-        settings: ProjectWorkspaceSettings,
-        preferences: ProjectPreferences,
-        in place: CommandPlace,
-        environment: [String: String]
-    ) async -> (outcome: SetupOutcome, setAside: SetAsideScripts?) {
-        let ready = await ready(command, settings: settings, preferences: preferences, in: place)
-        if let refusal = ready.refusal {
-            return (refusal, ready.setAside)
-        }
-        place.starting?()
-        return (await launch(command, in: place.workspace, environment: environment), ready.setAside)
-    }
-
-    /// Checks the command's approval and makes the workspace's `.drakkar/workspace/` the main checkout's, as
-    /// ``run(_:settings:preferences:in:environment:)`` needs before it starts the command.
-    private func ready(
-        _ command: String,
-        settings: ProjectWorkspaceSettings,
-        preferences: ProjectPreferences,
-        in place: CommandPlace
-    ) async -> ReadyCommand {
-        var approved: WorkspaceCommands?
-        if let commands = settings.commandSource.approvable {
-            if let problem = DrakkarFolder.problem(in: commands.files) {
-                return ReadyCommand(refusal: .couldNotStart(reason: problem))
-            }
-            if let approval = settings.approvalNeeded(for: command, preferences: preferences) {
-                return ReadyCommand(refusal: approval)
-            }
-            approved = commands
-        }
-        let scripts = await prepareScripts(approved: approved, in: place)
-        return ReadyCommand(refusal: scripts.refusal, approvedFiles: approved?.files, setAside: scripts.setAside)
-    }
-
-    /// Starts the command with the login shell in `folder` and waits for it.
-    private func launch(
-        _ command: String,
-        in folder: URL,
-        environment: [String: String],
-        limit: Duration? = nil
-    ) async -> SetupOutcome {
-        var request = ProcessRequest(
-            executable: shell,
-            arguments: ["-l"],
-            currentDirectory: folder,
-            environment: environment,
-            timeout: limit
-        )
-        // A script file, not `-c`: Foundation would hand the shell `й` decomposed.
-        request.script = command
-        // Its servers and watchers go with it, not only the shell.
-        request.stopsProcessGroup = true
-        return await Self.outcome(of: request, runner: runner)
     }
 
     /// Runs a teardown Delete readied, in `folder`: the trashed worktree at the purge, or the worktree
     /// itself right before it is erased instead.
-    ///
-    /// The repository's approved command runs only while `.drakkar/workspace/` there is still what was approved.
     ///
     /// - Parameters:
     ///   - teardown: The command and its environment.
@@ -357,72 +228,12 @@ package struct GitWorktreeManager: WorktreeManager {
     func runTeardown(_ teardown: TrashedWorktree.Teardown, in folder: URL, limit: Duration? = nil) async -> (
         outcome: SetupOutcome, run: WorkspaceCommandRun
     ) {
-        let started = Date()
-        let clock = ContinuousClock()
-        let start = clock.now
-        let outcome: SetupOutcome
-        if let approved = teardown.approvedFiles, DrakkarFolder.fingerprints(in: folder) != approved {
-            let reason = "\(DrakkarFolder.workspacePath)/ is not the approved version (it changed since Delete)."
-            outcome = .couldNotStart(reason: reason)
-        } else {
-            outcome = await launch(teardown.command, in: folder, environment: teardown.environment, limit: limit)
-        }
-        let run = WorkspaceCommandRun(outcome, command: teardown.command, started: started, duration: clock.now - start)
-        return (outcome, run)
-    }
-
-    private static func outcome(of request: ProcessRequest, runner: any ProcessRunner) async -> SetupOutcome {
-        var (stdout, stderr) = (CommandOutputTail(), CommandOutputTail())
-        var status: Int32 = -1
         do {
-            for try await event in runner.stream(request) {
-                switch event {
-                case .stdout(let data): stdout.append(data)
-                case .stderr(let data): stderr.append(data)
-                case .exited(let exit): status = exit
-                }
-            }
-            // A cancelled stream ends without an error; what it printed so far stays for Show output.
-            try Task.checkCancellation()
-            return .finished(ProcessResult(status: status, stdout: stdout.kept, stderr: stderr.kept))
-        } catch is CancellationError {
-            return .cancelled(output: stdout.kept.lossyUTF8 + stderr.kept.lossyUTF8)
-        } catch ProcessError.timedOut {
-            return .timedOut
-        } catch let ProcessError.launchFailed(_, reason) {
-            return .couldNotStart(reason: reason)
-        } catch ProcessError.executableNotFound(let executable) {
-            return .couldNotStart(reason: "\(executable) was not found.")
+            let ran = try await scripts.runReadied(teardown, in: folder, limit: limit)
+            return (ran.outcome, ran.run)
         } catch {
-            return .couldNotStart(reason: error.localizedDescription)
-        }
-    }
-
-    /// Makes the workspace's `.drakkar/workspace/` the main checkout's before a command.
-    ///
-    /// - Parameters:
-    ///   - approved: The repository's approved commands, whose fingerprints the copy must match.
-    ///   - place: Where the command runs.
-    /// - Returns: Why the command must not run, `nil` when it may, and where the workspace's own
-    ///   `.drakkar/workspace/` went if it was moved aside.
-    private func prepareScripts(
-        approved: WorkspaceCommands?,
-        in place: CommandPlace
-    ) async -> (refusal: SetupOutcome?, setAside: SetAsideScripts?) {
-        switch await copyDrakkarFolder(from: place.project, to: place.workspace, for: place.use) {
-        case .done(let setAside):
-            guard let approved, DrakkarFolder.fingerprints(in: place.workspace) != approved.files else {
-                return (nil, setAside)
-            }
-            let reason =
-                "\(DrakkarFolder.workspacePath)/ is not the approved version (the main checkout's changed meanwhile)."
-            return (.couldNotStart(reason: reason), setAside)
-        case .kept(let path):
-            return (.keptChanges(path: path), nil)
-        case .failed(let failures):
-            let reason = failures.first.map { "\($0.path): \($0.reason)" } ?? ""
-            let text = "\(DrakkarFolder.workspacePath)/ is not the main checkout's (\(reason))."
-            return (.couldNotStart(reason: text), nil)
+            let outcome = SetupOutcome.couldNotStart(reason: Self.reason(error))
+            return (outcome, WorkspaceCommandRun(outcome, command: teardown.command, started: Date(), duration: .zero))
         }
     }
 
@@ -518,41 +329,44 @@ package struct GitWorktreeManager: WorktreeManager {
         in context: RemovalContext,
         session: inout TrashSession?
     ) async -> RemovalStepResult {
-        let (project, preferences) = (context.project, context.preferences)
         let step = RemovalStep.teardown(worktree)
-        let settings: ProjectWorkspaceSettings
+        let request = ScriptRequest(
+            script: .teardown,
+            workspace: worktree,
+            project: context.project,
+            preferences: context.preferences,
+            variables: .marker(projects: context.projects)
+        )
+        guard let name = session.map({ $0.request.workspaceName ?? worktree.lastPathComponent }) else {
+            do {
+                guard let ran = try await scripts.run(request, started: { _ in }) else {
+                    return RemovalStepResult(step: step, outcome: .done)
+                }
+                return RemovalStepResult(
+                    step: step,
+                    outcome: .teardown(ran.outcome),
+                    setAside: ran.setAside,
+                    run: ran.run
+                )
+            } catch {
+                return RemovalStepResult(step: step, outcome: .failed(reason: Self.reason(error)))
+            }
+        }
+        let readied: ReadiedTeardown
         do {
-            settings = try await self.settings(of: project, preferences: preferences)
+            readied = try await scripts.readyTeardown(request, workspaceName: name)
         } catch {
             return RemovalStepResult(step: step, outcome: .failed(reason: Self.reason(error)))
         }
-        guard let command = settings.teardown else {
+        switch readied {
+        case .none:
             return RemovalStepResult(step: step, outcome: .done)
-        }
-        let place = CommandPlace(workspace: worktree, project: project, use: .teardown)
-        let environment = await scriptEnvironment(of: worktree, projects: context.projects)
-        guard let name = session.map({ $0.request.workspaceName ?? worktree.lastPathComponent }) else {
-            let ran = await run(
-                command,
-                settings: settings,
-                preferences: preferences,
-                in: place,
-                environment: environment
-            )
+        case .refused(let ran):
             return RemovalStepResult(step: step, outcome: .teardown(ran.outcome), setAside: ran.setAside, run: ran.run)
+        case .readied(let teardown, let setAside):
+            session?.teardowns[GitWorktreeInventory.canonical(worktree)] = teardown
+            return RemovalStepResult(step: step, outcome: .teardownAtPurge, setAside: setAside)
         }
-        let ready = await ready(command, settings: settings, preferences: preferences, in: place)
-        if let refusal = ready.refusal {
-            let run = WorkspaceCommandRun(refusal, command: command, started: Date(), duration: .zero)
-            return RemovalStepResult(step: step, outcome: .teardown(refusal), setAside: ready.setAside, run: run)
-        }
-        session?.teardowns[GitWorktreeInventory.canonical(worktree)] = TrashedWorktree.Teardown(
-            command: command,
-            environment: environment,
-            approvedFiles: ready.approvedFiles,
-            workspace: name
-        )
-        return RemovalStepResult(step: step, outcome: .teardownAtPurge, setAside: ready.setAside)
     }
 
     /// Moves a worktree into the trash, or removes it with git when it cannot go there.
@@ -607,7 +421,7 @@ package struct GitWorktreeManager: WorktreeManager {
     private func unconfirmedChanges(of step: PlannedRemoval) async throws -> [String] {
         let worktree = step.worktree
         var unconfirmed = try await git.status(in: worktree).changes.map(\.path).filter { !step.confirmed.contains($0) }
-        if unconfirmed.contains(where: DrakkarFolder.contains), try await holdsCopiedDrakkarFolder(worktree) {
+        if unconfirmed.contains(where: DrakkarFolder.contains), try await scripts.holdsCopiedDrakkarFolder(worktree) {
             unconfirmed.removeAll(where: DrakkarFolder.contains)
         }
         return unconfirmed
@@ -632,12 +446,11 @@ package struct GitWorktreeManager: WorktreeManager {
 
     // MARK: - Helpers
 
-    /// The workspace settings of `project`, its files read on its machine now.
-    ///
-    /// - Throws: When the machine cannot be asked.
-    func settings(of project: URL, preferences: ProjectPreferences) async throws -> ProjectWorkspaceSettings {
-        let files = try await workspaceSettings.files(of: project, copyListFiles: agents.copyListFiles)
-        return ProjectWorkspaceSettings.read(files, preferences: preferences, agents: agents)
+    /// The first folder a teardown moved aside in `worktree`, `nil` when there is none.
+    static func setAsideFolder(in worktree: URL) -> String? {
+        // A folder that cannot be listed cannot be erased either: git fails on it the same way.
+        let entries = (try? FileManager.default.contentsOfDirectory(atPath: worktree.path(percentEncoded: false))) ?? []
+        return entries.sorted().first(where: DrakkarFolder.isSetAside)
     }
 
     /// Adds `/<folder>/` to `info/exclude`: in-repository worktrees would otherwise show up as

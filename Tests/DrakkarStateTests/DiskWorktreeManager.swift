@@ -6,7 +6,7 @@ import Foundation
 
 extension GitWorktreeManager {
     /// A manager whose workspaces this Mac's own host makes on its disk, as the app's does, its programs run by
-    /// `runner`.
+    /// `runner` and its setup and teardown by `shell`.
     init(
         git: any GitClient,
         workspaceSettings: any WorkspaceSettingsStore,
@@ -16,19 +16,12 @@ extension GitWorktreeManager {
         trash: WorktreeTrash = WorktreeTrash(),
         ports: PortLedger = PortLedger()
     ) {
-        self.init(
-            git: git,
-            workspaceSettings: workspaceSettings,
-            maker: DiskWorkspaceMaker(
-                platform: DarwinPlatform(processes: runner),
-                agents: AgentAdapters.registry,
-                ports: ports
-            ),
-            runner: runner,
-            shell: shell,
-            home: home,
-            trash: trash
+        let disk = DiskWorkspaceMaker(
+            platform: DarwinPlatform(processes: runner, shell: shell),
+            agents: AgentAdapters.registry,
+            ports: ports
         )
+        self.init(git: git, workspaceSettings: workspaceSettings, maker: disk, scripts: disk, home: home, trash: trash)
     }
 }
 

@@ -6,7 +6,8 @@ import Synchronization
 /// own runner lives with the app, and a Linux host brings its own.
 ///
 /// Git runs with the user's and the system's config switched off, so hooks, signing and aliases of the
-/// machine do not change what the tests see.
+/// machine do not change what the tests see. A request's script goes in a temporary file after its arguments, as the
+/// app's runner passes it; a stop ends the program, not its whole group.
 struct TestProcesses: ProcessRunner {
     static let environment: [String: String] = {
         var environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("DRAKKAR_") }
@@ -31,28 +32,48 @@ struct TestProcesses: ProcessRunner {
                 of: ProcessEvent.self,
                 throwing: (any Error).self
             )
-            Self.launch(request, into: innerContinuation)
+            let script: URL?
+            do {
+                script = try Self.scriptFile(of: request)
+            } catch {
+                script = nil
+                innerContinuation.finish(
+                    throwing: ProcessError.launchFailed(executable: request.executable, reason: "\(error)")
+                )
+            }
+            if script != nil || request.script == nil { Self.launch(request, script: script, into: innerContinuation) }
             do {
                 for try await event in inner { continuation.yield(event) }
                 continuation.finish()
             } catch {
                 continuation.finish(throwing: error)
             }
+            if let script { try? FileManager.default.removeItem(at: script) }
             await Self.gate.release()
         }
         continuation.onTermination = { _ in task.cancel() }
         return events
     }
 
+    /// The request's script in a file of its own, `nil` without one.
+    private static func scriptFile(of request: ProcessRequest) throws -> URL? {
+        guard let text = request.script else { return nil }
+        let file = FileManager.default.temporaryDirectory.appending(path: "drakkar-script-\(UUID().uuidString)")
+        try Data(text.utf8).write(to: file)
+        return file
+    }
+
     private static func launch(
         _ request: ProcessRequest,
+        script: URL?,
         into continuation: AsyncThrowingStream<ProcessEvent, any Error>.Continuation
     ) {
         do {
             // Its own scope: what it opens closes with it.
             let process = Process()
             process.executableURL = URL(filePath: "/usr/bin/env")
-            process.arguments = [request.executable] + request.arguments
+            process.arguments =
+                [request.executable] + request.arguments + (script.map { [$0.path(percentEncoded: false)] } ?? [])
             let base = request.inheritsEnvironment ? Self.environment : [:]
             process.environment = base.merging(request.environment) { _, new in new }
                 .filter { !request.removedEnvironment.contains($0.key) }

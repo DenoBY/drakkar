@@ -13,18 +13,37 @@ import DrakkarModel
     import Musl
 #endif
 
+/// How making a workspace's `.drakkar/workspace/` the main checkout's went.
+enum DrakkarFolderCopy: Equatable {
+    /// The main checkout's is in place; `setAside` tells where the workspace's own went first, if anywhere.
+    case done(setAside: SetAsideScripts?)
+    /// The file was changed in the workspace and stays where it is: nothing was copied.
+    case kept(path: String)
+    /// These files could not be copied.
+    case failed([FailedCopy])
+}
+
 extension DiskWorkspaceMaker {
-    /// Makes a new workspace's `.drakkar/workspace/` the main checkout's, as its setup needs it.
-    ///
-    /// A file there is replaced only when it is what Drakkar copied last time, or when git tracks it and it has no
-    /// change. Anything else, an untracked or ignored file included, is someone's work: it stays, and nothing is
-    /// copied.
+    /// Makes a new workspace's `.drakkar/workspace/` the main checkout's, as its setup needs it; someone's work there
+    /// stays, and nothing is copied.
     ///
     /// - Returns: The files that could not be copied.
     func copyDrakkarFolder(from project: URL, to workspace: URL) async -> [FailedCopy] {
+        if case .failed(let failures) = await copyDrakkarFolder(from: project, to: workspace, for: .setup) {
+            return failures
+        }
+        return []
+    }
+
+    /// Makes a workspace's `.drakkar/workspace/` the main checkout's, so the commands run the scripts it has.
+    ///
+    /// A file there is replaced only when it is what Drakkar copied last time, or when git tracks it and it has no
+    /// change. Anything else, an untracked or ignored file included, is someone's work: setup leaves it and does not
+    /// run, teardown moves the folder aside first.
+    func copyDrakkarFolder(from project: URL, to workspace: URL, for use: DrakkarFolderUse) async -> DrakkarFolderCopy {
         let wanted = ScriptsFolder.contents(in: project)
         let current = ScriptsFolder.contents(in: workspace)
-        guard !wanted.isEmpty, current != wanted else { return [] }
+        guard !wanted.isEmpty, current != wanted else { return .done(setAside: nil) }
         let record: URL
         let unsaved: String?
         do {
@@ -32,24 +51,64 @@ extension DiskWorkspaceMaker {
             let copied = WorktreeMarkers.copiedFolder(at: record, log: platform.log)
             unsaved = try await unsavedFile(current, wanted: wanted, copied: copied, in: workspace)
         } catch {
-            return [FailedCopy(path: WorkspaceConfig.folderPath, reason: Self.reason(error))]
+            return .failed([FailedCopy(path: WorkspaceConfig.folderPath, reason: Self.reason(error))])
         }
         // Re-check after await: what git was asked about must be what the copy replaces.
-        guard unsaved == nil, ScriptsFolder.contents(in: workspace) == current else { return [] }
+        guard ScriptsFolder.contents(in: workspace) == current else { return .kept(path: WorkspaceConfig.folderPath) }
+        var setAside: SetAsideScripts?
+        if let unsaved {
+            guard use == .teardown else { return .kept(path: unsaved) }
+            await excludeSetAside(in: workspace)
+            guard let folder = moveAside(in: workspace) else { return .kept(path: unsaved) }
+            setAside = SetAsideScripts(file: unsaved, folder: folder)
+        }
         let failures = mirror(from: project, to: workspace)
-        guard failures.isEmpty else { return failures }
+        guard failures.isEmpty else { return .failed(failures) }
         do {
             try await markers.noteCopiedFolder(ScriptsFolder.contents(in: workspace), at: record)
         } catch {
             // Without the note the next copy finds the files untracked and leaves them.
             platform.log.error("Noting the copied .drakkar/workspace failed", detail: FileFailure.text(of: error))
         }
-        return []
+        return .done(setAside: setAside)
+    }
+
+    /// Keeps the folders a teardown moves aside out of git, so an agent's `git add -A` does not commit them.
+    private func excludeSetAside(in workspace: URL) async {
+        do {
+            try await InfoExclude.apply(.setAsideScripts, to: try await git.gitPath("info/exclude", in: workspace))
+        } catch {
+            // The folder still goes aside: it shows as untracked, which costs nothing but a line in status.
+            platform.log.error("Excluding .drakkar.kept failed", detail: FileFailure.text(of: error))
+        }
+    }
+
+    /// Moves the workspace's `.drakkar/workspace/` to a free `.drakkar.kept`, `.drakkar.kept-2`, … beside it.
+    ///
+    /// - Returns: The folder's new name, `nil` when it could not be moved; it is left as it was then.
+    private func moveAside(in workspace: URL) -> String? {
+        let folder = ScriptsFolder.entry(in: workspace)
+        var number = 1
+        while true {
+            let name = number == 1 ? DrakkarFolder.keptName : "\(DrakkarFolder.keptName)-\(number)"
+            let aside = workspace.appending(path: name, directoryHint: .isDirectory)
+            var info = stat()
+            if lstat(aside.path(percentEncoded: false), &info) != 0 {
+                do {
+                    try FileManager.default.moveItem(at: folder, to: aside)
+                    return name
+                } catch {
+                    platform.log.error("Moving .drakkar/workspace aside failed", detail: FileFailure.text(of: error))
+                    return nil
+                }
+            }
+            number += 1
+        }
     }
 
     /// Where the note of what Drakkar copied into a workspace's `.drakkar/workspace/` lives: its gitdir, or the notes
     /// of a folder without git.
-    private func copiedFolderRecord(of workspace: URL) async throws -> URL {
+    func copiedFolderRecord(of workspace: URL) async throws -> URL {
         if let file = try WorkspaceNotes.file(WorktreeMarkers.copiedFolderFile, of: workspace) { return file }
         return try await git.gitPath(WorktreeMarkers.copiedFolderFile, in: workspace)
     }
@@ -86,7 +145,7 @@ extension DiskWorkspaceMaker {
     /// branch's target. Nothing happens when the main checkout has none, it was not read whole, or the copy matches.
     ///
     /// - Returns: The files that could not be copied.
-    private func mirror(from project: URL, to workspace: URL) -> [FailedCopy] {
+    func mirror(from project: URL, to workspace: URL) -> [FailedCopy] {
         var info = stat()
         let source = project.appending(path: WorkspaceConfig.folderPath).path(percentEncoded: false)
         guard stat(source, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,

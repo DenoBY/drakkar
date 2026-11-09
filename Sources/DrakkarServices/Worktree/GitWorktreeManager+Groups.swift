@@ -51,7 +51,7 @@ extension GitWorktreeManager {
             CreatedWorkspace(prepared),
             in: project.project,
             preferences: project.preferences,
-            environment: Self.scriptEnvironment(
+            variables: .given(
                 name: group.name,
                 ports: prepared.ports,
                 groupPorts: prepared.groupPorts,

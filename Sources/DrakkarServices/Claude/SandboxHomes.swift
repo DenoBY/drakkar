@@ -23,16 +23,14 @@ package struct SandboxHomes: Sendable {
         git: any GitClient,
         workspaceSettings: any WorkspaceSettingsStore,
         maker: any WorkspaceMaker,
-        runner: any ProcessRunner,
-        shell: String,
+        scripts: any WorkspaceScripts,
         teardowns: TrashTeardownLedger = TrashTeardownLedger(file: nil)
     ) -> GitWorktreeManager {
         GitWorktreeManager(
             git: git,
             workspaceSettings: workspaceSettings,
             maker: maker,
-            runner: runner,
-            shell: shell,
+            scripts: scripts,
             home: home,
             teardowns: teardowns
         )

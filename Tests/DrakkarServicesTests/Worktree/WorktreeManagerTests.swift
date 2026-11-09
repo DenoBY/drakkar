@@ -616,7 +616,7 @@ struct WorktreeManagerTests {
         var project = try await project()
         try project.repo.write(".drakkar/workspace/workspace.json", #"{"setup": "sh .drakkar/workspace/setup.sh"}"#)
         try project.repo.write(".drakkar/workspace/setup.sh", "touch ran.txt\n")
-        let fingerprints = DrakkarFolder.fingerprints(in: project.url)
+        let fingerprints = ScriptsFolder.fingerprints(in: project.url)
         #expect(Set(fingerprints.keys) == [".drakkar/workspace/setup.sh"])
 
         // An approval from before fingerprints existed has none: it asks again.
@@ -717,7 +717,7 @@ struct WorktreeManagerTests {
         let commands = WorkspaceCommands(
             setup: "sh .drakkar/workspace/setup.sh",
             teardown: nil,
-            files: DrakkarFolder.fingerprints(in: project.url)
+            files: ScriptsFolder.fingerprints(in: project.url)
         )
         project.preferences.approvedCommands = [commands]
 
@@ -770,13 +770,13 @@ struct WorktreeManagerTests {
     func otherFilesChangeNoFingerprint() async throws {
         let project = try await project()
         try project.repo.write(".drakkar/workspace/setup.sh", "setup\n")
-        let fingerprints = DrakkarFolder.fingerprints(in: project.url)
-        let contents = DrakkarFolder.contents(in: project.url)
+        let fingerprints = ScriptsFolder.fingerprints(in: project.url)
+        let contents = ScriptsFolder.contents(in: project.url)
         #expect(Array(fingerprints.keys) == [".drakkar/workspace/setup.sh"])
 
         try project.repo.write(".drakkar/automations/logs/PROMPT.md", "prompt\n")
-        #expect(DrakkarFolder.fingerprints(in: project.url) == fingerprints)
-        #expect(DrakkarFolder.contents(in: project.url) == contents)
+        #expect(ScriptsFolder.fingerprints(in: project.url) == fingerprints)
+        #expect(ScriptsFolder.contents(in: project.url) == contents)
         #expect(ScriptsFolder.files(in: project.url) == [".drakkar/workspace/setup.sh"])
     }
 
@@ -807,7 +807,7 @@ struct WorktreeManagerTests {
 
         try project.repo.write(".drakkar/own.md", "not in git\n", in: path)
         try project.repo.write(".drakkar/workspace/setup.sh", "echo newer > which.txt\n")
-        #expect(await DrakkarFolder.mirror(from: project.url, to: path).isEmpty)
+        #expect(manager.disk.mirror(from: project.url, to: path).isEmpty)
         #expect(project.repo.read(".drakkar/workspace/setup.sh", in: path) == "echo newer > which.txt\n")
         #expect(project.repo.read(".drakkar/own.md", in: path) == "not in git\n")
     }
@@ -825,7 +825,7 @@ struct WorktreeManagerTests {
             withDestinationURL: elsewhere
         )
 
-        #expect(await DrakkarFolder.mirror(from: project.url, to: workspace).isEmpty)
+        #expect(manager.disk.mirror(from: project.url, to: workspace).isEmpty)
         #expect(project.repo.read(".drakkar/workspace/setup.sh", in: workspace) == "setup\n")
         #expect(project.repo.read("workspace/old.sh", in: elsewhere) == "old\n")
         #expect(!project.repo.exists("workspace/setup.sh", in: elsewhere))
@@ -876,7 +876,7 @@ struct WorktreeManagerTests {
         try project.repo.write(".drakkar/workspace/setup.sh", "echo one > which.txt\n")
         try approve(&project)
         let path = try await create(in: project).workspace.path
-        let record = try await TempRepository.client.gitPath(GitWorktreeManager.copiedFolderFile, in: path)
+        let record = try await TempRepository.client.gitPath(WorktreeMarkers.copiedFolderFile, in: path)
         try FileManager.default.removeItem(at: record)
         try project.repo.write(".drakkar/workspace/setup.sh", "echo two > which.txt\n")
         try approve(&project)

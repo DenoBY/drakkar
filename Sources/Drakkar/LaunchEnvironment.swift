@@ -88,24 +88,21 @@ struct LaunchEnvironment {
         git: any GitClient,
         workspaceSettings: any WorkspaceSettingsStore,
         maker: any WorkspaceMaker,
-        runner: any ProcessRunner,
-        shell: String
+        scripts: any WorkspaceScripts
     ) -> GitWorktreeManager {
         let teardowns = TrashTeardownLedger(folder: folder)
         return homes?.worktrees(
             git: git,
             workspaceSettings: workspaceSettings,
             maker: maker,
-            runner: runner,
-            shell: shell,
+            scripts: scripts,
             teardowns: teardowns
         )
             ?? GitWorktreeManager(
                 git: git,
                 workspaceSettings: workspaceSettings,
                 maker: maker,
-                runner: runner,
-                shell: shell,
+                scripts: scripts,
                 teardowns: teardowns
             )
     }

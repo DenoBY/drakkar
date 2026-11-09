@@ -47,6 +47,20 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     /// Links the root's files into the folder of a workspace of several repositories; the answer is the
     /// ``FailedCopy`` list on a stream.
     case linkRootFiles(root: URL, folder: URL, leaving: [URL], preferences: ProjectPreferences)
+    /// Runs a setup, full setup or teardown; the answer is a stream of ``ScriptLine``.
+    case runScript(request: ScriptRequest)
+    /// Readies a teardown for the purge of a trashed worktree; the answer is ``ReadiedTeardown``.
+    case readyTeardown(request: ScriptRequest, workspaceName: String)
+    /// Runs a teardown Delete readied; the answer is a stream of ``ScriptLine``. `id` names the run, as a request's
+    /// does.
+    case runReadiedTeardown(id: UUID, teardown: TrashedWorktree.Teardown, folder: URL, limit: Duration?)
+    /// Stops the run of a setup or teardown `id` names, with its process group; one that has not come yet is
+    /// stopped as it comes.
+    case stopScript(id: UUID)
+    /// Whether a workspace's `.drakkar/workspace/` is what Drakkar last copied there; the answer is a `Bool`.
+    case holdsCopiedDrakkarFolder(workspace: URL)
+    /// Removes the `.drakkar/workspace/` Drakkar copied into the folder of a workspace without git.
+    case removeCopiedDrakkarFolder(folder: URL)
 
     /// The method's name.
     package var method: String {
@@ -67,6 +81,12 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
         case .changeMarker: "workspace.marker.change"
         case .provideRootFiles: "workspace.rootFiles.provide"
         case .linkRootFiles: "workspace.rootFiles.link"
+        case .runScript: "workspace.script.run"
+        case .readyTeardown: "workspace.teardown.ready"
+        case .runReadiedTeardown: "workspace.teardown.runReadied"
+        case .stopScript: "workspace.script.stop"
+        case .holdsCopiedDrakkarFolder: "workspace.drakkarFolder.isCopied"
+        case .removeCopiedDrakkarFolder: "workspace.drakkarFolder.removeCopied"
         }
     }
 
@@ -74,9 +94,10 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     package var changesState: Bool {
         switch self {
         case .settingsSave, .excludeEdit, .create, .createGroup, .addGroupProject, .assignPorts, .changeMarker, .provideRootFiles,
-            .linkRootFiles:
+            .linkRootFiles, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .removeCopiedDrakkarFolder:
             true
-        case .settingsGet, .excludeGet, .copyMatches, .drakkarFolderFiles, .layout, .nextFreeName, .nextFreeGroupName:
+        case .settingsGet, .excludeGet, .copyMatches, .drakkarFolderFiles, .layout, .nextFreeName, .nextFreeGroupName,
+            .holdsCopiedDrakkarFolder:
             false
         }
     }
@@ -100,6 +121,25 @@ package enum CreationLine<Event: Codable & Sendable, Outcome: Codable & Sendable
 package typealias WorkspaceCreationLine = CreationLine<WorkspaceCreationEvent, PreparedWorkspace, WorktreeError>
 /// A line of the answer to `workspace.createGroup`.
 package typealias GroupCreationLine = CreationLine<GroupCreationEvent, PreparedGroup, GroupCreationError>
+
+/// A line of the answer to `workspace.script.run` and `workspace.teardown.runReadied`.
+package typealias ScriptLine = CreationLine<ScriptEvent, ScriptAnswer, Never>
+
+/// What a run of a setup or teardown tells while it runs.
+package enum ScriptEvent: Codable, Hashable, Sendable {
+    /// The command is about to start: nothing keeps it from running.
+    case started(command: String)
+}
+
+/// How a run of a setup or teardown ended.
+package struct ScriptAnswer: Codable, Hashable, Sendable {
+    /// The run, `nil` when the project has no such command.
+    package var ran: RanScript?
+
+    package init(ran: RanScript?) {
+        self.ran = ran
+    }
+}
 
 /// The answer to `workspace.assignPorts`: the blocks given, by worktree.
 package struct AssignedPorts: Codable, Hashable, Sendable {

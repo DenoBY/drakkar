@@ -78,8 +78,7 @@ final class ReviewHarness {
                 git: git,
                 workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
                 maker: HostWorkspaceMaker(client: thisMac.client),
-                runner: runner,
-                shell: "/bin/zsh"
+                scripts: HostWorkspaceMaker(client: thisMac.client)
             ),
             adapters: AgentAdapterSet([
                 ClaudeAdapter(

@@ -142,14 +142,17 @@ struct BenchProject {
         }
         let support = AppSupportFolder(url: base.appending(path: "support", directoryHint: .isDirectory))
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
+        let disk = DiskWorkspaceMaker(
+            platform: DarwinPlatform(processes: runner, shell: "/bin/zsh"),
+            agents: AgentAdapters.registry
+        )
         let services = StoreServices(
             git: git,
             worktrees: homes.worktrees(
                 git: git,
                 workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
-                maker: DiskWorkspaceMaker(platform: DarwinPlatform(processes: runner), agents: AgentAdapters.registry),
-                runner: runner,
-                shell: "/bin/zsh"
+                maker: disk,
+                scripts: disk
             ),
             adapters: AgentAdapterSet([
                 ClaudeAdapter(

@@ -13,7 +13,7 @@ import DrakkarModel
 /// is `HostError.outcomeUnknown`. Errors come back as the host threw them: `WorktreeError`, `GroupCreationError` and
 /// `GitError` as they are, anything else as the call's `HostError`.
 package struct HostWorkspaceMaker: WorkspaceMaker {
-    private let client: HostClient
+    let client: HostClient
 
     /// Reaches the machine through `client`.
     package init(client: HostClient) {
@@ -111,7 +111,7 @@ package struct HostWorkspaceMaker: WorkspaceMaker {
     }
 
     /// Makes a call whose answer is in the RPC response; a change runs to its end.
-    private func value<Result: Codable & Sendable>(_ call: WorkspaceCall) async throws -> Result {
+    func value<Result: Codable & Sendable>(_ call: WorkspaceCall) async throws -> Result {
         let client = client
         do {
             let method = RPCMethod<WorkspaceCall, Result>(call.method, changesState: call.changesState)
@@ -141,7 +141,7 @@ package struct HostWorkspaceMaker: WorkspaceMaker {
     }
 
     /// Makes a creation and reads its lines to the outcome, telling `events` each event on the way.
-    private func lines<Event: Codable & Sendable, Outcome: Codable & Sendable, Failure: Codable & Sendable>(
+    func lines<Event: Codable & Sendable, Outcome: Codable & Sendable, Failure: Codable & Sendable>(
         of call: WorkspaceCall,
         as type: CreationLine<Event, Outcome, Failure>.Type,
         events: @escaping @Sendable (Event) -> Void

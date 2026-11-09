@@ -59,48 +59,6 @@ package struct CreationReports: Sendable {
     }
 }
 
-/// How a setup or teardown command ended.
-package enum SetupOutcome: Sendable, Hashable {
-    /// The command ran; its status may still be non-zero.
-    case finished(ProcessResult)
-    /// The task was cancelled and the command was stopped with its process group.
-    ///
-    /// `output` is what it printed until then, stdout then stderr.
-    case cancelled(output: String = "")
-    /// The command ran longer than it may and was stopped with its process group.
-    case timedOut
-    /// The shell could not be started.
-    case couldNotStart(reason: String)
-    /// A file of the workspace's `.drakkar/workspace/` was changed there and is not committed: the command would
-    /// need the main checkout's over it, so it did not run and the file stays.
-    case keptChanges(path: String)
-    /// The command runs only once approved, such as one from the repository's `.drakkar/workspace/workspace.json`,
-    /// and the user has not approved it; it did not run.
-    ///
-    /// Approving means adding `commands` to `ProjectPreferences.approvedCommands`.
-    case needsApproval(command: String, commands: WorkspaceCommands, origin: SetupOrigin = .repository)
-
-    /// True when the command ran and succeeded.
-    package var succeeded: Bool {
-        if case .finished(let result) = self {
-            return result.succeeded
-        }
-        return false
-    }
-}
-
-extension ProjectWorkspaceSettings {
-    /// Returns `needsApproval` when `command` runs only once approved and the user has not approved it.
-    ///
-    /// - Returns: `nil` when the command may run.
-    package func approvalNeeded(for command: String, preferences: ProjectPreferences) -> SetupOutcome? {
-        guard let commands = commandSource.approvable, !preferences.approvedCommands.contains(commands) else {
-            return nil
-        }
-        return .needsApproval(command: command, commands: commands, origin: commandSource.origin)
-    }
-}
-
 /// A workspace that was just created.
 ///
 /// Copy and setup problems are reported here: the worktree already exists by then,
@@ -145,14 +103,6 @@ extension CreatedWorkspace {
             ports: prepared.ports
         )
     }
-}
-
-/// A workspace's own `.drakkar/workspace/` that a teardown moved aside so the main checkout's scripts could run.
-package struct SetAsideScripts: Sendable, Hashable {
-    /// The first changed file, by path from the workspace root, such as `.drakkar/workspace/teardown.sh`.
-    package var file: String
-    /// Where the folder went, such as `.drakkar.kept`.
-    package var folder: String
 }
 
 /// What happened to one step of a removal.

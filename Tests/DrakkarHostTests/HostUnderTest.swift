@@ -90,6 +90,8 @@ final class RecordingPlatform: HostPlatform {
     let system = HostSystem(os: "linux", arch: "aarch64")
     let processes: any ProcessRunner
     let watcher: any FolderWatcher = PollingWatcher()
+    /// Runs setup and teardown without the user's login files.
+    let shell = "/bin/sh"
     private let lines = Lines()
 
     init(processes: any ProcessRunner = TestProcesses()) {

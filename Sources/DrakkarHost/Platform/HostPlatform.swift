@@ -17,6 +17,8 @@ package protocol HostPlatform: Sendable {
     var processes: any ProcessRunner { get }
     /// Follows folders for `files.watch`: FSEvents on macOS, inotify on Linux.
     var watcher: any FolderWatcher { get }
+    /// The user's login shell, which runs the workspaces' setup and teardown so they see the user's `PATH`.
+    var shell: String { get }
 
     /// Follows files that grow, such as a live session's transcript.
     var follower: any FileFollower { get }
@@ -59,6 +61,9 @@ package protocol HostPlatform: Sendable {
 }
 
 extension HostPlatform {
+    /// The shell `SHELL` names, else `/bin/sh`.
+    package var shell: String { ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/sh" }
+
     /// The real path as it is.
     package func folderName(ofRealPath realPath: String) -> String { realPath }
 

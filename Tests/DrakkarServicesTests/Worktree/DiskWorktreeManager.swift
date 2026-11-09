@@ -6,7 +6,8 @@ import Foundation
 @testable import DrakkarServices
 
 extension GitWorktreeManager {
-    /// A manager whose workspaces this Mac's own host makes on its disk, as the app's does, its git run by `hostRunner`.
+    /// A manager whose workspaces this Mac's own host makes on its disk, as the app's does, its programs run by
+    /// `runner` and its setup and teardown by `shell`.
     init(
         git: any GitClient,
         workspaceSettings: any WorkspaceSettingsStore,
@@ -15,19 +16,18 @@ extension GitWorktreeManager {
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         trash: WorktreeTrash = WorktreeTrash(),
         teardowns: TrashTeardownLedger = TrashTeardownLedger(file: nil),
-        ports: PortLedger = PortLedger(),
-        hostRunner: any ProcessRunner = TempRepository.runner
+        ports: PortLedger = PortLedger()
     ) {
+        let disk = DiskWorkspaceMaker(
+            platform: DarwinPlatform(processes: runner, shell: shell),
+            agents: AgentAdapters.registry,
+            ports: ports
+        )
         self.init(
             git: git,
             workspaceSettings: workspaceSettings,
-            maker: DiskWorkspaceMaker(
-                platform: DarwinPlatform(processes: hostRunner),
-                agents: AgentAdapters.registry,
-                ports: ports
-            ),
-            runner: runner,
-            shell: shell,
+            maker: disk,
+            scripts: disk,
             home: home,
             trash: trash,
             teardowns: teardowns
@@ -36,6 +36,9 @@ extension GitWorktreeManager {
 }
 
 extension GitWorktreeManager {
+    /// The markers of the manager's worktrees, read as the app reads them.
+    var markers: WorktreeMarkerStore { WorktreeMarkerStore(git: git) }
+
     /// The host's maker the manager's workspaces come from, for what a test reads of it.
     var disk: DiskWorkspaceMaker {
         guard let disk = maker as? DiskWorkspaceMaker else { preconditionFailure("The workspaces come from no disk") }

@@ -1,5 +1,6 @@
 import DrakkarCore
 import DrakkarHost
+import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -18,8 +19,10 @@ struct SandboxHomesTests {
             git: FakeGit(root: project),
             workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
             maker: LayoutMaker(),
-            runner: SystemProcessRunner(environment: TestEnvironment.inherited),
-            shell: "/bin/sh"
+            scripts: DiskWorkspaceMaker(
+                platform: DarwinPlatform(processes: SystemProcessRunner(environment: TestEnvironment.inherited)),
+                agents: AgentAdapters.registry
+            )
         )
 
         let layout = try await manager.layout(for: project, settings: Settings())

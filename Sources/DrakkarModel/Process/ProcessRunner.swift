@@ -54,7 +54,7 @@ package struct ProcessRequest: Sendable, Hashable {
 }
 
 /// Exit status and full output of a finished process.
-package struct ProcessResult: Sendable, Hashable {
+package struct ProcessResult: Sendable, Hashable, Codable {
     /// Exit code, or the signal number when the process was killed by a signal.
     package var status: Int32
     package var stdout: Data

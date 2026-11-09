@@ -5,7 +5,7 @@
 #endif
 
 /// Who wrote the commands "Run this setup?" asks about.
-package enum SetupOrigin: Sendable, Hashable {
+package enum SetupOrigin: Sendable, Hashable, Codable {
     /// The repository's `.drakkar/workspace/workspace.json`.
     case repository
     /// An agent saved them in Drakkar.

@@ -1,4 +1,8 @@
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// The end of what a setup or teardown prints to one stream, at most ``lines`` lines and ``bytes``
 /// bytes: a setup that never ends, such as `npm run dev`, must not grow memory for hours.
