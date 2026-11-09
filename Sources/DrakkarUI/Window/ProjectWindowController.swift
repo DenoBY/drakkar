@@ -36,6 +36,8 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     private var closeConfirmed = false
     /// Opens a folder in a project tab of this window.
     package var onOpenFolder: (() -> Void)?
+    /// The machines where a project lives, for the Machine row of New workspace; `nil` keeps this Mac alone.
+    package var newWorkspaceMachines: ((ProjectStore) -> NewWorkspaceMachines?)?
 
     /// Creates the window for `model`.
     ///
@@ -262,7 +264,13 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             let refs = await project.branchRefs()
             // Re-check after await: the project may have closed or another one been selected meanwhile.
             guard let self, let window = self.window, self.model.selectedProject === project else { return }
-            let dialog = NewWorkspaceDialog(project: project, suggestedName: name, refs: refs, filledWith: request)
+            let dialog = NewWorkspaceDialog(
+                project: project,
+                suggestedName: name,
+                refs: refs,
+                filledWith: request,
+                machines: self.newWorkspaceMachines?(project)
+            )
             dialog.onOpenWorkspaceSettings = { [weak self, weak project] in
                 guard let self, let project else { return }
                 self.showWorkspaceSettings(for: project)

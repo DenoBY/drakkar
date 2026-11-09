@@ -44,18 +44,21 @@ final class NewWorkspaceDialog {
     private var isSubmitting = false
 
     /// Creates the form; `request` fills it again, as Try again… on a rolled back card does.
+    ///
+    /// `machines` are where the project lives; with two or more the form starts with the Machine row.
     init(
         project: ProjectStore,
         suggestedName: String,
         refs: [BranchRef],
-        filledWith request: NewWorkspaceRequest? = nil
+        filledWith request: NewWorkspaceRequest? = nil,
+        machines: NewWorkspaceMachines? = nil
     ) {
         self.project = project
-        body = NewWorkspaceBody(project: project, suggestedName: suggestedName, refs: refs)
+        body = NewWorkspaceBody(project: project, suggestedName: suggestedName, refs: refs, machines: machines)
         if let request { body.fill(from: request) }
         let cancel = ChromeButton("Cancel", style: .plain)
         let accessory = TextLabel(
-            "\(project.project.name) · This Mac",
+            machines?.subtitle ?? "\(project.project.name) · This Mac",
             style: DesignTokens.Text.monoSmall,
             color: Theme.Color.textMuted
         )
@@ -124,6 +127,8 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     let nameField = FieldBox(placeholder: "")
 
     private weak var project: ProjectStore?
+    /// The machines where the project lives; `nil` for this Mac alone.
+    private let machines: NewWorkspaceMachines?
     /// The next free `ws-N`: the folder, and the branch while no name is typed.
     private let suggestedName: String
     private let refs: [BranchRef]
@@ -140,6 +145,14 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         }
     )
 
+    private let machineLabel = TextLabel("Machine", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
+    private let machineButton = FormSelect(icon: .mac, iconColor: Theme.Color.textBody, font: Typography.row)
+    /// The base branch is only on another machine: what to do, with Push and Use origin/….
+    private let elsewhere = Surface(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.md)
+    private let elsewhereTitle = TextLabel("", style: DesignTokens.Text.bodyStrong, color: Theme.Color.textPrimary)
+    private let elsewhereText = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted).wraps()
+    private let pushLink = ChromeButton("", style: .link)
+    private let originLink = ChromeButton("", style: .link)
     private let agentLabel = TextLabel("Agent", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let baseLabel = TextLabel("Based on", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
     private let agents = AgentSwitch.make()
@@ -175,8 +188,9 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     private var warningLoop: ObservationLoop?
     private var showsWarning = false
 
-    init(project: ProjectStore, suggestedName: String, refs: [BranchRef]) {
+    init(project: ProjectStore, suggestedName: String, refs: [BranchRef], machines: NewWorkspaceMachines?) {
         self.project = project
+        self.machines = machines
         self.suggestedName = suggestedName
         self.refs = refs
         base = project.main.branch ?? "HEAD"
@@ -193,7 +207,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         settingsLink.textFont = DesignTokens.Text.small.nsFont
         settingsLink.onPress = { [weak self] in self?.onOpenWorkspaceSettings?() }
         settingsSource.alignment = .right
-        settingsSource.stringValue = Self.sourceText(project.workspaceSettings())
+        settingsSource.stringValue = sourceLine(project)
         warningText.attributedStringValue = Self.warningLine
         [warningAsk, warningHide].forEach { $0.textFont = DesignTokens.Text.small.nsFont }
         warningAsk.onPress = { [weak self] in self?.onAskAgent?() }
@@ -206,6 +220,23 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
             self?.update()
         }
         baseButton.onPress = { [weak self] in self?.showBaseMenu() }
+        machineButton.onPress = { [weak self] in self?.showMachineMenu() }
+        machineButton.setAccessibilityLabel("Machine")
+        [pushLink, originLink].forEach { $0.textFont = DesignTokens.Text.small.nsFont }
+        pushLink.onPress = { [weak self] in
+            guard let self, let machines = self.machines, let from = machines.onlyElsewhere(self.base) else { return }
+            machines.perform(.push(branch: self.base, from: from))
+        }
+        originLink.onPress = { [weak self] in
+            guard let self, let ref = self.machines?.originRef(of: self.base) else { return }
+            self.base = ref
+            self.update()
+            self.onResize?()
+        }
+        [elsewhereTitle, elsewhereText, pushLink, originLink].forEach(elsewhere.addSubview)
+        let showsMachines = machines?.showsRow == true
+        [machineLabel, machineButton].forEach { $0.isHidden = !showsMachines }
+        [machineLabel, machineButton, elsewhere].forEach(addSubview)
         typeButton.onPress = { [weak self] in self?.showTypeMenu() }
         baseButton.setAccessibilityLabel("Based on")
         typeButton.setAccessibilityLabel("Branch type")
@@ -245,7 +276,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
     private func refreshWarning() {
         guard let project else { return }
         let shows = project.sharedDatabaseWarning
-        settingsSource.stringValue = Self.sourceText(project.workspaceSettings())
+        settingsSource.stringValue = sourceLine(project)
         showsWarning = shows
         [warningIcon, warningText, warningAsk, warningHide].forEach { $0.isHidden = !shows }
         needsLayout = true
@@ -331,13 +362,15 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         }
         baseButton.show(name: base, extra: extra ?? "")
         baseNote.attributedStringValue = baseNoteText(project)
+        updateMachine()
         typeButton.show(name: branchType ?? "no type", muted: branchType == nil)
 
         let branch = nameField.typedName.map { BranchName.compose(type: branchType, name: $0) } ?? suggestedName
         branchPreview.text = branch
         let folder = project.newWorkspaceFolder(named: suggestedName)
         folderPreview.text =
-            folder.map { ($0.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath } ?? ""
+            serverPlace.map { "\($0.workspacesFolder)/\(suggestedName)" }
+            ?? folder.map { ($0.path(percentEncoded: false) as NSString).abbreviatingWithTildeInPath } ?? ""
         branchNote.stringValue = noteText()
 
         let problem = branchCheck.problem
@@ -364,8 +397,73 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
                 useFree.show([("Use ", false), (BranchName.compose(type: branchType, name: suggestion), true)])
             }
         }
-        onValidity?(problem == nil)
+        onValidity?(problem == nil && elsewhere.isHidden)
         needsLayout = true
+    }
+
+    /// The chosen machine when it is a server: the form shows its folders, branches and setup.
+    private var serverPlace: NewWorkspacePlace? {
+        guard let current = machines?.current, current.machine.kind == .server else { return nil }
+        return current
+    }
+
+    /// The Machine row, the setup line of the chosen machine, and the box of a base branch it lacks.
+    private func updateMachine() {
+        guard let machines, let current = machines.current else {
+            elsewhere.isHidden = true
+            return
+        }
+        machineButton.show(icon: current.machine.icon)
+        machineButton.show(name: current.machine.name, extra: current.path)
+        settingsText.stringValue = "Setup, teardown, copy: \(serverPlace?.machine.name ?? "project")"
+        if let project { settingsSource.stringValue = sourceLine(project) }
+        guard let other = machines.onlyElsewhere(base) else {
+            elsewhere.isHidden = true
+            baseNote.isHidden = false
+            return
+        }
+        elsewhere.isHidden = false
+        baseNote.isHidden = true
+        let name = current.machine.name
+        elsewhereTitle.stringValue = "\(base) is only on \(other)"
+        elsewhereText.stringValue =
+            "\(name) gets code through git only. Push the branch from \(other), then \(name) fetches it."
+        pushLink.title = "Push \(base) on \(other)…"
+        let origin = machines.originRef(of: base)
+        originLink.title = "Use origin/\(base)"
+        originLink.isEnabled = origin != nil
+    }
+
+    private func showMachineMenu() {
+        guard let window, let machines else { return }
+        var entries: [MenuEntry] = machines.places.map { place in
+            var item = MenuItem(place.machine.name, icon: place.machine.icon) { [weak self] in
+                machines.select(place.machine.name)
+                self?.update()
+                self?.onResize?()
+            }
+            item.tick = place.machine.name == machines.selected
+            item.isCurrent = place.machine.name == machines.selected
+            item.iconColor = place.machine.health.isReachable ? Theme.Color.textMuted : Theme.Color.textFaint
+            item.isEnabled = place.machine.health.isReachable
+            item.note = place.machine.health.isReachable ? place.path : place.machine.health.word
+            return .item(item)
+        }
+        entries.append(.divider)
+        for server in machines.addable {
+            var item = MenuItem("Add \(machines.project) to \(server)…") { machines.perform(.addTo(server)) }
+            item.tick = false
+            entries.append(.item(item))
+        }
+        var connect = MenuItem("Connect a server…") { machines.perform(.connectServer) }
+        connect.tick = false
+        entries.append(.item(connect))
+        let menu = PopupMenu(entries, width: machineButton.frame.width)
+        machineButton.isOpen = true
+        let anchor = machineButton.convert(machineButton.bounds, to: nil)
+        menu.show(in: window, anchor: anchor, placement: .belowLeading) { [weak self] in
+            self?.machineButton.isOpen = false
+        }
     }
 
     /// The note under the preview: what the folder and the branch are called and when that changes.
@@ -390,6 +488,12 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         return text
     }
 
+    /// The right of the Workspace settings line: the setup of the chosen server, else where setup is stored.
+    private func sourceLine(_ project: ProjectStore) -> String {
+        guard let server = serverPlace else { return Self.sourceText(project.workspaceSettings()) }
+        return server.setup.map { "\($0) · on \(server.machine.name)" } ?? "no setup yet"
+    }
+
     /// Where setup and teardown are stored, as Stored in of Workspace settings names it, at the right of
     /// the Workspace settings line.
     private static func sourceText(_ settings: WorkspaceSettingsSnapshot) -> String {
@@ -404,7 +508,15 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         let muted: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: Theme.Color.textMuted.nsColor]
         let strong: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: Theme.Color.textBody.nsColor]
         let text = NSMutableAttributedString()
-        if base == project.main.branch {
+        if base == project.main.branch, let server = serverPlace {
+            let note = server.mainNote.map { " \($0)" } ?? ""
+            text.append(
+                NSAttributedString(
+                    string: "Starts at the last commit of \(base) on \(server.machine.name)\(note).",
+                    attributes: muted
+                )
+            )
+        } else if base == project.main.branch {
             text.append(NSAttributedString(string: "Starts at the last commit of \(base). ", attributes: muted))
             let count = project.uncommittedCount
             if count > 0 {
@@ -493,6 +605,16 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         func set(_ view: NSView, _ frame: NSRect) {
             if apply { view.frame = frame }
         }
+        if !machineButton.isHidden {
+            let field = DesignTokens.Size.field
+            set(
+                machineLabel,
+                NSRect(x: inset, y: y + (field - Dims.line) / 2, width: Dims.machineLabelWidth, height: Dims.line)
+            )
+            let buttonX = inset + Dims.machineLabelWidth
+            set(machineButton, NSRect(x: buttonX, y: y, width: width - inset - buttonX, height: field))
+            y += field + Dims.groupGap - Dims.labelGap
+        }
         let agentsWidth = agents.fittingSize.width
         let column = inset + agentsWidth + Dims.columnGap
         set(agentLabel, NSRect(x: inset, y: y, width: agentsWidth, height: Dims.line))
@@ -501,9 +623,15 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         set(agents, NSRect(x: inset, y: y, width: agentsWidth, height: DesignTokens.Size.field))
         set(baseButton, NSRect(x: column, y: y, width: width - inset - column, height: DesignTokens.Size.field))
         y += DesignTokens.Size.field + Dims.labelGap
-        let noteHeight = baseNote.fittingHeight(width: inner)
-        set(baseNote, NSRect(x: inset, y: y, width: inner, height: noteHeight))
-        y += noteHeight + Dims.groupGap
+        if elsewhere.isHidden {
+            let noteHeight = baseNote.fittingHeight(width: inner)
+            set(baseNote, NSRect(x: inset, y: y, width: inner, height: noteHeight))
+            y += noteHeight + Dims.groupGap
+        } else {
+            let height = layoutElsewhere(width: inner, apply: apply)
+            set(elsewhere, NSRect(x: inset, y: y, width: inner, height: height))
+            y += height + Dims.groupGap
+        }
 
         set(branchLabel, NSRect(x: inset, y: y, width: Dims.branchLabelWidth, height: Dims.line))
         set(optional, NSRect(x: width - inset - Dims.optionalWidth, y: y, width: Dims.optionalWidth, height: Dims.line))
@@ -583,6 +711,31 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
             y += lineHeight
         }
         return y + Dims.bottom
+    }
+
+    /// Lays out the box of a base branch only on another machine; returns its height.
+    private func layoutElsewhere(width: CGFloat, apply: Bool) -> CGFloat {
+        typealias Dims = NewWorkspaceMetrics
+        let padding = Dims.elsewherePadding
+        let inner = width - padding * 2
+        var y = padding
+        let titleHeight = DesignTokens.Text.bodyStrong.lineHeight
+        if apply { elsewhereTitle.frame = NSRect(x: padding, y: y, width: inner, height: titleHeight) }
+        y += titleHeight + Dims.elsewhereGap
+        let textHeight = elsewhereText.fittingHeight(width: inner)
+        if apply { elsewhereText.frame = NSRect(x: padding, y: y, width: inner, height: textHeight) }
+        y += textHeight + Dims.elsewhereGap
+        let pushWidth = pushLink.intrinsicContentSize.width
+        if apply {
+            pushLink.frame = NSRect(x: padding, y: y, width: pushWidth, height: Dims.settingsLine)
+            originLink.frame = NSRect(
+                x: padding + pushWidth + Dims.elsewhereLinkGap,
+                y: y,
+                width: originLink.intrinsicContentSize.width,
+                height: Dims.settingsLine
+            )
+        }
+        return y + Dims.settingsLine + padding
     }
 
     /// Lays out the branch and folder preview line from `top`; returns the bottom of the line.

@@ -33,6 +33,11 @@ enum NewWorkspaceMetrics {
     /// The shared database warning under it: gap above, gap between its links.
     static let warningGap = Scale.length(10)
     static let warningLinkGap = Scale.length(14)
+    /// The Machine row: its label column, and the box of a base branch only on another machine.
+    static let machineLabelWidth = Scale.length(64)
+    static let elsewherePadding = Scale.length(12)
+    static let elsewhereGap = Scale.length(6)
+    static let elsewhereLinkGap = Scale.length(14)
     static let settingsIcon: CGFloat = 13
     static let settingsGap = Scale.length(8)
     /// The space between "project" and its link.
@@ -91,6 +96,11 @@ final class FormSelect: Surface {
     }
     private let iconColor: RGBA
     private var isMuted = false
+
+    /// Draws `newIcon` in place of the icon it was made with.
+    func show(icon newIcon: Icon) {
+        icon?.icon = newIcon
+    }
 
     /// Shows the chosen value; a muted value reads as "nothing chosen".
     func show(name: String, extra: String = "", muted: Bool = false) {

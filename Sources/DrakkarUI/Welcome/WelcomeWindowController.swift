@@ -13,6 +13,8 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
     private let statusBar = AppStatusBar()
     private var loop: ObservationLoop?
     private var notices: NoticeStack?
+    /// This Mac and the servers; `nil` shows nothing of servers.
+    private let machines: MachinesModel?
 
     /// Opens the Workspace settings of the project rooted at the URL, from a project's menu.
     package var onWorkspaceSettings: ((URL) -> Void)? {
@@ -27,16 +29,19 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
     ///   - version: The app version under the name.
     ///   - openFolder: Asks for a folder and opens it.
     ///   - openSettings: Opens the Settings window (⌘,).
+    ///   - machines: This Mac and the servers, for the MACHINES group and the projects' machine labels.
     package init(
         welcome: WelcomeStore,
         version: String,
         openFolder: @escaping () -> Void,
-        openSettings: @escaping () -> Void
+        openSettings: @escaping () -> Void,
+        machines: MachinesModel? = nil
     ) {
         self.welcome = welcome
+        self.machines = machines
         sidebar = WelcomeSidebar(version: version)
         firstRun = FirstRunView(welcome: welcome)
-        list = WelcomeListView(welcome: welcome)
+        list = WelcomeListView(welcome: welcome, machines: machines)
         let window = AppWindow.make(
             size: WelcomeMetrics.windowSize,
             minSize: WelcomeMetrics.minimumSize,
@@ -79,6 +84,8 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
         list.isHidden = firstRun
         root.main = firstRun ? self.firstRun : list
         sidebar.show(projectCount: welcome.app.knownProjects.count)
+        sidebar.show(machines: machines, roots: welcome.app.knownProjects.map(\.root))
+        _ = machines.map { ($0.welcomeFilter, $0.servers, $0.places) }
         // No agent counts: Welcome shows only while no project window is open, so none run.
         statusBar.show(firstRun ? [AppStatusBar.item("No projects yet")] : [], trailing: "")
         root.needsLayout = true
