@@ -130,6 +130,46 @@ struct HookServerTests {
         #expect(await eventually { receiver.forgotten.withLock { $0 } == [testSession] })
     }
 
+    @Test("Hooks reach the receiver in the order read: a large PostToolUse, then a PermissionRequest, needs you")
+    func hooksInOrder() async throws {
+        let receiver = SlowToolEnds()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
+        let endpoint = try await server.start()
+        let output = String(repeating: "x", count: 2 << 20)
+        let toolEnd = Data(
+            #"{"hook_event_name":"PostToolUse","session_id":"\#(testSession)","cwd":"/tmp/x","tool_name":"Bash","tool_input":{"command":"ls"},"tool_response":{"stdout":"\#(output)"}}"#
+                .utf8
+        )
+        let first = Task { try await post(toolEnd, to: endpoint, token: "t0k") }
+        // Read whole and being read by the receiver: the permission comes after it.
+        await receiver.entered.wait()
+        let second = Task { try await post(body, to: endpoint, token: "t0k") }
+        #expect(try await first.value.0 == 200)
+        #expect(try await second.value.0 == 200)
+        var events = receiver.recording.events.makeAsyncIterator()
+        #expect(await events.next()?.status == .working)
+        #expect(await events.next()?.status == .needsYou)
+        await server.stop()
+    }
+
+    @Test("A session forgotten after a hook reaches the receiver after it")
+    func forgetInOrder() async throws {
+        let receiver = SlowToolEnds()
+        let server = LocalHookServer(receiver: receiver, token: "t0k")
+        let endpoint = try await server.start()
+        let toolEnd = Data(
+            #"{"hook_event_name":"PostToolUse","session_id":"\#(testSession)","cwd":"/tmp/x","tool_name":"Bash","tool_input":{"command":"ls"}}"#
+                .utf8
+        )
+        let hook = Task { try await post(toolEnd, to: endpoint, token: "t0k") }
+        await receiver.entered.wait()
+        server.forget(session: testSession)
+        #expect(try await hook.value.0 == 200)
+        #expect(await eventually { receiver.recording.forgotten.withLock { $0 } == [testSession] })
+        #expect(receiver.forgottenAfterHook.withLock { $0 })
+        await server.stop()
+    }
+
     @Test("An MCP request with ${DRAKKAR_TOKEN} itself is refused and said once through unexpandedMCPHeaders")
     func unexpandedMCPToken() async throws {
         let receiver = RecordingHookReceiver()
@@ -576,5 +616,53 @@ struct HTTPRequestReaderTests {
         }
         #expect(request.method == "GET")
         #expect(request.body.isEmpty)
+    }
+}
+
+/// Reads hooks as ``RecordingHookReceiver`` does, but holds each `PostToolUse` a while after saying it entered: a
+/// hook read after it would overtake it if nothing kept the order.
+private final class SlowToolEnds: HookReceiver, Sendable {
+    let recording = RecordingHookReceiver()
+    let entered = Signal()
+    /// True when a session was forgotten after a held hook was read.
+    let forgottenAfterHook = Mutex(false)
+    private let heldDone = Mutex(false)
+
+    func receiveHook(_ body: Data, of agent: AgentKind, agentID: String?) async -> [AgentEvent]? {
+        if String(bytes: body.prefix(64), encoding: .utf8)?.contains("PostToolUse") == true {
+            await entered.fire()
+            try? await Task.sleep(for: .milliseconds(300))
+            defer { heldDone.withLock { $0 = true } }
+            return await recording.receiveHook(body, of: agent, agentID: agentID)
+        }
+        return await recording.receiveHook(body, of: agent, agentID: agentID)
+    }
+
+    func receiveStatusLine(_ body: Data, of agent: AgentKind, agentID: String?) async {
+        await recording.receiveStatusLine(body, of: agent, agentID: agentID)
+    }
+
+    func forget(session: String) async {
+        forgottenAfterHook.withLock { $0 = heldDone.withLock { $0 } }
+        await recording.forget(session: session)
+    }
+
+    func fillAgentCopy(_ post: AgentCopyPost) async -> Bool { false }
+}
+
+/// Fires once; a waiter before or after the fire goes on.
+private actor Signal {
+    private var fired = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        if fired { return }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    func fire() {
+        fired = true
+        waiting.forEach { $0.resume() }
+        waiting = []
     }
 }

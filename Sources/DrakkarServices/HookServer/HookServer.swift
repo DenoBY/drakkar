@@ -209,6 +209,8 @@ package actor LocalHookServer: HookServer {
     private let version: String
     private let dialects: AgentHookDialects
     private let queue = DispatchQueue(label: "dev.drakkar.hooks")
+    /// Hands the receiver what the connections read, in the order they read it on ``queue``.
+    private let order: HookOrder
     private var listener: NWListener?
     private var endpoint: HookEndpoint?
     private var stopped = false
@@ -236,6 +238,7 @@ package actor LocalHookServer: HookServer {
         dialects: AgentHookDialects = AgentAdapters.hookDialects
     ) {
         self.receiver = receiver
+        order = HookOrder(receiver: receiver)
         self.token = token
         self.version = version
         self.dialects = dialects
@@ -319,6 +322,7 @@ package actor LocalHookServer: HookServer {
         let handler = RequestHandler(
             token: token,
             receiver: receiver,
+            order: order,
             unexpandedMCPHeaders: unexpandedSink,
             contexts: contexts,
             editScopes: editScopes,
@@ -380,8 +384,7 @@ package actor LocalHookServer: HookServer {
     }
 
     package nonisolated func forget(session: String) {
-        let receiver = receiver
-        Task { await receiver.forget(session: session) }
+        order.forget(session: session)
     }
 
     /// Flow checks and copies being answered now.
@@ -525,6 +528,8 @@ struct RequestHandler: Sendable {
 
     let token: String
     let receiver: any HookReceiver
+    /// Hands the receiver the hooks and status lines in the order they were read.
+    let order: HookOrder
     let unexpandedMCPHeaders: AsyncStream<AgentKind>.Continuation
     let contexts: SessionContextSource
     let editScopes: EditScopeSource
@@ -620,10 +625,15 @@ struct RequestHandler: Sendable {
         return .hook(agent: kind, agentID: agent, body: request.body)
     }
 
-    /// The reply to a hook once the receiver read it: context for a starting session, a check of a file edit,
-    /// an empty reply for the rest; 400 for a body that is not a hook of the agent.
-    func hookResponse(agent: AgentKind, agentID: String?, body: Data) async -> Data {
-        guard let events = await receiver.receiveHook(body, of: agent, agentID: agentID) else {
+    /// The reply to a hook once the receiver read it in its turn (`read`): context for a starting session, a check
+    /// of a file edit, an empty reply for the rest; 400 for a body that is not a hook of the agent.
+    func hookResponse(
+        agent: AgentKind,
+        agentID: String?,
+        body: Data,
+        read: HookOrder.Pending<[AgentEvent]?>
+    ) async -> Data {
+        guard let events = await read.value(or: []) else {
             Self.log.error("Unreadable hook event")
             return HTTPStatus.badRequest.response
         }
@@ -962,14 +972,16 @@ private final class HookConnection: Sendable {
             respond(status.response)
         case .hook(let agent, let agentID, let body):
             let handler = self.handler
+            // Queued here, on the serial queue, in the order the requests were read.
+            let read = handler.order.hook(body, of: agent, agentID: agentID)
             Task {
-                self.respond(await handler.hookResponse(agent: agent, agentID: agentID, body: body))
+                self.respond(await handler.hookResponse(agent: agent, agentID: agentID, body: body, read: read))
             }
         case .statusLine(let agent, let agentID, let body, let status):
             let source = handler.statusLines
-            let receiver = handler.receiver
+            let read = handler.order.statusLine(body, of: agent, agentID: agentID)
             Task {
-                await receiver.receiveStatusLine(body, of: agent, agentID: agentID)
+                await read.value(or: ())
                 self.respond(await source.response(agentID: agentID, status: status))
             }
         case .mcp(let request):
@@ -987,7 +999,8 @@ private final class HookConnection: Sendable {
         case .copy(let request, let deadline):
             let receiver = handler.receiver
             answerLong(within: deadline, on: queue, atDeadline: HTTPStatus.accepted.response) {
-                LongAnswer(await receiver.fillAgentCopy(request) ? HTTPStatus.ok.response : HTTPStatus.notFound.response)
+                let filled = await receiver.fillAgentCopy(request)
+                return LongAnswer(filled ? HTTPStatus.ok.response : HTTPStatus.notFound.response)
             }
         case .reports(let agentID, let deadline):
             let source = handler.workspaceReports
