@@ -1,5 +1,6 @@
 import DrakkarCore
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarServices
@@ -235,6 +236,103 @@ struct GitSafetyTests {
         #expect(mine.read("c.txt") == "theirs\n")
     }
 
+    // MARK: - Update onto the fetched upstream
+
+    @Test("Update stashes nothing when the changed files are not ones the update changes, and keeps them")
+    func updateLeavesChangesItDoesNotMeet() async throws {
+        let (mine, theirs) = try await clones()
+        try await theyPush("b.txt", "theirs\n", mine: mine, theirs: theirs)
+        try await git.fetch(in: mine.url)
+        try mine.write("a.txt", "uncommitted\n")
+        try mine.write("logs/access.log", "untracked\n")
+        let spy = CommandSpy()
+        let client = CLIGitClient(runner: spy)
+
+        #expect(try await client.update(.merge, onto: "origin/main", in: mine.url) == .nothingToRestore)
+        // An autostash put back cleanly leaves no entry: only the command says whether one was made.
+        #expect(spy.arguments.contains { $0.contains("--no-autostash") })
+        #expect(!spy.arguments.contains { $0.contains("--autostash") || $0.contains("stash") })
+        #expect(try await mine.git("rev-parse", "HEAD") == mine.git("rev-parse", "origin/main"))
+        #expect(mine.read("a.txt") == "uncommitted\n")
+        #expect(mine.read("logs/access.log") == "untracked\n")
+        #expect(try await mine.git("stash", "list").isEmpty)
+    }
+
+    @Test(
+        "Update stashes changes the update meets and keeps a clash in the stash",
+        arguments: [PullMode.merge, .rebase]
+    )
+    func updateKeepsClashInStash(mode: PullMode) async throws {
+        let (mine, theirs) = try await clones()
+        try await theyPush("a.txt", "theirs\n", mine: mine, theirs: theirs)
+        try await git.fetch(in: mine.url)
+        try mine.write("a.txt", "uncommitted\n")
+
+        let restore = try await git.update(mode, onto: "origin/main", in: mine.url)
+        let stash = try await mine.git("rev-parse", "refs/stash")
+        #expect(restore == .keptInStash(commit: stash))
+        #expect(try await mine.git("log", "-1", "--format=%s") == "theirs")
+    }
+
+    @Test("Rebase of a branch without commits of its own moves it forward; with some, it replays them")
+    func updateRebases() async throws {
+        let (mine, theirs) = try await clones()
+        try await theyPush("b.txt", "theirs\n", mine: mine, theirs: theirs)
+        try await git.fetch(in: mine.url)
+        try mine.write("a.txt", "uncommitted\n")
+        #expect(try await git.update(.rebase, onto: "origin/main", in: mine.url) == .nothingToRestore)
+        #expect(try await mine.git("rev-parse", "HEAD") == mine.git("rev-parse", "origin/main"))
+
+        try await mine.git("stash", "push", "--quiet")
+        try mine.write("c.txt", "mine\n")
+        try await mine.commitAll("mine")
+        try await theyPush("d.txt", "theirs\n", mine: mine, theirs: theirs)
+        try await git.fetch(in: mine.url)
+        try await mine.git("stash", "pop", "--quiet")
+        #expect(try await git.update(.rebase, onto: "origin/main", in: mine.url) == .restored)
+        #expect(try await mine.git("log", "--format=%s", "-2") == "mine\ntheirs")
+        #expect(mine.read("a.txt") == "uncommitted\n")
+    }
+
+    @Test("An update that stops on conflicts is undone and the changes put back", arguments: [PullMode.merge, .rebase])
+    func stoppedUpdateIsUndone(mode: PullMode) async throws {
+        let (mine, theirs) = try await clones()
+        try await theyPush("a.txt", "theirs\n", mine: mine, theirs: theirs)
+        try await git.fetch(in: mine.url)
+        try mine.write("a.txt", "mine\n")
+        let head = try await mine.commitAll("mine")
+        try mine.write("other.txt", "untracked\n")
+        try mine.write("a.txt", "mine, uncommitted\n")
+
+        await #expect(throws: GitError.updateConflicted(paths: ["a.txt"])) {
+            try await git.update(mode, onto: "origin/main", in: mine.url)
+        }
+        #expect(try await mine.git("rev-parse", "HEAD") == head)
+        #expect(try await git.isMerging(in: mine.url) == false)
+        #expect(try await git.isRebasing(in: mine.url) == false)
+        #expect(mine.read("a.txt") == "mine, uncommitted\n")
+        #expect(mine.read("other.txt") == "untracked\n")
+        #expect(try await mine.git("stash", "list").isEmpty)
+    }
+
+    @Test("Update refuses to overwrite an untracked file with git's own reason, and changes nothing")
+    func updateRefusesUntrackedOverwrite() async throws {
+        let (mine, theirs) = try await clones()
+        try await theyPush("b.txt", "theirs\n", mine: mine, theirs: theirs)
+        try await git.fetch(in: mine.url)
+        let head = try await mine.git("rev-parse", "HEAD")
+        try mine.write("b.txt", "mine, untracked\n")
+
+        do {
+            _ = try await git.update(.merge, onto: "origin/main", in: mine.url)
+            Issue.record("the update went through")
+        } catch GitError.commandFailed(_, _, let message, _) {
+            #expect(message.contains("untracked working tree files would be overwritten"))
+        }
+        #expect(try await mine.git("rev-parse", "HEAD") == head)
+        #expect(mine.read("b.txt") == "mine, untracked\n")
+    }
+
     @Test("An upstream deleted on the remote and pruned is gone")
     func goneUpstream() async throws {
         let (mine, _) = try await clones()
@@ -299,6 +397,23 @@ struct GitSafetyTests {
 
         _ = try await git.commit(message: "Merge topic", paths: ["big.txt"], amend: false, in: repo.url)
         #expect(try await git.isMerging(in: repo.url) == false)
+    }
+}
+
+/// Runs git as it is and keeps the arguments of every command.
+private final class CommandSpy: ProcessRunner {
+    private let commands = Mutex<[[String]]>([])
+
+    var arguments: [[String]] { commands.withLock { $0 } }
+
+    func run(_ request: ProcessRequest) async throws -> ProcessResult {
+        commands.withLock { $0.append(request.arguments) }
+        return try await TempRepository.runner.run(request)
+    }
+
+    func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
+        commands.withLock { $0.append(request.arguments) }
+        return TempRepository.runner.stream(request)
     }
 }
 

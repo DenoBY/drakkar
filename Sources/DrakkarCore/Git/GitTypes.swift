@@ -87,7 +87,7 @@ package struct StatusSnapshot: Sendable, Hashable {
         isUpstreamGone ? nil : upstream
     }
 
-    /// The files `pull --autostash` stashes around an update: changes to tracked files; untracked ones stay put.
+    /// The files an update may set aside in the stash: changes to tracked files; untracked ones stay put.
     package var stashablePaths: Set<String> {
         Set(changes.filter { $0.kind != .untracked }.map(\.path))
     }
