@@ -185,8 +185,8 @@ struct AwakeTests {
         await hook(engine, "Stop", agent: "pane-1", session: first)
         #expect(hold.isHeld)
         await hook(engine, "UserPromptSubmit", agent: "pane-1", session: first)
-        try? await Task.sleep(for: .milliseconds(400))
-        // The release asked for before the agent came back is stale.
+        // The release asked for before the agent came back comes due stale.
+        #expect(await eventually { await engine.awakeReleasesDue == 1 })
         #expect(hold.isHeld)
         await hook(engine, "Stop", agent: "pane-1", session: first)
         #expect(await eventually { !hold.isHeld })

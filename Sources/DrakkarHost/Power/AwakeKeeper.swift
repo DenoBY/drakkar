@@ -15,6 +15,8 @@ final class AwakeKeeper {
     /// The release due after the delay, by its number: a later change makes an earlier one stale.
     private var dueRelease: Int?
     private var releases = 0
+    /// How many releases came due after their delay, stale ones too.
+    private(set) var releasesDue = 0
 
     /// - Parameters:
     ///   - hold: The machine's hold, `nil` for a machine that does not sleep on its own.
@@ -74,6 +76,7 @@ final class AwakeKeeper {
     ///
     /// - Returns: True when the hold went.
     func release(_ ticket: Int) -> Bool {
+        releasesDue += 1
         guard dueRelease == ticket else { return false }
         releaseNow()
         return true
