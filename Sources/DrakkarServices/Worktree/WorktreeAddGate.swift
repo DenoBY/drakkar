@@ -1,10 +1,6 @@
 import Foundation
 
-/// Lets one `git worktree add` run at a time, in the order they asked.
-///
-/// Worktrees of a repository share its refs and `<common dir>/worktrees`: two adds at once can take
-/// the same name or trip over git's lock files. Copying files and running setups do not touch them,
-/// so they run outside the gate.
+/// Lets one piece of work run at a time, in the order they asked, such as the writes of one file that read it first.
 package actor WorktreeAddGate {
     private var isBusy = false
     private var waiting: [CheckedContinuation<Void, Never>] = []

@@ -16,6 +16,10 @@ package enum WorktreeLocation {
     package static let agentsFolder = "agents"
     /// The workspace folder name under ``agentsFolder`` for copies made from the main checkout.
     package static let mainAgentsName = "main"
+    /// The folder inside a repository older versions kept workspaces in.
+    package static let oldDefaultFolder = ".worktrees"
+    /// The prefix older versions gave a workspace's branch, as `worktree-ws-3` for `ws-3`.
+    package static let legacyBranchPrefix = "worktree-"
 
     /// Returns the folder that holds the subagents' copies made from one workspace.
     ///
@@ -48,6 +52,18 @@ package enum WorktreeLocation {
             return URL(filePath: path, directoryHint: .isDirectory).standardizedFileURL
         }
         return nil
+    }
+
+    /// Returns the folder inside the repository that holds in-repository workspaces.
+    ///
+    /// - Parameter setting: The Location setting.
+    /// - Returns: The setting itself when it is relative, else ``oldDefaultFolder``, where workspaces made by older
+    ///   versions still live.
+    package static func inRepositoryFolder(setting: String) -> String {
+        let folder = setting.trimming(.whitespaces)
+        guard !folder.hasPrefix("/"), folder != "~", !folder.hasPrefix("~/") else { return oldDefaultFolder }
+        let trimmed = folder.trimming(ScalarSet(charactersIn: "/"))
+        return trimmed.isEmpty ? oldDefaultFolder : trimmed
     }
 
     /// Returns the folder name that keeps one repository's workspaces apart from another's.

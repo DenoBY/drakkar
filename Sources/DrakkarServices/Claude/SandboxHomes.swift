@@ -22,6 +22,7 @@ package struct SandboxHomes: Sendable {
     package func worktrees(
         git: any GitClient,
         workspaceSettings: any WorkspaceSettingsStore,
+        maker: any WorkspaceMaker,
         runner: any ProcessRunner,
         shell: String,
         teardowns: TrashTeardownLedger = TrashTeardownLedger(file: nil)
@@ -29,6 +30,7 @@ package struct SandboxHomes: Sendable {
         GitWorktreeManager(
             git: git,
             workspaceSettings: workspaceSettings,
+            maker: maker,
             runner: runner,
             shell: shell,
             home: home,

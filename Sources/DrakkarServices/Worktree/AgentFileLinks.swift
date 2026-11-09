@@ -5,7 +5,7 @@ import os
 /// Gives an agent copy links to the synced files (``WorkspaceCopyList/syncedRoots``) the project keeps out
 /// of git in the checkout it is made from, so the subagent's edits land there at once.
 ///
-/// A copy of them (``AgentFileCopies``, as a workspace gets) would keep a subagent's edits of skills and
+/// A copy of them (the host's `AgentFileCopies`, as a workspace gets) would keep a subagent's edits of skills and
 /// notes in the copy until its branch is merged with commits of its own, and hold the copy from cleanup
 /// meanwhile. A linked copy has no snapshot or record: Drakkar never syncs it, and removing it removes
 /// the links only.
@@ -25,7 +25,7 @@ enum AgentFileLinks {
     /// copy has nothing by that name, does not track it, and git ignores the link there: a link git would
     /// list as untracked goes again (removing a link never touches what it points to). A copy inside the
     /// root it would link to (Claude Code's place in `.claude`) gets no link: it would loop. A reused copy
-    /// an earlier Drakkar gave its own agent files (``AgentFileCopies``, a `drakkar-agent-files` folder in
+    /// an earlier Drakkar gave its own agent files (the host's `AgentFileCopies`, a `drakkar-agent-files` folder in
     /// its gitdir) gets none either: a link beside its own files would look like an edit on both sides of
     /// the carry. A root inside a folder, such as `docs/private`, gets the folders above it, unless one of
     /// them is a link in the copy: the link would land outside it.

@@ -10,6 +10,7 @@ import DrakkarProtocol
 /// The `workspace.*` group: the projects' workspaces on the host's disk and the files of their settings.
 struct WorkspaceService: CallService {
     let settings: WorkspaceSettingsDisk
+    let maker: DiskWorkspaceMaker
 
     var group: String { "workspace" }
 
@@ -30,6 +31,123 @@ struct WorkspaceService: CallService {
             }
             call.changed(.workspaces, key: project.path(percentEncoded: false), naming: true)
             return .value(WorkspaceSettingsSaved(written: written))
+        case .create(let project, let layout, let options, let preferences):
+            return create(options, in: project, layout: layout, preferences: preferences)
+        case .createGroup(let options):
+            return createGroup(options)
+        default:
+            return try await make(request)
+        }
+    }
+
+    /// Answers a call that reads or changes what the maker owns, but a creation.
+    private func make(_ request: WorkspaceCall) async throws -> CallReply {
+        switch request {
+        case .settingsGet, .settingsSave, .create, .createGroup:
+            throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the maker")
+        case .layout(let project, let root, let legacyFolder, let isRepository):
+            return .value(
+                try await made {
+                    try await maker.layout(
+                        for: project,
+                        root: root,
+                        legacyFolder: legacyFolder,
+                        isRepository: isRepository
+                    )
+                }
+            )
+        case .nextFreeName(let project, let layout, let excluding):
+            return .value(
+                try await made { try await maker.nextFreeName(in: project, layout: layout, excluding: Set(excluding)) }
+            )
+        case .nextFreeGroupName(let options, let excluding):
+            return .value(try await made { try await maker.nextFreeGroupName(in: options, excluding: Set(excluding)) })
+        case .addGroupProject(let project, let group, let place):
+            return .streamed(try await made { try await maker.addGroupProject(project, to: group, place: place) })
+        case .assignPorts(let worktrees, let project, let layout):
+            let given = await maker.assignPorts(to: worktrees, in: project, layout: layout)
+            return .value(
+                worktrees.compactMap { worktree in given[worktree].map { AssignedPorts(worktree: worktree, ports: $0) }
+                }
+            )
+        case .changeMarker(let worktree, let change):
+            try await made { try await maker.changeMarker(of: worktree, change) }
+            return .value(Empty())
+        case .provideRootFiles(let root, let folder, let leaving, let preferences):
+            return .streamed(
+                await maker.provideRootFiles(root, into: folder, leaving: leaving, preferences: preferences)
+            )
+        case .linkRootFiles(let root, let folder, let leaving, let preferences):
+            return .streamed(
+                try await made {
+                    try await maker.linkRootFiles(root, into: folder, leaving: leaving, preferences: preferences)
+                }
+            )
+        }
+    }
+
+    /// Starts a creation of one workspace and answers with the stream that follows it.
+    ///
+    /// The creation runs to its end apart from the call: the reply a repeat of the call gets follows the same run.
+    private func create(
+        _ options: WorkspaceOptions,
+        in project: URL,
+        layout: WorktreeLayout,
+        preferences: ProjectPreferences
+    ) -> CallReply {
+        let job = CreationJob<WorkspaceCreationLine>()
+        let maker = maker
+        Task {
+            do {
+                let tell: @Sendable (WorkspaceCreationEvent) -> Void = { event in
+                    switch event {
+                    case .added: job.keep(.event(event))
+                    case .copied: job.progress(.event(event))
+                    }
+                }
+                let prepared = try await maker.create(
+                    options,
+                    in: project,
+                    layout: layout,
+                    preferences: preferences,
+                    events: tell
+                )
+                job.end(with: .done(prepared))
+            } catch {
+                job.end(with: .failed(DiskWorkspaceMaker.worktreeError(error)))
+            }
+        }
+        return .live { await job.follow(into: $0) }
+    }
+
+    /// Starts a creation of a workspace of several repositories and answers with the stream that follows it.
+    private func createGroup(_ options: GroupWorkspaceOptions) -> CallReply {
+        let job = CreationJob<GroupCreationLine>()
+        let maker = maker
+        Task {
+            do throws(GroupCreationError) {
+                let prepared = try await maker.createGroup(options) { event in
+                    switch event {
+                    case .added: job.keep(.event(event))
+                    case .copied: job.progress(.event(event))
+                    }
+                }
+                job.end(with: .done(prepared))
+            } catch {
+                job.end(with: .failed(error))
+            }
+        }
+        return .live { await job.follow(into: $0) }
+    }
+
+    /// Runs a call of the maker, its failure as the `HostError` a client reads back as it was thrown.
+    private func made<Value>(_ body: () async throws -> Value) async throws -> Value {
+        do {
+            return try await body()
+        } catch let error as GitError {
+            throw HostError.git(error)
+        } catch {
+            throw HostError.worktree(DiskWorkspaceMaker.worktreeError(error))
         }
     }
 }

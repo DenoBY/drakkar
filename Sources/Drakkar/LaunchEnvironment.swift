@@ -87,6 +87,7 @@ struct LaunchEnvironment {
     func worktrees(
         git: any GitClient,
         workspaceSettings: any WorkspaceSettingsStore,
+        maker: any WorkspaceMaker,
         runner: any ProcessRunner,
         shell: String
     ) -> GitWorktreeManager {
@@ -94,6 +95,7 @@ struct LaunchEnvironment {
         return homes?.worktrees(
             git: git,
             workspaceSettings: workspaceSettings,
+            maker: maker,
             runner: runner,
             shell: shell,
             teardowns: teardowns
@@ -101,6 +103,7 @@ struct LaunchEnvironment {
             ?? GitWorktreeManager(
                 git: git,
                 workspaceSettings: workspaceSettings,
+                maker: maker,
                 runner: runner,
                 shell: shell,
                 teardowns: teardowns

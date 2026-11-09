@@ -140,7 +140,9 @@ struct WorkspacePortsTests {
         let (repo, layout) = try await project(manager)
         _ = try await create(manager, repo, layout)
         let url = repo.url
-        let run = await manager.addGate.run { await manager.allocatePorts(for: [url], layout: layout, count: 3) }
+        let run = await manager.disk.addGate.run {
+            await manager.disk.allocatePorts(for: [url], layout: layout, count: 3)
+        }
         #expect(run == PortBlock(base: 41010, count: 30))
     }
 

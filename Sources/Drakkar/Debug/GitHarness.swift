@@ -54,7 +54,13 @@ final class GitHarness {
         store = AppStore(
             services: StoreServices(
                 git: git,
-                worktrees: homes.worktrees(git: git, workspaceSettings: HostWorkspaceSettings(client: thisMac.client), runner: runner, shell: "/bin/zsh"),
+                worktrees: homes.worktrees(
+                    git: git,
+                    workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
+                    maker: HostWorkspaceMaker(client: thisMac.client),
+                    runner: runner,
+                    shell: "/bin/zsh"
+                ),
                 adapters: AgentAdapterSet([
                     ClaudeAdapter(
                         locator: LoginShellClaudeLocator(runner: runner),

@@ -531,7 +531,7 @@ package enum WorktreeHooks {
     ///
     /// A copy whose agent files differ from their snapshot stays as well: git ignores them, so `worktree
     /// remove` would take edits Drakkar has not carried yet. Only a copy an earlier Drakkar gave its own
-    /// copy of them (``AgentFileCopies``) has a snapshot; one without, such as a copy with links, goes by
+    /// copy of them (the host's `AgentFileCopies`) has a snapshot; one without, such as a copy with links, goes by
     /// git alone.
     static let removeScript = #"""
         #!/bin/sh

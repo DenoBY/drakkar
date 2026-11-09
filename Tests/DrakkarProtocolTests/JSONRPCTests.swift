@@ -85,8 +85,11 @@ struct JSONRPCTests {
     static let hostErrors: [HostError] = [
         .notFound, .conflict, .busy(.agentRunning), .busy(.setupRunning), .needsApproval,
         .refused(.init(rawValue: "liveAgents")), .offline, .versionMismatch, .unauthorized, .cancelled,
-        .internal, .outcomeUnknown, .files(.alreadyExists("a.txt")), .rollback(.missingBase(path: "a.txt", revision: "HEAD")),
+        .internal, .outcomeUnknown, .files(.alreadyExists("a.txt")),
+        .rollback(.missingBase(path: "a.txt", revision: "HEAD")),
         .sessions(.readFailed(path: "s.jsonl", reason: "Permission denied")), .sessions(.emptyTitle),
+        .worktree(.nameTaken("ws-1")),
+        .worktree(.git(.commandFailed(command: "worktree add", status: 128, message: "m"))),
     ]
 
     @Test(arguments: hostErrors)

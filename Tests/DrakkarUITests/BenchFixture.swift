@@ -144,7 +144,13 @@ struct BenchProject {
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let services = StoreServices(
             git: git,
-            worktrees: homes.worktrees(git: git, workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()), runner: runner, shell: "/bin/zsh"),
+            worktrees: homes.worktrees(
+                git: git,
+                workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+                maker: DiskWorkspaceMaker(platform: DarwinPlatform(processes: runner), agents: AgentAdapters.registry),
+                runner: runner,
+                shell: "/bin/zsh"
+            ),
             adapters: AgentAdapterSet([
                 ClaudeAdapter(
                     locator: LoginShellClaudeLocator(runner: runner),
@@ -153,13 +159,18 @@ struct BenchProject {
                 )
             ]),
             hookServer: LocalHookServer(),
-            sessions: sessions ?? ClaudeSessions(home: ClaudeFolders(root: homes.claude.root), watcher: watcher, follower: watcher),
+            sessions: sessions
+                ?? ClaudeSessions(home: ClaudeFolders(root: homes.claude.root), watcher: watcher, follower: watcher),
             settings: FileSettingsStore(folder: support),
             appState: FileAppStateStore(folder: support),
             notifier: SilentNotifier(),
             fileWatcher: watcher,
             folderWatcher: watcher,
-            files: HostFileProbe { DiskFiles.kind(of: $0) } nestedRepositories: { NestedRepositories.firstLevel(in: $0) },
+            files: HostFileProbe {
+                DiskFiles.kind(of: $0)
+            } nestedRepositories: {
+                NestedRepositories.firstLevel(in: $0)
+            },
             workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
             inventory: homes.inventory(git: git),
         )

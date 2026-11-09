@@ -84,9 +84,9 @@ package struct Settings: Sendable, Hashable, Codable {
 
 extension Settings {
     /// The workspaces folder of older versions, inside the repository.
-    package static let oldDefaultWorktreesFolder = ".worktrees"
+    package static let oldDefaultWorktreesFolder = WorktreeLocation.oldDefaultFolder
     /// The branch prefix of older versions.
-    package static let legacyBranchPrefix = "worktree-"
+    package static let legacyBranchPrefix = WorktreeLocation.legacyBranchPrefix
 
     /// Returns the root new workspaces go to, `nil` when the setting names a folder inside the repository.
     package func worktreesRoot(home: URL) -> URL? {
@@ -98,12 +98,7 @@ extension Settings {
     /// The setting itself when it is relative, else the old default, where workspaces made by older
     /// versions still live.
     package var inRepositoryWorktreesFolder: String {
-        let folder = worktreesFolder.trimmingCharacters(in: .whitespaces)
-        guard !folder.hasPrefix("/"), folder != "~", !folder.hasPrefix("~/") else {
-            return Self.oldDefaultWorktreesFolder
-        }
-        let trimmed = folder.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        return trimmed.isEmpty ? Self.oldDefaultWorktreesFolder : trimmed
+        WorktreeLocation.inRepositoryFolder(setting: worktreesFolder)
     }
 
     /// What Delete does with a workspace branch unless the user picks otherwise.

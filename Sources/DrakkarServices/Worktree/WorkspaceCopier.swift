@@ -178,7 +178,7 @@ struct WorkspaceCopier: Sendable {
         return shared.sorted()
     }
 
-    /// Leaves out the paths inside a synced root git ignores: ``AgentFileCopies`` gives a workspace its
+    /// Leaves out the paths inside a synced root git ignores: the host's `AgentFileCopies` gives a workspace its
     /// own copy of those, and brings its edits back on merge, which a copy made here would not; an agent
     /// copy links to its parent's (``AgentFileLinks``).
     ///

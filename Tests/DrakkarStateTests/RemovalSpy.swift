@@ -139,10 +139,6 @@ final class RemovalSpy: WorktreeManager {
         try await inner.setRequester(paneID: paneID, sessionID: sessionID, of: worktree)
     }
 
-    func rootFileNames(_ root: URL, leaving: [URL], preferences: ProjectPreferences) async throws -> [String] {
-        try await inner.rootFileNames(root, leaving: leaving, preferences: preferences)
-    }
-
     func linkRootFiles(
         _ root: URL,
         into folder: URL,

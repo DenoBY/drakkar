@@ -1,103 +1,6 @@
 import DrakkarModel
 import Foundation
 
-/// One project of a workspace of a folder of several repositories.
-package struct GroupProjectOptions: Sendable, Hashable {
-    /// Root of the project's main checkout: the folder itself or a repository on its first level.
-    package var project: URL
-    /// From `WorktreeManager.layout(for:settings:)`.
-    package var layout: WorktreeLayout
-    /// Branch or commit the project's branch starts at.
-    package var base: String
-    /// The project's own setup, copy list and approvals.
-    package var preferences: ProjectPreferences
-    /// The worktree of this project the member is made from, `nil` for the main checkout.
-    package var parent: URL?
-    /// The branch of `parent` at creation, which its Merge goes back into.
-    package var parentBranch: String?
-
-    package init(
-        project: URL,
-        layout: WorktreeLayout,
-        base: String,
-        preferences: ProjectPreferences,
-        parent: URL? = nil,
-        parentBranch: String? = nil
-    ) {
-        self.project = project
-        self.layout = layout
-        self.base = base
-        self.preferences = preferences
-        self.parent = parent
-        self.parentBranch = parentBranch
-    }
-}
-
-/// What a workspace of a folder of several repositories starts from.
-package struct GroupWorkspaceOptions: Sendable, Hashable {
-    /// The id the members' markers carry; the `WorkspaceGroup` keeps the same one.
-    package var id: UUID
-    /// The folder name, `nil` for the next `ws-N` free in every project.
-    package var name: String?
-    /// The branch made in every chosen project, such as `feature/login`; `nil` names it after the folder.
-    package var branch: String?
-    /// The folder of several repositories.
-    package var root: URL
-    /// From `WorktreeManager.groupLayout(for:isRepository:settings:)`: where the workspace's folder goes.
-    package var layout: WorktreeLayout
-    /// The root's own preferences, for the agent files it syncs: its setup, teardown and copy list are its
-    /// window's and never run for a workspace.
-    package var rootPreferences: ProjectPreferences
-    /// The chosen projects; the root's own, when it is a repository, has `project` equal to `root`.
-    package var projects: [GroupProjectOptions]
-    /// Every project of the folder, chosen or not: none is linked from the root, and a name is free in all.
-    package var allProjects: [URL]
-    /// What the workspace is made to do, kept in every member's marker.
-    package var task: String?
-    /// Who asked for the workspace.
-    package var createdBy: WorkspaceCreator
-    /// The pane (`DRAKKAR_AGENT_ID`) of the agent that asked, kept in every member's marker.
-    package var paneID: String?
-    /// The Claude Code session of the agent that asked, kept in every member's marker.
-    package var sessionID: String?
-
-    package init(
-        id: UUID = UUID(),
-        name: String? = nil,
-        branch: String? = nil,
-        root: URL,
-        layout: WorktreeLayout,
-        rootPreferences: ProjectPreferences,
-        projects: [GroupProjectOptions],
-        allProjects: [URL],
-        task: String? = nil,
-        createdBy: WorkspaceCreator = .user,
-        paneID: String? = nil,
-        sessionID: String? = nil
-    ) {
-        self.id = id
-        self.name = name
-        self.branch = branch
-        self.root = root
-        self.layout = layout
-        self.rootPreferences = rootPreferences
-        self.projects = projects
-        self.allProjects = allProjects
-        self.task = task
-        self.createdBy = createdBy
-        self.paneID = paneID
-        self.sessionID = sessionID
-    }
-
-    /// The chosen projects in the order their worktrees are added: the root's own first, as the others go
-    /// inside its folder.
-    package var orderedProjects: [GroupProjectOptions] {
-        let rootKey = WorktreeGroupPath.key(root)
-        return projects.filter { WorktreeGroupPath.key($0.project) == rootKey }
-            + projects.filter { WorktreeGroupPath.key($0.project) != rootKey }
-    }
-}
-
 /// A workspace of a folder of several repositories that was just created.
 package struct CreatedGroup: Sendable, Hashable {
     package var name: String
@@ -130,27 +33,17 @@ package struct CreatedGroup: Sendable, Hashable {
     }
 }
 
-/// Why a workspace of a folder of several repositories was not created.
-package struct GroupCreationError: Error, Sendable, Hashable {
-    /// Root of the project that refused, or the folder of several itself.
-    package var project: URL
-    package var error: WorktreeError
-    /// What was made in the other projects and could not be removed again; empty when nothing is left.
-    package var leftBehind: [RollbackFailure]
-
-    package init(project: URL, error: WorktreeError, leftBehind: [RollbackFailure] = []) {
-        self.project = project
-        self.error = error
-        self.leftBehind = leftBehind
-    }
-}
-
-/// Paths of a workspace's folder compared as folders.
-enum WorktreeGroupPath {
-    /// The standardized path with a trailing `/`.
-    static func key(_ url: URL) -> String {
-        let path = url.standardizedFileURL.path(percentEncoded: false)
-        return path.hasSuffix("/") ? path : path + "/"
+extension CreatedGroup {
+    /// The workspace its machine made, before any setup ran.
+    package init(_ prepared: PreparedGroup) {
+        self.init(
+            name: prepared.name,
+            branch: prepared.branch,
+            folder: prepared.folder,
+            ports: prepared.ports,
+            root: CreatedWorkspace(prepared.root),
+            members: prepared.members.map(CreatedWorkspace.init)
+        )
     }
 }
 
@@ -162,36 +55,7 @@ enum WorktreeGroupPath {
 package enum RootFileLinks {
     /// Names never linked: git's folder, Finder's file, the files of `agents` and Drakkar's folder.
     static func ownNames(agents: AgentRegistry) -> Set<String> {
-        Set(
-            [".git", ".DS_Store", DrakkarFolder.name, PlainWorkspaceNotes.name] + agents.fileSets.flatMap(\.roots)
-        )
-    }
-
-    /// Links each of the entries `names` of `root` that `folder` lacks into it, by the same name.
-    ///
-    /// - Parameters:
-    ///   - names: Names of entries of `root`, as ``GitWorktreeManager/rootFileNames(_:leaving:)`` gives them.
-    ///   - root: The folder of several repositories.
-    ///   - folder: A workspace's folder.
-    /// - Returns: The names that could not be linked, with why.
-    static func link(_ names: [String], of root: URL, into folder: URL) -> [FailedCopy] {
-        var failures: [FailedCopy] = []
-        for name in names {
-            let source = root.appending(path: name)
-            let target = folder.appending(path: name).path(percentEncoded: false)
-            // lstat: a dangling link is still there.
-            var info = stat()
-            guard lstat(target, &info) != 0 else { continue }
-            do {
-                try FileManager.default.createSymbolicLink(
-                    atPath: target,
-                    withDestinationPath: source.path(percentEncoded: false)
-                )
-            } catch {
-                failures.append(FailedCopy(path: name, reason: error.localizedDescription))
-            }
-        }
-        return failures
+        PlainRootCopies.ownNames(agents: agents)
     }
 
     /// Returns the names of the entries of `root` a workspace's folder links to, sorted.
@@ -214,7 +78,8 @@ package enum RootFileLinks {
         }
     }
 
-    /// Removes the links ``link(root:into:leaving:)`` made in `folder`, and nothing else.
+    /// Removes the links the host made in `folder` (``WorktreeManager/linkRootFiles(_:into:leaving:preferences:)``),
+    /// and nothing else.
     ///
     /// - Throws: The error of reading `folder`, or the first of removing a link; the others go all the same.
     static func unlink(root: URL, in folder: URL) throws {
@@ -302,7 +167,7 @@ package enum GroupCopyFolder {
 /// The folder has no gitdir, so the notes live hidden in it: they go to the trash and come back with it.
 package enum PlainWorkspaceNotes {
     /// The notes' folder name inside the workspace's folder.
-    package static let name = ".drakkar-notes"
+    package static let name = PlainRootCopies.notesName
 
     /// `<folder>/.drakkar-notes` for a folder git does not hold, `nil` for any worktree or checkout.
     package static func folder(of workspace: URL) -> URL? {

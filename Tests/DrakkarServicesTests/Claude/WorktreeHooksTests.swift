@@ -1,3 +1,4 @@
+import DrakkarHostDarwin
 import DrakkarModel
 import Foundation
 import Synchronization
@@ -317,7 +318,9 @@ struct WorktreeHooksTests {
             root: setup.temp.url.appending(path: "root", directoryHint: .isDirectory),
             repoKey: "r-1"
         )
-        #expect(try await manager.usedNames(in: setup.repo, layout: layout).contains(WorktreeLocation.agentsFolder))
+        #expect(
+            try await manager.disk.usedNames(in: setup.repo, layout: layout).contains(WorktreeLocation.agentsFolder)
+        )
     }
 
     // MARK: - Remove
@@ -468,7 +471,7 @@ struct WorktreeHooksTests {
             into: URL(filePath: path),
             roots: ClaudeAgent.files.roots,
             files: ClaudeAgent.files,
-            runner: setup.runner
+            platform: DarwinPlatform(processes: setup.runner)
         )
         #expect(await AgentFilesSync(git: CLIGitClient(runner: setup.runner)).record(of: URL(filePath: path)) != nil)
         return path
@@ -683,7 +686,7 @@ struct WorktreeHooksTests {
             into: workspace,
             roots: ClaudeAgent.files.roots,
             files: ClaudeAgent.files,
-            runner: setup.runner
+            platform: DarwinPlatform(processes: setup.runner)
         )
         try setup.temp.write("skill\nin the workspace\n", to: "ws-1/.claude/skills/build/SKILL.md")
 

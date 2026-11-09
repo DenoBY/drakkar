@@ -6,7 +6,7 @@ import Foundation
 /// Only this folder goes to workspaces; the rest of `.drakkar/` is neither read nor changed.
 package enum DrakkarFolder {
     /// The top-level entry that holds the folder, for what compares the entries of a workspace's folder.
-    package static let name = ".drakkar"
+    package static let name = PlainRootCopies.drakkarName
     /// The folder, relative to the repository root.
     package static let workspacePath = WorkspaceConfig.folderPath
     /// The fingerprint of a file that could not be read; no SHA-256 looks like it.

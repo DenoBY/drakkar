@@ -25,7 +25,8 @@ extension LocalHost {
             storage: storage,
             claude: ClaudeFolders(
                 root: FileManager.default.temporaryDirectory.appending(path: "no-claude-\(UUID().uuidString)")
-            )
+            ),
+            agents: AgentAdapters.registry
         )
         return LocalHost(
             hostId: identity.hostId,

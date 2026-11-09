@@ -32,6 +32,14 @@ enum ScriptsFolder {
         return result
     }
 
+    /// What goes when the folder of `workspace` goes: the folder, or `.drakkar` when that is a link, since going
+    /// through the link would change what it leads to.
+    static func entry(in workspace: URL) -> URL {
+        let holder = workspace.appending(path: PlainRootCopies.drakkarName)
+        let isLink = DiskFiles.linkDestination(holder.path(percentEncoded: false)) != nil
+        return isLink ? holder : workspace.appending(path: WorkspaceConfig.folderPath)
+    }
+
     /// SHA-256 of every file under `.drakkar/workspace/`, `workspace.json` too.
     static func contents(in root: URL) -> [String: String] {
         let files = walk(root)
@@ -66,7 +74,8 @@ enum ScriptsFolder {
     ///
     /// A folder that holds one already on the way down is skipped: a link to a parent, such as the repository root,
     /// would loop or take in the whole repository with its `.git`.
-    private static func visit(_ folder: String, as relative: String, ancestors: [[Substring]], into result: inout Walk) {
+    private static func visit(_ folder: String, as relative: String, ancestors: [[Substring]], into result: inout Walk)
+    {
         let real = DiskFiles.realPath(folder)
         let components = real.split(separator: "/")
         guard !ancestors.contains(where: { $0.starts(with: components) }),

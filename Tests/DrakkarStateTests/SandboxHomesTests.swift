@@ -1,5 +1,6 @@
 import DrakkarCore
 import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -16,6 +17,7 @@ struct SandboxHomesTests {
         let manager = homes.worktrees(
             git: FakeGit(root: project),
             workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            maker: LayoutMaker(),
             runner: SystemProcessRunner(environment: TestEnvironment.inherited),
             shell: "/bin/sh"
         )
@@ -41,4 +43,62 @@ struct SandboxHomesTests {
 
         #expect(await homes.ownStatusLine() == "sandbox-line")
     }
+}
+
+/// Lays workspaces out where the Location says, as a host would for a repository whose common dir is its `.git`;
+/// makes none.
+private struct LayoutMaker: WorkspaceMaker {
+    struct Unsupported: Error {}
+
+    func layout(for project: URL, root: URL?, legacyFolder: String, isRepository: Bool) async throws -> WorktreeLayout {
+        WorktreeLayout(
+            root: root,
+            legacyFolder: legacyFolder,
+            repoName: project.lastPathComponent,
+            commonDir: project.appending(path: ".git", directoryHint: .isDirectory)
+        )
+    }
+
+    func nextFreeName(in project: URL, layout: WorktreeLayout, excluding: Set<String>) async throws -> String {
+        throw Unsupported()
+    }
+
+    func nextFreeGroupName(in options: GroupWorkspaceOptions, excluding: Set<String>) async throws -> String {
+        throw Unsupported()
+    }
+
+    func create(
+        _ options: WorkspaceOptions,
+        in project: URL,
+        layout: WorktreeLayout,
+        preferences: ProjectPreferences,
+        events: @escaping @Sendable (WorkspaceCreationEvent) -> Void
+    ) async throws -> PreparedWorkspace {
+        throw Unsupported()
+    }
+
+    func createGroup(
+        _ options: GroupWorkspaceOptions,
+        events: @escaping @Sendable (GroupCreationEvent) -> Void
+    ) async throws(GroupCreationError) -> PreparedGroup {
+        throw GroupCreationError(project: options.root, error: .needsWorkspaceRoot)
+    }
+
+    func addGroupProject(_ project: GroupProjectOptions, to group: WorkspaceGroup, place: Int) async throws
+        -> PreparedWorkspace
+    {
+        throw Unsupported()
+    }
+
+    func assignPorts(to worktrees: [URL], in project: URL, layout: WorktreeLayout) async -> [URL: PortBlock] { [:] }
+
+    func changeMarker(of worktree: URL, _ change: MarkerChange) async throws { throw Unsupported() }
+
+    func provideRootFiles(_ root: URL, into folder: URL, leaving: [URL], preferences: ProjectPreferences) async
+        -> [FailedCopy]
+    { [] }
+
+    func linkRootFiles(_ root: URL, into folder: URL, leaving: [URL], preferences: ProjectPreferences) async throws
+        -> [FailedCopy]
+    { [] }
 }

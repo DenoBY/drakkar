@@ -1,20 +1,22 @@
 import DrakkarModel
-import Foundation
-import os
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// Gives a new workspace its own copy of the synced files that git ignores (the project's synced roots,
 /// ``WorkspaceCopyList/syncedRoots``), from its base, and records them as the snapshot ``AgentFilesSync``
 /// carries edits against.
 ///
 /// `git worktree add` checks out tracked files only, so a project that keeps `CLAUDE.md` and `.claude/`
-/// out of git gave its workspaces no instructions or skills. ``GitWorktreeManager`` runs this POSIX `sh`
-/// function for each new workspace; an agent copy gets links instead (``AgentFileLinks``).
+/// out of git gave its workspaces no instructions or skills. The host runs this POSIX `sh` function for each new
+/// workspace; an agent copy gets links instead.
 ///
 /// Everything it writes is a copy (a clone where the disk can), so an agent in the workspace edits only
-/// its files; the main checkout's change only when ``AgentFilesSync`` carries a merged workspace's edits.
+/// its files; the main checkout's change only when Merge carries a merged workspace's edits back.
 enum AgentFileCopies {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
-
     /// `provide_agent_files <base> <new copy> <root>...`: never fails, says nothing on stdout.
     ///
     /// The base is the checkout the copy is made from: the main checkout, or a workspace whose own agent
@@ -39,12 +41,13 @@ enum AgentFileCopies {
     /// their snapshot and are synced as before.
     ///
     /// With `AF_STORE` set the copy is the folder of a workspace without git, from a base without git: every
-    /// root the base has is taken, and the snapshot and record go to `AF_STORE` (``PlainWorkspaceNotes``).
+    /// root the base has is taken, and the snapshot and record go to `AF_STORE` (``WorkspaceNotes``).
     ///
-    /// - Parameter files: The agent whose record the copies get, and whose never-carried entries are never
-    ///   copied.
+    /// - Parameters:
+    ///   - files: The agent whose record the copies get, and whose never-carried entries are never copied.
+    ///   - clones: Whether `cp` clones (`-c`, macOS): elsewhere it makes plain copies.
     /// - Returns: The function's text.
-    static func shellFunction(files: AgentFileSet) -> String {
+    static func shellFunction(files: AgentFileSet, clones: Bool) -> String {
         #"""
         provide_agent_files() {
           af_base=$(cd "$1" 2>/dev/null && pwd -P) || return 0
@@ -148,7 +151,7 @@ enum AgentFileCopies {
               return 0
             fi
           fi
-          cp -cpPR "$1" "$2" 2>/dev/null
+          cp \#(clones ? "-cpPR" : "-pPR") "$1" "$2" 2>/dev/null
         }
 
         provide_agent_file() {
@@ -213,39 +216,40 @@ enum AgentFileCopies {
         (files.neverCarried + files.ignoredNames.sorted().map { "*/" + $0 }).joined(separator: " | ")
     }
 
-    /// Runs ``shellFunction(files:)`` for a workspace that was just added.
+    /// Runs ``shellFunction(files:clones:)`` for a workspace that was just added.
     ///
     /// - Parameters:
     ///   - base: The checkout it was made from: the main checkout or the parent workspace.
     ///   - copy: The new worktree.
     ///   - roots: The paths to sync, normalized (``WorkspaceCopyList/syncedRoots``); passed as arguments,
     ///     never written into the script.
-    ///   - files: The agent whose record the copies get (``shellFunction(files:)``).
-    ///   - runner: Runs `/bin/sh`.
+    ///   - files: The agent whose record the copies get (``shellFunction(files:clones:)``).
+    ///   - platform: Runs `/bin/sh`; on macOS `cp` clones.
     @concurrent
     static func provide(
         from base: URL,
         into copy: URL,
         roots: [String],
         files: AgentFileSet,
-        runner: any ProcessRunner
+        platform: any HostPlatform
     ) async {
         // A glob or a step out of the checkout is no path to sync.
         let roots = roots.map(WorkspaceCopyList.normalizedPath).filter(WorkspaceCopyList.namesOnePath)
         guard !roots.isEmpty else { return }
-        let script = shellFunction(files: files) + "\nprovide_agent_files \"$@\"\n"
+        let clones = platform.system.os == "macos"
+        let script = shellFunction(files: files, clones: clones) + "\nprovide_agent_files \"$@\"\n"
         var environment = ["GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"]
-        if let notes = PlainWorkspaceNotes.folder(of: copy) {
+        if let notes = WorkspaceNotes.folder(of: copy) {
             do {
                 try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
             } catch {
-                log.error("No notes for the agent files: \(error.localizedDescription, privacy: .private)")
+                platform.log.error("No notes for the agent files", detail: FileFailure.text(of: error))
                 return
             }
             environment["AF_STORE"] = notes.appending(path: AgentFilesRecord.folderName).path(percentEncoded: false)
         }
         do {
-            let result = try await runner.run(
+            let result = try await platform.processes.run(
                 ProcessRequest(
                     executable: "/bin/sh",
                     arguments: [
@@ -256,11 +260,11 @@ enum AgentFileCopies {
                 )
             )
             if !result.succeeded {
-                log.error("Copying the agent files failed: \(result.stderrText, privacy: .private)")
+                platform.log.error("Copying the agent files failed", detail: result.stderrText)
             }
         } catch {
             // The agent in the workspace then runs without the ignored instructions, as before the copies.
-            log.error("Copying the agent files failed: \(error.localizedDescription, privacy: .private)")
+            platform.log.error("Copying the agent files failed", detail: String(describing: error))
         }
     }
 }

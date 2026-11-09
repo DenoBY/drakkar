@@ -2,45 +2,7 @@ import DrakkarCore
 import DrakkarModel
 import Foundation
 
-/// Where one repository's workspaces live (Settings → Workspaces & Git → Location).
-package struct WorktreeLayout: Sendable, Hashable {
-    /// The workspace root, such as `~/.drakkar/worktrees`; `nil` keeps workspaces inside the repository.
-    package var root: URL?
-    /// The repository's folder under the root (`WorktreeLocation.repoKey`).
-    package var repoKey: String
-    /// The folder inside the repository with in-repository workspaces: new ones when `root` is `nil`,
-    /// the ones older versions made otherwise.
-    package var legacyFolder: String
-
-    package init(root: URL?, repoKey: String, legacyFolder: String = Settings.oldDefaultWorktreesFolder) {
-        self.root = root
-        self.repoKey = repoKey
-        self.legacyFolder = legacyFolder
-    }
-
-    /// Creates the layout `settings` choose for a repository.
-    ///
-    /// - Parameters:
-    ///   - settings: The Location setting.
-    ///   - repoName: The folder name of the main checkout.
-    ///   - commonDir: The repository's common git directory, with symlinks resolved.
-    ///   - home: The user's home folder, for a setting starting with `~/`.
-    package init(settings: Settings, repoName: String, commonDir: URL, home: URL) {
-        self.init(
-            root: settings.worktreesRoot(home: home),
-            repoKey: WorktreeLocation.repoKey(name: repoName, commonDir: commonDir),
-            legacyFolder: settings.inRepositoryWorktreesFolder
-        )
-    }
-
-    /// Returns the folder that holds the repository's new workspaces.
-    package func workspacesFolder(project: URL) -> URL {
-        guard let root else {
-            return project.appending(path: legacyFolder, directoryHint: .isDirectory)
-        }
-        return root.appending(path: repoKey, directoryHint: .isDirectory)
-    }
-
+extension WorktreeLayout {
     /// Returns the folder of `project` that the root is, or lies in, when the Location points inside
     /// the repository; `nil` when the root is elsewhere or `nil`.
     ///
@@ -75,50 +37,6 @@ package struct WorktreeLayout: Sendable, Hashable {
     }
 }
 
-/// What a new workspace starts from.
-package struct WorkspaceOptions: Sendable, Hashable {
-    /// Workspace folder name, `nil` for the next free `ws-N`.
-    package var name: String?
-    /// Commit or branch the workspace branch starts at.
-    package var base: String
-    /// The new branch, such as `feature/login` from `BranchName.compose`; `nil` names it after the folder.
-    package var branch: String?
-    /// The workspace this one is made from, `nil` for the main checkout; the marker keeps it.
-    package var parent: URL?
-    /// The branch of `parent` at creation, which its Merge goes back into.
-    package var parentBranch: String?
-    /// What the workspace is made to do, kept in the marker.
-    package var task: String?
-    /// Who asked for the workspace.
-    package var createdBy: WorkspaceCreator
-    /// The pane (`DRAKKAR_AGENT_ID`) of the agent that asked, kept in the marker.
-    package var paneID: String?
-    /// The Claude Code session of the agent that asked, kept in the marker.
-    package var sessionID: String?
-
-    package init(
-        name: String? = nil,
-        base: String = "HEAD",
-        branch: String? = nil,
-        parent: URL? = nil,
-        parentBranch: String? = nil,
-        task: String? = nil,
-        createdBy: WorkspaceCreator = .user,
-        paneID: String? = nil,
-        sessionID: String? = nil
-    ) {
-        self.name = name
-        self.base = base
-        self.branch = branch
-        self.parent = parent
-        self.parentBranch = parentBranch
-        self.task = task
-        self.createdBy = createdBy
-        self.paneID = paneID
-        self.sessionID = sessionID
-    }
-}
-
 /// What a creation reports while it runs, off the main actor.
 package struct CreationReports: Sendable {
     /// Called now and then while files are copied.
@@ -138,30 +56,6 @@ package struct CreationReports: Sendable {
         self.progress = progress
         self.added = added
         self.setupStarted = setupStarted
-    }
-}
-
-/// A file or folder that could not be copied into a new workspace.
-package struct FailedCopy: Sendable, Hashable {
-    package var path: String
-    package var reason: String
-
-    package init(path: String, reason: String) {
-        self.path = path
-        self.reason = reason
-    }
-}
-
-/// How far copying files into a new workspace has got.
-package struct CopyProgress: Sendable, Hashable {
-    /// Files copied so far, the ones inside copied folders included.
-    package var files: Int
-    /// Their size in bytes; clones on APFS take no space but count their size here.
-    package var bytes: Int64
-
-    package init(files: Int = 0, bytes: Int64 = 0) {
-        self.files = files
-        self.bytes = bytes
     }
 }
 
@@ -238,6 +132,18 @@ package struct CreatedWorkspace: Sendable, Hashable {
         self.setup = setup
         self.setupRun = setupRun
         self.ports = ports
+    }
+}
+
+extension CreatedWorkspace {
+    /// The workspace its machine made, before its setup ran.
+    package init(_ prepared: PreparedWorkspace) {
+        self.init(
+            workspace: prepared.workspace,
+            failedCopies: prepared.failedCopies,
+            copied: prepared.copied,
+            ports: prepared.ports
+        )
     }
 }
 
@@ -407,26 +313,6 @@ package enum TeardownAtPurge: Sendable, Hashable {
     case run(limit: Duration)
     /// Erases the worktree without running it.
     case skip
-}
-
-/// Why a workspace operation failed.
-package enum WorktreeError: Error, Sendable, Hashable {
-    /// The project has no commits, so a worktree has nothing to check out.
-    case needsFirstCommit
-    case nameTaken(String)
-    /// Git would not accept the name as a branch.
-    case invalidBranch(String)
-    /// A local branch with this name exists already.
-    case branchTaken(String)
-    /// The folder is not a worktree of this project.
-    case notAWorkspace(URL)
-    /// The agent copy at the URL did not get its links to the synced files: the linking script failed.
-    case syncedFilesNotLinked(URL)
-    case fileOperationFailed(path: String, reason: String)
-    /// The Location setting keeps workspaces inside the repository, where the projects of a folder of
-    /// several repositories cannot sit side by side.
-    case needsWorkspaceRoot
-    case git(GitError)
 }
 
 /// Creates, lists and removes workspaces: git worktrees under the workspace root or the project folder.
@@ -696,21 +582,10 @@ package protocol WorktreeManager: Sendable {
 
     // MARK: - Folders of workspaces of several repositories
 
-    /// Returns the names of the entries of the folder of several repositories `root` that a workspace's
-    /// folder links to, sorted: those no project holds; of a root that is a repository, only those git
-    /// ignores there, the others are its work, which no workspace takes; of a root without git, those its copy
-    /// list does not take (``provideRootFiles(_:into:leaving:preferences:)``).
-    ///
-    /// - Parameters:
-    ///   - root: The folder of several repositories.
-    ///   - leaving: Folders never linked: every project of the root and the workspace location.
-    ///   - preferences: The root's own, for the copy list of a root without git.
-    /// - Returns: The entries' names, sorted.
-    /// - Throws: The error of reading `root`, `WorktreeError.git` when git cannot tell what it ignores.
-    func rootFileNames(_ root: URL, leaving: [URL], preferences: ProjectPreferences) async throws -> [String]
-
-    /// Links each entry ``rootFileNames(_:leaving:preferences:)`` names that `folder` lacks into it, by the same
-    /// name; makes `folder` first when it is gone.
+    /// Links into `folder` each entry of the folder of several repositories `root` no project holds that `folder`
+    /// lacks, by the same name; makes `folder` first when it is gone. Of a root that is a repository only what git
+    /// ignores there is linked, the rest is its work; of a root without git, what its copy list does not take
+    /// (``provideRootFiles(_:into:leaving:preferences:)``).
     ///
     /// - Parameters:
     ///   - root: The folder of several repositories.
@@ -848,11 +723,6 @@ extension WorktreeManager {
 
     /// Keeps no group: for managers whose workspaces have no markers.
     package func setGroupID(_ id: UUID?, of worktree: URL) async throws {}
-
-    /// Names nothing: for managers that make no workspace of several repositories.
-    package func rootFileNames(_ root: URL, leaving: [URL], preferences: ProjectPreferences) async throws
-        -> [String]
-    { [] }
 
     /// Links nothing: for managers that make no workspace of several repositories.
     package func linkRootFiles(

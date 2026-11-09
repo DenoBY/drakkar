@@ -1,33 +1,35 @@
 import DrakkarModel
-import Foundation
-import os
 
-extension GitWorktreeManager {
-    private static let portsLog = Logger(subsystem: "dev.drakkar", category: "worktree")
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
+extension DiskWorkspaceMaker {
     package func assignPorts(to worktrees: [URL], in project: URL, layout: WorktreeLayout) async -> [URL: PortBlock] {
         // In the gate: a creation alongside then counts the blocks written here, and the reverse.
         await addGate.run {
             var given: [URL: PortBlock] = [:]
             for worktree in worktrees {
-                let marker: DrakkarWorktreeMarker?
+                let file: URL
                 do {
-                    marker = try await markers.read(in: worktree)
+                    file = try await git.gitPath(DrakkarWorktreeMarker.fileName, in: worktree)
                 } catch {
-                    Self.logPortsFailure("Reading a marker for ports", error)
+                    platform.log.error("Locating a marker for ports failed", detail: String(describing: error))
                     continue
                 }
                 // A workspace without a marker has nowhere to keep a block; one with a block keeps it.
-                guard let marker, marker.ports == nil else { continue }
+                guard let marker = WorktreeMarkers.read(at: file, log: platform.log), marker.ports == nil else {
+                    continue
+                }
                 guard let block = await allocatePorts(for: [project], layout: layout) else { break }
                 do {
                     // Only the block is written: the rest may have changed since the read.
-                    let written = try await markers.update(in: worktree) { $0.ports = block }
-                    if written?.ports == block {
-                        given[worktree] = block
-                    }
+                    let written = try await markers.update(at: file) { $0.ports = block }
+                    if written?.ports == block { given[worktree] = block }
                 } catch {
-                    Self.logPortsFailure("Writing the ports into a marker", error)
+                    platform.log.error("Writing the ports into a marker failed", detail: String(describing: error))
                 }
             }
             return given
@@ -48,7 +50,7 @@ extension GitWorktreeManager {
             do {
                 commonDirs.insert(try await git.commonDir(in: project).standardizedFileURL)
             } catch {
-                Self.logPortsFailure("Finding the common dir for ports", error)
+                platform.log.error("Finding the common dir for ports failed", detail: String(describing: error))
             }
         }
         if let root = layout.root {
@@ -56,14 +58,10 @@ extension GitWorktreeManager {
         }
         let known = await ports.remember(commonDirs)
         do {
-            return try await ports.allocate(count, taken: PortMarkers.blocks(commonDirs: known))
+            return try await ports.allocate(count, taken: PortMarkers.blocks(commonDirs: known, log: platform.log))
         } catch {
-            Self.portsLog.error("No free block of ports is left")
+            platform.log.error("No free block of ports is left")
             return nil
         }
-    }
-
-    private static func logPortsFailure(_ step: String, _ error: any Error) {
-        portsLog.error("\(step, privacy: .public) failed: \(String(describing: error), privacy: .private)")
     }
 }

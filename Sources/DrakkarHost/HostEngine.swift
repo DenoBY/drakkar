@@ -49,12 +49,14 @@ package actor HostEngine {
     ///   - storage: Where it keeps the backlogs, Review's notes and the projects' preferences, and the index of
     ///     the sessions.
     ///   - claude: The folder of Claude Code whose sessions it reads.
+    ///   - agents: The agents whose files its workspaces sync and whose copy folders git leaves out.
     ///   - configuration: The timings of its connections.
     package init(
         identity: Identity,
         platform: any HostPlatform,
         storage: HostStorage,
         claude: ClaudeFolders,
+        agents: AgentRegistry,
         configuration: FrameConnection.Configuration = FrameConnection.Configuration()
     ) {
         self.identity = identity
@@ -94,7 +96,10 @@ package actor HostEngine {
                 projects: ClaudeProjects(home: claude),
                 watches: Watches()
             ),
-            WorkspaceService(settings: WorkspaceSettingsDisk(log: platform.log)),
+            WorkspaceService(
+                settings: WorkspaceSettingsDisk(log: platform.log),
+                maker: DiskWorkspaceMaker(platform: platform, agents: agents)
+            ),
         ]
         self.services = Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })
     }
