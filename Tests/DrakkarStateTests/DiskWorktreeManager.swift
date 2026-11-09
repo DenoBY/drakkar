@@ -19,9 +19,10 @@ extension GitWorktreeManager {
         let disk = DiskWorkspaceMaker(
             platform: DarwinPlatform(processes: runner, shell: shell),
             agents: AgentAdapters.registry,
-            ports: ports
+            ports: ports,
+            trash: trash
         )
-        self.init(git: git, workspaceSettings: workspaceSettings, maker: disk, scripts: disk, home: home, trash: trash)
+        self.init(git: git, workspaceSettings: workspaceSettings, maker: disk, scripts: disk, remover: disk, home: home)
     }
 }
 

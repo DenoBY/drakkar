@@ -1,25 +1,10 @@
-import DrakkarCore
 import DrakkarModel
-import Foundation
-import os
 
-/// A `RemovalStep.remove` as the executor runs it.
-struct PlannedRemoval {
-    let worktree: URL
-    let force: WorktreeRemovalForce
-    /// The uncommitted files the user agreed to lose.
-    let confirmed: Set<String>
-}
-
-/// What every step of a removal runs with.
-struct RemovalContext {
-    /// Root of the main checkout.
-    let project: URL
-    /// The project's teardown command and approvals.
-    let preferences: ProjectPreferences
-    /// `$DRAKKAR_PROJECTS` of the teardown, `nil` outside a workspace of several repositories.
-    let projects: [String]?
-}
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// What a removal knows to move worktrees into the trash instead of erasing them.
 struct TrashSession {
@@ -41,19 +26,17 @@ struct TrashSession {
     var ranTeardowns: [RemovalStepResult] = []
 }
 
-extension GitWorktreeManager {
-    private static let trashLog = Logger(subsystem: "dev.drakkar", category: "worktree")
-
+extension DiskWorkspaceMaker {
     /// Reads what moving the plan's worktrees into the trash needs; `nil` erases them as before.
     func trashSession(for steps: [RemovalStep], in project: URL, request: TrashRequest?) async -> TrashSession? {
         guard let request, steps.contains(where: { if case .remove = $0 { true } else { false } }) else {
             return nil
         }
         do {
-            let commonDir = GitWorktreeInventory.canonical(try await git.commonDir(in: project))
+            let commonDir = WorktreePaths.canonical(try await git.commonDir(in: project))
             var listed: [URL: Worktree] = [:]
             for worktree in try await git.worktrees(in: project) {
-                listed[GitWorktreeInventory.canonical(worktree.path)] = worktree
+                listed[WorktreePaths.canonical(worktree.path)] = worktree
             }
             var choices: [String: TrashedWorktree.BranchDeletion] = [:]
             for case .deleteBranch(let branch, let force) in steps {
@@ -63,20 +46,20 @@ extension GitWorktreeManager {
                 request: request,
                 project: project,
                 commonDir: commonDir,
-                gitdirs: GitWorktreeInventory.gitdirs(commonDir: commonDir),
+                gitdirs: WorktreePaths.gitdirs(commonDir: commonDir),
                 listed: listed,
                 branchChoices: choices
             )
         } catch {
             // Without the gitdirs nothing can be put back; Delete erases as it did before the trash.
-            Self.trashLog.error("Trash unavailable, erasing: \(String(describing: error), privacy: .private)")
+            platform.log.error("Trash unavailable, erasing", detail: String(describing: error))
             return nil
         }
     }
 
     /// Moves one worktree into the trash; false when it has to be erased instead.
     func moveToTrash(_ worktree: URL, session: inout TrashSession) -> Bool {
-        let key = GitWorktreeInventory.canonical(worktree)
+        let key = WorktreePaths.canonical(worktree)
         guard let gitdir = session.gitdirs[key], FileManager.default.fileExists(atPath: key.path(percentEncoded: false))
         else {
             return false
@@ -85,7 +68,7 @@ extension GitWorktreeManager {
         let branch = listed?.isDetached == false ? listed?.branch : nil
         let folder = TrashedWorktree.trashFolder(
             for: key,
-            root: session.request.root.map(GitWorktreeInventory.canonical),
+            root: session.request.root.map(WorktreePaths.canonical),
             commonDir: session.commonDir
         )
         let record = TrashedWorktree(
@@ -106,9 +89,9 @@ extension GitWorktreeManager {
             teardown: session.teardowns[key]
         )
         do {
-            try trash.put(record)
+            try trash.put(record, log: platform.log)
         } catch {
-            Self.trashLog.notice("Erasing instead of trashing: \(String(describing: error), privacy: .private)")
+            platform.log.error("Erasing instead of trashing", detail: String(describing: error))
             return false
         }
         if record.teardown != nil {
@@ -147,14 +130,14 @@ extension GitWorktreeManager {
             depth(first) == depth(second) ? first.sequence > second.sequence : depth(first) < depth(second)
         }
         for record in ordered {
-            let path = Self.pathKey(record.original)
+            let path = WorktreePaths.key(record.original)
             // Putting a copy back would create its parent's folder and block the parent's own Undo.
-            if failures.contains(where: { path.hasPrefix(Self.pathKey($0.record.original)) }) {
+            if failures.contains(where: { path.hasPrefix(WorktreePaths.key($0.record.original)) }) {
                 failures.append(RestoreFailure(record: record, reason: "Its workspace stays in the trash."))
                 continue
             }
             do throws(WorktreeTrashError) {
-                try trash.takeBack(record)
+                try trash.takeBack(record, log: platform.log)
             } catch {
                 failures.append(RestoreFailure(record: record, reason: error.message))
                 continue
@@ -164,7 +147,7 @@ extension GitWorktreeManager {
                 try await git.repairWorktree(at: record.original, in: URL(filePath: record.projectRoot))
             } catch {
                 // The folder is back where git's entry points; repair only fixes relative paths.
-                Self.trashLog.error("worktree repair failed: \(String(describing: error), privacy: .private)")
+                platform.log.error("worktree repair failed", detail: Self.reason(error))
             }
             await noteCameBack(record.original)
         }
@@ -174,16 +157,23 @@ extension GitWorktreeManager {
     /// Records in the worktree's marker that it came back from the trash.
     private func noteCameBack(_ path: URL) async {
         do {
-            try await maker.changeMarker(of: path, .cameBackFromTrash)
+            try await changeMarker(of: path, .cameBackFromTrash)
         } catch {
-            Self.trashLog.error("Marking a restored worktree failed: \(String(describing: error), privacy: .private)")
+            platform.log.error("Marking a restored worktree failed", detail: String(describing: error))
         }
     }
 
     package func purge(_ trashed: [TrashedWorktree], teardown: TeardownAtPurge) async -> PurgeResult {
+        await purge(trashed, teardown: teardown, .inline)
+    }
+
+    /// Erases trashed worktrees for good, their teardowns run where `teardowns` says.
+    func purge(_ trashed: [TrashedWorktree], teardown: TeardownAtPurge, _ teardowns: TeardownRuns) async
+        -> PurgeResult
+    {
         var result = PurgeResult()
         for record in trashed {
-            let purged = await purge(record, teardown: teardown)
+            let purged = await purge(record, teardown: teardown, teardowns)
             result.teardowns += [purged.teardown].compactMap(\.self)
             result.failures += [purged.failure].compactMap(\.self)
             if purged.erased { result.erased.append(record) }
@@ -198,7 +188,9 @@ extension GitWorktreeManager {
     /// anyway may have finished it, or failed its teardown, meanwhile.
     ///
     /// - Returns: The teardown's run when one ran, what stayed with why, and whether the folder went.
-    private func purge(_ seen: TrashedWorktree, teardown mode: TeardownAtPurge) async -> PurgedEntry {
+    private func purge(_ seen: TrashedWorktree, teardown mode: TeardownAtPurge, _ runs: TeardownRuns) async
+        -> PurgedEntry
+    {
         guard let lock = WorktreeTrash.lock(seen) else {
             return PurgedEntry(failure: PurgeFailure(record: seen, reason: "another purge is working on it"))
         }
@@ -210,7 +202,7 @@ extension GitWorktreeManager {
         if FileManager.default.fileExists(atPath: original.path(percentEncoded: false)) {
             if Self.dotGitPoints(at: original, to: record.gitdir) {
                 // The folder was moved back by hand: it is a worktree again, not trash.
-                WorktreeTrash.forget(record)
+                WorktreeTrash.forget(record, log: platform.log)
                 teardowns.forget(record)
                 return PurgedEntry()
             }
@@ -231,20 +223,25 @@ extension GitWorktreeManager {
             let reason = "its teardown is not one Drakkar readied, so it does not run; it stays in the trash"
             return PurgedEntry(failure: PurgeFailure(record: record, reason: reason))
         }
-        return await purge(record, after: teardown, limit: limit)
+        return await purge(record, after: teardown, limit: limit, runs)
     }
 
     /// Runs the readied teardown of a trashed worktree, stopped after `limit`, then erases it when the
     /// teardown passed; marks the record with the run when it failed or was stopped so.
-    private func purge(_ record: TrashedWorktree, after teardown: TrashedWorktree.Teardown, limit: Duration) async
-        -> PurgedEntry
-    {
+    private func purge(
+        _ record: TrashedWorktree,
+        after teardown: TrashedWorktree.Teardown,
+        limit: Duration,
+        _ runs: TeardownRuns
+    ) async -> PurgedEntry {
         let ran: (outcome: SetupOutcome, run: WorkspaceCommandRun)
         if let reason = Self.teardownRefusal(record) {
             let outcome = SetupOutcome.couldNotStart(reason: reason)
             ran = (outcome, WorkspaceCommandRun(outcome, command: teardown.command, started: Date(), duration: .zero))
         } else {
-            ran = await runTeardown(teardown, in: record.trashedFolder, limit: limit)
+            let folder = record.trashedFolder
+            let done = await runs.run { await runReadied(teardown, in: folder, limit: limit) }
+            ran = (done.outcome, done.run)
         }
         var kept = record
         guard ran.outcome.succeeded else {
@@ -296,7 +293,7 @@ extension GitWorktreeManager {
         do throws(WorktreeTrashError) {
             try WorktreeTrash.save(record)
         } catch {
-            Self.trashLog.error("\(step, privacy: .public) failed: \(error.message, privacy: .private)")
+            platform.log.error("\(step) failed", detail: error.message)
         }
     }
 
@@ -310,8 +307,8 @@ extension GitWorktreeManager {
             return (false, error.message)
         }
         var problems: [String] = []
-        do throws(WorktreeAdminError) {
-            try WorktreeAdmin().dropEntry(id: record.gitdirID, commonDir: URL(filePath: record.commonDir))
+        do throws(WorktreeEntryError) {
+            try WorktreeEntries().dropEntry(id: record.gitdirID, commonDir: URL(filePath: record.commonDir))
         } catch .entryNotFound {
             // `git worktree prune` got there first.
         } catch {
@@ -320,7 +317,7 @@ extension GitWorktreeManager {
         if let problem = await deleteBranch(of: record) {
             problems.append(problem)
         }
-        WorktreeTrash.forget(record)
+        WorktreeTrash.forget(record, log: platform.log)
         teardowns.forget(record)
         return (true, problems.isEmpty ? nil : problems.joined(separator: "; "))
     }
@@ -359,16 +356,14 @@ extension GitWorktreeManager {
         guard record.deleteBranch == .merged, let branch = record.branch, agents.isCopyBranch(branch),
             let folder = record.branchCheckFolder
         else { return nil }
-        var isFolder: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: folder, isDirectory: &isFolder), isFolder.boolValue else {
-            return nil
-        }
+        var info = stat()
+        guard stat(folder, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return nil }
         return URL(filePath: folder, directoryHint: .isDirectory)
     }
 
-    package func trashedWorktrees(settings: Settings, projects: [URL]) async -> [TrashedWorktree] {
+    package func trashedWorktrees(root: URL?, projects: [URL]) async -> [TrashedWorktree] {
         var folders: [URL] = []
-        if let root = settings.worktreesRoot(home: home) {
+        if let root {
             folders.append(root.appending(path: TrashedWorktree.rootTrashFolder, directoryHint: .isDirectory))
         }
         for project in projects {
@@ -380,7 +375,7 @@ extension GitWorktreeManager {
         }
         var seen: Set<String> = []
         var records: [TrashedWorktree] = []
-        for folder in folders where seen.insert(GitWorktreeInventory.canonical(folder).path).inserted {
+        for folder in folders where seen.insert(WorktreePaths.canonical(folder).path(percentEncoded: false)).inserted {
             records += WorktreeTrash.records(in: folder)
         }
         return records
@@ -391,13 +386,13 @@ extension GitWorktreeManager {
         guard let data = FileManager.default.contents(atPath: dotGit.path(percentEncoded: false)) else {
             return false
         }
-        let text = data.lossyUTF8.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = data.lossyUTF8.trimming(.whitespacesAndNewlines)
         guard text.hasPrefix("gitdir:") else { return false }
-        let path = text.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespaces)
+        let path = String(text.dropFirst("gitdir:".count)).trimming(.whitespaces)
         let target =
             path.hasPrefix("/")
             ? URL(filePath: path, directoryHint: .isDirectory)
             : dotGit.deletingLastPathComponent().appending(path: path, directoryHint: .isDirectory)
-        return GitWorktreeInventory.canonical(target) == GitWorktreeInventory.canonical(gitdir)
+        return WorktreePaths.canonical(target) == WorktreePaths.canonical(gitdir)
     }
 }

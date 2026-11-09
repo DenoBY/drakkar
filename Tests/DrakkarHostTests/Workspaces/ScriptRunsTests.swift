@@ -28,4 +28,34 @@ struct ScriptRunsTests {
         runs.start(UUID()) { later.withLock { $0 = !Task.isCancelled } }
         #expect(await eventually { later.withLock { $0 } })
     }
+
+    @Test("A stop of a job reaches the part it runs and each part after, not what runs between them")
+    func jobParts() async throws {
+        let runs = ScriptRuns()
+        let job = UUID()
+        let started = Mutex(false)
+        let first = Task {
+            await runs.part(of: job) {
+                started.withLock { $0 = true }
+                try? await Task.sleep(for: .seconds(60))
+                return Task.isCancelled
+            }
+        }
+        #expect(await eventually { started.withLock { $0 } })
+        runs.stop(job)
+        #expect(await first.value)
+        // Between the parts the job goes on; the next part is stopped as it starts.
+        #expect(!Task.isCancelled)
+        #expect(await runs.part(of: job) { Task.isCancelled })
+        runs.end(job)
+        #expect(await runs.part(of: job) { !Task.isCancelled })
+
+        // A stop that comes between two parts of another job stops the next.
+        let other = UUID()
+        #expect(await runs.part(of: other) { !Task.isCancelled })
+        runs.stop(other)
+        #expect(await runs.part(of: other) { Task.isCancelled })
+        runs.end(other)
+        #expect(runs.isEmpty)
+    }
 }

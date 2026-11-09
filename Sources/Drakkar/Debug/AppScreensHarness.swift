@@ -103,7 +103,8 @@ final class AppScreensHarness {
                     git: git,
                     workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
                     maker: HostWorkspaceMaker(client: thisMac.client),
-                    scripts: HostWorkspaceMaker(client: thisMac.client)
+                    scripts: HostWorkspaceMaker(client: thisMac.client),
+                    remover: HostWorkspaceMaker(client: thisMac.client)
                 ),
                 adapters: AgentAdapterSet([
                     ClaudeAdapter(

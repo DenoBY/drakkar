@@ -1,9 +1,13 @@
 import DrakkarModel
-import Foundation
 import Synchronization
-import os
 
-/// The teardowns Drakkar readied for trashed worktrees, kept in its data folder: a purge runs a record's
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// The teardowns Delete readied for trashed worktrees, kept in the host's data folder: a purge runs a record's
 /// teardown only when it is one of these.
 ///
 /// A trash record lies beside the worktrees, where the repository's code and agents can write; what runs
@@ -26,19 +30,19 @@ package final class TrashTeardownLedger: Sendable {
         let teardown: TrashedWorktree.Teardown
     }
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
-
     private let file: URL?
+    private let log: any HostLog
     private let kept = Mutex(Kept())
 
     /// Creates a ledger kept in `file`; `nil` keeps it in memory only.
-    package init(file: URL?) {
+    package init(file: URL?, log: any HostLog) {
         self.file = file
+        self.log = log
     }
 
-    /// Creates the ledger of Drakkar's data folder `folder`.
-    package convenience init(folder: AppSupportFolder) {
-        self.init(file: folder.file(Self.fileName))
+    /// Creates the ledger of the host's data folder `folder`, `nil` for memory only.
+    package convenience init(folder: URL?, log: any HostLog) {
+        self.init(file: folder?.appending(path: Self.fileName), log: log)
     }
 
     /// Remembers the teardown of `record`, which Delete just readied; a record without one is forgotten.
@@ -81,24 +85,22 @@ package final class TrashTeardownLedger: Sendable {
         kept.isLoaded = true
         guard let file else { return }
         do {
-            guard let data = try JSONFile.read(file) else { return }
+            guard let data = try StoredFile.read(file) else { return }
             kept.digests = try JSONDecoder().decode([String: String].self, from: data)
         } catch {
             // Without the ledger no readied teardown runs: they stay in the trash, which loses nothing.
-            Self.log.error("Trash teardowns not read: \(String(describing: error), privacy: .private)")
+            log.error("Trash teardowns not read", detail: String(describing: error))
         }
     }
 
     private func save(_ digests: [String: String]) {
         guard let file else { return }
         do {
-            try JSONFile.write(try JSONFile.encode(digests, for: file), to: file)
-            try FileManager.default.setAttributes(
-                [.posixPermissions: 0o600],
-                ofItemAtPath: file.path(percentEncoded: false)
-            )
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            try StoredFile.write(try encoder.encode(digests), to: file)
         } catch {
-            Self.log.error("Trash teardowns not saved: \(String(describing: error), privacy: .private)")
+            log.error("Trash teardowns not saved", detail: FileFailure.text(of: error))
         }
     }
 
@@ -116,6 +118,6 @@ package final class TrashTeardownLedger: Sendable {
             teardown: teardown
         )
         guard let data = try? encoder.encode(fingerprinted) else { return nil }
-        return data.sha256Hex
+        return SHA256Digest.hex(of: data)
     }
 }

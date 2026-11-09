@@ -18,21 +18,21 @@ package struct SandboxHomes: Sendable {
         claude = ClaudeHome(root: root.appending(path: "claude", directoryHint: .isDirectory))
     }
 
-    /// A worktree manager whose `~/` is ``home``; `teardowns` keeps the teardowns readied for the purge.
+    /// A worktree manager whose `~/` is ``home``.
     package func worktrees(
         git: any GitClient,
         workspaceSettings: any WorkspaceSettingsStore,
         maker: any WorkspaceMaker,
         scripts: any WorkspaceScripts,
-        teardowns: TrashTeardownLedger = TrashTeardownLedger(file: nil)
+        remover: any WorkspaceRemover
     ) -> GitWorktreeManager {
         GitWorktreeManager(
             git: git,
             workspaceSettings: workspaceSettings,
             maker: maker,
             scripts: scripts,
-            home: home,
-            teardowns: teardowns
+            remover: remover,
+            home: home
         )
     }
 

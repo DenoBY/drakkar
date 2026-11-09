@@ -98,7 +98,11 @@ package actor HostEngine {
             ),
             WorkspaceService(
                 settings: WorkspaceSettingsDisk(log: platform.log),
-                maker: DiskWorkspaceMaker(platform: platform, agents: agents),
+                maker: DiskWorkspaceMaker(
+                    platform: platform,
+                    agents: agents,
+                    teardowns: TrashTeardownLedger(folder: storage.folder, log: platform.log)
+                ),
                 runLog: WorkspaceRunFile(folder: storage.folder, log: platform.log)
             ),
         ]

@@ -152,7 +152,8 @@ struct BenchProject {
                 git: git,
                 workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
                 maker: disk,
-                scripts: disk
+                scripts: disk,
+                remover: disk
             ),
             adapters: AgentAdapterSet([
                 ClaudeAdapter(

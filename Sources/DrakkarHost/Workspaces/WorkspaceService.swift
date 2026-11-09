@@ -33,6 +33,11 @@ struct WorkspaceService: CallService {
         case .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .holdsCopiedDrakkarFolder,
             .removeCopiedDrakkarFolder:
             return try await script(request)
+        case .remove, .restore, .purge, .trashed:
+            return try await removal(request)
+        case .unlinkRootFiles, .rootLinks, .groupFolderEntries, .unchangedRootCopies, .removeOwnRootCopies,
+            .removeGroupFolderIfEmpty, .groupCopyProjects, .removeGroupCopyFolderIfOnlyLinks:
+            return try await groupFolder(request)
         case .runsLoad:
             return .streamed(await runLog.load())
         case .runsChange(let change):
@@ -41,6 +46,77 @@ struct WorkspaceService: CallService {
         default:
             return try await make(request)
         }
+    }
+
+    /// Answers a call of a removal or the trash.
+    private func removal(_ request: WorkspaceCall) async throws -> CallReply {
+        let maker = maker
+        switch request {
+        case .remove(let id, let steps, let project, let preferences, let trash, let projects):
+            return job(id, RemovalLine.self) { teardowns in
+                let context = RemovalContext(
+                    project: project,
+                    preferences: preferences,
+                    projects: projects,
+                    teardowns: teardowns
+                )
+                return await maker.remove(plan: steps, in: context, trash: trash)
+            }
+        case .purge(let id, let trashed, let teardown):
+            return job(id, PurgeLine.self) { await maker.purge(trashed, teardown: teardown, $0) }
+        case .restore(let trashed):
+            return .value(await maker.restore(trashed))
+        case .trashed(let root, let projects):
+            return .streamed(await maker.trashedWorktrees(root: root, projects: projects))
+        default:
+            throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the removal")
+        }
+    }
+
+    /// Answers a call that reads or takes apart the folder of a workspace of several repositories.
+    private func groupFolder(_ request: WorkspaceCall) async throws -> CallReply {
+        let maker = maker
+        switch request {
+        case .unlinkRootFiles(let root, let folder):
+            try await made { try await maker.unlinkRootFiles(root, in: folder) }
+            return .value(Empty())
+        case .rootLinks(let paths, let folder, let root):
+            return .value(await maker.rootLinks(among: paths, in: folder, root: root).sorted())
+        case .groupFolderEntries(let folder, let root):
+            return .value(try await made { try await maker.groupFolderEntries(folder, root: root) })
+        case .unchangedRootCopies(let folder):
+            return .value(await maker.unchangedRootCopies(in: folder))
+        case .removeOwnRootCopies(let folder, let roots):
+            try await made { try await maker.removeOwnRootCopies(in: folder, roots: roots) }
+            return .value(Empty())
+        case .removeGroupFolderIfEmpty(let folder):
+            return .value(try await made { try await maker.removeGroupFolderIfEmpty(folder) })
+        case .groupCopyProjects(let folder):
+            return .value(await maker.groupCopyProjects(in: folder))
+        case .removeGroupCopyFolderIfOnlyLinks(let folder):
+            return .value(try await made { try await maker.removeGroupCopyFolderIfOnlyLinks(folder) })
+        default:
+            throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of a workspace's folder")
+        }
+    }
+
+    /// Starts a removal or a purge as the job `id` names and answers with the stream that follows it.
+    ///
+    /// The job runs to its end apart from the call; `workspace.script.stop` stops only its teardowns. The reply a
+    /// repeat of the call gets follows the same job.
+    private func job<Outcome: Codable & Sendable>(
+        _ id: UUID,
+        _ line: CreationLine<Never, Outcome, Never>.Type,
+        _ body: @escaping @Sendable (TeardownRuns) async -> Outcome
+    ) -> CallReply {
+        let job = CreationJob<CreationLine<Never, Outcome, Never>>()
+        let runs = runs
+        Task {
+            let outcome = await body(.parts(of: id, in: runs))
+            runs.end(id)
+            job.end(with: .done(outcome))
+        }
+        return .live { await job.follow(into: $0) }
     }
 
     /// Answers a call of the setup and teardown of a workspace.
@@ -121,7 +197,9 @@ struct WorkspaceService: CallService {
         switch request {
         case .settingsGet, .settingsSave, .excludeGet, .excludeEdit, .copyMatches, .drakkarFolderFiles, .create,
             .createGroup, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .holdsCopiedDrakkarFolder,
-            .removeCopiedDrakkarFolder, .runsLoad, .runsChange:
+            .removeCopiedDrakkarFolder, .runsLoad, .runsChange, .remove, .restore, .purge, .trashed, .unlinkRootFiles,
+            .rootLinks, .groupFolderEntries, .unchangedRootCopies, .removeOwnRootCopies, .removeGroupFolderIfEmpty,
+            .groupCopyProjects, .removeGroupCopyFolderIfOnlyLinks:
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the maker")
         case .layout(let project, let root, let legacyFolder, let isRepository):
             return .value(

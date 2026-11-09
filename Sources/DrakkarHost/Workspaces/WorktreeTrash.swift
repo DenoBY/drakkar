@@ -1,6 +1,17 @@
 import DrakkarModel
-import Foundation
-import os
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
+#endif
 
 /// Why a worktree folder did not go to the trash or come back from it.
 package enum WorktreeTrashError: Error, Sendable, Hashable {
@@ -34,8 +45,6 @@ package struct WorktreeTrash: Sendable {
     /// Renames a folder; throws when it cannot, such as across volumes.
     package typealias Mover = @Sendable (_ from: URL, _ to: URL) throws -> Void
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
-
     private let move: Mover
 
     /// Creates the trash.
@@ -46,16 +55,26 @@ package struct WorktreeTrash: Sendable {
 
     /// `rename(2)`, which fails with `EXDEV` instead of copying across volumes as `FileManager` would.
     package static func rename(_ from: URL, _ to: URL) throws {
-        if Darwin.rename(from.path(percentEncoded: false), to.path(percentEncoded: false)) != 0 {
+        if systemRename(from.path(percentEncoded: false), to.path(percentEncoded: false)) != 0 {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }
+    }
+
+    private static func systemRename(_ from: String, _ to: String) -> Int32 {
+        #if canImport(Darwin)
+            Darwin.rename(from, to)
+        #elseif canImport(Glibc)
+            Glibc.rename(from, to)
+        #else
+            Musl.rename(from, to)
+        #endif
     }
 
     /// Moves the worktree folder into the trash: the record first, then the mark, then the rename.
     ///
     /// - Parameter record: Where the folder was and where it goes.
     /// - Throws: `WorktreeTrashError`; nothing stays behind then, the folder is where it was.
-    package func put(_ record: TrashedWorktree) throws(WorktreeTrashError) {
+    package func put(_ record: TrashedWorktree, log: any HostLog) throws(WorktreeTrashError) {
         do {
             // The trash folder and the entry that holds the moved folder under its own name.
             try FileManager.default.createDirectory(
@@ -66,16 +85,16 @@ package struct WorktreeTrash: Sendable {
             try Data(record.recordFile.path(percentEncoded: false).utf8)
                 .write(to: Self.markFile(record), options: .atomic)
         } catch {
-            Self.forget(record)
+            Self.forget(record, log: log)
             Self.dropEmptyEntry(record)
-            throw .fileOperationFailed(path: record.trashFolder, reason: error.localizedDescription)
+            throw .fileOperationFailed(path: record.trashFolder, reason: FileFailure.text(of: error))
         }
         do {
             try move(record.original, record.trashedFolder)
         } catch {
-            Self.forget(record)
+            Self.forget(record, log: log)
             Self.dropEmptyEntry(record)
-            throw .moveFailed(reason: error.localizedDescription)
+            throw .moveFailed(reason: FileFailure.text(of: error))
         }
     }
 
@@ -92,7 +111,7 @@ package struct WorktreeTrash: Sendable {
         } catch {
             throw .fileOperationFailed(
                 path: record.recordFile.path(percentEncoded: false),
-                reason: error.localizedDescription
+                reason: FileFailure.text(of: error)
             )
         }
     }
@@ -101,7 +120,7 @@ package struct WorktreeTrash: Sendable {
     ///
     /// - Throws: `WorktreeTrashError` when the old path is taken, the folder or git's entry is gone, or
     ///   the rename fails; the trash is left as it was then.
-    package func takeBack(_ record: TrashedWorktree) throws(WorktreeTrashError) {
+    package func takeBack(_ record: TrashedWorktree, log: any HostLog) throws(WorktreeTrashError) {
         let fileManager = FileManager.default
         let original = record.original.path(percentEncoded: false)
         guard !Self.exists(original) else {
@@ -120,9 +139,9 @@ package struct WorktreeTrash: Sendable {
             )
             try move(record.trashedFolder, record.original)
         } catch {
-            throw .moveFailed(reason: error.localizedDescription)
+            throw .moveFailed(reason: FileFailure.text(of: error))
         }
-        Self.forget(record)
+        Self.forget(record, log: log)
         Self.dropEmptyEntry(record)
     }
 
@@ -139,7 +158,7 @@ package struct WorktreeTrash: Sendable {
         do {
             try FileManager.default.removeItem(atPath: lstatPath(folder))
         } catch {
-            throw .fileOperationFailed(path: folder.path(percentEncoded: false), reason: error.localizedDescription)
+            throw .fileOperationFailed(path: folder.path(percentEncoded: false), reason: FileFailure.text(of: error))
         }
     }
 
@@ -158,14 +177,14 @@ package struct WorktreeTrash: Sendable {
     }
 
     /// Drops the record and the mark, leaving the folder and git's entry as they are.
-    package static func forget(_ record: TrashedWorktree) {
+    package static func forget(_ record: TrashedWorktree, log: any HostLog) {
         for file in [record.recordFile, markFile(record)] where exists(file.path(percentEncoded: false)) {
             do {
                 try FileManager.default.removeItem(at: file)
             } catch {
                 // A stale mark whose record is gone no longer hides the worktree; a stale record is
                 // purged again later.
-                log.error("Dropping a trash file failed: \(error.localizedDescription, privacy: .public)")
+                log.error("Dropping a trash file failed", detail: FileFailure.text(of: error))
             }
         }
     }
@@ -174,7 +193,7 @@ package struct WorktreeTrash: Sendable {
     private static func dropEmptyEntry(_ record: TrashedWorktree) {
         guard record.trashEntry != record.trashedFolder else { return }
         // `rmdir` leaves a folder that still holds something, such as the moved folder after a failed move back.
-        _ = Darwin.rmdir(record.trashEntry.path(percentEncoded: false))
+        _ = rmdir(record.trashEntry.path(percentEncoded: false))
     }
 
     /// Returns the records in a trash folder, each one that describes an entry of this folder.
@@ -215,7 +234,7 @@ package struct WorktreeTrash: Sendable {
         guard let data = FileManager.default.contents(atPath: markFile(record).path(percentEncoded: false)) else {
             return false
         }
-        let path = data.lossyUTF8.trimmingCharacters(in: .whitespacesAndNewlines)
+        let path = data.lossyUTF8.trimming(.whitespacesAndNewlines)
         return samePath(URL(filePath: path), record.recordFile)
     }
 
@@ -255,18 +274,6 @@ package struct WorktreeTrash: Sendable {
         // `LOCK_UN` before `close`: a process starting meanwhile may hold the descriptor until its exec.
         flock(lock.descriptor, LOCK_UN)
         close(lock.descriptor)
-    }
-
-    /// True when the gitdir belongs to a worktree in the trash: marked, with its record still there.
-    ///
-    /// A mark whose record is gone hides nothing: the worktree then shows as missing and can be forgotten.
-    package static func isTrashed(gitdir: URL) -> Bool {
-        let mark = gitdir.appending(path: TrashedWorktree.markFileName)
-        guard let data = FileManager.default.contents(atPath: mark.path(percentEncoded: false)) else {
-            return false
-        }
-        let record = data.lossyUTF8.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !record.isEmpty && exists(record)
     }
 
     private static func markFile(_ record: TrashedWorktree) -> URL {

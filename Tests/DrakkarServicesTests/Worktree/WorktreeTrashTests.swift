@@ -483,12 +483,12 @@ struct WorktreeTrashTests {
             let current = try #require(result.trashed.first)
             // As an earlier Drakkar left it: the folder itself named `<id>-<name>`, no teardown.
             try FileManager.default.moveItem(at: current.trashedFolder, to: current.original)
-            WorktreeTrash.forget(current)
+            WorktreeTrash.forget(current, log: SilentLog())
             try FileManager.default.removeItem(at: current.trashEntry)
             var old = current
             old.version = 1
             old.entry = "0123abcd-\(current.name)"
-            try WorktreeTrash().put(old)
+            try WorktreeTrash().put(old, log: SilentLog())
             entries.append(old)
         }
         let trash = fixture.root.appending(path: TrashedWorktree.rootTrashFolder, directoryHint: .isDirectory)

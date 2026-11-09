@@ -125,7 +125,7 @@ package struct HostWorkspaceMaker: WorkspaceMaker {
     }
 
     /// Makes a change whose answer comes on a stream, and reads it to its end.
-    private func streamed<Result: Codable & Sendable>(_ call: WorkspaceCall, as type: Result.Type) async throws
+    func streamed<Result: Codable & Sendable>(_ call: WorkspaceCall, as type: Result.Type) async throws
         -> Result
     {
         let client = client

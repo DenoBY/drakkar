@@ -61,6 +61,43 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     case holdsCopiedDrakkarFolder(workspace: URL)
     /// Removes the `.drakkar/workspace/` Drakkar copied into the folder of a workspace without git.
     case removeCopiedDrakkarFolder(folder: URL)
+    /// Runs the steps of a removal; the answer is a stream of ``RemovalLine``. `id` names the job, whose teardowns
+    /// `workspace.script.stop` stops.
+    case remove(
+        id: UUID,
+        steps: [RemovalStep],
+        project: URL,
+        preferences: ProjectPreferences,
+        trash: TrashRequest?,
+        projects: [String]?
+    )
+    /// Moves trashed worktrees back; the answer is the ``RestoreFailure`` list.
+    case restore(trashed: [TrashedWorktree])
+    /// Erases trashed worktrees for good; the answer is a stream of ``PurgeLine``. `id` names the job, as for a
+    /// removal.
+    case purge(id: UUID, trashed: [TrashedWorktree], teardown: TeardownAtPurge)
+    /// The trashed worktrees under a workspace root and in the repositories' own trash; the answer is the
+    /// ``TrashedWorktree`` list on a stream.
+    case trashed(root: URL?, projects: [URL])
+    /// Removes the links to the root's files in the folder of a workspace of several repositories.
+    case unlinkRootFiles(root: URL, folder: URL)
+    /// Which of the paths are links to the root's files; the answer is a `[String]`.
+    case rootLinks(paths: [String], folder: URL, root: URL)
+    /// The names in the folder of a workspace of several repositories, links to the root left out; the answer is a
+    /// `[String]`.
+    case groupFolderEntries(folder: URL, root: URL)
+    /// The root's entries a folder without git copied and holds unchanged; the answer is a `[String]`.
+    case unchangedRootCopies(folder: URL)
+    /// Removes what Drakkar put in the folder of a workspace whose root is no repository.
+    case removeOwnRootCopies(folder: URL, roots: [String])
+    /// Removes the folder of a workspace whose root is no repository once empty; the answer is a `Bool`.
+    case removeGroupFolderIfEmpty(folder: URL)
+    /// The projects' copies in the folder of a subagent's copy of a workspace of several repositories; the answer
+    /// is a `[URL]`.
+    case groupCopyProjects(folder: URL)
+    /// Removes the folder of a subagent's copy of a workspace of several repositories once only links are left;
+    /// the answer is a `Bool`.
+    case removeGroupCopyFolderIfOnlyLinks(folder: URL)
     /// The workspace run log of the host's projects; the answer is ``WorkspaceRuns`` on a stream.
     case runsLoad
     /// Changes the workspace run log.
@@ -91,6 +128,18 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
         case .stopScript: "workspace.script.stop"
         case .holdsCopiedDrakkarFolder: "workspace.drakkarFolder.isCopied"
         case .removeCopiedDrakkarFolder: "workspace.drakkarFolder.removeCopied"
+        case .remove: "workspace.remove"
+        case .restore: "workspace.trash.restore"
+        case .purge: "workspace.trash.purge"
+        case .trashed: "workspace.trash.list"
+        case .unlinkRootFiles: "workspace.rootFiles.unlink"
+        case .rootLinks: "workspace.rootFiles.links"
+        case .groupFolderEntries: "workspace.groupFolder.entries"
+        case .unchangedRootCopies: "workspace.rootCopies.unchanged"
+        case .removeOwnRootCopies: "workspace.rootCopies.remove"
+        case .removeGroupFolderIfEmpty: "workspace.groupFolder.removeIfEmpty"
+        case .groupCopyProjects: "workspace.groupCopy.projects"
+        case .removeGroupCopyFolderIfOnlyLinks: "workspace.groupCopy.removeIfOnlyLinks"
         case .runsLoad: "workspace.runs.load"
         case .runsChange: "workspace.runs.change"
         }
@@ -100,10 +149,13 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     package var changesState: Bool {
         switch self {
         case .settingsSave, .excludeEdit, .create, .createGroup, .addGroupProject, .assignPorts, .changeMarker, .provideRootFiles,
-            .linkRootFiles, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .removeCopiedDrakkarFolder, .runsChange:
+            .linkRootFiles, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .removeCopiedDrakkarFolder, .runsChange,
+            .remove, .restore, .purge, .unlinkRootFiles, .removeOwnRootCopies, .removeGroupFolderIfEmpty,
+            .removeGroupCopyFolderIfOnlyLinks:
             true
         case .settingsGet, .excludeGet, .copyMatches, .drakkarFolderFiles, .layout, .nextFreeName, .nextFreeGroupName,
-            .holdsCopiedDrakkarFolder, .runsLoad:
+            .holdsCopiedDrakkarFolder, .runsLoad, .trashed, .rootLinks, .groupFolderEntries, .unchangedRootCopies,
+            .groupCopyProjects:
             false
         }
     }
@@ -130,6 +182,11 @@ package typealias GroupCreationLine = CreationLine<GroupCreationEvent, PreparedG
 
 /// A line of the answer to `workspace.script.run` and `workspace.teardown.runReadied`.
 package typealias ScriptLine = CreationLine<ScriptEvent, ScriptAnswer, Never>
+
+/// A line of the answer to `workspace.remove`: the removal tells nothing while it runs.
+package typealias RemovalLine = CreationLine<Never, RemovalResult, Never>
+/// A line of the answer to `workspace.trash.purge`.
+package typealias PurgeLine = CreationLine<Never, PurgeResult, Never>
 
 /// What a run of a setup or teardown tells while it runs.
 package enum ScriptEvent: Codable, Hashable, Sendable {

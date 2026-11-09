@@ -15,14 +15,16 @@ struct SandboxHomesTests {
         let root = URL(filePath: "/sandbox/\(UUID().uuidString)/", directoryHint: .isDirectory)
         let homes = SandboxHomes(root: root)
         let project = root.appending(path: "drakkar", directoryHint: .isDirectory)
+        let disk = DiskWorkspaceMaker(
+            platform: DarwinPlatform(processes: SystemProcessRunner(environment: TestEnvironment.inherited)),
+            agents: AgentAdapters.registry
+        )
         let manager = homes.worktrees(
             git: FakeGit(root: project),
             workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
             maker: LayoutMaker(),
-            scripts: DiskWorkspaceMaker(
-                platform: DarwinPlatform(processes: SystemProcessRunner(environment: TestEnvironment.inherited)),
-                agents: AgentAdapters.registry
-            )
+            scripts: disk,
+            remover: disk
         )
 
         let layout = try await manager.layout(for: project, settings: Settings())

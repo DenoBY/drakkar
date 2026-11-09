@@ -590,7 +590,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 git: git,
                 workspaceSettings: HostWorkspaceSettings(client: client),
                 maker: HostWorkspaceMaker(client: client),
-                scripts: HostWorkspaceMaker(client: client)
+                scripts: HostWorkspaceMaker(client: client),
+                remover: HostWorkspaceMaker(client: client)
             ),
             adapters: adapters,
             hookServer: LocalHookServer(version: version, dialects: adapters.hookDialects),

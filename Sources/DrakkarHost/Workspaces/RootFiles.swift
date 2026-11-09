@@ -75,6 +75,33 @@ enum RootLinks {
         return failures
     }
 
+    /// Removes the links ``link(_:of:into:)`` made in `folder`, and nothing else.
+    ///
+    /// - Throws: The error of reading `folder`, or the first of removing a link; the others go all the same.
+    static func unlink(root: URL, in folder: URL) throws {
+        let path = folder.path(percentEncoded: false)
+        var info = stat()
+        guard lstat(path, &info) == 0 else { return }
+        let names = try FileManager.default.contentsOfDirectory(atPath: path)
+        var failure: (any Error)?
+        for name in names where isLink(name, in: folder, root: root) {
+            do {
+                try FileManager.default.removeItem(atPath: folder.appending(path: name).path(percentEncoded: false))
+            } catch {
+                failure = failure ?? error
+            }
+        }
+        if let failure { throw failure }
+    }
+
+    /// Returns true when `name` in `folder` is a link to the entry of `root` named so: one Drakkar made.
+    static func isLink(_ name: String, in folder: URL, root: URL) -> Bool {
+        guard !name.isEmpty, !name.contains("/"),
+            let destination = DiskFiles.linkDestination(folder.appending(path: name).path(percentEncoded: false))
+        else { return false }
+        return WorktreeGroupPath.key(URL(filePath: destination)) == WorktreeGroupPath.key(root.appending(path: name))
+    }
+
     /// What a workspace takes of a root without git on the host's disk (``PlainRootCopies``).
     static func copies(settings: ProjectWorkspaceSettings, root: URL, entries: [String], agents: AgentRegistry)
         -> PlainRootCopies
@@ -119,6 +146,21 @@ enum RootCopyNotes {
             record[name] = fingerprint(of: workspace.appending(path: name))
         }
         try JSONEncoder().encode(record).write(to: file, options: .atomic)
+    }
+
+    /// Returns the names of the entries noted as copied into the folder of a workspace without git that are still as
+    /// they were copied.
+    static func unchanged(in workspace: URL) -> [String] {
+        guard let notes = WorkspaceNotes.folder(of: workspace),
+            let data = FileManager.default.contents(
+                atPath: notes.appending(path: recordFile).path(percentEncoded: false)
+            ),
+            // A note that does not read proves nothing unchanged: the copies stay.
+            let record = try? JSONDecoder().decode([String: String].self, from: data)
+        else { return [] }
+        return record.keys.sorted().filter { name in
+            fingerprint(of: workspace.appending(path: name)).map { $0 == record[name] } ?? false
+        }
     }
 
     /// SHA-256 of what is at `url`: each file's bytes, each link's target and each folder's entries, links not

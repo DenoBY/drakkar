@@ -15,23 +15,17 @@ extension GitWorktreeManager {
         shell: String,
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         trash: WorktreeTrash = WorktreeTrash(),
-        teardowns: TrashTeardownLedger = TrashTeardownLedger(file: nil),
+        teardowns: TrashTeardownLedger? = nil,
         ports: PortLedger = PortLedger()
     ) {
         let disk = DiskWorkspaceMaker(
             platform: DarwinPlatform(processes: runner, shell: shell),
             agents: AgentAdapters.registry,
-            ports: ports
-        )
-        self.init(
-            git: git,
-            workspaceSettings: workspaceSettings,
-            maker: disk,
-            scripts: disk,
-            home: home,
+            ports: ports,
             trash: trash,
             teardowns: teardowns
         )
+        self.init(git: git, workspaceSettings: workspaceSettings, maker: disk, scripts: disk, remover: disk, home: home)
     }
 }
 

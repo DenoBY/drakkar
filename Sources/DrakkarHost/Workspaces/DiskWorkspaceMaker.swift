@@ -35,6 +35,10 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     /// Hands out the workspaces' blocks of ports, inside the add gate.
     let ports: PortLedger
     let markers: WorktreeMarkers
+    /// Moves deleted worktrees aside for Undo.
+    let trash: WorktreeTrash
+    /// The teardowns Delete readied, kept where the repository cannot write: the purge runs only these.
+    let teardowns: TrashTeardownLedger
 
     /// Makes workspaces on the host's disk.
     ///
@@ -42,12 +46,23 @@ package struct DiskWorkspaceMaker: WorkspaceMaker {
     ///   - platform: The machine: its programs, copies and log.
     ///   - agents: The agents whose files workspaces sync and whose copy folders git leaves out.
     ///   - ports: Hands out the workspaces' blocks of ports.
-    package init(platform: any HostPlatform, agents: AgentRegistry, ports: PortLedger = PortLedger()) {
+    ///   - trash: Moves deleted worktrees aside for Undo.
+    ///   - teardowns: Keeps the teardowns Delete readied for the purge, in the host's data folder; `nil` keeps them
+    ///     in memory only.
+    package init(
+        platform: any HostPlatform,
+        agents: AgentRegistry,
+        ports: PortLedger = PortLedger(),
+        trash: WorktreeTrash = WorktreeTrash(),
+        teardowns: TrashTeardownLedger? = nil
+    ) {
         let git = CLIGitClient(runner: platform.processes, trash: { try platform.trash($0) }, log: platform.log)
         self.git = git
         self.platform = platform
         self.agents = agents
         self.ports = ports
+        self.trash = trash
+        self.teardowns = teardowns ?? TrashTeardownLedger(file: nil, log: platform.log)
         copier = WorkspaceFileCopier(git: git, agents: agents, platform: platform)
         markers = WorktreeMarkers(log: platform.log)
     }

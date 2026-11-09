@@ -83,7 +83,7 @@ package actor GitWorktreeInventory: WorktreeInventory {
         let gitdirs = Self.gitdirs(commonDir: Self.canonical(try await git.commonDir(in: repository)))
         // A worktree in the trash is deleted as far as the user knows: not missing, not someone else's.
         let kept = listed.dropFirst().filter { entry in
-            gitdirs[entry.path].map { !WorktreeTrash.isTrashed(gitdir: $0) } ?? true
+            gitdirs[entry.path].map { !Self.isTrashed(gitdir: $0) } ?? true
         }
         listed = [main] + kept
         var facts: [URL: GitdirFacts] = [:]
@@ -311,5 +311,17 @@ package actor GitWorktreeInventory: WorktreeInventory {
 
     private static func exists(_ url: URL) -> Bool {
         FileManager.default.fileExists(atPath: url.path(percentEncoded: false))
+    }
+
+    /// True when the gitdir belongs to a worktree in the host's trash: marked, with its record still there.
+    ///
+    /// A mark whose record is gone hides nothing: the worktree then shows as missing and can be forgotten.
+    private static func isTrashed(gitdir: URL) -> Bool {
+        let mark = gitdir.appending(path: TrashedWorktree.markFileName)
+        guard let data = FileManager.default.contents(atPath: mark.path(percentEncoded: false)) else {
+            return false
+        }
+        let record = data.lossyUTF8.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !record.isEmpty && FileManager.default.fileExists(atPath: record)
     }
 }

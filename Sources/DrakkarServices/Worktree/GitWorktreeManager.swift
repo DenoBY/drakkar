@@ -3,7 +3,8 @@ import DrakkarModel
 import Foundation
 
 /// `WorktreeManager` on `git worktree`: the machine's host makes the worktrees, gives out their ports, writes their
-/// markers (``WorkspaceMaker``) and runs their setup and teardown (``WorkspaceScripts``); removal runs here.
+/// markers (``WorkspaceMaker``), runs their setup and teardown (``WorkspaceScripts``), removes them and keeps their
+/// trash (``WorkspaceRemover``).
 package struct GitWorktreeManager: WorktreeManager {
     let git: any GitClient
     /// Reads the files of the projects' workspace settings on their machine.
@@ -12,11 +13,10 @@ package struct GitWorktreeManager: WorktreeManager {
     let maker: any WorkspaceMaker
     /// Runs the workspaces' setup and teardown on their machine.
     let scripts: any WorkspaceScripts
+    /// Removes the workspaces on their machine and keeps its trash.
+    let remover: any WorkspaceRemover
     let home: URL
-    let trash: WorktreeTrash
-    /// The teardowns Delete readied, kept where the repository cannot write: the purge runs only these.
-    let teardowns: TrashTeardownLedger
-    /// The agents whose files workspaces sync and whose copy folders git leaves out.
+    /// The agents whose copy folders git leaves out.
     let agents: AgentRegistry
 
     /// Creates a manager.
@@ -25,23 +25,20 @@ package struct GitWorktreeManager: WorktreeManager {
     ///   - workspaceSettings: Reads the files of the projects' workspace settings.
     ///   - maker: Makes the workspaces on their machine.
     ///   - scripts: Runs the workspaces' setup and teardown on their machine.
+    ///   - remover: Removes the workspaces on their machine and keeps its trash.
     ///   - home: The user's home folder, for a Location setting starting with `~/`.
-    ///   - trash: Moves deleted worktrees aside for Undo.
-    ///   - teardowns: Keeps the teardowns Delete readied for the purge, in Drakkar's data folder.
-    ///   - agents: The agents whose files workspaces sync and whose copy folders git leaves out.
+    ///   - agents: The agents whose copy folders git leaves out.
     package init(
         git: any GitClient,
         workspaceSettings: any WorkspaceSettingsStore,
         maker: any WorkspaceMaker,
         scripts: any WorkspaceScripts,
+        remover: any WorkspaceRemover,
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
-        trash: WorktreeTrash = WorktreeTrash(),
-        teardowns: TrashTeardownLedger = TrashTeardownLedger(file: nil),
         agents: AgentRegistry = AgentAdapters.registry
     ) {
         self.agents = agents
-        self.trash = trash
-        self.teardowns = teardowns
+        self.remover = remover
         self.git = git
         self.workspaceSettings = workspaceSettings
         self.maker = maker
@@ -217,27 +214,29 @@ package struct GitWorktreeManager: WorktreeManager {
         }
     }
 
-    /// Runs a teardown Delete readied, in `folder`: the trashed worktree at the purge, or the worktree
-    /// itself right before it is erased instead.
-    ///
-    /// - Parameters:
-    ///   - teardown: The command and its environment.
-    ///   - folder: Where it runs.
-    ///   - limit: How long it may run before it is stopped with its process group; `nil` for no limit.
-    /// - Returns: How it ended and its run as the workspace run log keeps it.
-    func runTeardown(_ teardown: TrashedWorktree.Teardown, in folder: URL, limit: Duration? = nil) async -> (
-        outcome: SetupOutcome, run: WorkspaceCommandRun
-    ) {
-        do {
-            let ran = try await scripts.runReadied(teardown, in: folder, limit: limit)
-            return (ran.outcome, ran.run)
-        } catch {
-            let outcome = SetupOutcome.couldNotStart(reason: Self.reason(error))
-            return (outcome, WorkspaceCommandRun(outcome, command: teardown.command, started: Date(), duration: .zero))
-        }
+    // MARK: - List and remove
+
+    package func remove(
+        plan steps: [RemovalStep],
+        in project: URL,
+        preferences: ProjectPreferences,
+        trash request: TrashRequest?,
+        projects: [String]?
+    ) async -> RemovalResult {
+        await remover.remove(plan: steps, in: project, preferences: preferences, trash: request, projects: projects)
     }
 
-    // MARK: - List and remove
+    package func restore(_ trashed: [TrashedWorktree]) async -> [RestoreFailure] {
+        await remover.restore(trashed)
+    }
+
+    package func purge(_ trashed: [TrashedWorktree], teardown: TeardownAtPurge) async -> PurgeResult {
+        await remover.purge(trashed, teardown: teardown)
+    }
+
+    package func trashedWorktrees(settings: Settings, projects: [URL]) async -> [TrashedWorktree] {
+        await remover.trashedWorktrees(root: settings.worktreesRoot(home: home), projects: projects)
+    }
 
     package func workspaces(in project: URL) async throws -> [Workspace] {
         let worktrees = try await gitCall { try await git.worktrees(in: project) }
@@ -251,207 +250,7 @@ package struct GitWorktreeManager: WorktreeManager {
         }
     }
 
-    package func remove(
-        plan steps: [RemovalStep],
-        in project: URL,
-        preferences: ProjectPreferences,
-        trash request: TrashRequest?,
-        projects: [String]?
-    ) async -> RemovalResult {
-        var result = RemovalResult()
-        var session = await trashSession(for: steps, in: project, request: request)
-        let context = RemovalContext(project: project, preferences: preferences, projects: projects)
-        for (index, step) in steps.enumerated() {
-            let tornDown = result.steps.contains { if case .teardown(.finished) = $0.outcome { true } else { false } }
-            let done = await run(step, in: context, tornDown: tornDown, session: &session)
-            // A teardown readied for the trash that ran because the folder was erased instead.
-            result.steps += session?.ranTeardowns ?? []
-            session?.ranTeardowns = []
-            result.steps.append(done)
-            if done.failed, !step.continuesOnFailure {
-                result.skipped = Array(steps[(index + 1)...])
-                break
-            }
-        }
-        result.trashed = session?.trashed ?? []
-        return result
-    }
-
-    /// Runs one step; `tornDown` tells that the teardown already ran in this removal.
-    private func run(
-        _ step: RemovalStep,
-        in context: RemovalContext,
-        tornDown: Bool,
-        session: inout TrashSession?
-    ) async -> RemovalStepResult {
-        let project = context.project
-        let outcome: RemovalStepResult.Outcome
-        do {
-            switch step {
-            case .deleteBranch(let branch, _) where session?.deferredBranches.contains(branch) == true:
-                // The branch goes with the purge, so Undo finds the worktree's branch where it was.
-                outcome = .done
-            case .teardown(let worktree):
-                return await teardownStep(worktree, in: context, session: &session)
-            case .unlock(let worktree):
-                try await git.unlockWorktree(at: worktree, in: project)
-                outcome = .done
-            case .remove(let worktree, let force, let confirmed):
-                outcome = try await remove(
-                    PlannedRemoval(worktree: worktree, force: force, confirmed: confirmed),
-                    in: project,
-                    tornDown: tornDown,
-                    session: &session
-                )
-            case .dropStaleEntry(let worktree):
-                try await dropEntry(of: worktree, in: project)
-                outcome = .done
-            case .deleteBranch(let branch, let force):
-                try await git.deleteBranch(branch, force: force, in: project)
-                outcome = .done
-            case .keepBranch(_, let uniqueCommits):
-                outcome = .keptBranch(uniqueCommits: uniqueCommits)
-            }
-        } catch {
-            outcome = .failed(reason: Self.reason(error))
-        }
-        return RemovalStepResult(step: step, outcome: outcome)
-    }
-
-    /// Readies the project's teardown for a worktree going to the trash, or runs it now when the worktree
-    /// is erased instead.
-    ///
-    /// Readying does at Delete everything but the run: the approval, the main checkout's `.drakkar/workspace/`
-    /// in the worktree (the workspace's own moved aside) and the variables. What stops the teardown then
-    /// is reported now, and nothing runs at the purge.
-    private func teardownStep(
-        _ worktree: URL,
-        in context: RemovalContext,
-        session: inout TrashSession?
-    ) async -> RemovalStepResult {
-        let step = RemovalStep.teardown(worktree)
-        let request = ScriptRequest(
-            script: .teardown,
-            workspace: worktree,
-            project: context.project,
-            preferences: context.preferences,
-            variables: .marker(projects: context.projects)
-        )
-        guard let name = session.map({ $0.request.workspaceName ?? worktree.lastPathComponent }) else {
-            do {
-                guard let ran = try await scripts.run(request, started: { _ in }) else {
-                    return RemovalStepResult(step: step, outcome: .done)
-                }
-                return RemovalStepResult(
-                    step: step,
-                    outcome: .teardown(ran.outcome),
-                    setAside: ran.setAside,
-                    run: ran.run
-                )
-            } catch {
-                return RemovalStepResult(step: step, outcome: .failed(reason: Self.reason(error)))
-            }
-        }
-        let readied: ReadiedTeardown
-        do {
-            readied = try await scripts.readyTeardown(request, workspaceName: name)
-        } catch {
-            return RemovalStepResult(step: step, outcome: .failed(reason: Self.reason(error)))
-        }
-        switch readied {
-        case .none:
-            return RemovalStepResult(step: step, outcome: .done)
-        case .refused(let ran):
-            return RemovalStepResult(step: step, outcome: .teardown(ran.outcome), setAside: ran.setAside, run: ran.run)
-        case .readied(let teardown, let setAside):
-            session?.teardowns[GitWorktreeInventory.canonical(worktree)] = teardown
-            return RemovalStepResult(step: step, outcome: .teardownAtPurge, setAside: setAside)
-        }
-    }
-
-    /// Moves a worktree into the trash, or removes it with git when it cannot go there.
-    ///
-    /// Re-checked right before, after the plan: an agent or a teardown may have changed files since the
-    /// user confirmed, and only the `confirmed` ones may go. A folder erased instead of trashed runs the
-    /// teardown readied for it first and is checked again after it. The `.drakkar/workspace/` Drakkar copied for
-    /// the teardown is its own change; the `.drakkar.kept/` it moved aside, which git does not see, goes
-    /// to the trash, so it stops only an erase for good.
-    private func remove(
-        _ step: PlannedRemoval,
-        in project: URL,
-        tornDown: Bool,
-        session: inout TrashSession?
-    ) async throws -> RemovalStepResult.Outcome {
-        let worktree = step.worktree
-        var unconfirmed = try await unconfirmedChanges(of: step)
-        let refusal = { (path: String, tornDown: Bool) in
-            let ran = tornDown ? "; teardown already ran" : ""
-            return RemovalStepResult.Outcome.failed(
-                reason: "\(path) in \(worktree.lastPathComponent) changed after the check, so it stays\(ran)"
-            )
-        }
-        if let first = unconfirmed.first(where: { !DrakkarFolder.isSetAside($0) }) {
-            return refusal(first, tornDown)
-        }
-        // A rename that fails, such as across volumes, erases the folder as before: no Undo.
-        if var current = session, moveToTrash(worktree, session: &current) {
-            session = current
-            return .done
-        }
-        if let first = unconfirmed.first ?? Self.setAsideFolder(in: worktree) {
-            return refusal(first, tornDown)
-        }
-        if let teardown = session?.teardowns.removeValue(forKey: GitWorktreeInventory.canonical(worktree)) {
-            let ran = await runTeardown(teardown, in: worktree)
-            session?.ranTeardowns.append(
-                RemovalStepResult(step: .teardown(worktree), outcome: .teardown(ran.outcome), run: ran.run)
-            )
-            // Re-check after await: the teardown, or an agent meanwhile, may have left files.
-            unconfirmed = try await unconfirmedChanges(of: step)
-            if let first = unconfirmed.first ?? Self.setAsideFolder(in: worktree) {
-                return refusal(first, true)
-            }
-        }
-        try await git.removeWorktree(at: worktree, force: step.force, in: project)
-        return .done
-    }
-
-    /// The changed and untracked files of the worktree the user did not confirm, leaving out the
-    /// `.drakkar/workspace/` Drakkar copied there.
-    private func unconfirmedChanges(of step: PlannedRemoval) async throws -> [String] {
-        let worktree = step.worktree
-        var unconfirmed = try await git.status(in: worktree).changes.map(\.path).filter { !step.confirmed.contains($0) }
-        if unconfirmed.contains(where: DrakkarFolder.contains), try await scripts.holdsCopiedDrakkarFolder(worktree) {
-            unconfirmed.removeAll(where: DrakkarFolder.contains)
-        }
-        return unconfirmed
-    }
-
-    /// Drops the gitdir entry whose `gitdir` file names `worktree`.
-    private func dropEntry(of worktree: URL, in project: URL) async throws {
-        let commonDir = try await git.commonDir(in: project)
-        let entries = commonDir.appending(path: "worktrees", directoryHint: .isDirectory)
-        let ids = (try? FileManager.default.contentsOfDirectory(atPath: entries.path(percentEncoded: false))) ?? []
-        let target = Self.pathKey(worktree)
-        let id = ids.first { id in
-            let gitdir = entries.appending(path: id, directoryHint: .isDirectory)
-            return WorktreeAdmin.worktreeDotGit(gitdir: gitdir).map { Self.pathKey($0.deletingLastPathComponent()) }
-                == target
-        }
-        guard let id else {
-            throw WorktreeAdminError.entryNotFound(id: worktree.lastPathComponent)
-        }
-        try WorktreeAdmin().dropEntry(id: id, commonDir: commonDir)
-    }
-
     // MARK: - Helpers
-
-    /// The first folder a teardown moved aside in `worktree`, `nil` when there is none.
-    static func setAsideFolder(in worktree: URL) -> String? {
-        // A folder that cannot be listed cannot be erased either: git fails on it the same way.
-        let entries = (try? FileManager.default.contentsOfDirectory(atPath: worktree.path(percentEncoded: false))) ?? []
-        return entries.sorted().first(where: DrakkarFolder.isSetAside)
-    }
 
     /// Adds `/<folder>/` to `info/exclude`: in-repository worktrees would otherwise show up as
     /// untracked files of the main checkout.
