@@ -114,12 +114,18 @@ package final class HookListener: Sendable {
         try? await channel.close().get()
     }
 
-    private static func bind(port: Int, token: String) async throws -> any Channel {
-        let open = OpenConnections()
+    /// What the request decoder takes: headers of at most ``headerLimit`` bytes.
+    private static var decoderLimits: NIOHTTPDecoderLimitConfiguration {
         var limits = NIOHTTPDecoderLimitConfiguration()
         limits.maxHeaderFieldSize = headerLimit
         limits.maxHeaderListSize = headerLimit
         limits.maxHeaderFieldCount = 64
+        return limits
+    }
+
+    private static func bind(port: Int, token: String) async throws -> any Channel {
+        let open = OpenConnections()
+        let limits = decoderLimits
         return try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
             // The port a daemon just let go may still have connections in TIME_WAIT.
             .serverChannelOption(.socketOption(.so_reuseaddr), value: 1)
