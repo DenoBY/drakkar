@@ -66,7 +66,7 @@ struct StorageFileTests {
         defer { disk.remove() }
         try disk.write(StorageSamples.backlog, in: "backlog")
         let storage = disk.backlog
-        let read = await storage.load(project: Self.project)
+        let read = try #require(await storage.load(project: Self.project))
         #expect(read.tasks.map(\.number) == [2, 1])
         var changed = read
         try changed.add(title: "Added on another Mac", label: .idea, at: Self.later)
@@ -84,7 +84,7 @@ struct StorageFileTests {
         defer { disk.remove() }
         try disk.write(StorageSamples.backlogOld, in: "backlog")
         let storage = disk.backlog
-        let read = await storage.load(project: Self.project)
+        let read = try #require(await storage.load(project: Self.project))
         #expect(read.tasks.map(\.number) == [3, 5, 7])
         #expect(read.nextNumber == 8)
         #expect(read.tasks.allSatisfy { $0.label == nil && $0.link == nil && $0.body.isEmpty })
@@ -108,7 +108,7 @@ struct StorageFileTests {
             defer { disk.remove() }
             try disk.write(sample, in: "review-notes")
             let store = disk.notes
-            let read = await store.load(project: Self.project)
+            let read = try #require(await store.load(project: Self.project))
             store.keep(Self.changed(read), project: Self.project, previous: read)
             await store.flush()
             #expect(try disk.text(in: "review-notes") == expected)
@@ -120,7 +120,7 @@ struct StorageFileTests {
         let disk = try await Disk()
         defer { disk.remove() }
         try disk.write(StorageSamples.notesOld, in: "review-notes")
-        let read = await disk.notes.load(project: Self.project)
+        let read = try #require(await disk.notes.load(project: Self.project))
         let copy = try #require(read["/Users/dev/Projects/sundial/.worktrees/ws-1"])
         #expect(read.count == 1)
         #expect(copy.notes.map(\.note.text) == ["Old"])
@@ -150,7 +150,7 @@ struct StorageFileTests {
         notes.forget(project: Self.project)
         await notes.flush()
         #expect(try disk.text(in: "review-notes") == nil)
-        #expect(await notes.load(project: Self.project).isEmpty)
+        #expect(await notes.load(project: Self.project)?.isEmpty == true)
     }
 
     @Test("A broken file is set aside and the project starts empty; one of a newer build is not written over")
@@ -158,7 +158,7 @@ struct StorageFileTests {
         let disk = try await Disk()
         defer { disk.remove() }
         try disk.write("{ not json", in: "backlog")
-        #expect(await disk.backlog.load(project: Self.project).isUnused)
+        #expect(await disk.backlog.load(project: Self.project)?.isUnused == true)
         let broken = disk.folder.appending(path: "backlog/\(StorageSamples.fileName)")
             .deletingPathExtension().appendingPathExtension("broken.json")
         #expect(FileManager.default.fileExists(atPath: broken.path(percentEncoded: false)))
@@ -166,7 +166,7 @@ struct StorageFileTests {
         let newer = #"{"version": 99, "copies": {}}"#
         try disk.write(newer, in: "review-notes")
         let notes = disk.notes
-        #expect(await notes.load(project: Self.project).isEmpty)
+        #expect(await notes.load(project: Self.project)?.isEmpty == true)
         notes.keep(Self.changed([:]), project: Self.project, previous: [:])
         await notes.flush()
         #expect(try disk.text(in: "review-notes") == newer)
@@ -190,7 +190,7 @@ struct StorageFileTests {
         preferences.keep(favourites, previous: ProjectPreferences(root: real))
         await preferences.flush()
 
-        let kept = await preferences.load()
+        let kept = try #require(await preferences.load())
         #expect(kept.count == 1)
         #expect(kept.first?.lastBranchType == "fix")
         #expect(kept.first?.favouritesOnly == true)

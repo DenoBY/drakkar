@@ -14,7 +14,7 @@ extension ReviewStore {
         let root = PathKey.normalized(project.project.root)
         notesRestore = Task { [weak self] in
             let saved = await store.load(project: root)
-            self?.adopt(saved)
+            self?.adopt(saved ?? [:])
         }
     }
 
@@ -42,7 +42,8 @@ extension ReviewStore {
 
     /// Reads the notes and drafts again after another client changed them on the host.
     ///
-    /// A change made here while they are read wins: they are read again after it.
+    /// A change made here while they are read wins: they are read again after it. A read that fails leaves
+    /// them as they are.
     func reloadNotes() async {
         guard notesRestored, let store = services?.notes, let project else { return }
         let root = PathKey.normalized(project.project.root)
@@ -51,6 +52,9 @@ extension ReviewStore {
             let read = await store.load(project: root)
             // Re-check after await: a change made meanwhile went out after the read began.
             guard keptNotes == before else { continue }
+            guard let read else {
+                return Self.log.error("Reading Review's notes again failed; they stay as they are")
+            }
             notesByCopy = read.mapValues(\.notes).filter { !$0.value.isEmpty }
             draftPlaces = read.mapValues { $0.drafts.mapValues(\.place) }.filter { !$0.value.isEmpty }
             draftTexts = read.mapValues { $0.drafts.mapValues(\.text) }.filter { !$0.value.isEmpty }

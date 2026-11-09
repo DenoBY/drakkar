@@ -9,8 +9,8 @@ package protocol BacklogStorage: Sendable {
     /// Reads the backlog kept for a project, with every change kept before.
     ///
     /// - Parameter project: The project's root, normalized.
-    /// - Returns: The backlog; empty when nothing is kept or it cannot be read.
-    func load(project: String) async -> Backlog
+    /// - Returns: The backlog, empty when nothing is kept; `nil` when it cannot be read.
+    func load(project: String) async -> Backlog?
 
     /// Keeps the change from `previous` to `backlog`, task by task, over what other clients changed.
     ///

@@ -1462,7 +1462,8 @@ package final class AppStore {
 
     /// Reads the projects' preferences again after another client changed them on the host.
     ///
-    /// A change made here while they are read wins: they are read again after it.
+    /// A change made here while they are read wins: they are read again after it. A read that fails leaves
+    /// them as they are.
     private func reloadPreferences() async {
         guard let storage = services.preferences else { return }
         while true {
@@ -1470,6 +1471,9 @@ package final class AppStore {
             let read = await storage.load()
             // Re-check after await: a change made meanwhile went out after the read began.
             guard preferences == before else { continue }
+            guard let read else {
+                return Self.log.error("Reading the projects' preferences again failed; they stay as they are")
+            }
             preferences = read
             return
         }

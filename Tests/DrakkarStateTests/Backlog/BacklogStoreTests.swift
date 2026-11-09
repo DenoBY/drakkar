@@ -25,9 +25,12 @@ private final class HeldBacklogStorage: BacklogStorage {
         gate.continuation.finish()
     }
 
-    func load(project: String) async -> Backlog {
+    /// Makes every read after it fail, as a host that cannot be reached does.
+    let fails = Mutex(false)
+
+    func load(project: String) async -> Backlog? {
         for await _ in gate.stream { break }
-        return saved
+        return fails.withLock { $0 } ? nil : saved
     }
 
     func keep(_ backlog: Backlog, project: String, previous: Backlog) {
@@ -70,6 +73,19 @@ struct BacklogStoreTests {
         #expect(written.tasks.map(\.number) == [2, 1])
         #expect(written.task(1)?.status == .done)
         #expect(written.nextNumber == 3)
+    }
+
+    @Test("A backlog read again while the host cannot be read stays as it is")
+    func failedReloadKeepsTheBacklog() async throws {
+        let storage = HeldBacklogStorage(saved: try Self.saved())
+        let store = BacklogStore(root: "/projects/drakkar", storage: storage)
+        storage.release()
+        await store.load()
+        try store.add(title: "Written here")
+        let shown = store.backlog
+        storage.fails.withLock { $0 = true }
+        await store.reload()
+        #expect(store.backlog == shown)
     }
 
     @Test("Without events, reading writes nothing; a change after it keeps the saved tasks")

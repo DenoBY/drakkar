@@ -8,8 +8,8 @@
 package protocol ProjectPreferencesStorage: Sendable {
     /// Reads what is kept for every project, with every change kept before.
     ///
-    /// - Returns: The entries in the order they are kept; empty when nothing is kept or it cannot be read.
-    func load() async -> [ProjectPreferences]
+    /// - Returns: The entries in the order they are kept, empty when none are; `nil` when they cannot be read.
+    func load() async -> [ProjectPreferences]?
 
     /// Keeps the change from `previous` to `entry`, setting by setting, over what other clients changed.
     ///

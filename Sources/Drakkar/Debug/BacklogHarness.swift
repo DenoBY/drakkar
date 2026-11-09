@@ -151,7 +151,7 @@ private final class HarnessBacklogStorage: BacklogStorage {
         isEmpty = empty
     }
 
-    func load(project: String) async -> Backlog {
+    func load(project: String) async -> Backlog? {
         guard !isEmpty else { return Backlog() }
         let now = Date()
         if project.hasSuffix("/ivroshe") { return Self.folder(now: now) }
