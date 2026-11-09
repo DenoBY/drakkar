@@ -55,7 +55,7 @@ package final class ProjectView: FlippedView {
         rail = ModeRail(project: project)
         sidebar = SidebarView(project: project, hooks: hooks, onNewWorkspaceWithOptions: onNewWorkspaceWithOptions)
         workspaces = WorkspacesArea(project: project, pool: pool, hooks: hooks)
-        statusBar = StatusBarView(project: project)
+        statusBar = StatusBarView(project: project, machines: hooks.machines)
         super.init(frame: .zero)
         addSubview(workspaces)
         addSubview(sidebar)
