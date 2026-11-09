@@ -145,9 +145,9 @@ struct MoveSheetView<Model: MoveSheetModel>: View {
             .padding(.horizontal, DesignTokens.Space.s16)
             .frame(height: Metrics.dialogTitleHeight)
             Theme.Color.borderDivider.color.frame(height: 1)
-            VStack(alignment: .leading, spacing: DesignTokens.Space.s12) { content(sheet) }
+            VStack(alignment: .leading, spacing: MachineMetrics.blockGap) { content(sheet) }
                 .padding(.horizontal, DesignTokens.Space.s16)
-                .padding(.top, DesignTokens.Space.s16)
+                .padding(.top, MachineMetrics.bodyTop)
                 .frame(maxWidth: .infinity, alignment: .leading)
             footer(sheet)
         }
@@ -165,7 +165,7 @@ struct MoveSheetView<Model: MoveSheetModel>: View {
             if let heading = sheet.heading {
                 Text(heading.uppercased()).font(fonts.caps).tracking(DesignTokens.Text.labelCaps.kern)
                     .foregroundStyle(Theme.Color.textMuted.color)
-                    .padding(.bottom, -DesignTokens.Space.s6)
+                    .padding(.bottom, MachineMetrics.labelGap - MachineMetrics.blockGap)
             }
             if !sheet.lines.isEmpty { lines(sheet.lines) }
             ForEach(sheet.warnings, id: \.self) { warningStrip($0) }
@@ -200,10 +200,13 @@ struct MoveSheetView<Model: MoveSheetModel>: View {
                     .frame(width: MachineMetrics.icon)
                     MachineText.rich(line.title, fonts: fonts).foregroundStyle(Theme.Color.textBody.color).lineLimit(1)
                     Spacer(minLength: DesignTokens.Space.s8)
-                    Text(line.detail).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color).lineLimit(1)
-                    if let extra = line.extra {
-                        Text(extra).font(fonts.small).foregroundStyle(Theme.Color.textFaint.color).lineLimit(1)
-                    }
+                    // One text with one space before its faint part, as the other lines' details.
+                    MachineText.spans(
+                        [.init(text: line.detail, color: Theme.Color.textMuted)]
+                            + (line.extra.map { [.init(text: " \($0)", color: Theme.Color.textFaint)] } ?? []),
+                        font: fonts.small
+                    )
+                    .lineLimit(1)
                 }
                 .padding(.horizontal, DesignTokens.Space.s12)
                 .frame(height: MoveSheetMetrics.lineHeight)
@@ -286,7 +289,7 @@ struct MoveSheetView<Model: MoveSheetModel>: View {
         if problem.boxed {
             ProblemBox(reason: problem.reason, detail: problem.after)
         } else {
-            VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
+            VStack(alignment: .leading, spacing: MachineMetrics.commandGap) {
                 Text(problem.reason).font(fonts.field).foregroundStyle(Theme.Color.textPrimary.color)
                     .fixedSize(horizontal: false, vertical: true)
                 if let output = problem.output { CommandBox(text: output) }

@@ -106,6 +106,14 @@ package final class MachineBell {
                     text: "\(server.name) · \(reason)",
                     link: "Set up git access…"
                 )
+            case .attention(let reason) where reason.hasPrefix("setup-token "):
+                Row(
+                    machine: server.name,
+                    kind: .attention,
+                    title: "Claude sign-in on \(server.name) \(reason.dropFirst("setup-token ".count))",
+                    text: "\(server.name) · setup-token",
+                    link: "Sign in again…"
+                )
             case .attention(let reason):
                 Row(
                     machine: server.name,

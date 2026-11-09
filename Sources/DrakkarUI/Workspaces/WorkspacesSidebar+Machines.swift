@@ -29,6 +29,13 @@ extension WorkspacesSidebar {
         guard let marks = hooks.machines else { return }
         let path = workspace.path.path
         content.machine = marks.machine(of: .workspace(path))
+        // A move under way says so, from whichever machine it leaves.
+        if let move = marks.moves[path] {
+            content.note = move.note
+            content.noteColor = Theme.Color.textMuted
+            content.status = .working
+            return
+        }
         guard content.machine != nil else { return }
         if let link = marks.link(ofWorkspace: path) {
             content.note = link.rowNote(after: content.note)
@@ -46,10 +53,6 @@ extension WorkspacesSidebar {
             content.note = "was \(content.note)"
             content.status = .quiet
             content.isFaint = true
-        }
-        if let move = marks.moves[path] {
-            content.note = move.note
-            content.noteColor = Theme.Color.textMuted
         }
     }
 

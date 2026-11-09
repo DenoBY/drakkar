@@ -25,9 +25,9 @@ struct AddToMachineView: View {
             .padding(.horizontal, DesignTokens.Space.s16)
             .frame(height: Metrics.dialogTitleHeight)
             Theme.Color.borderDivider.color.frame(height: 1)
-            VStack(alignment: .leading, spacing: DesignTokens.Space.s12) { content }
+            VStack(alignment: .leading, spacing: MachineMetrics.blockGap) { content }
                 .padding(.horizontal, DesignTokens.Space.s16)
-                .padding(.top, DesignTokens.Space.s16)
+                .padding(.top, MachineMetrics.bodyTop)
                 .frame(maxWidth: .infinity, alignment: .leading)
             CardFooter(hints: model.hints) {
                 EmptyView()
@@ -136,7 +136,7 @@ struct AddToMachineView: View {
 
     @ViewBuilder private var problem: some View {
         if case .noOriginAccess(let output) = model.problem {
-            VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
+            VStack(alignment: .leading, spacing: MachineMetrics.commandGap) {
                 Text("\(model.machine) can't reach origin").font(fonts.field)
                     .foregroundStyle(Theme.Color.statusError.color)
                 CommandBox(text: output)

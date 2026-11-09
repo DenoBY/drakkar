@@ -188,7 +188,7 @@ package final class MoveWorkspaceModel: MoveSheetModel {
     }
 
     package func movedButKept(_ error: String) {
-        for step in steps where step != .cleanUp && step != .setup { progress[step] = .done }
+        for step in steps where step != .cleanUp { progress[step] = .done }
         progress[.cleanUp] = .interrupted("kept")
         stage = .notReleased(error)
     }

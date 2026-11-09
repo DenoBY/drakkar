@@ -306,6 +306,15 @@ final class InboxListColumn: Surface {
             right -= DesignTokens.Space.s8
         }
         if !machineChip.isHidden {
+            // A narrow column drops the chip's name first, keeping its value: `dev-1 ×`.
+            let room = right - segments.frame.maxX - DesignTokens.Space.s8
+            machineChip.showsName = true
+            if machineChip.fittingSize.width > room {
+                machineChip.showsName = false
+                machineChip.toolTip = "Machine: \(machines?.filter(.inbox) ?? "Any")"
+            } else {
+                machineChip.toolTip = nil
+            }
             let chipSize = machineChip.fittingSize
             right -= chipSize.width
             machineChip.frame = NSRect(
@@ -316,7 +325,9 @@ final class InboxListColumn: Surface {
             )
             right -= DesignTokens.Space.s8
         }
-        let shownWidth = shown.stringValue.isEmpty ? 0 : shown.fittingWidth
+        // The count goes before it would run into Inbox | Archive.
+        let fitsShown = right - shown.fittingWidth >= segments.frame.maxX + DesignTokens.Space.s8
+        let shownWidth = shown.stringValue.isEmpty || !fitsShown ? 0 : shown.fittingWidth
         head.place(shown, x: right - shownWidth, height: Dims.headHeight, width: shownWidth)
         scroll.frame = NSRect(x: 0, y: Dims.headHeight, width: width, height: max(0, bounds.height - Dims.headHeight))
         let documentWidth = scroll.contentSize.width

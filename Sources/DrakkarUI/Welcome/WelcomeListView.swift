@@ -89,12 +89,14 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
     }
 
     private func render() {
-        render(Self.filtered(welcome.rows, by: machines, grouped: welcome.app.knownProjects.map { ($0.root, $0.group) }))
+        render(
+            Self.filtered(welcome.rows, by: machines, grouped: welcome.app.knownProjects.map { ($0.root, $0.group) })
+        )
     }
 
     /// The rows of the projects on the machine Welcome is filtered by, and the headers of groups that keep some,
     /// each counting the projects it keeps; `grouped` is every known project's root and group.
-    package static func filtered(
+    static func filtered(
         _ rows: [WelcomeRow],
         by machines: MachinesModel?,
         grouped: [(root: URL, group: String?)]
@@ -108,7 +110,7 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         return kept.enumerated().compactMap { index, row in
             guard case .group(var group) = row else { return row }
             // A folded group lists no rows to look at: its projects are counted from the known ones.
-            group.projects = grouped.count { $0.group == group.name && machines.showsOnWelcome($0.root) }
+            group.projects = machines.welcomeCount(ofGroup: group.name, in: grouped)
             if group.isCollapsed { return group.projects > 0 ? .group(group) : nil }
             let next = kept.indices.contains(index + 1) ? kept[index + 1] : nil
             if case .project(let project)? = next, project.group != nil { return .group(group) }

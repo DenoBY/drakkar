@@ -390,7 +390,7 @@ struct RemoveMachineView: View {
                 .padding(.horizontal, DesignTokens.Space.s16)
                 .frame(height: Metrics.dialogTitleHeight)
             Theme.Color.borderDivider.color.frame(height: 1)
-            VStack(alignment: .leading, spacing: DesignTokens.Space.s12) {
+            VStack(alignment: .leading, spacing: MachineMetrics.blockGap) {
                 Text(intro).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
                     .fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
@@ -425,7 +425,7 @@ struct RemoveMachineView: View {
                 }
             }
             .padding(.horizontal, DesignTokens.Space.s16)
-            .padding(.top, DesignTokens.Space.s16)
+            .padding(.top, MachineMetrics.bodyTop)
             CardFooter(hints: [KeyHint("⌘↵", "remove"), KeyHint("Esc", "cancel")]) {
                 EmptyView()
             } buttons: {

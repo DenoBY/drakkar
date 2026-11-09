@@ -45,7 +45,7 @@ struct MachineSetupView: View {
             HStack(alignment: .top, spacing: 0) {
                 stepList
                 Theme.Color.borderDivider.color.frame(width: 1)
-                VStack(alignment: .leading, spacing: DesignTokens.Space.s12) { page }
+                VStack(alignment: .leading, spacing: MachineMetrics.blockGap) { page }
                     .padding(DesignTokens.Space.s16)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
             }
@@ -213,7 +213,7 @@ struct MachineSetupView: View {
                     .foregroundStyle(Theme.Color.textBody.color)
             }
         case .failed(let output):
-            VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
+            VStack(alignment: .leading, spacing: MachineMetrics.commandGap) {
                 Text("Couldn't fix it").font(fonts.field).foregroundStyle(Theme.Color.statusError.color)
                 CommandBox(text: output)
                 MachineButton(title: "Try again…", small: true) { model.askToFix(requirement.kind) }
@@ -269,6 +269,7 @@ struct MachineSetupView: View {
             }
             if case .failed(let output) = item.progress {
                 CommandBox(text: output).padding(.leading, MachineMetrics.icon + DesignTokens.Space.s10)
+                    .padding(.top, MachineMetrics.commandGap - DesignTokens.Space.s4)
             }
         }
     }

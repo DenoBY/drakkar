@@ -3,7 +3,7 @@ import DrakkarCore
 import SwiftUI
 
 /// Sizes shared by the machine screens: the label's `padding: 0 5px` in a 4-point frame, row buttons 26 tall, the
-/// command box `padding: 6px 10px`.
+/// command box with room inside it.
 enum MachineMetrics {
     static let labelInset = Scale.length(5)
     static let labelRadius = DesignTokens.Radius.xs
@@ -11,12 +11,21 @@ enum MachineMetrics {
     static let icon: CGFloat = 14
     static let smallButtonHeight = Scale.length(26)
     static let smallButtonPadding = Scale.length(10)
+    /// Inside a command or output box: the text and Copy clear of its frame on every side.
     static let commandInsets = EdgeInsets(
-        top: Scale.length(6),
-        leading: Scale.length(10),
-        bottom: Scale.length(6),
-        trailing: Scale.length(6)
+        top: DesignTokens.Space.s10,
+        leading: DesignTokens.Space.s12,
+        bottom: DesignTokens.Space.s10,
+        trailing: DesignTokens.Space.s12
     )
+    /// Between a command or output box and the text over or under it.
+    static let commandGap = DesignTokens.Space.s8
+    /// The body of a machine card under its title, as the dialogs' (`padding-top: 14px`).
+    static let bodyTop = DialogMetrics.bodyInsets.top
+    /// Between the blocks of a machine card: a list, a warning, a check, a field; as New workspace's groups.
+    static let blockGap = DesignTokens.Space.s16
+    /// Between a caps label and the block it names.
+    static let labelGap = DesignTokens.Space.s6
     static let spinner: CGFloat = 12
     static let check: CGFloat = 14
     /// A tick or a cross in a status column.
@@ -281,7 +290,7 @@ struct CardFooter<Leading: View, Buttons: View>: View {
 
     var body: some View {
         HStack(spacing: DesignTokens.Space.s8) {
-            KeyHintText(hints, font: fonts.monoSmall)
+            if !hints.isEmpty { KeyHintText(hints, font: fonts.monoSmall) }
             leading
             Spacer(minLength: DesignTokens.Space.s8)
             buttons
@@ -333,7 +342,7 @@ struct CheckLine: View {
             MachineCheckbox(isOn: isOn, isEnabled: isEnabled, toggle: toggle)
                 .padding(.top, DesignTokens.Space.s2)
             VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
-                Text(title).font(fonts.field).foregroundStyle(
+                MachineText.rich(title, fonts: fonts).foregroundStyle(
                     (isEnabled ? Theme.Color.textBody : Theme.Color.textDisabled).color
                 )
                 if let note {

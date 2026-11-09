@@ -196,13 +196,13 @@ struct RemoteFolderView: View {
                 .padding(.horizontal, DesignTokens.Space.s16)
                 .frame(height: Metrics.dialogTitleHeight)
             Theme.Color.borderDivider.color.frame(height: 1)
-            VStack(alignment: .leading, spacing: DesignTokens.Space.s12) {
+            VStack(alignment: .leading, spacing: MachineMetrics.blockGap) {
                 pathRow.zIndex(1)
                 list
                 if let match = model.match { matchBox(match) }
             }
             .padding(.horizontal, DesignTokens.Space.s16)
-            .padding(.top, DesignTokens.Space.s16)
+            .padding(.top, MachineMetrics.bodyTop)
             CardFooter(
                 hints: [
                     KeyHint("↑↓", "pick"), KeyHint("→", "into folder"), KeyHint("↵", "open"), KeyHint("Esc", "cancel"),
@@ -245,6 +245,8 @@ struct RemoteFolderView: View {
                 selected: model.machine,
                 width: RemoteFolderMetrics.machineWidth,
                 height: MachineMetrics.smallFieldHeight,
+                // The closed field names the machine only; the list says which is offline.
+                ticksCurrent: true,
                 isOpen: $machineMenu
             ) { model.pick(machine: $0) }
             TextField("", text: $model.path)

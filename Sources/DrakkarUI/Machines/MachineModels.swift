@@ -198,6 +198,12 @@ package final class MachinesModel {
         return serverPlaces(of: root).contains { $0.machine.name == filter }
     }
 
+    /// How many projects of the group named `group` Welcome lists under its machine filter, folded or not;
+    /// `projects` is every known project's root and group.
+    package func welcomeCount(ofGroup group: String, in projects: [(root: URL, group: String?)]) -> Int {
+        projects.count { $0.group == group && showsOnWelcome($0.root) }
+    }
+
     /// Lists only the projects of the machine named `name` on Welcome; the machine listed already lists every
     /// project again.
     package func filterWelcome(by name: String) {

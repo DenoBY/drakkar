@@ -90,7 +90,7 @@ struct RemoveFromMachineView: View {
                 .padding(.horizontal, DesignTokens.Space.s16)
                 .frame(height: Metrics.dialogTitleHeight)
             Theme.Color.borderDivider.color.frame(height: 1)
-            VStack(alignment: .leading, spacing: DesignTokens.Space.s12) {
+            VStack(alignment: .leading, spacing: MachineMetrics.blockGap) {
                 MachineText.rich(
                     "`\(facts.path)` goes to the Trash on \(facts.machine); you can undo. \(facts.project) stays on "
                         + "its other machines, its Backlog too.",
@@ -114,7 +114,7 @@ struct RemoveFromMachineView: View {
                 }
             }
             .padding(.horizontal, DesignTokens.Space.s16)
-            .padding(.top, DesignTokens.Space.s16)
+            .padding(.top, MachineMetrics.bodyTop)
             CardFooter(hints: [KeyHint("⌘↵", "remove"), KeyHint("Esc", "cancel")]) {
                 EmptyView()
             } buttons: {

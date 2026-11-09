@@ -123,7 +123,7 @@ final class ExitStrip: Surface {
             let lead: Lead =
                 switch link {
                 case .reconnecting, .updating: .none
-                case .detached: .dot(.idle)
+                case .detached: .dot(.quiet)
                 case .lost, .signInExpired: .dot(.error)
                 }
             return Shown(lead: lead, title: words.title, detail: "", note: words.note, isQuiet: link.isQuiet)
