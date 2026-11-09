@@ -8,7 +8,7 @@ import Testing
 @testable import DrakkarHostLinux
 
 /// How a Linux host follows folders: inotify, a watch a folder.
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.hangGuard)
 struct InotifyWatcherTests {
     let folder: URL
     let watcher = InotifyWatcher(log: NoLog())
@@ -109,8 +109,9 @@ struct InotifyWatcherTests {
         let ending = Task {
             for await _ in watcher.changes(under: inner, latency: .milliseconds(20)) {}
         }
-        try await Task.sleep(for: .milliseconds(50))
+        #expect(await eventually { watcher.streamCount == 2 })
         ending.cancel()
+        #expect(await eventually { watcher.streamCount == 1 })
         await ending.value
         try write("a/b/still.txt")
         let seen = await events(in: outer) { $0.path == path("a/b/still.txt") }
@@ -125,12 +126,7 @@ struct InotifyWatcherTests {
         #expect(watcher.hasInstance)
         task.cancel()
         await task.value
-        var closed = false
-        for _ in 0..<40 where !closed {
-            try await Task.sleep(for: .milliseconds(100))
-            closed = !watcher.hasInstance
-        }
-        #expect(closed)
+        #expect(await eventually { !watcher.hasInstance })
     }
 
     @Test func overflowedQueueIsARescanOfEveryRoot() throws {
@@ -140,9 +136,27 @@ struct InotifyWatcherTests {
         var watches = Watches()
         watches.descriptor = descriptor
         let (_, signal) = AsyncStream.makeStream(of: Void.self)
-        let id = watches.subscribe(root: folder.path, signal: signal, log: NoLog())
-        watches.handle([InotifyEvent(watch: -1, mask: UInt32(IN_Q_OVERFLOW), name: "")])
+        let (id, walks) = watches.subscribe(root: folder.path, signal: signal, log: NoLog())
+        #expect(walks == [Watches.Walk(stream: id, folder: folder.path, telling: false)])
+        let again = watches.handle([InotifyEvent(watch: -1, mask: UInt32(IN_Q_OVERFLOW), name: "")])
         #expect(watches.take(id) == [FileEvent(path: folder.path, flags: .mustRescan)])
+        // The tree is read again for the folders made meanwhile.
+        #expect(again == walks)
+    }
+
+    // Root reads a folder of mode 0 all the same: there is nothing it cannot watch.
+    @Test(.enabled(if: getuid() != 0))
+    func streamThatCanWatchNothingTellsARescanAndEnds() async throws {
+        // A root whose closest folder above cannot be watched: inotify refuses a folder the user cannot read.
+        let locked = folder.appending(path: "locked")
+        try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path) }
+        var seen: [FileEvent] = []
+        for await batch in watcher.changes(under: locked.appending(path: "inner/root"), latency: .milliseconds(20)) {
+            seen += batch
+        }
+        #expect(seen == [FileEvent(path: locked.appending(path: "inner/root").path, flags: .mustRescan)])
     }
 
     @Test func eventsAreReadFromWhatTheKernelWrites() {

@@ -21,7 +21,11 @@ import Synchronization
 /// instances, 128 on most systems, which other programs share. Events lost to the kernel, when its queue
 /// overflowed or the user's limit of watches leaves part of a tree unwatched, come as one event for the root with
 /// ``FileEvent/Flags/mustRescan``. A root that is missing, or goes, is waited for at the closest folder above it,
-/// and comes back as a `mustRescan` of it.
+/// and comes back as a `mustRescan` of it. A stream that can watch nothing at all, not even a folder above its root,
+/// tells `mustRescan` and ends.
+///
+/// The lock is held for a watch at a time, never for reading a tree: a tree is read outside it, a folder's watch
+/// added before its contents are read, so what is made meanwhile comes as an event.
 package final class InotifyWatcher: FolderWatcher {
     private let state: Mutex<Watches>
     private let log: any HostLog
@@ -42,19 +46,26 @@ package final class InotifyWatcher: FolderWatcher {
         state.withLock { $0.descriptor != nil }
     }
 
+    /// How many streams are open.
+    var streamCount: Int {
+        state.withLock { $0.streamCount }
+    }
+
     package func changes(under root: URL, latency: Duration) -> AsyncStream<[FileEvent]> {
         let rootPath = Self.plain(root.path(percentEncoded: false))
         let (signals, signal) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         return AsyncStream { continuation in
-            let id: Int? = state.withLock { watches in
+            let subscribed: (id: Int, walks: [Watches.Walk])? = state.withLock { watches in
                 guard open(&watches) else { return nil }
                 return watches.subscribe(root: rootPath, signal: signal, log: log)
             }
-            guard let id else {
+            guard let subscribed else {
                 // A refusal of the call is the caller's to give: this stream tells of nothing and ends.
                 continuation.finish()
                 return
             }
+            let id = subscribed.id
+            walk(subscribed.walks)
             // Changes gather for `latency` after the first of them, then go as one batch.
             let forwarder = Task {
                 for await _ in signals {
@@ -63,6 +74,9 @@ package final class InotifyWatcher: FolderWatcher {
                     let batch = self.state.withLock { $0.take(id) }
                     if !batch.isEmpty { continuation.yield(batch) }
                 }
+                // A stream that can no longer watch tells what it had last.
+                let last = self.state.withLock { $0.take(id) }
+                if !last.isEmpty, !Task.isCancelled { continuation.yield(last) }
                 continuation.finish()
             }
             continuation.onTermination = { _ in
@@ -99,7 +113,7 @@ package final class InotifyWatcher: FolderWatcher {
             switch POSIX.readAvailable(descriptor, waitingAtMost: .seconds(1)) {
             case .bytes(let bytes):
                 let events = InotifyEvent.parse(bytes)
-                self.state.withLock { $0.handle(events) }
+                walk(state.withLock { $0.handle(events) })
             case .idle:
                 let done = state.withLock { watches in
                     guard watches.isIdle else { return false }
@@ -110,13 +124,37 @@ package final class InotifyWatcher: FolderWatcher {
                 }
                 if done { return }
             case .closed:
-                state.withLock { watches in
-                    // The instance failed: every stream lost what it had, and watches again on a new one.
+                let walks = state.withLock { watches in
+                    // The instance failed: every stream lost what it had, and watches again on a new one or ends.
                     watches.lostInstance()
                     POSIX.closeDescriptor(descriptor)
-                    if open(&watches) { watches.watchAgain() }
+                    guard open(&watches) else {
+                        watches.endAll()
+                        return [Watches.Walk]()
+                    }
+                    return watches.watchAgain()
                 }
+                walk(walks)
                 return
+            }
+        }
+    }
+
+    /// Reads each folder of `walks` and what is under it outside the lock, taking it only to watch a folder found
+    /// and to tell what was made.
+    private func walk(_ walks: [Watches.Walk]) {
+        for walk in walks {
+            for name in POSIX.names(in: walk.folder) {
+                let path = walk.folder + "/" + name
+                var status = stat()
+                guard lstat(path, &status) == 0 else { continue }
+                let isFolder = status.st_mode & S_IFMT == S_IFDIR
+                let next: Watches.Walk? = state.withLock { watches in
+                    if walk.telling { watches.tell(path, isFolder ? [.created, .isDirectory] : .created, to: walk.stream) }
+                    guard isFolder, watches.watch(path, of: walk.stream) else { return nil }
+                    return Watches.Walk(stream: walk.stream, folder: path, telling: walk.telling)
+                }
+                if let next { self.walk([next]) }
             }
         }
     }
@@ -162,8 +200,17 @@ struct InotifyEvent: Sendable, Hashable {
 /// The watches of every stream on one instance.
 ///
 /// inotify gives the same watch for a folder added twice, so a folder in two streams' trees has one watch that
-/// both own: it is removed when the last of them lets it go.
+/// both own: it is removed when the last of them lets it go. What reads a tree is handed back as a ``Walk``, to be
+/// done outside the lock.
 struct Watches {
+    /// A folder whose watch is there and whose contents are still to be read and watched; with `telling`, what it
+    /// holds is told as made.
+    struct Walk: Sendable, Hashable {
+        var stream: Int
+        var folder: String
+        var telling: Bool
+    }
+
     /// The instance, `nil` while nothing has made one.
     var descriptor: Int32?
     /// Whether the log was told that no instance could be made, so it is told once until one is.
@@ -211,15 +258,20 @@ struct Watches {
     /// Whether nothing is watched and no stream is open.
     var isIdle: Bool { streams.isEmpty }
 
-    /// Starts a stream of the tree at `root`: watched before this returns, or waited for while it is missing.
+    var streamCount: Int { streams.count }
+
+    /// Starts a stream of the tree at `root`: its root watched, or waited for while it is missing.
     ///
-    /// - Returns: The stream's id.
-    mutating func subscribe(root: String, signal: AsyncStream<Void>.Continuation, log: any HostLog) -> Int {
+    /// - Returns: The stream's id, and the walk of its root that watches the rest of the tree.
+    mutating func subscribe(
+        root: String,
+        signal: AsyncStream<Void>.Continuation,
+        log: any HostLog
+    ) -> (id: Int, walks: [Walk]) {
         let id = nextID
         nextID += 1
         streams[id] = Stream(root: root, signal: signal, log: log)
-        establish(id, telling: false)
-        return id
+        return (id, establish(id, telling: false))
     }
 
     /// Ends the stream `id`, letting go of the watches only it owns.
@@ -240,6 +292,25 @@ struct Watches {
         return batch
     }
 
+    /// Tells the stream `id` of a change at `path`.
+    mutating func tell(_ path: String, _ flags: FileEvent.Flags, to id: Int) {
+        streams[id]?.tell(path, flags)
+    }
+
+    /// Watches the folder at `path` for the stream `id`, a folder of its tree a walk found.
+    ///
+    /// - Returns: Whether it is watched, and its contents are to be walked.
+    mutating func watch(_ path: String, of id: Int) -> Bool {
+        guard streams[id]?.rootWatch != nil, let descriptor else { return false }
+        let watch = inotify_add_watch(descriptor, path, Self.mask | Self.notFollowing)
+        guard watch >= 0 else {
+            if errno == ENOSPC { overLimit(id) }
+            return false
+        }
+        own(watch, folder: path, of: id)
+        return true
+    }
+
     /// The instance failed: each stream is told to read its tree again, and has no watches left.
     mutating func lostInstance() {
         descriptor = nil
@@ -253,49 +324,55 @@ struct Watches {
     }
 
     /// Watches every stream's tree on the instance made after ``lostInstance()``.
-    mutating func watchAgain() {
-        for id in streams.keys { establish(id, telling: false) }
+    mutating func watchAgain() -> [Walk] {
+        streams.keys.flatMap { establish($0, telling: false) }
+    }
+
+    /// Ends every stream: no instance is left to watch with.
+    mutating func endAll() {
+        for stream in streams.values { stream.signal.finish() }
     }
 
     /// Hands each event to the streams that own its watch.
-    mutating func handle(_ events: [InotifyEvent]) {
+    ///
+    /// - Returns: The folders that came, to be walked.
+    mutating func handle(_ events: [InotifyEvent]) -> [Walk] {
+        var walks: [Walk] = []
         for event in events {
             if event.has(IN_Q_OVERFLOW) {
-                overflowed()
+                walks += overflowed()
                 continue
             }
-            for id in owners[event.watch] ?? [] { handle(event, for: id) }
+            for id in owners[event.watch] ?? [] { walks += handle(event, for: id) }
             if event.has(IN_IGNORED) {
                 for id in owners[event.watch] ?? [] { forget(event.watch, of: id) }
                 owners[event.watch] = nil
             }
         }
+        return walks
     }
 
     /// The kernel's queue overflowed: every stream reads its tree again, and its folders made meanwhile get
     /// their watches.
-    private mutating func overflowed() {
-        for id in streams.keys {
-            guard let stream = streams[id] else { continue }
+    private mutating func overflowed() -> [Walk] {
+        var walks: [Walk] = []
+        for (id, stream) in streams {
             streams[id]?.tell(stream.root, .mustRescan)
             // The root's watch is there: the folders under it made meanwhile get theirs.
-            if stream.rootWatch != nil { watchContents(of: stream.root, of: id, telling: false) }
+            if stream.rootWatch != nil { walks.append(Walk(stream: id, folder: stream.root, telling: false)) }
         }
+        return walks
     }
 
-    private mutating func handle(_ event: InotifyEvent, for id: Int) {
-        guard let stream = streams[id] else { return }
-        if stream.waiting?.watch == event.watch {
-            establish(id, telling: true)
-            return
-        }
-        guard let folder = stream.folders[event.watch] else { return }
+    private mutating func handle(_ event: InotifyEvent, for id: Int) -> [Walk] {
+        guard let stream = streams[id] else { return [] }
+        if stream.waiting?.watch == event.watch { return establish(id, telling: true) }
+        guard let folder = stream.folders[event.watch] else { return [] }
         if event.name.isEmpty {
             // A folder of the tree that goes is told by the folder above it; the root has none in the tree.
             let gone = event.has(IN_DELETE_SELF) || event.has(IN_MOVE_SELF) || event.has(IN_UNMOUNT)
                 || event.has(IN_IGNORED)
-            if gone, event.watch == stream.rootWatch { rootWent(id) }
-            return
+            return gone && event.watch == stream.rootWatch ? rootWent(id) : []
         }
         let path = folder + "/" + event.name
         let isFolder = event.has(IN_ISDIR)
@@ -304,47 +381,49 @@ struct Watches {
         if event.has(IN_DELETE) { flags.insert(.removed) }
         if event.has(IN_MOVED_FROM) || event.has(IN_MOVED_TO) { flags.insert(.renamed) }
         if event.has(IN_MODIFY) || event.has(IN_ATTRIB) || event.has(IN_CLOSE_WRITE) { flags.insert(.modified) }
-        guard flags.subtracting(.isDirectory) != [] else { return }
+        guard flags.subtracting(.isDirectory) != [] else { return [] }
         streams[id]?.tell(path, flags)
-        guard isFolder else { return }
+        guard isFolder else { return [] }
         if event.has(IN_MOVED_FROM) {
             // Its watches stay on the folder, wherever it went: they no longer name folders of this tree.
             unwatch(under: path, of: id)
         }
-        if event.has(IN_CREATE) || event.has(IN_MOVED_TO) {
-            // What a new folder got before its watch was there would be lost: it is told as made.
-            watchTree(path, of: id, telling: event.has(IN_CREATE))
-        }
+        guard event.has(IN_CREATE) || event.has(IN_MOVED_TO), watch(path, of: id) else { return [] }
+        // What a new folder got before its watch was there would be lost: it is told as made.
+        return [Walk(stream: id, folder: path, telling: event.has(IN_CREATE))]
     }
 
     /// The root of the stream `id` went: it reads its tree again once the root is back.
-    private mutating func rootWent(_ id: Int) {
-        guard let stream = streams[id] else { return }
+    private mutating func rootWent(_ id: Int) -> [Walk] {
+        guard let stream = streams[id] else { return [] }
         for watch in stream.folders.keys { release(watch, of: id) }
         streams[id]?.folders = [:]
         streams[id]?.rootWatch = nil
         streams[id]?.tell(stream.root, .mustRescan)
-        establish(id, telling: false)
+        return establish(id, telling: false)
     }
 
-    /// Watches the root of the stream `id` when it is there, with `mustRescan` of it when `telling`; otherwise
-    /// waits for it at the closest folder above it.
-    private mutating func establish(_ id: Int, telling: Bool) {
+    /// Watches the root of the stream `id` when it is there, with `mustRescan` of it when `telling`; otherwise,
+    /// or when the root cannot be watched, waits for it at the closest folder above it. A stream that can watch
+    /// neither ends.
+    ///
+    /// - Returns: The walk of the root, when it is watched.
+    private mutating func establish(_ id: Int, telling: Bool) -> [Walk] {
         var telling = telling
+        var triedRoot = false
         while let stream = streams[id], stream.rootWatch == nil, let descriptor {
-            if Self.isFolder(stream.root) {
-                stopWaiting(id)
+            if !triedRoot, Self.isFolder(stream.root) {
+                triedRoot = true
                 // The root may be a link to the folder: it alone is followed.
                 let watch = inotify_add_watch(descriptor, stream.root, Self.mask)
-                guard watch >= 0 else {
-                    if errno == ENOSPC { overLimit(id) }
-                    return
+                if watch >= 0 {
+                    stopWaiting(id)
+                    own(watch, folder: stream.root, of: id)
+                    streams[id]?.rootWatch = watch
+                    if telling { streams[id]?.tell(stream.root, .mustRescan) }
+                    return [Walk(stream: id, folder: stream.root, telling: false)]
                 }
-                own(watch, folder: stream.root, of: id)
-                streams[id]?.rootWatch = watch
-                watchContents(of: stream.root, of: id, telling: false)
-                if telling { streams[id]?.tell(stream.root, .mustRescan) }
-                return
+                if errno == ENOSPC { overLimit(id) }
             }
             let above = Self.closestFolder(above: stream.root)
             if stream.waiting?.folder != above {
@@ -352,15 +431,27 @@ struct Watches {
                 let watch = inotify_add_watch(descriptor, above, Self.mask)
                 guard watch >= 0 else {
                     if errno == ENOSPC { overLimit(id) }
-                    return
+                    end(id)
+                    return []
                 }
                 owners[watch, default: []].insert(id)
                 streams[id]?.waiting = (watch, above)
             }
             // What was made between the look and the watch is not told by the watch: looked at again.
-            guard Self.isFolder(stream.root) || Self.closestFolder(above: stream.root) != above else { return }
+            guard !triedRoot, Self.isFolder(stream.root) || Self.closestFolder(above: stream.root) != above else {
+                return []
+            }
             telling = true
         }
+        return []
+    }
+
+    /// Ends the stream `id`, which can watch nothing: it is told to read its tree again, and its caller opens it
+    /// again if it still wants it.
+    private mutating func end(_ id: Int) {
+        guard let stream = streams[id] else { return }
+        streams[id]?.tell(stream.root, .mustRescan)
+        stream.signal.finish()
     }
 
     private mutating func stopWaiting(_ id: Int) {
@@ -374,30 +465,6 @@ struct Watches {
         var above = parent(of: path)
         while above != "/", !isFolder(above) { above = parent(of: above) }
         return above
-    }
-
-    /// Watches the folder at `path` of the stream `id` and every folder in it; with `telling`, what they hold is
-    /// told as made.
-    private mutating func watchTree(_ path: String, of id: Int, telling: Bool) {
-        guard let descriptor else { return }
-        let watch = inotify_add_watch(descriptor, path, Self.mask | Self.notFollowing)
-        guard watch >= 0 else {
-            if errno == ENOSPC { overLimit(id) }
-            return
-        }
-        own(watch, folder: path, of: id)
-        watchContents(of: path, of: id, telling: telling)
-    }
-
-    private mutating func watchContents(of folder: String, of id: Int, telling: Bool) {
-        for name in POSIX.names(in: folder) {
-            let path = folder + "/" + name
-            var status = stat()
-            guard lstat(path, &status) == 0 else { continue }
-            let isFolder = status.st_mode & S_IFMT == S_IFDIR
-            if telling { streams[id]?.tell(path, isFolder ? [.created, .isDirectory] : .created) }
-            if isFolder { watchTree(path, of: id, telling: telling) }
-        }
     }
 
     /// Part of the tree of the stream `id` goes unwatched: it is told to read the tree again, and the log once.
