@@ -34,8 +34,10 @@ struct SessionTerminals: HostTerminals {
             logger.error("Session \(id) cannot be started: \(error)")
             throw .internal
         }
-        // Until the session answers on its socket or its process ends, not by the clock: a machine under load
-        // starts it late.
+        // Until the session answers on its socket or its process ends: a machine under load starts it late. The limit
+        // is only for a session that hangs before it answers, which nothing else would stop.
+        let clock = ContinuousClock()
+        let deadline = clock.now + Self.startLimit
         while await sessions.link(id) == nil {
             let running = POSIX.isRunning(process)
             await sessions.refresh()
@@ -44,9 +46,24 @@ struct SessionTerminals: HostTerminals {
                 logger.error("Session \(id) ended before it answered on its socket.")
                 throw .internal
             }
+            guard clock.now < deadline else {
+                logger.error("Session \(id) did not answer within \(Self.startLimit); stopping it.")
+                await Self.stop(process)
+                throw .internal
+            }
             try? await Task.sleep(for: .milliseconds(20))
         }
         return .session(TerminalSessionID(rawValue: id.rawValue))
+    }
+
+    /// How long a session that runs may take to answer on its socket: far longer than a start under load.
+    static let startLimit: Duration = .seconds(60)
+
+    /// Stops a session that hangs: SIGTERM, then SIGKILL if it is still there.
+    private static func stop(_ process: pid_t) async {
+        kill(process, SIGTERM)
+        guard await !ProcessEnd.wait(for: process, upTo: .seconds(2)) else { return }
+        kill(process, SIGKILL)
     }
 
     func attach(_ params: TerminalAttachParams, input: InboundStream) async throws(HostError) -> any TerminalFeed {

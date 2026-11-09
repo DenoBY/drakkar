@@ -25,7 +25,7 @@ enum ProcessEnd {
         var descriptor: Int32 = -1
         switch drakkar_pidfd_open(pid, &descriptor) {
         case 0:
-            let milliseconds = limit.map { Int32(clamping: $0.components.seconds * 1000 + 1) } ?? -1
+            let milliseconds = limit.map(Self.milliseconds) ?? -1
             let opened = descriptor
             return await BlockingThread.run { readable(opened, within: milliseconds) } ?? false
         case ESRCH:
@@ -33,6 +33,12 @@ enum ProcessEnd {
         default:
             return await looked(for: pid, upTo: limit)
         }
+    }
+
+    /// `limit` in whole milliseconds for `poll`, rounded up: a limit under a millisecond still waits.
+    private static func milliseconds(_ limit: Duration) -> Int32 {
+        let (seconds, attoseconds) = limit.components
+        return Int32(clamping: seconds * 1000 + attoseconds / 1_000_000_000_000_000 + 1)
     }
 
     /// Polls the pidfd, then closes it.
