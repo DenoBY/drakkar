@@ -1079,7 +1079,12 @@ struct Harness {
                 flowCommands: flowCommands,
                 commandLines: commandLines,
                 serverProbe: probe ?? serverProbe,
-                workspaceFiles: workspaceFiles,
+                // Real git: the fake one sees no files, and these tools read what git sees on the disk.
+                workspaceFiles: workspaceFiles
+                    ?? LocalWorkspaceFileTools(
+                        runner: SystemProcessRunner(),
+                        git: CLIGitClient(runner: SystemProcessRunner())
+                    ),
                 asksFirstWorkspaceSetup: asksFirstWorkspaceSetup,
                 supportFolder: supportFolder,
                 createFolder: { files.add($0, .folder) },
