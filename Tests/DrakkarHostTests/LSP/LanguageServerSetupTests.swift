@@ -35,7 +35,9 @@ struct LanguageServerSetupTests {
         let expected = home.path(percentEncoded: false) + "/.cargo/bin/fake-server"
         #expect(setup.program(named: "fake-server", in: environment) == expected)
         #expect(setup.program(named: "~/.cargo/bin/fake-server", in: environment) == expected)
-        #expect(setup.program(named: "sh", in: environment) == "/bin/sh")
+        // The first of the search path: /usr/bin/sh where /bin is a link to /usr/bin, as on Ubuntu.
+        let shell = ["/usr/bin/sh", "/bin/sh"].first { FileManager.default.isExecutableFile(atPath: $0) }
+        #expect(setup.program(named: "sh", in: environment) == shell)
         #expect(setup.program(named: "a-folder", in: environment) == nil)
         #expect(setup.program(named: "relative/fake-server", in: environment) == nil)
     }
