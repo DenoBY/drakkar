@@ -76,6 +76,9 @@ package protocol HostPlatform: Sendable {
     /// The programs the user's processes run, by path, `nil` when the machine does not tell: a program that may
     /// still run is not removed.
     func runningPrograms() -> Set<String>?
+    /// Keeps the machine from sleeping on its own while its agents and automations work, `nil` for a machine with no
+    /// sleep to hold off, such as a server.
+    var sleepHold: (any SleepHold)? { get }
 }
 
 extension HostPlatform {
@@ -114,6 +117,20 @@ extension HostPlatform {
     package func excludeFromBackup(_ folder: URL) throws {}
     /// Does not tell what runs.
     package func runningPrograms() -> Set<String>? { nil }
+    /// Has no sleep to hold off.
+    package var sleepHold: (any SleepHold)? { nil }
+}
+
+/// Keeps a machine from sleeping on its own: its display may still turn off and its screen lock.
+package protocol SleepHold: Sendable {
+    /// Holds the machine awake until ``release()``; holding again only names the new reason.
+    ///
+    /// - Parameter reason: Why, in the engine's words, as the machine's list of what keeps it awake shows it.
+    /// - Returns: False when the machine refused the hold: it may sleep.
+    func hold(reason: String) -> Bool
+
+    /// Lets the machine sleep again; releasing when not held does nothing.
+    func release()
 }
 
 /// The creation date of an item as `FileManager` reads it: on a Mac the file system's; on Linux Foundation may tell

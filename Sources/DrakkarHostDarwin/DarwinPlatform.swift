@@ -15,6 +15,7 @@ package struct DarwinPlatform: HostPlatform {
     package let watcher: (any FolderWatcher)?
     package let follower: any FileFollower
     package let shell: String
+    package let sleepHold: (any SleepHold)?
     private let moveToTrash: Trash
 
     /// The Finder's Trash of the item's volume.
@@ -31,19 +32,23 @@ package struct DarwinPlatform: HostPlatform {
     ///   - watcher: Follows folders; FSEvents unless a test passes its own.
     ///   - follower: Follows growing files; through `watcher` unless a test passes its own.
     ///   - shell: The login shell of setup and teardown: the one the app was started with, as its terminals use.
+    ///   - sleepHold: Keeps the Mac awake while it works; a power assertion unless a test passes its own.
     package init(
         processes: any ProcessRunner,
         trash: @escaping Trash = finderTrash,
         watcher: any FolderWatcher = FSEventsWatcher(),
         follower: (any FileFollower)? = nil,
-        shell: String = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
+        shell: String = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh",
+        sleepHold: (any SleepHold)? = nil
     ) {
         self.shell = shell
         system = HostSystem(os: "macos", arch: Self.machine())
-        log = DarwinLog(logger: Logger(subsystem: "dev.drakkar", category: "host"))
+        let log = DarwinLog(logger: Logger(subsystem: "dev.drakkar", category: "host"))
+        self.log = log
         self.processes = processes
         self.watcher = watcher
         self.follower = follower ?? WatchedFileFollower(watcher: watcher)
+        self.sleepHold = sleepHold ?? PowerAssertionHold(log: { log.error($0) })
         moveToTrash = trash
     }
 

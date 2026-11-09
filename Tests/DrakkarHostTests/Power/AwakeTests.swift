@@ -1,0 +1,280 @@
+import DrakkarModel
+import DrakkarProtocol
+import Foundation
+import Synchronization
+import Testing
+
+@testable import DrakkarHost
+
+/// A hold that keeps what the engine asked of it.
+final class RecordingSleepHold: SleepHold {
+    private let state = Mutex<(reason: String?, holds: Int)>((nil, 0))
+
+    /// Whether the hold is refused, as by a machine that does not let it.
+    let refuses = Mutex(false)
+
+    func hold(reason: String) -> Bool {
+        state.withLock { state in
+            guard !refuses.withLock({ $0 }) else { return false }
+            if state.reason == nil { state.holds += 1 }
+            state.reason = reason
+            return true
+        }
+    }
+
+    func release() {
+        state.withLock { $0.reason = nil }
+    }
+
+    /// The reason held for, `nil` while not held.
+    var reason: String? { state.withLock { $0.reason } }
+    var isHeld: Bool { reason != nil }
+    /// How many times the hold was taken from released.
+    var holds: Int { state.withLock { $0.holds } }
+}
+
+/// The platform of the tests with a sleep hold of the test's own.
+struct HoldingPlatform: HostPlatform {
+    let base: any HostPlatform = InProcessHost.systemPlatform
+    let sleepHold: (any SleepHold)?
+
+    var system: HostSystem { base.system }
+    var log: any HostLog { base.log }
+    var processes: any ProcessRunner { base.processes }
+    var watcher: (any FolderWatcher)? { base.watcher }
+
+    func trash(_ item: URL) throws {
+        try base.trash(item)
+    }
+}
+
+@Suite("Keeping the Mac awake while its work goes on")
+struct AwakeTests {
+    let first = "11111111-1111-4111-8111-111111111111"
+    let second = "22222222-2222-4222-8222-222222222222"
+
+    func engine(
+        _ hold: RecordingSleepHold?,
+        keepAwake: Bool = true,
+        delay: Duration = .zero
+    ) -> HostEngine {
+        HostEngine(
+            identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
+            platform: HoldingPlatform(sleepHold: hold),
+            storage: .inMemory,
+            claude: InProcessHost.noClaude,
+            agents: AgentRegistry([]),
+            keepAwake: keepAwake,
+            awakeReleaseDelay: delay
+        )
+    }
+
+    func hook(_ engine: HostEngine, _ name: String, agent: String, session: String, _ extra: String = "") async {
+        _ = await engine.receiveHook(TestHooks.request(name, agent: agent, session: session, extra))
+    }
+
+    @Test("An agent at work holds the Mac; its turn's end lets it go")
+    func oneAgent() async {
+        let hold = RecordingSleepHold()
+        let engine = engine(hold)
+        #expect(!hold.isHeld)
+        await hook(engine, "UserPromptSubmit", agent: "pane-1", session: first, #","prompt":"go""#)
+        #expect(hold.reason == "Drakkar: 1 agent working")
+        #expect(
+            await engine.awakeStatus == AwakeStatus(enabled: true, canHold: true, holding: true, agents: 1, runs: 0)
+        )
+        await hook(engine, "PreToolUse", agent: "pane-1", session: first, #","tool_name":"Bash""#)
+        #expect(hold.holds == 1)
+        await hook(engine, "Stop", agent: "pane-1", session: first)
+        #expect(!hold.isHeld)
+        #expect(await engine.awakeStatus.agents == 0)
+    }
+
+    @Test("An agent whose session is forgotten without its end, as when its pane closed, no longer holds the Mac")
+    func forgottenSession() async {
+        let hold = RecordingSleepHold()
+        let engine = engine(hold)
+        await hook(engine, "UserPromptSubmit", agent: "pane-1", session: first)
+        #expect(hold.isHeld)
+        await engine.forgetAgentSession(first)
+        #expect(!hold.isHeld)
+        #expect(await engine.awakeStatus.agents == 0)
+    }
+
+    @Test("Two agents hold the Mac until the last one ends; one waiting for the user does not")
+    func twoAgents() async {
+        let hold = RecordingSleepHold()
+        let engine = engine(hold)
+        await hook(engine, "UserPromptSubmit", agent: "pane-1", session: first)
+        await hook(engine, "UserPromptSubmit", agent: "pane-2", session: second)
+        #expect(hold.reason == "Drakkar: 2 agents working")
+        await hook(engine, "Stop", agent: "pane-1", session: first)
+        #expect(hold.reason == "Drakkar: 1 agent working")
+        await hook(engine, "PermissionRequest", agent: "pane-2", session: second, #","tool_name":"Bash""#)
+        #expect(!hold.isHeld)
+        #expect(hold.holds == 1)
+    }
+
+    @Test("Background work after the turn holds the Mac until its last piece ends")
+    func backgroundWork() async {
+        let hold = RecordingSleepHold()
+        let engine = engine(hold)
+        await hook(engine, "UserPromptSubmit", agent: "pane-1", session: first)
+        await hook(
+            engine,
+            "Stop",
+            agent: "pane-1",
+            session: first,
+            #","background_tasks":[{"id":"b1","type":"shell","status":"running","command":"make"}]"#
+        )
+        #expect(hold.isHeld)
+        await hook(engine, "SessionEnd", agent: "pane-1", session: first, #","reason":"exit""#)
+        #expect(!hold.isHeld)
+    }
+
+    @Test("An automation run holds the Mac from its start to its end")
+    func automationRun() async {
+        let hold = RecordingSleepHold()
+        let engine = engine(hold)
+        await engine.automationRun("run-1", running: true)
+        #expect(hold.reason == "Drakkar: 1 automation running")
+        await engine.automationRun("run-1", running: false)
+        #expect(!hold.isHeld)
+    }
+
+    @Test("The setting off lets the Mac go at once and keeps it from holding")
+    func settingOff() async {
+        let hold = RecordingSleepHold()
+        let engine = engine(hold, keepAwake: false)
+        await hook(engine, "UserPromptSubmit", agent: "pane-1", session: first)
+        #expect(!hold.isHeld)
+        #expect(
+            await engine.awakeStatus == AwakeStatus(enabled: false, canHold: true, holding: false, agents: 1, runs: 0)
+        )
+        await engine.keepAwake(true)
+        #expect(hold.isHeld)
+        await engine.keepAwake(false)
+        #expect(!hold.isHeld)
+    }
+
+    @Test("The hold stays a while after the work, and work that comes back keeps it")
+    func releaseDelay() async {
+        let hold = RecordingSleepHold()
+        let engine = engine(hold, delay: .milliseconds(200))
+        await hook(engine, "UserPromptSubmit", agent: "pane-1", session: first)
+        await hook(engine, "Stop", agent: "pane-1", session: first)
+        #expect(hold.isHeld)
+        await hook(engine, "UserPromptSubmit", agent: "pane-1", session: first)
+        try? await Task.sleep(for: .milliseconds(400))
+        // The release asked for before the agent came back is stale.
+        #expect(hold.isHeld)
+        await hook(engine, "Stop", agent: "pane-1", session: first)
+        #expect(await eventually { !hold.isHeld })
+        #expect(hold.holds == 1)
+    }
+
+    @Test("An engine that goes away lets the Mac go")
+    func engineGone() async {
+        let hold = RecordingSleepHold()
+        var engine: HostEngine? = engine(hold)
+        if let engine { await hook(engine, "UserPromptSubmit", agent: "pane-1", session: first) }
+        #expect(hold.isHeld)
+        engine = nil
+        #expect(await eventually { !hold.isHeld })
+    }
+
+    @Test("A hold the machine refused is not told as held, and is asked for again at the next change")
+    func refusedHold() async {
+        let hold = RecordingSleepHold()
+        hold.refuses.withLock { $0 = true }
+        let engine = engine(hold)
+        await hook(engine, "UserPromptSubmit", agent: "pane-1", session: first)
+        #expect(await !engine.awakeStatus.holding)
+        hold.refuses.withLock { $0 = false }
+        await hook(engine, "PreToolUse", agent: "pane-1", session: first, #","tool_name":"Bash""#)
+        #expect(hold.isHeld)
+        #expect(await engine.awakeStatus.holding)
+    }
+
+    @Test("A machine without a hold tells that it cannot hold")
+    func noHold() async {
+        let engine = engine(nil)
+        await hook(engine, "UserPromptSubmit", agent: "pane-1", session: first)
+        #expect(
+            await engine.awakeStatus == AwakeStatus(enabled: true, canHold: false, holding: false, agents: 1, runs: 0)
+        )
+    }
+
+    @Test("A client sees why the Mac is held: power.* and the machine topic")
+    func clientSeesTheStatus() async throws {
+        let hold = RecordingSleepHold()
+        let engine = engine(hold, keepAwake: false)
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: "test-build",
+                client: ClientInfo(kind: .mac, id: "awake", name: "Awake"),
+                requiresExactBuild: true
+            )
+        )
+        try await client.connect(over: await engine.connectInMemory())
+        defer { Task { await client.disconnect() } }
+        let power = HostPower(client: client)
+        var deliveries = await client.events([.machine]).makeAsyncIterator()
+        guard case .snapshot(_, _, let snapshots) = try await deliveries.next() else {
+            Issue.record("No snapshot first")
+            return
+        }
+        let snapshot = try #require(snapshots.first?.payload)
+        #expect(snapshot == .object([AwakeStatus.eventKey: try JSONValue(encoding: await power.status())]))
+        #expect(try await power.keepAwake(true).enabled)
+        guard case .event(let enabled) = try await deliveries.next() else {
+            Issue.record("No event of the setting")
+            return
+        }
+        #expect(enabled.key == AwakeStatus.eventKey)
+        await hook(engine, "UserPromptSubmit", agent: "pane-1", session: first)
+        guard case .event(let working) = try await deliveries.next() else {
+            Issue.record("No event of the work")
+            return
+        }
+        #expect(
+            try working.payload.decode(AwakeStatus.self)
+                == AwakeStatus(enabled: true, canHold: true, holding: true, agents: 1, runs: 0)
+        )
+        #expect(try await power.status().holding)
+    }
+}
+
+@Suite("The work of a machine")
+struct MachineWorkTests {
+    func event(_ kind: AgentEvent.Kind, pane: String = "p", subagent: String? = nil) -> AgentEvent {
+        AgentEvent(agent: .claude, paneID: pane, sessionID: "s", subagentID: subagent, kind: kind)
+    }
+
+    @Test("A turn works; its end with background work still works until a subagent's event lists none")
+    func background() {
+        var work = MachineWork()
+        work.read(event(.promptSubmitted(by: .user, title: nil)))
+        #expect(work.agents == 1)
+        work.read(event(.turnEnded(lastMessage: nil, work: BackgroundWork(agents: ["a1"]))))
+        #expect(work.agents == 1)
+        work.read(event(.subagentEnded(work: BackgroundWork(), maybeInCopy: false), subagent: "a1"))
+        #expect(!work.isBusy)
+    }
+
+    @Test("Waiting for the user, a failure or the usage limit is no work; a forgotten agent neither")
+    func idle() {
+        var work = MachineWork()
+        for kind: AgentEvent.Kind in [
+            .needsUser(activity: nil, ask: nil), .turnFailed(error: nil, details: nil, lastMessage: nil, work: nil),
+            .limitReached(lastMessage: nil, work: nil),
+        ] {
+            work.read(event(.working(activity: nil)))
+            work.read(event(kind))
+            #expect(!work.isBusy)
+        }
+        work.read(event(.working(activity: nil)))
+        work.forget(agent: "p")
+        #expect(!work.isBusy)
+    }
+}

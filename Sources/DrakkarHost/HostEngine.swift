@@ -50,6 +50,12 @@ package actor HostEngine {
     private nonisolated let hookOrder = HookOrder()
     /// Gives the agents' copies the files of their workspaces.
     private nonisolated let agentCopies: AgentCopyFiller
+    /// The journal of notices for clients that were away (`notices.*`).
+    let notices: NoticeBook
+    /// Keeps the machine awake while its work goes on (`power.*`).
+    let awake: AwakeKeeper
+    /// The status the `machine` topic last told.
+    var toldAwake: AwakeStatus?
 
     /// How long a daemon that gave way waits for its caller to hang up on the answer before it ends anyway.
     static let hangUpWait: Duration = .seconds(10)
@@ -73,6 +79,8 @@ package actor HostEngine {
     ///   - connections: The copy of the Mac's connections the host keeps, which `connection.*` serves; `nil` where they
     ///     come from, on a Mac.
     ///   - daemon: The daemon the engine runs in, `nil` inside the app.
+    ///   - keepAwake: The user's setting: keep the machine awake while its agents and automations work.
+    ///   - awakeReleaseDelay: How long nothing has to work before the machine may sleep again.
     ///   - configuration: The timings of its connections.
     package init(
         identity: Identity,
@@ -86,9 +94,13 @@ package actor HostEngine {
         languageServers: LanguageServerSetup? = nil,
         connections: ConnectionStore? = nil,
         daemon: (any HostDaemonControl)? = nil,
+        keepAwake: Bool = false,
+        awakeReleaseDelay: Duration = HostEngine.awakeReleaseDelay,
         configuration: FrameConnection.Configuration = FrameConnection.Configuration()
     ) {
         self.identity = identity
+        notices = NoticeBook(folder: storage.folder, log: platform.log)
+        awake = AwakeKeeper(hold: platform.sleepHold, enabled: keepAwake, releaseDelay: awakeReleaseDelay)
         journal = EventJournal(hostId: identity.hostId, capacity: Self.journalCapacity)
         self.platform = platform
         self.daemon = daemon
@@ -216,6 +228,9 @@ package actor HostEngine {
     /// Events the journal keeps for a client that comes back: one that missed more gets a snapshot.
     static let journalCapacity = 4096
 
+    /// How long nothing has to work before the machine may sleep again: the gaps between an agent's turns.
+    package static let awakeReleaseDelay = Duration.seconds(30)
+
     /// How many outcomes of changes the engine keeps for repeats.
     var rememberedChanges: Int {
         get async { await changes.count }
@@ -331,8 +346,23 @@ package actor HostEngine {
             break
         }
         if answersUploaded(id, method, incoming, from: key) { return }
-        if method.hasPrefix("events.") { return answerEvents(id, method, message, from: key) }
-        run(id, method, incoming, of: client, from: key)
+        dispatch(id, method, incoming, of: client, from: key)
+    }
+
+    /// Answers a call of a group the engine keeps itself, and runs the call of a service otherwise.
+    private func dispatch(
+        _ id: RequestID,
+        _ method: String,
+        _ incoming: Incoming,
+        of client: Client,
+        from key: ObjectIdentifier
+    ) {
+        switch method.prefix(while: { $0 != "." }) {
+        case "events": answerEvents(id, method, incoming.message, from: key)
+        case "notices": answerNotices(id, method, incoming.message, on: client.connection)
+        case "power": answerPower(id, method, incoming.message, on: client.connection)
+        default: run(id, method, incoming, of: client, from: key)
+        }
     }
 
     /// Runs a call of a service: a change once for all its repeats, a read until `$/cancel`.
@@ -487,10 +517,7 @@ package actor HostEngine {
                         events: events
                     )
                 case .snapshotNeeded:
-                    // A topic without state of its own says only that the client knows nothing older.
-                    let snapshots = params.topics.map { topic in
-                        TopicSnapshot(topic: topic, payload: topic == .agents ? agentsSnapshot() : .null)
-                    }
+                    let snapshots = params.topics.map { TopicSnapshot(topic: $0, payload: snapshot(of: $0)) }
                     result = EventsSubscribeResult(
                         hostId: identity.hostId,
                         head: journal.head,
@@ -616,6 +643,10 @@ package actor HostEngine {
         let reading = agents.read(input, agentID: request.agentID, at: Date())
         if let log = reading.log { platform.log.info(log.message, detail: log.detail) }
         for notice in reading.notices {
+            if case .event(let event) = notice {
+                followWork(of: event)
+                notify(of: event)
+            }
             guard let payload = try? JSONValue(encoding: notice) else { continue }
             let key: String
             switch notice {
@@ -631,9 +662,11 @@ package actor HostEngine {
     }
 
     /// Forgets what the hooks told of the session `session`, whose process is gone without telling, such as one of
-    /// a pane that closed.
+    /// a pane that closed: it no longer keeps the machine awake either.
     package func forgetAgentSession(_ session: String) {
+        let gone = agents.records.values.filter { $0.sessionID == session }.map(\.key)
         agents.forget(session: session)
+        for key in Set(gone + [session]) { agentGone(key) }
     }
 
     /// The last of each agent, the `agents` topic's snapshot: each with the workspace its pane was placed in.
@@ -662,8 +695,19 @@ package actor HostEngine {
         )
     }
 
+    /// The state of a topic for a client that missed its events: `null` for a topic without state of its own, which
+    /// says only that the client knows nothing older.
+    private func snapshot(of topic: EventTopic) -> JSONValue {
+        switch topic {
+        case .agents: agentsSnapshot()
+        case .notices: (try? JSONValue(encoding: notices.page(after: nil))) ?? .null
+        case .machine: .object([AwakeStatus.eventKey: (try? JSONValue(encoding: awake.status)) ?? .null])
+        default: .null
+        }
+    }
+
     /// Adds an event to the journal and sends it to every client subscribed to its topic.
-    private func publish(_ topic: EventTopic, key: String, kind: String, payload: JSONValue = .null) {
+    func publish(_ topic: EventTopic, key: String, kind: String, payload: JSONValue = .null) {
         let event = journal.append(topic: topic, key: key, kind: kind, payload: payload, at: Timestamp(Date()))
         guard let json = try? RPCCoding.encode(RPCNotification(method: RPCNotificationMethod.event.name, params: event))
         else { return }
@@ -733,7 +777,7 @@ package actor HostEngine {
         timer.cancel()
     }
 
-    private func reply(_ id: RequestID, _ result: some Codable & Sendable, on connection: FrameConnection) {
+    func reply(_ id: RequestID, _ result: some Codable & Sendable, on connection: FrameConnection) {
         do {
             try connection.sendRPC(try RPCCoding.encode(RPCSuccess(id: id, result: result)))
         } catch is HostError {
@@ -746,7 +790,7 @@ package actor HostEngine {
 
     /// Sends a failure; one that does not fit a frame or does not encode goes as `internal`, so the call
     /// never waits for ever.
-    private func send(_ failure: RPCFailure, on connection: FrameConnection) {
+    func send(_ failure: RPCFailure, on connection: FrameConnection) {
         let json: [UInt8]
         do {
             json = try RPCCoding.encode(failure)
