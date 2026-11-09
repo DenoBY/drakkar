@@ -74,10 +74,13 @@ final class CreationJob<Line: Encodable & Sendable>: Sendable {
     func follow(into stream: LiveStream) async {
         var position = Position()
         let encoder = RPCCoding.encoder
-        while !Task.isCancelled {
-            let (lines, isOver) = await next(after: &position)
+        while let (lines, isOver) = await next(after: &position) {
             for line in lines {
-                guard let encoded = try? encoder.encode(line) else { return }
+                guard let encoded = try? encoder.encode(line) else {
+                    // A line that does not encode would leave the client waiting for the outcome on an open stream.
+                    stream.finish()
+                    return
+                }
                 do {
                     try await stream.write(Array(encoded) + [UInt8(ascii: "\n")])
                 } catch {
@@ -92,20 +95,28 @@ final class CreationJob<Line: Encodable & Sendable>: Sendable {
     }
 
     /// Waits for lines the follower at `position` lacks and moves it past them.
-    private func next(after position: inout Position) async -> (lines: [Line], isOver: Bool) {
-        while true {
+    ///
+    /// - Returns: The lines, `nil` once the follower is cancelled: its wait ends then, not at the next line.
+    private func next(after position: inout Position) async -> (lines: [Line], isOver: Bool)? {
+        while !Task.isCancelled {
             if let update = state.withLock({ $0.update(after: &position) }) { return update }
             let current = position
-            await withCheckedContinuation { continuation in
-                let ready = state.withLock { state in
-                    var probe = current
-                    guard state.update(after: &probe) == nil else { return true }
-                    state.waiting.append(continuation)
-                    return false
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    let ready = state.withLock { state in
+                        var probe = current
+                        guard !Task.isCancelled, state.update(after: &probe) == nil else { return true }
+                        state.waiting.append(continuation)
+                        return false
+                    }
+                    if ready { continuation.resume() }
                 }
-                if ready { continuation.resume() }
+            } onCancel: {
+                // Every waiter wakes; the others find nothing new and wait again.
+                wake(state.withLock { $0.takeWaiting() })
             }
         }
+        return nil
     }
 
     private func wake(_ waiting: [CheckedContinuation<Void, Never>]) {
