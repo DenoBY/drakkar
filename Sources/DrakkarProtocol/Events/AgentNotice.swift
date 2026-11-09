@@ -68,12 +68,14 @@ extension HostClient {
     /// Follows what the host tells of its agents, from the start of its journal.
     ///
     /// A subscriber that fell behind goes on where it stopped; a journal that no longer holds that place gives the
-    /// last of each agent instead. A subscription the host fails is asked again from the same place after
-    /// `retryDelay`; only a host without the topic ends the following.
+    /// last of each agent instead. A subscription the host fails is asked again from the same place, after
+    /// `retryDelay` and twice as long each time it fails again, at most ``agentNoticesMaxRetryDelay``; only a host
+    /// without the topic ends the following. Troubles are told when the following starts failing and when it works
+    /// again, not at every attempt.
     ///
     /// - Parameters:
     ///   - host: The host the client connects to, whose journal it starts at.
-    ///   - retryDelay: How long to wait before asking again for a subscription that failed.
+    ///   - retryDelay: How long to wait before asking again for a subscription that failed the first time.
     /// - Returns: The deliveries in the host's order; the stream ends when the host has no such topic.
     package nonisolated func agentNotices(
         of host: HostID,
@@ -82,10 +84,17 @@ extension HostClient {
         let (stream, continuation) = AsyncStream.makeStream(of: AgentNoticeDelivery.self)
         let task = Task { [weak self] in
             var position = EventPosition(hostId: host, seq: 0)
+            var delay = retryDelay
+            var failing = false
             while !Task.isCancelled {
                 guard let self else { break }
                 do {
                     for try await delivery in await events([.agents], after: position) {
+                        if failing {
+                            failing = false
+                            delay = retryDelay
+                            continuation.yield(.trouble("Following the agents works again."))
+                        }
                         if let told = Self.agentDelivery(delivery) { continuation.yield(told) }
                         position = delivery.position
                     }
@@ -96,8 +105,12 @@ extension HostClient {
                     // The host keeps no such topic: nothing to ask again.
                     break
                 } catch {
-                    continuation.yield(.trouble("Following the agents failed, asked again: \(error)"))
-                    try? await Task.sleep(for: retryDelay)
+                    if !failing {
+                        failing = true
+                        continuation.yield(.trouble("Following the agents failed, asking again: \(error)"))
+                    }
+                    try? await Task.sleep(for: delay)
+                    delay = min(delay * 2, Self.agentNoticesMaxRetryDelay)
                 }
             }
             continuation.finish()
@@ -105,6 +118,9 @@ extension HostClient {
         continuation.onTermination = { _ in task.cancel() }
         return stream
     }
+
+    /// The longest wait before asking again for the agents' notices.
+    package static let agentNoticesMaxRetryDelay: Duration = .seconds(30)
 
     /// What one delivery of the `agents` topic tells, `nil` for a snapshot of another topic.
     private static func agentDelivery(_ delivery: EventDelivery) -> AgentNoticeDelivery? {

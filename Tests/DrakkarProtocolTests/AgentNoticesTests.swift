@@ -47,7 +47,7 @@ struct AgentNoticesTests {
         #expect(event.paneID == "pane-1")
     }
 
-    @Test("A subscription the host fails is asked again after a pause, from where it was; one it has no topic for ends")
+    @Test("A failed subscription is asked again from its place after growing pauses, told on change; no topic ends it")
     func failedSubscriptionIsAskedAgain() async throws {
         let host = TestHost()
         let client = try await connected(to: host)
@@ -58,12 +58,17 @@ struct AgentNoticesTests {
             Issue.record("no trouble for the failed subscription")
             return
         }
+        // Asked again after 50, 100 and 200 ms meanwhile, and told once.
+        try await Task.sleep(for: .milliseconds(400))
         await host.setSubscribeError(nil)
         var told: [String] = []
+        var troubles: [String] = []
         while told.isEmpty, let delivery = await deliveries.next() {
             if case .notice(.event(let event)) = delivery { told.append(event.paneID ?? "") }
+            if case .trouble(let trouble) = delivery { troubles.append(trouble) }
         }
         #expect(told == ["pane-1"])
+        #expect(troubles == ["Following the agents works again."])
 
         let other = TestHost()
         await other.setSubscribeError(.versionMismatch)
