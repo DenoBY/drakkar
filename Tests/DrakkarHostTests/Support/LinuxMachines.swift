@@ -28,6 +28,15 @@ struct LinuxMachine: Sendable, CustomStringConvertible {
         try await runToEnd(shell + [line], environment: environment)
     }
 
+    /// The machine's disk: a container's through its shell, this machine's own on Linux.
+    var disk: any TestDisk {
+        #if os(macOS)
+            MachineDisk(machine: self)
+        #else
+            LocalDisk()
+        #endif
+    }
+
     /// Opens `drakkar-host proxy --stdio`, run by a shell command line that `prefix` starts.
     func proxy(after prefix: String = "") throws -> ProcessTransport {
         try ProcessTransport(shell + [prefix + "exec '\(hostProgram)' proxy --stdio"], environment: environment)
@@ -166,6 +175,10 @@ enum LinuxFixture {
                 try Data("\(hostID.rawValue)\n\(machineID())\n".utf8).write(to: state.appending(path: "host-id"))
                 var environment = ProcessInfo.processInfo.environment
                 environment["HOME"] = home.path
+                // The host's git commits with the tests' identity, as the images give every home.
+                for (name, value) in TestProcesses.environment where name.hasPrefix("GIT_") {
+                    environment[name] = value
+                }
                 let build = try build(from: try await runToEnd([program, "version"], environment: environment))
                 let machine = LinuxMachine(
                     name: "local",

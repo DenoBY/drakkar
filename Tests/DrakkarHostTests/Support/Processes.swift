@@ -16,9 +16,14 @@ struct ProgramResult: Sendable {
 /// - Parameters:
 ///   - arguments: The program, then its arguments.
 ///   - environment: The program's environment; `nil` for this process's.
+///   - input: What the program reads on stdin; nothing by default.
 /// - Returns: How it ended and what it printed.
 /// - Throws: When the program cannot be started.
-func runToEnd(_ arguments: [String], environment: [String: String]? = nil) async throws -> ProgramResult {
+func runToEnd(
+    _ arguments: [String],
+    environment: [String: String]? = nil,
+    input: Data? = nil
+) async throws -> ProgramResult {
     let folder = FileManager.default.temporaryDirectory.appending(path: "drakkar-run-" + UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -36,7 +41,13 @@ func runToEnd(_ arguments: [String], environment: [String: String]? = nil) async
     process.executableURL = URL(filePath: arguments[0])
     process.arguments = Array(arguments.dropFirst())
     if let environment { process.environment = environment }
-    process.standardInput = FileHandle.nullDevice
+    if let input {
+        let inputFile = folder.appending(path: "in")
+        try input.write(to: inputFile)
+        process.standardInput = try FileHandle(forReadingFrom: inputFile)
+    } else {
+        process.standardInput = FileHandle.nullDevice
+    }
     process.standardOutput = output
     process.standardError = errors
     let status: Int32 = try await withCheckedThrowingContinuation { continuation in
