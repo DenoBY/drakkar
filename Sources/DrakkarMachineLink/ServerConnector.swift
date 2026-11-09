@@ -239,12 +239,13 @@ package final class ServerConnector: ServerConnecting {
         pending = nil
     }
 
-    /// The key's type and fingerprint in ssh's host key question: `ED25519 key fingerprint is SHA256:…`.
+    /// The key's type and fingerprint in ssh's host key question: `ED25519 key fingerprint is SHA256:…`, or
+    /// `… is: SHA256:…` as OpenSSH 9.8 and later print it.
     package static func hostKey(in text: String) -> (type: String, fingerprint: String) {
         for line in text.split(whereSeparator: \.isNewline) {
-            guard let range = line.firstRange(of: " key fingerprint is ") else { continue }
+            guard let range = line.firstRange(of: " key fingerprint is") else { continue }
             let type = line[..<range.lowerBound].split(separator: " ").last.map(String.init) ?? ""
-            let fingerprint = line[range.upperBound...].trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+            let fingerprint = line[range.upperBound...].trimmingCharacters(in: CharacterSet(charactersIn: ":. "))
             return (type, fingerprint)
         }
         return ("", text)

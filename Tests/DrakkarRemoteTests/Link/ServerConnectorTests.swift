@@ -146,9 +146,12 @@ struct ServerConnectorTests {
         )
         #expect(configured.host == "dev-4" && configured.user == nil && configured.port == nil)
         #expect(configured.identityFile == "/k")
-        #expect(
-            ServerConnector.hostKey(in: Self.hostKeyQuestion.text) == ("ED25519", "SHA256:k3Yx9")
-        )
+        #expect(ServerConnector.hostKey(in: Self.hostKeyQuestion.text) == ("ED25519", "SHA256:k3Yx9"))
+        // OpenSSH 9.8 and later.
+        let newer =
+            "The authenticity of host '[127.0.0.1]:41009' can't be established.\n"
+            + "ED25519 key fingerprint is: SHA256:UZrk/yPU\nThis key is not known by any other names."
+        #expect(ServerConnector.hostKey(in: newer) == ("ED25519", "SHA256:UZrk/yPU"))
     }
 }
 
