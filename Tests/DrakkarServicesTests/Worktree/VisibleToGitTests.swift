@@ -12,7 +12,7 @@ struct VisibleToGitTests {
     private let tools = LocalWorkspaceFileTools(
         runner: TempRepository.runner,
         git: TempRepository.client,
-        settings: WorkspaceSettingsDisk(log: SilentLog())
+        settings: WorkspaceSettingsDisk(log: SilentLog(), git: TempRepository.client)
     )
 
     /// A repository that ignores `CLAUDE.md` and commits `AGENTS.md` and `.claude/settings.json`.

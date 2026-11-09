@@ -164,6 +164,40 @@ package protocol WorkspaceSettingsStore: Sendable {
     ///
     /// - Throws: When the machine cannot be asked.
     func drakkarFolderFiles(in project: URL) async throws -> [String]
+
+    /// Returns the usual heavy untracked folders and files (`vendor`, `node_modules`, `.env`, `.venv`) of the main
+    /// checkout that git ignores and `copy` does not name, with their sizes when counted in time.
+    ///
+    /// - Parameters:
+    ///   - project: Root of the main checkout.
+    ///   - copy: The project's copy list.
+    /// - Returns: The entries in that order; none when git cannot tell.
+    /// - Throws: When the machine cannot be asked.
+    func notCopied(in project: URL, copy: [String]) async throws -> [NotCopiedEntry]
+
+    /// Returns those of `paths`, relative to the project, that its main checkout has and git neither tracks nor
+    /// ignores.
+    ///
+    /// A folder with any tracked file counts as tracked. When git cannot tell, none is.
+    ///
+    /// - Throws: When the machine cannot be asked.
+    func visibleToGit(_ paths: [String], in project: URL) async throws -> Set<String>
+}
+
+/// A folder or file of the main checkout a new workspace does not get: git ignores it and the copy
+/// list does not name it.
+package struct NotCopiedEntry: Sendable, Hashable, Codable {
+    /// The name as it is on disk, such as `Vendor`.
+    package var name: String
+    package var isFolder: Bool
+    /// The size of its files, `nil` when they could not be counted in time.
+    package var bytes: Int64?
+
+    package init(name: String, isFolder: Bool, bytes: Int64?) {
+        self.name = name
+        self.isFolder = isFolder
+        self.bytes = bytes
+    }
 }
 
 /// An edit of a repository's `info/exclude`.

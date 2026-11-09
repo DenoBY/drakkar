@@ -73,6 +73,15 @@ package struct HostWorkspaceSettings: WorkspaceSettingsStore {
         }
     }
 
+    package func notCopied(in project: URL, copy: [String]) async throws -> [NotCopiedEntry] {
+        try await value(.notCopied(project: project, copy: copy))
+    }
+
+    package func visibleToGit(_ paths: [String], in project: URL) async throws -> Set<String> {
+        let visible: [String] = try await value(.visibleToGit(project: project, paths: paths))
+        return Set(visible)
+    }
+
     /// Makes a call whose answer is in the RPC response; a change runs to its end on the host, so its outcome is
     /// waited for too, whatever the caller does.
     private func value<Result: Codable & Sendable>(_ call: WorkspaceCall) async throws -> Result {

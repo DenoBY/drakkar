@@ -2,22 +2,6 @@ import DrakkarModel
 import Foundation
 import os
 
-/// A folder or file of the main checkout a new workspace does not get: git ignores it and the copy
-/// list does not name it.
-package struct NotCopiedEntry: Sendable, Hashable {
-    /// The name as it is on disk, such as `Vendor`.
-    package var name: String
-    package var isFolder: Bool
-    /// The size of its files, `nil` when they could not be counted in time.
-    package var bytes: Int64?
-
-    package init(name: String, isFolder: Bool, bytes: Int64?) {
-        self.name = name
-        self.isFolder = isFolder
-        self.bytes = bytes
-    }
-}
-
 /// An agent's copy to give the project's synced and copied files, from the workspace the copy was made from.
 package struct AgentCopyFiles: Sendable, Hashable {
     /// The copy Drakkar's `worktree-create` hook made.
@@ -132,33 +116,27 @@ package protocol WorkspaceFileTools: Sendable {
     func copyIntoAgentCopy(_ request: AgentCopyFiles) async throws -> CopiedFiles
 }
 
-/// ``WorkspaceFileTools`` on the local disk, with git.
+/// ``WorkspaceFileTools`` with the project's git and its machine's files of workspace settings.
 package struct LocalWorkspaceFileTools: WorkspaceFileTools {
-    /// The names looked for at the project's root, matched without case.
-    static let candidates = ["vendor", "node_modules", ".env", ".venv"]
-
     private static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
 
     private let copier: WorkspaceCopier
     private let runner: any ProcessRunner
     private let git: any GitClient
-    /// The files of the projects' workspace settings on their machine: `info/exclude` and `.drakkar/workspace/`.
+    /// The files of the projects' workspace settings on their machine: `info/exclude`, `.drakkar/workspace/` and what
+    /// the main checkout holds that git sees or new workspaces miss.
     private let settings: any WorkspaceSettingsStore
-    /// How long counting the sizes of ``notCopied(in:copy:)`` may take in all.
-    private let sizeBudget: Duration
 
     package init(
         runner: any ProcessRunner,
         git: any GitClient,
         settings: any WorkspaceSettingsStore,
-        sizeBudget: Duration = .seconds(2),
         agents: AgentRegistry = AgentAdapters.registry
     ) {
         copier = WorkspaceCopier(git: git, agents: agents)
         self.runner = runner
         self.git = git
         self.settings = settings
-        self.sizeBudget = sizeBudget
     }
 
     package func ignoredPaths(_ paths: [String], in project: URL) async -> Set<String> {
@@ -172,18 +150,11 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
         }
     }
 
-    @concurrent
     package func visibleToGit(_ paths: [String], in project: URL) async -> Set<String> {
-        let present = Set(paths.filter { !$0.isEmpty && Self.exists($0, in: project) })
-        guard !present.isEmpty else { return [] }
         do {
-            let ignored = try await copier.ignored(present.sorted(), in: project)
-            let candidates = present.subtracting(ignored).sorted()
-            guard !candidates.isEmpty else { return [] }
-            let tracked = try await trackedFiles(in: candidates, of: project)
-            return Set(candidates.filter { path in !tracked.contains { $0 == path || $0.hasPrefix(path + "/") } })
+            return try await settings.visibleToGit(paths, in: project)
         } catch {
-            Self.log.error("Cannot tell what git sees: \(String(describing: error), privacy: .private)")
+            Self.log.error("Cannot ask what git sees: \(String(describing: error), privacy: .private)")
             return []
         }
     }
@@ -222,19 +193,12 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
     }
 
     package func notCopied(in project: URL, copy: [String]) async -> [NotCopiedEntry] {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: project.path(percentEncoded: false))) ?? []
-        let found = Self.candidates.flatMap { candidate in names.filter { $0.lowercased() == candidate } }
-        guard !found.isEmpty else { return [] }
-        let missing: [String]
         do {
-            let ignored = try await copier.ignored(found, in: project)
-            let covered = Set(copy.isEmpty ? [] : try await copier.matchingUntracked(copy, in: project))
-            missing = found.filter { ignored.contains($0) && !covered.contains($0) && !covered.contains($0 + "/") }
+            return try await settings.notCopied(in: project, copy: copy)
         } catch {
-            Self.log.error("Cannot tell what new workspaces miss: \(String(describing: error), privacy: .private)")
+            Self.log.error("Cannot ask what new workspaces miss: \(String(describing: error), privacy: .private)")
             return []
         }
-        return await Self.measure(missing, in: project, budget: sizeBudget)
     }
 
     package func drakkarFolder(in project: URL) async -> DrakkarFolderFiles {
@@ -352,38 +316,5 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
     private static func exists(_ relative: String, in project: URL) -> Bool {
         var info = stat()
         return lstat(project.appending(path: relative).path(percentEncoded: false), &info) == 0
-    }
-
-    /// Counts the sizes of `names`; the ones not counted when `budget` runs out have none.
-    @concurrent
-    private static func measure(_ names: [String], in project: URL, budget: Duration) async -> [NotCopiedEntry] {
-        let deadline = ContinuousClock.now + budget
-        return names.map { name in
-            let path = project.appending(path: name).path(percentEncoded: false)
-            var info = stat()
-            let isFolder = lstat(path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFDIR
-            return NotCopiedEntry(name: name, isFolder: isFolder, bytes: size(of: path, until: deadline))
-        }
-    }
-
-    /// Adds up the sizes of the files at and under `path` without following links; `nil` past `deadline`.
-    private static func size(of path: String, until deadline: ContinuousClock.Instant) -> Int64? {
-        var total: Int64 = 0
-        var pending = [path]
-        while let next = pending.popLast() {
-            guard ContinuousClock.now < deadline, !Task.isCancelled else { return nil }
-            var info = stat()
-            guard lstat(next, &info) == 0 else { continue }
-            switch info.st_mode & S_IFMT {
-            case S_IFDIR:
-                let names = (try? FileManager.default.contentsOfDirectory(atPath: next)) ?? []
-                pending += names.map { next + "/" + $0 }
-            case S_IFREG:
-                total += Int64(info.st_size)
-            default:
-                break
-            }
-        }
-        return total
     }
 }

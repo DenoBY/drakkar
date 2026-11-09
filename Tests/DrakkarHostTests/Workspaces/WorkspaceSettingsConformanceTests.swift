@@ -104,4 +104,28 @@ extension HostConformanceTests {
             ]
         )
     }
+
+    @Test(arguments: HostKind.allCases)
+    func whatGitSeesAndNewWorkspacesMissAreToldByTheHost(kind: HostKind) async throws {
+        try #require(TempRepository.gitAvailable)
+        let host = kind.start()
+        let client = client(of: host)
+        try await client.connect(over: try await host.connect())
+        let settings = HostWorkspaceSettings(client: client)
+        let repo = try await TempRepository()
+        try repo.write(".gitignore", "vendor/\nnode_modules/\nCLAUDE.md\n")
+        try repo.write("AGENTS.md", "agents\n")
+        try await repo.commitAll("init")
+        try repo.write("vendor/a.txt", String(repeating: "a", count: 100))
+        try repo.write("node_modules/pkg/index.js", "x")
+        try repo.write("CLAUDE.md", "rules\n")
+        try repo.write("CLAUDE.local.md", "mine\n")
+
+        let missed = try await settings.notCopied(in: repo.url, copy: ["node_modules/"])
+        #expect(missed == [NotCopiedEntry(name: "vendor", isFolder: true, bytes: 100)])
+        #expect(
+            try await settings.visibleToGit(["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "gone.md"], in: repo.url)
+                == ["CLAUDE.local.md"]
+        )
+    }
 }

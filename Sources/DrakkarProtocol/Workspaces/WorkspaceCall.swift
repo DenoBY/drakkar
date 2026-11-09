@@ -23,6 +23,11 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     case copyMatches(project: URL, patterns: [String])
     /// The files under a project's `.drakkar/workspace/`; the answer is on a stream.
     case drakkarFolderFiles(project: URL)
+    /// The usual heavy folders and files of a main checkout new workspaces miss; the answer is the
+    /// ``NotCopiedEntry`` list.
+    case notCopied(project: URL, copy: [String])
+    /// Which of the paths a main checkout has that git neither tracks nor ignores; the answer is a `[String]`.
+    case visibleToGit(project: URL, paths: [String])
     /// Where a project's workspaces live (``WorktreeLayout``); the host counts the project's blocks of ports from
     /// then on.
     case layout(project: URL, root: URL?, legacyFolder: String, isRepository: Bool)
@@ -134,6 +139,8 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
         case .excludeEdit: "workspace.exclude.edit"
         case .copyMatches: "workspace.copyMatches"
         case .drakkarFolderFiles: "workspace.drakkarFolder.files"
+        case .notCopied: "workspace.notCopied"
+        case .visibleToGit: "workspace.visibleToGit"
         case .layout: "workspace.layout"
         case .nextFreeName: "workspace.nextFreeName"
         case .nextFreeGroupName: "workspace.nextFreeGroupName"
@@ -186,7 +193,7 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
             .removeGroupCopyFolderIfOnlyLinks, .agentFilesCheck, .agentFilesCarry, .agentFilesResolve, .agentFilesJoin,
             .agentFilesResolveForMerge:
             true
-        case .settingsGet, .excludeGet, .copyMatches, .drakkarFolderFiles, .layout, .nextFreeName, .nextFreeGroupName,
+        case .settingsGet, .excludeGet, .copyMatches, .drakkarFolderFiles, .notCopied, .visibleToGit, .layout, .nextFreeName, .nextFreeGroupName,
             .holdsCopiedDrakkarFolder, .runsLoad, .trashed, .rootLinks, .groupFolderEntries, .unchangedRootCopies,
             .groupCopyProjects, .agentFilesRecord, .agentFilesSummary, .agentFilesCopyChanges, .agentFilesVersions,
             .refusedRootCopies:

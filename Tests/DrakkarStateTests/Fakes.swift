@@ -1089,7 +1089,7 @@ struct Harness {
                     ?? LocalWorkspaceFileTools(
                         runner: SystemProcessRunner(),
                         git: CLIGitClient(runner: SystemProcessRunner()),
-                        settings: WorkspaceSettingsDisk(log: SilentLog())
+                        settings: WorkspaceSettingsDisk(log: SilentLog(), git: CLIGitClient(runner: SystemProcessRunner()))
                     ),
                 asksFirstWorkspaceSetup: asksFirstWorkspaceSetup,
                 supportFolder: supportFolder,

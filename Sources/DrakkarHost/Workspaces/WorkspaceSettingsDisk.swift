@@ -16,7 +16,11 @@ import DrakkarModel
 /// The files of the projects' workspace settings on the host's disk: `.drakkar/workspace/workspace.json`, the
 /// agents' copy-list files and the scripts beside them.
 package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
-    private let log: any HostLog
+    let log: any HostLog
+    /// The machine's git, which tells what the main checkout's files are to it; `nil` tells nothing.
+    let git: (any GitClient)?
+    /// How long counting the sizes of ``notCopied(in:copy:)`` may take in all.
+    let sizeBudget: Duration
     /// Lets one write of `workspace.json` read, compare and write at a time, in the order they asked.
     ///
     /// Two writes that read the same bytes would otherwise both pass the compare, and the later one would wipe out
@@ -25,9 +29,15 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
 
     /// Reads and writes the files on this machine's disk.
     ///
-    /// - Parameter log: Where a `workspace.json` that is no JSON object is told of.
-    package init(log: any HostLog) {
+    /// - Parameters:
+    ///   - log: Where a `workspace.json` that is no JSON object is told of, and a git that cannot tell.
+    ///   - git: The machine's git, for what the main checkout's files are to it; without one no file is visible to
+    ///     git and none missed by new workspaces.
+    ///   - sizeBudget: How long counting the sizes of what new workspaces miss may take in all.
+    package init(log: any HostLog, git: (any GitClient)? = nil, sizeBudget: Duration = .seconds(2)) {
         self.log = log
+        self.git = git
+        self.sizeBudget = sizeBudget
     }
 
     @concurrent

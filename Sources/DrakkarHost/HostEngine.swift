@@ -97,7 +97,7 @@ package actor HostEngine {
                 watches: Watches()
             ),
             WorkspaceService(
-                settings: WorkspaceSettingsDisk(log: platform.log),
+                settings: WorkspaceSettingsDisk(log: platform.log, git: git),
                 maker: DiskWorkspaceMaker(
                     platform: platform,
                     agents: agents,

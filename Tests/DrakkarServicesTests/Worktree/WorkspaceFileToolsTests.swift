@@ -10,7 +10,7 @@ struct WorkspaceFileToolsTests {
     private let tools = LocalWorkspaceFileTools(
         runner: TempRepository.runner,
         git: TempRepository.client,
-        settings: WorkspaceSettingsDisk(log: SilentLog())
+        settings: WorkspaceSettingsDisk(log: SilentLog(), git: TempRepository.client)
     )
 
     /// A repository that ignores the usual heavy folders, with `Vendor/` (150 bytes and a link out),
@@ -115,8 +115,7 @@ struct WorkspaceFileToolsTests {
         let hurried = LocalWorkspaceFileTools(
             runner: TempRepository.runner,
             git: TempRepository.client,
-            settings: WorkspaceSettingsDisk(log: SilentLog()),
-            sizeBudget: .zero
+            settings: WorkspaceSettingsDisk(log: SilentLog(), git: TempRepository.client, sizeBudget: .zero)
         )
         let missed = await hurried.notCopied(in: repo.url, copy: [])
         #expect(missed.map(\.name) == ["Vendor", "node_modules", ".env"])

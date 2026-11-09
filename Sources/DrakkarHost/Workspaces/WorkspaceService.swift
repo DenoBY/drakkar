@@ -26,7 +26,8 @@ struct WorkspaceService: CallService {
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "params of another method")
         }
         switch request {
-        case .settingsGet, .settingsSave, .excludeGet, .excludeEdit, .copyMatches, .drakkarFolderFiles:
+        case .settingsGet, .settingsSave, .excludeGet, .excludeEdit, .copyMatches, .drakkarFolderFiles, .notCopied,
+            .visibleToGit:
             return try await files(request, call: call)
         case .create(let project, let layout, let options, let preferences):
             return create(options, in: project, layout: layout, preferences: preferences)
@@ -273,10 +274,22 @@ struct WorkspaceService: CallService {
                 throw HostError.workspaceFiles(error)
             }
             return .value(Empty())
+        default:
+            return try await checkout(request)
+        }
+    }
+
+    /// Answers a call that reads what a project's main checkout holds for its workspace settings.
+    private func checkout(_ request: WorkspaceCall) async throws -> CallReply {
+        switch request {
         case .copyMatches(let project, let patterns):
             return .value(await settings.copyMatches(patterns, in: project))
         case .drakkarFolderFiles(let project):
             return .streamed(await settings.drakkarFolderFiles(in: project))
+        case .notCopied(let project, let copy):
+            return .value(await settings.notCopied(in: project, copy: copy))
+        case .visibleToGit(let project, let paths):
+            return .value(await settings.visibleToGit(paths, in: project).sorted())
         default:
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the files")
         }
@@ -285,9 +298,10 @@ struct WorkspaceService: CallService {
     /// Answers a call that reads or changes what the maker owns, but the creation of one workspace.
     private func make(_ request: WorkspaceCall) async throws -> CallReply {
         switch request {
-        case .settingsGet, .settingsSave, .excludeGet, .excludeEdit, .copyMatches, .drakkarFolderFiles, .create,
-            .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .holdsCopiedDrakkarFolder,
-            .removeCopiedDrakkarFolder, .runsLoad, .runsChange, .remove, .restore, .purge, .trashed, .unlinkRootFiles,
+        case .settingsGet, .settingsSave, .excludeGet, .excludeEdit, .copyMatches, .drakkarFolderFiles, .notCopied,
+            .visibleToGit, .create, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript,
+            .holdsCopiedDrakkarFolder, .removeCopiedDrakkarFolder, .runsLoad, .runsChange, .remove, .restore, .purge,
+            .trashed, .unlinkRootFiles,
             .rootLinks, .provideRootFiles, .linkRootFiles, .refusedRootCopies, .groupFolderEntries,
             .unchangedRootCopies, .removeOwnRootCopies, .removeGroupFolderIfEmpty,
             .groupCopyProjects, .removeGroupCopyFolderIfOnlyLinks, .agentFilesRecord, .agentFilesCheck,
