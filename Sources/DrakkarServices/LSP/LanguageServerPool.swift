@@ -29,6 +29,10 @@ package protocol LanguageServerProvider: Sendable {
 /// Servers keyed by (language, project root), the way Neovim keys them by `name` and `root_dir`:
 /// files of one project share a server, and a monorepo with two `composer.json` gets one per
 /// subproject unless the registry says `rootsMode: git`.
+///
+/// The servers run on the project's machine, this Mac's host or a server's, the same way (`lsp.*`): it finds their
+/// programs and project roots on its disk, and the repository's `lsp.json` is read there too; the user's `lsp.json`
+/// is this Mac's.
 package actor LanguageServerPool: LanguageServerProvider {
     /// Running servers kept at once; starting another stops the least recently used.
     package static let maximumServers = 4
@@ -37,6 +41,12 @@ package actor LanguageServerPool: LanguageServerProvider {
     private let sink: AsyncStream<LanguageServerEvent>.Continuation
     private let repositoryRoot: String
     private let locator: LanguageServerLocator
+    private let machine: any LanguageServerMachine
+    private let files: any ProjectFiles
+    /// The name of a server the project is on, for the words of a missing program; `nil` on this Mac.
+    private let machineName: String?
+    /// Where the machine keeps what servers need, asked once.
+    private var surroundings: LanguageServerSearch?
     /// The folders of the repository that hold worktrees, which servers with an exclude setting skip.
     private let worktreeFolders: [String]
     private var live: [LanguageServerKey: LanguageServer] = [:]
@@ -55,34 +65,44 @@ package actor LanguageServerPool: LanguageServerProvider {
     /// Makes an empty pool for a repository.
     ///
     /// - Parameters:
-    ///   - repositoryRoot: The git root; project roots are searched below it.
-    ///   - locator: File-system lookups, `LanguageServerLocator.standard()` in the app.
+    ///   - repositoryRoot: The git root on its machine; project roots are searched below it.
+    ///   - locator: The user's `lsp.json` and environment, `LanguageServerLocator.standard()` in the app.
+    ///   - machine: The machine the repository is on, which runs its servers.
+    ///   - files: The files of that machine, where the repository's `lsp.json` is read.
+    ///   - machineName: The name of a server the repository is on; `nil` for this Mac.
     ///   - agents: The agents whose copy folders servers skip.
     package init(
         repositoryRoot: String,
         locator: LanguageServerLocator,
+        machine: any LanguageServerMachine,
+        files: any ProjectFiles,
+        machineName: String? = nil,
         agents: AgentRegistry = AgentAdapters.registry
     ) {
         self.repositoryRoot = (repositoryRoot as NSString).standardizingPath
         self.locator = locator
+        self.machine = machine
+        self.files = files
+        self.machineName = machineName
         worktreeFolders = WorktreeExcludes.folders(agents: agents)
         (events, sink) = AsyncStream.makeStream(of: LanguageServerEvent.self)
     }
 
-    package func language(forFile path: String, firstLine: String) -> String? {
-        registry().language(forPath: path, firstLine: firstLine)
+    package func language(forFile path: String, firstLine: String) async -> String? {
+        await registry().language(forPath: path, firstLine: firstLine)
     }
 
-    package func availability(forFile path: String, firstLine: String) -> LanguageServerAvailability {
-        guard let resolved = try? resolve(path, firstLine: firstLine) else { return .unsupported }
-        guard let executable = locator.executable(named: resolved.spec.command[0]) else {
-            return .notInstalled(language: resolved.spec.language, message: resolved.spec.notInstalledMessage)
+    package func availability(forFile path: String, firstLine: String) async -> LanguageServerAvailability {
+        guard let resolved = try? await resolve(path, firstLine: firstLine) else { return .unsupported }
+        let program = resolved.spec.command[0]
+        guard let executable = try? await machine.find([program]).programs[program] else {
+            return .notInstalled(language: resolved.spec.language, message: missingMessage(resolved.spec))
         }
         return .available(language: resolved.spec.language, executable: executable)
     }
 
     package func session(forFile path: String, firstLine: String) async throws -> any LanguageServerSession {
-        let (key, spec) = try resolve(path, firstLine: firstLine)
+        let (key, spec) = try await resolve(path, firstLine: firstLine)
         if let server = live[key] {
             if await server.isAlive() {
                 markUsed(key)
@@ -101,15 +121,20 @@ package actor LanguageServerPool: LanguageServerProvider {
         if let server = live[key] {
             return server
         }
-        guard let executable = locator.executable(named: spec.command[0]) else {
-            sink.yield(.state(key, .notInstalled(message: spec.notInstalledMessage)))
-            throw LSPError.notInstalled(spec.notInstalledMessage)
-        }
-        let environment = locator.serverEnvironment(extra: spec.env)
+        // No await from the checks above to here: a second request for the key waits for this start.
         serials += 1
         let server = LanguageServer(spec: spec, root: key.root, serial: serials) { [sink] event in sink.yield(event) }
-        let start = Task {
-            try await server.start(executable: executable, environment: environment)
+        let machine = machine
+        let missing = missingMessage(spec)
+        let start = Task { [sink] in
+            let program = spec.command[0]
+            // Asked at each start: a host that started again has another process.
+            let found = try await machine.find([program])
+            guard let executable = found.programs[program] else {
+                sink.yield(.state(key, .notInstalled(message: missing)))
+                throw LSPError.notInstalled(missing)
+            }
+            try await server.start(on: machine, executable: executable, processId: found.processId)
             return server
         }
         starting[key] = start
@@ -129,7 +154,7 @@ package actor LanguageServerPool: LanguageServerProvider {
     }
 
     package func runningSession(forFile path: String, firstLine: String) async -> (any LanguageServerSession)? {
-        guard let (key, _) = try? resolve(path, firstLine: firstLine), let server = live[key] else { return nil }
+        guard let (key, _) = try? await resolve(path, firstLine: firstLine), let server = live[key] else { return nil }
         return await server.isAlive() ? server : nil
     }
 
@@ -146,28 +171,38 @@ package actor LanguageServerPool: LanguageServerProvider {
 
     // MARK: - Resolution
 
-    private func resolve(_ path: String, firstLine: String) throws -> (key: LanguageServerKey, spec: LanguageServerSpec)
-    {
-        let registry = registry()
+    /// The words of a missing program: on this Mac, how to install it; on a server, where it is looked for.
+    private func missingMessage(_ spec: LanguageServerSpec) -> String {
+        guard let machineName else { return spec.notInstalledMessage }
+        return spec.notFoundMessage(on: machineName)
+    }
+
+    private func resolve(_ path: String, firstLine: String) async throws -> (
+        key: LanguageServerKey, spec: LanguageServerSpec
+    ) {
+        let registry = await registry()
         let file = path.hasPrefix("/") ? path : repositoryRoot + "/" + path
         let name = (path as NSString).lastPathComponent
         let ext = (name as NSString).pathExtension
         let noServer = LSPError.noServer("no language server configured for \(ext.isEmpty ? name : "." + ext)")
-        guard let language = registry.language(forPath: file, firstLine: firstLine),
+        guard let language = registry.language(forPath: file, firstLine: firstLine) else { throw noServer }
+        let search = try await machineSurroundings()
+        let environment = locator.environment
+        guard
             let probe = registry.spec(
                 for: language,
-                placeholders: locator.placeholders(language: language, root: repositoryRoot),
+                placeholders: search.placeholders(language: language, root: repositoryRoot, environment: environment),
                 worktreeFolders: worktreeFolders
             )
         else { throw noServer }
-        let root = locator.projectRoot(for: file, spec: probe, repositoryRoot: repositoryRoot)
+        let root = try await projectRoot(for: file, spec: probe)
         // The spec is rebuilt for the found root: `${CACHE}` and `${ROOT}` are expanded in it, and
         // with the repository root two subprojects would share one index between two processes.
         guard root != repositoryRoot else { return (LanguageServerKey(language: language, root: root), probe) }
         guard
             let spec = registry.spec(
                 for: language,
-                placeholders: locator.placeholders(language: language, root: root),
+                placeholders: search.placeholders(language: language, root: root, environment: environment),
                 worktreeFolders: worktreeFolders
             )
         else {
@@ -176,9 +211,29 @@ package actor LanguageServerPool: LanguageServerProvider {
         return (LanguageServerKey(language: language, root: root), spec)
     }
 
-    private func registry() -> LanguageServerRegistry {
-        let user = configFile(at: locator.userConfigPath, inRepository: false)
-        let repository = configFile(
+    /// The machine's home and caches, asked once: they do not change for the machine's user.
+    private func machineSurroundings() async throws -> LanguageServerSearch {
+        if let surroundings { return surroundings }
+        let found = try await machine.find([])
+        surroundings = found
+        return found
+    }
+
+    /// The project root for a file on the machine: the nearest folder above it with a root marker, never above
+    /// the repository root; a file of an installed dependency (`vendor/`, `node_modules/`) belongs to the project that
+    /// installed it.
+    private func projectRoot(for file: String, spec: LanguageServerSpec) async throws -> String {
+        guard spec.rootsMode == .nearest, !spec.roots.isEmpty else { return repositoryRoot }
+        return try await machine.projectRoot(
+            of: (file as NSString).standardizingPath,
+            repositoryRoot: repositoryRoot,
+            markers: spec.roots
+        )
+    }
+
+    private func registry() async -> LanguageServerRegistry {
+        let user = await configFile(at: locator.userConfigPath, inRepository: false)
+        let repository = await configFile(
             at: repositoryRoot + "/" + LanguageServerLocator.projectConfigPath,
             inRepository: true
         )
@@ -187,19 +242,25 @@ package actor LanguageServerPool: LanguageServerProvider {
 
     /// Reads a config level, re-reading only when the file changed; a broken file is skipped and logged.
     ///
-    /// A file inside the repository loses the fields that decide what runs; see
-    /// `LanguageServerConfigFile.restrictedToRepository()`.
-    private func configFile(at path: String, inRepository: Bool) -> LanguageServerConfigFile? {
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
-            let modified = attributes[.modificationDate] as? Date
-        else {
+    /// The user's file is this Mac's, the repository's is on its machine. A file inside the repository loses the
+    /// fields that decide what runs; see `LanguageServerConfigFile.restrictedToRepository()`.
+    private func configFile(at path: String, inRepository: Bool) async -> LanguageServerConfigFile? {
+        let url = URL(filePath: path)
+        let modified: Date?
+        if inRepository {
+            modified = try? await files.modificationDate(of: url)
+        } else {
+            modified = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
+        }
+        guard let modified else {
             configCache[path] = nil
             return nil
         }
         if let cached = configCache[path], cached.modified == modified { return cached.file }
         var file: LanguageServerConfigFile?
         do {
-            file = try LanguageServerConfigFile(data: Data(contentsOf: URL(filePath: path)))
+            let data = inRepository ? try await files.read(url) : try Data(contentsOf: url)
+            file = try LanguageServerConfigFile(data: data)
             if inRepository, let parsed = file {
                 let restricted = parsed.restrictedToRepository()
                 file = restricted.file

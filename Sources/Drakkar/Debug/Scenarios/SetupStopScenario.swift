@@ -24,7 +24,7 @@ enum SetupStopScenario {
             "Sources/DrakkarServices/Worktree/GitWorktreeManager.swift",
             "Sources/DrakkarHost/Workspaces/DiskWorkspaceMaker+Scripts.swift",
             "Sources/DrakkarHost/Workspaces/ScriptRuns.swift",
-            "Sources/DrakkarHost/Workspaces/CommandOutputTail.swift",
+            "Sources/DrakkarModel/Process/CommandOutputTail.swift",
             "Sources/DrakkarProtocol/Workspaces/HostWorkspaceMaker+Scripts.swift",
             "Sources/DrakkarUI/WorkspaceSettings/SetupAssistant.swift",
             "Sources/DrakkarState/Project/ProjectStore+SetupFix.swift",

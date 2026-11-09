@@ -6,9 +6,9 @@
 
 /// The end of what a setup or teardown prints to one stream, at most ``lines`` lines and ``bytes``
 /// bytes: a setup that never ends, such as `npm run dev`, must not grow memory for hours.
-struct CommandOutputTail {
-    static let lines = 1000
-    static let bytes = 256 * 1024
+public struct CommandOutputTail: Sendable {
+    public static let lines = 1000
+    public static let bytes = 256 * 1024
     /// How far past the limits the buffer grows before it is cut: each cut copies what stays.
     private static let slack = 2
     /// How far after a byte cut a line may begin for the tail to start on it.
@@ -18,15 +18,17 @@ struct CommandOutputTail {
     private var data = Data()
     private var newlines = 0
 
+    public init() {}
+
     /// What was kept: the last ``lines`` lines and at most ``bytes`` bytes, starting on a whole line
     /// when one begins soon after the cut.
-    var kept: Data {
+    public var kept: Data {
         var tail = self
         tail.cut()
         return tail.data
     }
 
-    mutating func append(_ chunk: Data) {
+    public mutating func append(_ chunk: Data) {
         data.append(chunk)
         newlines += Self.newlineCount(in: chunk)
         if newlines > Self.lines * Self.slack || data.count > Self.bytes * Self.slack { cut() }

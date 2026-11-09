@@ -98,7 +98,7 @@ package actor LanguageServer: LanguageServerSession {
     package nonisolated let serial: Int
     private let spec: LanguageServerSpec
     private let report: @Sendable (LanguageServerEvent) -> Void
-    private var process: LanguageServerProcess?
+    private var channel: (any LanguageServerChannel)?
     private var connection: RPCConnection?
     private var serverCapabilities = ServerCapabilities()
     private var currentState = LanguageServerState.starting
@@ -129,37 +129,27 @@ package actor LanguageServer: LanguageServerSession {
         self.report = report
     }
 
-    /// Launches the process and runs the `initialize` handshake.
+    /// Starts the server on its machine and runs the `initialize` handshake.
     ///
     /// - Parameters:
-    ///   - executable: Absolute path of the server binary.
-    ///   - environment: The process environment.
-    /// - Throws: `LSPError` when the process cannot start or does not initialize.
-    package func start(executable: String, environment: [String: String]) async throws {
+    ///   - machine: The machine of the project, this Mac's host or a server's.
+    ///   - executable: Absolute path of the server binary there.
+    ///   - processId: The process that starts it there, which `initialize` names.
+    /// - Throws: `LSPError` when the server cannot start or does not initialize.
+    package func start(on machine: any LanguageServerMachine, executable: String, processId: Int32?) async throws {
         startedAt = .now
         // Reported even though it is the initial state: the editor shows "starting" from this event.
         currentState = .starting
         report(.state(key, .starting))
-        let process: LanguageServerProcess
-        do {
-            process = try LanguageServerProcess(
-                executable: executable,
-                arguments: Array(spec.command.dropFirst()),
-                directory: key.root,
-                environment: environment
-            )
-        } catch {
-            setState(.failed(reason: String(describing: error)))
-            throw error
-        }
+        let channel = try await launch(on: machine, executable: executable)
         let settings = spec.settings
         let key = key
         let report = report
-        let connection = RPCConnection(transport: process) { method, params in
+        let connection = RPCConnection(transport: ChannelTransport(channel: channel)) { method, params in
             if method == "workspace/semanticTokens/refresh" { report(.semanticTokensChanged(key)) }
             return Self.answer(method, params: params, settings: settings, root: key.root)
         }
-        self.process = process
+        self.channel = channel
         self.connection = connection
         await connection.start()
         let notifications = connection.notifications
@@ -174,7 +164,7 @@ package actor LanguageServer: LanguageServerSession {
 
         do {
             let params = InitializeParams(
-                processId: Int(ProcessInfo.processInfo.processIdentifier),
+                processId: processId.map(Int.init),
                 root: key.root,
                 initializationOptions: spec.initializationOptions
             )
@@ -216,6 +206,36 @@ package actor LanguageServer: LanguageServerSession {
         )
     }
 
+    /// Starts the server's program on its machine.
+    ///
+    /// - Returns: Its stdio.
+    /// - Throws: `LSPError.launchFailed` when the machine did not start it, `.notRunning` when stop() ran meanwhile.
+    private func launch(on machine: any LanguageServerMachine, executable: String) async throws
+        -> any LanguageServerChannel
+    {
+        let channel: any LanguageServerChannel
+        do {
+            channel = try await machine.start(
+                LanguageServerLaunch(
+                    executable: executable,
+                    arguments: Array(spec.command.dropFirst()),
+                    directory: key.root,
+                    environment: spec.env
+                )
+            )
+        } catch {
+            let failure = LSPError.launchFailed("\((executable as NSString).lastPathComponent): \(error)")
+            setState(.failed(reason: failure.description))
+            throw failure
+        }
+        // Re-check after await: stop() may have run while the server started, and nobody would stop it then.
+        guard !stopped else {
+            await channel.stop()
+            throw LSPError.notRunning
+        }
+        return channel
+    }
+
     // MARK: - LanguageServerSession
 
     package func capabilities() -> ServerCapabilities { serverCapabilities }
@@ -223,9 +243,9 @@ package actor LanguageServer: LanguageServerSession {
     package func state() -> LanguageServerState { currentState }
 
     package func isAlive() async -> Bool {
-        guard let process, let connection, !stopped else { return false }
+        guard let channel, let connection, !stopped else { return false }
         let closed = await connection.isClosed
-        return !closed ? await process.isRunning() : false
+        return !closed ? await channel.isRunning() : false
     }
 
     package func synchronize(path: String, text: String) async throws {
@@ -386,7 +406,7 @@ package actor LanguageServer: LanguageServerSession {
         guard !stopped else { return }
         stopped = true
         // A server that already died said so with `.failed`; only a running one reports its stop.
-        if let process, let connection, await !connection.isClosed, await process.isRunning() {
+        if let channel, let connection, await !connection.isClosed, await channel.isRunning() {
             report(.stopped(key))
         }
         for task in tasks { task.cancel() }
@@ -563,18 +583,18 @@ package actor LanguageServer: LanguageServerSession {
         setState(.failed(reason: reason))
         // A connection can break while the process runs on (it closed its output, or sent a frame
         // that cannot be read); nobody would talk to it again, and its output would pile up.
-        await process?.terminate()
+        await channel?.stop()
     }
 
     private func failureReason(_ error: any Error) async -> String {
-        let tail = await process?.stderrTail(waitingUpTo: .milliseconds(500)) ?? ""
+        let tail = await channel?.errorTail(waitingUpTo: .milliseconds(500)) ?? ""
         let base = (error as? LSPError)?.description ?? String(describing: error)
         return tail.isEmpty ? base : "\(base)\n\(tail)"
     }
 
     private func shutDownProcess() async {
         await connection?.close(.notRunning)
-        await process?.terminate()
+        await channel?.stop()
     }
 
     private func setState(_ state: LanguageServerState) {
@@ -588,5 +608,16 @@ package actor LanguageServer: LanguageServerSession {
         } else {
             report(.state(key, state))
         }
+    }
+}
+
+/// A server's stdio as the JSON-RPC connection reads and writes it.
+private struct ChannelTransport: RPCTransport {
+    let channel: any LanguageServerChannel
+
+    var incoming: AsyncStream<Data> { channel.output }
+
+    func enqueue(_ data: Data) {
+        channel.send(data)
     }
 }

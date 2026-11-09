@@ -234,6 +234,15 @@ package struct LanguageServerSpec: Sendable, Hashable {
         if install == .xcode { return "\(name) not installed — it ships with Xcode: \(install.instruction)" }
         return "\(name) not installed — run: \(install.instruction)"
     }
+
+    /// The text to show when the server binary is missing on a server: the install command is this Mac's, so it is
+    /// not named.
+    ///
+    /// - Parameter machine: The server's name.
+    /// - Returns: The text.
+    package func notFoundMessage(on machine: String) -> String {
+        "\(command.first ?? language) not found on \(machine) — install it there, in a folder on PATH"
+    }
 }
 
 /// Values for `${…}` placeholders in commands, options and settings.

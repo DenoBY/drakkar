@@ -68,11 +68,19 @@ final class AppScreensHarness {
         let runner = SystemProcessRunner()
         let appState = FileAppStateStore(folder: folder)
         homes = SandboxHomes(root: url)
+        let languageServers = LanguageServerLocator(
+            environment: SessionEnvironment.current,
+            homeDirectory: FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false),
+            userConfigPath: folder.file("lsp.json").path(percentEncoded: false),
+            cacheDirectory: folder.file("lsp").path(percentEncoded: false)
+        )
         let thisMac = AppDelegate.makeThisMac(
             storage: ThisMacHost.storage(in: folder, appState: appState),
             claude: ClaudeFolders(root: homes.claude.root),
-            home: homes.home
+            home: homes.home,
+            languageServers: AppDelegate.languageServerSetup(languageServers)
         )
+        let thisMacServers = HostLanguageServers(client: thisMac.client)
         let git = HostGitClient(client: thisMac.client)
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let locator: any AgentLocator =
@@ -151,14 +159,7 @@ final class AppScreensHarness {
             updates: updates,
             terminalApp: terminalApp,
             languages: LanguageServersStore(
-                scanner: SystemLanguageServerScanner(
-                    locator: LanguageServerLocator(
-                        environment: SessionEnvironment.current,
-                        homeDirectory: FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false),
-                        userConfigPath: folder.file("lsp.json").path(percentEncoded: false),
-                        cacheDirectory: folder.file("lsp").path(percentEncoded: false)
-                    )
-                )
+                scanner: SystemLanguageServerScanner(locator: languageServers, machine: thisMacServers)
             ),
             settingsPath: "~/Library/Application Support/Drakkar/settings.json",
             version: "0.1.0"

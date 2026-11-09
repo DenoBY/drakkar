@@ -170,12 +170,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let build = Self.build
         // One store of state.json for the windows and this Mac's host, whose projects' preferences are in it.
         let appState = FileAppStateStore(folder: folder)
+        let locator = environment.languageServerLocator
         let thisMac = Self.makeThisMac(
             build: build,
             trash: environment.gitTrash,
             storage: ThisMacHost.storage(in: folder, appState: appState),
             claude: ClaudeFolders(root: environment.claudeHome.root),
-            home: environment.home
+            home: environment.home,
+            languageServers: Self.languageServerSetup(locator)
         )
         // This Mac's git runs in its host: every git call of the stores and services goes through its client.
         let thisMacGit = HostGitClient(client: thisMac.client)
@@ -210,8 +212,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             home: environment.home
         )
         let coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks, projectList: welcome)
-        let locator = environment.languageServerLocator
-        installFiles(locator: locator, files: thisMacFiles)
+        let thisMacServers = HostLanguageServers(client: thisMac.client)
+        installFiles(locator: locator, files: thisMacFiles, machine: thisMacServers)
         hooks.installInTerminal = { [weak coordinator] project, command in
             coordinator?.installInTerminal(command, in: project)
         }
@@ -229,7 +231,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             store: store,
             updates: updates,
             terminalApp: terminalApp,
-            languages: LanguageServersStore(scanner: SystemLanguageServerScanner(locator: locator)),
+            languages: LanguageServersStore(
+                scanner: SystemLanguageServerScanner(locator: locator, machine: thisMacServers)
+            ),
             settingsPath: Self.displayPath(folder.file("settings.json")),
             version: Self.version
         )
@@ -526,12 +530,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Composition
 
     /// The Files mode: tree, editor with language servers, Open file and Find in files.
-    private func installFiles(locator: LanguageServerLocator, files: HostProjectFiles) {
+    private func installFiles(locator: LanguageServerLocator, files: HostProjectFiles, machine: HostLanguageServers) {
         let provider = FilesWorkAreaProvider(
             services: FilesServices(
                 files: files,
                 languageServers: { root in
-                    LanguageServerPool(repositoryRoot: root.path(percentEncoded: false), locator: locator)
+                    LanguageServerPool(
+                        repositoryRoot: root.path(percentEncoded: false),
+                        locator: locator,
+                        machine: machine,
+                        files: files
+                    )
                 }
             ),
             hooks: hooks
@@ -641,13 +650,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ///   - storage: Where the host keeps the projects' backlogs, Review's notes and preferences.
     ///   - claude: The folder of Claude Code whose sessions and running processes the host reads.
     ///   - home: The home folder the agents' rules of where their copies live start from.
+    ///   - languageServers: Where the host finds the editors' language servers.
     /// - Returns: The host, for ``AppStore``.
     static func makeThisMac(
         build: String = build,
         trash: @escaping DarwinPlatform.Trash = DarwinPlatform.finderTrash,
         storage: HostStorage,
         claude: ClaudeFolders = ClaudeFolders(root: ClaudeHome().root),
-        home: URL = FileManager.default.homeDirectoryForCurrentUser
+        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        languageServers: LanguageServerSetup = languageServerSetup(.standard())
     ) -> LocalHost {
         // A new id each launch: nothing kept on disk names this Mac's host yet.
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: build)
@@ -659,12 +670,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             storage: storage,
             claude: claude,
             agents: AgentAdapters.registry,
-            home: home
+            home: home,
+            languageServers: languageServers
         )
         return LocalHost(
             hostId: identity.hostId,
             build: build,
             connect: { await engine.connectInMemory() }
+        )
+    }
+
+    /// Where this Mac's host finds the editors' language servers: the user's shell `PATH` and the folders a Dock
+    /// launch lacks, the home and caches of `locator`.
+    static func languageServerSetup(_ locator: LanguageServerLocator) -> LanguageServerSetup {
+        LanguageServerSetup(
+            home: locator.homeDirectory,
+            cacheFolder: locator.cacheDirectory,
+            environment: { SessionEnvironment.current },
+            runtimePaths: LanguageServerSetup.macRuntimePaths,
+            kegOnlyRoots: LanguageServerSetup.macKegOnlyRoots,
+            processId: ProcessInfo.processInfo.processIdentifier
         )
     }
 

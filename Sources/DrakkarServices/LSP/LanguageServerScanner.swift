@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 import os
 
@@ -14,16 +15,22 @@ package protocol LanguageServerScanning: Sendable {
     func createUserConfigIfMissing() async throws
 }
 
-/// The scanner of the running app: the same lookups the editor makes before it starts a server.
+/// The scanner of the running app: the same lookups the editor makes before it starts a server, by this Mac's host.
 package struct SystemLanguageServerScanner: LanguageServerScanning {
     private let locator: LanguageServerLocator
+    private let machine: any LanguageServerMachine
     private static let log = Logger(subsystem: "dev.drakkar", category: "lsp")
     /// What a new `lsp.json` holds: no overrides.
     private static let emptyConfig = Data("{\n  \"servers\": {}\n}\n".utf8)
 
     /// Creates a scanner with the locator the editor uses.
-    package init(locator: LanguageServerLocator) {
+    ///
+    /// - Parameters:
+    ///   - locator: The user's `lsp.json`.
+    ///   - machine: This Mac's host, which finds the programs.
+    package init(locator: LanguageServerLocator, machine: any LanguageServerMachine) {
         self.locator = locator
+        self.machine = machine
     }
 
     package var userConfigPath: String { locator.userConfigPath }
@@ -31,14 +38,24 @@ package struct SystemLanguageServerScanner: LanguageServerScanning {
     @concurrent
     package func scan() async -> LanguageServerScan {
         let entries = LanguageServerCatalog.entries(builtIn: BuiltInLanguageServers.file, user: userConfig())
-        var found: [String: String] = [:]
+        guard let surroundings = try? await machine.find([]) else {
+            return LanguageServerScan(entries: entries, found: [:], homeDirectory: locator.homeDirectory)
+        }
+        let home = surroundings.home
+        // `${HOME}` is the only placeholder a binary path can use without a project.
+        var programs: [String: String] = [:]
         for entry in entries {
             guard let name = entry.config.command?.first else { continue }
-            // `${HOME}` is the only placeholder a binary path can use without a project.
-            let placeholders = locator.placeholders(language: entry.language, root: locator.homeDirectory)
-            found[entry.language] = locator.executable(named: placeholders.expand(name))
+            let placeholders = surroundings.placeholders(
+                language: entry.language,
+                root: home,
+                environment: locator.environment
+            )
+            programs[entry.language] = placeholders.expand(name)
         }
-        return LanguageServerScan(entries: entries, found: found, homeDirectory: locator.homeDirectory)
+        let paths = (try? await machine.find(Array(Set(programs.values)))).map(\.programs) ?? [:]
+        let found = programs.compactMapValues { paths[$0] }
+        return LanguageServerScan(entries: entries, found: found, homeDirectory: home)
     }
 
     @concurrent

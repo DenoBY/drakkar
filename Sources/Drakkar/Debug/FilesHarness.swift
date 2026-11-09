@@ -87,11 +87,18 @@ final class FilesHarness {
         store = AppStore(services: services, thisMac: thisMac)
         let pool = TerminalPool(app: terminalApp, store: store)
         let locator = LanguageServerLocator.standard()
+        let files = HostProjectFiles(client: thisMac.client)
+        let machine = HostLanguageServers(client: thisMac.client)
         provider = FilesWorkAreaProvider(
             services: FilesServices(
-                files: HostProjectFiles(client: thisMac.client),
+                files: files,
                 languageServers: { root in
-                    LanguageServerPool(repositoryRoot: root.path(percentEncoded: false), locator: locator)
+                    LanguageServerPool(
+                        repositoryRoot: root.path(percentEncoded: false),
+                        locator: locator,
+                        machine: machine,
+                        files: files
+                    )
                 }
             ),
             hooks: hooks

@@ -62,6 +62,8 @@ package actor HostEngine {
     ///     where the agents run the user's own, as on a Mac.
     ///   - gitAccess: The server's own way to its projects' remotes, which `gitAccess.*` serves; `nil` where git is
     ///     the user's own, as on a Mac.
+    ///   - languageServers: Where the editors' language servers, which `lsp.*` runs, find their programs; `nil` for a
+    ///     host that runs none, as in a test of something else.
     ///   - daemon: The daemon the engine runs in, `nil` inside the app.
     ///   - configuration: The timings of its connections.
     package init(
@@ -73,6 +75,7 @@ package actor HostEngine {
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         claudeSetup: ClaudeSetup? = nil,
         gitAccess: GitAccess? = nil,
+        languageServers: LanguageServerSetup? = nil,
         daemon: (any HostDaemonControl)? = nil,
         configuration: FrameConnection.Configuration = FrameConnection.Configuration()
     ) {
@@ -141,6 +144,11 @@ package actor HostEngine {
         ]
         if let claudeSetup { services.append(ClaudeService(setup: claudeSetup, watches: Watches())) }
         if let gitAccess { services.append(GitAccessService(access: gitAccess)) }
+        if let languageServers {
+            services.append(
+                LanguageServerService(setup: languageServers, processes: platform.processes, runs: LanguageServerRuns())
+            )
+        }
         self.services = Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })
     }
 

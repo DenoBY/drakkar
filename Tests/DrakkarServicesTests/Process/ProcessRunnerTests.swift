@@ -233,6 +233,33 @@ struct ProcessRunnerTests {
         }
     }
 
+    @Test("A caller that reads slowly holds the program back: no more than the limit and a read wait, nothing is lost")
+    func slowCallerHoldsTheProgramBack() async throws {
+        let limit = 64 * 1024
+        let size = 16 * 1024 * 1024
+        let output = ProcessOutput(limit: limit)
+        runner.start(shell("head -c \(size) /dev/zero; echo done >&2"), into: output)
+        var stdout = 0
+        var stderr = ""
+        var most = 0
+        var events = output.events.makeAsyncIterator()
+        while true {
+            // Read only once the runner filled what may wait, or the program ended: it must stop there.
+            _ = await eventually { !output.hasRoom || output.isFinished }
+            most = max(most, output.waitingBytes)
+            guard let event = try await events.next() else { break }
+            switch event {
+            case .stdout(let data): stdout += data.count
+            case .stderr(let data): stderr += data.lossyUTF8
+            case .exited(let status): #expect(status == 0)
+            }
+        }
+        #expect(stdout == size)
+        #expect(stderr == "done\n")
+        // One read of a pipe past the limit at most.
+        #expect(most <= limit + 1024 * 1024, "\(most) bytes waited")
+    }
+
     @Test("Streams output chunks and ends with the exit status")
     func streams() async throws {
         var output = ""

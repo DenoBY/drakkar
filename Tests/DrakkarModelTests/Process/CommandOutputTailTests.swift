@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-@testable import DrakkarHost
+@testable import DrakkarModel
 
 @Suite("Command output tail")
 struct CommandOutputTailTests {
