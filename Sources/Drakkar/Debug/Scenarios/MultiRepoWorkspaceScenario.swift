@@ -48,7 +48,7 @@ enum MultiRepoWorkspaceScenario {
             "Sources/DrakkarState/Project/ProjectStore+GroupSetupApproval.swift",
             "Sources/DrakkarState/Project/ProjectStore+Setup.swift",
             "Sources/DrakkarServices/Worktree/GroupWorktrees.swift",
-            "Sources/DrakkarServices/Worktree/GitWorktreeManager+Environment.swift",
+            "Sources/DrakkarHost/Workspaces/DiskWorkspaceMaker+Scripts.swift",
             "Sources/DrakkarHost/Workspaces/DiskWorkspaceMaker+Ports.swift",
             "Sources/DrakkarHost/Workspaces/PortLedger.swift",
             "Sources/Drakkar/Debug/Scenarios/MultiRepoWorkspaceScenario+Setup.swift",

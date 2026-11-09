@@ -53,6 +53,8 @@ enum WorkspaceSettingsScenario {
             "Sources/DrakkarModel/Worktrees/WorkspaceCopyList.swift",
             "Sources/DrakkarModel/Worktrees/ProjectWorkspaceSettings.swift",
             "Sources/DrakkarModel/Worktrees/WorkspaceSettingsFiles.swift",
+            "Sources/DrakkarModel/Worktrees/DrakkarFolder.swift",
+            "Sources/DrakkarModel/Worktrees/WorkspaceScripts.swift",
             "Sources/DrakkarHost/Workspaces/",
             "Sources/DrakkarProtocol/Workspaces/",
             "Sources/DrakkarServices/Worktree/WorkspaceFileTools.swift",
