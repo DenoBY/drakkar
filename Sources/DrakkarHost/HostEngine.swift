@@ -46,6 +46,10 @@ package actor HostEngine {
     private var agents = HostAgents()
     /// The journal of notices for clients that were away (`notices.*`).
     let notices: NoticeBook
+    /// Keeps the machine awake while its work goes on (`power.*`).
+    let awake: AwakeKeeper
+    /// The status the `machine` topic last told.
+    var toldAwake: AwakeStatus?
 
     /// How long a daemon that gave way waits for its caller to hang up on the answer before it ends anyway.
     static let hangUpWait: Duration = .seconds(10)
@@ -68,6 +72,8 @@ package actor HostEngine {
     ///   - connections: The copy of the Mac's connections the host keeps, which `connection.*` serves; `nil` where they
     ///     come from, on a Mac.
     ///   - daemon: The daemon the engine runs in, `nil` inside the app.
+    ///   - keepAwake: The user's setting: keep the machine awake while its agents and automations work.
+    ///   - awakeReleaseDelay: How long nothing has to work before the machine may sleep again.
     ///   - configuration: The timings of its connections.
     package init(
         identity: Identity,
@@ -80,10 +86,13 @@ package actor HostEngine {
         languageServers: LanguageServerSetup? = nil,
         connections: ConnectionStore? = nil,
         daemon: (any HostDaemonControl)? = nil,
+        keepAwake: Bool = false,
+        awakeReleaseDelay: Duration = HostEngine.awakeReleaseDelay,
         configuration: FrameConnection.Configuration = FrameConnection.Configuration()
     ) {
         self.identity = identity
         notices = NoticeBook(folder: storage.folder, log: platform.log)
+        awake = AwakeKeeper(hold: platform.sleepHold, enabled: keepAwake, releaseDelay: awakeReleaseDelay)
         journal = EventJournal(hostId: identity.hostId, capacity: Self.journalCapacity)
         self.platform = platform
         self.daemon = daemon
@@ -169,6 +178,9 @@ package actor HostEngine {
 
     /// Events the journal keeps for a client that comes back: one that missed more gets a snapshot.
     static let journalCapacity = 4096
+
+    /// How long nothing has to work before the machine may sleep again: the gaps between an agent's turns.
+    package static let awakeReleaseDelay = Duration.seconds(30)
 
     /// How many outcomes of changes the engine keeps for repeats.
     var rememberedChanges: Int {
@@ -299,6 +311,7 @@ package actor HostEngine {
         switch method.prefix(while: { $0 != "." }) {
         case "events": answerEvents(id, method, incoming.message, from: key)
         case "notices": answerNotices(id, method, incoming.message, on: client.connection)
+        case "power": answerPower(id, method, incoming.message, on: client.connection)
         default: run(id, method, incoming, of: client, from: key)
         }
     }
@@ -487,6 +500,7 @@ package actor HostEngine {
         if let log = reading.log { platform.log.info(log.message, detail: log.detail) }
         for notice in reading.notices {
             if case .event(let event) = notice {
+                followWork(of: event)
                 notify(of: event)
             }
             guard let payload = try? JSONValue(encoding: notice) else { continue }
@@ -506,6 +520,7 @@ package actor HostEngine {
         switch topic {
         case .agents: (try? JSONValue(encoding: agents.snapshot)) ?? .array([])
         case .notices: (try? JSONValue(encoding: notices.page(after: nil))) ?? .null
+        case .machine: .object([AwakeStatus.eventKey: (try? JSONValue(encoding: awake.status)) ?? .null])
         default: .null
         }
     }

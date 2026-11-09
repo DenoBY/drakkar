@@ -1,0 +1,100 @@
+import DrakkarModel
+import DrakkarProtocol
+
+/// Keeps the machine awake while its own work goes on, when the user's setting asks for it, and lets it sleep a while
+/// after the work stops: the pause covers the gaps between an agent's turns, so the hold does not flap.
+///
+/// A process that ends releases its hold with it, so a crashed host never keeps the machine awake.
+final class AwakeKeeper {
+    /// How long nothing has to work before the machine may sleep again.
+    static let releaseDelay = Duration.seconds(30)
+
+    /// What works on the machine.
+    var work = MachineWork()
+    private(set) var enabled: Bool
+    private let hold: (any SleepHold)?
+    private let releaseDelay: Duration
+    private var heldFor: String?
+    /// The release due after the delay, by its number: a later change makes an earlier one stale.
+    private var dueRelease: Int?
+    private var releases = 0
+
+    /// - Parameters:
+    ///   - hold: The machine's hold, `nil` for a machine that does not sleep on its own.
+    ///   - enabled: The user's setting.
+    ///   - releaseDelay: How long nothing has to work before the hold goes.
+    init(hold: (any SleepHold)?, enabled: Bool, releaseDelay: Duration = AwakeKeeper.releaseDelay) {
+        self.hold = hold
+        self.enabled = enabled
+        self.releaseDelay = releaseDelay
+    }
+
+    deinit {
+        if heldFor != nil { hold?.release() }
+    }
+
+    /// What the host tells of it.
+    var status: AwakeStatus {
+        AwakeStatus(
+            enabled: enabled,
+            canHold: hold != nil,
+            holding: heldFor != nil,
+            agents: work.agents,
+            runs: work.runCount
+        )
+    }
+
+    /// Turns the user's setting on or off; ``settle()`` applies it.
+    func setEnabled(_ enabled: Bool) {
+        self.enabled = enabled
+    }
+
+    /// Holds the machine while it works and the setting is on, and lets it go at once when the setting is off.
+    ///
+    /// - Returns: The release to make with ``release(_:)`` after `delay`, once the work stopped; `nil` when none is
+    ///   due.
+    func settle() -> (ticket: Int, delay: Duration)? {
+        guard let hold else { return nil }
+        if enabled, work.isBusy {
+            dueRelease = nil
+            let reason = reason
+            if heldFor != reason { hold.hold(reason: reason) }
+            heldFor = reason
+            return nil
+        }
+        guard heldFor != nil else { return nil }
+        guard enabled, releaseDelay > .zero else {
+            releaseNow()
+            return nil
+        }
+        guard dueRelease == nil else { return nil }
+        releases += 1
+        dueRelease = releases
+        return (releases, releaseDelay)
+    }
+
+    /// Lets the machine sleep, unless work came back since the release was asked for.
+    ///
+    /// - Returns: True when the hold went.
+    func release(_ ticket: Int) -> Bool {
+        guard dueRelease == ticket else { return false }
+        releaseNow()
+        return true
+    }
+
+    private func releaseNow() {
+        dueRelease = nil
+        heldFor = nil
+        hold?.release()
+    }
+
+    /// Why the machine is held, as its list of what keeps it awake names it.
+    private var reason: String {
+        var parts: [String] = []
+        if work.agents > 0 { parts.append(work.agents == 1 ? "1 agent working" : "\(work.agents) agents working") }
+        if work.runCount > 0 {
+            parts.append(work.runCount == 1 ? "1 automation running" : "\(work.runCount) automations running")
+        }
+        return "Drakkar: " + parts.joined(separator: ", ")
+    }
+}
