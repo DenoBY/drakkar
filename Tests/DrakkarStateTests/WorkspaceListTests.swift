@@ -63,18 +63,35 @@ struct WorkspaceListTests {
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo())
         let before = Set(project.workspaces.map(\.path))
-        let creation = Task { try await disk.newWorkspace(in: project) }
-        var seen: URL?
-        var dropped = false
-        // Watches through the creation and the host's events after it: once shown, the row stays.
-        let deadline = ContinuousClock.now + .seconds(3)
-        while ContinuousClock.now < deadline {
-            let new = project.workspaces.first { !before.contains($0.path) }?.path
-            if let seen, new != seen { dropped = true }
-            if seen == nil { seen = new }
-            try? await Task.sleep(for: .milliseconds(5))
+        var deliveries = await disk.app.machines.thisMac.client.events([.workspaces]).makeAsyncIterator()
+        guard case .snapshot = try await deliveries.next() else {
+            Issue.record("No snapshot first")
+            return
         }
-        let made = try await creation.value
+        // Watches through the creation, the host's word of it and the app's reading after it: once shown, the row
+        // stays.
+        let watch = Task { @MainActor in
+            var seen: URL?
+            var dropped = false
+            while !Task.isCancelled {
+                let new = project.workspaces.first { !before.contains($0.path) }?.path
+                if let seen, new != seen { dropped = true }
+                if seen == nil { seen = new }
+                try? await Task.sleep(for: .milliseconds(5))
+            }
+            return (seen, dropped)
+        }
+        let made = try await disk.newWorkspace(in: project)
+        while let delivery = try await deliveries.next() {
+            guard case .event(let event) = delivery, WorkspaceListEvent.Kind(rawValue: event.kind) == .created,
+                let told = try? event.payload.decode(WorkspaceListEvent.self),
+                PathKey.normalized(told.workspace) == PathKey.normalized(made.path)
+            else { continue }
+            break
+        }
+        await project.refreshGit()
+        watch.cancel()
+        let (seen, dropped) = await watch.value
         #expect(seen == made.path)
         #expect(!dropped)
         #expect(project.workspaces.count == before.count + 1)
