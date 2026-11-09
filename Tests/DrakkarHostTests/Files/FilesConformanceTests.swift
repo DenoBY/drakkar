@@ -1,9 +1,10 @@
-import DrakkarHost
 import DrakkarModel
 import DrakkarProtocol
 import Foundation
 import Synchronization
 import Testing
+
+@testable import DrakkarHost
 
 /// The `files.*`, `search.text` and `review.rollbackHunk` calls: what every host's files do the same, run
 /// through its client.
@@ -63,7 +64,11 @@ extension HostConformanceTests {
         #expect(try await files.write(Data("mine\n".utf8), to: file, ifUnchangedFrom: read) == .written)
         // An agent writes the file after the editor's last look: the editor's write is refused.
         try fixture.write("README.md", "agent\n")
-        let outcome = try await files.write(Data("again\n".utf8), to: file, ifUnchangedFrom: .bytes(Data("mine\n".utf8)))
+        let outcome = try await files.write(
+            Data("again\n".utf8),
+            to: file,
+            ifUnchangedFrom: .bytes(Data("mine\n".utf8))
+        )
         #expect(outcome == .changed(.bytes(Data("agent\n".utf8))))
         #expect(try String(contentsOf: file, encoding: .utf8) == "agent\n")
         let created = fixture.repository.appending(path: "new.txt")
@@ -107,8 +112,18 @@ extension HostConformanceTests {
             isRepository: true,
             limit: 100
         )
-        #expect(found == [GrepLine(path: "a.txt", line: 1, text: "one needle"), GrepLine(path: "a.txt", line: 3, text: "three needle")])
-        let limited = try await files.search(TextSearchRequest(pattern: "needle"), in: fixture.repository, isRepository: true, limit: 1)
+        #expect(
+            found == [
+                GrepLine(path: "a.txt", line: 1, text: "one needle"),
+                GrepLine(path: "a.txt", line: 3, text: "three needle"),
+            ]
+        )
+        let limited = try await files.search(
+            TextSearchRequest(pattern: "needle"),
+            in: fixture.repository,
+            isRepository: true,
+            limit: 1
+        )
         #expect(limited.count == 1)
         await #expect(throws: ProjectFilesError.self) {
             try await files.search(
@@ -127,7 +142,6 @@ extension HostConformanceTests {
         let git = HostGitClient(client: client)
         let fixture = try await repository(with: git)
         let watcher = HostFolderWatcher(client: client)
-        let changes = watcher.changes(under: fixture.repository, latency: .milliseconds(50))
         let writer = Task {
             // The platform's watcher starts a moment after the stream: a fresh file until one is seen.
             for index in 0... {
@@ -136,12 +150,41 @@ extension HostConformanceTests {
             }
         }
         var seen = false
-        for await batch in changes where batch.contains(where: { $0.path.contains("/seen-") }) {
-            seen = true
-            break
+        do {
+            // The stream lets the watch go when it goes, at the end of this block.
+            let changes = watcher.changes(under: fixture.repository, latency: .milliseconds(50))
+            for await batch in changes where batch.contains(where: { $0.path.contains("/seen-") }) {
+                seen = true
+                break
+            }
         }
         writer.cancel()
         #expect(seen)
+        if let host = host as? InProcessHost {
+            #expect(await eventually { await host.engine.liveStreamCount == 0 })
+        }
+    }
+
+    @Test(arguments: HostKind.allCases)
+    func watchStartsWithARescanAndOpensAgainWithOneAfterADrop(kind: HostKind) async throws {
+        let host = kind.start()
+        let client = try await files(of: host).client
+        let git = HostGitClient(client: client)
+        let fixture = try await repository(with: git)
+        let root = fixture.repository.path(percentEncoded: false)
+        let changes = HostFolderWatcher(client: client).changes(under: fixture.repository, latency: .milliseconds(50))
+        var events = changes.makeAsyncIterator()
+        #expect(await events.next() == [FileEvent(path: root, flags: .mustRescan)])
+        await client.disconnect()
+        try await client.connect(over: try await host.connect())
+        var rescanned = false
+        while let batch = await events.next() {
+            if batch == [FileEvent(path: root, flags: .mustRescan)] {
+                rescanned = true
+                break
+            }
+        }
+        #expect(rescanned)
     }
 
     @Test(arguments: HostKind.allCases)
@@ -201,5 +244,34 @@ extension HostConformanceTests {
         await #expect(throws: BlockRollbackError.missingBase(path: "gone.md", revision: head)) {
             try await rollbacker.rollBack(missing)
         }
+    }
+
+    @Test(arguments: HostKind.allCases)
+    func rollbackHunkOfAFileLargerThanAFrameGoesUpOnAStream(kind: HostKind) async throws {
+        let host = kind.start()
+        let (files, client) = try await files(of: host)
+        let git = HostGitClient(client: client)
+        let fixture = try await repository(with: git)
+        // Over 256 KiB of expected lines: the request does not fit a frame.
+        let lines = (0..<30_000).map { String(format: "line number %06d", $0) }
+        try fixture.write("big.txt", lines.joined(separator: "\n") + "\n")
+        _ = try await fixture.git("add", "big.txt")
+        _ = try await fixture.git("commit", "--quiet", "-m", "Big")
+        let edited = lines + ["added"]
+        try fixture.write("big.txt", edited.joined(separator: "\n") + "\n")
+        let head = try await fixture.git("rev-parse", "HEAD")
+        let diff = try await git.diff(.workingTree, paths: ["big.txt"], contextLines: 0, in: fixture.repository)
+        let request = BlockRollbackRequest(
+            repository: fixture.repository,
+            path: "big.txt",
+            basePath: "big.txt",
+            revision: head,
+            blocks: try #require(diff.first?.changeBlocks),
+            expectedLines: edited,
+            expectedBaseLines: [29_999: lines[29_999]]
+        )
+        #expect(try await HostBlockRollbacker(client: client).rollBack(request) == .rolledBack(index: .untouched))
+        let read = try await files.read(fixture.repository.appending(path: "big.txt"))
+        #expect(read == Data((lines.joined(separator: "\n") + "\n").utf8))
     }
 }

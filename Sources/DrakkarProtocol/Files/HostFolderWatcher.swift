@@ -9,8 +9,8 @@ import Synchronization
 
 /// ``FolderWatcher`` of a machine: `files.watch` on its host.
 ///
-/// A watch outlives the connection: when it drops, the watch opens again once the host is back, and the
-/// events lost meanwhile come as one rescan of the root.
+/// A watch outlives the connection: when it drops, the watch opens again once the host is back. Each time it
+/// opens, the first time too, the stream starts with one rescan of the root: what changed before is not told.
 package struct HostFolderWatcher: FolderWatcher {
     private let client: HostClient
 
@@ -33,16 +33,19 @@ package struct HostFolderWatcher: FolderWatcher {
             id: watch.id
         )
         let task = Task {
-            var lost = false
             var delay = Self.firstRetryDelay
             while watch.beginOpening() {
                 do throws(HostError) {
-                    let opened = try await client.open(RPCMethod<FilesCall, StreamedAnswer>(call.method, changesState: false), call)
+                    let opened = try await client.open(
+                        RPCMethod<FilesCall, StreamedAnswer>(call.method, changesState: false),
+                        call
+                    )
                     guard watch.opened() else {
                         await Self.unwatch(watch.id, on: client)
                         return
                     }
-                    if lost { continuation.yield([FileEvent(path: root.path(percentEncoded: false), flags: .mustRescan)]) }
+                    // What changed before the watch opened, the first time too, or while it was gone, is not told.
+                    continuation.yield([FileEvent(path: root.path(percentEncoded: false), flags: .mustRescan)])
                     delay = Self.firstRetryDelay
                     if await Self.read(opened.stream, into: continuation) {
                         // The host ended the watch: the folder can no longer be followed.
@@ -52,7 +55,6 @@ package struct HostFolderWatcher: FolderWatcher {
                 } catch {
                     // Not connected yet, or the host refused: try again after the pause.
                 }
-                lost = true
                 guard watch.paused() else { return }
                 try? await Task.sleep(for: delay)
                 delay = min(delay * 2, Self.longestRetryDelay)
@@ -60,7 +62,12 @@ package struct HostFolderWatcher: FolderWatcher {
         }
         continuation.onTermination = { _ in
             switch watch.stop() {
-            case .watching: Task { await Self.unwatch(watch.id, on: client) }
+            case .watching:
+                Task {
+                    await Self.unwatch(watch.id, on: client)
+                    // The host ends the stream once it stopped; the read must not wait for that end.
+                    task.cancel()
+                }
             case .paused: task.cancel()
             case .opening, .stopped: break
             }

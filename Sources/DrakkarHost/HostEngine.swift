@@ -92,6 +92,9 @@ package actor HostEngine {
     /// How many connections the engine serves: one ends when either side closes it.
     var connectionCount: Int { clients.count }
 
+    /// How many streams stay open after their answer, such as watches of folders, on every connection.
+    var liveStreamCount: Int { clients.values.reduce(0) { $0 + $1.live.count } }
+
     /// Serves a connection over `transport` until it ends.
     private func accept(_ transport: any HostTransport, configuration: FrameConnection.Configuration) async {
         let connection = FrameConnection(transport: transport, role: .host, configuration: configuration)
@@ -100,7 +103,7 @@ package actor HostEngine {
         await connection.start()
         Task { [weak self] in
             for await message in connection.rpcMessages {
-                await self?.received(message, from: key)
+                await self?.received(Incoming.read(message), from: key)
             }
             await self?.ended(key)
         }
@@ -122,20 +125,22 @@ package actor HostEngine {
 
     // MARK: - Calls
 
-    private func received(_ message: [UInt8], from key: ObjectIdentifier) async {
+    private func received(_ incoming: Incoming, from key: ObjectIdentifier) async {
         guard let connection = clients[key]?.connection else { return }
         let envelope: RPCEnvelope
-        do {
-            envelope = try RPCEnvelope(json: message)
-        } catch {
+        switch incoming.envelope {
+        case .success(let read): envelope = read
+        case .failure(let error):
             send(RPCFailure(id: nil, error: error), on: connection)
             return
         }
         switch envelope {
         case .request(let id, let method):
-            answer(id, method, message, from: key)
+            answer(id, method, incoming, from: key)
         case .notification(let method) where method == RPCNotificationMethod.cancel.name:
-            guard let cancel = try? RPCCoding.decode(RPCNotification<CancelParams>.self, from: message) else { return }
+            guard let cancel = try? RPCCoding.decode(RPCNotification<CancelParams>.self, from: incoming.message) else {
+                return
+            }
             clients[key]?.running[cancel.params.id]?.cancel()
         case .notification:
             // A newer client's other notifications are additive.
@@ -147,7 +152,8 @@ package actor HostEngine {
         }
     }
 
-    private func answer(_ id: RequestID, _ method: String, _ message: [UInt8], from key: ObjectIdentifier) {
+    private func answer(_ id: RequestID, _ method: String, _ incoming: Incoming, from key: ObjectIdentifier) {
+        let message = incoming.message
         guard var client = clients[key] else { return }
         if method == RPCMethod.initialize.name {
             do {
@@ -165,16 +171,16 @@ package actor HostEngine {
             send(RPCFailure(id: id, error: RPCErrorObject(.unauthorized)), on: client.connection)
             return
         }
-        if answersUploaded(id, method, message, from: key) { return }
+        if answersUploaded(id, method, incoming, from: key) { return }
         if method.hasPrefix("events.") { return answerEvents(id, method, message, from: key) }
-        run(id, method, message, of: client, from: key)
+        run(id, method, incoming, of: client, from: key)
     }
 
     /// Runs a call of a service: a change once for all its repeats, a read until `$/cancel`.
     private func run(
         _ id: RequestID,
         _ method: String,
-        _ message: [UInt8],
+        _ incoming: Incoming,
         of client: Client,
         from key: ObjectIdentifier
     ) {
@@ -186,15 +192,15 @@ package actor HostEngine {
             return
         }
         let requestKey: UUID?
-        do {
-            requestKey = try RPCCoding.decode(RequestKeyField.self, from: message).requestKey
-        } catch {
+        switch incoming.fields {
+        case .success(let fields): requestKey = fields.requestKey
+        case .failure(let error):
             send(RPCFailure(id: id, error: error), on: client.connection)
             return
         }
         let call = HostCall(
             method: method,
-            message: message,
+            message: incoming.message,
             connection: client.connection,
             origin: client.info?.id ?? ""
         )
@@ -219,17 +225,17 @@ package actor HostEngine {
     /// Answers a request whose params did not fit a frame once the whole of it came on the client's stream.
     ///
     /// - Returns: False for a request that came whole.
-    private func answersUploaded(_ id: RequestID, _ method: String, _ message: [UInt8], from key: ObjectIdentifier)
+    private func answersUploaded(_ id: RequestID, _ method: String, _ incoming: Incoming, from key: ObjectIdentifier)
         -> Bool
     {
-        guard let upload = (try? RPCCoding.decode(ParamsUploadField.self, from: message))?.paramsUpload,
+        guard case .success(let fields) = incoming.fields, let upload = fields.paramsUpload,
             let connection = clients[key]?.connection
         else { return false }
         Task {
-            let call = HostCall(method: method, message: message, connection: connection, origin: "")
+            let call = HostCall(method: method, message: incoming.message, connection: connection, origin: "")
             // The connection ended first: nobody is left to answer.
             guard let whole = try? await call.upload(upload) else { return }
-            self.answer(id, method, whole, from: key)
+            self.answer(id, method, await Incoming.read(whole), from: key)
         }
         return true
     }
@@ -423,12 +429,31 @@ private struct Client {
     var live: [UInt32: Task<Void, Never>] = [:]
 }
 
-/// The stream a request too large for a frame comes on, read without its params.
-private struct ParamsUploadField: Codable, Sendable {
-    var paramsUpload: UInt32?
+/// A message of a client as the engine reads it before it answers, read off the engine's actor: a large request
+/// does not hold up the others.
+private struct Incoming: Sendable {
+    /// The whole message.
+    let message: [UInt8]
+    let envelope: Result<RPCEnvelope, RPCErrorObject>
+    /// The fields of a request the engine needs besides its params.
+    let fields: Result<RequestFields, RPCErrorObject>
+
+    @concurrent
+    static func read(_ message: [UInt8]) async -> Incoming {
+        let envelope = Result { () throws(RPCErrorObject) in try RPCEnvelope(json: message) }
+        let fields: Result<RequestFields, RPCErrorObject> =
+            if case .success(.request) = envelope {
+                Result { () throws(RPCErrorObject) in try RPCCoding.decode(RequestFields.self, from: message) }
+            } else {
+                .success(RequestFields())
+            }
+        return Incoming(message: message, envelope: envelope, fields: fields)
+    }
 }
 
-/// The `requestKey` of a request, read without its params.
-private struct RequestKeyField: Codable, Sendable {
+/// The fields of a request beside its params.
+private struct RequestFields: Codable, Sendable {
+    /// The stream a request too large for a frame comes on.
+    var paramsUpload: UInt32?
     var requestKey: UUID?
 }

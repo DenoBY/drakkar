@@ -68,17 +68,23 @@ struct FilesService: CallService {
             try await files.trash(item)
             return .value(Empty())
         case .watch(let root, let latency, let id):
+            // Known before the answer goes: an unwatch that comes before the stream starts still stops it.
+            await watches.expect(id)
             let changes = watcher.changes(under: root, latency: .milliseconds(latency))
             let watches = watches
             return .live { stream in
                 let work = Task { await Self.forward(changes, root: root.path(percentEncoded: false), to: stream) }
-                await watches.add(id, work)
+                guard await watches.add(id, work) else {
+                    work.cancel()
+                    await work.value
+                    return
+                }
                 await withTaskCancellationHandler {
                     await work.value
                 } onCancel: {
                     work.cancel()
                 }
-                await watches.remove(id)
+                await watches.remove(id, work)
             }
         case .unwatch(let id):
             await watches.stop(id)
@@ -128,17 +134,37 @@ struct FilesService: CallService {
 /// connection.
 actor Watches {
     private var running: [UUID: Task<Void, Never>] = [:]
+    /// Watches answered whose stream has not started yet.
+    private var expected: Set<UUID> = []
+    /// Expected watches an unwatch stopped before their stream started.
+    private var stopped: Set<UUID> = []
 
-    func add(_ id: UUID, _ task: Task<Void, Never>) {
-        running[id] = task
+    /// Notes a watch about to be answered.
+    func expect(_ id: UUID) {
+        expected.insert(id)
     }
 
-    func remove(_ id: UUID) {
-        running[id] = nil
+    /// Adds the work of a watch whose stream started.
+    ///
+    /// - Returns: False when an unwatch already stopped it: the work must not run.
+    func add(_ id: UUID, _ task: Task<Void, Never>) -> Bool {
+        expected.remove(id)
+        guard stopped.remove(id) == nil else { return false }
+        running[id] = task
+        return true
+    }
+
+    /// Drops the work of a watch that ended, unless another watch took its id meanwhile.
+    func remove(_ id: UUID, _ task: Task<Void, Never>) {
+        if running[id] == task { running[id] = nil }
     }
 
     func stop(_ id: UUID) {
-        running.removeValue(forKey: id)?.cancel()
+        if let task = running.removeValue(forKey: id) {
+            task.cancel()
+        } else if expected.remove(id) != nil {
+            stopped.insert(id)
+        }
     }
 }
 
@@ -187,10 +213,10 @@ struct ReviewService: CallService {
             throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: call.method)
         }
         let request = try call.params(BlockRollbackRequest.self)
+        // A rollback that reached the file or git may have changed the status even when it failed.
+        defer { call.changed(.git, key: request.repository.path(percentEncoded: false)) }
         do {
-            let outcome = try await rollbacker.rollBack(request)
-            call.changed(.git, key: request.repository.path(percentEncoded: false))
-            return .value(outcome)
+            return .value(try await rollbacker.rollBack(request))
         } catch let error as BlockRollbackError {
             throw HostError.rollback(error)
         } catch let error as GitError {
