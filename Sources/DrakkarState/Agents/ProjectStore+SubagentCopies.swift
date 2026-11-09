@@ -664,19 +664,7 @@ extension ProjectStore {
             guard !Task.isCancelled, agentWorktrees.values.joined().contains(where: { $0 === copy }) else {
                 return nil
             }
-            guard !busy.contains(.unchecked) else {
-                // Its machine was not asked: the next pass checks it again.
-                copy.removalCheckedAt = nil
-                return nil
-            }
-            guard busy.isEmpty else {
-                // The process watch checks it again once those processes are gone.
-                copy.update(busy: Array(busy))
-                watchBusyProcesses()
-                return nil
-            }
-            // What ``isStillClean(_:)`` goes by until the removal.
-            copy.update(busy: [])
+            guard keepsClear(copy, busy: Array(busy)) else { return nil }
             guard tabs(for: copy).isEmpty, !holdsCopies(copy), subagentMarker(of: copy) == marker,
                 copy.branch == marker.branch,
                 status.branch == marker.branch,
@@ -824,5 +812,25 @@ extension ProjectStore {
                 "Kept the branch of a removed subagent's copy: \(String(describing: error), privacy: .private)"
             )
         }
+    }
+}
+
+extension ProjectStore {
+    /// Notes what keeps an agent's copy busy; true when nothing does and its removal can go on.
+    ///
+    /// A copy whose machine was not asked waits for the next pass; one busy waits for the process watch, which checks
+    /// it again once those processes are gone.
+    fileprivate func keepsClear(_ copy: WorkspaceModel, busy: [BusyReason]) -> Bool {
+        if busy.contains(.unchecked) {
+            copy.removalCheckedAt = nil
+            return false
+        }
+        // What ``isStillClean(_:)`` goes by until the removal.
+        copy.update(busy: busy)
+        guard busy.isEmpty else {
+            watchBusyProcesses()
+            return false
+        }
+        return true
     }
 }

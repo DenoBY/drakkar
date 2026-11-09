@@ -72,7 +72,7 @@ extension HostSuites.HostConformanceTests {
 
         #expect(await maker.restore(removed.trashed).isEmpty)
         let readme = try await disk.read(workspace.path.appending(path: "README.md"))
-        #expect(String(decoding: readme, as: UTF8.self) == "hello\n")
+        #expect(String(validating: readme, as: UTF8.self) == "hello\n")
         #expect(await maker.trashedWorktrees(root: location, projects: [repository]).isEmpty)
 
         let again = await maker.remove(

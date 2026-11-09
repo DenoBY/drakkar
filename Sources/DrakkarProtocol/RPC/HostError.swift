@@ -143,6 +143,13 @@ extension HostError: Codable {
         switch self {
         case .busy(let reason): try container.encode(reason, forKey: .reason)
         case .refused(let reason): try container.encode(reason, forKey: .reason)
+        default: try encodeFailure(into: &container)
+        }
+    }
+
+    /// Writes the failure of a layer of the host that the case carries; nothing for any other case.
+    private func encodeFailure(into container: inout KeyedEncodingContainer<CodingKeys>) throws {
+        switch self {
         case .git(let error): try container.encode(error, forKey: .git)
         case .files(let error): try container.encode(error, forKey: .files)
         case .rollback(let error): try container.encode(error, forKey: .rollback)

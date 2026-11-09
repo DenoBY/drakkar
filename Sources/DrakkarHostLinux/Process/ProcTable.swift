@@ -101,18 +101,19 @@ package struct ProcTable: ProcessTable {
             return nil
         }
         let fields = bytes[(close + 1)...].split(separator: UInt8(ascii: " "))
-        guard fields.count > 2, let parent = Int32(String(decoding: fields[1], as: UTF8.self)),
-            let group = Int32(String(decoding: fields[2], as: UTF8.self))
+        guard fields.count > 2, let parent = String(validating: fields[1], as: UTF8.self).flatMap({ Int32($0) }),
+            let group = String(validating: fields[2], as: UTF8.self).flatMap({ Int32($0) })
         else {
             return nil
         }
-        return Stat(name: String(decoding: bytes[(open + 1)..<close], as: UTF8.self), parent: parent, group: group)
+        let name = String(validating: bytes[(open + 1)..<close], as: UTF8.self) ?? ""
+        return Stat(name: name, parent: parent, group: group)
     }
 
-    /// The NUL-ended fields of `cmdline` or `environ`; a field that is not UTF-8 is read with replacements.
+    /// The NUL-ended fields of `cmdline` or `environ`; a field that is not UTF-8 reads as empty.
     static func fields(_ bytes: [UInt8]) -> [String] {
         var fields = bytes.split(separator: 0, omittingEmptySubsequences: false).map {
-            String(decoding: $0, as: UTF8.self)
+            String(validating: $0, as: UTF8.self) ?? ""
         }
         // The last field ends with a NUL too, which leaves an empty one after it.
         if fields.last == "" { fields.removeLast() }

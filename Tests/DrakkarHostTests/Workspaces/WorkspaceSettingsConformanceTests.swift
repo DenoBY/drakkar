@@ -82,7 +82,7 @@ extension HostSuites.HostConformanceTests {
 
         try await settings.edit(.drakkarFolder(excluded: true), excludeFile: exclude)
         try await settings.edit(.folder(".worktrees"), excludeFile: exclude)
-        let excluded = String(decoding: try await host.disk.read(exclude), as: UTF8.self)
+        let excluded = String(validating: try await host.disk.read(exclude), as: UTF8.self)
         #expect(excluded == "/.drakkar/workspace/\n/.worktrees/\n")
         #expect(
             try await settings.excludedDrakkarFolder(excludeFile: exclude)
