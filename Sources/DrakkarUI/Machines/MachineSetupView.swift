@@ -18,6 +18,7 @@ enum MachineSetupMetrics {
         trailing: Scale.length(10)
     )
     static let hostingWidth = Scale.length(160)
+    static let hostingRowHeight = Scale.length(40)
     static let pageWidth = Scale.length(100)
     static let accessWidth = Scale.length(180)
     static let fieldLabelWidth = Scale.length(48)
@@ -68,7 +69,7 @@ struct MachineSetupView: View {
                     HStack(spacing: DesignTokens.Space.s10) {
                         Group {
                             if model.isPassed(step) && !isCurrent {
-                                MachineIcon(icon: .check, color: Theme.Color.statusDone, size: 13)
+                                MachineIcon(icon: .check, color: Theme.Color.statusDone, size: MachineMetrics.mark)
                             } else if isCurrent {
                                 Circle().fill(Theme.Color.accent.color)
                                     .frame(width: Metrics.dotMedium, height: Metrics.dotMedium)
@@ -144,12 +145,12 @@ struct MachineSetupView: View {
     private func verdictMark(_ verdict: ServerRequirement.Verdict) -> some View {
         Group {
             switch verdict {
-            case .met: MachineIcon(icon: .check, color: Theme.Color.statusDone, size: 13)
+            case .met: MachineIcon(icon: .check, color: Theme.Color.statusDone, size: MachineMetrics.mark)
             case .warning:
                 Text("!").font(fonts.field).fontWeight(.bold).foregroundStyle(
                     Theme.Color.statusWaiting.color
                 )
-            case .blocking: MachineIcon(icon: .close, color: Theme.Color.statusError, size: 13)
+            case .blocking: MachineIcon(icon: .close, color: Theme.Color.statusError, size: MachineMetrics.mark)
             }
         }
         .frame(width: MachineMetrics.icon)
@@ -190,7 +191,7 @@ struct MachineSetupView: View {
                         .font(fonts.mono)
                         .onSubmit { model.runFix(requirement.kind) }
                         .padding(.horizontal, DesignTokens.Space.s10)
-                        .frame(height: MachineMetrics.smallButtonHeight + 4)
+                        .frame(height: MachineMetrics.smallFieldHeight)
                         .modifier(SettingsFieldBackground())
                     MachineButton(title: "Cancel", kind: .plain, small: true) { model.cancelFix(requirement.kind) }
                     MachineButton(title: "Run", kind: .primary, isEnabled: !model.sudoPassword.isEmpty, small: true) {
@@ -207,7 +208,7 @@ struct MachineSetupView: View {
             }
         case .fixed:
             HStack(spacing: DesignTokens.Space.s8) {
-                MachineIcon(icon: .check, color: Theme.Color.statusDone, size: 13)
+                MachineIcon(icon: .check, color: Theme.Color.statusDone, size: MachineMetrics.mark)
                 Text("Done: \(requirement.title.lowercased()).").font(fonts.field)
                     .foregroundStyle(Theme.Color.textBody.color)
             }
@@ -242,10 +243,10 @@ struct MachineSetupView: View {
             HStack(spacing: DesignTokens.Space.s10) {
                 Group {
                     switch item.progress {
-                    case .done: MachineIcon(icon: .check, color: Theme.Color.statusDone, size: 13)
+                    case .done: MachineIcon(icon: .check, color: Theme.Color.statusDone, size: MachineMetrics.mark)
                     case .running: Spinner()
                     case .waiting: StatusDot(style: .idle, size: Metrics.dotSmall)
-                    case .failed: MachineIcon(icon: .close, color: Theme.Color.statusError, size: 13)
+                    case .failed: MachineIcon(icon: .close, color: Theme.Color.statusError, size: MachineMetrics.mark)
                     }
                 }
                 .frame(width: MachineMetrics.icon)
@@ -282,7 +283,7 @@ struct MachineSetupView: View {
     @ViewBuilder private var signIn: some View {
         if let signedIn = model.signedIn {
             HStack(spacing: DesignTokens.Space.s8) {
-                MachineIcon(icon: .check, color: Theme.Color.statusDone, size: 13)
+                MachineIcon(icon: .check, color: Theme.Color.statusDone, size: MachineMetrics.mark)
                 Text("Signed in as \(signedIn.account) · \(signedIn.method.title)")
                     .font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
                 Spacer(minLength: 0)
@@ -480,7 +481,7 @@ struct MachineSetupView: View {
             }
         }
         .padding(.horizontal, DesignTokens.Space.s12)
-        .frame(minHeight: Scale.length(40))
+        .frame(minHeight: MachineSetupMetrics.hostingRowHeight)
     }
 
     @ViewBuilder

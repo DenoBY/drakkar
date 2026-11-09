@@ -30,6 +30,7 @@ package struct ServerRequirement: Identifiable, Hashable, Sendable {
         case system, disk, memory, tools, home, hostFolder, installTools, ssh, git, linger, sandbox
     }
 
+    /// Whether the server has what the line is about.
     package enum Verdict: Hashable, Sendable {
         case met
         /// Agents work without it, with less.
@@ -98,6 +99,7 @@ package struct ServerRequirement: Identifiable, Hashable, Sendable {
 
 /// A line of the install: done, running with its share, or waiting.
 package struct InstallItem: Identifiable, Hashable, Sendable {
+    /// Where the line of the install is.
     package enum Progress: Hashable, Sendable {
         case waiting
         case running(Double)
@@ -157,6 +159,7 @@ package struct ClaudeSignedIn: Hashable, Sendable {
 
 /// A git hosting of the projects' origins and whether the server reaches it.
 package struct GitHosting: Identifiable, Hashable, Sendable {
+    /// What the server's git can do with the hosting.
     package enum Access: Hashable, Sendable {
         case unchecked
         case checking
@@ -210,7 +213,9 @@ package protocol MachineSetting: AnyObject {
     func checkAgain()
     /// Uploads and starts the host, installs Claude Code.
     func install()
+    /// Signs Claude in on the server the way chosen, with the code, token or key pasted.
     func signIn(_ method: ClaudeSignInMethod, secret: String)
+    /// Asks the hosting from the server with git, as Check access does.
     func checkAccess(_ hosting: String)
     /// Puts the project on the server: the sheet of how it gets there follows.
     func addProject(_ name: String)
@@ -242,7 +247,9 @@ package final class MachineSetupModel {
     package var signedIn: ClaudeSignedIn?
     /// The user asked to sign in another way though a sign-in is there.
     package private(set) var changingSignIn = false
-    package var method: ClaudeSignInMethod = .account
+    package var method: ClaudeSignInMethod = .account {
+        didSet { if method != oldValue { signInSecret = "" } }
+    }
     /// The page claude.ai signs in on, for the account.
     package var signInURL: String?
     /// The code claude.ai shows, the token or the key pasted.
@@ -263,6 +270,7 @@ package final class MachineSetupModel {
 
     /// Closes the card; the machine stays in Settings › Machines.
     @ObservationIgnored package var onClose: (() -> Void)?
+    /// Held by whoever shows the card, so a closed card does not keep the setup.
     @ObservationIgnored private weak var setting: (any MachineSetting)?
 
     package init(
@@ -404,6 +412,10 @@ package final class MachineSetupModel {
 
     /// Fix on <machine>…: asks the sudo password for the command of `kind`.
     package func askToFix(_ kind: ServerRequirement.Kind) {
+        // One password field at a time: another prompt still open closes.
+        for index in requirements.indices where requirements[index].fix == .password {
+            requirements[index].fix = .none
+        }
         update(kind) { $0.fix = .password }
         sudoPassword = ""
     }

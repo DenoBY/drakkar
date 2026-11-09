@@ -172,4 +172,20 @@ struct MachineSetupModelTests {
         model.skip()
         #expect(model.step == .done)
     }
+
+    @Test func aSecretPastedForOneWayIsDroppedWhenTheWayChanges() {
+        let model = model()
+        model.method = .apiKey
+        model.signInSecret = "sk-ant-api03-x"
+        model.method = .account
+        #expect(model.signInSecret.isEmpty)
+    }
+
+    @Test func oneSudoPromptIsOpenAtATime() {
+        let model = model()
+        model.requirements.append(ServerRequirement(.sandbox, .warning, title: "bubblewrap is missing", command: "b"))
+        model.askToFix(.linger)
+        model.askToFix(.sandbox)
+        #expect(model.requirements.map(\.fix) == [.none, .none, .none, .password])
+    }
 }

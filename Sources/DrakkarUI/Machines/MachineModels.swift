@@ -59,6 +59,7 @@ package enum MachineTone: Hashable, Sendable {
 
 /// One machine of the machine list: this Mac or a server.
 package struct MachineSummary: Identifiable, Hashable, Sendable {
+    /// This Mac or a server.
     package enum Kind: Hashable, Sendable {
         case thisMac
         case server

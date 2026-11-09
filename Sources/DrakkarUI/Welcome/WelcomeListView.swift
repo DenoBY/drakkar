@@ -98,7 +98,9 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         }
         // A group header stays only over a project it still has.
         return kept.enumerated().compactMap { index, row in
-            guard case .group = row else { return row }
+            guard case .group(let group) = row else { return row }
+            // A folded group lists no rows to look at: it stays, and unfolds to the filtered ones.
+            if group.isCollapsed { return row }
             let next = kept.indices.contains(index + 1) ? kept[index + 1] : nil
             if case .project(let project)? = next, project.group != nil { return row }
             return nil

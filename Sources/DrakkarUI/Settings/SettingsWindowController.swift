@@ -69,7 +69,7 @@ package final class SettingsWindowController: NSWindowController, NSWindowDelega
             return
         }
         guard removeMachine == nil else { return }
-        let card = MachineCard(width: Scale.length(460)) {
+        let card = MachineCard(width: MachineMetrics.removeWidth) {
             AnyView(RemoveMachineView(machines: machines, name: name))
         }
         card.onCancel = { machines.removing = nil }

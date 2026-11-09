@@ -36,6 +36,7 @@ final class NewWorkspaceDialog {
 
     private weak var project: ProjectStore?
     private let body: NewWorkspaceBody
+    private let machines: NewWorkspaceMachines?
     let dialog: DialogView
     private let create = ChromeButton("Create workspace", style: .primary)
     /// The caller does not hold the dialog, yet its buttons and resizing run through it.
@@ -54,6 +55,7 @@ final class NewWorkspaceDialog {
         machines: NewWorkspaceMachines? = nil
     ) {
         self.project = project
+        self.machines = machines
         body = NewWorkspaceBody(project: project, suggestedName: suggestedName, refs: refs, machines: machines)
         if let request { body.fill(from: request) }
         let cancel = ChromeButton("Cancel", style: .plain)
@@ -113,8 +115,13 @@ final class NewWorkspaceDialog {
             guard let self, self.openSelf != nil else { return }
             self.isSubmitting = false
             guard let request, let project = self.project else { return }
+            let server = self.body.chosenServer
             self.close()
-            await project.newWorkspace(request)
+            if let server, let machines = self.machines {
+                machines.perform(.create(request, on: server))
+            } else {
+                await project.newWorkspace(request)
+            }
         }
     }
 }
@@ -310,7 +317,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
 
     /// The request, or `nil` while the branch cannot be used.
     func request() -> NewWorkspaceRequest? {
-        guard branchCheck.problem == nil else { return nil }
+        guard canCreate else { return nil }
         return NewWorkspaceRequest(
             branchType: branchType,
             branchName: nameField.typedName,
@@ -402,6 +409,9 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         onValidity?(canCreate)
         needsLayout = true
     }
+
+    /// The server chosen in the Machine row, `nil` for this Mac.
+    var chosenServer: String? { serverPlace?.machine.name }
 
     /// Whether Create can run: the branch can be used, and the chosen machine has the base.
     var canCreate: Bool { branchCheck.problem == nil && elsewhere.isHidden }

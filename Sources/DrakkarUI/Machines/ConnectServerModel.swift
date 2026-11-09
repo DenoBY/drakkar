@@ -49,6 +49,7 @@ package struct ConnectTarget: Hashable, Sendable {
 /// ``ConnectServerModel/asksHostKey(type:fingerprint:)`` and the others.
 @MainActor
 package protocol ServerConnecting: AnyObject {
+    /// Starts ssh to `target`; its questions and failures come back as events.
     func connect(to target: ConnectTarget)
     /// Trusts the server's host key, which ssh then adds to `~/.ssh/known_hosts`.
     func trustHostKey()
@@ -58,6 +59,7 @@ package protocol ServerConnecting: AnyObject {
     func addKey(password: String)
     /// Lets the user pick a key file Drakkar keeps for this machine.
     func useAnotherKey()
+    /// Stops what runs: Esc and Cancel.
     func cancel()
 }
 
@@ -78,6 +80,7 @@ package enum ConnectStep: Int, CaseIterable, Sendable {
 @Observable
 @MainActor
 package final class ConnectServerModel {
+    /// Where connecting is.
     package enum Stage: Hashable, Sendable {
         /// Picking the host.
         case pick
@@ -122,6 +125,7 @@ package final class ConnectServerModel {
     @ObservationIgnored package var onConnected: ((ConnectTarget) -> Void)?
     /// Runs when the card should close.
     @ObservationIgnored package var onClose: (() -> Void)?
+    /// Held by whoever shows the card, so a closed card does not keep the connection.
     @ObservationIgnored private weak var connector: (any ServerConnecting)?
 
     package init(

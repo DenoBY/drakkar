@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarState
 import Foundation
 import Observation
 
@@ -40,6 +41,8 @@ package enum NewWorkspaceMachineAction: Hashable, Sendable {
     case connectServer
     /// Push the branch from the machine that has it, so the chosen one can fetch it.
     case push(branch: String, from: String)
+    /// Create the workspace on the server chosen; one on this Mac goes to the project as before.
+    case create(NewWorkspaceRequest, on: String)
 }
 
 /// The Machine row of New workspace: the machines where the project lives, the one chosen.

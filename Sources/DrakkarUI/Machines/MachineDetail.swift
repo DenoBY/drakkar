@@ -134,6 +134,7 @@ package struct SyncFacts: Hashable, Sendable {
 package struct MachineFactRow: Identifiable, Hashable, Sendable {
     /// A piece of a value line.
     package struct Span: Hashable, Sendable {
+        /// The colour and font of the piece.
         package enum Look: Hashable, Sendable {
             case body, muted, mono, ok, bad, attention
         }
@@ -147,6 +148,7 @@ package struct MachineFactRow: Identifiable, Hashable, Sendable {
         }
     }
 
+    /// An action at the end of the line.
     package struct Link: Hashable, Sendable {
         package var title: String
         package var action: MachineAction
@@ -172,6 +174,7 @@ package struct MachineFactRow: Identifiable, Hashable, Sendable {
 
 /// The box over a machine's panel: why it is offline, what broke, the update under way.
 package struct MachineBanner: Hashable, Sendable {
+    /// A plain frame, or the red box of an error.
     package enum Look: Hashable, Sendable {
         case plain, error
     }

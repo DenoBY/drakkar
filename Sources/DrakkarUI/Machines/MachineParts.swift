@@ -19,6 +19,14 @@ enum MachineMetrics {
     )
     static let spinner: CGFloat = 12
     static let check: CGFloat = 14
+    /// A tick or a cross in a status column.
+    static let mark: CGFloat = 13
+    /// The icon of an empty pane.
+    static let emptyIcon: CGFloat = 40
+    /// The width of Remove machine.
+    static let removeWidth = Scale.length(460)
+    /// A field beside the small buttons, a little taller than they are.
+    static let smallFieldHeight = Scale.length(30)
 }
 
 extension MachineTone {

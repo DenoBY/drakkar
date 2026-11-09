@@ -115,7 +115,7 @@ struct SettingsMachinesPage: View {
 
     private func empty(_ machines: MachinesModel) -> some View {
         VStack(spacing: ConnectionsMetrics.emptyGap) {
-            MachineIcon(icon: .server, color: Theme.Color.borderControl, size: 40)
+            MachineIcon(icon: .server, color: Theme.Color.borderControl, size: MachineMetrics.emptyIcon)
                 .padding(.bottom, DesignTokens.Space.s6)
             Text("No servers yet").font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
             Text(
@@ -436,7 +436,7 @@ struct RemoveMachineView: View {
                 .keyboardShortcut(.return, modifiers: .command)
             }
         }
-        .frame(width: Scale.length(460))
+        .frame(width: MachineMetrics.removeWidth)
         .background(Theme.Color.surfaceChrome.color)
     }
 
