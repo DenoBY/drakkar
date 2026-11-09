@@ -41,7 +41,7 @@ package struct LinuxPlatform: HostPlatform {
         ProcessStartTime.of(pid)
     }
 
-    /// `FileManager`'s date, else the birth time statx tells, which ext4, XFS, Btrfs and tmpfs keep.
+    /// The date FileManager tells, else the birth time statx tells, which ext4, XFS, Btrfs and tmpfs keep.
     package func creationDate(ofPath path: String) -> Date? {
         if let date = FileCreationDate.of(path) { return date }
         var seconds: CLongLong = 0

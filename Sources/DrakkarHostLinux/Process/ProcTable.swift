@@ -34,7 +34,9 @@ package struct ProcTable: ProcessTable {
             else {
                 continue
             }
-            let program = POSIX.readLink("\(root)/\(pid)/exe").flatMap { $0.split(separator: "/").last.map(String.init) }
+            let program = POSIX.readLink("\(root)/\(pid)/exe").flatMap {
+                $0.split(separator: "/").last.map(String.init)
+            }
             snapshot.processes.append(
                 ProcessSnapshot.Process(pid: pid, name: program ?? stat.name, directory: directory)
             )

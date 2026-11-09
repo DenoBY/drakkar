@@ -176,7 +176,7 @@ package struct HostWorkspaceMaker: WorkspaceMaker {
         }
     }
 
-    /// Opens `call`'s stream and reads it with `read`; a change runs to its end.
+    /// Opens the stream of `call` and reads it with `read`; a change runs to its end.
     ///
     /// A change whose stream is cut before its outcome is opened again under the same `requestKey` once the client
     /// is back with the run of the host it went out to: the host answers the repeat from the same run, with the lines
@@ -220,7 +220,9 @@ package struct HostWorkspaceMaker: WorkspaceMaker {
         since first: ContinuousClock.Instant
     ) async -> Bool {
         let waitingSince = ContinuousClock.now
-        while ContinuousClock.now - first < client.changeRetryLimit, ContinuousClock.now - waitingSince < reconnectWait {
+        while ContinuousClock.now - first < client.changeRetryLimit,
+            ContinuousClock.now - waitingSince < reconnectWait
+        {
             guard let sent = await client.run(reachedBy: key) else { return false }
             if case .connected = await client.state, let run = await client.run {
                 return run == sent
