@@ -175,8 +175,10 @@ enum LinuxFixture {
                 try Data("\(hostID.rawValue)\n\(machineID())\n".utf8).write(to: state.appending(path: "host-id"))
                 var environment = ProcessInfo.processInfo.environment
                 environment["HOME"] = home.path
-                // The host's git commits with the tests' identity, as the images give every home.
-                for (name, value) in TestProcesses.environment where name.hasPrefix("GIT_") {
+                // The host's git commits with the tests' identity, as the images give every home. Its global config
+                // stays the home's own, which gitAccess writes: git locks /dev/null and fails, or as root replaces it.
+                for (name, value) in TestProcesses.environment
+                where name.hasPrefix("GIT_") && name != "GIT_CONFIG_GLOBAL" {
                     environment[name] = value
                 }
                 let build = try build(from: try await runToEnd([program, "version"], environment: environment))
