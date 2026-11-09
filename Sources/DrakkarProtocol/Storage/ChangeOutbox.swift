@@ -2,9 +2,11 @@ import Synchronization
 
 /// Changes of a client's store waiting to go to the host: the changes in a row of one key go as one, a delay
 /// after the first, and every send waits for the one before, so the host takes them in the order they were made.
-final class ChangeOutbox<Key: Hashable & Sendable, Value: Sendable>: Sendable {
+package final class ChangeOutbox<Key: Hashable & Sendable, Value: Sendable>: Sendable {
     /// Sends the change of `key` from `previous` to `latest`.
-    typealias Send = @Sendable (_ key: Key, _ previous: Value, _ latest: Value) async -> Void
+    package typealias Send = @Sendable (_ key: Key, _ previous: Value, _ latest: Value) async -> Void
+    /// Waits for a duration, as `Task.sleep(for:)` does.
+    package typealias Sleep = @Sendable (Duration) async throws -> Void
 
     private struct Waiting {
         /// What each key was before its first change waiting and what it is after its last.
@@ -16,12 +18,23 @@ final class ChangeOutbox<Key: Hashable & Sendable, Value: Sendable>: Sendable {
     }
 
     private let delay: Duration
+    private let sleep: Sleep
     private let send: Send
     private let waiting = Mutex(Waiting())
 
     /// Creates an outbox that sends changes `delay` after the first of them with `send`.
-    init(delay: Duration, send: @escaping Send) {
+    ///
+    /// - Parameters:
+    ///   - delay: How long after the first of several changes they go out.
+    ///   - sleep: Waits out the delay; tests wait on a clock of their own.
+    ///   - send: Sends one key's change.
+    package init(
+        delay: Duration,
+        sleep: @escaping Sleep = { try await Task.sleep(for: $0) },
+        send: @escaping Send
+    ) {
         self.delay = delay
+        self.sleep = sleep
         self.send = send
     }
 
@@ -29,7 +42,7 @@ final class ChangeOutbox<Key: Hashable & Sendable, Value: Sendable>: Sendable {
     ///
     /// A change of a key already waiting joins it: what goes out is from the first change's `previous` to the
     /// last's `latest`.
-    func keep(_ latest: Value, key: Key, previous: Value) {
+    package func keep(_ latest: Value, key: Key, previous: Value) {
         waiting.withLock { waiting in
             if let first = waiting.changes[key] {
                 waiting.changes[key] = (first.previous, latest)
@@ -39,9 +52,10 @@ final class ChangeOutbox<Key: Hashable & Sendable, Value: Sendable>: Sendable {
             }
             guard waiting.timer == nil else { return }
             let delay = delay
+            let sleep = sleep
             // Holds the outbox until then: what was kept goes out even if nothing else holds it.
             waiting.timer = Task { [self] in
-                try? await Task.sleep(for: delay)
+                try? await sleep(delay)
                 guard !Task.isCancelled else { return }
                 _ = sendWaiting()
             }
@@ -49,13 +63,13 @@ final class ChangeOutbox<Key: Hashable & Sendable, Value: Sendable>: Sendable {
     }
 
     /// Sends what waits and returns once every change made before is sent.
-    func flush() async {
+    package func flush() async {
         await sendWaiting().value
     }
 
     /// Runs `work` once what waits is sent, before any change made after: a change of another shape, in its
     /// place among the others.
-    func then(_ work: @escaping @Sendable () async -> Void) {
+    package func then(_ work: @escaping @Sendable () async -> Void) {
         _ = sendWaiting(then: work)
     }
 
