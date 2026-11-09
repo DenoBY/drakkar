@@ -13,7 +13,7 @@ extension HostKind {
 extension HostSuites {
     /// What every host's `terminal.*` does: this Mac's hands the surface its command, a server runs a session
     /// that a client attaches to, leaves and comes back to.
-    @Suite(.hangGuard)
+    @Suite(HangGuard.linuxHost)
     struct TerminalConformanceTests {
         static let size = TerminalSize(cols: 100, rows: 30)
 

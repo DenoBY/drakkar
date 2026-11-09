@@ -9,7 +9,7 @@
         /// A server's terminal over ssh on a slow link (tc netem in its own container): input overtakes a flood,
         /// a call does not wait behind it, and the screen stops soon after Ctrl-C; on a lossy link the output
         /// comes whole within each epoch.
-        @Suite(.hangGuard, .serialized)
+        @Suite(HangGuard.linuxHost, .serialized)
         struct ShapedLinkTests {
             static let size = TerminalSize(cols: 100, rows: 30)
 

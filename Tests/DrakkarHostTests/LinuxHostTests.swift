@@ -6,7 +6,7 @@ import Testing
 
 extension HostSuites {
     /// `drakkar-host` itself on Linux: its commands, its folder, and the way a Mac reaches it over ssh.
-    @Suite(.hangGuard)
+    @Suite(HangGuard.linuxHost)
     struct LinuxHostTests {
         func handshake(over transport: any HostTransport, build: String) async throws -> InitializeResult {
             let client = HostClient(

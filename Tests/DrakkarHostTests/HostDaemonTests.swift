@@ -10,7 +10,7 @@ extension HostSuites {
     /// It outlives its proxies and ssh, gives way to another build without stopping sessions, keeps its hook
     /// endpoint, removes versions nothing runs, and starts under systemd where there is one. Each test has a
     /// home of its own.
-    @Suite(.hangGuard)
+    @Suite(HangGuard.linuxHost)
     struct HostDaemonTests {
         @Test func daemonOutlivesItsProxyAndServesTheNextOne() async throws {
             for machine in try LinuxMachines.require() {
@@ -410,15 +410,25 @@ extension HostSuites.HostDaemonTests {
             let post =
                 "curl -s -o /dev/null -H 'X-Drakkar-Token: \(endpoint.token)' -H 'X-Drakkar-Agent: pane-1' "
                 + "--data-binary @- http://127.0.0.1:\(endpoint.port)/hook"
-            // A tool's end with 16 MiB of output, read whole well before the permission comes and long to parse.
+            // A tool's end with 16 MiB of output, long to parse. The permission goes once the tool's end is all in
+            // curl's pipe: read whole well before the permission, and read after it would the status be wrong. Curl
+            // streams it (`-T -`), with no `Expect: 100-continue`, which would hold the body back a second.
+            let body = "\(home.path)/tool-end.json"
+            let uploaded = "\(home.path)/uploaded"
             let toolEnd =
                 #"{ printf '{"session_id":"\#(session)","hook_event_name":"PostToolUse","tool_name":"Bash","#
                 + #""tool_input":{"command":"ls"},"tool_response":{"stdout":"'; head -c 16777216 /dev/zero | tr '\0' x; "#
-                + #"printf '"}}'; }"#
+                + #"printf '"}}'; } > '\#(body)'"#
+            let made = try await home.run(toolEnd)
+            #expect(made.status == 0, "\(machine) \(made.errors)")
+            let streamed = post.replacing("--data-binary @-", with: "-X POST -H 'Expect:' -T -")
             let permission =
                 #"printf '%s' '{"session_id":"\#(session)","hook_event_name":"PermissionRequest","tool_name":"Bash","#
                 + #""tool_input":{"command":"ls"}}'"#
-            let sent = try await home.run("\(toolEnd) | \(post) & sleep 1; \(permission) | \(post); wait")
+            let sent = try await home.run(
+                "{ cat '\(body)'; : > '\(uploaded)'; } | \(streamed) & "
+                    + "while [ ! -e '\(uploaded)' ]; do sleep 0.01; done; \(permission) | \(post); wait"
+            )
             #expect(sent.status == 0, "\(machine) \(sent.errors)")
             let client = home.client()
             _ = try await client.connect(over: try home.proxy())

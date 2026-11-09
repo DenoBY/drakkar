@@ -8,7 +8,7 @@ extension HostSuites {
     /// What every host's `lsp.*` does: it finds a server's program in its `PATH`, roots a file's project on its
     /// disk, and runs the server with its stdio both ways on the connection, under the connection's credits; the
     /// server's end, `lsp.close` and a missing program or folder each say so.
-    @Suite(.hangGuard)
+    @Suite(HangGuard.linuxHost)
     struct LanguageServerConformanceTests {
         /// A language server in POSIX sh: it frames messages as one does, answers `initialize` with its folder and
         /// `FAKE_VAR`, echoes a `drakkar/echo` request whole, says its last words on stderr and ends on

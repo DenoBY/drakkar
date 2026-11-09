@@ -443,9 +443,20 @@ enum LinuxFixture {
 extension HostClient.Configuration {
     /// A client of the tests' Linux hosts: its handshake may wait a minute, as a burst of the run's tests opens a
     /// proxy each through `docker exec`, far slower than ssh to a server, and the first one starts the daemon.
+    ///
+    /// The heartbeat gives the connection as long: unanswered PINGs end it after `pingInterval` times
+    /// `missedPingLimit`, 25 s by default, and would cut a handshake still within its minute with `offline`.
     static var linuxTests: Self {
         var configuration = Self()
         configuration.handshakeTimeout = .seconds(60)
+        let ping = configuration.connection.pingInterval ?? .seconds(5)
+        configuration.connection.missedPingLimit = Int((configuration.handshakeTimeout / ping).rounded(.up))
         return configuration
     }
+}
+
+extension HangGuard {
+    /// The guard of a test against the Linux machines: it outlasts a few handshakes of up to a minute each
+    /// (``HostClient/Configuration/linuxTests``), which a loaded run takes, and still ends a test that hangs.
+    static var linuxHost: Self { HangGuard(looks: 1200) }
 }

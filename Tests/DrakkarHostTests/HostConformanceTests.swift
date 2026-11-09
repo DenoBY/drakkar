@@ -7,7 +7,7 @@ import Testing
 extension HostSuites {
     /// What every host does the same, whatever its machine and transport: each test runs against every
     /// ``HostKind``, the Linux ones on each machine.
-    @Suite(.hangGuard)
+    @Suite(HangGuard.linuxHost)
     struct HostConformanceTests {
         /// A client of the host's own build.
         func client(of host: any HostUnderTest) -> HostClient {

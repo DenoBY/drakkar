@@ -7,7 +7,7 @@ import Testing
 extension HostSuites {
     /// `gitAccess.*` of a server's daemon: its own key in its home's `.ssh`, the commits' identity, and
     /// `git ls-remote` over ssh to the machine's own sshd, refused until the key is added there, then reached.
-    @Suite(.hangGuard)
+    @Suite(HangGuard.linuxHost)
     struct GitAccessConformanceTests {
         @Test(arguments: HostKind.runningSessions)
         func serverReachesARemoteByItsOwnKeyOnceTheKeyIsAddedThere(kind: HostKind) async throws {
