@@ -1,0 +1,100 @@
+import DrakkarModel
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// The turn of each agent pane of the host's machine (``AgentTurn``), from its events and the facts about it.
+///
+/// A pane's turn takes only the events of its own session, as the window's does: another session that carries the
+/// pane's id, such as a background copy its agent forked, moves nothing. Events after the agent's exit are dropped.
+struct AgentTurns {
+    /// What the host keeps of one pane's agent.
+    struct Entry {
+        var turn = AgentTurn()
+        var kind: AgentKind
+        /// What its status line last reported, for when its usage limit starts over.
+        var usage: AgentUsage?
+        /// How many times its program started: a wait for the prompt of an earlier start is over.
+        var launches = 0
+        /// The process of its session, once its registry lists it, for the check of its shells.
+        var processID: Int32?
+    }
+
+    private(set) var entries: [String: Entry] = [:]
+    /// The last status line that reported limits, any agent's: the limits are the account's.
+    private var lastLimits: AgentUsage?
+
+    /// How many panes it keeps: a client that dies without forgetting its panes would otherwise grow it for ever.
+    static let limit = 1024
+
+    subscript(agentID: String) -> Entry? { entries[agentID] }
+
+    /// Applies `event` to the turn of its pane's agent at `now`.
+    ///
+    /// - Returns: The turn before and after; `nil` for an event of no pane, of another session or after the exit.
+    mutating func read(_ event: AgentEvent, now: Date) -> (before: AgentTurn, after: AgentTurn)? {
+        guard let agentID = event.paneID else { return nil }
+        var entry = entries[agentID] ?? Entry(kind: event.agent)
+        let before = entry.turn
+        guard before.exit == nil, before.owns(event) else { return nil }
+        let reset = (entry.usage.flatMap { $0.hasLimits ? $0 : nil } ?? lastLimits)?.limitReset(now: now)
+        entry.turn.apply(event, ask: nil, limitResetsAt: reset, now: now)
+        entry.kind = event.agent
+        keep(agentID, entry)
+        return (before, entry.turn)
+    }
+
+    /// Applies `fact` to the turn of the pane `agentID` at `now`; a launch starts a turn the host did not know.
+    ///
+    /// - Returns: The turn before and after; `nil` when the fact changed nothing.
+    mutating func take(_ fact: AgentTurnFact, of agentID: String, now: Date) -> (before: AgentTurn, after: AgentTurn)? {
+        let isLaunch = if case .launched = fact { true } else { false }
+        guard var entry = entries[agentID] ?? (isLaunch ? Entry(kind: .defaultAgent) : nil) else { return nil }
+        let before = entry.turn
+        guard entry.turn.take(fact, now: now) else { return nil }
+        switch fact {
+        case .launched:
+            entry.launches += 1
+            entry.usage = nil
+            entry.processID = nil
+        case .exited, .shellLeft:
+            entry.usage = nil
+            entry.processID = nil
+        default:
+            break
+        }
+        keep(agentID, entry)
+        return (before, entry.turn)
+    }
+
+    /// Changes what the host keeps of the turn of the pane `agentID` that no subscriber follows, such as the checks
+    /// of its shells.
+    mutating func update<Result>(_ agentID: String, _ change: (inout Entry) -> Result) -> Result? {
+        guard var entry = entries[agentID] else { return nil }
+        let result = change(&entry)
+        entries[agentID] = entry
+        return result
+    }
+
+    /// Takes what a status line reported for the pane `agentID`, `nil` for one outside a pane.
+    mutating func noteUsage(_ usage: AgentUsage, of agentID: String?) {
+        if usage.hasLimits { lastLimits = usage }
+        guard let agentID, entries[agentID]?.turn.exit == nil else { return }
+        entries[agentID]?.usage = usage
+    }
+
+    /// Forgets the pane `agentID`, which closed.
+    mutating func forget(_ agentID: String) {
+        entries[agentID] = nil
+    }
+
+    private mutating func keep(_ agentID: String, _ entry: Entry) {
+        if entries[agentID] == nil, entries.count >= Self.limit, let any = entries.keys.first {
+            entries[any] = nil
+        }
+        entries[agentID] = entry
+    }
+}

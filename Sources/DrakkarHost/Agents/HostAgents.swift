@@ -111,6 +111,8 @@ protocol AgentHookReader: Sendable {
     static func usage(fromStatusLine body: [UInt8]) throws -> AgentUsage
     /// The agent's output to a hook that refuses its file edit for `reason`, addressed to the agent.
     static func editRefusal(_ reason: String) -> [UInt8]
+    /// How soon the agent follows up its own events.
+    static var timings: AgentTimings { get }
     /// The event a parsed hook tells, `nil` for one Drakkar does not follow or another reader parsed.
     mutating func event(from hook: ParsedHook, at now: Date) -> AgentEvent?
     /// Forgets what it keeps of `session`.
@@ -161,6 +163,12 @@ struct HostAgents {
     /// The output of `agent` to a hook that refuses its file edit for `reason`.
     static func editRefusal(_ reason: String, of agent: AgentKind) -> [UInt8] {
         readerTypes[readerKind(of: agent)]?.editRefusal(reason) ?? []
+    }
+
+    /// How soon `agent` follows up its own events.
+    static func timings(of agent: AgentKind) -> AgentTimings {
+        // Every kind has a reader, the default agent's at least.
+        readerTypes[readerKind(of: agent)]?.timings ?? AgentTimings(wakeGrace: .zero, promptGrace: .zero)
     }
 
     /// The kind whose reader reads the hooks of `agent`; a kind none reads goes to the default agent's.

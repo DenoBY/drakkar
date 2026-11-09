@@ -1,0 +1,275 @@
+import DrakkarModel
+import DrakkarProtocol
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// How long the engine waits, and how often it checks, for the turns of its machine's agents.
+package struct AgentTurnTimings: Sendable {
+    /// How long an agent may take to wake once its background work ended, or to settle after its registry's idle;
+    /// `nil` for the agent's own (``AgentTimings/wakeGrace``).
+    package var wakeGrace: Duration?
+    /// How long an agent launched with its prompt may start before the prompt comes; `nil` for the agent's own.
+    package var promptGrace: Duration?
+    /// How often the background shells of an agent that waits for them are checked for servers.
+    package var serverProbeInterval = Duration.seconds(3)
+    /// How long after its first check a shell is still checked: a server binds its port within seconds.
+    package var serverBindWindow = Duration.seconds(60)
+    /// How long a shell listens with its processes quiet before it counts as a server.
+    package var serverSettle = Duration.seconds(10)
+    /// The share of a processor a shell's processes use at most while it listens and counts as quiet.
+    package var serverBusyShare = 0.5
+    /// The longest wait between checks of a deadline or of the end of a usage limit.
+    package var checkInterval = Duration.seconds(60)
+
+    package init(wakeGrace: Duration? = nil, promptGrace: Duration? = nil) {
+        self.wakeGrace = wakeGrace
+        self.promptGrace = promptGrace
+    }
+}
+
+/// The waits and checks under way for the agents' turns, by pane.
+struct AgentTurnWaits {
+    /// Panes whose shells are checked for servers.
+    var probing: Set<String> = []
+    /// Panes whose tasks' deadlines are watched.
+    var deadlines: Set<String> = []
+    /// The watch of the end of each pane's usage limit; a newer limit's watch takes over.
+    var limits: [String: UUID] = [:]
+    /// Follows the agents' session registry, once a turn is known.
+    var registry: Task<Void, Never>?
+}
+
+// The turns of the machine's agents: the engine applies their events and the facts its own waits and checks find, and
+// tells those facts on the `agents` topic, so a client's turn of each agent takes the same facts in the same order.
+extension HostEngine {
+    /// Applies an agent's event to its pane's turn and starts the waits it calls for.
+    func followTurn(of event: AgentEvent) {
+        guard let agentID = event.paneID, let change = turns.read(event, now: Date()) else { return }
+        startWaits(of: agentID, change, startsSession: event.startsSession)
+    }
+
+    /// Takes a fact a client told about a pane's turn; the client applied it already, so it is not told back.
+    func takeTold(_ told: AgentTurnParams) {
+        take(told.fact, of: told.agentID, tell: false)
+    }
+
+    /// Applies `fact` to the turn of the pane `agentID`, tells the subscribers of `agents` when `tell` and it changed
+    /// the turn, and starts the waits the change calls for.
+    func take(_ fact: AgentTurnFact, of agentID: String, tell: Bool) {
+        guard let change = turns.take(fact, of: agentID, now: Date()) else { return }
+        if tell, let payload = try? JSONValue(encoding: AgentNotice.turn(agentID: agentID, fact)) {
+            publish(.agents, key: agentID, kind: RPCMethod.agentTurn.name, payload: payload)
+        }
+        startWaits(of: agentID, change, startsSession: false)
+    }
+
+    /// Starts what a change of the turn of the pane `agentID` calls for: the wait for its wake, for the prompt it was
+    /// launched with, for the end of its usage limit, the deadlines of its tasks and the checks of its shells.
+    private func startWaits(
+        of agentID: String,
+        _ change: (before: AgentTurn, after: AgentTurn),
+        startsSession: Bool
+    ) {
+        followRegistry()
+        guard let entry = turns[agentID] else { return }
+        let (before, after) = change
+        if after.status == .waiting(agents: 0), before.status != after.status {
+            awaitWake(of: agentID, since: after.hookStatusDate, kind: entry.kind)
+        }
+        if startsSession, after.startsWithPrompt { awaitPrompt(of: agentID, launch: entry.launches, kind: entry.kind) }
+        if after.status.limitResetsAt != nil, before.status != after.status { watchLimit(of: agentID) }
+        watchDeadlines(of: agentID)
+        probeShells(of: agentID)
+    }
+
+    private func wakeGrace(of kind: AgentKind) -> Duration {
+        turnTimings.wakeGrace ?? HostAgents.timings(of: kind).wakeGrace
+    }
+
+    // MARK: - Waits
+
+    /// Ends the turn of an agent whose last background work ended unless it wakes within its grace: no event of it
+    /// since `since`.
+    private func awaitWake(of agentID: String, since: Date?, kind: AgentKind) {
+        let grace = wakeGrace(of: kind)
+        Task { [weak self] in
+            try? await Task.sleep(for: grace)
+            self?.queueTake(.wakeLapsed(since: since), of: agentID)
+        }
+    }
+
+    /// Ends the start of an agent launched with its prompt when the prompt does not come within its grace of the
+    /// session's start, unless its program started again meanwhile (`launch`).
+    private func awaitPrompt(of agentID: String, launch: Int, kind: AgentKind) {
+        let grace = turnTimings.promptGrace ?? HostAgents.timings(of: kind).promptGrace
+        Task { [weak self] in
+            try? await Task.sleep(for: grace)
+            self?.queuePromptLapse(of: agentID, launch: launch)
+        }
+    }
+
+    func lapsePrompt(of agentID: String, launch: Int) {
+        guard turns[agentID]?.launches == launch else { return }
+        take(.promptLapsed, of: agentID, tell: true)
+    }
+
+    /// Makes the agent at the usage limit idle once the limit starts over; nothing tells when but its time, and a
+    /// limit without one lasts until the agent's next event.
+    private func watchLimit(of agentID: String) {
+        let watch = UUID()
+        turnWaits.limits[agentID] = watch
+        Task { [weak self] in
+            while let wait = await self?.endLimit(of: agentID, watch: watch) {
+                try? await Task.sleep(for: wait)
+            }
+            await self?.dropLimitWatch(of: agentID, watch: watch)
+        }
+    }
+
+    /// Ends the limit of the pane `agentID` once its time is past, while `watch` is its watch.
+    ///
+    /// - Returns: How long to wait before the next check; `nil` when there is nothing more to check.
+    private func endLimit(of agentID: String, watch: UUID) -> Duration? {
+        guard turnWaits.limits[agentID] == watch, let resetsAt = turns[agentID]?.turn.status.limitResetsAt else {
+            return nil
+        }
+        let left = resetsAt.timeIntervalSince(Date())
+        if left > 0 { return min(.seconds(left), turnTimings.checkInterval) }
+        take(.limitEnded, of: agentID, tell: true)
+        return nil
+    }
+
+    private func dropLimitWatch(of agentID: String, watch: UUID) {
+        if turnWaits.limits[agentID] == watch { turnWaits.limits[agentID] = nil }
+    }
+
+    /// Ends the background tasks of an agent whose turn is over as their deadlines pass: no event tells that a task
+    /// with a time limit is over.
+    private func watchDeadlines(of agentID: String) {
+        guard nextDeadline(of: agentID) != nil, turnWaits.deadlines.insert(agentID).inserted else { return }
+        Task { [weak self] in
+            while let wait = await self?.expireTasks(of: agentID) {
+                try? await Task.sleep(for: wait)
+            }
+            await self?.dropDeadlineWatch(of: agentID)
+        }
+    }
+
+    /// Ends the tasks of the pane `agentID` whose deadline passed.
+    ///
+    /// - Returns: How long to wait before the next check; `nil` when there is nothing more to check.
+    private func expireTasks(of agentID: String) -> Duration? {
+        guard let next = nextDeadline(of: agentID) else { return nil }
+        let now = Date()
+        let left = next.timeIntervalSince(now)
+        if left > 0 { return min(.seconds(left), turnTimings.checkInterval) }
+        take(.tasksExpired(at: now), of: agentID, tell: true)
+        return nil
+    }
+
+    private func dropDeadlineWatch(of agentID: String) {
+        turnWaits.deadlines.remove(agentID)
+    }
+
+    /// The earliest deadline of the tasks the agent in the pane `agentID` waits for; `nil` unless its turn is over and
+    /// it waits.
+    private func nextDeadline(of agentID: String) -> Date? {
+        guard let turn = turns[agentID]?.turn, turn.exit == nil, turn.status.isWaiting else { return nil }
+        return turn.background.nextDeadline
+    }
+
+    // MARK: - Servers
+
+    /// Checks the background shells of an agent that waits for them for servers, every
+    /// ``AgentTurnTimings/serverProbeInterval`` until none is left to check or the agent works again.
+    private func probeShells(of agentID: String) {
+        guard serverProbe != nil, !shellsToProbe(of: agentID).isEmpty, turnWaits.probing.insert(agentID).inserted
+        else { return }
+        let interval = turnTimings.serverProbeInterval
+        Task { [weak self] in
+            while await self?.probeShellsOnce(of: agentID) == true {
+                try? await Task.sleep(for: interval)
+            }
+            await self?.dropProbe(of: agentID)
+        }
+    }
+
+    /// Checks the shells of the pane `agentID` once.
+    ///
+    /// - Returns: True while there is more to check.
+    private func probeShellsOnce(of agentID: String) async -> Bool {
+        guard let serverProbe else { return false }
+        let shells = shellsToProbe(of: agentID)
+        guard !shells.isEmpty else { return false }
+        // The registry has not listed the agent's process yet.
+        guard let pid = turns[agentID]?.processID else { return true }
+        turns.update(agentID) { $0.turn.background.noteProbed(shells.keys, at: .now) }
+        let activity = await serverProbe.activity(of: shells, under: pid)
+        // Re-check after the probe: the agent may work again, its pane may have closed.
+        let timings = turnTimings
+        let servers =
+            turns.update(agentID) { entry in
+                entry.turn.background.noteActivity(
+                    activity,
+                    among: shells.keys,
+                    at: .now,
+                    settle: timings.serverSettle,
+                    busyShare: timings.serverBusyShare
+                )
+            } ?? []
+        if !servers.isEmpty { take(.serversFound(servers), of: agentID, tell: true) }
+        return !shellsToProbe(of: agentID).isEmpty
+    }
+
+    private func dropProbe(of agentID: String) {
+        turnWaits.probing.remove(agentID)
+    }
+
+    /// The background shells to check for servers, by id, of the pane `agentID`: none unless its turn is over and it
+    /// waits.
+    private func shellsToProbe(of agentID: String) -> [String: String] {
+        guard let turn = turns[agentID]?.turn, turn.exit == nil, turn.status.isWaiting else { return [:] }
+        return turn.background.shellsToProbe(at: .now, within: turnTimings.serverBindWindow)
+    }
+
+    // MARK: - Registry
+
+    /// Follows the agents' session registry from the first turn the engine knows.
+    private func followRegistry() {
+        guard turnWaits.registry == nil else { return }
+        let updates = liveSessionUpdates()
+        turnWaits.registry = Task { [weak self] in
+            for await live in updates {
+                await self?.adoptRegistry(live)
+            }
+        }
+    }
+
+    /// Takes what the registry tells of each pane's session; a session two processes run tells nothing.
+    private func adoptRegistry(_ live: [AgentPresence]) {
+        let bySession = Dictionary(grouping: live, by: \.sessionID)
+        for (agentID, entry) in turns.entries {
+            guard let session = entry.turn.sessionID, let found = bySession[session], found.count == 1 else { continue }
+            let presence = found[0]
+            // A starting pane may share its session with an agent outside Drakkar for a moment.
+            if !entry.turn.isStarting, entry.turn.exit == nil { turns.update(agentID) { $0.processID = presence.pid } }
+            let settle = UUID()
+            take(.registry(presence, settle: settle), of: agentID, tell: true)
+            if turns[agentID]?.turn.idleSettle == settle { awaitSettle(of: agentID, settle: settle, kind: entry.kind) }
+        }
+    }
+
+    /// Lets the registry's idle stand once no event came within the agent's grace: the registry may tell of the end
+    /// of a turn before the agent does.
+    private func awaitSettle(of agentID: String, settle: UUID, kind: AgentKind) {
+        let grace = wakeGrace(of: kind)
+        Task { [weak self] in
+            try? await Task.sleep(for: grace)
+            self?.queueTake(.idleSettled(settle), of: agentID)
+        }
+    }
+}

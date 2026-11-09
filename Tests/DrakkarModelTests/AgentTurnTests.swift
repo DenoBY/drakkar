@@ -92,4 +92,39 @@ struct AgentTurnTests {
         turn.noteExit(code: 1, now: now)
         #expect(turn.ownStatus == .exited(code: 1))
     }
+
+    @Test("A wait's fact that a later event outran changes nothing; one that holds ends the wait")
+    func staleFacts() {
+        var turn = applied([
+            event(.promptSubmitted(by: .user, title: nil)),
+            event(.subagentStarted, subagent: "a1", at: 1),
+            event(.turnEnded(lastMessage: nil, work: BackgroundWork(agents: ["a1"])), at: 2),
+            event(.subagentEnded(work: nil, maybeInCopy: false), subagent: "a1", at: 3),
+        ])
+        let since = turn.hookStatusDate
+        turn.apply(event(.promptSubmitted(by: .wake, title: nil), at: 4), ask: nil, limitResetsAt: nil, now: now)
+        let lapsed = turn.take(.wakeLapsed(since: since), now: now)
+        #expect(!lapsed)
+        #expect(turn.status == .working)
+        turn.apply(event(.turnEnded(lastMessage: nil, work: nil), at: 5), ask: nil, limitResetsAt: nil, now: now)
+        #expect(turn.status == .done)
+        let limitEnded = turn.take(.limitEnded, now: now)
+        #expect(!limitEnded)
+    }
+
+    @Test("The registry's idle of a busy agent waits for a settle, which only its own wait ends")
+    func registrySettle() {
+        var turn = applied([event(.promptSubmitted(by: .user, title: nil), at: 5)])
+        let settle = UUID()
+        let idle = AgentPresence(pid: 1, sessionID: "s1", status: .idle, statusUpdatedAt: now.addingTimeInterval(6))
+        let adopted = turn.take(.registry(idle, settle: settle), now: now)
+        #expect(adopted)
+        #expect(turn.status == .idle)
+        #expect(turn.idleSettle == settle)
+        let another = turn.take(.idleSettled(UUID()), now: now)
+        #expect(!another)
+        let settled = turn.take(.idleSettled(settle), now: now)
+        #expect(settled)
+        #expect(turn.idleSettle == nil)
+    }
 }

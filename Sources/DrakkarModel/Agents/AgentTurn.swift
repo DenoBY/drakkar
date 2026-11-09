@@ -30,6 +30,43 @@ package struct AgentTurnEnd: Sendable, Hashable {
     }
 }
 
+/// A fact about an agent's turn besides its events: what the window did with its pane, or what came of a wait, a check
+/// or the agent's session registry.
+///
+/// Whoever learns a fact applies it to its own ``AgentTurn`` and tells it on: the window tells the engine of its
+/// machine what it did with a pane (`agent.turn`), the engine tells its subscribers what its waits and checks found
+/// (the `agents` topic), so both turns take the same facts in the same order.
+package enum AgentTurnFact: Sendable, Hashable, Codable {
+    /// The agent's program starts on `session` when it is known; `withPrompt` when its prompt goes with it.
+    case launched(withPrompt: Bool, session: String?)
+    /// The agent's program could not start.
+    case launchFailed
+    /// The agent's program was not found.
+    case programMissing
+    /// The agent's process ended with `code`.
+    case exited(code: Int32)
+    /// The pane's workspace was deleted: its agent ended and starts no more there.
+    case retired
+    /// The agent typed in a shell pane is gone; the pane is a shell again.
+    case shellLeft
+    /// The prompt the agent was launched with did not come within its grace after the session start.
+    case promptLapsed
+    /// The agent did not wake within its grace after its last background work ended; `since` is the time of the
+    /// event that made it wait, which a later event replaces.
+    case wakeLapsed(since: Date?)
+    /// The agent's session registry tells what its process does; `settle` names the wait for an end of turn after an
+    /// idle it made of a busy agent.
+    case registry(AgentPresence, settle: UUID)
+    /// The wait `settle` for an end of turn after the registry's idle passed without an event.
+    case idleSettled(UUID)
+    /// The background tasks with a deadline not after the date are over.
+    case tasksExpired(at: Date)
+    /// The background shells found to serve.
+    case serversFound(Set<String>)
+    /// The usage limit the agent was at started over.
+    case limitEnded
+}
+
 /// The status of one agent's turn as the facts about it tell: its events, the background work they list, the
 /// shells found to serve, the deadlines of its tasks, its session registry, the start of its program, its exit and
 /// the end of its usage limit.
@@ -71,6 +108,8 @@ package struct AgentTurn: Sendable, Hashable {
     package var limitEnded = false
     /// Set after the agent's process ended.
     package var exit: PaneExit?
+    /// Set once the pane's workspace was deleted: its agent ended and starts no more there.
+    package var isRetired = false
     /// How many times a fact set ``status`` as news, ``statusSetAt`` the last: a change the agent's work made, not
     /// the registry's guess.
     package private(set) var statusSets = 0
@@ -79,10 +118,62 @@ package struct AgentTurn: Sendable, Hashable {
 
     package init() {}
 
-    /// ``status`` as it shows: a code of 0 is the usual `/exit`, idle; a starting agent works.
+    /// ``status`` as it shows: a retired agent and a code of 0, the usual `/exit`, are idle; a starting agent works.
     package var ownStatus: AgentStatus {
-        if exit?.code == 0 { return .idle }
+        if isRetired || exit?.code == 0 { return .idle }
         return isStarting ? .working : status
+    }
+
+    /// Takes a fact besides the agent's events at `now`.
+    ///
+    /// - Returns: False when the fact no longer holds and changed nothing, such as a wait that a later event ended.
+    @discardableResult
+    package mutating func take(_ fact: AgentTurnFact, now: Date) -> Bool {
+        let before = self
+        switch fact {
+        case .launched(let withPrompt, let session):
+            launch(withPrompt: withPrompt, session: session)
+        case .launchFailed:
+            isStarting = false
+            status = .error
+        case .programMissing:
+            isStarting = false
+            status = .notFound
+        case .exited(let code):
+            noteExit(code: code, now: now)
+        case .retired:
+            isRetired = true
+        case .shellLeft:
+            leaveShell()
+        default:
+            takeFound(fact, now: now)
+        }
+        return self != before
+    }
+
+    /// Takes what a wait or a check found; one that a later event outran changes nothing.
+    private mutating func takeFound(_ fact: AgentTurnFact, now: Date) {
+        switch fact {
+        case .promptLapsed where startsWithPrompt:
+            isStarting = false
+            startsWithPrompt = false
+        case .wakeLapsed(let since) where status == .waiting(agents: 0) && hookStatusDate == since:
+            finishWaiting(now: now)
+        case .registry(let live, let settle):
+            let wasBusy = ownStatus.isBusy
+            adopt(live)
+            if status == .idle, wasBusy { idleSettle = settle }
+        case .idleSettled(let settle) where idleSettle == settle:
+            idleSettle = nil
+        case .tasksExpired(let date):
+            _ = expireTasks(at: date)
+        case .serversFound(let ids):
+            noteServers(ids, now: now)
+        case .limitEnded where status.limitResetsAt != nil:
+            endLimit(now: now)
+        default:
+            break
+        }
     }
 
     /// True when `event` is of the agent's session, or starts the session it goes on in after a `/clear`, a resume
@@ -97,13 +188,16 @@ package struct AgentTurn: Sendable, Hashable {
         return reason.agentGoesOn || (reason == .fork && leftSession == sessionID)
     }
 
-    /// The agent's program starts: `withPrompt` when its prompt goes with it, so it starts until that prompt is
-    /// submitted.
-    package mutating func launch(withPrompt: Bool) {
+    /// The agent's program starts, on `session` when it is known: `withPrompt` when its prompt goes with it, so it
+    /// starts until that prompt is submitted.
+    package mutating func launch(withPrompt: Bool, session: String? = nil) {
         isStarting = true
         startsWithPrompt = withPrompt
         status = .idle
         background = AgentBackground()
+        exit = nil
+        isRetired = false
+        if let session { sessionID = session }
     }
 
     /// Takes one of the agent's events, or one of its subagents'.
@@ -358,6 +452,15 @@ package struct AgentTurn: Sendable, Hashable {
 }
 
 extension AgentStatus {
+    /// True while the agent works, waits for an answer, for its background subagents or other tasks, or
+    /// for the workspaces it created: merging or deleting its folder would cut that short.
+    package var isBusy: Bool {
+        switch self {
+        case .working, .needsYou, .waiting: true
+        default: false
+        }
+    }
+
     /// True while the agent's turn is over and its background subagents or other tasks, or the workspaces
     /// it created still work.
     package var isWaiting: Bool {

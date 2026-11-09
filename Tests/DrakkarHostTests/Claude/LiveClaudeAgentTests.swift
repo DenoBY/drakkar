@@ -90,6 +90,7 @@ struct LiveClaudeAgentTests {
                 #expect(told.paneID == "pane-live" && told.sessionID == session)
                 if let status = told.status { statuses.append(status) }
             case .usage(_, let told): usage = told
+            case .turn: break
             }
         }
         watchdog.cancel()

@@ -15,6 +15,9 @@ package enum AgentNotice: Codable, Hashable, Sendable {
     case event(AgentEvent)
     /// What the agent's status line reported: its model, context and limits.
     case usage(agentID: String?, AgentUsage)
+    /// A fact the host took about the turn of the agent in the pane `agentID` besides its events, such as a wait for
+    /// its wake that passed: a subscriber applies it to its own turn of the agent after the events told before it.
+    case turn(agentID: String, AgentTurnFact)
 }
 
 /// The last a host knows of one agent: the `agents` topic's snapshot is a list of them.
@@ -23,7 +26,8 @@ package struct AgentRecord: Codable, Hashable, Sendable {
     package var agentID: String?
     /// Its session.
     package var sessionID: String
-    /// The status its last event put it in, `nil` before one did.
+    /// The status of its turn as the host follows it (``AgentTurn/ownStatus``) for an agent in a pane, else the status
+    /// its last event put it in; `nil` before one did.
     package var status: AgentStatus?
     /// The last its status line reported.
     package var usage: AgentUsage?

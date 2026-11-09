@@ -446,15 +446,6 @@ nonisolated extension AgentStatus {
         count == 0 ? [] : ["\(count) \(noun)\(count == 1 ? "" : "s")"]
     }
 
-    /// True while the agent works, waits for an answer, for its background subagents or other tasks, or
-    /// for the workspaces it created: merging or deleting its folder would cut that short.
-    package var isBusy: Bool {
-        switch self {
-        case .working, .needsYou, .waiting: true
-        default: false
-        }
-    }
-
     /// True while the agent's turn is over and only workspaces it created still work.
     package var waitsOnlyForWorkspaces: Bool {
         if case .waiting(agents: 0, let tasks, let workspaces) = self { return tasks.isEmpty && workspaces > 0 }

@@ -11,6 +11,8 @@ import DrakkarModel
 struct ClaudeHookReader: AgentHookReader {
     private var translator = ClaudeHookTranslator()
 
+    static let timings = AgentTimings.claude
+
     static func parse(hook body: [UInt8], agentID: String?) throws -> ParsedHook {
         let hook = try ClaudeHookEvent(json: Data(body), agentID: agentID)
         return ParsedHook(reply: hook.reply, input: hook, edit: EditGuard.editedFile(of: hook))

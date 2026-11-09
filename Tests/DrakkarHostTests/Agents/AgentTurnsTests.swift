@@ -1,0 +1,172 @@
+import DrakkarModel
+import DrakkarProtocol
+import Foundation
+import Synchronization
+import Testing
+
+@testable import DrakkarHost
+
+/// What a host tells of its agents, from its snapshot on, as a client follows it.
+final class AgentNoticeLog: Sendable {
+    private let told = Mutex<[AgentNoticeDelivery]>([])
+    private let following = Mutex<Task<Void, Never>?>(nil)
+
+    init(_ client: HostClient, host: HostID) {
+        let notices = client.agentNotices(of: host)
+        let task = Task { [weak self] in
+            for await delivery in notices { self?.told.withLock { $0.append(delivery) } }
+        }
+        following.withLock { $0 = task }
+    }
+
+    deinit {
+        following.withLock { $0?.cancel() }
+    }
+
+    /// The facts about the agents' turns told so far, by pane.
+    var turnFacts: [(agentID: String, fact: AgentTurnFact)] {
+        told.withLock { told in
+            told.compactMap { delivery in
+                guard case .notice(.turn(let agentID, let fact)) = delivery else { return nil }
+                return (agentID, fact)
+            }
+        }
+    }
+
+    /// The events told so far.
+    var events: [AgentEvent] {
+        told.withLock { told in
+            told.compactMap { delivery in
+                guard case .notice(.event(let event)) = delivery else { return nil }
+                return event
+            }
+        }
+    }
+}
+
+/// The hooks of an agent that starts a background shell in its turn, whose end the turn's last list no longer has:
+/// it waits to wake with the shell's result.
+private let shellEndedInTurn: [(name: String, extra: String)] = [
+    ("UserPromptSubmit", #","prompt":"build it""#),
+    ("PostToolUse", #","tool_name":"Bash","tool_response":{"backgroundTaskId":"b1"}"#),
+    ("Stop", #","last_assistant_message":"Started.","background_tasks":[]"#),
+]
+
+@Suite("The turns of a host's agents as the engine follows them")
+struct AgentTurnsTests {
+    private static let session = "5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10"
+
+    private func client(of host: InProcessHost) async throws -> HostClient {
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: host.identity.build,
+                client: ClientInfo(kind: .mac, id: "turns", name: "Turns"),
+                requiresExactBuild: true
+            )
+        )
+        _ = try await client.connect(over: await host.connect())
+        return client
+    }
+
+    private func hook(_ name: String, _ extra: String = "", on host: InProcessHost) async {
+        _ = await host.engine.receiveHook(TestHooks.request(name, agent: "pane-1", session: Self.session, extra))
+    }
+
+    /// The status the host's snapshot of `agents` gives the agent of `pane-1`.
+    private func snapshotStatus(of host: InProcessHost) async throws -> AgentStatus? {
+        let client = try await client(of: host)
+        var deliveries = await client.events([.agents]).makeAsyncIterator()
+        let first = try await deliveries.next()
+        await client.disconnect()
+        guard case .snapshot(_, let snapshots) = first else { return nil }
+        let records = try #require(snapshots.first?.payload).decode([AgentRecord].self)
+        return records.first { $0.agentID == "pane-1" }?.status
+    }
+
+    @Test("An agent that does not wake once its background work ended is done, and the host tells why")
+    func wakeLapses() async throws {
+        let host = InProcessHost(turnTimings: AgentTurnTimings(wakeGrace: .milliseconds(50)))
+        let client = try await client(of: host)
+        let log = AgentNoticeLog(client, host: host.identity.hostId)
+        for hook in shellEndedInTurn { await self.hook(hook.name, hook.extra, on: host) }
+        #expect(await eventually { log.turnFacts.contains { $0.agentID == "pane-1" } })
+        guard case .wakeLapsed? = log.turnFacts.first?.fact else {
+            Issue.record("Not the wake's end: \(log.turnFacts)")
+            return
+        }
+        #expect(try await snapshotStatus(of: host) == .done)
+        await client.disconnect()
+    }
+
+    @Test("Facts a client tells are taken in turn and not told back; a launch with its prompt starts until it comes")
+    func toldFacts() async throws {
+        let host = InProcessHost(turnTimings: AgentTurnTimings(promptGrace: .milliseconds(50)))
+        let client = try await client(of: host)
+        let log = AgentNoticeLog(client, host: host.identity.hostId)
+        _ = try await client.call(
+            .agentTurn,
+            AgentTurnParams(agentID: "pane-1", fact: .launched(withPrompt: true, session: Self.session))
+        )
+        // The answer comes once the fact is queued; the program's first hook comes after it is taken.
+        #expect(await eventually { await host.engine.turns["pane-1"]?.turn.isStarting == true })
+        await hook("SessionStart", #","source":"startup""#, on: host)
+        #expect(await eventually { !log.turnFacts.isEmpty })
+        #expect(log.turnFacts.map(\.fact) == [.promptLapsed])
+        #expect(try await snapshotStatus(of: host) == .idle)
+        _ = try await client.call(.agentTurn, AgentTurnParams(agentID: "pane-1", fact: .exited(code: 2)))
+        #expect(await eventually { (try? await snapshotStatus(of: host)) == .exited(code: 2) })
+        // A hook of the gone process does not bring the agent back.
+        await hook("UserPromptSubmit", #","prompt":"late""#, on: host)
+        #expect(try await snapshotStatus(of: host) == .exited(code: 2))
+        #expect(log.turnFacts.map(\.fact) == [.promptLapsed])
+        await client.disconnect()
+    }
+
+    @Test("A pane's turn takes only its own session's events; a closed pane's turn is gone")
+    func ownSessionOnly() async throws {
+        let host = InProcessHost()
+        await hook("UserPromptSubmit", #","prompt":"hi""#, on: host)
+        _ = await host.engine.receiveHook(
+            TestHooks.request("Stop", agent: "pane-1", session: "66666666-6666-4666-8666-666666666666")
+        )
+        #expect(await host.engine.turns["pane-1"]?.turn.status == .working)
+        await host.engine.agentGone("pane-1")
+        #expect(await host.engine.turns["pane-1"] == nil)
+    }
+}
+
+/// The turn of an agent the engine follows: every host makes the same of the same hooks, with no client.
+extension HostSuites.HostConformanceTests {
+    @Test(arguments: HostKind.allCases)
+    func agentThatDoesNotWakeIsDone(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            let watcher = client(of: host)
+            try await watcher.connect(over: try await host.connect())
+            let log = AgentNoticeLog(watcher, host: host.identity.hostId)
+            for hook in shellEndedInTurn {
+                try await postHook(hook.name, agent: "pane-turn", session: Self.firstSession, hook.extra, to: host)
+            }
+            #expect(await eventually { lapsed(in: log) })
+            await watcher.disconnect()
+            // A client that comes after finds the agent done in the host's snapshot.
+            let late = client(of: host)
+            try await late.connect(over: try await host.connect())
+            var deliveries = await late.events([.agents]).makeAsyncIterator()
+            guard case .snapshot(_, let snapshots) = try await deliveries.next() else {
+                Issue.record("No snapshot")
+                return
+            }
+            let records = try #require(snapshots.first?.payload).decode([AgentRecord].self)
+            #expect(records.first { $0.agentID == "pane-turn" }?.status == .done, "\(records)")
+            await late.disconnect()
+        }
+    }
+
+    /// True when the host told that the agent of `pane-turn` did not wake.
+    private func lapsed(in log: AgentNoticeLog) -> Bool {
+        log.turnFacts.contains { fact in
+            guard fact.agentID == "pane-turn", case .wakeLapsed = fact.fact else { return false }
+            return true
+        }
+    }
+}

@@ -83,6 +83,9 @@ package protocol HostPlatform: Sendable {
     /// Keeps the machine from sleeping on its own while its agents and automations work, `nil` for a machine with no
     /// sleep to hold off, such as a server.
     var sleepHold: (any SleepHold)? { get }
+    /// Tells which background shells of an agent serve, `nil` for a machine that cannot tell: an agent there waits for
+    /// a shell that serves until it wakes or the user prompts it.
+    var serverProbe: (any ServerProbe)? { get }
 }
 
 extension HostPlatform {
@@ -126,6 +129,8 @@ extension HostPlatform {
     package func runningPrograms() -> Set<String>? { nil }
     /// Has no sleep to hold off.
     package var sleepHold: (any SleepHold)? { nil }
+    /// Cannot tell which shells serve.
+    package var serverProbe: (any ServerProbe)? { nil }
 }
 
 /// Keeps a machine from sleeping on its own: its display may still turn off and its screen lock.

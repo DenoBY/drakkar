@@ -212,7 +212,8 @@ extension AppStore {
                     commandLine: launch.commandLine,
                     environment: launch.environment.merging(environment) { _, own in own },
                     size: TerminalSize(grid: pane.terminalGrid),
-                    placement: placement
+                    placement: placement,
+                    withPrompt: pane.startsWithPrompt
                 )
             )
         } catch {

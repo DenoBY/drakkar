@@ -43,6 +43,19 @@ package struct AgentForgetParams: Codable, Hashable, Sendable {
     }
 }
 
+/// The params of `agent.turn`: a fact about the turn of a pane's agent that the client learned, such as the exit of
+/// its process.
+package struct AgentTurnParams: Codable, Hashable, Sendable {
+    /// The pane.
+    package var agentID: String
+    package var fact: AgentTurnFact
+
+    package init(agentID: String, fact: AgentTurnFact) {
+        self.agentID = agentID
+        self.fact = fact
+    }
+}
+
 /// The params of `agent.start`: an agent's program as its adapter launches it, which the host runs in a terminal of
 /// its own machine.
 package struct AgentStartParams: Codable, Hashable, Sendable {
@@ -62,6 +75,9 @@ package struct AgentStartParams: Codable, Hashable, Sendable {
     package var size: TerminalSize
     /// Its pane and workspace, which the host keeps until `agent.forget`; `nil` from a client that places none.
     package var placement: AgentPlacement?
+    /// True when the agent's prompt goes with its start, so it starts until that prompt is submitted; `nil` from a
+    /// client that does not tell.
+    package var withPrompt: Bool?
 
     package init(
         agent: AgentKind,
@@ -71,7 +87,8 @@ package struct AgentStartParams: Codable, Hashable, Sendable {
         commandLine: String,
         environment: [String: String],
         size: TerminalSize,
-        placement: AgentPlacement? = nil
+        placement: AgentPlacement? = nil,
+        withPrompt: Bool? = nil
     ) {
         self.agent = agent
         self.sessionID = sessionID
@@ -81,6 +98,7 @@ package struct AgentStartParams: Codable, Hashable, Sendable {
         self.environment = environment
         self.size = size
         self.placement = placement
+        self.withPrompt = withPrompt
     }
 
     /// The terminal the agent runs in.
@@ -110,4 +128,10 @@ extension RPCMethod where Params == AgentPlacement, Result == Empty {
 extension RPCMethod where Params == AgentForgetParams, Result == Empty {
     /// Forgets the placement of a pane that closed.
     package static var agentForget: Self { Self("agent.forget", changesState: false) }
+}
+
+extension RPCMethod where Params == AgentTurnParams, Result == Empty {
+    /// Tells the host a fact about the turn of a pane's agent that the client learned, such as the exit of its process
+    /// or the deletion of its workspace: the host's turn of the agent takes it after the events read before it.
+    package static var agentTurn: Self { Self("agent.turn", changesState: false) }
 }

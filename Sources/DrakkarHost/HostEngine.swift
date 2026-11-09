@@ -62,6 +62,16 @@ package actor HostEngine {
     let awake: AwakeKeeper
     /// The status the `machine` topic last told.
     var toldAwake: AwakeStatus?
+    /// The turn of each agent pane of the machine (``AgentTurns``).
+    var turns = AgentTurns()
+    /// The waits and checks under way for the agents' turns.
+    var turnWaits = AgentTurnWaits()
+    /// How long the engine waits, and how often it checks, for the agents' turns.
+    let turnTimings: AgentTurnTimings
+    /// Tells which background shells of an agent serve, `nil` on a machine that cannot.
+    let serverProbe: (any ServerProbe)?
+    /// What the agents' session registry tells of their processes, each time it changes.
+    let liveSessionUpdates: @Sendable () -> AsyncStream<[AgentPresence]>
 
     /// How long a daemon that gave way waits for its caller to hang up on the answer before it ends anyway.
     static let hangUpWait: Duration = .seconds(10)
@@ -90,6 +100,7 @@ package actor HostEngine {
     ///   - keepAwake: The user's setting: keep the machine awake while its agents and automations work.
     ///   - awakeReleaseDelay: How long nothing has to work before the machine may sleep again.
     ///   - configuration: The timings of its connections.
+    ///   - turnTimings: How long it waits, and how often it checks, for the turns of its agents.
     package init(
         identity: Identity,
         platform: any HostPlatform,
@@ -105,7 +116,8 @@ package actor HostEngine {
         keepsNotices: Bool = true,
         keepAwake: Bool = false,
         awakeReleaseDelay: Duration = HostEngine.awakeReleaseDelay,
-        configuration: FrameConnection.Configuration = FrameConnection.Configuration()
+        configuration: FrameConnection.Configuration = FrameConnection.Configuration(),
+        turnTimings: AgentTurnTimings = AgentTurnTimings()
     ) {
         self.identity = identity
         notices = NoticeBook(folder: keepsNotices ? storage.folder : nil, log: platform.log)
@@ -116,6 +128,8 @@ package actor HostEngine {
         self.platform = platform
         self.daemon = daemon
         self.configuration = configuration
+        self.turnTimings = turnTimings
+        serverProbe = platform.serverProbe
         let git = CLIGitClient(runner: platform.processes, trash: { try platform.trash($0) }, log: platform.log)
         let files = DiskFiles(runner: platform.processes, trash: { try platform.trash($0) })
         let probes: [AgentKind: any AgentCopyProbe] = [
@@ -181,12 +195,14 @@ package actor HostEngine {
             index: storage.folder.map { SessionIndexFile.inside($0, build: identity.build) },
             isRunning: { ClaudeSessions.isRunning($0, processStart: platform.processStart(of:)) }
         )
+        liveSessionUpdates = { sessions.liveSessionUpdates() }
+        let (toldTurns, turnTold) = AsyncStream.makeStream(of: AgentTurnParams.self)
         var services: [any CallService] = [
             GitService(git: git),
             FilesService(files: files, watcher: platform.watcher, watches: Watches()),
             SearchService(files: files),
             TerminalService(terminals: platform.terminals, attachments: Attachments(), places: places),
-            AgentService(terminals: platform.terminals, places: places, forgotten: forgotten),
+            AgentService(terminals: platform.terminals, places: places, forgotten: forgotten, turns: turnTold),
             ReviewService(
                 rollbacker: BlockRollbacker(git: git, files: files),
                 notes: ReviewNotesService(
@@ -246,6 +262,35 @@ package actor HostEngine {
                 self?.queueForget(agent: agentID)
             }
         }
+        Task { [weak self] in
+            for await told in toldTurns {
+                self?.queueTold(told)
+            }
+        }
+    }
+
+    deinit {
+        turnWaits.registry?.cancel()
+    }
+
+    /// Queues a fact a client told about a pane's turn after every hook queued before it (``takeTold(_:)``).
+    nonisolated func queueTold(_ told: AgentTurnParams) {
+        _ = hookOrder.enqueue { await self.takeTold(told) }
+    }
+
+    /// Queues a fact the engine's own wait or check found about the turn of the pane `agentID` after every hook queued
+    /// before it: a hook read first may make it no longer hold.
+    nonisolated func queueTake(_ fact: AgentTurnFact, of agentID: String) {
+        _ = hookOrder.enqueue { await self.take(fact, of: agentID, tell: true) }
+    }
+
+    /// Queues the end of the start of an agent whose prompt did not come, after every hook queued before it.
+    ///
+    /// - Parameters:
+    ///   - agentID: The agent's pane.
+    ///   - launch: Which start of its program waited for the prompt.
+    nonisolated func queuePromptLapse(of agentID: String, launch: Int) {
+        _ = hookOrder.enqueue { await self.lapsePrompt(of: agentID, launch: launch) }
     }
 
     /// Events the journal keeps for a client that comes back: one that missed more gets a snapshot.
@@ -709,15 +754,22 @@ package actor HostEngine {
         let reading = agents.read(input, agentID: request.agentID, at: Date())
         if let log = reading.log { platform.log.info(log.message, detail: log.detail) }
         for notice in reading.notices {
-            if case .event(let event) = notice {
+            switch notice {
+            case .event(let event):
                 followWork(of: event)
+                followTurn(of: event)
                 notify(of: event)
+            case .usage(let agentID, let usage):
+                turns.noteUsage(usage, of: agentID)
+            case .turn:
+                break
             }
             guard let payload = try? JSONValue(encoding: notice) else { continue }
             let key: String
             switch notice {
             case .event(let event): key = event.paneID ?? event.sessionID
             case .usage(let agentID, let usage): key = agentID ?? usage.sessionID ?? ""
+            case .turn(let agentID, _): key = agentID
             }
             publish(.agents, key: key, kind: request.route.rawValue, payload: payload)
         }
@@ -740,6 +792,10 @@ package actor HostEngine {
         let records = agents.snapshot.map { record in
             var placed = record
             placed.workspace = record.agentID.flatMap(places.workspace(of:))
+            // The turn the engine follows knows what the last event does not: a wake that lapsed, a deadline.
+            if let turn = record.agentID.flatMap({ turns[$0]?.turn }), turn.sessionID == record.sessionID {
+                placed.status = turn.ownStatus
+            }
             return placed
         }
         return (try? JSONValue(encoding: records)) ?? .array([])

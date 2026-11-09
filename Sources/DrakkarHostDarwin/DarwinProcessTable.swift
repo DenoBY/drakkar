@@ -4,6 +4,7 @@ import DrakkarModel
 
 extension DarwinPlatform {
     package var processTable: any ProcessTable { DarwinProcessTable() }
+    package var serverProbe: (any ServerProbe)? { DarwinServerProbe() }
 }
 
 /// ``ProcessTable`` from the kernel: libproc and `KERN_PROCARGS2`, no files read.

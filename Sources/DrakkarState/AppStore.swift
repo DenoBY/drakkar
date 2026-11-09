@@ -833,6 +833,7 @@ package final class AppStore {
                     switch delivery {
                     case .notice(.event(let event)): self?.handle(event)
                     case .notice(.usage(let agentID, let usage)): self?.noteUsage(usage, ofAgent: agentID)
+                    case .notice(.turn): break
                     case .snapshot(let records): self?.adoptAgentRecords(records)
                     case .trouble(let trouble): Self.hookLog.error("\(trouble, privacy: .private)")
                     }

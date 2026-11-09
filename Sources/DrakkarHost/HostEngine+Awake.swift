@@ -20,11 +20,12 @@ extension HostEngine {
     }
 
     /// Forgets an agent that is gone without its session's end, such as one whose pane closed: it no longer keeps the
-    /// machine awake.
+    /// machine awake, and its turn is followed no more.
     ///
     /// - Parameter key: The agent's pane, or its session outside one.
     package func agentGone(_ key: String) {
         awake.work.forget(agent: key)
+        turns.forget(key)
         settleAwake()
     }
 
