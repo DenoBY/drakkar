@@ -319,6 +319,47 @@ struct SSHIntegrationTests {
         await remote.stop()
     }
 
+    @Test func signInsAtOnceStartOneControlConnection() async throws {
+        // ssh whose master takes half a second to start, and notes each start: the sign-ins that come meanwhile
+        // find no master yet.
+        let slowSSH = folder.directory.file("slow-ssh")
+        let starts = folder.directory.file("starts")
+        let script = """
+            #!/bin/sh
+            case " $* " in *" ControlMaster=yes "*) echo "$$" >>'\(starts)'; sleep 0.5 ;; esac
+            exec /usr/bin/ssh "$@"
+            """
+        try script.write(toFile: slowSSH, atomically: true, encoding: .utf8)
+        chmod(slowSSH, 0o700)
+        var options = server.options
+        options.executable = slowSSH
+        let prompts = prompts
+        let link = SSHConnection(
+            target: try SSHTarget(host: DockerSSHServer.keyHost),
+            command: DockerSSHServer.command,
+            options: options,
+            directory: folder.directory,
+            askpass: askpass,
+            prompts: { prompt in
+                prompts.append(prompt)
+                return .cancel
+            }
+        )
+        // The wizard's check while the machine's connect loop signs in: each through its own call.
+        let sockets = try await withThrowingTaskGroup(of: String.self) { group in
+            for index in 0..<4 {
+                group.addTask { try await link.signIn(interactive: index.isMultiple(of: 2)) }
+            }
+            return try await group.reduce(into: Set<String>()) { $0.insert($1) }
+        }
+        let socket = try controlSocket(of: DockerSSHServer.keyHost)
+        #expect(sockets == [socket])
+        // One master, and one sign-in: a second would ask for a password again.
+        let started = try String(contentsOfFile: starts, encoding: .utf8).split(separator: "\n")
+        #expect(started.count == 1, "masters started: \(started)")
+        await link.close()
+    }
+
     @Test func droppedControlConnectionIsStartedAgain() async throws {
         let link = try connection(DockerSSHServer.keyHost)
         let remote = RemoteHostClient(client: Self.client(), link: link, systemEvents: TestSystemEvents())

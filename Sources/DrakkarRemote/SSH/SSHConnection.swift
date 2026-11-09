@@ -61,6 +61,11 @@ package actor SSHConnection: RemoteLink, RemoteShell {
     private var generation = 0
     /// The user's master that a channel timed out through, by socket and process: not used again.
     private var passedOver: PassedOver?
+    /// Whether a sign-in runs: the next waits its turn, as two at once would start two masters on one socket.
+    private var signingIn = false
+    /// The sign-ins waiting their turn, in order; each is resumed with whether it got it.
+    private var signInQueue: [(id: UInt64, turn: CheckedContinuation<Bool, Never>)] = []
+    private var nextSignIn: UInt64 = 0
     private static let log = Logger(subsystem: "dev.drakkar", category: "ssh")
 
     /// Creates the link; nothing runs until `open()`.
@@ -213,18 +218,54 @@ package actor SSHConnection: RemoteLink, RemoteShell {
 
     /// Makes sure a master is up, signing in when none is.
     ///
+    /// One sign-in runs at a time: the next waits, then finds the master the one before it started.
+    ///
     /// - Parameter interactive: Whether prompts may reach the user; otherwise one ends the sign-in
     ///   with `.signInNeeded`.
     /// - Returns: The master's control socket.
     /// - Throws: `SSHFailure` when the sign-in fails or the task is cancelled.
     @discardableResult
     package func signIn(interactive: Bool = true) async throws(SSHFailure) -> String {
+        guard await takeSignInTurn() else { throw .cancelled }
+        defer { passSignInTurn() }
+        return try await signInInTurn(interactive: interactive)
+    }
+
+    /// Waits until no other sign-in runs.
+    ///
+    /// - Returns: Whether the turn is this task's; `false` when the task was cancelled while it waited.
+    private func takeSignInTurn() async -> Bool {
+        guard signingIn else {
+            signingIn = true
+            return true
+        }
+        let id = nextSignIn
+        nextSignIn += 1
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { signInQueue.append((id, $0)) }
+        } onCancel: {
+            Task { await self.leaveSignInQueue(id) }
+        }
+    }
+
+    private func passSignInTurn() {
+        if signInQueue.isEmpty {
+            signingIn = false
+        } else {
+            signInQueue.removeFirst().turn.resume(returning: true)
+        }
+    }
+
+    private func leaveSignInQueue(_ id: UInt64) {
+        guard let index = signInQueue.firstIndex(where: { $0.id == id }) else { return }
+        signInQueue.remove(at: index).turn.resume(returning: false)
+    }
+
+    private func signInInTurn(interactive: Bool) async throws(SSHFailure) -> String {
         if let controlPath, await controlProcess(controlPath) != nil { return controlPath }
         await stopOwnControl()
         controlPath = nil
         let resolved = try await resolve()
-        // Re-check after await: another open() may have connected meanwhile.
-        if let controlPath, await controlProcess(controlPath) != nil { return controlPath }
         if let userPath = resolved.controlPath, Self.isTrustedSocket(userPath),
             let pid = await controlProcess(userPath), passedOver != PassedOver(path: userPath, pid: pid)
         {
