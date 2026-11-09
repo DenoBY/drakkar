@@ -1,5 +1,6 @@
 import DrakkarCore
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Observation
@@ -812,19 +813,41 @@ package final class AppStore {
     }
 
     /// Follows what this Mac's host tells of its agents: the events of their hooks and what their status lines
-    /// report.
+    /// report, and the last of each agent when the host's journal lost what came between.
     private func listenForHooks() {
         let notices = machines.thisMac.client.agentNotices(of: services.thisMacId)
         tasks.append(
             Task { [weak self] in
-                for await notice in notices {
-                    switch notice {
-                    case .event(let event): self?.handle(event)
-                    case .usage(let agentID, let usage): self?.noteUsage(usage, ofAgent: agentID)
+                for await delivery in notices {
+                    switch delivery {
+                    case .notice(.event(let event)): self?.handle(event)
+                    case .notice(.usage(let agentID, let usage)): self?.noteUsage(usage, ofAgent: agentID)
+                    case .snapshot(let records): self?.adoptAgentRecords(records)
+                    case .trouble(let trouble): Self.hookLog.error("\(trouble, privacy: .private)")
                     }
                 }
             }
         )
+    }
+
+    private static let hookLog = Logger(subsystem: "dev.drakkar", category: "hooks")
+
+    /// Takes the status and usage the host last knew of each agent in a pane, for the notices its journal no
+    /// longer holds: an agent whose status changed meanwhile would otherwise stay as it was.
+    ///
+    /// A record of a session the pane no longer runs, or of a pane whose process ended, changes no status.
+    func adoptAgentRecords(_ records: [AgentRecord]) {
+        for record in records {
+            guard let agentID = record.agentID, let agent = runningAgent(agentID) else { continue }
+            if let usage = record.usage { noteUsage(usage, ofAgent: agentID) }
+            let pane = agent.pane
+            guard pane.exit == nil, pane.sessionID == record.sessionID, let status = record.status,
+                pane.status != status
+            else { continue }
+            let before = pane.displayStatus
+            pane.status = status
+            statusChanged(of: agent, from: before)
+        }
     }
 
     /// Follows the status the agents write to their session registry, for what their events never tell.

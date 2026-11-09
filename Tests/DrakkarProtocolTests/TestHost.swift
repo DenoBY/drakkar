@@ -44,6 +44,8 @@ actor TestHost {
     private var lateDownloads: [RequestID] = []
     /// `events.subscribe` fails with this instead of subscribing.
     var subscribeError: HostError?
+    /// The payload of every topic's snapshot.
+    var snapshotPayload: JSONValue = .null
     private(set) var journal: EventJournal
     private(set) var connection: FrameConnection?
     private(set) var subscribed: Set<EventTopic> = []
@@ -73,6 +75,10 @@ actor TestHost {
 
     func setSubscribeError(_ error: HostError?) {
         subscribeError = error
+    }
+
+    func setSnapshotPayload(_ payload: JSONValue) {
+        snapshotPayload = payload
     }
 
     /// Starts a new run: the results of earlier changes are forgotten.
@@ -110,8 +116,14 @@ actor TestHost {
 
     /// Adds an event to the journal and sends it if the client subscribed to its topic.
     @discardableResult
-    func publish(_ topic: EventTopic, key: String = "k") -> HostEvent {
-        let event = journal.append(topic: topic, key: key, kind: "changed", payload: .null, at: Timestamp(rawValue: 0))
+    func publish(_ topic: EventTopic, key: String = "k", payload: JSONValue = .null) -> HostEvent {
+        let event = journal.append(
+            topic: topic,
+            key: key,
+            kind: "changed",
+            payload: payload,
+            at: Timestamp(rawValue: 0)
+        )
         if subscribed.contains(topic) {
             send(RPCNotification(method: RPCNotificationMethod.event.name, params: event))
         }
@@ -199,7 +211,7 @@ actor TestHost {
                 reply(id, EventsSubscribeResult(hostId: hostId, head: journal.head, snapshots: nil, events: events))
             case .snapshotNeeded:
                 let snapshots = params.topics.sorted { $0.rawValue < $1.rawValue }.map {
-                    TopicSnapshot(topic: $0, payload: .null)
+                    TopicSnapshot(topic: $0, payload: snapshotPayload)
                 }
                 reply(id, EventsSubscribeResult(hostId: hostId, head: journal.head, snapshots: snapshots, events: []))
             }

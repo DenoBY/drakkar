@@ -42,43 +42,76 @@ package struct AgentRecord: Codable, Hashable, Sendable {
     package var key: String { agentID ?? sessionID }
 }
 
+/// What following a host's agents gives: their notices, the last of each agent when the journal lost what came
+/// between, and what the following went past, for the subscriber's log.
+package enum AgentNoticeDelivery: Hashable, Sendable {
+    /// Something an agent did or reported.
+    case notice(AgentNotice)
+    /// The last the host knows of each agent: its journal no longer holds the notices since the subscriber's
+    /// place, which are not told again.
+    case snapshot([AgentRecord])
+    /// A notice that does not read, or a subscription that failed and is asked again; nothing a user sees.
+    case trouble(String)
+}
+
 extension HostClient {
     /// Follows what the host tells of its agents, from the start of its journal.
     ///
-    /// A subscriber that fell behind goes on where it stopped; a journal that no longer holds the start gives a
-    /// snapshot, which tells no notice: what an agent did before is not told again.
+    /// A subscriber that fell behind goes on where it stopped; a journal that no longer holds that place gives the
+    /// last of each agent instead. A subscription the host fails is asked again from the same place after
+    /// `retryDelay`; only a host without the topic ends the following.
     ///
-    /// - Parameter host: The host the client connects to, whose journal it starts at.
-    /// - Returns: The notices in the host's order; the stream ends when the host refuses the topic.
-    package nonisolated func agentNotices(of host: HostID) -> AsyncStream<AgentNotice> {
-        let (stream, continuation) = AsyncStream.makeStream(of: AgentNotice.self)
+    /// - Parameters:
+    ///   - host: The host the client connects to, whose journal it starts at.
+    ///   - retryDelay: How long to wait before asking again for a subscription that failed.
+    /// - Returns: The deliveries in the host's order; the stream ends when the host has no such topic.
+    package nonisolated func agentNotices(
+        of host: HostID,
+        retryDelay: Duration = .seconds(1)
+    ) -> AsyncStream<AgentNoticeDelivery> {
+        let (stream, continuation) = AsyncStream.makeStream(of: AgentNoticeDelivery.self)
         let task = Task { [weak self] in
             var position = EventPosition(hostId: host, seq: 0)
             while !Task.isCancelled {
                 guard let self else { break }
                 do {
                     for try await delivery in await events([.agents], after: position) {
-                        if case .event(let event) = delivery,
-                            let notice = try? JSONDecoder().decode(
-                                AgentNotice.self,
-                                from: JSONEncoder().encode(event.payload)
-                            )
-                        {
-                            continuation.yield(notice)
-                        }
+                        if let told = Self.agentDelivery(delivery) { continuation.yield(told) }
                         position = delivery.position
                     }
                     break
                 } catch let lagged as SubscriptionLagged {
                     position = lagged.position ?? position
-                } catch {
-                    // The host refused: it keeps no such topic.
+                } catch HostError.versionMismatch {
+                    // The host keeps no such topic: nothing to ask again.
                     break
+                } catch {
+                    continuation.yield(.trouble("Following the agents failed, asked again: \(error)"))
+                    try? await Task.sleep(for: retryDelay)
                 }
             }
             continuation.finish()
         }
         continuation.onTermination = { _ in task.cancel() }
         return stream
+    }
+
+    /// What one delivery of the `agents` topic tells, `nil` for a snapshot of another topic.
+    private static func agentDelivery(_ delivery: EventDelivery) -> AgentNoticeDelivery? {
+        switch delivery {
+        case .event(let event):
+            do {
+                return .notice(try event.payload.decode(AgentNotice.self))
+            } catch {
+                return .trouble("An agent's notice \(event.kind) does not read: \(error)")
+            }
+        case .snapshot(_, _, let snapshots):
+            guard let payload = snapshots.first(where: { $0.topic == .agents })?.payload else { return nil }
+            do {
+                return .snapshot(try payload.decode([AgentRecord].self))
+            } catch {
+                return .trouble("The agents' snapshot does not read: \(error)")
+            }
+        }
     }
 }
