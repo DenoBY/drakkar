@@ -95,7 +95,7 @@ struct InProcessHost: HostUnderTest {
 final class RecordingPlatform: HostPlatform {
     let system = HostSystem(os: "linux", arch: "aarch64")
     let processes: any ProcessRunner = TestProcesses()
-    let watcher: any FolderWatcher = PollingWatcher()
+    let watcher: (any FolderWatcher)? = PollingWatcher()
     private let lines = Lines()
 
     var log: any HostLog { lines }

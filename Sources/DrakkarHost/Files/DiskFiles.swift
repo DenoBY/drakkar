@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 
 #if canImport(FoundationEssentials)
     import FoundationEssentials
@@ -231,6 +232,9 @@ package struct DiskFiles: ProjectFiles, FileReader {
     package func trash(_ item: URL) async throws {
         do {
             try moveToTrash(item)
+        } catch let refusal as HostError {
+            // A machine without a trash refuses, and the client says so in its own words.
+            throw refusal
         } catch {
             throw ProjectFilesError.failed(FileFailure.text(of: error))
         }

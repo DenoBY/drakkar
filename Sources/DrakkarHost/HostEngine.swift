@@ -68,6 +68,7 @@ package actor HostEngine {
             GitService(git: git),
             FilesService(files: files, watcher: platform.watcher, watches: Watches()),
             SearchService(files: files),
+            TerminalService(terminals: platform.terminals, attachments: Attachments()),
             ReviewService(rollbacker: BlockRollbacker(git: git, files: files)),
         ]
         self.services = Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })
@@ -96,6 +97,11 @@ package actor HostEngine {
         let key = ObjectIdentifier(connection)
         clients[key] = Client(connection: connection)
         await connection.start()
+        Task { [weak self] in
+            for await stream in connection.laggingStreams {
+                await self?.lagged(stream, from: key)
+            }
+        }
         Task { [weak self] in
             for await message in connection.rpcMessages {
                 await self?.received(message, from: key)
@@ -287,6 +293,7 @@ package actor HostEngine {
             let stream = client.nextStream
             client.nextStream += 1
             let live = LiveStream(id: stream, connection: connection)
+            client.liveStreams[stream] = live
             client.live[stream] = Task {
                 await run(live)
                 self.stopped(stream, from: key)
@@ -296,8 +303,14 @@ package actor HostEngine {
         }
     }
 
+    /// Tells a live stream that the connection dropped its queue, as it does a terminal's that fell behind.
+    private func lagged(_ stream: UInt32, from key: ObjectIdentifier) {
+        clients[key]?.liveStreams[stream]?.lag()
+    }
+
     private func stopped(_ stream: UInt32, from key: ObjectIdentifier) {
         clients[key]?.live[stream] = nil
+        clients[key]?.liveStreams[stream] = nil
     }
 
     // MARK: - Events
@@ -488,6 +501,8 @@ private struct Client {
     var topics: Set<EventTopic> = []
     /// Streams that stay open after their answer, by id: they stop when the connection ends.
     var live: [UInt32: Task<Void, Never>] = [:]
+    /// The same streams, which hear when the connection drops their queue.
+    var liveStreams: [UInt32: LiveStream] = [:]
 }
 
 /// The stream a request too large for a frame comes on, read without its params.

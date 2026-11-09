@@ -12,7 +12,8 @@ import Synchronization
 /// the platform's watcher.
 struct FilesService: CallService {
     let files: DiskFiles
-    let watcher: any FolderWatcher
+    /// `nil` on a machine that cannot follow folders yet: a watch is refused there.
+    let watcher: (any FolderWatcher)?
     let watches: Watches
 
     var group: String { "files" }
@@ -68,6 +69,7 @@ struct FilesService: CallService {
             try await files.trash(item)
             return .value(Empty())
         case .watch(let root, let latency, let id):
+            guard let watcher else { throw HostError.refused(.notOnThisMachine) }
             let changes = watcher.changes(under: root, latency: .milliseconds(latency))
             let watches = watches
             return .live { stream in

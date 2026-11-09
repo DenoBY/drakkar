@@ -87,10 +87,38 @@ final class LiveStream: Sendable {
     let id: UInt32
     private let connection: FrameConnection
     private let offset = Mutex<UInt64>(0)
+    /// A beat each time the connection dropped the stream's queue, for a stream that drops when lagging.
+    let lags: AsyncStream<Void>
+    private let lagged: AsyncStream<Void>.Continuation
 
     init(id: UInt32, connection: FrameConnection) {
         self.id = id
         self.connection = connection
+        (lags, lagged) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+    }
+
+    deinit {
+        lagged.finish()
+    }
+
+    /// Makes the stream one whose queue drops when the client falls behind, as a terminal's does.
+    ///
+    /// Its owner then sends a snapshot of a newer epoch. Call it before the first chunk.
+    func dropsWhenLagging() async {
+        await connection.open(id, policy: .dropsWhenLagging)
+    }
+
+    /// Sends a chunk as it is, its stream set to this one, without waiting: for a stream that drops when lagging.
+    func send(_ chunk: DataChunk) {
+        var chunk = chunk
+        chunk.stream = id
+        // A connection that ended stops the stream's run.
+        try? connection.send(chunk)
+    }
+
+    /// Tells the stream's owner that the connection dropped its queue.
+    func lag() {
+        lagged.yield()
     }
 
     /// Sends `bytes`, waiting while the client has more than a window unconfirmed.
