@@ -53,7 +53,7 @@ final class SessionsHarness {
         let homes = SandboxHomes(root: base)
         let services = StoreServices(
             git: git,
-            worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
+            worktrees: homes.worktrees(git: git, workspaceSettings: HostWorkspaceSettings(client: thisMac.client), runner: runner, shell: "/bin/zsh"),
             adapters: AgentAdapterSet([
                 ClaudeAdapter(
                     locator: LoginShellClaudeLocator(runner: runner),
@@ -71,6 +71,7 @@ final class SessionsHarness {
             fileWatcher: watcher,
             folderWatcher: HostFolderWatcher(client: thisMac.client),
             files: ThisMacHost.fileProbe(of: thisMac.client),
+            workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
             inventory: homes.inventory(git: git),
             preferences: HostProjectPreferences(client: thisMac.client),
         )

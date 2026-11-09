@@ -84,6 +84,12 @@ package final class ProjectStore: Identifiable {
     }
     /// Counts changes of the files that hold workspace settings; open Workspace settings reload on it.
     package internal(set) var workspaceConfigRevision = 0
+    /// The files of the project's workspace settings as its machine last told them (``reloadWorkspaceSettings()``):
+    /// what ``workspaceSettings()`` reads.
+    package internal(set) var workspaceSettingsFiles = WorkspaceSettingsFiles()
+    /// How many reads of ``workspaceSettingsFiles`` began, and the latest one taken: an older read that ends
+    /// last does not replace a newer one.
+    @ObservationIgnored var workspaceSettingsReads = (began: 0, taken: 0)
     /// How many Workspace settings sheets of the project are open.
     ///
     /// The UI counts them as they show and close. An agent's save shows no notice while one is: the
@@ -585,6 +591,7 @@ package final class ProjectStore: Identifiable {
 
     /// Reads the repository state and starts watching the folder.
     func load() async {
+        await reloadWorkspaceSettings()
         await refreshRepository()
         await startWatching()
         await tellMergeStashes()

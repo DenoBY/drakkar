@@ -119,6 +119,7 @@ struct SessionFilesBenchmarks {
                 fileWatcher: FakeWatcher(),
                 folderWatcher: FakeWatcher(),
                 files: files,
+                workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
                 environment: [:],
                 inventory: FakeInventory(worktrees: worktrees)
             ),

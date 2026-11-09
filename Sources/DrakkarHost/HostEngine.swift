@@ -94,6 +94,7 @@ package actor HostEngine {
                 projects: ClaudeProjects(home: claude),
                 watches: Watches()
             ),
+            WorkspaceService(settings: WorkspaceSettingsDisk(log: platform.log)),
         ]
         self.services = Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })
     }

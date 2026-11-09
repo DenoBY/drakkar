@@ -309,6 +309,7 @@ struct WorktreeHooksTests {
         let setup = try await Setup()
         let manager = GitWorktreeManager(
             git: CLIGitClient(runner: setup.runner),
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
             runner: setup.runner,
             shell: "/bin/sh"
         )

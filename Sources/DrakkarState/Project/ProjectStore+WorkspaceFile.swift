@@ -119,7 +119,7 @@ extension ProjectStore {
             removedPresets: settings.removedPresets.isEmpty ? nil : settings.removedPresets
         )
         do {
-            try await WorkspaceFiles.createConfig(config, in: project.root)
+            try await writeWorkspaceConfig(.create(config))
         } catch WorkspaceFilesError.configExists {
             notice = .failure(
                 title: "Not saved",
@@ -142,13 +142,14 @@ extension ProjectStore {
         }
         updatePreferences { $0.pendingCommands = $0.pendingCommands?.holdingRemovedTexts(written) }
         guard !settings.waitsForNewText, settings.isApproved else { return true }
+        // The scripts are read again after the write: allowed commands must still be what runs.
+        guard let scripts = try? await readWorkspaceSettingsFiles().scripts else { return true }
         let commands = WorkspaceCommands(
             setup: config.setup,
             teardown: config.teardown,
             fullSetup: config.fullSetup,
-            files: DrakkarFolder.fingerprints(in: project.root)
+            files: scripts
         )
-        // The scripts are read again after the write: allowed commands must still be what runs.
         if let allowed = settings.approvable, allowed.files != commands.files { return true }
         updatePreferences { entry in
             if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
@@ -172,9 +173,12 @@ extension ProjectStore {
     package func moveWorkspaceSettingsToThisMac() async -> Bool {
         let bytes: Data
         let config: WorkspaceConfig
+        let files: [String: String]
         do {
-            guard let read = try await WorkspaceFiles.readConfig(in: project.root) else { return false }
-            bytes = read
+            let read = try await readWorkspaceSettingsFiles()
+            guard let held = try read.configToChange() else { return false }
+            bytes = held
+            files = read.scripts
             config = try WorkspaceConfig.decode(bytes)
         } catch {
             notice = .failure(title: "Not moved", detail: Self.fileMessage(of: error))
@@ -184,7 +188,6 @@ extension ProjectStore {
         let wasKeptLocal = await workspaceFileSharing() == .keptLocal
         let before = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
         let removals = workspaceSettings().pending?.removals ?? []
-        let files = DrakkarFolder.fingerprints(in: project.root)
         let setup = WorkspaceConfig.normalizedCommand(config.setup)
         let teardown = WorkspaceConfig.normalizedCommand(config.teardown)
         let fullSetup = WorkspaceConfig.normalizedCommand(config.fullSetup)
@@ -250,7 +253,7 @@ extension ProjectStore {
             }
         }
         do {
-            try await WorkspaceFiles.removeConfig(in: project.root, expecting: bytes)
+            try await writeWorkspaceConfig(.remove(expecting: bytes))
         } catch {
             updatePreferences { entry in
                 entry.copyPaths = before.copyPaths

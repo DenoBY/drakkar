@@ -11,7 +11,7 @@ import Testing
 /// checkout's files alone.
 @Suite("Agent file copies", .enabled(if: TempRepository.gitAvailable, "git is not installed"))
 struct AgentFileCopiesTests {
-    let manager = GitWorktreeManager(git: TempRepository.client, runner: TempRepository.runner, shell: "/bin/sh")
+    let manager = GitWorktreeManager(git: TempRepository.client, workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()), runner: TempRepository.runner, shell: "/bin/sh")
 
     private static let instructions = "Project rules\n"
     private static let skill = "---\nname: build\n---\n"

@@ -11,7 +11,7 @@ import Testing
     .enabled(if: TempRepository.gitAvailable, "git is not installed")
 )
 struct GroupWorktreesTests {
-    let manager = GitWorktreeManager(git: TempRepository.client, runner: TempRepository.runner, shell: "/bin/sh")
+    let manager = GitWorktreeManager(git: TempRepository.client, workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()), runner: TempRepository.runner, shell: "/bin/sh")
 
     /// A folder holding `api`, `web` and `docs`, each a repository with one commit, and files of its own;
     /// workspaces go to a location beside it.

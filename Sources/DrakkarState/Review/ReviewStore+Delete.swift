@@ -355,7 +355,7 @@ struct RemovalContext {
             worktrees: inventory.entries,
             target: target.worktree.path,
             members: members,
-            teardown: isWorkspace ? await Self.readTeardown(project: root, preferences: context.preferences) : nil
+            teardown: isWorkspace ? try await context.teardown() : nil
         )
         if let branch = snapshot.targetMember?.branch {
             let copyBranches = members.compactMap { member -> String? in
@@ -442,10 +442,13 @@ struct RemovalContext {
         )
     }
 
-    /// The project's teardown command, read off the main actor: it may come from a file in the repository.
-    @concurrent
-    private nonisolated static func readTeardown(project: URL, preferences: ProjectPreferences) async -> String? {
-        ProjectWorkspaceSettings.read(project: project, preferences: preferences).teardown
+    /// The project's teardown command, which may come from a file in the repository; `nil` when there is none.
+    ///
+    /// - Throws: When the machine cannot tell: a removal that runs no teardown the project has must not go on.
+    private func teardown() async throws -> String? {
+        let agents = services.agents
+        let files = try await services.workspaceSettings.files(of: root, copyListFiles: agents.copyListFiles)
+        return ProjectWorkspaceSettings.read(files, preferences: preferences, agents: agents).teardown
     }
 }
 

@@ -9,6 +9,8 @@ package struct GitWorktreeManager: WorktreeManager {
     private static let noIndexFileName = ".metadata_never_index"
 
     let git: any GitClient
+    /// Reads the files of the projects' workspace settings on their machine.
+    let workspaceSettings: any WorkspaceSettingsStore
     private let runner: any ProcessRunner
     private let shell: String
     let home: URL
@@ -27,6 +29,7 @@ package struct GitWorktreeManager: WorktreeManager {
     /// Creates a manager.
     /// - Parameters:
     ///   - git: Client for the git commands.
+    ///   - workspaceSettings: Reads the files of the projects' workspace settings.
     ///   - runner: Runner for the setup and teardown commands and the copy listing.
     ///   - shell: Login shell for the setup and teardown commands, so they see the user's `PATH`.
     ///   - home: The user's home folder, for a Location setting starting with `~/`.
@@ -36,6 +39,7 @@ package struct GitWorktreeManager: WorktreeManager {
     ///   - agents: The agents whose files workspaces sync and whose copy folders git leaves out.
     package init(
         git: any GitClient,
+        workspaceSettings: any WorkspaceSettingsStore,
         runner: any ProcessRunner,
         shell: String,
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
@@ -49,6 +53,7 @@ package struct GitWorktreeManager: WorktreeManager {
         self.teardowns = teardowns
         self.ports = ports
         self.git = git
+        self.workspaceSettings = workspaceSettings
         self.runner = runner
         self.shell = shell
         self.home = home
@@ -277,7 +282,14 @@ package struct GitWorktreeManager: WorktreeManager {
         setupStarted: (@Sendable (String) -> Void)? = nil
     ) async -> CreatedWorkspace {
         var created = CreatedWorkspace(workspace: workspace, ports: ports)
-        let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences, agents: agents)
+        let settings: ProjectWorkspaceSettings
+        do {
+            settings = try await self.settings(of: project, preferences: preferences)
+        } catch {
+            // Nothing is copied or run with settings nobody could read.
+            created.failedCopies = [FailedCopy(path: WorkspaceConfig.relativePath, reason: Self.reason(error))]
+            return created
+        }
         let synced = settings.syncedRoots
         let copy = await copier.copy(
             settings.copy,
@@ -327,7 +339,12 @@ package struct GitWorktreeManager: WorktreeManager {
         leaving: [URL],
         preferences: ProjectPreferences
     ) async -> [FailedCopy] {
-        let settings = ProjectWorkspaceSettings.read(project: root, preferences: preferences, agents: agents)
+        let settings: ProjectWorkspaceSettings
+        do {
+            settings = try await self.settings(of: root, preferences: preferences)
+        } catch {
+            return [FailedCopy(path: WorkspaceConfig.relativePath, reason: Self.reason(error))]
+        }
         var failures: [FailedCopy] = []
         var copies = PlainRootCopies(synced: settings.syncedRoots)
         do {
@@ -385,7 +402,12 @@ package struct GitWorktreeManager: WorktreeManager {
     func provideOwnRootFiles(_ root: URL, into folder: URL, preferences: ProjectPreferences) async
         -> [FailedCopy]
     {
-        let settings = ProjectWorkspaceSettings.read(project: root, preferences: preferences, agents: agents)
+        let settings: ProjectWorkspaceSettings
+        do {
+            settings = try await self.settings(of: root, preferences: preferences)
+        } catch {
+            return [FailedCopy(path: WorkspaceConfig.relativePath, reason: Self.reason(error))]
+        }
         await provideAgentFiles(from: root, into: folder, roots: settings.syncedRoots)
         let drakkar = folder.appending(path: DrakkarFolder.workspacePath, directoryHint: .isDirectory)
         guard !FileManager.default.fileExists(atPath: drakkar.path(percentEncoded: false)),
@@ -438,7 +460,12 @@ package struct GitWorktreeManager: WorktreeManager {
         preferences: ProjectPreferences,
         projects: [String]?
     ) async -> SetupOutcome? {
-        let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences, agents: agents)
+        let settings: ProjectWorkspaceSettings
+        do {
+            settings = try await self.settings(of: project, preferences: preferences)
+        } catch {
+            return .couldNotStart(reason: Self.reason(error))
+        }
         guard let command = settings[keyPath: command] else {
             return nil
         }
@@ -786,7 +813,12 @@ package struct GitWorktreeManager: WorktreeManager {
     ) async -> RemovalStepResult {
         let (project, preferences) = (context.project, context.preferences)
         let step = RemovalStep.teardown(worktree)
-        let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences, agents: agents)
+        let settings: ProjectWorkspaceSettings
+        do {
+            settings = try await self.settings(of: project, preferences: preferences)
+        } catch {
+            return RemovalStepResult(step: step, outcome: .failed(reason: Self.reason(error)))
+        }
         guard let command = settings.teardown else {
             return RemovalStepResult(step: step, outcome: .done)
         }
@@ -892,6 +924,14 @@ package struct GitWorktreeManager: WorktreeManager {
     }
 
     // MARK: - Helpers
+
+    /// The workspace settings of `project`, its files read on its machine now.
+    ///
+    /// - Throws: When the machine cannot be asked.
+    func settings(of project: URL, preferences: ProjectPreferences) async throws -> ProjectWorkspaceSettings {
+        let files = try await workspaceSettings.files(of: project, copyListFiles: agents.copyListFiles)
+        return ProjectWorkspaceSettings.read(files, preferences: preferences, agents: agents)
+    }
 
     /// Returns the names a new `ws-N` must not take: folders in the workspace folders, the subagents'
     /// copies folder, worktrees and local branches.

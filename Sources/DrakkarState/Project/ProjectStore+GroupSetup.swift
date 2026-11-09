@@ -116,6 +116,8 @@ extension ProjectStore {
                 } onCancel: {
                     setup.cancel()
                 }
+                // Refused for files changed since they were read: the question shows them as they are now.
+                if run?.result == .notApproved { await target.store.reloadWorkspaceSettings() }
                 runs.append(GroupSetupRun(project: target.name, run: run))
             }
             groupSetupTasks[key] = nil
@@ -325,6 +327,7 @@ extension ProjectStore {
             guard let member = group.member(of: project.path), let store = projectStore(at: project.path) else {
                 continue
             }
+            await store.reloadWorkspaceSettings()
             let settings = store.workspaceSettings()
             // Allowed as they are now, an agent's still waiting for Allow on the sheet too once "Run this setup?"
             // ran them: the run approves exactly these, as a workspace of one runs them after its question.

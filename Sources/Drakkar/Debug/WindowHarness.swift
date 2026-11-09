@@ -1472,6 +1472,7 @@ private final class DemoServices: Sendable {
             fileWatcher: DemoWatcher(),
             folderWatcher: DemoWatcher(),
             files: HostFileProbe { DiskFiles.kind(of: $0) } nestedRepositories: { NestedRepositories.firstLevel(in: $0) },
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
             inventory: worktrees,
             occupancy: DemoOccupancy(),
             backlog: backlog,

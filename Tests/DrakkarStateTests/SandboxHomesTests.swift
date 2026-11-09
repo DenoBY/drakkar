@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarHost
 import DrakkarServices
 import Foundation
 import Testing
@@ -14,6 +15,7 @@ struct SandboxHomesTests {
         let project = root.appending(path: "drakkar", directoryHint: .isDirectory)
         let manager = homes.worktrees(
             git: FakeGit(root: project),
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
             runner: SystemProcessRunner(environment: TestEnvironment.inherited),
             shell: "/bin/sh"
         )

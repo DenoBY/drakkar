@@ -205,7 +205,7 @@ final class DiskWorkspaces {
         let claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
         return StoreServices(
             git: client,
-            worktrees: GitWorktreeManager(git: client, runner: runner, shell: "/bin/sh", home: base),
+            worktrees: GitWorktreeManager(git: client, workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()), runner: runner, shell: "/bin/sh", home: base),
             adapters: AgentAdapterSet([
                 ClaudeAdapter(
                     locator: FakeLocator(),
@@ -220,6 +220,7 @@ final class DiskWorkspaces {
             fileWatcher: FakeWatcher(),
             folderWatcher: FakeWatcher(),
             files: DiskFileProbe(),
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
             environment: [:],
             inventory: GitWorktreeInventory(
                 git: client,
@@ -244,6 +245,7 @@ final class DiskWorkspaces {
         RemovalSpy(
             GitWorktreeManager(
                 git: CLIGitClient(runner: runner),
+                workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
                 runner: runner,
                 shell: "/bin/sh",
                 home: home,

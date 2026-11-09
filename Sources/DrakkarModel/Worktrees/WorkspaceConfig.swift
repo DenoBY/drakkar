@@ -131,6 +131,8 @@ package enum WorkspaceConfigChange<Value: Sendable & Hashable>: Sendable, Hashab
     case clear
 }
 
+extension WorkspaceConfigChange: Codable where Value: Codable {}
+
 /// The setup, teardown and full setup of `.drakkar/workspace/workspace.json` exactly as the user saw them in "Run
 /// this setup?".
 ///

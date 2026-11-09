@@ -21,11 +21,19 @@ package struct SandboxHomes: Sendable {
     /// A worktree manager whose `~/` is ``home``; `teardowns` keeps the teardowns readied for the purge.
     package func worktrees(
         git: any GitClient,
+        workspaceSettings: any WorkspaceSettingsStore,
         runner: any ProcessRunner,
         shell: String,
         teardowns: TrashTeardownLedger = TrashTeardownLedger(file: nil)
     ) -> GitWorktreeManager {
-        GitWorktreeManager(git: git, runner: runner, shell: shell, home: home, teardowns: teardowns)
+        GitWorktreeManager(
+            git: git,
+            workspaceSettings: workspaceSettings,
+            runner: runner,
+            shell: shell,
+            home: home,
+            teardowns: teardowns
+        )
     }
 
     /// An inventory that reads the session registry of ``claude``.

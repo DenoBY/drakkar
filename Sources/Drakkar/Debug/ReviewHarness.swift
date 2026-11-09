@@ -74,7 +74,7 @@ final class ReviewHarness {
         let homes = SandboxHomes(root: root)
         let services = StoreServices(
             git: git,
-            worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
+            worktrees: homes.worktrees(git: git, workspaceSettings: HostWorkspaceSettings(client: thisMac.client), runner: runner, shell: "/bin/zsh"),
             adapters: AgentAdapterSet([
                 ClaudeAdapter(
                     locator: HarnessLocator(claude: claude),
@@ -90,6 +90,7 @@ final class ReviewHarness {
             fileWatcher: SystemFileWatcher(folders: FSEventsWatcher()),
             folderWatcher: HostFolderWatcher(client: thisMac.client),
             files: ThisMacHost.fileProbe(of: thisMac.client),
+            workspaceSettings: HostWorkspaceSettings(client: thisMac.client),
             inventory: homes.inventory(git: git),
         )
         store = AppStore(services: services, thisMac: thisMac)

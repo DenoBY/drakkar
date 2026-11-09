@@ -1,3 +1,4 @@
+import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -40,6 +41,7 @@ struct SessionsBenchmarks {
                 fileWatcher: FakeWatcher(),
                 folderWatcher: FakeWatcher(),
                 files: files,
+                workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
                 environment: [:],
                 inventory: FakeInventory(worktrees: worktrees)
             ),

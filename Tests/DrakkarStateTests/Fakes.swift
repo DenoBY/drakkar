@@ -472,7 +472,7 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         preferences: ProjectPreferences
     ) -> (outcome: SetupOutcome?, Void)? {
         guard checksApproval.withLock({ $0 }) else { return nil }
-        let settings = ProjectWorkspaceSettings.read(project: project, preferences: preferences)
+        let settings = ProjectWorkspaceSettings.onDisk(project: project, preferences: preferences)
         guard let text = settings[keyPath: command] else { return (nil, ()) }
         return settings.approvalNeeded(for: text, preferences: preferences).map { ($0, ()) }
     }
@@ -1069,6 +1069,7 @@ struct Harness {
                 fileWatcher: fileWatcher,
                 folderWatcher: fileWatcher,
                 files: files,
+                workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
                 environment: [:],
                 shellIntegration: ShellIntegration(folder: AppSupportFolder(url: URL(filePath: "/support/"))),
                 sleepGuard: sleepGuard,

@@ -318,9 +318,12 @@ extension ProjectStore {
         if let scope = watchFilter.refreshScope(for: events) { scheduleRefresh(scope) }
     }
 
-    /// Returns whether `path` is the project's settings file or an agent's copy-list file.
-    private func isWorkspaceConfig(_ path: String) -> Bool {
-        ([WorkspaceConfig.relativePath] + agents.copyListFiles).contains { path.hasSuffix("/" + $0) }
+    /// Returns whether `path` may be a file of workspace settings: a settings file, an agent's copy-list file, or
+    /// what is in or above a `.drakkar/workspace/`, whose scripts approvals hold.
+    private func holdsWorkspaceSettings(_ path: String) -> Bool {
+        let folder = "/" + WorkspaceConfig.folderPath
+        return path.contains(folder + "/") || path.hasSuffix(folder) || path.hasSuffix("/" + DrakkarFolder.name)
+            || agents.copyListFiles.contains { path.hasSuffix("/" + $0) }
     }
 
     /// Follows the project folder on disk; a member takes the events of its folder from its owner's stream
@@ -348,9 +351,11 @@ extension ProjectStore {
     /// Refreshes what a batch of events under the project folder can change; an empty batch stands for
     /// events that were dropped.
     func takeEvents(_ events: [FileEvent]) {
-        if events.isEmpty || events.contains(where: { isWorkspaceConfig($0.path) }) {
-            workspaceConfigRevision += 1
-            promoteSharedDatabaseStrips()
+        if events.isEmpty || events.contains(where: { holdsWorkspaceSettings($0.path) }) {
+            Task {
+                await reloadWorkspaceSettings()
+                promoteSharedDatabaseStrips()
+            }
         }
         scheduleRefresh(for: events)
     }

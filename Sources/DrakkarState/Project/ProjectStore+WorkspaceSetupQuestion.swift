@@ -7,7 +7,7 @@ extension ProjectStore {
     /// True when the project's workspaces are set up, so New workspace makes one without asking first.
     package var isWorkspaceSetUp: Bool {
         let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
-        return ProjectWorkspaceSettings.isSetUp(project: project.root, preferences: preferences, agents: agents)
+        return ProjectWorkspaceSettings.isSetUp(workspaceSettingsFiles, preferences: preferences)
     }
 
     /// Asks "Set up workspaces for …?" in place of making the workspace `request` asks for, when the

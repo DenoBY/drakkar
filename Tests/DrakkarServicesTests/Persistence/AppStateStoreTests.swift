@@ -274,7 +274,7 @@ struct AppStateStoreTests {
             """#
         let entry = try JSONDecoder().decode(ProjectPreferences.self, from: Data(text.utf8))
         #expect(entry.pendingCommands == nil)
-        let settings = ProjectWorkspaceSettings.read(project: folder.url, preferences: entry)
+        let settings = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: entry)
         #expect(settings.setup == "uv sync")
         #expect(settings.commandSource == .preferences)
 
@@ -300,7 +300,7 @@ struct AppStateStoreTests {
         let checked = #"{"root": "\#(root)", "setupCommand": "uv sync", "commandsCheckScripts": "yes"}"#
         let strict = try JSONDecoder().decode(ProjectPreferences.self, from: Data(checked.utf8))
         #expect(strict.commandsCheckScripts)
-        let asked = ProjectWorkspaceSettings.read(project: folder.url, preferences: strict)
+        let asked = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: strict)
         #expect(asked.approvalNeeded(for: "uv sync", preferences: strict) != nil)
     }
 

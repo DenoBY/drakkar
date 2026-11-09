@@ -8,7 +8,7 @@ extension GitWorktreeManager {
         let names = try RootFileLinks.linkedNames(root: root, leaving: leaving, agents: agents)
         var info = stat()
         guard !names.isEmpty, lstat(root.appending(path: ".git").path(percentEncoded: false), &info) == 0 else {
-            let settings = ProjectWorkspaceSettings.read(project: root, preferences: preferences, agents: agents)
+            let settings = try await self.settings(of: root, preferences: preferences)
             let taken = PlainRootCopies(settings: settings, root: root, entries: names, agents: agents).taken
             return names.filter { !taken.contains($0) }
         }

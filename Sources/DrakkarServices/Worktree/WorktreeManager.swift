@@ -165,18 +165,6 @@ package struct CopyProgress: Sendable, Hashable {
     }
 }
 
-/// Who wrote the commands "Run this setup?" asks about.
-package enum SetupOrigin: Sendable, Hashable {
-    /// The repository's `.drakkar/workspace/workspace.json`.
-    case repository
-    /// An agent saved them in Drakkar.
-    case agent(AgentKind)
-    /// They were moved from `.drakkar/workspace/workspace.json` to this Mac before the user approved them.
-    case projectFile
-    /// The user allowed them on this Mac, and the scripts in `.drakkar/workspace/` changed since.
-    case thisMac
-}
-
 /// How a setup or teardown command ended.
 package enum SetupOutcome: Sendable, Hashable {
     /// The command ran; its status may still be non-zero.
@@ -204,6 +192,18 @@ package enum SetupOutcome: Sendable, Hashable {
             return result.succeeded
         }
         return false
+    }
+}
+
+extension ProjectWorkspaceSettings {
+    /// Returns `needsApproval` when `command` runs only once approved and the user has not approved it.
+    ///
+    /// - Returns: `nil` when the command may run.
+    package func approvalNeeded(for command: String, preferences: ProjectPreferences) -> SetupOutcome? {
+        guard let commands = commandSource.approvable, !preferences.approvedCommands.contains(commands) else {
+            return nil
+        }
+        return .needsApproval(command: command, commands: commands, origin: commandSource.origin)
     }
 }
 

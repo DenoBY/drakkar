@@ -144,7 +144,7 @@ struct BenchProject {
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let services = StoreServices(
             git: git,
-            worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
+            worktrees: homes.worktrees(git: git, workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()), runner: runner, shell: "/bin/zsh"),
             adapters: AgentAdapterSet([
                 ClaudeAdapter(
                     locator: LoginShellClaudeLocator(runner: runner),
@@ -160,6 +160,7 @@ struct BenchProject {
             fileWatcher: watcher,
             folderWatcher: watcher,
             files: HostFileProbe { DiskFiles.kind(of: $0) } nestedRepositories: { NestedRepositories.firstLevel(in: $0) },
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
             inventory: homes.inventory(git: git),
         )
         store = ProjectStore(project: Project(root: root), services: services, app: nil)

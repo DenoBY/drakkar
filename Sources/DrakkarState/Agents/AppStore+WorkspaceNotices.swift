@@ -182,9 +182,8 @@ extension AppStore {
         let shown = noticeCenter.stacks.values.joined().filter { notice in
             if case .workspace(let workspace) = notice.content { isNotice(workspace) } else { false }
         }
-        // Reads the disk: only while such a notice is up.
-        guard !shown.isEmpty,
-            ProjectWorkspaceSettings.isSetUp(project: entry.root, preferences: entry, agents: services.agents)
+        guard !shown.isEmpty, let project = projectOrMember(at: entry.root),
+            ProjectWorkspaceSettings.isSetUp(project.workspaceSettingsFiles, preferences: entry)
         else { return }
         for notice in shown { noticeCenter.dismiss(notice.id, reason: .replaced) }
     }
@@ -277,7 +276,9 @@ extension AppStore {
             remember(entry)
         case .file(let previous, let written, let pendingBefore, let pendingWritten, let marksBefore, let marksWritten):
             // A save that only removed left the file alone: an edit of it since is no reason to refuse.
-            if previous != written { try await WorkspaceFiles.restoreConfig(previous, in: root, expecting: written) }
+            if previous != written {
+                try await services.workspaceSettings.write(.restore(previous, expecting: written), in: root)
+            }
             // Read after the await: the user may have allowed the commands or the paths meanwhile, which stays.
             let kept = preferences(for: root)
             var entry = kept
@@ -292,7 +293,10 @@ extension AppStore {
         workspaceSettingsChanges.removeAll { $0.id == id }
         if let project = project(at: root) {
             project.setupCommand = preferences(for: root).setupCommand
-            project.workspaceConfigRevision += 1
+            let revision = project.workspaceConfigRevision
+            await project.reloadWorkspaceSettings()
+            // Settings read again only when the file changed; the preferences changed either way.
+            if project.workspaceConfigRevision == revision { project.workspaceConfigRevision += 1 }
         }
     }
 

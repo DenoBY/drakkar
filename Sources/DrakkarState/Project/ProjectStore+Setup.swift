@@ -536,6 +536,8 @@ extension ProjectStore {
     /// Run setup now on the Setup skipped and Setup ready strips: runs the setup in the background under the running
     /// agent, asking "Run this setup?" again first.
     package func runSkippedSetup(in path: URL) async {
+        // Whether the commands may run is told by the files as they are now.
+        await reloadWorkspaceSettings()
         var skipped: SkippedSetup
         let isReady: Bool
         switch setupStatus(at: path) {
@@ -570,6 +572,7 @@ extension ProjectStore {
     /// names, through ``runGroupSetup(at:projects:waiter:)``; when the commands of one of them wait for the user's
     /// approval, the folder's "Run this setup?" asks first and its answer runs them.
     package func runFailedSetupAgain(in path: URL) async {
+        await reloadWorkspaceSettings()
         switch setupStatus(at: path) {
         case .fullSetupFailed, .fullSetupStopped:
             await runFullSetup(in: path)

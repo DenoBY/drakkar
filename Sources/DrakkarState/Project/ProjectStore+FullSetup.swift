@@ -112,6 +112,7 @@ extension ProjectStore {
     /// Nothing runs while ``fullSetupBlock(at:)`` gives a reason. Commands the user did not allow as they
     /// are now are asked about first ("Run this setup?"): Run runs the full setup, Skip nothing.
     package func runFullSetup(in path: URL) async {
+        await reloadWorkspaceSettings()
         let key = PathKey.normalized(path)
         guard workspaces.contains(where: { PathKey.normalized($0.path) == key }), fullSetupBlock(at: path) == nil
         else { return }
