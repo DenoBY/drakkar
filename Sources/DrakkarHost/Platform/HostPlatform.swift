@@ -21,6 +21,14 @@ package protocol HostPlatform: Sendable {
     /// The machine's terminals: on a Mac the surface runs the program itself, a server runs sessions.
     var terminals: any HostTerminals { get }
 
+    /// Follows files that grow, such as a live session's transcript.
+    var follower: any FileFollower { get }
+
+    /// Tells when a process started, to know a process from a later one that took its pid.
+    ///
+    /// - Parameter pid: The process.
+    func processStart(of pid: Int32) -> ProcessStart
+
     /// Moves an item to the machine's trash, from which the user can take it back.
     ///
     /// - Parameter item: A file, folder or link.
@@ -31,6 +39,31 @@ package protocol HostPlatform: Sendable {
 extension HostPlatform {
     /// A Mac's: the surface runs the program itself.
     package var terminals: any HostTerminals { DirectTerminals() }
+
+    /// Follows a file through the platform's watcher of its folder; without one, it tells of nothing appended.
+    package var follower: any FileFollower { WatchedFileFollower(watcher: watcher ?? NoFolderWatcher()) }
+
+    /// Knows no start of a process.
+    package func processStart(of pid: Int32) -> ProcessStart { .unknown }
+}
+
+/// When a process started, as the machine tells it.
+package enum ProcessStart: Sendable, Hashable {
+    case at(Date)
+    /// No process runs with the pid.
+    case gone
+    /// The machine does not tell.
+    case unknown
+}
+
+/// The watcher of a machine that cannot watch folders yet: it tells of no change, and its streams end only when
+/// their iteration does.
+package struct NoFolderWatcher: FolderWatcher {
+    package init() {}
+
+    package func changes(under root: URL, latency: Duration) -> AsyncStream<[FileEvent]> {
+        AsyncStream { _ in }
+    }
 }
 
 /// The operating system and CPU of a host, as the handshake names them.

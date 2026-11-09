@@ -33,6 +33,8 @@ package enum HostError: Error, Hashable, Sendable {
     case files(ProjectFilesError)
     /// Review's rollback of blocks failed on the host, as `BlockRollbackError` tells.
     case rollback(BlockRollbackError)
+    /// Reading or renaming a session failed on the host, as `SessionStoreError` tells.
+    case sessions(SessionStoreError)
 
     /// The kind on the wire.
     package var kind: String {
@@ -51,6 +53,7 @@ package enum HostError: Error, Hashable, Sendable {
         case .git: "git"
         case .files: "files"
         case .rollback: "rollback"
+        case .sessions: "sessions"
         }
     }
 
@@ -71,13 +74,14 @@ package enum HostError: Error, Hashable, Sendable {
         case .git: -32011
         case .files: -32012
         case .rollback: -32013
+        case .sessions: -32014
         }
     }
 }
 
 extension HostError: Codable {
     private enum CodingKeys: String, CodingKey {
-        case kind, reason, git, files, rollback
+        case kind, reason, git, files, rollback, sessions
     }
 
     package init(from decoder: any Decoder) throws {
@@ -89,6 +93,7 @@ extension HostError: Codable {
         case "git": self = .git(try container.decode(GitError.self, forKey: .git))
         case "files": self = .files(try container.decode(ProjectFilesError.self, forKey: .files))
         case "rollback": self = .rollback(try container.decode(BlockRollbackError.self, forKey: .rollback))
+        case "sessions": self = .sessions(try container.decode(SessionStoreError.self, forKey: .sessions))
         default:
             guard let error = Self.withoutFields.first(where: { $0.kind == kind }) else {
                 throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "kind \(kind)")
@@ -111,6 +116,7 @@ extension HostError: Codable {
         case .git(let error): try container.encode(error, forKey: .git)
         case .files(let error): try container.encode(error, forKey: .files)
         case .rollback(let error): try container.encode(error, forKey: .rollback)
+        case .sessions(let error): try container.encode(error, forKey: .sessions)
         default: break
         }
     }
@@ -151,6 +157,7 @@ extension HostError {
         case .git(let error): error
         case .files(let error): error
         case .rollback(let error): error
+        case .sessions(let error): error
         case .cancelled: CancellationError()
         default: self
         }

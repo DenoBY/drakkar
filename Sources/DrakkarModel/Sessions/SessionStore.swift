@@ -1,8 +1,11 @@
-import DrakkarModel
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// The folders whose agent sessions a project lists.
-package struct SessionScope: Sendable, Hashable {
+package struct SessionScope: Codable, Sendable, Hashable {
     /// A project root and its worktrees.
     package var directories: [URL]
     /// Folders that hold the project's copies.
@@ -79,7 +82,7 @@ extension SessionStore {
 }
 
 /// A session file Drakkar could not read or write.
-package enum SessionStoreError: Error, Sendable, Hashable {
+package enum SessionStoreError: Error, Codable, Sendable, Hashable {
     /// The title has nothing but whitespace.
     case emptyTitle
     case readFailed(path: String, reason: String)

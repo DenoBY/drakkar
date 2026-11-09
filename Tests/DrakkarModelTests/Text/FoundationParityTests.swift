@@ -83,9 +83,10 @@ struct FoundationParityTests {
     @Test("Two places round the shortest decimal half to even")
     func twoPlaces() {
         let expected: [(Double, String)] = [
-            (0, "0.00"), (-0.0, "-0.00"), (0.005, "0.00"), (0.015, "0.02"), (0.125, "0.12"), (1.015, "1.02"),
-            (9.995, "10.00"), (123_456.785, "123456.78"), (5e-324, "0.00"), (1e20, "100000000000000000000.00"),
-            (-3.14159, "-3.14"), (.infinity, "INF"), (-.infinity, "-INF"), (.nan, "NaN"),
+            (0, "0.00"), (-0.0, "-0.00"), (0.005, "0.01"), (0.015, "0.01"), (0.125, "0.12"), (1.015, "1.01"),
+            (9.995, "9.99"), (123_456.785, "123456.79"), (5e-324, "0.00"), (-0.001, "-0.00"),
+            (1e20, "100000000000000000000.00"), (1e23, "99999999999999991611392.00"), (-3.14159, "-3.14"),
+            (.infinity, "inf"), (-.infinity, "-inf"), (.nan, "nan"),
         ]
         for (value, text) in expected {
             #expect(value.twoPlaces == text, "\(value)")
@@ -93,9 +94,12 @@ struct FoundationParityTests {
     }
 
     #if os(macOS)
-        @Test("Two places are what String(format: \"%.2f\") writes")
+        @Test("Two places are what String(format: \"%.2f\") writes, a value of x.xx5 rounded by its binary value")
         func twoPlacesAsFormat() {
-            var samples: [Double] = [0.025, 0.995, 99.995, 1e-5, 1e15 + 0.5, 1e22, .greatestFiniteMagnitude]
+            var samples: [Double] = [0.025, 0.995, 99.995, 1e-5, 1e15 + 0.5, 1e22, 1e23, .greatestFiniteMagnitude]
+            samples += [-0.005, -1.015, .leastNonzeroMagnitude, .infinity, -.infinity, .nan]
+            // Every x.xx5 below 100: none is exact in binary, so each rounds by the side its binary value is on.
+            samples += (0..<10_000).map { Double($0 * 10 + 5) / 1000 }
             var seed: UInt64 = 0x9E37_79B9_7F4A_7C15
             for _ in 0..<20_000 {
                 seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
@@ -103,8 +107,16 @@ struct FoundationParityTests {
                 samples += [value, (value * 1000).rounded() / 1000]
             }
             for value in samples {
-                let expected = String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), value)
-                #expect(value.twoPlaces == expected, "\(value)")
+                #expect(value.twoPlaces == String(format: "%.2f", value), "\(value)")
+            }
+        }
+
+        @Test("One place is what String(format: \"%.1f\") writes, a value of x.x5 rounded by its binary value")
+        func onePlaceAsFormat() {
+            var samples: [Double] = [0.05, 0.25, 3.45, 1e15 + 0.5, 1e23, -0.05, .infinity, .nan]
+            samples += (0..<10_000).map { Double($0 * 10 + 5) / 100 }
+            for value in samples {
+                #expect(value.onePlace == String(format: "%.1f", value), "\(value)")
             }
         }
     #endif
@@ -132,6 +144,41 @@ struct FoundationParityTests {
     func twoDigits() {
         for number in [0, 5, 8, 12, 59, 123, -5, -12] {
             #expect(number.twoDigits == String(format: "%02d", number))
+        }
+    }
+
+    @Test("A process start Claude Code writes reads as DateFormatter read it")
+    func processStart() {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "EEE MMM d HH:mm:ss yyyy"
+        let samples = [
+            "Fri Oct 16 23:25:00 2026", "Mon Nov  9 04:05:06 2026", "Sat Feb 29 00:00:00 2028", "Thu Jan  1 00:00:00 1970",
+            "Sun Dec 31 23:59:59 2000", "Tue Mar  1 12:00:00 1900", "Fri Feb 30 10:00:00 2026", "Fri Oct 16 24:00:00 2026",
+            "Fri Oct 16 23:25 2026", "Fri Octo 16 23:25:00 2026", "", "Fri Oct 16 23:25:00",
+        ]
+        for sample in samples {
+            let expected = formatter.date(from: sample.split(whereSeparator: \.isWhitespace).joined(separator: " "))
+            #expect(LiveSession.processStart(sample) == expected, "\(sample)")
+        }
+    }
+
+    @Test("An image's name is its file's name without the extension, as NSString gives it")
+    func imageName() {
+        for path in ["/tmp/12.png", "12.png", "/a/b.c/12", "/a/.hidden", "/a/12.tar.gz", "/a/12."] {
+            let expected = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+            #expect(TranscriptParser.imageName(path) == expected, "\(path)")
+        }
+    }
+
+    @Test("One place after the point is what String(format: \"%.1f\") writes, for the token counts of a transcript")
+    func onePlace() {
+        let counts = Array(stride(from: 1000, through: 300_000, by: 7)) + Array(stride(from: 1_000_000, to: 9_000_000, by: 4999))
+        for count in counts {
+            for value in [Double(count) / 1000, Double(count) / 1_000_000] {
+                #expect(value.onePlace == String(format: "%.1f", value), "\(value)")
+            }
         }
     }
 }

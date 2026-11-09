@@ -8,9 +8,9 @@
 ///
 /// It tells what hooks may leave out: that a session runs outside Drakkar, and the status of a turn
 /// stopped without an event.
-package struct AgentPresence: Sendable, Hashable {
+package struct AgentPresence: Codable, Sendable, Hashable {
     /// What the process is doing.
-    package enum Status: Sendable, Hashable {
+    package enum Status: Codable, Sendable, Hashable {
         case idle
         case busy
         /// Waiting for the user, such as on a permission prompt.

@@ -1,5 +1,8 @@
-import DrakkarModel
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// One line of a session `.jsonl`, reduced to the fields Drakkar reads.
 ///
@@ -116,7 +119,7 @@ enum TranscriptContent: Sendable, Decodable {
             case .blocks(let blocks):
                 blocks.filter { $0.type == "text" }.compactMap(\.text).joined(separator: separator)
             }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.trimming(.whitespacesAndNewlines)
     }
 
     /// Text of tool output blocks, one block per line.
@@ -191,18 +194,18 @@ enum ToolOutput {
     /// The output without ANSI codes, `<tool_use_error>` tags and system reminders, cut to the limits.
     static func clean(_ raw: String) -> String {
         var cut = String(raw.prefix(maxCharacters))
-            .replacingOccurrences(of: "<tool_use_error>", with: "")
-            .replacingOccurrences(of: "</tool_use_error>", with: "")
+            .replacing("<tool_use_error>", with: "")
+            .replacing("</tool_use_error>", with: "")
         // Claude Code appends reminders for the model to some outputs (Read, MCP tools).
         cut = TranscriptText.removingElements("system-reminder", from: cut)
-        if let open = cut.range(of: "<system-reminder>") {
+        if let open = cut.firstRange(of: "<system-reminder>") {
             // A reminder cut by the character limit.
             cut.removeSubrange(open.lowerBound...)
         }
         let lines = TranscriptText.sanitize(cut).split(separator: "\n", omittingEmptySubsequences: false)
             .prefix(maxLines)
             .map { trimmingTrailingWhitespace($0) }
-        return lines.joined(separator: "\n").trimmingCharacters(in: CharacterSet(charactersIn: "\n"))
+        return lines.joined(separator: "\n").trimming(ScalarSet(charactersIn: "\n"))
     }
 
     private static func trimmingTrailingWhitespace(_ line: Substring) -> Substring {
@@ -216,7 +219,7 @@ enum ToolOutput {
         var report = output
         let preamble = "[Subagent hand-back]"
         let follows = "The report follows:"
-        if report.hasPrefix(preamble), let start = report.range(of: follows) {
+        if report.hasPrefix(preamble), let start = report.firstRange(of: follows) {
             report = report[start.upperBound...].split(separator: "\n", omittingEmptySubsequences: false)
                 .map { $0.hasPrefix("  ") ? $0.dropFirst(2) : $0 }
                 .joined(separator: "\n")
@@ -226,7 +229,7 @@ enum ToolOutput {
         while let last = lines.last, last.allSatisfy(\.isWhitespace) || last.hasPrefix("agentId: ") {
             lines.removeLast()
         }
-        return lines.joined(separator: "\n").trimmingCharacters(in: CharacterSet(charactersIn: "\n"))
+        return lines.joined(separator: "\n").trimming(ScalarSet(charactersIn: "\n"))
     }
 
     /// True for the paragraph of instructions Claude Code logs when the user refuses a call.
@@ -454,7 +457,7 @@ struct PeerMessage: Sendable {
     var text: String
 
     init?(_ origin: Origin) {
-        let text = TranscriptText.sanitize(origin.body ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = TranscriptText.sanitize(origin.body ?? "").trimming(.whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
         sender = origin.name ?? origin.from ?? "peer"
         self.text = text

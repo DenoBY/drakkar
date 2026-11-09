@@ -76,11 +76,16 @@ struct LinuxStdioHost: HostUnderTest {
 struct InProcessHost: HostUnderTest {
     let engine: HostEngine
 
-    init(platform: any HostPlatform = Self.systemPlatform, storage: HostStorage = .inMemory) {
+    init(
+        platform: any HostPlatform = Self.systemPlatform,
+        storage: HostStorage = .inMemory,
+        claude: ClaudeFolders = Self.noClaude
+    ) {
         engine = HostEngine(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
             platform: platform,
-            storage: storage
+            storage: storage,
+            claude: claude
         )
     }
 
@@ -88,6 +93,11 @@ struct InProcessHost: HostUnderTest {
 
     func connect() async -> any HostTransport {
         await engine.connectInMemory()
+    }
+
+    /// A folder of Claude Code that is not there: the user's own is never read by a test.
+    static var noClaude: ClaudeFolders {
+        ClaudeFolders(root: FileManager.default.temporaryDirectory.appending(path: "no-claude-\(UUID().uuidString)"))
     }
 
     /// The platform the app gives the engine on this system, with the tests' programs and a Trash that

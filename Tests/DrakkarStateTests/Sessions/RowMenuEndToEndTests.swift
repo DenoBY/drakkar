@@ -1,9 +1,10 @@
-import DrakkarModel
+import DrakkarHost
 import DrakkarServices
 import Foundation
 import Synchronization
 import Testing
 
+@testable import DrakkarModel
 @testable import DrakkarState
 
 private let now = Date(timeIntervalSince1970: 1_791_900_000)
@@ -11,11 +12,11 @@ private let now = Date(timeIntervalSince1970: 1_791_900_000)
 /// Claude Code's real session store whose next listing first runs a step of the test, as other work
 /// would on the main actor while the transcripts are read.
 private final class GatedSessions: SessionStore, Sendable {
-    let inner: ClaudeSessionStore
+    let inner: ClaudeSessions
     let duringListing = Mutex<(@MainActor @Sendable () async -> Void)?>(nil)
 
     init(home: ClaudeHome) {
-        inner = ClaudeSessionStore(home: home, watcher: FakeWatcher())
+        inner = ClaudeSessions(home: ClaudeFolders(root: home.root), watcher: FakeWatcher(), follower: FakeWatcher())
     }
 
     func sessions(in scope: SessionScope) async -> [SessionSummary] {
@@ -89,7 +90,7 @@ extension DiskWorkspaces {
 struct RowMenuEndToEndTests {
     private func disk(repositories: [String] = ["repo"]) async throws -> DiskWorkspaces {
         let disk = try await DiskWorkspaces(repositories: repositories) {
-            ClaudeSessionStore(home: $0, watcher: FakeWatcher())
+            ClaudeSessions(home: ClaudeFolders(root: $0.root), watcher: FakeWatcher(), follower: FakeWatcher())
         }
         await disk.app.start(launchDirectory: nil)
         return disk

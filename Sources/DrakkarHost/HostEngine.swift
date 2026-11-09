@@ -51,13 +51,16 @@ package actor HostEngine {
     /// - Parameters:
     ///   - identity: Who the host is in the handshake.
     ///   - platform: The machine it runs on.
-    ///   - storage: Where it keeps the backlogs, Review's notes and the projects' preferences.
+    ///   - storage: Where it keeps the backlogs, Review's notes and the projects' preferences, and the index of
+    ///     the sessions.
+    ///   - claude: The folder of Claude Code whose sessions it reads.
     ///   - daemon: The daemon the engine runs in, `nil` inside the app.
     ///   - configuration: The timings of its connections.
     package init(
         identity: Identity,
         platform: any HostPlatform,
         storage: HostStorage,
+        claude: ClaudeFolders,
         daemon: (any HostDaemonControl)? = nil,
         configuration: FrameConnection.Configuration = FrameConnection.Configuration()
     ) {
@@ -86,6 +89,18 @@ package actor HostEngine {
                 files: ProjectFileStore(folder: storage.folder(named: BacklogFile.folderName), log: platform.log)
             ),
             PreferencesService(store: PreferencesStore(backing: storage.preferences)),
+            SessionsService(
+                sessions: ClaudeSessions(
+                    home: claude,
+                    watcher: platform.watcher ?? NoFolderWatcher(),
+                    follower: platform.follower,
+                    log: platform.log,
+                    index: storage.folder.map { SessionIndexFile.inside($0, build: identity.build) },
+                    isRunning: { ClaudeSessions.isRunning($0, processStart: platform.processStart(of:)) }
+                ),
+                projects: ClaudeProjects(home: claude),
+                watches: Watches()
+            ),
         ]
         self.services = Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })
     }

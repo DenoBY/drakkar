@@ -90,8 +90,19 @@ enum DrakkarHostCommand {
             identity: HostEngine.Identity(hostId: hostId, build: hostBuild),
             platform: platform,
             storage: storage,
+            claude: claudeFolders,
             daemon: daemon
         )
+    }
+
+    /// The server's folder of Claude Code: `CLAUDE_CONFIG_DIR`, as Claude Code itself takes it, else `~/.claude`.
+    private static var claudeFolders: ClaudeFolders {
+        let environment = ProcessInfo.processInfo.environment
+        if let config = environment["CLAUDE_CONFIG_DIR"], config.hasPrefix("/") {
+            return ClaudeFolders(root: URL(filePath: config, directoryHint: .isDirectory))
+        }
+        let home = (try? HostFolder.ofCurrentUser().home) ?? environment["HOME"] ?? "/"
+        return ClaudeFolders(root: URL(filePath: home, directoryHint: .isDirectory).appending(path: ".claude"))
     }
 
     /// The options of `daemon`, `nil` for an unknown one.

@@ -1,5 +1,8 @@
-import DrakkarModel
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// Text cleanup of Claude Code transcripts, shared by the transcript parser and the session summary.
 enum TranscriptText {
@@ -83,18 +86,18 @@ enum TranscriptText {
         for tag in noise {
             text = removingElements(tag, from: text)
         }
-        text = removingElements("system-reminder", from: text).trimmingCharacters(in: .whitespacesAndNewlines)
+        text = removingElements("system-reminder", from: text).trimming(.whitespacesAndNewlines)
         guard !text.isEmpty else { return "" }
         if let name = element("command-name", in: text) {
             let args = element("command-args", in: text) ?? ""
-            return "\(name) \(args)".trimmingCharacters(in: .whitespacesAndNewlines)
+            return "\(name) \(args)".trimming(.whitespacesAndNewlines)
         }
         // A tag becomes a space, not nothing, so the words around it don't merge.
         for tag in ["command-name", "command-args", "command-contents", "system-reminder"] {
-            text = text.replacingOccurrences(of: "<\(tag)>", with: " ")
-                .replacingOccurrences(of: "</\(tag)>", with: " ")
+            text = text.replacing("<\(tag)>", with: " ")
+                .replacing("</\(tag)>", with: " ")
         }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.trimming(.whitespacesAndNewlines)
     }
 
     /// Splits `<pasted_content id="…">…</pasted_content id="…">` blocks out of a prompt.
@@ -146,7 +149,7 @@ enum TranscriptText {
     /// `<tag>` or `<tag attr="…">`, but not `<tag_other>`, from `opening`, which is `<tag` or `</tag`.
     private static func tagRange(opening: String, in text: Substring) -> Range<String.Index>? {
         var from = text.startIndex
-        while let start = text.range(of: opening, range: from..<text.endIndex) {
+        while let start = text[from...].firstRange(of: opening) {
             let next = start.upperBound
             if next < text.endIndex, text[next] == ">" || text[next].isWhitespace,
                 let end = text[next...].firstIndex(of: ">")
@@ -160,18 +163,18 @@ enum TranscriptText {
 
     /// Trimmed contents of the first `<tag>…</tag>` in `text`.
     static func element(_ tag: String, in text: String) -> String? {
-        guard let open = text.range(of: "<\(tag)>"),
-            let close = text.range(of: "</\(tag)>", range: open.upperBound..<text.endIndex)
+        guard let open = text.firstRange(of: "<\(tag)>"),
+            let close = text[open.upperBound...].firstRange(of: "</\(tag)>")
         else { return nil }
-        return text[open.upperBound..<close.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+        return text[open.upperBound..<close.lowerBound].trimming(.whitespacesAndNewlines)
     }
 
     /// `text` without any `<tag>…</tag>` elements.
     static func removingElements(_ tag: String, from text: String) -> String {
         var text = text
         var searchStart = text.startIndex
-        while let open = text.range(of: "<\(tag)>", range: searchStart..<text.endIndex) {
-            guard let close = text.range(of: "</\(tag)>", range: open.upperBound..<text.endIndex) else { break }
+        while let open = text[searchStart...].firstRange(of: "<\(tag)>") {
+            guard let close = text[open.upperBound...].firstRange(of: "</\(tag)>") else { break }
             text.removeSubrange(open.lowerBound..<close.upperBound)
             searchStart = open.lowerBound
         }

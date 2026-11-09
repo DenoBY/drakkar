@@ -1,8 +1,19 @@
 import DrakkarModel
-import Foundation
-import os
 
-/// `SessionStore` on the files of Claude Code in `ClaudeHome`.
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
+#endif
+
+/// `SessionStore` on the files of Claude Code in ``ClaudeFolders``, on the host's own disk.
 ///
 /// Summaries are cached by file size and modification date. A transcript that only grew is not
 /// read again from the start: the message count resumes where it stopped, and only the head and
@@ -11,16 +22,17 @@ import os
 ///
 /// With a `SessionIndexFile`, the cache outlives the launch: it starts from the file, read as the
 /// store is made, and changes are written to it after a pause and by `saveIndex()`.
-package actor ClaudeSessionStore: SessionStore {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "session")
+package actor ClaudeSessions: SessionStore {
     private static let watchLatency = Duration.milliseconds(300)
     /// Transcripts read at once while indexing.
     private static let parallelReads = 4
     /// How old the date a folder was last listed gets before a listing writes it to the index anew.
     private static let listedDateStep: TimeInterval = 24 * 60 * 60
 
-    private let home: ClaudeHome
-    private let watcher: any FileWatcher
+    private let home: ClaudeFolders
+    private let watcher: any FolderWatcher
+    private let follower: any FileFollower
+    private let log: any HostLog
     private let isRunning: @Sendable (LiveSession) -> Bool
     private let willRead: @Sendable (URL) async -> Void
     private var cache: [URL: SessionIndexEntry] = [:]
@@ -44,22 +56,29 @@ package actor ClaudeSessionStore: SessionStore {
     /// - Parameters:
     ///   - home: Claude Code's folder.
     ///   - watcher: Watches transcripts and the registry.
+    ///   - follower: Follows a live session's transcript.
+    ///   - log: Where what went wrong is written.
     ///   - index: Where the cache of summaries is kept between launches; `nil` keeps it in memory only.
-    ///   - isRunning: Tells whether the process of a registry file still runs; replaced in tests.
+    ///   - isRunning: Tells whether the process of a registry file still runs: by its pid and when it started;
+    ///     by its pid alone unless given.
     ///   - willRead: Runs before a transcript is read for the index; tests count and hold reads.
     package init(
-        home: ClaudeHome,
-        watcher: any FileWatcher,
+        home: ClaudeFolders,
+        watcher: any FolderWatcher,
+        follower: any FileFollower,
+        log: any HostLog = SilentLog(),
         index: SessionIndexFile? = nil,
-        isRunning: @escaping @Sendable (LiveSession) -> Bool = ClaudeSessionStore.isRunning,
+        isRunning: @escaping @Sendable (LiveSession) -> Bool = { ClaudeSessions.isRunning($0) { _ in .unknown } },
         willRead: @escaping @Sendable (URL) async -> Void = { _ in }
     ) {
         self.home = home
         self.watcher = watcher
+        self.follower = follower
+        self.log = log
         indexFile = index
-        indexWriter = index.map(SessionIndexWriter.init)
-        // Read while the app starts, before the first call lists the transcripts.
-        indexLoad = index.map { file in Task { file.load() } }
+        indexWriter = index.map { SessionIndexWriter(file: $0, log: log) }
+        // Read while the host starts, before the first call lists the transcripts.
+        indexLoad = index.map { file in Task { file.load(log: log) } }
         self.isRunning = isRunning
         self.willRead = willRead
     }
@@ -67,8 +86,7 @@ package actor ClaudeSessionStore: SessionStore {
     // MARK: - Index
 
     package nonisolated func copyFolders(inProject root: URL) -> [URL] {
-        // `--worktree` sessions and isolated subagents run in copies here.
-        [root.appending(path: ".claude/worktrees", directoryHint: .isDirectory)]
+        ClaudeSessionFacts.copyFolders(inProject: root)
     }
 
     package func sessions(in scope: SessionScope) async -> [SessionSummary] {
@@ -85,7 +103,7 @@ package actor ClaudeSessionStore: SessionStore {
         }
         let folders = direct + byPrefix
         let filter = WorkspaceFilter(
-            workspacesFolders: scope.workspacesFolders.flatMap(ClaudeHome.spellings(ofFolder:))
+            workspacesFolders: scope.workspacesFolders.flatMap(ClaudeFolders.spellings(ofFolder:))
         )
         let prefixed = Set(byPrefix)
         let listed = folders.map { (byPrefix: prefixed.contains($0), stamps: Self.transcripts(in: $0)) }
@@ -163,8 +181,9 @@ package actor ClaudeSessionStore: SessionStore {
         let batch = nextBatch
         nextBatch += 1
         let willRead = self.willRead
+        let log = log
         let task = Task {
-            let entries = Dictionary(await Self.read(stale, willRead: willRead)) { first, _ in first }
+            let entries = Dictionary(await Self.read(stale, log: log, willRead: willRead)) { first, _ in first }
             finishReading(batch, entries)
             return entries
         }
@@ -274,7 +293,7 @@ package actor ClaudeSessionStore: SessionStore {
         func kept(_ summaries: [SessionSummary], byPrefix: Bool) -> [SessionSummary] {
             guard byPrefix else { return summaries }
             return summaries.filter { summary in
-                let cwd = FilePaths.plainPath(of: summary.cwd) + "/"
+                let cwd = ClaudeFolders.plainPath(of: summary.cwd) + "/"
                 return workspacesFolders.contains { cwd.hasPrefix($0 + "/") }
             }
         }
@@ -317,21 +336,16 @@ package actor ClaudeSessionStore: SessionStore {
     private func workspaceFolders(inside workspacesFolders: [URL]) -> [URL] {
         guard !workspacesFolders.isEmpty else { return [] }
         let prefixes = workspacesFolders.flatMap(home.projectFolderPrefixes(inside:))
-        let folders: [URL]
+        let names: [String]
         do {
-            folders = try FileManager.default.contentsOfDirectory(
-                at: home.projects,
-                includingPropertiesForKeys: [.isDirectoryKey]
-            )
+            names = try FileManager.default.contentsOfDirectory(atPath: home.projects.path(percentEncoded: false))
         } catch {
             // No projects folder means no session ever ran; that is not an error.
             return []
         }
-        return folders.filter { folder in
-            let name = folder.lastPathComponent
-            return prefixes.contains { name.hasPrefix($0) }
-        }
-        .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        return names.filter { name in prefixes.contains { name.hasPrefix($0) } }
+            .sorted()
+            .map { home.projects.appending(path: $0, directoryHint: .isDirectory) }
     }
 
     /// Names of the transcript folders a stream follows: exact ones, and those of workspaces by prefix.
@@ -355,7 +369,7 @@ package actor ClaudeSessionStore: SessionStore {
     }
 
     /// Size and date of a transcript when it was listed.
-    private struct FileStamp: Sendable, Equatable {
+    struct FileStamp: Sendable, Equatable {
         var url: URL
         var size: UInt64
         var modified: Date
@@ -369,30 +383,41 @@ package actor ClaudeSessionStore: SessionStore {
     }
 
     /// The `.jsonl` files directly in `folder`; subfolders hold subagent transcripts.
-    private static func transcripts(in folder: URL) -> [FileStamp] {
-        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey]
-        let urls: [URL]
+    static func transcripts(in folder: URL) -> [FileStamp] {
+        let names: [String]
         do {
-            urls = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys)
+            names = try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))
         } catch {
             // No folder means no session ever ran there; that is not an error.
             return []
         }
-        return urls.compactMap { url in
-            guard url.pathExtension == "jsonl",
-                let values = try? url.resourceValues(forKeys: Set(keys)),
-                values.isRegularFile == true,
-                let size = values.fileSize,
-                let modified = values.contentModificationDate
-            else { return nil }
-            return FileStamp(url: url, size: UInt64(size), modified: modified)
+        return names.compactMap { name in
+            guard name.hasSuffix(".jsonl") else { return nil }
+            let url = folder.appending(path: name, directoryHint: .notDirectory)
+            var info = stat()
+            // A link to a transcript counts as the transcript, as the listing by resource values took it.
+            guard stat(url.path(percentEncoded: false), &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
+                return nil
+            }
+            return FileStamp(url: url, size: UInt64(info.st_size), modified: modificationDate(of: info))
         }
+    }
+
+    /// The modification date of a file as `stat` gives it, to the nanosecond as Foundation reads it.
+    private static func modificationDate(of info: stat) -> Date {
+        #if canImport(Darwin)
+            let time = info.st_mtimespec
+        #else
+            let time = info.st_mtim
+        #endif
+        return Date(timeIntervalSince1970: Double(time.tv_sec) + Double(time.tv_nsec) / 1_000_000_000)
     }
 
     /// Reads the stale transcripts a few at a time.
     @concurrent
     private static func read(
         _ stale: [(FileStamp, SessionIndexEntry?)],
+        log: any HostLog,
         willRead: @escaping @Sendable (URL) async -> Void
     ) async -> [(URL, SessionIndexEntry)] {
         await withTaskGroup(of: (URL, SessionIndexEntry)?.self) { group in
@@ -402,7 +427,7 @@ package actor ClaudeSessionStore: SessionStore {
                 guard let (stamp, previous) = pending.next() else { break }
                 group.addTask {
                     await willRead(stamp.url)
-                    return readEntry(stamp, previous: previous)
+                    return readEntry(stamp, previous: previous, log: log)
                 }
             }
             for await result in group {
@@ -412,7 +437,7 @@ package actor ClaudeSessionStore: SessionStore {
                 if let (stamp, previous) = pending.next() {
                     group.addTask {
                         await willRead(stamp.url)
-                        return readEntry(stamp, previous: previous)
+                        return readEntry(stamp, previous: previous, log: log)
                     }
                 }
             }
@@ -420,36 +445,38 @@ package actor ClaudeSessionStore: SessionStore {
         }
     }
 
-    private static func readEntry(_ stamp: FileStamp, previous: SessionIndexEntry?) -> (URL, SessionIndexEntry)? {
+    private static func readEntry(
+        _ stamp: FileStamp,
+        previous: SessionIndexEntry?,
+        log: any HostLog
+    ) -> (URL, SessionIndexEntry)? {
         do {
-            let handle = try FileHandle(forReadingFrom: stamp.url)
-            defer { close(handle) }
+            let file = try TranscriptFile(stamp.url)
             // An append-only transcript keeps its earlier bytes; a smaller one, or one whose bytes
             // before the old end changed, was rewritten.
             var resume = previous.flatMap { $0.size <= stamp.size ? $0 : nil }
-            if let kept = resume, try edge(of: handle, before: kept.size) != kept.edge {
+            if let kept = resume, try edge(of: file, before: kept.size) != kept.edge {
                 resume = nil
             }
             var counter = resume?.counter ?? MessageCounter()
-            try handle.seek(toOffset: resume?.size ?? 0)
-            var remaining = stamp.size - (resume?.size ?? 0)
+            var offset = resume?.size ?? 0
             // Up to the listed size only: a live session may be writing past it.
-            while remaining > 0, let chunk = try handle.read(upToCount: Int(min(remaining, 1 << 20))), !chunk.isEmpty {
+            while offset < stamp.size {
+                let chunk = try file.read(at: offset, count: Int(min(stamp.size - offset, 1 << 20)))
+                guard !chunk.isEmpty else { break }
                 counter.append(chunk)
-                remaining -= UInt64(chunk.count)
+                offset += UInt64(chunk.count)
             }
             var finished = counter
             finished.finish()
 
             let headBytes = UInt64(SessionSummaryReader.headBytes)
-            try handle.seek(toOffset: 0)
-            let head = try handle.read(upToCount: Int(min(stamp.size, headBytes))) ?? Data()
+            let head = try file.read(at: 0, count: Int(min(stamp.size, headBytes)))
             var tail: Data?
             if stamp.size > headBytes {
                 // A file between the head and the tail size has no bytes before its tail.
                 let start = max(headBytes, stamp.size - min(stamp.size, UInt64(SessionSummaryReader.tailBytes)))
-                try handle.seek(toOffset: start)
-                tail = try handle.read(upToCount: Int(stamp.size - start)) ?? Data()
+                tail = try file.read(at: start, count: Int(stamp.size - start))
             }
             let summary = SessionSummaryReader.summary(
                 head: head,
@@ -462,23 +489,20 @@ package actor ClaudeSessionStore: SessionStore {
                 size: stamp.size,
                 modified: stamp.modified,
                 counter: counter,
-                edge: try edge(of: handle, before: stamp.size),
+                edge: try edge(of: file, before: stamp.size),
                 summary: summary
             )
             return (stamp.url, entry)
         } catch {
-            log.error(
-                "Cannot index \(stamp.url.path(percentEncoded: false), privacy: .private): \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
-            )
+            log.error("Cannot index a transcript", detail: "\(stamp.url.path(percentEncoded: false)): \(error.reason)")
             return nil
         }
     }
 
     /// The last `SessionIndexEntry.edgeBytes` bytes before `offset`.
-    private static func edge(of handle: FileHandle, before offset: UInt64) throws -> Data {
+    private static func edge(of file: TranscriptFile, before offset: UInt64) throws(TranscriptFile.Failure) -> Data {
         let count = min(offset, UInt64(SessionIndexEntry.edgeBytes))
-        try handle.seek(toOffset: offset - count)
-        return try handle.read(upToCount: Int(count)) ?? Data()
+        return try file.read(at: offset - count, count: Int(count))
     }
 
     // MARK: - Transcripts
@@ -492,7 +516,7 @@ package actor ClaudeSessionStore: SessionStore {
     }
 
     package nonisolated func followTranscript(at file: URL) -> AsyncThrowingStream<[TranscriptItem], any Error> {
-        let watcher = self.watcher
+        let follower = follower
         return AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let follow = Task {
                 do {
@@ -501,7 +525,7 @@ package actor ClaudeSessionStore: SessionStore {
                     var parser = TranscriptParser()
                     let offset = try Self.feed(&parser, from: file)
                     continuation.yield(parser.items())
-                    for try await append in watcher.appends(to: file, from: offset) {
+                    for try await append in follower.appends(to: file, from: offset) {
                         switch append {
                         case .appended(let data, _):
                             parser.append(data)
@@ -523,18 +547,19 @@ package actor ClaudeSessionStore: SessionStore {
     ///
     /// - Returns: The number of bytes read.
     private static func feed(_ parser: inout TranscriptParser, from file: URL) throws(SessionStoreError) -> UInt64 {
-        do {
-            let handle = try FileHandle(forReadingFrom: file)
-            defer { close(handle) }
+        let path = file.path(percentEncoded: false)
+        do throws(TranscriptFile.Failure) {
+            let transcript = try TranscriptFile(file)
             var offset: UInt64 = 0
-            while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
-                try Task.checkCancellation()
+            while true {
+                guard !Task.isCancelled else { throw TranscriptFile.Failure(reason: "cancelled") }
+                let chunk = try transcript.read(at: offset, count: 1 << 20)
+                guard !chunk.isEmpty else { return offset }
                 parser.append(chunk)
                 offset += UInt64(chunk.count)
             }
-            return offset
         } catch {
-            throw .readFailed(path: file.path(percentEncoded: false), reason: error.localizedDescription)
+            throw .readFailed(path: path, reason: error.reason)
         }
     }
 
@@ -548,14 +573,17 @@ package actor ClaudeSessionStore: SessionStore {
     /// The running processes from their registry files `~/.claude/sessions/<pid>.json`, newest first.
     @concurrent
     private nonisolated func registry() async -> [LiveSession] {
-        let files: [URL]
+        let names: [String]
         do {
-            files = try FileManager.default.contentsOfDirectory(at: home.sessions, includingPropertiesForKeys: nil)
+            names = try FileManager.default.contentsOfDirectory(atPath: home.sessions.path(percentEncoded: false))
         } catch {
             // The folder appears with the first running session.
             return []
         }
-        return files.filter { $0.pathExtension == "json" }.compactMap { file in
+        let files = names.filter { $0.hasSuffix(".json") }.map {
+            home.sessions.appending(path: $0, directoryHint: .notDirectory)
+        }
+        return files.compactMap { file in
             do {
                 let session = try LiveSession(json: Data(contentsOf: file))
                 return isRunning(session) ? session : nil
@@ -603,7 +631,7 @@ package actor ClaudeSessionStore: SessionStore {
     }
 
     /// The closest folder above the registry that exists: Claude Code's folder, or its parent.
-    private static func closestExistingFolder(in home: ClaudeHome) -> URL? {
+    private static func closestExistingFolder(in home: ClaudeFolders) -> URL? {
         [home.root, home.root.deletingLastPathComponent()].lazy.compactMap(existingFolder).first
     }
 
@@ -620,10 +648,20 @@ package actor ClaudeSessionStore: SessionStore {
     /// (2.1.302) writes `startedAt` as the time its process registers, and a `/resume` or `/clear`
     /// in that process changes the session id of the file, not that time, so it is never before
     /// the process's own start.
-    package static func isRunning(_ session: LiveSession) -> Bool {
+    ///
+    /// - Parameters:
+    ///   - session: The registry file's session.
+    ///   - processStart: When a process started, as the machine tells it.
+    package static func isRunning(_ session: LiveSession, processStart: (Int32) -> ProcessStart) -> Bool {
         guard session.pid > 0, kill(session.pid, 0) == 0 else { return false }
         guard session.processStart != nil || session.startedAt != nil else { return true }
-        guard let started = processStart(of: session.pid) else { return false }
+        let started: Date
+        switch processStart(session.pid) {
+        case .at(let date): started = date
+        case .gone: return false
+        // A machine that does not tell trusts the pid.
+        case .unknown: return true
+        }
         if let written = session.processStart {
             return abs(started.timeIntervalSince(written)) < startSlack
         }
@@ -633,25 +671,17 @@ package actor ClaudeSessionStore: SessionStore {
     /// How far two readings of one start may be apart: `procStart` has whole seconds.
     private static let startSlack: TimeInterval = 1.5
 
-    /// When the process `pid` started, from the kernel; `nil` when it is gone.
-    static func processStart(of pid: Int32) -> Date? {
-        var info = proc_bsdinfo()
-        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
-        return Date(timeIntervalSince1970: Double(info.pbi_start_tvsec) + Double(info.pbi_start_tvusec) / 1_000_000)
-    }
-
     // MARK: - Rename
 
-    package nonisolated let renameNote = "Claude Code shows it too (/rename)"
+    package nonisolated var renameNote: String { ClaudeSessionFacts.renameNote }
 
     package nonisolated func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {
         guard let record = CustomTitleRecord.line(title: title, sessionID: session.id) else { throw .emptyTitle }
         let path = session.transcript.path(percentEncoded: false)
         // O_APPEND makes the write land at the real end even while Claude Code appends to a live session.
         let descriptor = open(path, O_RDWR | O_APPEND)
-        guard descriptor >= 0 else { throw .writeFailed(path: path, reason: String(cString: strerror(errno))) }
-        defer { Darwin.close(descriptor) }
+        guard descriptor >= 0 else { throw .writeFailed(path: path, reason: FileFailure.text(errno: errno)) }
+        let file = Descriptor(descriptor)
         var data = Data()
         var info = stat()
         if fstat(descriptor, &info) == 0, info.st_size > 0 {
@@ -664,8 +694,9 @@ package actor ClaudeSessionStore: SessionStore {
         data.append(record)
         let written = data.withUnsafeBytes { write(descriptor, $0.baseAddress, $0.count) }
         guard written == data.count else {
-            throw .writeFailed(path: path, reason: written < 0 ? String(cString: strerror(errno)) : "short write")
+            throw .writeFailed(path: path, reason: written < 0 ? FileFailure.text(errno: errno) : "short write")
         }
+        withExtendedLifetime(file) {}
     }
 
     // MARK: - Lookup
@@ -689,19 +720,41 @@ package actor ClaudeSessionStore: SessionStore {
     // MARK: - Helpers
 
     private static func existingFolder(_ url: URL) -> URL? {
-        var isDirectory: ObjCBool = false
-        let exists = FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isDirectory)
-        return exists && isDirectory.boolValue ? url : nil
+        var info = stat()
+        return stat(url.path(percentEncoded: false), &info) == 0 && info.st_mode & S_IFMT == S_IFDIR ? url : nil
+    }
+}
+
+/// A transcript open for reading at offsets.
+struct TranscriptFile {
+    /// Why a transcript could not be read.
+    struct Failure: Error {
+        var reason: String
     }
 
-    private static func close(_ handle: FileHandle) {
-        do {
-            try handle.close()
-        } catch {
-            // Closing a read-only handle has nothing to flush; the error carries no meaning.
-            log.debug(
-                "Closing a transcript failed: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
-            )
+    private let file: Descriptor
+
+    init(_ url: URL) throws(Failure) {
+        let descriptor = open(url.path(percentEncoded: false), O_RDONLY | O_CLOEXEC)
+        guard descriptor >= 0 else { throw Failure(reason: FileFailure.text(errno: errno)) }
+        file = Descriptor(descriptor)
+    }
+
+    /// Reads up to `count` bytes at `offset`; fewer at the end of the file.
+    func read(at offset: UInt64, count: Int) throws(Failure) -> Data {
+        var bytes = [UInt8](repeating: 0, count: count)
+        var taken = 0
+        while taken < count {
+            let read = bytes.withUnsafeMutableBytes { buffer in
+                pread(file.descriptor, buffer.baseAddress.map { $0 + taken }, count - taken, off_t(offset) + off_t(taken))
+            }
+            if read < 0 {
+                guard errno == EINTR else { throw Failure(reason: FileFailure.text(errno: errno)) }
+                continue
+            }
+            guard read > 0 else { break }
+            taken += read
         }
+        return Data(bytes.prefix(taken))
     }
 }

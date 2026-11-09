@@ -37,7 +37,9 @@ package struct FileEvent: Codable, Sendable, Hashable {
 package protocol FolderWatcher: Sendable {
     /// Streams batches of changes under `root`, coalesced over `latency`.
     ///
-    /// Watching stops when the iteration ends. Events that were lost, as when the machine's connection
-    /// dropped, come as one event for `root` with ``FileEvent/Flags/mustRescan``.
+    /// Watching starts before the stream is returned: a change made after that comes in it. A watcher that
+    /// starts later, such as one over a connection, begins its stream with one event for `root` with
+    /// ``FileEvent/Flags/mustRescan`` once it watches. Watching stops when the iteration ends. Events that were
+    /// lost, as when the machine's connection dropped, come as one event for `root` with `mustRescan` too.
     func changes(under root: URL, latency: Duration) -> AsyncStream<[FileEvent]>
 }

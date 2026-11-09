@@ -1,8 +1,12 @@
 import DrakkarModel
-import Foundation
-import os
 
-/// Where `ClaudeSessionStore` keeps its index of transcripts between launches, and how often it writes it.
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// Where ``ClaudeSessions`` keeps its index of transcripts between launches, and how often it writes it.
 ///
 /// With the index, a launch lists the sessions from it and reads only the transcripts that changed
 /// since: an entry counts only while its transcript has the size and date it was read at. A file
@@ -30,9 +34,9 @@ package struct SessionIndexFile: Sendable {
         self.quiet = quiet
     }
 
-    /// The index in Drakkar's data folder.
-    package static func inside(_ folder: AppSupportFolder, build: String) -> SessionIndexFile {
-        SessionIndexFile(url: folder.file(fileName), build: build)
+    /// The index in the host's data folder.
+    package static func inside(_ folder: URL, build: String) -> SessionIndexFile {
+        SessionIndexFile(url: folder.appending(path: fileName, directoryHint: .notDirectory), build: build)
     }
 }
 
@@ -75,8 +79,6 @@ struct SessionIndexEntry: Sendable {
 }
 
 extension SessionIndexFile {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "session")
-
     /// The start of the file, read first: one of another format may not decode as ``Document``.
     private struct Header: Decodable {
         var version: Int
@@ -113,31 +115,23 @@ extension SessionIndexFile {
     }
 
     /// Reads the index; a missing or unreadable file, or one of another format or build, gives an empty one.
-    func load() -> SessionIndexContents {
+    func load(log: any HostLog) -> SessionIndexContents {
         let data: Data
         do {
-            guard let read = try JSONFile.read(url) else { return SessionIndexContents() }
+            guard let read = try StoredFile.read(url) else { return SessionIndexContents() }
             data = read
         } catch {
-            Self.log.error(
-                "Session index not read, reading transcripts anew: \(String(describing: error), privacy: .private)"
-            )
+            log.error("Session index not read, reading transcripts anew", detail: error.reason)
             return SessionIndexContents()
         }
         let document: Document
         do {
             let header = try JSONDecoder().decode(Header.self, from: data)
-            guard header.version == Self.version, header.build == build else {
-                Self.log.info(
-                    "Session index of format \(header.version, privacy: .public) or of another build dropped, reading transcripts anew"
-                )
-                return SessionIndexContents()
-            }
+            // An index of another format or build is dropped as a matter of course: not worth a line in the log.
+            guard header.version == Self.version, header.build == build else { return SessionIndexContents() }
             document = try JSONDecoder().decode(Document.self, from: data)
         } catch {
-            Self.log.error(
-                "Broken session index, reading transcripts anew: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
-            )
+            log.error("Broken session index, reading transcripts anew", detail: String(describing: error))
             return SessionIndexContents()
         }
         var entries: [URL: SessionIndexEntry] = [:]
@@ -226,14 +220,14 @@ extension SessionIndexFile {
 
 /// Writes the index of transcripts off the store's actor, the latest state last.
 actor SessionIndexWriter {
-    private static let log = Logger(subsystem: "dev.drakkar", category: "session")
-
     private let file: SessionIndexFile
+    private let log: any HostLog
     /// The snapshot last written; an older one that arrives later is not written over it.
     private var written = 0
 
-    init(file: SessionIndexFile) {
+    init(file: SessionIndexFile, log: any HostLog) {
         self.file = file
+        self.log = log
     }
 
     /// Replaces the file with `contents` in one step, unless a later snapshot is there already.
@@ -245,14 +239,18 @@ actor SessionIndexWriter {
     ///   - snapshot: Grows with each snapshot the store takes.
     func write(_ contents: SessionIndexContents, snapshot: Int) {
         guard snapshot > written else { return }
+        let data: Data
         do {
+            data = try file.encode(contents)
+        } catch {
+            return log.error("Session index not written: it does not encode")
+        }
+        do throws(StoredFile.Failure) {
             // Owner-only from the start: it holds first prompts, which may hold keys.
-            try JSONFile.write(try file.encode(contents), to: file.url, permissions: 0o600)
+            try StoredFile.write(data, to: file.url)
             written = snapshot
         } catch {
-            Self.log.error(
-                "Session index not written: \(ErrorKind.of(error), privacy: .public) \(error, privacy: .private)"
-            )
+            log.error("Session index not written", detail: error.reason)
         }
     }
 }

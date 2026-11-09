@@ -22,7 +22,10 @@ extension LocalHost {
         let engine = HostEngine(
             identity: identity,
             platform: DarwinPlatform(processes: processes, trash: trash),
-            storage: storage
+            storage: storage,
+            claude: ClaudeFolders(
+                root: FileManager.default.temporaryDirectory.appending(path: "no-claude-\(UUID().uuidString)")
+            )
         )
         return LocalHost(
             hostId: identity.hostId,

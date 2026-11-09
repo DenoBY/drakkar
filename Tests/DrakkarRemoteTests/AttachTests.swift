@@ -24,7 +24,9 @@ struct AttachTests {
         engine = HostEngine(
             identity: HostEngine.Identity(hostId: HostID(rawValue: "attach"), build: "attach"),
             platform: PlayedPlatform(terminals: terminals),
-            storage: .inMemory
+            storage: .inMemory,
+            // Not there: the user's own is never read by a test.
+            claude: ClaudeFolders(root: URL(filePath: folder.directory.path + "/no-claude"))
         )
         client = HostClient(
             identity: HostClient.Identity(

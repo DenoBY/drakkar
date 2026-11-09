@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarProtocol
 import DrakkarServices
@@ -41,11 +42,14 @@ final class FilesHarness {
         )
         let runner = SystemProcessRunner()
         let appState = FileAppStateStore(folder: support)
-        let thisMac = AppDelegate.makeThisMac(storage: ThisMacHost.storage(in: support, appState: appState))
-        let git = HostGitClient(client: thisMac.client)
-        let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         // The demo root is the repository the window shows: homes there would turn up in its tree and changes.
         let homes = SandboxHomes(root: support.url)
+        let thisMac = AppDelegate.makeThisMac(
+            storage: ThisMacHost.storage(in: support, appState: appState),
+            claude: ClaudeFolders(root: homes.claude.root)
+        )
+        let git = HostGitClient(client: thisMac.client)
+        let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let services = StoreServices(
             git: git,
             worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
@@ -59,7 +63,7 @@ final class FilesHarness {
                 )
             ]),
             hookServer: LocalHookServer(),
-            sessions: ClaudeSessionStore(home: homes.claude, watcher: watcher),
+            sessions: HostSessionStore(client: thisMac.client),
             settings: FileSettingsStore(folder: support),
             appState: appState,
             notifier: UserNotifier(),

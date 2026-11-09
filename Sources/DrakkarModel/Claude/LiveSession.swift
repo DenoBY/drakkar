@@ -1,10 +1,13 @@
-import DrakkarModel
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// A running Claude Code process from its registry file `~/.claude/sessions/<pid>.json`.
 ///
 /// Claude Code keeps one file per live process. A file can outlive its process after a crash, so
-/// `ClaudeSessionStore` checks that `pid` is still alive before trusting it.
+/// The host checks that `pid` is still alive before trusting it.
 package struct LiveSession: Sendable, Hashable {
     /// What the process is doing, as Claude Code reports it.
     package enum Status: Sendable, Hashable {
@@ -125,13 +128,43 @@ package struct LiveSession: Sendable, Hashable {
     /// its process.
     private static let startTolerance: TimeInterval = 60
 
-    /// Reads `Fri Oct 16 23:25:00 2026`, the day of the month padded with a space below 10.
-    private static func processStart(_ text: String) -> Date? {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(identifier: "UTC")
-        formatter.dateFormat = "EEE MMM d HH:mm:ss yyyy"
-        return formatter.date(from: text.split(whereSeparator: \.isWhitespace).joined(separator: " "))
+    /// Reads `Fri Oct 16 23:25:00 2026` in UTC, the day of the month padded with a space below 10.
+    package static func processStart(_ text: String) -> Date? {
+        let fields = text.split(whereSeparator: \.isWhitespace)
+        guard fields.count == 5, weekdays.contains(String(fields[0])),
+            let month = months.firstIndex(of: String(fields[1])).map({ $0 + 1 }),
+            let day = Int(fields[2]), (1...31).contains(day),
+            let year = Int(fields[4]), (1...9999).contains(year)
+        else { return nil }
+        let time = fields[3].split(separator: ":", omittingEmptySubsequences: false).map { Int($0) }
+        guard time.count == 3, let hour = time[0], let minute = time[1], let second = time[2],
+            (0...23).contains(hour), (0...59).contains(minute), (0...59).contains(second),
+            day <= days(inMonth: month, of: year)
+        else { return nil }
+        let seconds = (daysSince1970(year: year, month: month, day: day) * 24 + hour) * 3600 + minute * 60 + second
+        return Date(timeIntervalSince1970: Double(seconds))
+    }
+
+    private static let weekdays: Set<String> = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+    private static let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+    private static func days(inMonth month: Int, of year: Int) -> Int {
+        switch month {
+        case 2: year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) ? 29 : 28
+        case 4, 6, 9, 11: 30
+        default: 31
+        }
+    }
+
+    /// The days from 1970-01-01 to a day of the proleptic Gregorian calendar.
+    private static func daysSince1970(year: Int, month: Int, day: Int) -> Int {
+        // Years start in March, so the leap day ends one.
+        let shifted = month <= 2 ? year - 1 : year
+        let era = (shifted >= 0 ? shifted : shifted - 399) / 400
+        let yearOfEra = shifted - era * 400
+        let dayOfYear = (153 * (month + (month > 2 ? -3 : 9)) + 2) / 5 + day - 1
+        let dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear
+        return era * 146_097 + dayOfEra - 719_468
     }
 
     private static func date(milliseconds: Double) -> Date {
@@ -174,7 +207,7 @@ package struct LiveSession: Sendable, Hashable {
 
 extension LiveSession {
     /// The process as the general code sees it.
-    var presence: AgentPresence {
+    package var presence: AgentPresence {
         let status: AgentPresence.Status =
             switch status {
             case .idle: .idle

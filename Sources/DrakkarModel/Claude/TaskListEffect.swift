@@ -1,5 +1,8 @@
-import DrakkarModel
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 extension TaskListEntry.Status {
     /// The status as Claude Code records it: `pending`, `in_progress`, `completed`.

@@ -5,9 +5,9 @@
 #endif
 
 /// A task of the agent's task list.
-package struct TaskListEntry: Sendable, Hashable {
+package struct TaskListEntry: Codable, Sendable, Hashable {
     /// Where the task stands.
-    package enum Status: Sendable, Hashable {
+    package enum Status: Codable, Sendable, Hashable {
         case pending
         case inProgress
         case completed
@@ -25,7 +25,7 @@ package struct TaskListEntry: Sendable, Hashable {
 }
 
 /// Consecutive calls that changed the agent's task list, shown as the tasks they touched.
-package struct TaskListChange: Sendable, Hashable {
+package struct TaskListChange: Codable, Sendable, Hashable {
     /// The tasks the calls created, changed or listed, in list order, as they stand after the calls.
     package var tasks: [TaskListEntry]
     /// Tasks of the whole list after the calls that are done.

@@ -1,5 +1,8 @@
-import DrakkarModel
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// How tool calls are named, summarised and grouped in the transcript, following Claude Code.
 enum ToolNames {
@@ -58,7 +61,7 @@ enum ToolNames {
     static func displayName(_ name: String) -> String {
         if name.hasPrefix(mcpPrefix) {
             let rest = name.dropFirst(mcpPrefix.count)
-            guard let separator = rest.range(of: "__") else { return String(rest) }
+            guard let separator = rest.firstRange(of: "__") else { return String(rest) }
             return "\(rest[..<separator.lowerBound]) - \(rest[separator.upperBound...])"
         }
         return displayNames[name] ?? (name.isEmpty ? "tool" : name)
@@ -67,16 +70,16 @@ enum ToolNames {
     static func argument(name: String, input: [String: JSONValue]?) -> String {
         guard let input else { return "" }
         if let key = argumentKey[name], let value = input[key]?.stringValue {
-            return value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return value.trimming(.whitespacesAndNewlines)
         }
         for key in fallbackKeys {
             if let value = input[key]?.stringValue {
-                return value.trimmingCharacters(in: .whitespacesAndNewlines)
+                return value.trimming(.whitespacesAndNewlines)
             }
         }
         // Dictionaries have no order; the smallest key keeps the choice stable between runs.
         let firstString = input.keys.sorted().lazy.compactMap { input[$0]?.stringValue }.first
-        return firstString?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return firstString?.trimming(.whitespacesAndNewlines) ?? ""
     }
 
     static func category(name: String, argument: String) -> ToolCategory {
@@ -273,7 +276,7 @@ enum ToolNames {
         case "completed", nil: head = "Done"
         case "async_launched": head = "Running in background"
         case let status?:
-            let words = status.replacingOccurrences(of: "_", with: " ")
+            let words = status.replacing("_", with: " ")
             head = words.prefix(1).uppercased() + words.dropFirst().lowercased()
         }
         var parts: [String] = []
@@ -304,9 +307,9 @@ enum ToolNames {
 
     static func formatTokens(_ count: Int) -> String {
         if count >= 1_000_000 {
-            return String(format: "%.1fM", Double(count) / 1_000_000)
+            return "\((Double(count) / 1_000_000).onePlace)M"
         }
-        return count >= 1000 ? String(format: "%.1fk", Double(count) / 1000) : String(count)
+        return count >= 1000 ? "\((Double(count) / 1000).onePlace)k" : String(count)
     }
 
     static func formatDuration(milliseconds: Int) -> String {

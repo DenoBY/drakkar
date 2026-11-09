@@ -153,7 +153,7 @@ struct BenchProject {
                 )
             ]),
             hookServer: LocalHookServer(),
-            sessions: sessions ?? ClaudeSessionStore(home: homes.claude, watcher: watcher),
+            sessions: sessions ?? ClaudeSessions(home: ClaudeFolders(root: homes.claude.root), watcher: watcher, follower: watcher),
             settings: FileSettingsStore(folder: support),
             appState: FileAppStateStore(folder: support),
             notifier: SilentNotifier(),
