@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// Claude Code's own folder: `~/.claude`, or `CLAUDE_CONFIG_DIR` when it is set.

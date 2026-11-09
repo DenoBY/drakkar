@@ -13,6 +13,7 @@ package struct DarwinPlatform: HostPlatform {
     package let log: any HostLog
     package let processes: any ProcessRunner
     package let watcher: any FolderWatcher
+    package let follower: any FileFollower
     private let moveToTrash: Trash
 
     /// The Finder's Trash of the item's volume.
@@ -27,20 +28,30 @@ package struct DarwinPlatform: HostPlatform {
     ///     way of stopping what it starts.
     ///   - trash: Where removed items go; a scenario passes its own.
     ///   - watcher: Follows folders; FSEvents unless a test passes its own.
+    ///   - follower: Follows growing files; through `watcher` unless a test passes its own.
     package init(
         processes: any ProcessRunner,
         trash: @escaping Trash = finderTrash,
-        watcher: any FolderWatcher = FSEventsWatcher()
+        watcher: any FolderWatcher = FSEventsWatcher(),
+        follower: (any FileFollower)? = nil
     ) {
         system = HostSystem(os: "macos", arch: Self.machine())
         log = DarwinLog(logger: Logger(subsystem: "dev.drakkar", category: "host"))
         self.processes = processes
         self.watcher = watcher
+        self.follower = follower ?? WatchedFileFollower(watcher: watcher)
         moveToTrash = trash
     }
 
     package func trash(_ item: URL) throws {
         try moveToTrash(item)
+    }
+
+    package func processStart(of pid: Int32) -> ProcessStart {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return .gone }
+        return .at(Date(timeIntervalSince1970: Double(info.pbi_start_tvsec) + Double(info.pbi_start_tvusec) / 1_000_000))
     }
 
     /// The CPU `uname` reports, named as Linux names it: `aarch64` for Apple silicon.

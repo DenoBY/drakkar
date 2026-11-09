@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 
+@testable import DrakkarModel
 @testable import DrakkarServices
 
 @Suite("Claude project scanner")

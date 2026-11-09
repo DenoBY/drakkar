@@ -48,7 +48,7 @@ final class SessionsHarness {
         let sessions: any SessionStore =
             realRoot == nil
             ? BoardSessions(root: root, sample: sample, sampleRoot: TranscriptBoardSample.root)
-            : ClaudeSessionStore(home: ClaudeHome(), watcher: watcher)
+            : HostSessionStore(client: thisMac.client)
         // Even with the real sessions, the trash and the copies' registry stay out of the user's folders.
         let homes = SandboxHomes(root: base)
         let services = StoreServices(

@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarProtocol
@@ -66,12 +67,15 @@ final class AppScreensHarness {
         folder = AppSupportFolder(url: url)
         let runner = SystemProcessRunner()
         let appState = FileAppStateStore(folder: folder)
-        let thisMac = AppDelegate.makeThisMac(storage: ThisMacHost.storage(in: folder, appState: appState))
+        homes = SandboxHomes(root: url)
+        let thisMac = AppDelegate.makeThisMac(
+            storage: ThisMacHost.storage(in: folder, appState: appState),
+            claude: ClaudeFolders(root: homes.claude.root)
+        )
         let git = HostGitClient(client: thisMac.client)
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let locator: any AgentLocator =
             state == "firstrun-missing" ? MissingClaude() : LoginShellClaudeLocator(runner: runner)
-        homes = SandboxHomes(root: url)
         let connections =
             state.hasPrefix("settings-connections")
             ? ConnectionsHarnessFixture(
@@ -104,7 +108,7 @@ final class AppScreensHarness {
                     )
                 ]),
                 hookServer: LocalHookServer(),
-                sessions: ClaudeSessionStore(home: homes.claude, watcher: watcher),
+                sessions: HostSessionStore(client: thisMac.client),
                 settings: FileSettingsStore(folder: folder),
                 appState: appState,
                 notifier: SilentNotifier(),

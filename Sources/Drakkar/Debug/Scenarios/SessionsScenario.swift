@@ -1,3 +1,4 @@
+import DrakkarModel
 import AppKit
 import DrakkarCore
 import DrakkarServices
@@ -113,6 +114,11 @@ enum SessionsScenario {
         block: .sessions,
         covers: ScenarioPaths(
             "Sources/DrakkarModel/Sessions/",
+            "Sources/DrakkarModel/Claude/",
+            "Sources/DrakkarHost/Claude/",
+            "Sources/DrakkarHost/Files/WatchedFileFollower.swift",
+            "Sources/DrakkarProtocol/Sessions/",
+            "Sources/DrakkarProtocol/Client/HostLiveLines.swift",
             "Sources/DrakkarUI/Sessions/",
             "Sources/DrakkarUI/Transcript/",
             "Sources/DrakkarState/Sessions/",

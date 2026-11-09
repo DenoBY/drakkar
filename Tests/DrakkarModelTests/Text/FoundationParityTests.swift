@@ -134,4 +134,39 @@ struct FoundationParityTests {
             #expect(number.twoDigits == String(format: "%02d", number))
         }
     }
+
+    @Test("A process start Claude Code writes reads as DateFormatter read it")
+    func processStart() {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "EEE MMM d HH:mm:ss yyyy"
+        let samples = [
+            "Fri Oct 16 23:25:00 2026", "Mon Nov  9 04:05:06 2026", "Sat Feb 29 00:00:00 2028", "Thu Jan  1 00:00:00 1970",
+            "Sun Dec 31 23:59:59 2000", "Tue Mar  1 12:00:00 1900", "Fri Feb 30 10:00:00 2026", "Fri Oct 16 24:00:00 2026",
+            "Fri Oct 16 23:25 2026", "Fri Octo 16 23:25:00 2026", "", "Fri Oct 16 23:25:00",
+        ]
+        for sample in samples {
+            let expected = formatter.date(from: sample.split(whereSeparator: \.isWhitespace).joined(separator: " "))
+            #expect(LiveSession.processStart(sample) == expected, "\(sample)")
+        }
+    }
+
+    @Test("An image's name is its file's name without the extension, as NSString gives it")
+    func imageName() {
+        for path in ["/tmp/12.png", "12.png", "/a/b.c/12", "/a/.hidden", "/a/12.tar.gz", "/a/12."] {
+            let expected = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+            #expect(TranscriptParser.imageName(path) == expected, "\(path)")
+        }
+    }
+
+    @Test("One place after the point is what String(format: \"%.1f\") writes, for the token counts of a transcript")
+    func onePlace() {
+        let counts = Array(stride(from: 1000, through: 300_000, by: 7)) + Array(stride(from: 1_000_000, to: 9_000_000, by: 4999))
+        for count in counts {
+            for value in [Double(count) / 1000, Double(count) / 1_000_000] {
+                #expect(value.onePlace == String(format: "%.1f", value), "\(value)")
+            }
+        }
+    }
 }

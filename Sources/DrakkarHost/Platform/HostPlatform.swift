@@ -18,11 +18,36 @@ package protocol HostPlatform: Sendable {
     /// Follows folders for `files.watch`: FSEvents on macOS, inotify on Linux.
     var watcher: any FolderWatcher { get }
 
+    /// Follows files that grow, such as a live session's transcript.
+    var follower: any FileFollower { get }
+
+    /// Tells when a process started, to know a process from a later one that took its pid.
+    ///
+    /// - Parameter pid: The process.
+    func processStart(of pid: Int32) -> ProcessStart
+
     /// Moves an item to the machine's trash, from which the user can take it back.
     ///
     /// - Parameter item: A file, folder or link.
     /// - Throws: When the item stays where it is, as on a volume without a trash.
     func trash(_ item: URL) throws
+}
+
+extension HostPlatform {
+    /// Follows a file through the platform's watcher of its folder.
+    package var follower: any FileFollower { WatchedFileFollower(watcher: watcher) }
+
+    /// Knows no start of a process.
+    package func processStart(of pid: Int32) -> ProcessStart { .unknown }
+}
+
+/// When a process started, as the machine tells it.
+package enum ProcessStart: Sendable, Hashable {
+    case at(Date)
+    /// No process runs with the pid.
+    case gone
+    /// The machine does not tell.
+    case unknown
 }
 
 /// The operating system and CPU of a host, as the handshake names them.

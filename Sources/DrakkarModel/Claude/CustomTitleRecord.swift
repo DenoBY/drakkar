@@ -1,4 +1,8 @@
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// The record `/rename` appends to a transcript; the last one in the file is the title.
 package enum CustomTitleRecord {

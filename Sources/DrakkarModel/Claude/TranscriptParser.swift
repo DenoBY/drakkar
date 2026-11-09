@@ -1,5 +1,8 @@
-import DrakkarModel
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// Parses a Claude Code session `.jsonl` into the blocks of its transcript.
 ///
@@ -419,13 +422,13 @@ private struct TranscriptBuilder: Sendable {
     }
 
     private func oneLine(_ text: String) -> String {
-        TranscriptText.sanitize(text).trimmingCharacters(in: .whitespacesAndNewlines)
+        TranscriptText.sanitize(text).trimming(.whitespacesAndNewlines)
     }
 
     // MARK: - Notices and reports
 
     private func cleanText(_ text: String?) -> String {
-        TranscriptText.sanitize(text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        TranscriptText.sanitize(text ?? "").trimming(.whitespacesAndNewlines)
     }
 
     private func isInterruption(_ text: String) -> Bool {
@@ -435,8 +438,7 @@ private struct TranscriptBuilder: Sendable {
     /// `[Image: source: …/12.png]` in a meta record is how Claude Code logs an image of the prompt above.
     private mutating func addImageAttachments(_ text: String) {
         for match in text.matches(of: /\[Image: source: (.+?)\]/) {
-            let name = (String(match.output.1) as NSString).lastPathComponent
-            items.append(.attachment(label: "[Image #\((name as NSString).deletingPathExtension)]"))
+            items.append(.attachment(label: "[Image #\(TranscriptParser.imageName(String(match.output.1)))]"))
         }
     }
 
@@ -474,10 +476,22 @@ private struct TranscriptBuilder: Sendable {
             guard let raw = TranscriptText.element(tag, in: text) else { continue }
             // `/compact` points at a key of Claude Code's own window.
             let output = raw.replacing(/\s*\(ctrl\+o[^)]*\)/, with: "")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .trimming(.whitespacesAndNewlines)
             guard !output.isEmpty, output != "(no content)" else { continue }
             items.append(.notice(text: output, isError: isError))
         }
+    }
+}
+
+extension TranscriptParser {
+    /// The file name of `path` without its extension: `12` for `…/12.png`.
+    package static func imageName(_ path: String) -> String {
+        let name = path.split(separator: "/").last.map(String.init) ?? path
+        // A name that starts with its only dot has no extension, as a hidden file's; one that ends with it, an
+        // empty one that stays.
+        guard let dot = name.lastIndex(of: "."), dot != name.startIndex, name.index(after: dot) != name.endIndex
+        else { return name }
+        return String(name[..<dot])
     }
 }
 

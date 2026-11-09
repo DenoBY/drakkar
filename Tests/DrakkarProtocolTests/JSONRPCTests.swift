@@ -86,6 +86,7 @@ struct JSONRPCTests {
         .notFound, .conflict, .busy(.agentRunning), .busy(.setupRunning), .needsApproval,
         .refused(.init(rawValue: "liveAgents")), .offline, .versionMismatch, .unauthorized, .cancelled,
         .internal, .outcomeUnknown, .files(.alreadyExists("a.txt")), .rollback(.missingBase(path: "a.txt", revision: "HEAD")),
+        .sessions(.readFailed(path: "s.jsonl", reason: "Permission denied")), .sessions(.emptyTitle),
     ]
 
     @Test(arguments: hostErrors)

@@ -173,7 +173,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let thisMac = Self.makeThisMac(
             build: build,
             trash: environment.gitTrash,
-            storage: ThisMacHost.storage(in: folder, appState: appState)
+            storage: ThisMacHost.storage(in: folder, appState: appState),
+            claude: ClaudeFolders(root: environment.claudeHome.root)
         )
         // This Mac's git runs in its host: every git call of the stores and services goes through its client.
         let thisMacGit = HostGitClient(client: thisMac.client)
@@ -588,11 +589,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             worktrees: environment.worktrees(git: git, runner: runner, shell: shell),
             adapters: adapters,
             hookServer: LocalHookServer(version: version, dialects: adapters.hookDialects),
-            sessions: ClaudeSessionStore(
-                home: environment.claudeHome,
-                watcher: watcher,
-                index: .inside(folder, build: Self.build)
-            ),
+            // Its sessions too: the host reads Claude Code's files and keeps their index.
+            sessions: HostSessionStore(client: client, failed: ThisMacHost.failed),
             settings: settings,
             appState: appState,
             notifier: environment.notifier(playSound: playSound),
@@ -630,17 +628,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ///   - trash: Where the host's git moves what a conflict's choice removes: the Finder's Trash, or a
     ///     scenario's own.
     ///   - storage: Where the host keeps the projects' backlogs, Review's notes and preferences.
+    ///   - claude: The folder of Claude Code whose sessions the host reads.
     /// - Returns: The host, for ``AppStore``.
     static func makeThisMac(
         build: String = build,
         trash: @escaping DarwinPlatform.Trash = DarwinPlatform.finderTrash,
-        storage: HostStorage
+        storage: HostStorage,
+        claude: ClaudeFolders = ClaudeFolders(root: ClaudeHome().root)
     ) -> LocalHost {
         // A new id each launch: nothing kept on disk names this Mac's host yet.
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: build)
         // The engine starts its programs as the rest of the app does, with the user's shell environment.
         let platform = DarwinPlatform(processes: SystemProcessRunner(), trash: trash)
-        let engine = HostEngine(identity: identity, platform: platform, storage: storage)
+        let engine = HostEngine(identity: identity, platform: platform, storage: storage, claude: claude)
         return LocalHost(
             hostId: identity.hostId,
             build: build,

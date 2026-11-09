@@ -1,7 +1,7 @@
-import DrakkarModel
 import Foundation
 import Testing
 
+@testable import DrakkarModel
 @testable import DrakkarServices
 
 private typealias Fixture = TranscriptFixtures
