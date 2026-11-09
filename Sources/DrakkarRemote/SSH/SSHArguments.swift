@@ -25,7 +25,7 @@ enum SSHArguments {
     /// A master of Drakkar's own: in the foreground (`-N`, `ControlPersist=no`, no fork after
     /// sign-in), so Drakkar holds its process and stops it with the machine's link, and on quit.
     ///
-    /// A Drakkar that crashed leaves it running; the next launch on the same data folder uses it again.
+    /// Its watcher closes it when the app goes without stopping it (`SSHConnection.watcher(of:ssh:)`).
     static func controlConnection(
         _ target: SSHTarget,
         _ options: SSHOptions,
@@ -49,6 +49,13 @@ enum SSHArguments {
     static func control(_ command: String, _ target: SSHTarget, _ options: SSHOptions, controlPath: String) -> [String]
     {
         common(target, options) + option("ControlPath", quotedPath(controlPath)) + ["-O", command, "--", target.host]
+    }
+
+    /// `ssh -O <command>` to a master by its socket alone, with no config: the master needs nothing else, and
+    /// the host only fills the command line.
+    static func control(_ command: String, controlPath: String) -> [String] {
+        ["-F", "/dev/null"] + option("ControlPath", quotedPath(controlPath)) + option("BatchMode", "yes")
+            + ["-O", command, "--", "drakkar"]
     }
 
     /// A channel over a live master that runs `command`, its stdio the transport.

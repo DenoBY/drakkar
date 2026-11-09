@@ -35,7 +35,8 @@ package protocol RemoteLink: Sendable {
 ///   `~/.ssh/config`, a socket of this user in a folder others cannot write); Drakkar never stops it,
 ///   and passes it over once a channel through it timed out, until another process takes its place.
 ///   Otherwise Drakkar starts one in the foreground with its socket in the private folder and stops
-///   it with the link; one left by a Drakkar that crashed is used again.
+///   it with the link. A watcher closes it when the app goes without stopping it, as in a crash; one left
+///   behind all the same is closed at launch (`LeftBehindControls`) or by the next sign-in to its machine.
 /// - A channel the protocol gave up on does not stop a master that still answers: signing in again
 ///   would ask for the password again. A master whose network died exits by its keepalive.
 /// - Prompts of the sign-in (host key, password, code) go to `prompts` through askpass; channels
@@ -49,6 +50,9 @@ package actor SSHConnection: RemoteLink, RemoteShell {
     private let prompts: AskpassHandler
     /// The master Drakkar started, while it runs.
     private var ownControl: SSHProcess?
+    /// Closes the master when the app goes without stopping it: `sh` waiting for the end of a pipe only the app
+    /// holds open.
+    private var ownWatcher: SSHProcess?
     /// The socket of the master in use.
     private var controlPath: String?
     /// Whether the master in use is the user's.
@@ -230,14 +234,18 @@ package actor SSHConnection: RemoteLink, RemoteShell {
         }
         usesUsersControl = false
         let ownPath = directory.file(ControlSocketName.of(target, options))
-        // A master Drakkar started before it crashed is still signed in: it serves as well.
-        if await controlProcess(ownPath) != nil {
-            controlPath = ownPath
-            return ownPath
+        if let pid = await controlProcess(ownPath) {
+            // One an earlier Drakkar left behind is closed: a master is never left without its app.
+            guard pid > 0, LeftBehindControls.isLeftBehind(pid) else {
+                controlPath = ownPath
+                return ownPath
+            }
+            _ = try? await Self.run(options.executable, SSHArguments.control("exit", controlPath: ownPath))
         }
         unlink(ownPath)
         let control = try await startControl(at: ownPath, resolved: resolved, interactive: interactive)
         ownControl = control
+        ownWatcher = Self.watcher(of: ownPath, ssh: options.executable)
         controlPath = ownPath
         Self.log.info("ssh control connection \(control.processIdentifier, privacy: .public) is up")
         return ownPath
@@ -320,20 +328,54 @@ package actor SSHConnection: RemoteLink, RemoteShell {
         controlPath = nil
         let control = ownControl
         ownControl = nil
+        ownWatcher?.terminate()
+        ownWatcher = nil
         _ = try? await Self.run(options.executable, SSHArguments.control("exit", target, options, controlPath: path))
         control?.terminate()
         unlink(path)
+    }
+
+    /// The watcher of a master: when the app's end of its stdin closes, it runs `ssh -O exit` on the master's
+    /// socket, which needs no process id that could have been reused by then.
+    ///
+    /// - Returns: The watcher; `nil` when it does not start, and the master then goes with the app only at the
+    ///   next launch.
+    static func watcher(of controlPath: String, ssh: String) -> SSHProcess? {
+        do {
+            return try SSHProcess(
+                executable: "/bin/sh",
+                arguments: ["-c", "read -r line; exec \"$@\" >/dev/null 2>&1", "drakkar-control-watcher", ssh]
+                    + SSHArguments.control("exit", controlPath: controlPath),
+                environment: environment(),
+                stdio: true
+            )
+        } catch {
+            log.error("No watcher for the ssh control connection: \(error, privacy: .public)")
+            return nil
+        }
     }
 
     /// The process id of the master listening on `controlPath`, `nil` when none answers.
     private func controlProcess(_ controlPath: String) async -> Int32? {
         let arguments = SSHArguments.control("check", target, options, controlPath: controlPath)
         guard let run = try? await Self.run(options.executable, arguments), run.status == 0 else { return nil }
-        // `Master running (pid=1234)`; a master that answers without it still answers.
-        guard let start = run.errors.firstRange(of: "(pid=")?.upperBound,
-            let end = run.errors[start...].firstIndex(of: ")")
+        return Self.processIdentifier(checked: run.errors)
+    }
+
+    /// The process id of the master listening on `controlPath`, asked without a machine's config; `nil` when none
+    /// answers.
+    static func controlProcess(at controlPath: String, ssh: String) async -> Int32? {
+        let arguments = SSHArguments.control("check", controlPath: controlPath)
+        guard let run = try? await run(ssh, arguments), run.status == 0 else { return nil }
+        return processIdentifier(checked: run.errors)
+    }
+
+    /// The process id in what `ssh -O check` printed: `Master running (pid=1234)`; 0 for a master that answers
+    /// without it.
+    private static func processIdentifier(checked errors: String) -> Int32 {
+        guard let start = errors.firstRange(of: "(pid=")?.upperBound, let end = errors[start...].firstIndex(of: ")")
         else { return 0 }
-        return Int32(run.errors[start..<end]) ?? 0
+        return Int32(errors[start..<end]) ?? 0
     }
 
     /// Whether a control socket of the user's config is safe to send through: a socket of this user
@@ -362,7 +404,7 @@ package actor SSHConnection: RemoteLink, RemoteShell {
 
     /// Runs a short ssh command that neither connects nor prompts; it is stopped after
     /// `shortRunLimit` or when the task is cancelled.
-    private static func run(_ executable: String, _ arguments: [String]) async throws(SSHFailure) -> ShortRun {
+    static func run(_ executable: String, _ arguments: [String]) async throws(SSHFailure) -> ShortRun {
         let process: SSHProcess
         do {
             process = try SSHProcess(
@@ -398,7 +440,7 @@ package actor SSHConnection: RemoteLink, RemoteShell {
 }
 
 /// How a short ssh command ended.
-private struct ShortRun {
+struct ShortRun {
     var status: Int32
     var output: String
     var errors: String
