@@ -101,7 +101,6 @@ struct SessionFilesBenchmarks {
         let worktrees = FakeWorktrees(git: fake)
         return AppStore(
             services: StoreServices(
-                thisMac: .inProcess(),
                 git: fake,
                 worktrees: worktrees,
                 adapters: AgentAdapterSet([
@@ -119,7 +118,8 @@ struct SessionFilesBenchmarks {
                 files: files,
                 environment: [:],
                 inventory: FakeInventory(worktrees: worktrees)
-            )
+            ),
+            thisMac: .inProcess()
         )
     }
 

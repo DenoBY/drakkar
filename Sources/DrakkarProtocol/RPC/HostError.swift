@@ -22,6 +22,9 @@ package enum HostError: Error, Hashable, Sendable {
     case cancelled
     /// A bug or an unexpected failure on either side.
     case `internal`
+    /// A change went out and its answer did not come back, and the host no longer remembers its
+    /// `requestKey`: it may or may not have run, so it is not sent again. Only the client reports it.
+    case outcomeUnknown
 
     /// The kind on the wire.
     package var kind: String {
@@ -36,6 +39,7 @@ package enum HostError: Error, Hashable, Sendable {
         case .unauthorized: "unauthorized"
         case .cancelled: "cancelled"
         case .internal: "internal"
+        case .outcomeUnknown: "outcomeUnknown"
         }
     }
 
@@ -52,6 +56,7 @@ package enum HostError: Error, Hashable, Sendable {
         case .unauthorized: -32007
         case .cancelled: -32008
         case .internal: -32009
+        case .outcomeUnknown: -32010
         }
     }
 }
@@ -77,6 +82,7 @@ extension HostError: Codable {
 
     private static let withoutFields: [HostError] = [
         .notFound, .conflict, .needsApproval, .offline, .versionMismatch, .unauthorized, .cancelled, .internal,
+        .outcomeUnknown,
     ]
 
     package func encode(to encoder: any Encoder) throws {

@@ -13,7 +13,9 @@
 /// - `minRTT` is the smallest PING round trip sent with nothing in flight: a PING behind DATA
 ///   measures the queue, and taking such samples would grow the window without end. When the
 ///   minimum gets old during a long flood, the window asks for a probe: the sender lets the
-///   flight drain and pings.
+///   flight drain and pings. A flight that does not drain within `max(2 × minRTT, probeDrainLimit)`
+///   lifts the hold, and the old minimum stands for another `rttSpan`: a receiver that confirms
+///   slowly must not stop the stream.
 /// - Until the rate stops growing, the window is `startupGain` times larger, so a long path
 ///   fills in a few round trips rather than dozens.
 ///
@@ -29,6 +31,8 @@ package struct AdaptiveWindow: Sendable {
         package var rateSpan: Duration = .seconds(2)
         /// How long the minimum round trip stands before it is measured again.
         package var rttSpan: Duration = .seconds(10)
+        /// The least time DATA waits for the flight to drain before a probe; twice `minRTT` when longer.
+        package var probeDrainLimit: Duration = .seconds(1)
         package var startupGain = 2.0
         /// Round trips without 25 % rate growth that end startup.
         package var startupRounds = 3
@@ -44,6 +48,8 @@ package struct AdaptiveWindow: Sendable {
     /// The smallest clean round trip.
     package private(set) var minRTT: Duration?
     private var minRTTAt: Duration = .zero
+    /// When DATA is next held for a probe.
+    private var probeDueAt: Duration = .zero
     private var records = Fifo<SendRecord>()
     private var consumedAt: Duration = .zero
     private var firstSentAt: Duration = .zero
@@ -76,10 +82,24 @@ package struct AdaptiveWindow: Sendable {
     /// Whether the round trip must be measured again before more DATA goes out.
     ///
     /// - Parameter now: The current time.
-    /// - Returns: `true` while the minimum is older than `rttSpan`; the sender then holds DATA
-    ///   until nothing is in flight and sends a PING.
+    /// - Returns: `true` from `rttSpan` after the last clean round trip until it is measured again
+    ///   or the flight fails to drain in time; the sender then holds DATA until nothing is in
+    ///   flight and sends a PING.
     package func needsRTTProbe(at now: Duration) -> Bool {
-        minRTT != nil && now - minRTTAt > configuration.rttSpan
+        guard let minRTT else { return false }
+        return now > probeDueAt && now <= probeDueAt + drainLimit(minRTT)
+    }
+
+    /// Schedules the next probe once a hold has run out without a clean round trip.
+    ///
+    /// - Parameter now: The current time.
+    package mutating func settleProbe(at now: Duration) {
+        guard let minRTT, now > probeDueAt + drainLimit(minRTT) else { return }
+        probeDueAt = now + configuration.rttSpan
+    }
+
+    private func drainLimit(_ minRTT: Duration) -> Duration {
+        max(minRTT * 2, configuration.probeDrainLimit)
     }
 
     /// Whether a DATA payload of `bytes` may go out now.
@@ -167,9 +187,11 @@ package struct AdaptiveWindow: Sendable {
     ///   - now: When the PONG arrived.
     package mutating func rttSample(_ rtt: Duration, inFlightAtSend: Int, at now: Duration) {
         guard inFlightAtSend == 0 else { return }
-        if let minRTT, rtt > minRTT, !needsRTTProbe(at: now) { return }
+        // A larger round trip replaces the minimum only once the minimum is old: the path changed.
+        if let minRTT, rtt > minRTT, now - minRTTAt <= configuration.rttSpan { return }
         minRTT = rtt
         minRTTAt = now
+        probeDueAt = now + configuration.rttSpan
     }
 }
 

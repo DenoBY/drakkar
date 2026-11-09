@@ -148,7 +148,8 @@ final class DiskWorkspaces {
             .worktrees(removals)
             .locating(with: locator)
             .stopping(with: leftBehind)
-            .automating(with: automations)
+            .automating(with: automations),
+            thisMac: .inProcess()
         )
         let edits = PullRequestEdits()
         pullRequestEdits = edits
@@ -178,7 +179,6 @@ final class DiskWorkspaces {
         let client = CLIGitClient(runner: runner)
         let claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
         return StoreServices(
-            thisMac: .inProcess(),
             git: client,
             worktrees: GitWorktreeManager(git: client, runner: runner, shell: "/bin/sh", home: base),
             adapters: AgentAdapterSet([
@@ -264,7 +264,8 @@ final class DiskWorkspaces {
             .worktrees(removals)
             .locating(with: locator)
             .stopping(with: leftBehind)
-            .automating(with: automations)
+            .automating(with: automations),
+            thisMac: .inProcess()
         )
         center = Self.reviewCenter(edits: pullRequestEdits)
         app.reviews = center

@@ -2,10 +2,11 @@ import Synchronization
 
 /// One side of a protocol connection over a transport: frames, credits, heartbeat.
 ///
-/// Both the client and the host use it; what they say in RPC is theirs. Reading, writing and the
-/// heartbeat are separate tasks, and nothing the reader does waits for a write: a PONG, a CREDIT
-/// or an answer is queued and the writer takes it. Senders queue without `await`, so frames go
-/// out in the order they were sent.
+/// Both the client and the host use it; what they say in RPC is theirs. The logic is
+/// `ConnectionCore`'s; this actor runs it on the clock with tasks for reading, writing and the
+/// heartbeat. Nothing the reader does waits for a write: a PONG, a CREDIT or an answer is queued
+/// and the writer takes it. Senders queue without `await`, so frames go out in the order they were
+/// sent.
 package actor FrameConnection {
     /// Limits and timings of a connection.
     package struct Configuration: Sendable {
@@ -15,13 +16,24 @@ package actor FrameConnection {
         package var creditInterval: Duration = .milliseconds(25)
         /// The age at which a terminal stream's unsent DATA counts as lagging.
         package var lagAge: Duration = .seconds(1)
-        package var pingInterval: Duration = .seconds(5)
+        /// How often the heartbeat PINGs, `nil` for none: a transport in memory cannot die silently,
+        /// and its idle wake-ups would cost for nothing.
+        package var pingInterval: Duration? = .seconds(5)
         /// Unanswered PINGs in a row that end the connection.
         package var missedPingLimit = 5
         /// The most bytes written in one call to the transport.
         package var writeBatchBytes = 64 * 1024
+        /// How long chunks of a stream nobody asked for are kept before they count as processed.
+        package var orphanTimeout: Duration = .seconds(10)
 
         package init() {}
+
+        /// The configuration of a transport in memory: no heartbeat.
+        package static var inMemory: Self {
+            var configuration = Self()
+            configuration.pingInterval = nil
+            return configuration
+        }
     }
 
     /// Why a connection ended.
@@ -34,23 +46,21 @@ package actor FrameConnection {
         case timedOut
         /// The peer sent a broken frame.
         case violation(FrameError)
-        /// The peer confirmed more bytes than were sent.
+        /// The peer broke flow control: it confirmed more bytes than were sent, or sent more than
+        /// the largest window allows.
         case creditViolation
+        /// The host sent terminal input, which only a client sends.
+        case misdirectedInput
     }
 
     private let transport: any HostTransport
     private let configuration: Configuration
     private let origin = ContinuousClock.now
     private var decoder = FrameDecoder()
-    private var queue: OutboundQueue
-    /// The credit window of what this side sends.
-    package private(set) var window: AdaptiveWindow
-    private var credits: CreditReporter
-    private var inbound: [UInt32: Inbound] = [:]
-    private var pingsInFlight: [UInt64: Int] = [:]
-    private var nextNonce: UInt64 = 1
-    private var unansweredPings = 0
-    private var probing = false
+    private var core: ConnectionCore
+    private var consumers: [UInt64: AsyncStream<DataChunk>.Continuation] = [:]
+    private var writers: [UInt64: Writer] = [:]
+    private var nextWriter: UInt64 = 0
     private var tickScheduled = false
     private var tasks: [Task<Void, Never>] = []
     private var endWaiters: [CheckedContinuation<End, Never>] = []
@@ -67,23 +77,27 @@ package actor FrameConnection {
     /// Terminal streams whose queued DATA was dropped: each needs a snapshot of a newer epoch.
     package nonisolated let laggingStreams: AsyncStream<UInt32>
 
-    package init(transport: any HostTransport, configuration: Configuration = Configuration()) {
+    package init(
+        transport: any HostTransport,
+        role: ConnectionCore.Role,
+        configuration: Configuration = Configuration()
+    ) {
         self.transport = transport
         self.configuration = configuration
-        queue = OutboundQueue(lagAge: configuration.lagAge)
-        window = AdaptiveWindow(configuration: configuration.window)
-        credits = CreditReporter(threshold: configuration.creditThreshold)
+        core = ConnectionCore(role: role, configuration: configuration)
         (wakeups, wake) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         (rpcMessages, rpcContinuation) = AsyncStream.makeStream(of: [UInt8].self)
         (laggingStreams, laggingContinuation) = AsyncStream.makeStream(of: UInt32.self)
     }
+
+    /// The credit window of what this side sends.
+    package var window: AdaptiveWindow { core.window }
 
     /// Starts reading, writing and the heartbeat; the first PING measures the round trip.
     package func start() {
         guard tasks.isEmpty, end == nil else { return }
         let transport = transport
         let wakeups = wakeups
-        let pingInterval = configuration.pingInterval
         tasks.append(
             Task { [weak self] in
                 for await bytes in transport.incoming {
@@ -106,13 +120,15 @@ package actor FrameConnection {
                 }
             }
         )
-        tasks.append(
-            Task { [weak self] in
-                while await self?.heartbeat() == true {
-                    try? await Task.sleep(for: pingInterval)
+        if let pingInterval = configuration.pingInterval {
+            tasks.append(
+                Task { [weak self] in
+                    while await self?.heartbeat() == true {
+                        try? await Task.sleep(for: pingInterval)
+                    }
                 }
-            }
-        )
+            )
+        }
     }
 
     /// Queues the payload of an RPC frame.
@@ -123,7 +139,10 @@ package actor FrameConnection {
         try post(.rpc(json))
     }
 
-    /// Queues a chunk of a stream this side sends.
+    /// Queues a chunk of a stream this side sends, without waiting.
+    ///
+    /// For terminal input and terminal output, whose queue drops for a snapshot; a reliable stream
+    /// of any size goes through `write(_:)`, which keeps its queue bounded.
     ///
     /// - Parameter chunk: The chunk; its stream's policy is `reliable` unless `open` said otherwise.
     /// - Throws: `End` once the connection ended, `FrameError` for a chunk over the DATA limit.
@@ -131,58 +150,92 @@ package actor FrameConnection {
         try post(.data(chunk))
     }
 
+    /// Queues a chunk of a reliable stream and waits while the stream has more than a window unsent.
+    ///
+    /// - Parameter chunk: The chunk.
+    /// - Throws: `End` once the connection ended, `FrameError` for a chunk over the DATA limit,
+    ///   `CancellationError` when the task is cancelled while it waits; the chunk is queued then.
+    package func write(_ chunk: DataChunk) async throws {
+        try post(.data(chunk))
+        absorbOutbox()
+        while end == nil, core.queuedBytes(of: chunk.stream) > core.window.size {
+            try Task.checkCancellation()
+            let id = nextWriter
+            nextWriter += 1
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { writers[id] = Writer(stream: chunk.stream, continuation: $0) }
+            } onCancel: {
+                Task { await self.resumeWriter(id) }
+            }
+        }
+        if let end { throw end }
+    }
+
     /// Sets the policy of a stream this side sends, before its first chunk.
     package func open(_ stream: UInt32, policy: OutboundQueue.StreamPolicy) {
-        queue.open(stream, policy: policy)
+        absorbOutbox()
+        core.open(stream, policy: policy)
     }
 
     /// Drops what is queued of a stream this side sends and forgets it.
     package func forget(_ stream: UInt32) {
-        queue.forget(stream)
+        absorbOutbox()
+        core.forget(stream)
+        resumeWriters()
     }
 
     /// The chunks of a stream the peer sends, including those that arrived before this call.
     ///
-    /// The consumer reports each chunk with `processed(_:)` when it is done with it: that is what
-    /// lets the peer send more. The sequence finishes after the chunk flagged `end` or when the
-    /// connection ends; a consumer that stops early hands the stream to `discard(_:)`.
+    /// The consumer reports each chunk with `InboundStream.processed(_:)` when it is done with it:
+    /// that is what lets the peer send more. What it was given and did not report counts as
+    /// processed when it lets go of the stream. A second call for the same stream finishes the
+    /// first consumer's chunks.
     ///
     /// - Parameter stream: The stream id the peer gave in an RPC answer.
-    /// - Returns: The chunks.
-    package func inboundStream(_ stream: UInt32) -> AsyncStream<DataChunk> {
+    /// - Returns: The stream; its chunks finish after the one flagged `end` or when the connection ends.
+    package func inboundStream(_ stream: UInt32) -> InboundStream {
         let (chunks, continuation) = AsyncStream.makeStream(of: DataChunk.self)
+        let opened = core.openInbound(stream, at: elapsed())
+        let inbound = InboundStream(chunks: chunks, lease: StreamLease(connection: self, id: opened.lease))
         guard end == nil else {
             continuation.finish()
-            return chunks
+            return inbound
         }
-        let early: [DataChunk]
-        if case .orphaned(let waiting) = inbound[stream] { early = waiting } else { early = [] }
-        inbound[stream] = .open(continuation)
+        if let replaced = opened.replaced { consumers.removeValue(forKey: replaced)?.finish() }
+        consumers[opened.lease] = continuation
+        let lease = opened.lease
         continuation.onTermination = { [weak self] termination in
             guard case .cancelled = termination else { return }
-            Task { await self?.discard(stream) }
+            Task { await self?.release(lease) }
         }
-        for chunk in early {
-            deliver(chunk)
+        for chunk in opened.early {
+            deliver(chunk, to: lease)
         }
-        return chunks
+        return inbound
     }
 
     /// Confirms a chunk of a peer's stream as processed.
-    package func processed(_ chunk: DataChunk) {
-        guard chunk.countsTowardCredit else { return }
-        processed(byteCount: chunk.bytes.count)
+    func processed(_ chunk: DataChunk, lease: UInt64) {
+        guard end == nil, core.processed(chunk, lease: lease, at: elapsed()) else { return }
+        wake.yield()
     }
 
-    /// Drops a peer's stream nobody reads: what came and what comes counts as processed at once,
-    /// so the peer's window does not fill with bytes nobody will confirm.
+    /// Lets go of a consumer's stream: what it did not confirm counts as processed.
+    func release(_ lease: UInt64) {
+        consumers.removeValue(forKey: lease)?.finish()
+        guard end == nil else { return }
+        if core.release(lease, at: elapsed()) { wake.yield() }
+        scheduleTickIfNeeded()
+    }
+
+    /// Drops a peer's stream nobody reads, whether or not its chunks came yet: what came and what
+    /// comes counts as processed at once, so the peer's window does not fill with bytes nobody
+    /// will confirm.
     package func discard(_ stream: UInt32) {
-        if case .orphaned(let waiting) = inbound[stream] {
-            for chunk in waiting {
-                processed(chunk)
-            }
-        }
-        inbound[stream] = .discarded
+        guard end == nil else { return }
+        if let lease = core.discard(stream, at: elapsed()) { consumers.removeValue(forKey: lease)?.finish() }
+        wake.yield()
+        scheduleTickIfNeeded()
     }
 
     /// Ends the connection and closes the transport; what is still queued is dropped.
@@ -205,65 +258,37 @@ package actor FrameConnection {
         decoder.append(bytes)
         do {
             while let frame = try decoder.next() {
-                handle(frame)
-                guard end == nil else { return false }
+                switch try core.receive(frame, at: elapsed()) {
+                case .rpc(let json): rpcContinuation.yield(json)
+                case .chunk(let chunk, let lease): deliver(chunk, to: lease)
+                case nil: break
+                }
             }
-        } catch {
+        } catch let error as FrameError {
             finish(.violation(error))
+            return false
+        } catch let error as End {
+            finish(error)
+            return false
+        } catch {
             return false
         }
         wake.yield()
+        scheduleTickIfNeeded()
         return true
     }
 
-    private func handle(_ frame: Frame) {
-        let now = elapsed()
-        switch frame {
-        case .rpc(let json):
-            rpcContinuation.yield(json)
-        case .data(let chunk):
-            deliver(chunk)
-        case .credit(let credit):
-            // A stream's own CREDIT has no meaning to the window, which is the connection's.
-            guard credit.stream == Credit.connectionStream else { return }
-            if !window.credited(credit.consumed, at: now) { finish(.creditViolation) }
-        case .ping(let ping):
-            queue.enqueue(.pong(ping), at: now)
-        case .pong(let pong):
-            unansweredPings = 0
-            let inFlight = pingsInFlight.removeValue(forKey: pong.nonce)
-            if inFlight == 0 { probing = false }
-            let rtt = now - .nanoseconds(Int64(clamping: pong.sentAtMonotonicNanos))
-            window.rttSample(rtt, inFlightAtSend: inFlight ?? .max, at: now)
+    private func deliver(_ chunk: DataChunk, to lease: UInt64) {
+        guard let continuation = consumers[lease] else {
+            // Nobody reads the lease any more: nobody will confirm the chunk.
+            release(lease)
+            return
         }
-    }
-
-    private func deliver(_ chunk: DataChunk) {
-        switch inbound[chunk.stream] {
-        case .open(let continuation):
-            if case .terminated = continuation.yield(chunk) {
-                inbound[chunk.stream] = .discarded
-                processed(chunk)
-            } else if chunk.flags.contains(.end) {
-                continuation.finish()
-                inbound[chunk.stream] = nil
-            }
-        case .orphaned(var waiting):
-            waiting.append(chunk)
-            inbound[chunk.stream] = .orphaned(waiting)
-        case .discarded:
-            processed(chunk)
-        case nil:
-            inbound[chunk.stream] = .orphaned([chunk])
-        }
-    }
-
-    private func processed(byteCount: Int) {
-        if let credit = credits.consume(byteCount) {
-            queue.enqueue(.credit(credit), at: elapsed())
-            wake.yield()
-        } else if credits.hasUnreported {
-            scheduleTick()
+        if case .terminated = continuation.yield(chunk) {
+            release(lease)
+        } else if chunk.flags.contains(.end) {
+            consumers[lease] = nil
+            continuation.finish()
         }
     }
 
@@ -278,53 +303,56 @@ package actor FrameConnection {
         wake.yield()
     }
 
-    private func takeBatch() -> [UInt8]? {
-        guard end == nil else { return nil }
+    /// Moves what senders posted into the core's queue, in the order they posted it.
+    private func absorbOutbox() {
         let posted = outbox.withLock { outbox in
             defer { outbox.frames = [] }
             return outbox.frames
         }
         for (frame, postedAt) in posted {
-            queue.enqueue(frame, at: postedAt - origin)
+            core.enqueue(frame, at: postedAt - origin)
         }
-        if queue.hasDroppableData { scheduleTick() }
+    }
+
+    private func takeBatch() -> [UInt8]? {
+        guard end == nil else { return nil }
+        absorbOutbox()
         let now = elapsed()
-        for stream in queue.dropLagging(windowSize: window.size, at: now) {
+        for stream in core.prepare(at: now) {
             laggingContinuation.yield(stream)
         }
-        if window.needsRTTProbe(at: now), window.inFlight == 0, !probing {
-            probing = true
-            sendPing(at: now)
-        }
         var batch: [UInt8] = []
-        while batch.count < configuration.writeBatchBytes, let frame = queue.next(window: &window, at: now) {
+        while batch.count < configuration.writeBatchBytes, let frame = core.next(at: now) {
             frame.encode(into: &batch)
         }
+        resumeWriters()
+        scheduleTickIfNeeded()
         return batch.isEmpty ? nil : batch
+    }
+
+    private func resumeWriters() {
+        for (id, writer) in writers where end != nil || core.queuedBytes(of: writer.stream) <= core.window.size {
+            resumeWriter(id)
+        }
+    }
+
+    private func resumeWriter(_ id: UInt64) {
+        writers.removeValue(forKey: id)?.continuation.resume()
     }
 
     private func heartbeat() -> Bool {
         guard end == nil else { return false }
-        guard unansweredPings < configuration.missedPingLimit else {
+        guard core.heartbeat(at: elapsed()) else {
             finish(.timedOut)
             return false
         }
-        unansweredPings += 1
-        sendPing(at: elapsed())
         wake.yield()
         return true
     }
 
-    private func sendPing(at now: Duration) {
-        let nonce = nextNonce
-        nextNonce += 1
-        pingsInFlight[nonce] = window.inFlight
-        queue.enqueue(.ping(Ping(nonce: nonce, sentAtMonotonicNanos: now.nanoseconds)), at: now)
-    }
-
-    /// Flushes small credits and lets the writer check lagging streams while either waits.
-    private func scheduleTick() {
-        guard !tickScheduled, end == nil else { return }
+    /// Flushes small credits and lets the writer check lagging streams and probe holds while they wait.
+    private func scheduleTickIfNeeded() {
+        guard !tickScheduled, end == nil, core.needsTick(at: elapsed()) else { return }
         tickScheduled = true
         let interval = configuration.creditInterval
         Task { [weak self] in
@@ -336,9 +364,9 @@ package actor FrameConnection {
     private func tick() {
         tickScheduled = false
         guard end == nil else { return }
-        if let credit = credits.flush() { queue.enqueue(.credit(credit), at: elapsed()) }
+        core.tick(at: elapsed())
         wake.yield()
-        if queue.hasDroppableData { scheduleTick() }
+        scheduleTickIfNeeded()
     }
 
     private func finish(_ reason: End) {
@@ -351,10 +379,11 @@ package actor FrameConnection {
         rpcContinuation.finish()
         laggingContinuation.finish()
         wake.finish()
-        for case .open(let continuation) in inbound.values {
+        for continuation in consumers.values {
             continuation.finish()
         }
-        inbound = [:]
+        consumers = [:]
+        resumeWriters()
         for task in tasks {
             task.cancel()
         }
@@ -372,17 +401,51 @@ package actor FrameConnection {
     }
 }
 
+/// The chunks of a stream the peer sends, and the consumer's hold on it.
+///
+/// Letting go of the value (and of every copy) lets go of the stream: what was given and not
+/// confirmed counts as processed, so a consumer that stops early, throws or is cancelled never
+/// leaves the peer's window short.
+package struct InboundStream: Sendable {
+    /// The chunks; the sequence finishes after the chunk flagged `end` or when the connection ends.
+    package let chunks: AsyncStream<DataChunk>
+    private let lease: StreamLease
+
+    init(chunks: AsyncStream<DataChunk>, lease: StreamLease) {
+        self.chunks = chunks
+        self.lease = lease
+    }
+
+    /// Confirms a chunk as processed, which lets the peer send more.
+    ///
+    /// Call it when the chunk is done with (parsed by the terminal, written out), not when it is read.
+    package func processed(_ chunk: DataChunk) async {
+        await lease.connection.processed(chunk, lease: lease.id)
+    }
+}
+
+final class StreamLease: Sendable {
+    let connection: FrameConnection
+    let id: UInt64
+
+    init(connection: FrameConnection, id: UInt64) {
+        self.connection = connection
+        self.id = id
+    }
+
+    deinit {
+        Task { [connection, id] in await connection.release(id) }
+    }
+}
+
 private struct Outbox: Sendable {
     var frames: [(frame: Frame, at: ContinuousClock.Instant)] = []
     var end: FrameConnection.End?
 }
 
-private enum Inbound {
-    case open(AsyncStream<DataChunk>.Continuation)
-    /// Chunks that came before anyone asked for the stream: its RPC answer is still on its way to
-    /// the caller.
-    case orphaned([DataChunk])
-    case discarded
+private struct Writer {
+    var stream: UInt32
+    var continuation: CheckedContinuation<Void, Never>
 }
 
 extension Duration {

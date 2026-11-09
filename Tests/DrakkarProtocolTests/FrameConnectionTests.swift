@@ -1,0 +1,223 @@
+import DrakkarProtocol
+import Testing
+
+/// Two connected `FrameConnection`s in memory, a host's and a client's, started.
+func connectionPair(
+    host hostConfiguration: FrameConnection.Configuration = .init(),
+    client clientConfiguration: FrameConnection.Configuration = .init()
+) async -> (host: FrameConnection, client: FrameConnection) {
+    let (clientEnd, hostEnd) = InMemoryTransport.pair()
+    let host = FrameConnection(transport: hostEnd, role: .host, configuration: hostConfiguration)
+    let client = FrameConnection(transport: clientEnd, role: .client, configuration: clientConfiguration)
+    await host.start()
+    await client.start()
+    return (host, client)
+}
+
+func chunk(_ stream: UInt32, _ index: Int, kibibytes: Int = 32, flags: DataFlags = []) -> DataChunk {
+    DataChunk(
+        stream: stream,
+        offset: UInt64(index * kibibytes * 1024),
+        flags: flags,
+        bytes: Array(repeating: 1, count: kibibytes * 1024)
+    )
+}
+
+/// Writes `count` chunks of 32 KiB on `stream`, the last flagged `end`.
+func write(_ count: Int, on stream: UInt32, to connection: FrameConnection, end: Bool = true) async throws {
+    for index in 0..<count {
+        try await connection.write(chunk(stream, index, flags: end && index == count - 1 ? .end : []))
+    }
+}
+
+/// Reads a stream to its end, confirming every chunk.
+func readAll(_ stream: InboundStream) async -> Int {
+    var received = 0
+    for await chunk in stream.chunks {
+        received += chunk.bytes.count
+        await stream.processed(chunk)
+    }
+    return received
+}
+
+/// Chunks taken out of a stream, for consumers that hold some without confirming them.
+actor Taken {
+    var count = 0
+
+    func add() { count += 1 }
+}
+
+private struct Stop: Error {}
+
+@Suite(.hangGuard)
+struct FrameConnectionTests {
+    @Test func consumerCancelledMidStreamConfirmsWhatItHeld() async throws {
+        let (host, client) = await connectionPair()
+        let writing = Task { try await write(20, on: 1, to: host) }
+        let stream = await client.inboundStream(1)
+        let taken = Taken()
+        let reader = Task {
+            for await _ in stream.chunks {
+                await taken.add()
+            }
+        }
+        #expect(await eventually { await taken.count >= 2 })
+        reader.cancel()
+        try await writing.value
+        #expect(await eventually { await host.window.inFlight == 0 })
+    }
+
+    @Test func consumerThatThrowsConfirmsWhatItHeld() async throws {
+        let (host, client) = await connectionPair()
+        let writing = Task { try await write(20, on: 1, to: host) }
+        let reading = Task {
+            let stream = await client.inboundStream(1)
+            var seen = 0
+            for await chunk in stream.chunks {
+                seen += 1
+                if seen == 2 { throw Stop() }
+                await stream.processed(chunk)
+            }
+        }
+        await #expect(throws: Stop.self) { try await reading.value }
+        try await writing.value
+        #expect(await eventually { await host.window.inFlight == 0 })
+    }
+
+    @Test func discardedStreamIsConfirmedWhetherOrNotItCameYet() async throws {
+        let (host, client) = await connectionPair()
+        try await write(2, on: 3, to: host, end: false)
+        #expect(await eventually { await host.window.inFlight == 64 * 1024 })
+        await client.discard(3)
+        await client.discard(4)
+        try await write(3, on: 4, to: host)
+        #expect(await eventually { await host.window.inFlight == 0 })
+    }
+
+    @Test func streamNobodyAsksForIsConfirmedAfterTheTimeout() async throws {
+        var configuration = FrameConnection.Configuration()
+        configuration.orphanTimeout = .milliseconds(100)
+        let (host, client) = await connectionPair(client: configuration)
+        try await write(2, on: 3, to: host, end: false)
+        #expect(await eventually { await host.window.inFlight == 0 })
+        withExtendedLifetime(client) {}
+    }
+
+    @Test func secondConsumerOfAStreamFinishesTheFirst() async throws {
+        let (host, client) = await connectionPair()
+        let first = await client.inboundStream(1)
+        let second = await client.inboundStream(1)
+        for await _ in first.chunks {
+            Issue.record("the first consumer got a chunk")
+        }
+        try host.send(chunk(1, 0, flags: .end))
+        #expect(await readAll(second) == 32 * 1024)
+        #expect(await eventually { await host.window.inFlight == 0 })
+    }
+
+    @Test func writeWaitsWhileTheStreamIsAWindowBehind() async throws {
+        let (host, client) = await connectionPair()
+        let stream = await client.inboundStream(1)
+        let written = Taken()
+        let writing = Task {
+            for index in 0..<64 {
+                try await host.write(chunk(1, index, flags: index == 63 ? .end : []))
+                await written.add()
+            }
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        // A window in flight, a window queued, and the chunk that went over.
+        #expect(await written.count <= 2 * (64 / 32) + 1)
+        #expect(await readAll(stream) == 64 * 32 * 1024)
+        try await writing.value
+    }
+
+    @Test func terminalStreamNobodyConfirmsAsksForASnapshot() async throws {
+        let (host, client) = await connectionPair()
+        await host.open(1, policy: .dropsWhenLagging)
+        let stream = await client.inboundStream(1)
+        for index in 0..<32 {
+            try host.send(chunk(1, index))
+        }
+        var lagging = host.laggingStreams.makeAsyncIterator()
+        #expect(await lagging.next() == 1)
+        withExtendedLifetime(stream) {}
+    }
+
+    @Test func dataBeyondTheLargestWindowEndsTheConnection() async throws {
+        let (clientEnd, hostEnd) = InMemoryTransport.pair()
+        let client = FrameConnection(transport: clientEnd, role: .client)
+        await client.start()
+        let limit = AdaptiveWindow.Configuration().maximum + DataChunk.maximumBytes
+        for index in 0...(limit / DataChunk.maximumBytes) {
+            try hostEnd.send(Frame.data(chunk(UInt32(index % 3 + 1), index)).encoded)
+        }
+        #expect(await client.ended() == .creditViolation)
+    }
+
+    @Test func inputFromTheHostEndsTheConnection() async throws {
+        let (clientEnd, hostEnd) = InMemoryTransport.pair()
+        let client = FrameConnection(transport: clientEnd, role: .client)
+        await client.start()
+        try hostEnd.send(Frame.data(DataChunk(stream: 1, offset: 0, flags: .input, bytes: [3])).encoded)
+        #expect(await client.ended() == .misdirectedInput)
+    }
+
+    @Test func hostTakesInputOutsideTheWindow() async throws {
+        let (host, client) = await connectionPair()
+        let input = await host.inboundStream(1)
+        try client.send(DataChunk(stream: 1, offset: 0, flags: [.input, .end], bytes: [3]))
+        var chunks = input.chunks.makeAsyncIterator()
+        #expect(await chunks.next()?.bytes == [3])
+        #expect(await client.window.inFlight == 0)
+    }
+
+    @Test func connectionInMemoryDoesNotPing() async throws {
+        let (host, client) = await connectionPair(host: .inMemory, client: .inMemory)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(await client.window.minRTT == nil)
+        #expect(await host.window.minRTT == nil)
+    }
+}
+
+/// `ConnectionCore` on its own, stepped by hand.
+struct ConnectionCoreTests {
+    @Test func pongOfAPingThisSideNeverSentChangesNothing() throws {
+        var core = ConnectionCore(role: .client)
+        _ = core.heartbeat(at: .zero)
+        let ping = core.next(at: .zero)
+        guard case .ping(let sent)? = ping else {
+            Issue.record("expected a PING, got \(String(describing: ping))")
+            return
+        }
+        _ = try core.receive(.pong(Ping(nonce: sent.nonce + 1, sentAtMonotonicNanos: 0)), at: .milliseconds(1))
+        #expect(core.window.minRTT == nil)
+        // The echoed time is the peer's: the round trip comes from this side's own record.
+        _ = try core.receive(.pong(Ping(nonce: sent.nonce, sentAtMonotonicNanos: 999_999_999)), at: .milliseconds(40))
+        #expect(core.window.minRTT == .milliseconds(40))
+    }
+
+    @Test func unansweredPingsEndTheConnection() {
+        var configuration = FrameConnection.Configuration()
+        configuration.missedPingLimit = 2
+        var core = ConnectionCore(role: .client, configuration: configuration)
+        let beats = [core.heartbeat(at: .zero), core.heartbeat(at: .seconds(5)), core.heartbeat(at: .seconds(10))]
+        #expect(beats == [true, true, false])
+    }
+
+    @Test func releasedLeaseConfirmsWhatItWasGivenOnlyOnce() throws {
+        var core = ConnectionCore(role: .client)
+        let lease = core.openInbound(1, at: .zero).lease
+        let given = chunk(1, 0, kibibytes: 20)
+        _ = try core.receive(.data(given), at: .zero)
+        core.release(lease, at: .zero)
+        // A late confirmation by the consumer that let go counts nothing more.
+        core.processed(given, lease: lease, at: .zero)
+        core.tick(at: .milliseconds(25))
+        var credits: [Credit] = []
+        while let frame = core.next(at: .milliseconds(25)) {
+            if case .credit(let credit) = frame { credits.append(credit) }
+        }
+        #expect(credits == [Credit(consumed: 20 * 1024)])
+    }
+}

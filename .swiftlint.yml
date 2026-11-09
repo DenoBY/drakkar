@@ -69,6 +69,17 @@ custom_rules:
     regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|os|Dispatch|Network|Markdown|SwiftTreeSitter|FoundationXML|FoundationNetworking|CoreFoundation|DrakkarCore|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI|DrakkarHost[A-Za-z]*)\\b"
     message: "ARCH-13: DrakkarProtocol has no I/O and builds on Linux: DrakkarModel, FoundationEssentials, Synchronization"
     severity: error
+  remote_imports:
+    included: "Sources/DrakkarRemote/.*\\.swift"
+    regex: "^\\s*import\\s+(Cocoa|SwiftUI|GhosttyKit|DrakkarCore|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI|DrakkarHost[A-Za-z]*)\\b"
+    message: "REM-1: DrakkarRemote reaches a machine only through DrakkarProtocol: no app layer, terminal or host engine"
+    severity: error
+  remote_appkit:
+    included: "Sources/DrakkarRemote/.*\\.swift"
+    excluded: "Sources/DrakkarRemote/Connection/SystemEvents\\.swift"
+    regex: "^\\s*import\\s+AppKit\\b"
+    message: "REM-1: AppKit in DrakkarRemote only for wake notifications (MacSystemEvents)"
+    severity: error
   protocol_foundation:
     included: "Sources/DrakkarProtocol/.*\\.swift"
     regex: "(?<!#else\\n)^\\s*import\\s+Foundation\\b"

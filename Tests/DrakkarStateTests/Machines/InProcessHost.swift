@@ -12,7 +12,6 @@ extension LocalHost {
         return LocalHost(
             hostId: identity.hostId,
             build: identity.build,
-            name: "Test Mac",
             connect: { await engine.connectInMemory() }
         )
     }

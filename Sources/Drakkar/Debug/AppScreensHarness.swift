@@ -90,7 +90,6 @@ final class AppScreensHarness {
         self.automations = automations
         store = AppStore(
             services: StoreServices(
-                thisMac: AppDelegate.makeThisMac(),
                 git: git,
                 worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
                 adapters: AgentAdapterSet([
@@ -117,7 +116,8 @@ final class AppScreensHarness {
                 ),
                 flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: homes.claude.root),
                 automations: connections?.services ?? automations
-            )
+            ),
+            thisMac: AppDelegate.makeThisMac()
         )
         welcome = WelcomeStore(app: store, finder: ClaudeProjectScanner(home: ClaudeHome()))
         let updates = UpdateChecker(

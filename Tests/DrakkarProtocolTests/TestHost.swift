@@ -21,9 +21,16 @@ extension RPCMethod where Params == Echo, Result == Echo {
     static var hostEcho: Self { Self("host.echo", changesState: false) }
 }
 
-extension RPCMethod where Params == Echo, Result == UInt32 {
-    /// Returns the id of a stream the test then fills with `TestHost.stream(_:kibibytes:)`.
+/// The answer of a method that opens a stream.
+struct Download: Codable, Hashable, Sendable, OpensStream {
+    var streamId: UInt32
+}
+
+extension RPCMethod where Params == Echo, Result == Download {
+    /// Returns stream 5, which the test then fills with `TestHost.stream(_:kibibytes:)`.
     static var download: Self { Self("test.download", changesState: false) }
+    /// Answers only on `TestHost.answerLateDownloads(stream:)`.
+    static var lateDownload: Self { Self("test.lateDownload", changesState: false) }
 }
 
 /// A host for the client's tests: the handshake, an event journal and the test methods, over
@@ -31,8 +38,11 @@ extension RPCMethod where Params == Echo, Result == UInt32 {
 actor TestHost {
     let hostId: HostID
     var build: String
-    /// The run the handshake reports.
-    let runId = UUID()
+    /// A new run forgets the results of changes, as a restarted host does.
+    private(set) var runId = UUID()
+    private var lateDownloads: [RequestID] = []
+    /// `events.subscribe` fails with this instead of subscribing.
+    var subscribeError: HostError?
     private(set) var journal: EventJournal
     private(set) var connection: FrameConnection?
     private(set) var subscribed: Set<EventTopic> = []
@@ -60,9 +70,27 @@ actor TestHost {
         refusesClients = refuses
     }
 
+    func setSubscribeError(_ error: HostError?) {
+        subscribeError = error
+    }
+
+    /// Starts a new run: the results of earlier changes are forgotten.
+    func restart() {
+        runId = UUID()
+        results = [:]
+    }
+
+    /// Answers the `lateDownload` calls so far with `stream`.
+    func answerLateDownloads(stream: UInt32) {
+        for id in lateDownloads {
+            reply(id, Download(streamId: stream))
+        }
+        lateDownloads = []
+    }
+
     /// Serves a new connection; the journal and the change results stay from earlier ones.
     func accept(_ transport: any HostTransport, configuration: FrameConnection.Configuration = .init()) async {
-        let connection = FrameConnection(transport: transport, configuration: configuration)
+        let connection = FrameConnection(transport: transport, role: .host, configuration: configuration)
         self.connection = connection
         subscribed = []
         await connection.start()
@@ -89,12 +117,13 @@ actor TestHost {
         return event
     }
 
-    /// Sends bytes over a stream it opens, under the connection's credits.
-    func stream(_ id: UInt32, kibibytes: Int) throws {
+    /// Sends bytes over a stream it opens, under the connection's credits; it waits while the
+    /// stream has more than a window unsent.
+    func stream(_ id: UInt32, kibibytes: Int, end: Bool = true) async throws {
         guard let connection else { return }
         for index in 0..<kibibytes {
-            let flags: DataFlags = index == kibibytes - 1 ? .end : []
-            try connection.send(
+            let flags: DataFlags = end && index == kibibytes - 1 ? .end : []
+            try await connection.write(
                 DataChunk(
                     stream: id,
                     offset: UInt64(index * 1024),
@@ -129,7 +158,9 @@ actor TestHost {
         case RPCMethod.fail.name:
             send(RPCFailure(id: id, error: RPCErrorObject(.busy(.agentRunning))))
         case RPCMethod.download.name:
-            reply(id, UInt32(5))
+            reply(id, Download(streamId: 5))
+        case RPCMethod.lateDownload.name:
+            lateDownloads.append(id)
         case RPCMethod.slow.name:
             break
         default:
@@ -155,6 +186,8 @@ actor TestHost {
                     runId: runId
                 )
             )
+        case RPCMethod.eventsSubscribe.name where subscribeError != nil:
+            send(RPCFailure(id: id, error: RPCErrorObject(subscribeError ?? .internal)))
         case RPCMethod.eventsSubscribe.name:
             guard let params = try? RPCCoding.decode(RPCRequest<EventsSubscribeParams>.self, from: message).params
             else { return }

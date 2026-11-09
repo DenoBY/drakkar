@@ -35,7 +35,6 @@ final class AgentWorkspacesHarness {
         settings.worktreesFolder = root.appending(path: "wt").path(percentEncoded: false)
         let homes = SandboxHomes(root: root)
         let services = StoreServices(
-            thisMac: AppDelegate.makeThisMac(),
             git: git,
             worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),
             adapters: AgentAdapterSet([
@@ -54,7 +53,7 @@ final class AgentWorkspacesHarness {
             files: SystemFileProbe(),
             inventory: homes.inventory(git: git),
         )
-        store = AppStore(services: services)
+        store = AppStore(services: services, thisMac: AppDelegate.makeThisMac())
         let pool = TerminalPool(app: terminalApp, store: store)
         hooks = WindowHooks()
         coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)

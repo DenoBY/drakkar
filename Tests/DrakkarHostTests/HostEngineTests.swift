@@ -1,8 +1,9 @@
-import DrakkarHost
 import DrakkarModel
 import DrakkarProtocol
 import Foundation
 import Testing
+
+@testable import DrakkarHost
 
 /// The engine in this process: what is its own rather than every host's.
 @Suite(.hangGuard)
@@ -43,7 +44,7 @@ struct HostEngineTests {
     @Test func clientThatAnswersIsDisconnectedAndLogged() async throws {
         let platform = RecordingPlatform()
         let host = InProcessHost(platform: platform)
-        let connection = FrameConnection(transport: await host.connect())
+        let connection = FrameConnection(transport: await host.connect(), role: .client)
         await connection.start()
         try connection.sendRPC(Array(#"{"jsonrpc":"2.0","id":1,"result":{}}"#.utf8))
         #expect(await connection.ended() == .transportClosed)

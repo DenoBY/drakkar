@@ -110,7 +110,7 @@ private actor SessionAnswers {
     }
 
     func serve(_ transport: any HostTransport) async {
-        let connection = FrameConnection(transport: transport)
+        let connection = FrameConnection(transport: transport, role: .host)
         let key = ObjectIdentifier(connection)
         connections[key] = connection
         await connection.start()

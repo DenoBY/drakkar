@@ -84,7 +84,7 @@ final class WindowHarness {
         )
         var services = demo.services
         if state == "inbox" { services.automations = InboxHarnessServices.make(root: root) }
-        store = AppStore(services: services)
+        store = AppStore(services: services, thisMac: AppDelegate.makeThisMac())
         if let width = environment["DRAKKAR_HARNESS_SIDEBAR"].flatMap(Double.init) { store.resizeSidebar(to: width) }
         welcome = WelcomeStore(app: store, finder: DemoFinder(root: root), home: root)
         pool = TerminalPool(app: terminalApp, store: store)
@@ -1452,7 +1452,6 @@ private final class DemoServices: Sendable {
         worktrees = DemoWorktrees(root: root, git: git, withCopies: withCopies, manyCopies: manyCopies)
         hookServer = DemoHookServer(losesPort: losesHookServer)
         services = StoreServices(
-            thisMac: AppDelegate.makeThisMac(),
             git: git,
             worktrees: worktrees,
             adapters: AgentAdapterSet([

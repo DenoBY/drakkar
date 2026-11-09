@@ -57,13 +57,11 @@ package actor HostEngine {
     }
 
     /// How many connections the engine serves: one ends when either side closes it.
-    package var connectionCount: Int { clients.count }
+    var connectionCount: Int { clients.count }
 
     /// Serves a connection over `transport` until it ends.
-    ///
-    /// - Parameter transport: A fresh transport from a client.
-    package func accept(_ transport: any HostTransport) async {
-        let connection = FrameConnection(transport: transport, configuration: configuration)
+    private func accept(_ transport: any HostTransport, configuration: FrameConnection.Configuration) async {
+        let connection = FrameConnection(transport: transport, role: .host, configuration: configuration)
         let key = ObjectIdentifier(connection)
         clients[key] = Client(connection: connection)
         await connection.start()
@@ -77,10 +75,15 @@ package actor HostEngine {
 
     /// Opens a connection in memory, framed as over ssh: the app reaches this Mac's own host so.
     ///
+    /// In memory the connection has no heartbeat: it cannot drop silently, and PINGs would only wake
+    /// the Mac.
+    ///
     /// - Returns: The client's end.
     package func connectInMemory() async -> any HostTransport {
         let (client, host) = InMemoryTransport.pair()
-        await accept(host)
+        var configuration = configuration
+        configuration.pingInterval = nil
+        await accept(host, configuration: configuration)
         return client
     }
 
@@ -228,7 +231,7 @@ package actor HostEngine {
         switch end {
         case .closed, .transportClosed:
             break
-        case .timedOut, .violation, .creditViolation:
+        case .timedOut, .violation, .creditViolation, .misdirectedInput:
             platform.log.error("A client connection broke: \(end)")
         }
     }

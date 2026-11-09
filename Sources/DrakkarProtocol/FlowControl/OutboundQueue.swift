@@ -25,6 +25,11 @@ package struct OutboundQueue: Sendable {
     private var streams: [UInt32: StreamQueue] = [:]
     private var rotation = Fifo<UInt32>()
     private var lastLagDropAt: Duration?
+    private var queuedPongs = 0
+
+    /// The most PONGs queued at once: a peer that pings faster than this side writes gets no more,
+    /// which it reads as missed PINGs, rather than a queue that grows without end.
+    package static let maximumQueuedPongs = 16
 
     package init(lagAge: Duration = .seconds(1)) {
         self.lagAge = lagAge
@@ -46,6 +51,12 @@ package struct OutboundQueue: Sendable {
         streams.values.reduce(0) { $0 + $1.bytes } + snapshots.elements.reduce(0) { $0 + $1.bytes.count }
     }
 
+    /// Counted bytes of one stream queued and not yet sent.
+    package func queuedBytes(of stream: UInt32) -> Int {
+        (streams[stream]?.bytes ?? 0)
+            + snapshots.elements.reduce(0) { $0 + ($1.stream == stream ? $1.bytes.count : 0) }
+    }
+
     /// Whether a terminal stream has unsent DATA that may start lagging.
     package var hasDroppableData: Bool {
         streams.values.contains { $0.policy == .dropsWhenLagging && $0.bytes > 0 }
@@ -62,6 +73,10 @@ package struct OutboundQueue: Sendable {
     ///   - now: The current time, the age of a DATA chunk.
     package mutating func enqueue(_ frame: Frame, at now: Duration) {
         guard case .data(let chunk) = frame else {
+            if case .pong = frame {
+                guard queuedPongs < Self.maximumQueuedPongs else { return }
+                queuedPongs += 1
+            }
             control.append(frame)
             return
         }
@@ -96,7 +111,11 @@ package struct OutboundQueue: Sendable {
     /// - Returns: The frame, or `nil` when nothing may go out now.
     package mutating func next(window: inout AdaptiveWindow, at now: Duration) -> Frame? {
         if !input.isEmpty { return input.removeFirst() }
-        if !control.isEmpty { return control.removeFirst() }
+        if !control.isEmpty {
+            let frame = control.removeFirst()
+            if case .pong = frame { queuedPongs -= 1 }
+            return frame
+        }
         if let snapshot = snapshots.first {
             guard window.allows(snapshot.bytes.count, at: now) else { return nil }
             window.sent(snapshot.bytes.count, at: now)

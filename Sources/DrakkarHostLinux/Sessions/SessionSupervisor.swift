@@ -84,7 +84,7 @@ actor SessionSupervisor {
         } catch {
             return .unanswered
         }
-        let connection = FrameConnection(transport: transport)
+        let connection = FrameConnection(transport: transport, role: .client)
         await connection.start()
         let request = RPCRequest(
             id: RequestID(rawValue: 1),
