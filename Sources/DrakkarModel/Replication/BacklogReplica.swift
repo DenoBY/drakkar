@@ -15,7 +15,10 @@
 /// - A removed task stays as `removed`, and nothing brings it back: the removal wins, as on one host.
 /// - Two machines may number two tasks alike while apart. The task that took the number first keeps it, the other
 ///   takes the next free one, and the replica that sees it writes so.
-/// - `nextNumber` of the backlog is a field of the record `""`; a number a removed task had is never given again.
+/// - The record `""` keeps each replica's next number in a field of its own (`nextNumber.<replica>`), and the
+///   backlog's is the highest: a number a removed task had is never given again, on any machine.
+/// - A client's change names tasks by the numbers it read; one another machine's task took since goes to the task
+///   made at the same moment (``BacklogChanges/retargeted(in:)``).
 package struct BacklogReplica: Codable, Hashable, Sendable {
     package private(set) var replica: Replica
 
@@ -59,9 +62,7 @@ package struct BacklogReplica: Codable, Hashable, Sendable {
         for (index, task) in backlog.tasks.enumerated() {
             write(task, as: Self.newRecord(), order: Double(index), now: now)
         }
-        if !backlog.isUnused {
-            replica.write(.number(Double(backlog.nextNumber)), to: Field.nextNumber, of: Self.backlogRecord, now: now)
-        }
+        if !backlog.isUnused { keepNextNumber(backlog.nextNumber, now: now) }
     }
 
     /// True for a replica that never had a write.
@@ -93,8 +94,7 @@ package struct BacklogReplica: Codable, Hashable, Sendable {
                 Live(record: record, task: task, order: fields[Field.order]?.value.doubleValue ?? 0, numbered: numbered)
             )
         }
-        let kept = replica.value(of: Field.nextNumber, in: Self.backlogRecord)?.intValue ?? 1
-        var next = max(kept, highest + 1)
+        var next = max(keptNextNumber, highest + 1)
         // The first to take a number keeps it; the others take the next free ones in the order they took theirs.
         var holders: [Int: Live] = [:]
         var others: [Live] = []
@@ -135,7 +135,8 @@ package struct BacklogReplica: Codable, Hashable, Sendable {
     /// - Returns: The added tasks numbered anew, as ``BacklogChanges/applied(to:)`` gives them.
     package mutating func change(_ changes: BacklogChanges, now: Int64) -> [Int: Int] {
         let before = view
-        let (after, renumbered) = changes.applied(to: before.backlog)
+        // A task numbered anew by another machine's since the client read: the change goes to the task it meant.
+        let (after, renumbered) = changes.retargeted(in: before.backlog).applied(to: before.backlog)
         let old = Dictionary(before.backlog.tasks.map { ($0.number, $0) }, uniquingKeysWith: { first, _ in first })
         let kept = Set(after.tasks.map(\.number))
         for task in before.backlog.tasks where !kept.contains(task.number) {
@@ -157,9 +158,7 @@ package struct BacklogReplica: Codable, Hashable, Sendable {
             orders[index] = order
             write(task, as: Self.newRecord(), order: order, now: now)
         }
-        if after.nextNumber > before.backlog.nextNumber {
-            replica.write(.number(Double(after.nextNumber)), to: Field.nextNumber, of: Self.backlogRecord, now: now)
-        }
+        if after.nextNumber > before.backlog.nextNumber { keepNextNumber(after.nextNumber, now: now) }
         settleNumbers(now: now)
         return renumbered
     }
@@ -187,15 +186,21 @@ package struct BacklogReplica: Codable, Hashable, Sendable {
         for (number, record) in view.records where replica.value(of: Field.number, in: record)?.intValue != number {
             wrote = replica.write(.number(Double(number)), to: Field.number, of: record, now: now) || wrote
         }
-        if wrote {
-            replica.write(
-                .number(Double(view.backlog.nextNumber)),
-                to: Field.nextNumber,
-                of: Self.backlogRecord,
-                now: now
-            )
-        }
+        if wrote { keepNextNumber(view.backlog.nextNumber, now: now) }
         return wrote
+    }
+
+    /// The highest next number any replica kept: one replica's lower number never takes back another's.
+    private var keptNextNumber: Int {
+        let fields = replica.records[Self.backlogRecord] ?? [:]
+        return fields.filter { $0.key.hasPrefix(Field.nextNumber) }.compactMap(\.value.value.intValue).max() ?? 1
+    }
+
+    /// Keeps `number` as this replica's next number, in a field of its own, when it is higher than its last.
+    private mutating func keepNextNumber(_ number: Int, now: Int64) {
+        let field = "\(Field.nextNumber).\(replica.id)"
+        guard number > replica.value(of: field, in: Self.backlogRecord)?.intValue ?? 0 else { return }
+        replica.write(.number(Double(number)), to: field, of: Self.backlogRecord, now: now)
     }
 
     /// Writes a task's fields to `record`, the ones that changed.

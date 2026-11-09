@@ -130,6 +130,49 @@ struct ReplicationTests {
         #expect(a.backlog.nextNumber == 4)
     }
 
+    @Test("A client's change by a number another machine's task took since goes to the task the client meant")
+    func staleNumberGoesToItsTask() throws {
+        var (a, b) = try Self.pair(["One"])
+        try Self.change(&a, now: 2_000) { try $0.add(title: "On a", at: Self.created.addingTimeInterval(1)) }
+        try Self.change(&b, now: 2_001) { try $0.add(title: "On b", at: Self.created.addingTimeInterval(2)) }
+        // A client of b read the backlog with its task as #2, then the machines came together.
+        let read = b.backlog
+        Self.send(a, to: &b, now: 3_000)
+        Self.send(b, to: &a, now: 3_000)
+        #expect(b.backlog.tasks.first { $0.title == "On b" }?.number == 3)
+
+        var edited = read
+        try edited.edit(2, title: "On b, edited", body: "")
+        _ = b.change(BacklogChanges(from: read, to: edited), now: 4_000)
+        #expect(b.backlog.task(3)?.title == "On b, edited")
+        #expect(b.backlog.task(2)?.title == "On a")
+
+        var removed = read
+        _ = try removed.delete(2, listed: { _ in false })
+        _ = b.change(BacklogChanges(from: read, to: removed), now: 5_000)
+        #expect(b.backlog.task(3) == nil)
+        #expect(b.backlog.task(2)?.title == "On a")
+    }
+
+    @Test("A machine's lower next number does not take back the one another kept")
+    func nextNumberNeverGoesBack() throws {
+        var backlog = Backlog()
+        for title in ["One", "Two", "Three"] { try backlog.add(title: title, at: Self.created) }
+        _ = try backlog.delete(3, listed: { _ in false })
+        _ = try backlog.delete(2, listed: { _ in false })
+        var a = BacklogReplica(id: "a", holding: backlog, now: 1_000)
+        var b = BacklogReplica(id: "b")
+        try Self.change(&b, now: 2_000) { try $0.add(title: "On b", at: Self.created) }
+        Self.send(b, to: &a, now: 3_000)
+        Self.send(a, to: &b, now: 3_000)
+        #expect(a.backlog == b.backlog)
+        // #2 and #3 were given before replicas: the task that clashed with #1 takes #4, not one of theirs.
+        #expect(a.backlog.task(1)?.title == "One")
+        #expect(a.backlog.task(4)?.title == "On b")
+        try Self.change(&b, now: 4_000) { try $0.add(title: "Next", at: Self.created) }
+        #expect(b.backlog.task(5)?.title == "Next")
+    }
+
     @Test("A task one machine removed stays removed when another edited it meanwhile")
     func removalWins() throws {
         var (a, b) = try Self.pair(["One", "Two"])

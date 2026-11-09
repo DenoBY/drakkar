@@ -63,16 +63,68 @@ package struct BacklogChanges: Codable, Sendable, Hashable {
     package var tasks: [ListChange<BacklogTask, Int>]
     /// The number the client gives its next task; the host never takes it lower.
     package var nextNumber: Int
+    /// When each removed task was made, by its number: another machine's task may have taken the number since the
+    /// client read it, and the host finds the task by it (``retargeted(in:)``).
+    package var removedCreatedAt: [Int: Date]
 
-    package init(tasks: [ListChange<BacklogTask, Int>], nextNumber: Int) {
+    package init(tasks: [ListChange<BacklogTask, Int>], nextNumber: Int, removedCreatedAt: [Int: Date] = [:]) {
         self.tasks = tasks
         self.nextNumber = nextNumber
+        self.removedCreatedAt = removedCreatedAt
     }
 
     /// The changes that turn `old` into `new`.
     package init(from old: Backlog, to new: Backlog) {
         tasks = ListChange.between(old.tasks, new.tasks, key: \.number)
         nextNumber = new.nextNumber
+        var removedCreatedAt: [Int: Date] = [:]
+        for case .removed(let number) in tasks {
+            removedCreatedAt[number] = old.task(number)?.createdAt
+        }
+        self.removedCreatedAt = removedCreatedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case tasks, nextNumber, removedCreatedAt
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        tasks = try container.decode([ListChange<BacklogTask, Int>].self, forKey: .tasks)
+        nextNumber = try container.decode(Int.self, forKey: .nextNumber)
+        removedCreatedAt = try container.decodeIfPresent([Int: Date].self, forKey: .removedCreatedAt) ?? [:]
+    }
+
+    /// Returns the changes aimed at the tasks the client meant, where another machine's task took a number since the
+    /// client read the backlog and the task the client meant now goes by another: a task is the one made at the same
+    /// millisecond.
+    ///
+    /// A change whose task cannot be told for sure is dropped rather than laid over another task.
+    ///
+    /// - Parameter backlog: The backlog as the host shows it now.
+    /// - Returns: The changes by the numbers the tasks have in `backlog`.
+    package func retargeted(in backlog: Backlog) -> BacklogChanges {
+        func number(of number: Int, madeAt created: Date?) -> Int? {
+            guard let created else { return number }
+            let made = BacklogTask.milliseconds(created)
+            if let task = backlog.task(number), BacklogTask.milliseconds(task.createdAt) == made { return number }
+            let matches = backlog.tasks.filter { BacklogTask.milliseconds($0.createdAt) == made }
+            return matches.count == 1 ? matches[0].number : nil
+        }
+        var removed: [Int: Date] = [:]
+        let tasks = tasks.compactMap { change -> ListChange<BacklogTask, Int>? in
+            switch change {
+            case .added:
+                return change
+            case .updated(let task):
+                return number(of: task.number, madeAt: task.createdAt).map { .updated(task.numbered($0)) }
+            case .removed(let old):
+                guard let new = number(of: old, madeAt: removedCreatedAt[old]) else { return nil }
+                removed[new] = removedCreatedAt[old]
+                return .removed(new)
+            }
+        }
+        return BacklogChanges(tasks: tasks, nextNumber: nextNumber, removedCreatedAt: removed)
     }
 
     /// True when they change nothing of `old`, the backlog they were made from.
@@ -120,7 +172,14 @@ package struct BacklogChanges: Codable, Sendable, Hashable {
             case .removed(let old): .removed(number(old))
             }
         }
-        return BacklogChanges(tasks: tasks, nextNumber: max(nextNumber, (numbers.values.max() ?? 0) + 1))
+        return BacklogChanges(
+            tasks: tasks,
+            nextNumber: max(nextNumber, (numbers.values.max() ?? 0) + 1),
+            removedCreatedAt: Dictionary(
+                removedCreatedAt.map { (number($0.key), $0.value) },
+                uniquingKeysWith: { first, _ in first }
+            )
+        )
     }
 }
 
@@ -133,7 +192,7 @@ extension BacklogTask {
         return task
     }
 
-    private static func milliseconds(_ date: Date) -> Date {
+    static func milliseconds(_ date: Date) -> Date {
         Date(timeIntervalSince1970: (date.timeIntervalSince1970 * 1000).rounded() / 1000)
     }
 
