@@ -103,14 +103,15 @@ enum DrakkarHostCommand {
     }
 
     /// Where the editors' language servers are found on the server: the daemon's `PATH` and the folders a user's
-    /// servers live in; their indexes in `~/.drakkar-host/cache/lsp`.
+    /// servers live in; their indexes in `~/.drakkar-host/machines/<key>/cache/lsp`, as two machines of one home must
+    /// not write one index.
     private static func languageServers() -> LanguageServerSetup {
         let environment = ProcessInfo.processInfo.environment
         let folder = try? HostFolder.ofCurrentUser()
         let home = folder?.home ?? environment["HOME"] ?? "/"
         return LanguageServerSetup(
             home: home,
-            cacheFolder: (folder?.path ?? home + "/.drakkar-host") + "/cache/lsp",
+            cacheFolder: ((try? folder?.machineFolder()) ?? home + "/.drakkar-host") + "/cache/lsp",
             environment: { environment },
             runtimePaths: LanguageServerSetup.linuxRuntimePaths,
             processId: getpid()

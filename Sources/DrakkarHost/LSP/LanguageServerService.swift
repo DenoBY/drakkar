@@ -64,8 +64,15 @@ struct LanguageServerService: CallService {
             throw HostError.refused(.notInstalled)
         }
         guard LanguageServerSetup.isFolder(launch.directory) else { throw HostError.notFound }
-        // Known before the answer goes: a close that comes before the stream starts still stops it.
-        await runs.expect(id)
+        // Known before the answer goes: a close that comes before the stream starts still stops it. A close or a
+        // cancel that came before this call got here, as calls run side by side, starts nothing.
+        guard await runs.expect(id) else { throw HostError.cancelled }
+        do {
+            try Task.checkCancellation()
+        } catch {
+            await runs.stop(id)
+            throw error
+        }
         let program = program(for: launch)
         return .live { stream in
             let work = Task { await run(program, id: id, input: input, output: stream) }
@@ -157,23 +164,29 @@ actor LanguageServerRuns {
 
     /// Servers that ended kept for what they wrote to stderr, besides the running ones.
     static let endedKept = 16
+    /// Closes of servers not started yet kept at most: a close of an id no open ever names must not stay for ever.
+    static let earlyStopsKept = 64
 
     private var runs: [UUID: Run] = [:]
-    /// Servers answered whose stream has not started yet, which a close stopped.
-    private var stoppedEarly: Set<UUID> = []
+    /// Servers a close stopped before their stream started, or before their open came, the oldest first.
+    private var stoppedEarly: [UUID] = []
     /// Ended servers, the oldest first.
     private var ended: [UUID] = []
 
     /// Notes a server about to be answered.
-    func expect(_ id: UUID) {
+    ///
+    /// - Returns: False when a close of it came first: it must not start.
+    func expect(_ id: UUID) -> Bool {
+        if stopsEarly(id) { return false }
         runs[id] = Run()
+        return true
     }
 
     /// Adds the work of a server whose stream started.
     ///
     /// - Returns: False when a close already stopped it: the work must not run.
     func add(_ id: UUID, _ work: Task<Void, Never>) -> Bool {
-        guard stoppedEarly.remove(id) == nil else {
+        guard !stopsEarly(id) else {
             runs[id] = nil
             return false
         }
@@ -199,17 +212,33 @@ actor LanguageServerRuns {
         }
     }
 
-    /// Stops a server; one that ended is forgotten.
+    /// Stops a server; one that ended is forgotten, one that has not started will not.
     func stop(_ id: UUID) {
-        guard let run = runs[id] else { return }
+        guard let run = runs[id] else {
+            stopEarly(id)
+            return
+        }
         if run.ended {
             runs[id] = nil
             ended.removeAll { $0 == id }
         } else if let work = run.work {
             work.cancel()
         } else {
-            stoppedEarly.insert(id)
+            runs[id] = nil
+            stopEarly(id)
         }
+    }
+
+    private func stopEarly(_ id: UUID) {
+        stoppedEarly.append(id)
+        if stoppedEarly.count > Self.earlyStopsKept { stoppedEarly.removeFirst() }
+    }
+
+    /// Whether a close came before the server started; it is forgotten once told.
+    private func stopsEarly(_ id: UUID) -> Bool {
+        guard let index = stoppedEarly.firstIndex(of: id) else { return false }
+        stoppedEarly.remove(at: index)
+        return true
     }
 
     /// The last lines a server wrote to stderr, once it ended or after `wait`; empty for a server the host does not

@@ -12,9 +12,10 @@ extension HostSuites {
     struct LanguageServerConformanceTests {
         /// A language server in POSIX sh: it frames messages as one does, answers `initialize` with its folder and
         /// `FAKE_VAR`, echoes a `drakkar/echo` request whole, says its last words on stderr and ends on
-        /// `drakkar/die`, and ends on `exit` or the end of its stdin.
+        /// `drakkar/die`, and ends on `exit` or the end of its stdin; with `FAKE_PIDFILE` it writes its pid there.
         static let server = #"""
             #!/bin/sh
+            [ -z "$FAKE_PIDFILE" ] || echo $$ >"$FAKE_PIDFILE"
             while :; do
               length=
               while IFS= read -r line; do
@@ -58,6 +59,10 @@ extension HostSuites {
         }
 
         func connected(_ host: any HostUnderTest) async throws -> HostLanguageServers {
+            HostLanguageServers(client: try await connectedClient(host))
+        }
+
+        func connectedClient(_ host: any HostUnderTest) async throws -> HostClient {
             let client = HostClient(
                 identity: HostClient.Identity(
                     build: host.identity.build,
@@ -66,7 +71,35 @@ extension HostSuites {
                 )
             )
             try await client.connect(over: try await host.connect())
-            return HostLanguageServers(client: client)
+            return client
+        }
+
+        @Test(arguments: HostKind.allCases)
+        func aServerStopsWithItsConnection(kind: HostKind) async throws {
+            let host = try kind.start()
+            let project = try await Project(on: host.disk)
+            defer { Task { try? await host.disk.remove(project.root) } }
+            let client = try await connectedClient(host)
+            let pidFile = project.path + "/server.pid"
+            let channel = try await HostLanguageServers(client: client).start(
+                LanguageServerLaunch(
+                    executable: project.server,
+                    arguments: [],
+                    directory: project.path,
+                    environment: ["FAKE_PIDFILE": pidFile]
+                )
+            )
+            var reader = FrameReader(channel.output)
+            channel.send(Self.frame(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#))
+            #expect(try await reader.next() != nil)
+            let alive = ["sh", "-c", "kill -0 \"$(cat '\(pidFile)')\""]
+            #expect(try await host.disk.run(alive, in: project.root).status == 0)
+
+            await client.disconnect()
+            let gone = await eventually(looks: 200, every: .milliseconds(50)) {
+                (try? await host.disk.run(alive, in: project.root).status) != 0
+            }
+            #expect(gone, "the server of a connection that ended still runs")
         }
 
         @Test(arguments: HostKind.allCases)

@@ -1,4 +1,5 @@
 import DrakkarModel
+import Foundation
 import Testing
 
 struct ProjectRootTests {
@@ -49,5 +50,13 @@ struct ProjectRootTests {
         #expect(root(of: "\(repository)/src", markers: []) == repository)
         #expect(root(of: "/usr/lib/php", markers: ["/usr/lib/php"]) == repository)
         #expect(root(of: "/work/shop-old/src", markers: ["/work/shop-old"]) == repository)
+    }
+
+    @Test(
+        "The folder above a path is the one Foundation gives",
+        arguments: ["/", "/a", "/a/b", "/a/b/", "/a/b.c/d", "//a"]
+    )
+    func parentAsFoundation(path: String) {
+        #expect(ProjectRoot.parent(of: path) == (path as NSString).deletingLastPathComponent)
     }
 }
