@@ -4,6 +4,18 @@
     import Foundation
 #endif
 
+/// A SHA-256 fed in pieces, as the machine that reads the bytes computes it.
+package protocol SHA256Hashing {
+    /// Adds `bytes` to what is hashed.
+    mutating func update(_ bytes: UnsafeRawBufferPointer)
+
+    /// Returns the digest of what was added, in lowercase hex.
+    func finalizeHex() -> String
+}
+
+/// Makes a new ``SHA256Hashing`` each call: the machine's fastest.
+package typealias SHA256Source = @Sendable () -> any SHA256Hashing
+
 /// SHA-256 (FIPS 180-4) without CryptoKit, which a Linux host lacks: what a conditional write compares a
 /// file by on the machine that holds it.
 package enum SHA256Digest {
@@ -53,7 +65,7 @@ package enum SHA256Digest {
     }
 
     /// A digest fed in pieces, for bytes too many to hold at once, such as a folder's files.
-    package struct Hasher: Sendable {
+    package struct Hasher: SHA256Hashing, Sendable {
         private var state = SHA256Digest.initialState
         private var pending: [UInt8] = []
         private var length: UInt64 = 0
@@ -63,6 +75,14 @@ package enum SHA256Digest {
 
         /// Adds `bytes` to what is hashed.
         package mutating func update<Bytes: Sequence>(_ bytes: Bytes) where Bytes.Element == UInt8 {
+            absorb(bytes)
+        }
+
+        package mutating func update(_ bytes: UnsafeRawBufferPointer) {
+            absorb(bytes)
+        }
+
+        private mutating func absorb<Bytes: Sequence>(_ bytes: Bytes) where Bytes.Element == UInt8 {
             pending.append(contentsOf: bytes)
             var offset = 0
             var state = state
@@ -83,8 +103,7 @@ package enum SHA256Digest {
             pending.removeFirst(offset)
         }
 
-        /// Returns the digest in lowercase hex; the hasher is spent.
-        package consuming func finalizeHex() -> String {
+        package func finalizeHex() -> String {
             var hex = ""
             hex.reserveCapacity(64)
             for byte in finalize() {
@@ -94,8 +113,8 @@ package enum SHA256Digest {
             return hex
         }
 
-        /// Returns the 32 bytes of the digest; the hasher is spent.
-        package consuming func finalize() -> [UInt8] {
+        /// Returns the 32 bytes of the digest of what was added.
+        package func finalize() -> [UInt8] {
             let bits = (length &+ UInt64(pending.count)) &* 8
             var tail = pending + [0x80]
             while tail.count % 64 != 56 { tail.append(0) }

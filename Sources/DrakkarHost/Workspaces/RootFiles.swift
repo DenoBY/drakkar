@@ -137,20 +137,20 @@ enum RootCopyNotes {
     /// noted already; an entry too big to read is left out, so it never counts as unchanged.
     ///
     /// - Throws: The error of writing the note.
-    static func note(_ names: [String], in workspace: URL) throws {
+    static func note(_ names: [String], in workspace: URL, sha256: SHA256Source) throws {
         guard !names.isEmpty, let file = try WorkspaceNotes.file(recordFile, of: workspace) else { return }
         var record =
             FileManager.default.contents(atPath: file.path(percentEncoded: false))
             .flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
         for name in names {
-            record[name] = fingerprint(of: workspace.appending(path: name))
+            record[name] = fingerprint(of: workspace.appending(path: name), sha256: sha256)
         }
         try JSONEncoder().encode(record).write(to: file, options: .atomic)
     }
 
     /// Returns the names of the entries noted as copied into the folder of a workspace without git that are still as
     /// they were copied.
-    static func unchanged(in workspace: URL) -> [String] {
+    static func unchanged(in workspace: URL, sha256: SHA256Source) -> [String] {
         guard let notes = WorkspaceNotes.folder(of: workspace),
             let data = FileManager.default.contents(
                 atPath: notes.appending(path: recordFile).path(percentEncoded: false)
@@ -159,21 +159,21 @@ enum RootCopyNotes {
             let record = try? JSONDecoder().decode([String: String].self, from: data)
         else { return [] }
         return record.keys.sorted().filter { name in
-            fingerprint(of: workspace.appending(path: name)).map { $0 == record[name] } ?? false
+            fingerprint(of: workspace.appending(path: name), sha256: sha256).map { $0 == record[name] } ?? false
         }
     }
 
     /// SHA-256 of what is at `url`: each file's bytes, each link's target and each folder's entries, links not
     /// followed; `nil` when it is gone, cannot be read or is past ``fileLimit`` or ``byteLimit``.
-    static func fingerprint(of url: URL) -> String? {
-        var walk = Walk()
+    static func fingerprint(of url: URL, sha256: SHA256Source) -> String? {
+        var walk = Walk(hash: sha256())
         guard walk.visit(url.path(percentEncoded: false), as: ""), walk.files <= fileLimit, walk.bytes <= byteLimit
         else { return nil }
         return walk.hash.finalizeHex()
     }
 
     private struct Walk {
-        var hash = SHA256Digest.Hasher()
+        var hash: any SHA256Hashing
         var files = 0
         var bytes: Int64 = 0
 
@@ -215,12 +215,12 @@ enum RootCopyNotes {
                 if count < 0, errno == EINTR { continue }
                 guard count >= 0 else { return false }
                 if count == 0 { return true }
-                hash.update(buffer[0..<count])
+                buffer.withUnsafeBytes { hash.update(UnsafeRawBufferPointer(rebasing: $0[0..<count])) }
             }
         }
 
         private mutating func add(_ kind: String, _ relative: String, _ detail: String) {
-            hash.update(Array("\0\(kind)\0\(relative)\0\(detail)\0".utf8))
+            Array("\0\(kind)\0\(relative)\0\(detail)\0".utf8).withUnsafeBytes { hash.update($0) }
         }
     }
 }

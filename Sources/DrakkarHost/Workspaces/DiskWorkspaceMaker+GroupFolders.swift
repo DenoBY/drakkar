@@ -35,7 +35,7 @@ extension DiskWorkspaceMaker {
 
     @concurrent
     package func unchangedRootCopies(in folder: URL) async -> [String] {
-        RootCopyNotes.unchanged(in: folder)
+        RootCopyNotes.unchanged(in: folder, sha256: platform.sha256)
     }
 
     package func removeOwnRootCopies(in folder: URL, roots: [String]) async throws {
@@ -47,7 +47,7 @@ extension DiskWorkspaceMaker {
             failure = error
         }
         do {
-            try await Self.removeOwnCopies(in: folder, roots: roots)
+            try await Self.removeOwnCopies(in: folder, roots: roots, sha256: platform.sha256)
         } catch {
             failure = failure ?? error
         }
@@ -59,9 +59,9 @@ extension DiskWorkspaceMaker {
     ///
     /// - Throws: The first error of removing one; the others go all the same.
     @concurrent
-    private static func removeOwnCopies(in workspace: URL, roots: [String]) async throws {
+    private static func removeOwnCopies(in workspace: URL, roots: [String], sha256: SHA256Source) async throws {
         guard let notes = WorkspaceNotes.folder(of: workspace) else { return }
-        let paths = (roots + RootCopyNotes.unchanged(in: workspace)).map { workspace.appending(path: $0) }
+        let paths = (roots + RootCopyNotes.unchanged(in: workspace, sha256: sha256)).map { workspace.appending(path: $0) }
         var failure: (any Error)?
         for path in paths + [notes] {
             var info = stat()

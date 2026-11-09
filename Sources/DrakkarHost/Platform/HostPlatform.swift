@@ -23,6 +23,9 @@ package protocol HostPlatform: Sendable {
     /// Follows files that grow, such as a live session's transcript.
     var follower: any FileFollower { get }
 
+    /// Makes the SHA-256 hashers that fingerprint files and folders, such as synced files a carry compares.
+    var sha256: SHA256Source { get }
+
     /// Tells when a process started, to know a process from a later one that took its pid.
     ///
     /// - Parameter pid: The process.
@@ -69,6 +72,9 @@ extension HostPlatform {
 
     /// Follows a file through the platform's watcher of its folder.
     package var follower: any FileFollower { WatchedFileFollower(watcher: watcher) }
+
+    /// Hashes with ``SHA256Digest``, which needs no system library.
+    package var sha256: SHA256Source { { SHA256Digest.Hasher() } }
 
     /// Knows no start of a process.
     package func processStart(of pid: Int32) -> ProcessStart { .unknown }

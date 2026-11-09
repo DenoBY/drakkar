@@ -18,9 +18,12 @@ import DrakkarModel
 /// A link is an entry of its own, compared by the path it holds; a folder on the way to a file that is
 /// a link stops the write; a nested repository is skipped. So no read or write here reaches outside the
 /// folder, such as the main checkout's `.claude` through a link an earlier Drakkar made.
-enum AgentFileTree {
+struct AgentFileTree: Sendable {
     /// Most files one scan takes; a larger tree is not synced.
     static let fileLimit = 20_000
+
+    /// Makes the hashers of the files' digests.
+    let sha256: SHA256Source
 
     /// Copies one regular file to a path that must not exist, as the machine copies; false when it could not.
     typealias FileCopy = @Sendable (_ source: String, _ destination: String) -> Bool
@@ -83,7 +86,7 @@ enum AgentFileTree {
     ///
     /// - Throws: `Failure.tooManyFiles` past ``fileLimit``; `Failure.io` naming the first path that
     ///   could not be read.
-    static func scan(_ folder: URL, roots: [String], set: AgentFileSet) throws(Failure) -> [String: AgentFileState] {
+    func scan(_ folder: URL, roots: [String], set: AgentFileSet) throws(Failure) -> [String: AgentFileState] {
         let scan = try read(folder, roots: roots, set: set)
         if let first = scan.unreadable.min(by: { $0.key < $1.key }) {
             throw .io("cannot read \(first.key): \(first.value)")
@@ -95,7 +98,7 @@ enum AgentFileTree {
     /// named in ``Scan/unreadable`` and the others are still read.
     ///
     /// - Throws: `Failure.tooManyFiles` past ``fileLimit``.
-    static func read(_ folder: URL, roots: [String], set: AgentFileSet) throws(Failure) -> Scan {
+    func read(_ folder: URL, roots: [String], set: AgentFileSet) throws(Failure) -> Scan {
         var scan = Scan()
         for root in roots {
             try walk(root, in: folder, set: set, into: &scan)
@@ -103,14 +106,14 @@ enum AgentFileTree {
         return scan
     }
 
-    private static func walk(
+    private func walk(
         _ relative: String,
         in folder: URL,
         set: AgentFileSet,
         into scan: inout Scan
     ) throws(Failure) {
         guard set.carries(relative) else { return }
-        let full = path(relative, in: folder)
+        let full = Self.path(relative, in: folder)
         var info = stat()
         guard lstat(full, &info) == 0 else {
             let code = errno
@@ -125,7 +128,7 @@ enum AgentFileTree {
         case S_IFDIR:
             try walkFolder(relative, in: folder, set: set, into: &scan)
         case S_IFREG, S_IFLNK:
-            guard scan.found.count + scan.unreadable.count < fileLimit else { throw .tooManyFiles }
+            guard scan.found.count + scan.unreadable.count < Self.fileLimit else { throw .tooManyFiles }
             do throws(Unreadable) {
                 scan.found[relative] = try state(atPath: full, info: info)
             } catch {
@@ -136,7 +139,7 @@ enum AgentFileTree {
         }
     }
 
-    private static func walkFolder(
+    private func walkFolder(
         _ relative: String,
         in folder: URL,
         set: AgentFileSet,
@@ -145,23 +148,23 @@ enum AgentFileTree {
         // Unreadable must not read as empty: the carry would delete what it could not see.
         let names: [String]
         do {
-            names = try FileManager.default.contentsOfDirectory(atPath: path(relative, in: folder))
+            names = try FileManager.default.contentsOfDirectory(atPath: Self.path(relative, in: folder))
         } catch {
             scan.unreadable[relative] = FileFailure.text(of: error)
             return
         }
         // A repository of its own, such as a skill cloned there, has its own history.
         guard !names.contains(".git") else { return }
-        for name in names.sorted() where !name.hasPrefix(stagingPrefix) {
+        for name in names.sorted() where !name.hasPrefix(Self.stagingPrefix) {
             try walk(relative + "/" + name, in: folder, set: set, into: &scan)
         }
     }
 
     /// The file or link at `relative` under `folder`; `nil` when there is none, it is a folder, or a
     /// folder on the way is a link.
-    static func state(of relative: String, in folder: URL) -> AgentFileState? {
-        guard !passesThroughLink(relative, in: folder) else { return nil }
-        return state(atPath: path(relative, in: folder))
+    func state(of relative: String, in folder: URL) -> AgentFileState? {
+        guard !Self.passesThroughLink(relative, in: folder) else { return nil }
+        return state(atPath: Self.path(relative, in: folder))
     }
 
     /// The contents of the file at `relative`, or the path a link there holds; `nil` for anything else,
@@ -185,8 +188,8 @@ enum AgentFileTree {
         return Int(info.st_mode & 0o7777)
     }
 
-    static func state(atPath full: String) -> AgentFileState? {
-        guard let info = info(full) else { return nil }
+    func state(atPath full: String) -> AgentFileState? {
+        guard let info = Self.info(full) else { return nil }
         return try? state(atPath: full, info: info)
     }
 
@@ -198,11 +201,13 @@ enum AgentFileTree {
     /// The file or link at `full`, of which `lstat` gave `info`; `nil` for anything else.
     ///
     /// - Throws: `Unreadable` when it cannot be read.
-    private static func state(atPath full: String, info: stat) throws(Unreadable) -> AgentFileState? {
+    private func state(atPath full: String, info: stat) throws(Unreadable) -> AgentFileState? {
         switch info.st_mode & S_IFMT {
         case S_IFLNK:
-            guard let destination = linkDestination(full) else { throw Unreadable(reason: lastError()) }
-            return AgentFileState(kind: .link, digest: SHA256Digest.hex(of: Data(destination.utf8)), isText: false)
+            guard let destination = Self.linkDestination(full) else { throw Unreadable(reason: Self.lastError()) }
+            var hasher = sha256()
+            Array(destination.utf8).withUnsafeBytes { hasher.update($0) }
+            return AgentFileState(kind: .link, digest: hasher.finalizeHex(), isText: false)
         case S_IFREG:
             return try fileState(full)
         default:
@@ -210,15 +215,15 @@ enum AgentFileTree {
         }
     }
 
-    private static func fileState(_ full: String) throws(Unreadable) -> AgentFileState {
+    private func fileState(_ full: String) throws(Unreadable) -> AgentFileState {
         let descriptor = open(full, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
-        guard descriptor >= 0 else { throw Unreadable(reason: lastError()) }
+        guard descriptor >= 0 else { throw Unreadable(reason: Self.lastError()) }
         defer { close(descriptor) }
         var info = stat()
-        guard fstat(descriptor, &info) == 0 else { throw Unreadable(reason: lastError()) }
+        guard fstat(descriptor, &info) == 0 else { throw Unreadable(reason: Self.lastError()) }
         // It was a regular file when listed: anything else now was put there meanwhile.
         guard (info.st_mode & S_IFMT) == S_IFREG else { throw Unreadable(reason: "not a regular file any more") }
-        var hasher = SHA256Digest.Hasher()
+        var hasher = sha256()
         var probe = Data()
         // Sized to the file, so a tree of small files does not take a large buffer each.
         let buffer = UnsafeMutableRawBufferPointer.allocate(
@@ -227,9 +232,9 @@ enum AgentFileTree {
         )
         defer { buffer.deallocate() }
         while true {
-            let count = systemRead(descriptor, buffer.baseAddress, buffer.count)
+            let count = Self.systemRead(descriptor, buffer.baseAddress, buffer.count)
             if count < 0 {
-                guard errno == EINTR else { throw Unreadable(reason: lastError()) }
+                guard errno == EINTR else { throw Unreadable(reason: Self.lastError()) }
                 continue
             }
             guard count > 0 else { break }
@@ -259,7 +264,7 @@ enum AgentFileTree {
     /// snapshot get the same bytes however the file changes meanwhile.
     ///
     /// - Throws: `Failure.changedMeanwhile` when it no longer is `expected`.
-    static func stage(
+    func stage(
         _ relative: String,
         from folder: URL,
         expecting expected: AgentFileState?,
@@ -267,17 +272,17 @@ enum AgentFileTree {
         copy: FileCopy
     ) throws(Failure) -> Content {
         guard let expected else { return .absent }
-        guard !passesThroughLink(relative, in: folder) else { throw .throughLink }
-        let full = path(relative, in: folder)
+        guard !Self.passesThroughLink(relative, in: folder) else { throw .throughLink }
+        let full = Self.path(relative, in: folder)
         switch expected.kind {
         case .link:
-            guard let destination = linkDestination(full), state(atPath: full) == expected else {
+            guard let destination = Self.linkDestination(full), state(atPath: full) == expected else {
                 throw .changedMeanwhile
             }
             return .link(destination)
         case .file(let executable):
-            try makeFolder(staging)
-            let staged = staging.appending(path: stagingPrefix + UUID().uuidString, directoryHint: .notDirectory)
+            try Self.makeFolder(staging)
+            let staged = staging.appending(path: Self.stagingPrefix + UUID().uuidString, directoryHint: .notDirectory)
             let stagedPath = staged.path(percentEncoded: false)
             // The copy's own bytes are compared after: a link put in the file's place meanwhile copies another.
             guard copy(full, stagedPath) else { throw .changedMeanwhile }
@@ -299,7 +304,7 @@ enum AgentFileTree {
     /// A deleted file's folders that are left empty go too, up to the root's.
     ///
     /// - Throws: `Failure`.
-    static func put(
+    func put(
         _ content: Content,
         at relative: String,
         in folder: URL,
@@ -311,23 +316,23 @@ enum AgentFileTree {
             throw .io("not a relative path: \(relative)")
         }
         let creates = content != .absent
-        let full = path(relative, in: folder)
+        let full = Self.path(relative, in: folder)
         // Links on the way first, so nothing is read through one; folders are made only for a write that goes.
-        let complete = try parents(of: components, in: folder, creating: false)
+        let complete = try Self.parents(of: components, in: folder, creating: false)
         if case .state(let state) = expected {
             let there = complete ? try present(atPath: full) : nil
             guard there == state else { throw .changedMeanwhile }
         }
         guard complete || creates else { return }
-        _ = try parents(of: components, in: folder, creating: true)
+        _ = try Self.parents(of: components, in: folder, creating: true)
         guard creates else {
-            try remove(full)
-            prune(components, in: folder)
+            try Self.remove(full)
+            Self.prune(components, in: folder)
             return
         }
         let parent = full.lastIndex(of: "/").map { String(full[..<$0]) } ?? ""
-        let staged = parent + "/" + stagingPrefix + UUID().uuidString
-        try write(content, to: staged, copy: copy)
+        let staged = parent + "/" + Self.stagingPrefix + UUID().uuidString
+        try Self.write(content, to: staged, copy: copy)
         // Read once more right before the rename: an agent may have written it meanwhile.
         if case .state(let state) = expected {
             do throws(Failure) {
@@ -349,7 +354,7 @@ enum AgentFileTree {
     ///
     /// - Throws: `Failure.changedMeanwhile` when something there cannot be read: taken as missing, a file
     ///   that appeared unreadable would be replaced unseen.
-    private static func present(atPath full: String) throws(Failure) -> AgentFileState? {
+    private func present(atPath full: String) throws(Failure) -> AgentFileState? {
         var info = stat()
         guard lstat(full, &info) == 0 else {
             let code = errno

@@ -10,13 +10,14 @@ import Testing
 @Suite("Agent file tree", .enabled(if: getuid() != 0, "root reads files whatever their permissions"))
 struct AgentFileTreeTests {
     static let set = ClaudeAgent.files
+    static let tree = AgentFileTree(sha256: { SHA256Digest.Hasher() })
 
     static func read(_ folder: TempFolder) throws -> AgentFileTree.Scan {
-        try AgentFileTree.read(folder.url, roots: set.roots, set: set)
+        try tree.read(folder.url, roots: set.roots, set: set)
     }
 
     static func scan(_ folder: TempFolder) throws -> [String: AgentFileState] {
-        try AgentFileTree.scan(folder.url, roots: set.roots, set: set)
+        try tree.scan(folder.url, roots: set.roots, set: set)
     }
 
     /// Runs `body` with `path` inside `folder` at `mode`, then gives it back the permissions it had,
@@ -91,7 +92,7 @@ struct AgentFileTreeTests {
             let content = AgentFileTree.Content.data(Data("new\n".utf8), mode: 0o644)
             for content in [content, .absent] {
                 #expect(throws: AgentFileTree.Failure.changedMeanwhile) {
-                    try AgentFileTree.put(content, at: path, in: folder.url, expecting: .state(nil), copy: { _, _ in false })
+                    try Self.tree.put(content, at: path, in: folder.url, expecting: .state(nil), copy: { _, _ in false })
                 }
             }
         }

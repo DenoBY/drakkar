@@ -40,6 +40,8 @@ package struct AgentFilesSync: AgentFilesSyncing {
     private let agents: AgentRegistry
     /// Copies one file as the machine copies: a clone where its disk can.
     private let copyFile: AgentFileTree.FileCopy
+    /// Reads and writes the files, hashing them as the machine hashes.
+    private let tree: AgentFileTree
     private let log: any HostLog
     /// One carry or check at a time on this host.
     private let gate = TurnGate()
@@ -81,6 +83,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
         self.agents = agents
         log = platform.log
         copyFile = { source, destination in platform.copy(source, to: destination) { _ in .proceed } == nil }
+        tree = AgentFileTree(sha256: platform.sha256)
     }
 
     // MARK: - Reading
@@ -113,7 +116,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
             ]
             var scans: [AgentFileTree.Scan] = []
             do throws(AgentFileTree.Failure) {
-                for (_, folder) in folders { scans.append(try AgentFileTree.read(folder, roots: roots, set: set)) }
+                for (_, folder) in folders { scans.append(try tree.read(folder, roots: roots, set: set)) }
             } catch {
                 return .failed(reason: Self.describe(error))
             }
@@ -155,8 +158,8 @@ package struct AgentFilesSync: AgentFilesSyncing {
             }
             let set = Self.fileSet(of: record, agents: agents)
             do throws(AgentFileTree.Failure) {
-                let snapshot = try AgentFileTree.scan(Self.snapshot(in: store), roots: record.roots, set: set)
-                let copied = try AgentFileTree.scan(copy, roots: record.roots, set: set)
+                let snapshot = try tree.scan(Self.snapshot(in: store), roots: record.roots, set: set)
+                let copied = try tree.scan(copy, roots: record.roots, set: set)
                 return AgentFileChange.changes(from: snapshot, to: copied)
             } catch {
                 throw error == .tooManyFiles ? .tooManyFiles : .failed(String(describing: error))
@@ -535,7 +538,8 @@ package struct AgentFilesSync: AgentFilesSyncing {
                 store: store,
                 record: record,
                 agents: agents,
-                copyFile: copyFile
+                copyFile: copyFile,
+                tree: tree
             )
             let carry = try await settle([conflict.path], in: pass, record: &record)
             try Self.writeRecord(record, in: store)
@@ -558,7 +562,8 @@ package struct AgentFilesSync: AgentFilesSyncing {
                 store: store,
                 record: record,
                 agents: agents,
-                copyFile: copyFile
+                copyFile: copyFile,
+                tree: tree
             )
             let carry = try await settle(paths, in: pass, record: &record)
             try Self.writeRecord(record, in: store)
@@ -668,13 +673,13 @@ package struct AgentFilesSync: AgentFilesSyncing {
         guard !AgentFileTree.passesThroughLink(path, in: copy) else { throw .throughLink }
         let inCopy = AgentFileTree.contents(of: path, in: copy)
         guard inCopy == resolution.copy || inCopy == resolution.contents else { return nil }
-        let there = AgentFileTree.state(of: path, in: copy)
+        let there = tree.state(of: path, in: copy)
         let agreed: AgentFileTree.Content
         do throws(AgentFileTree.Failure) {
-            agreed = try AgentFileTree.stage(
+            agreed = try tree.stage(
                 path,
                 from: base,
-                expecting: AgentFileTree.state(of: path, in: base),
+                expecting: tree.state(of: path, in: base),
                 into: staging,
                 copy: copyFile
             )
@@ -708,8 +713,8 @@ package struct AgentFilesSync: AgentFilesSyncing {
                 let mode = AgentFileTree.mode(of: path, in: copy) ?? AgentFileTree.mode(of: path, in: base) ?? 0o644
                 return .data(contents, mode: mode)
             } ?? .absent
-        try AgentFileTree.put(content, at: path, in: copy, expecting: .state(choice.there), copy: copyFile)
-        try AgentFileTree.put(choice.agreed, at: path, in: Self.snapshot(in: store), expecting: .anything, copy: copyFile)
+        try tree.put(content, at: path, in: copy, expecting: .state(choice.there), copy: copyFile)
+        try tree.put(choice.agreed, at: path, in: Self.snapshot(in: store), expecting: .anything, copy: copyFile)
     }
 
     /// Joins the base's edits of each of `paths` into the copy in `pass`, under the repository's carry lock.
@@ -747,7 +752,8 @@ package struct AgentFilesSync: AgentFilesSyncing {
                 store: store,
                 record: current,
                 agents: agents,
-                copyFile: copyFile
+                copyFile: copyFile,
+                tree: tree
             )
             if let paths {
                 try await pass.run(paths: paths, roots: roots, git: git)
@@ -925,6 +931,7 @@ private struct Pass {
     let direction: AgentFilesDirection
     /// Copies one file as the machine copies.
     let copyFile: AgentFileTree.FileCopy
+    let tree: AgentFileTree
     let copy: URL
     let source: URL
     let target: URL
@@ -951,10 +958,12 @@ private struct Pass {
         store: URL,
         record: AgentFilesRecord,
         agents: AgentRegistry,
-        copyFile: @escaping AgentFileTree.FileCopy
+        copyFile: @escaping AgentFileTree.FileCopy,
+        tree: AgentFileTree
     ) {
         self.direction = direction
         self.copyFile = copyFile
+        self.tree = tree
         self.copy = copy
         (source, target) = direction == .toBase ? (copy, base) : (base, copy)
         snapshot = AgentFilesSync.snapshot(in: store)
@@ -1015,9 +1024,9 @@ private struct Pass {
 
     private func read(_ roots: [String]) throws(AgentFilesError) -> Sides {
         do throws(AgentFileTree.Failure) {
-            let old = try AgentFileTree.read(snapshot, roots: roots, set: set)
-            let new = try AgentFileTree.read(source, roots: roots, set: set)
-            let there = try AgentFileTree.read(target, roots: roots, set: set)
+            let old = try tree.read(snapshot, roots: roots, set: set)
+            let new = try tree.read(source, roots: roots, set: set)
+            let there = try tree.read(target, roots: roots, set: set)
             let unreadable = AgentFilesSync.unreadable(of: [old, new, there])
             return Sides(snapshot: old, source: new, target: there, unreadable: unreadable)
         } catch {
@@ -1063,12 +1072,12 @@ private struct Pass {
     /// Only text files on both sides join; anything else stays a conflict, as it was.
     private func joinIntoCopy(_ path: String, git: any GitClient) async throws(AgentFileTree.Failure) {
         let base = direction == .toBase ? target : source
-        let copyState = AgentFileTree.state(of: path, in: copy)
-        let baseState = AgentFileTree.state(of: path, in: base)
+        let copyState = tree.state(of: path, in: copy)
+        let baseState = tree.state(of: path, in: base)
         guard let copyState, let baseState, case .file = copyState.kind, case .file = baseState.kind,
             copyState.isText, baseState.isText, let mode = AgentFileTree.mode(of: path, in: copy)
         else { throw .changedMeanwhile }
-        let staged = try AgentFileTree.stage(path, from: base, expecting: baseState, into: staging, copy: copyFile)
+        let staged = try tree.stage(path, from: base, expecting: baseState, into: staging, copy: copyFile)
         guard case .file(let stagedFile, _) = staged,
             let theirs = FileManager.default.contents(atPath: stagedFile.path(percentEncoded: false)),
             let ours = AgentFileTree.contents(of: path, in: copy)
@@ -1091,8 +1100,8 @@ private struct Pass {
         } catch {
             throw .io(FileFailure.text(of: error))
         }
-        try AgentFileTree.put(.data(joined, mode: mode), at: path, in: copy, expecting: .state(copyState), copy: copyFile)
-        try AgentFileTree.put(staged, at: path, in: snapshot, expecting: .anything, copy: copyFile)
+        try tree.put(.data(joined, mode: mode), at: path, in: copy, expecting: .state(copyState), copy: copyFile)
+        try tree.put(staged, at: path, in: snapshot, expecting: .anything, copy: copyFile)
     }
 
     /// The carry's result; the record's conflicts become those still open.
@@ -1162,7 +1171,7 @@ private struct Pass {
     /// one the write takes. A file grown past ``AgentFileSet/textLimit`` is checked too: it would go whole.
     private func bringsMarkers(_ path: String, source new: AgentFileState?) -> Bool {
         guard direction == .toBase, marked.contains(path), let new, case .file = new.kind,
-            case .file(let staged, _)? = try? AgentFileTree.stage(path, from: source, expecting: new, into: staging, copy: copyFile)
+            case .file(let staged, _)? = try? tree.stage(path, from: source, expecting: new, into: staging, copy: copyFile)
         else { return false }
         let file = staged.path(percentEncoded: false)
         defer { unlink(file) }
@@ -1175,9 +1184,9 @@ private struct Pass {
     private func copyOver(_ path: String, source new: AgentFileState?, target: AgentFileTree.Expectation?)
         throws(AgentFileTree.Failure)
     {
-        let content = try AgentFileTree.stage(path, from: source, expecting: new, into: staging, copy: copyFile)
-        if let target { try AgentFileTree.put(content, at: path, in: self.target, expecting: target, copy: copyFile) }
-        try AgentFileTree.put(content, at: path, in: snapshot, expecting: .anything, copy: copyFile)
+        let content = try tree.stage(path, from: source, expecting: new, into: staging, copy: copyFile)
+        if let target { try tree.put(content, at: path, in: self.target, expecting: target, copy: copyFile) }
+        try tree.put(content, at: path, in: snapshot, expecting: .anything, copy: copyFile)
     }
 
     /// Joins both sides' line changes of a text file into the target's; false when they overlap.
@@ -1191,7 +1200,7 @@ private struct Pass {
         guard let there, case .file = there.kind, let mode = AgentFileTree.mode(of: path, in: target) else {
             return false
         }
-        let staged = try AgentFileTree.stage(path, from: source, expecting: new, into: staging, copy: copyFile)
+        let staged = try tree.stage(path, from: source, expecting: new, into: staging, copy: copyFile)
         guard case .file(let stagedFile, _) = staged,
             let theirs = FileManager.default.contents(atPath: stagedFile.path(percentEncoded: false)),
             let ours = AgentFileTree.contents(of: path, in: target)
@@ -1208,8 +1217,8 @@ private struct Pass {
             throw .io(FileFailure.text(of: error))
         }
         guard let joined else { return false }
-        try AgentFileTree.put(.data(joined, mode: mode), at: path, in: target, expecting: .state(there), copy: copyFile)
-        try AgentFileTree.put(staged, at: path, in: snapshot, expecting: .anything, copy: copyFile)
+        try tree.put(.data(joined, mode: mode), at: path, in: target, expecting: .state(there), copy: copyFile)
+        try tree.put(staged, at: path, in: snapshot, expecting: .anything, copy: copyFile)
         return true
     }
 

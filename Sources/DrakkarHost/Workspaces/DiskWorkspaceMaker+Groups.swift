@@ -345,7 +345,7 @@ extension DiskWorkspaceMaker {
         let copied = await copier.copy(paths: fresh + copies.copiedInside, from: root, to: folder, progress: nil)
         failures += copied.failures
         do {
-            try RootCopyNotes.note(fresh, in: folder)
+            try RootCopyNotes.note(fresh, in: folder, sha256: platform.sha256)
         } catch {
             // Unnoted, the copies count as edited: Delete leaves them in the folder.
             failures.append(FailedCopy(path: PlainRootCopies.notesName, reason: FileFailure.text(of: error)))
