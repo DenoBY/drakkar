@@ -36,7 +36,12 @@ struct FreshHome: Sendable {
     }
     /// The host's folder.
     var hostFolder: String { path + "/.drakkar-host" }
-    var runFolder: String { hostFolder + "/run" }
+    /// This machine's folder, as a shell word: its name is the machine's key, which only the host knows.
+    var machineFolder: String { "\"$(echo '\(hostFolder)'/machines/*)\"" }
+    /// This machine's run folder, as a shell word.
+    var runFolder: String { "\"$(echo '\(hostFolder)'/machines/*)/run\"" }
+    /// The hook endpoint, as a shell word.
+    var hooksFile: String { "\"$(echo '\(hostFolder)'/machines/*)/state/hooks.json\"" }
 
     /// Runs a shell command line in this home.
     func run(_ line: String) async throws -> ProgramResult {
@@ -101,11 +106,12 @@ struct FreshHome: Sendable {
         return bin + "/drakkar-host"
     }
 
-    /// The pids of this home's processes whose program is `program` and whose first argument is `command`.
-    func processes(of program: String, running command: String) async throws -> [Int32] {
+    /// The pids of this home's processes whose program is `program`, any when `nil`, and whose first argument is
+    /// `command`.
+    func processes(of program: String?, running command: String) async throws -> [Int32] {
         let line = """
             for p in /proc/[0-9]*; do \
-            [ "$(readlink "$p/exe")" = '\(program)' ] || continue; \
+            [ -z '\(program ?? "")' ] || [ "$(readlink "$p/exe")" = '\(program ?? "")' ] || continue; \
             [ "$(tr '\\000' '\\n' <"$p/cmdline" | sed -n 2p)" = '\(command)' ] || continue; \
             tr '\\000' '\\n' <"$p/environ" | grep -qx 'HOME=\(path)' && echo "${p#/proc/}"; \
             done; true
@@ -113,17 +119,17 @@ struct FreshHome: Sendable {
         return try await run(line).output.split(separator: "\n").compactMap { Int32($0) }
     }
 
-    /// Starts `session <id> -- sleep 600` of `program` in the background, as the daemon's sessions run.
+    /// Starts `session <id> -- sleep 600` of `program` with `--detach`, as the daemon starts its sessions.
     ///
     /// - Returns: The session's pid, once its socket is there.
     func startSession(_ id: String, program: String) async throws -> Int32 {
-        let line = "nohup '\(program)' session \(id) -- sleep 600 >/dev/null 2>&1 & echo $!"
-        guard let pid = Int32(try await run(line).output.trimmingCharacters(in: .whitespacesAndNewlines)) else {
-            throw FixtureError(description: "The session \(id) did not start.")
-        }
+        let started = try await run("'\(program)' session \(id) --detach -- sleep 600")
+        guard started.status == 0 else { throw FixtureError(description: "No session \(id): \(started.errors)") }
         let socket = "\(runFolder)/sessions/\(id).sock"
-        let listening = await eventually { (try? await run("test -S '\(socket)'"))?.status == 0 }
-        guard listening else { throw FixtureError(description: "The session \(id) does not listen.") }
+        let listening = await eventually { (try? await run("test -S \(socket)"))?.status == 0 }
+        guard listening, let pid = try await processes(of: program, running: "session").first else {
+            throw FixtureError(description: "The session \(id) does not listen.")
+        }
         return pid
     }
 
@@ -133,9 +139,11 @@ struct FreshHome: Sendable {
         return !state.isEmpty && !state.hasPrefix("Z")
     }
 
-    /// Stops the home's daemon and removes the home.
+    /// Stops the home's daemon, and any other the test left, and removes the home.
     func remove() async {
         try? await shutDown()
+        let left = (try? await processes(of: nil, running: "daemon")) ?? []
+        if !left.isEmpty { _ = try? await machine.run("kill -TERM \(left.map(String.init).joined(separator: " "))") }
         _ = try? await machine.run("rm -rf '\(path)'")
     }
 }

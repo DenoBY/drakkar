@@ -12,8 +12,12 @@ struct SystemdUnitTests {
 
     @Test func folderIsQuotedForExecStart() throws {
         let unit = try #require(SystemdUnit.template(hostFolder: "/home/a b/100%/$x\"y\\z/.drakkar-host"))
-        #expect(unit.contains("ExecStart=\"/home/a b/100%%/$$x\\\"y\\\\z/.drakkar-host/bin/%I/drakkar-host\" daemon\n"))
-        #expect(unit.contains("KillMode=process\n"))
+        #expect(
+            unit.contains(
+                "ExecStart=\"/home/a b/100%%/$$x\\\"y\\\\z/.drakkar-host/bin/%I/drakkar-host\" daemon --replace\n"
+            )
+        )
+        #expect(unit.contains("KillMode=mixed\n"))
         #expect(SystemdUnit.template(hostFolder: "/home/a\nb") == nil)
     }
 }

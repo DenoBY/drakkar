@@ -123,7 +123,7 @@ struct FixtureError: Error, CustomStringConvertible {
     let description: String
 }
 
-private enum LinuxFixture {
+enum LinuxFixture {
     static let hostID = HostID(rawValue: UUID().uuidString.lowercased())
 
     /// The build `drakkar-host version` reports.
@@ -246,15 +246,28 @@ private enum LinuxFixture {
         ///
         /// `Scripts/build_host.sh` rebuilds only what changed, and stamps the build with the commit, so the
         /// binary never lags behind the sources under test.
-        private static func hostProgram() async throws -> URL {
+        static func hostProgram() async throws -> URL {
             if let given = givenProgram { return URL(filePath: given) }
+            return try await buildHost(environment: [:], into: Docker.repository.appending(path: "build/host"))
+        }
+
+        /// Builds this checkout's binary with `Scripts/build_host.sh`.
+        ///
+        /// - Parameters:
+        ///   - environment: What the script takes besides this process's environment, such as `DRAKKAR_HOST_BUILD`.
+        ///   - folder: Where the binary goes.
+        /// - Returns: The binary.
+        /// - Throws: `FixtureError` when the build fails.
+        static func buildHost(environment: [String: String], into folder: URL) async throws -> URL {
             let script = Docker.repository.appending(path: "Scripts/build_host.sh").path
-            let result = try await runToEnd([script, Docker.arch], environment: Docker.environment)
+            let given = Docker.environment.merging(environment) { _, new in new }
+                .merging(["DRAKKAR_HOST_OUT": folder.path]) { _, new in new }
+            let result = try await runToEnd([script, Docker.arch], environment: given)
             guard result.status == 0 else {
                 let tail = (result.output + result.errors).split(separator: "\n").suffix(20).joined(separator: "\n")
                 throw FixtureError(description: "Scripts/build_host.sh \(Docker.arch) failed:\n\(tail)")
             }
-            return Docker.repository.appending(path: "build/host/drakkar-host-\(Docker.arch)")
+            return folder.appending(path: "drakkar-host-\(Docker.arch)")
         }
 
         private static func machine(

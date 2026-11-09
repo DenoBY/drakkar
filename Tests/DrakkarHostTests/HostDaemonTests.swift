@@ -20,7 +20,7 @@ extension HostSuites {
                 let second = try await home.handshake()
                 #expect(second.runId == first.runId, "\(machine)")
                 #expect(second.hostId == first.hostId, "\(machine)")
-                let modes = try await home.run("stat -c %a '\(home.runFolder)' '\(home.runFolder)/daemon.sock'")
+                let modes = try await home.run("stat -c %a \(home.runFolder) \(home.runFolder)/daemon.sock")
                 #expect(modes.output.split(separator: "\n") == ["700", "600"], "\(machine)")
                 try await home.shutDown()
                 let stopped = await eventually {
@@ -58,7 +58,7 @@ extension HostSuites {
                 let new = try await home.install(as: "new")
                 let before = try await home.handshake(program: old)
                 let session = try await home.startSession("handover", program: old)
-                let hooks = try await home.run("cat '\(home.hostFolder)/state/hooks.json'").output
+                let hooks = try await home.run("cat \(home.hooksFile)").output
                 // The old version looks installed long ago: the cleanup would take it if nothing ran from it.
                 _ = try await home.run("touch -t 200001010000 '\(home.hostFolder)/bin/old'")
 
@@ -78,7 +78,7 @@ extension HostSuites {
                 // The old version still runs the session.
                 #expect(try await home.run("test -x '\(old)'").status == 0, "\(machine)")
                 // The same port and token: agents keep reporting to the new daemon.
-                #expect(try await home.run("cat '\(home.hostFolder)/state/hooks.json'").output == hooks, "\(machine)")
+                #expect(try await home.run("cat \(home.hooksFile)").output == hooks, "\(machine)")
                 let endpoint = try JSONDecoder().decode(Endpoint.self, from: Data(hooks.utf8))
                 if try await home.run("command -v curl").status == 0 {
                     #expect(try await home.hookStatus(endpoint, token: endpoint.token) == "404", "\(machine)")
@@ -106,7 +106,7 @@ extension HostSuites {
                 #expect(daemons.count == 1, "\(machine)")
                 _ = try await home.run("kill -TERM \(daemons.map(String.init).joined(separator: " "))")
                 let gone = await eventually {
-                    (try? await home.run("test -e '\(home.runFolder)/daemon.sock'"))?.status == 1
+                    (try? await home.run("test -e \(home.runFolder)/daemon.sock"))?.status == 1
                 }
                 #expect(gone, "\(machine)")
                 #expect(try await home.isRunning(session), "\(machine)")
@@ -141,40 +141,119 @@ extension HostSuites {
                 let home = FreshHome(on: machine)
                 let build = machine.identity.build
                 let program = try await home.install(as: build)
-                let escaped = build.replacingOccurrences(of: "+", with: "\\x2b")
                 let units = "\(home.path)/.config/systemd/user"
                 // An older build's instance, enabled before: only one build starts with the machine.
                 _ = try await home.run(
                     "mkdir -p '\(units)/default.target.wants' && ln -s ../drakkar-host@.service "
-                        + "'\(units)/default.target.wants/drakkar-host@older.service' && mkdir -p '\(home.path)/fake' && "
-                        + "cat >'\(home.path)/fake/systemctl' <<'EOF'\n\(Self.fakeSystemctl)EOF\n"
-                        + "cat >'\(home.path)/fake/loginctl' <<'EOF'\n\(Self.fakeLoginctl)EOF\n"
-                        + "chmod +x '\(home.path)/fake/systemctl' '\(home.path)/fake/loginctl'"
+                        + "'\(units)/default.target.wants/drakkar-host@older.service'"
                 )
-                let systemd = home.withPrograms(in: "\(home.path)/fake")
-                let first = try await systemd.handshake(program: program)
-                let second = try await systemd.handshake(program: program)
-                #expect(second.runId == first.runId, "\(machine)")
+                let systemd = try await home.withFakeSystemd()
+                _ = try await systemd.handshake(program: program)
                 let calls = try await home.run("cat '\(home.path)/calls'").output.split(separator: "\n")
                 #expect(
                     calls == [
                         "systemctl --user show-environment", "systemctl --user daemon-reload",
-                        "systemctl --user enable --now drakkar-host@\(escaped).service",
+                        "systemctl --user enable --now \(Self.instance(build))",
                         "systemctl --user disable drakkar-host@older.service",
                         "loginctl --no-ask-password enable-linger",
-                        // The second proxy finds the daemon and starts nothing.
                     ],
                     "\(machine)"
                 )
                 let unit = try await home.run("cat '\(units)/drakkar-host@.service'").output
                 let lines = Set(unit.split(separator: "\n").map(String.init))
-                #expect(lines.contains("ExecStart=\"\(home.hostFolder)/bin/%I/drakkar-host\" daemon"), "\(machine)")
-                #expect(lines.contains("KillMode=process"), "\(machine)")
+                let execStart = "ExecStart=\"\(home.hostFolder)/bin/%I/drakkar-host\" daemon --replace"
+                #expect(lines.contains(execStart), "\(machine)")
+                #expect(lines.contains("KillMode=mixed"), "\(machine)")
                 #expect(lines.contains("Restart=on-failure"), "\(machine)")
                 #expect(lines.contains("WantedBy=default.target"), "\(machine)")
-                try await systemd.shutDown()
                 await home.remove()
             }
+        }
+
+        @Test func daemonStartedInTheBackgroundMovesUnderSystemdWhenItAnswers() async throws {
+            for machine in try LinuxMachines.require() {
+                let home = FreshHome(on: machine)
+                let build = machine.identity.build
+                let program = try await home.install(as: build)
+                // No systemd yet: the daemon starts in the background.
+                let background = try await home.handshake(program: program)
+                let systemd = try await home.withFakeSystemd()
+                // The proxy goes on with the running daemon, and has the unit take over.
+                #expect(try await systemd.handshake(program: program).runId == background.runId, "\(machine)")
+                let calls = try await home.run("cat '\(home.path)/calls'").output
+                #expect(calls.contains("systemctl --user enable --now \(Self.instance(build))"), "\(machine)")
+                var after: InitializeResult?
+                _ = await eventually {
+                    after = try? await home.handshake(program: program)
+                    return after.map { $0.runId != background.runId } ?? false
+                }
+                #expect(after?.hostId == background.hostId, "\(machine)")
+                // The daemon now is the unit's, which takes over from its own build.
+                let daemons = try await home.processes(of: program, running: "daemon")
+                let arguments = try await home.run("tr '\\000' ' ' </proc/\(daemons.first ?? 0)/cmdline").output
+                #expect(daemons.count == 1 && arguments.hasSuffix("daemon --replace "), "\(machine) \(arguments)")
+                await home.remove()
+            }
+        }
+
+        @Test func sessionStartsInAScopeOfItsOwnUnderSystemd() async throws {
+            for machine in try LinuxMachines.require() {
+                let home = FreshHome(on: machine)
+                let systemd = try await home.withFakeSystemd()
+                let session = try await systemd.startSession("scoped", program: machine.hostProgram)
+                let calls = try await home.run("cat '\(home.path)/calls'").output.split(separator: "\n")
+                let run =
+                    "systemd-run --user --scope --collect --unit=drakkar-session-scoped -- "
+                    + "\(machine.hostProgram) session scoped -- sleep 600"
+                #expect(calls.contains { $0 == run }, "\(machine) \(calls)")
+                _ = try await home.run("kill \(session)")
+                await home.remove()
+            }
+        }
+
+        @Test func sessionWithoutSystemdStartsOnItsOwnAndSaysWhy() async throws {
+            for machine in try LinuxMachines.require() {
+                let home = FreshHome(on: machine)
+                let session = try await home.startSession("plain", program: machine.hostProgram)
+                let log = try await home.run("cat '\(home.hostFolder)/logs/drakkar-host.log'").output
+                #expect(log.contains("Session plain starts without a scope of its own"), "\(machine)")
+                #expect(try await home.isRunning(session), "\(machine)")
+                _ = try await home.run("kill \(session)")
+                await home.remove()
+            }
+        }
+
+        @Test func sharedHomeKeepsEachMachinesFolderAndTheVersionsAnotherMachineRuns() async throws {
+            for machine in try LinuxMachines.require() {
+                let home = FreshHome(on: machine)
+                let current = try await home.install(as: "current")
+                _ = try await home.install(as: "foreign", old: true)
+                _ = try await home.install(as: "stale", old: true)
+                // Another machine that shares the home: its own folder, a fresh mark and one a day old.
+                let other = "\(home.hostFolder)/machines/0ther000"
+                let marks = "\(home.hostFolder)/marks"
+                _ = try await home.run(
+                    "mkdir -p -m 700 '\(other)/run' '\(marks)' && touch '\(other)/run/daemon.sock' "
+                        + "'\(marks)/foreign@0ther000' && touch -t 200001010000 '\(marks)/stale@0ther000'"
+                )
+                // The daemon marks its versions and removes the rest before it answers.
+                _ = try await home.handshake(program: current)
+                let bin = try await home.run("ls '\(home.hostFolder)/bin'").output.split(separator: "\n")
+                #expect(bin == ["current", "foreign"], "\(machine)")
+                let machines = try await home.run("ls '\(home.hostFolder)/machines'").output.split(separator: "\n")
+                let key = try #require(machines.first { $0 != "0ther000" }, "\(machine)")
+                #expect(machines.count == 2, "\(machine)")
+                let kept = try await home.run("ls '\(marks)'").output.split(separator: "\n")
+                #expect(kept == ["current@\(key)", "foreign@0ther000"], "\(machine)")
+                // The other machine's socket is its own: this daemon has its own.
+                #expect(try await home.run("test -f '\(other)/run/daemon.sock'").status == 0, "\(machine)")
+                await home.remove()
+            }
+        }
+
+        /// The unit instance of a build.
+        static func instance(_ build: String) -> String {
+            "drakkar-host@\(build.replacingOccurrences(of: "+", with: "\\x2b")).service"
         }
 
         /// A `systemctl` with a user manager that answers: it logs its calls and starts an instance's daemon as
@@ -185,10 +264,21 @@ extension HostSuites {
             [ "$2" = enable ] || exit 0
             instance=${4#drakkar-host@}
             build=$(printf '%s' "${instance%.service}" | sed 's/\\x2b/+/g')
-            exec_start=$(sed -n 's/^ExecStart=//p' "$HOME/.config/systemd/user/drakkar-host@.service" | sed "s/%I/$build/")
+            unit="$HOME/.config/systemd/user/drakkar-host@.service"
+            exec_start=$(sed -n 's/^ExecStart=//p' "$unit" | sed "s/%I/$build/")
             eval "set -- $exec_start"
             nohup "$@" </dev/null >/dev/null 2>&1 &
             mkdir -p "$HOME/.config/systemd/user/default.target.wants"
+
+            """#
+
+        /// A `systemd-run` that logs its calls and runs the command after `--` in place of a scope.
+        static let fakeSystemdRun = #"""
+            #!/bin/sh
+            echo "systemd-run $*" >>"$HOME/calls"
+            while [ "$1" != -- ]; do shift; done
+            shift
+            exec "$@"
 
             """#
 
@@ -208,6 +298,20 @@ extension HostSuites {
 }
 
 extension FreshHome {
+    /// The same home with fake `systemctl`, `loginctl` and `systemd-run` first on `PATH`, which log their calls to
+    /// `calls` in the home.
+    func withFakeSystemd() async throws -> FreshHome {
+        let fakes = "\(path)/fake"
+        let tests = HostSuites.HostDaemonTests.self
+        let line =
+            "mkdir -p '\(fakes)' && cat >'\(fakes)/systemctl' <<'EOF'\n\(tests.fakeSystemctl)EOF\n"
+            + "cat >'\(fakes)/loginctl' <<'EOF'\n\(tests.fakeLoginctl)EOF\n"
+            + "cat >'\(fakes)/systemd-run' <<'EOF'\n\(tests.fakeSystemdRun)EOF\n"
+            + "chmod +x '\(fakes)/systemctl' '\(fakes)/loginctl' '\(fakes)/systemd-run'"
+        guard try await run(line).status == 0 else { throw FixtureError(description: "No fake systemd.") }
+        return withPrograms(in: fakes)
+    }
+
     /// The HTTP status the hook endpoint answers a request with `token`.
     func hookStatus(_ endpoint: HostSuites.HostDaemonTests.Endpoint, token: String) async throws -> String {
         try await run(

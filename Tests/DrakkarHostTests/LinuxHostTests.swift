@@ -66,10 +66,11 @@ extension HostSuites {
                 #expect(first.hostId == second.hostId, "\(machine)")
                 #expect(first.hostId != machine.identity.hostId, "\(machine)")
                 let modes = try await home.run(
-                    "cd \(home.hostFolder) && stat -c %a . state state/host-id state/hooks.json logs "
-                        + "logs/drakkar-host.log run run/daemon.sock run/sessions"
+                    "cd \(home.hostFolder) && m=$(echo machines/*) && stat -c %a . state state/host-id logs "
+                        + "logs/drakkar-host.log machines $m $m/state $m/state/hooks.json $m/run $m/run/daemon.sock "
+                        + "$m/run/sessions"
                 )
-                let expected = ["700", "700", "600", "600", "700", "600", "700", "600", "700"]
+                let expected = ["700", "700", "600", "700", "600", "700", "700", "700", "600", "700", "600", "700"]
                 #expect(modes.output.split(separator: "\n").map(String.init) == expected, "\(machine)")
                 await home.remove()
             }
