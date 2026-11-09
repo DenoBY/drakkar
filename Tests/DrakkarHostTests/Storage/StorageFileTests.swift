@@ -172,6 +172,37 @@ struct StorageFileTests {
         #expect(try disk.text(in: "review-notes") == newer)
     }
 
+    @Test("A broken preferences file is set aside; one of a newer build, of another shape too, is not written over")
+    func brokenAndNewerPreferences() async throws {
+        let file = { (disk: Disk) in
+            try? FileManager.default.createDirectory(at: disk.folder, withIntermediateDirectories: true)
+            return disk.folder.appending(path: "project-preferences.json")
+        }
+        let text = { (disk: Disk) in
+            FileManager.default.contents(atPath: file(disk).path(percentEncoded: false)).flatMap {
+                String(bytes: $0, encoding: .utf8)
+            }
+        }
+        let broken = try await Disk()
+        defer { broken.remove() }
+        try Data("{ not json".utf8).write(to: file(broken))
+        #expect(await broken.preferences.load()?.isEmpty == true)
+        let aside = broken.folder.appending(path: "project-preferences.broken.json")
+        #expect(FileManager.default.fileExists(atPath: aside.path(percentEncoded: false)))
+
+        let newer = try await Disk()
+        defer { newer.remove() }
+        let shape = #"{"version": 99, "projectPreferences": {"by": "root"}}"#
+        try Data(shape.utf8).write(to: file(newer))
+        let preferences = newer.preferences
+        #expect(await preferences.load()?.isEmpty == true)
+        var entry = ProjectPreferences(root: URL(filePath: "/projects/sundial", directoryHint: .isDirectory))
+        entry.lastBranchType = "fix"
+        preferences.keep(entry, previous: ProjectPreferences(root: entry.root))
+        await preferences.flush()
+        #expect(text(newer) == shape)
+    }
+
     @Test("Settings kept under a link to a project's folder and under its real path are the one project's entry")
     func preferencesOfOneFolderUnderTwoPaths() async throws {
         let disk = try await Disk()

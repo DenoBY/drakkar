@@ -71,19 +71,25 @@ package actor PreferencesFile: PreferencesBacking {
             keepsFile = true
             return []
         }
-        guard let version = StoredFile.version(of: data),
-            let content = try? JSONDecoder().decode(Content.self, from: data)
-        else {
-            log.error("Project preferences file is broken; set aside")
-            if !StoredFile.setAside(file) { keepsFile = true }
-            return []
-        }
+        guard let version = StoredFile.version(of: data) else { return setAside(file) }
+        // Reading a newer layout could drop what this version does not know, and the next write would erase it
+        // for the newer Drakkar too.
         guard version <= Self.currentVersion else {
             log.error("Project preferences come from a newer Drakkar (version \(version)); left as they are")
             keepsFile = true
             return []
         }
+        guard let content = try? JSONDecoder().decode(Content.self, from: data) else { return setAside(file) }
         return content.projectPreferences
+    }
+
+    /// Moves a broken file aside, or keeps it in place when it cannot be moved.
+    ///
+    /// - Returns: No entries: the projects start empty.
+    private func setAside(_ file: URL) -> [ProjectPreferences] {
+        log.error("Project preferences file is broken; set aside")
+        if !StoredFile.setAside(file) { keepsFile = true }
+        return []
     }
 
     package func savePreferences(_ entries: [ProjectPreferences]) {
