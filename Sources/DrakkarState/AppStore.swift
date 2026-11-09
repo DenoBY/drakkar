@@ -842,11 +842,11 @@ package final class AppStore {
     func adoptAgentRecords(_ records: [AgentRecord]) {
         for record in records {
             guard let agentID = record.agentID, let agent = runningAgent(agentID) else { continue }
-            if let usage = record.usage { noteUsage(usage, ofAgent: agentID) }
             let pane = agent.pane
-            guard pane.exit == nil, pane.sessionID == record.sessionID, let status = record.status,
-                pane.status != status
-            else { continue }
+            // A record of the pane's last session, or of an agent that exited since, is not this one's.
+            guard pane.exit == nil, pane.sessionID == record.sessionID else { continue }
+            if let usage = record.usage { noteUsage(usage, ofAgent: agentID) }
+            guard let status = record.status, pane.status != status else { continue }
             let before = pane.displayStatus
             pane.status = status
             statusChanged(of: agent, from: before)

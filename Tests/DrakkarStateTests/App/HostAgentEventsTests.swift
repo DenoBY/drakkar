@@ -91,9 +91,16 @@ struct HostAgentEventsTests {
         #expect(pane.status == .needsYou)
         #expect(pane.usage?.model == "Opus")
         harness.store.adoptAgentRecords([
-            AgentRecord(agentID: pane.agentID, sessionID: "an-old-session", status: .working, usage: nil, at: at)
+            AgentRecord(
+                agentID: pane.agentID,
+                sessionID: "an-old-session",
+                status: .working,
+                usage: AgentUsage(model: "Haiku"),
+                at: at
+            )
         ])
         #expect(pane.status == .needsYou)
+        #expect(pane.usage?.model == "Opus")
     }
 
     /// The agents the engine keeps, as a new client's snapshot of the `agents` topic gives them.
