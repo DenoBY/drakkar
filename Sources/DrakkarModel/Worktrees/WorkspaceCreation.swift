@@ -117,6 +117,13 @@ package struct CopyProgress: Sendable, Hashable, Codable {
     }
 }
 
+/// A call to a machine that failed for the machine, not for what was asked: its host was not reached, or its answer
+/// did not come.
+package protocol MachineCallFailure: Error {
+    /// True when the call never reached the machine, which then did nothing.
+    var notReached: Bool { get }
+}
+
 /// Why a workspace operation failed.
 package enum WorktreeError: Error, Sendable, Hashable, Codable {
     /// The project has no commits, so a worktree has nothing to check out.

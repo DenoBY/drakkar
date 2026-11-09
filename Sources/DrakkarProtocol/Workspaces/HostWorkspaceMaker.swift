@@ -76,7 +76,12 @@ package struct HostWorkspaceMaker: WorkspaceMaker {
     package func addGroupProject(_ project: GroupProjectOptions, to group: WorkspaceGroup, place: Int) async throws
         -> PreparedWorkspace
     {
-        try await streamed(.addGroupProject(project: project, group: group, place: place), as: PreparedWorkspace.self)
+        do {
+            let call = WorkspaceCall.addGroupProject(project: project, group: group, place: place)
+            return try await streamed(call, as: PreparedWorkspace.self)
+        } catch let error as HostError {
+            throw WorktreeError.host(error)
+        }
     }
 
     package func assignPorts(to worktrees: [URL], in project: URL, layout: WorktreeLayout) async -> [URL: PortBlock] {
@@ -280,11 +285,16 @@ extension WorktreeError {
     ///
     /// - Parameter error: Why the answer did not come.
     package static func host(_ error: HostError) -> WorktreeError {
-        let notReached: Bool =
-            switch error {
-            case .offline, .versionMismatch, .unauthorized: true
-            default: false
-            }
-        return .unanswered(mayHaveRun: !notReached)
+        .unanswered(mayHaveRun: !error.notReached)
+    }
+}
+
+extension HostError: MachineCallFailure {
+    /// Not connected, or a host that does not take the call: it never ran.
+    package var notReached: Bool {
+        switch self {
+        case .offline, .versionMismatch, .unauthorized: true
+        default: false
+        }
     }
 }

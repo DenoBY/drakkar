@@ -47,7 +47,7 @@ extension HostWorkspaceMaker: WorkspaceRemover {
             return try await streamed(.restore(trashed: trashed), as: [RestoreFailure].self)
         } catch {
             let reason = Self.unanswered(error)
-            let notReached = Self.notReached(error)
+            let notReached = (error as? HostError)?.notReached ?? false
             return trashed.map { RestoreFailure(record: $0, reason: reason, notReached: notReached) }
         }
     }
@@ -121,14 +121,6 @@ extension HostWorkspaceMaker: WorkspaceRemover {
         }
         switch outcome {
         case .done(let answer): return answer
-        }
-    }
-
-    /// Whether `error` tells that the call never reached the host, which then did nothing.
-    private static func notReached(_ error: any Error) -> Bool {
-        switch error {
-        case HostError.offline, HostError.versionMismatch, HostError.unauthorized: true
-        default: false
         }
     }
 

@@ -87,7 +87,7 @@ package struct GitWorktreeManager: WorktreeManager {
         guard try await gitCall({ try await git.hasCommits(in: project) }) else {
             throw WorktreeError.needsFirstCommit
         }
-        try await excludeWorkspaceFolders(of: project, layout: layout)
+        try await gitCall { try await excludeWorkspaceFolders(of: project, layout: layout) }
         let prepared = try await maker.create(options, in: project, layout: layout, preferences: preferences) { event in
             switch event {
             case .added(let workspace): reports.added?(workspace)
@@ -268,11 +268,15 @@ package struct GitWorktreeManager: WorktreeManager {
         }
     }
 
+    /// Runs `body`, its git failure as `WorktreeError.git` and a machine that did not answer as
+    /// `WorktreeError.unanswered`, not as git refusing.
     func gitCall<T>(_ body: () async throws -> T) async throws -> T {
         do {
             return try await body()
         } catch let error as GitError {
             throw WorktreeError.git(error)
+        } catch let error as any MachineCallFailure {
+            throw WorktreeError.unanswered(mayHaveRun: !error.notReached)
         }
     }
 

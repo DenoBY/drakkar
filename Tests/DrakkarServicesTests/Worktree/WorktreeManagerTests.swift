@@ -1,5 +1,6 @@
 import DrakkarCore
 import DrakkarModel
+import DrakkarProtocol
 import Foundation
 import Synchronization
 import Testing
@@ -1033,6 +1034,35 @@ struct WorktreeManagerTests {
         )
         #expect(created.setup == .couldNotStart(reason: "/nonexistent/drakkar-shell was not found."))
         #expect(FileManager.default.fileExists(atPath: created.workspace.path.path()))
+    }
+
+    @Test("New workspace on a machine that is not connected is no git refusal: it was not reached, nothing was made")
+    func createNotConnected() async throws {
+        let project = try await project()
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: "test",
+                client: ClientInfo(kind: .mac, id: "mac", name: "Mac"),
+                requiresExactBuild: true
+            )
+        )
+        let maker = HostWorkspaceMaker(client: client)
+        let offline = GitWorktreeManager(
+            git: HostGitClient(client: client),
+            workspaceSettings: HostWorkspaceSettings(client: client),
+            maker: maker,
+            scripts: maker,
+            remover: maker
+        )
+        await #expect(throws: WorktreeError.unanswered(mayHaveRun: false)) {
+            try await offline.create(
+                WorkspaceOptions(),
+                in: project.url,
+                layout: project.layout,
+                preferences: project.preferences,
+                progress: nil
+            )
+        }
     }
 
     @Test("A setup whose machine did not say how it went did not start: no copy failure, the agent waits for it")
