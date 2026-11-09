@@ -128,3 +128,14 @@ int drakkar_pidfd_open(pid_t pid, int *fd) {
   return ENOSYS;
 #endif
 }
+
+int drakkar_copy_file_range(int source, int destination) {
+  for (;;) {
+    ssize_t copied = copy_file_range(source, NULL, destination, NULL, (size_t)1 << 30, 0);
+    if (copied == 0) return 0;
+    if (copied < 0) {
+      if (errno == EINTR) continue;
+      return errno;
+    }
+  }
+}

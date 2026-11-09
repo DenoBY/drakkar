@@ -61,4 +61,11 @@ int drakkar_pty_resize(int controller, unsigned short cols, unsigned short rows)
 /// @return 0, or an errno: ESRCH when there is no such process, ENOSYS before Linux 5.3.
 int drakkar_pidfd_open(pid_t pid, int *fd);
 
+/// Copies what is left of the open file `source` into `destination`, both from their offsets, with
+/// copy_file_range: the kernel moves the bytes, or shares their blocks where the file system can (Btrfs, XFS).
+///
+/// @return 0, or an errno: EXDEV, ENOSYS, EINVAL, EOPNOTSUPP and the like mean this kernel or file system cannot
+///   copy the pair this way, and plain reads and writes still can, from the offsets this call left.
+int drakkar_copy_file_range(int source, int destination);
+
 #endif

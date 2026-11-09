@@ -1,3 +1,4 @@
+import CDrakkarPTY
 import DrakkarHost
 import DrakkarModel
 import DrakkarProtocol
@@ -38,6 +39,26 @@ package struct LinuxPlatform: HostPlatform {
 
     package func runningPrograms() -> Set<String>? {
         Set(VersionCleanup.runningPrograms())
+    }
+
+    /// Copies by the engine's walk (``FileTreeCopy``), each file's bytes by ``copyRange(_:_:)``.
+    package func copy(_ source: String, to destination: String, event: (FileCopyEvent) -> FileCopyStep) -> Int32? {
+        FileTreeCopy.copy(source, to: destination, event: event, contents: Self.copyRange)
+    }
+
+    /// Copies a file's bytes with `copy_file_range`, in the kernel and as shared blocks where the file system can;
+    /// a kernel or file system that cannot copy the pair this way gets the rest by reads and writes.
+    ///
+    /// - Returns: `nil`, or the `errno` that stopped the copy.
+    package static func copyRange(_ source: Int32, _ destination: Int32) -> Int32? {
+        switch drakkar_copy_file_range(source, destination) {
+        case 0:
+            nil
+        case EXDEV, ENOSYS, EINVAL, EOPNOTSUPP:
+            FileTreeCopy.readWrite(source, destination)
+        case let error:
+            error
+        }
     }
 
     /// The platform with the terminals of the daemon's sessions.
