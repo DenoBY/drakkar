@@ -46,13 +46,8 @@ extension HostSuites.HostConformanceTests {
             // This Linux machine's engine in the tests has no table of processes.
             guard case .linuxStdio = kind else { return }
         #endif
-        // A process the user left in the worktree, marked as an agent's are, outside the host's own processes: in a
-        // group of its own (`set -m`), which a runner that waits for its command's group does not wait for.
-        let started = try await fixture.disk.run(
-            ["sh", "-c", "set -m; DRAKKAR_TEST_MARK=1 sleep 120 </dev/null >/dev/null 2>&1 & echo $!"],
-            in: made.workspace.path
-        )
-        let pid = try #require(Int32(started.output.trimming(.whitespacesAndNewlines)))
+        // A process the user left in the worktree, marked as an agent's are, outside the host's own processes.
+        let pid = try await leftProcess(in: made.workspace.path, kind: kind, disk: fixture.disk)
         let busy = await worktrees.busyReasons(of: inventory.entries, own: .ignored)
         #expect(busy[entry.worktree.path]?.contains(.process(pid: pid, name: "sleep")) == true)
         #expect(await worktrees.runningProcesses(among: [pid, Int32.max]) == [pid])
@@ -65,5 +60,26 @@ extension HostSuites.HostConformanceTests {
         #expect(await worktrees.marked(among: [pid], carrying: "DRAKKAR_TEST_MARK", oneOf: ["1"]) == [pid])
         #expect(await worktrees.stop([pid], carrying: "DRAKKAR_TEST_MARK", oneOf: ["1"]).isEmpty)
         #expect(await worktrees.runningProcesses(among: [pid]).isEmpty)
+    }
+
+    /// Starts `sleep 120` in `folder` with `DRAKKAR_TEST_MARK=1`, apart from the host's own processes.
+    ///
+    /// A Linux machine that is this one starts it from the test: Foundation's `Process` on Linux leaves its pipes open
+    /// in the children, so a command whose background child outlives it never reads to its end.
+    private func leftProcess(in folder: URL, kind: HostKind, disk: any TestDisk) async throws -> Int32 {
+        if case .linuxStdio = kind, disk is LocalDisk {
+            let child = Process()
+            child.executableURL = URL(filePath: "/bin/sleep")
+            child.arguments = ["120"]
+            child.currentDirectoryURL = folder
+            child.environment = ProcessInfo.processInfo.environment.merging(["DRAKKAR_TEST_MARK": "1"]) { $1 }
+            try child.run()
+            return child.processIdentifier
+        }
+        let started = try await disk.run(
+            ["sh", "-c", "DRAKKAR_TEST_MARK=1 nohup sleep 120 </dev/null >/dev/null 2>&1 & echo $!"],
+            in: folder
+        )
+        return try #require(Int32(started.output.trimming(.whitespacesAndNewlines)))
     }
 }
