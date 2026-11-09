@@ -237,7 +237,7 @@ struct GroupFinishTests {
     func carriesRootSyncedFolder() async throws {
         let setup = try await setup(rootFiles: ["notes/todo.md": "todo\n"], rootSync: ["notes"])
         let notes = setup.model.path.appending(path: "notes")
-        #expect(!RootFileLinks.isLink("notes", in: setup.model.path, root: setup.disk.repo("ivroshe")))
+        #expect(!RootLink.isLink("notes", in: setup.model.path, root: setup.disk.repo("ivroshe")))
         try Data("todo\nand the workspace's\n".utf8).write(to: notes.appending(path: "todo.md"))
         try Data("new\n".utf8).write(to: notes.appending(path: "new.md"))
         let root = setup.disk.repo("ivroshe").appending(path: "notes")

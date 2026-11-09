@@ -467,6 +467,18 @@ package protocol WorkspaceMaker: Sendable {
     func provideRootFiles(_ root: URL, into folder: URL, leaving: [URL], preferences: ProjectPreferences) async
         -> [FailedCopy]
 
+    /// Returns the lines of a copy list a folder of several repositories without git would refuse: those naming a
+    /// path below the first level of an entry its workspaces link; none when the folder cannot be read.
+    ///
+    /// - Parameters:
+    ///   - root: The folder.
+    ///   - projects: Its projects, never linked.
+    ///   - copy: The copied lines of the list to check.
+    ///   - sync: Its synced lines.
+    ///   - removedPresets: The presets it removed.
+    func refusedRootCopies(of root: URL, projects: [URL], copy: [String], sync: [String], removedPresets: [String])
+        async -> [String]
+
     /// Links into the folder of a workspace of several repositories each entry of the root no project holds and it
     /// does not take as its own.
     ///

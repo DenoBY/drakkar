@@ -391,6 +391,10 @@ package protocol WorktreeManager: Sendable {
         preferences: ProjectPreferences
     ) async throws -> [FailedCopy]
 
+    /// Returns the lines of a copy list the folder of several repositories `root`, without git, would refuse: those
+    /// naming a path below the first level of an entry its workspaces link; none when it cannot be read.
+    func refusedRootCopies(of root: URL, projects: [URL], settings: ProjectWorkspaceSettings) async -> [String]
+
     /// Removes the links to the files of `root` that ``linkRootFiles(_:into:leaving:preferences:)`` made in
     /// `folder`, and nothing else.
     ///
@@ -521,6 +525,11 @@ extension WorktreeManager {
         leaving: [URL],
         preferences: ProjectPreferences
     ) async throws -> [FailedCopy] { [] }
+
+    /// Refuses no line: for managers that make no workspace of several repositories.
+    package func refusedRootCopies(of root: URL, projects: [URL], settings: ProjectWorkspaceSettings) async
+        -> [String]
+    { [] }
 
     /// Has no links to remove: for managers that make no workspace of several repositories.
     package func unlinkRootFiles(_ root: URL, in folder: URL) async throws {}

@@ -735,7 +735,7 @@ struct GroupWorkspaceTests {
         for name in [".idea", "notes"] {
             #expect(Self.isOwnEntry(name, in: group.folder), "\(name) is not a copy of its own")
         }
-        #expect(RootFileLinks.isLink("compose.yml", in: group.folder, root: disk.repo("ivroshe")))
+        #expect(RootLink.isLink("compose.yml", in: group.folder, root: disk.repo("ivroshe")))
         let review = disk.center.store(for: root)
         let facts = try #require(try await review.groupDeleteFacts(of: try groupModel(in: root)))
         #expect(facts.keptFiles.isEmpty)
@@ -752,7 +752,7 @@ struct GroupWorkspaceTests {
         for name in [".idea", "notes"] {
             #expect(Self.isOwnEntry(name, in: group.folder), "\(name) is not a copy of its own after Undo")
         }
-        #expect(RootFileLinks.isLink("compose.yml", in: group.folder, root: disk.repo("ivroshe")))
+        #expect(RootLink.isLink("compose.yml", in: group.folder, root: disk.repo("ivroshe")))
         #expect(await disk.removals.unchangedRootCopies(in: group.folder) == [".idea"])
     }
 
@@ -836,7 +836,7 @@ struct GroupWorkspaceTests {
         #expect(!disk.exists(group.folder.appending(path: "root-setup.txt")))
         // Not copied, nor linked: an untracked file of the root is its own work. What git ignores is linked.
         #expect(!disk.exists(group.folder.appending(path: "notes.txt")))
-        #expect(RootFileLinks.isLink(".env", in: group.folder, root: disk.repo("shop")))
+        #expect(RootLink.isLink(".env", in: group.folder, root: disk.repo("shop")))
         await root.refreshGit()
         for member in root.members { await member.refreshGit() }
         let facts = try #require(try await disk.center.store(for: root).groupDeleteFacts(of: try groupModel(in: root)))

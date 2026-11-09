@@ -461,7 +461,7 @@ package enum WorktreeHooks {
             [ -e "$gl_entry" ] && [ ! -L "$gl_entry" ] || continue
             [ ! -e "$gl_entry/.git" ] && [ ! -L "$gl_entry/.git" ] || continue
             case $gl_name in
-              .DS_Store | '\#(DrakkarFolder.name)' | '\#(PlainWorkspaceNotes.name)') continue ;;
+              .DS_Store | '\#(DrakkarFolder.name)' | '\#(PlainRootCopies.notesName)') continue ;;
             esac
             [ ! -e "$path/$gl_name" ] && [ ! -L "$path/$gl_name" ] || continue
             ln -s "$gl_entry" "$path/$gl_name"

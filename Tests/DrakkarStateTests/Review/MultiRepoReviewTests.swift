@@ -259,7 +259,7 @@ struct MultiRepoReviewTests {
         let model = try await workspace(disk, root, ["api"], in: "shop")
         // Its untracked file is its own work; what it ignores is linked.
         #expect(!disk.exists(model.path.appending(path: "notes.txt")))
-        #expect(RootFileLinks.isLink(".env", in: model.path, root: disk.repo("shop")))
+        #expect(RootLink.isLink(".env", in: model.path, root: disk.repo("shop")))
         try disk.write("shared.txt", "api\n", in: model.path.appending(path: "api"))
         try disk.write("readme.md", "root\n", in: model.path)
         let review = disk.center.store(for: root)

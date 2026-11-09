@@ -750,7 +750,10 @@ extension ReviewStore {
     /// The root without git keeps them as copies in the folder, which no merge of git's carries; a root that
     /// is a repository has its own worktree there, carried as any.
     func carryGroupRootAgentFiles(of workspace: WorkspaceModel) async {
-        guard let project, PlainWorkspaceNotes.folder(of: workspace.path) != nil,
+        guard let project else { return }
+        let dotGit = workspace.path.appending(path: ".git", directoryHint: .notDirectory)
+        // A folder git holds carries with its own worktree; unknown without a connection, so nothing goes.
+        guard (try? await project.services.files.kind(of: dotGit)) == .some(nil),
             await project.services.agentFiles.record(of: workspace.path) != nil
         else { return }
         // Re-check after await: the workspace may have been deleted meanwhile.

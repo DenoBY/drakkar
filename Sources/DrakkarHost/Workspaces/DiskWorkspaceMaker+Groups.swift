@@ -377,6 +377,18 @@ extension DiskWorkspaceMaker {
         return RootLinks.link(names, of: root, into: folder)
     }
 
+    package func refusedRootCopies(
+        of root: URL,
+        projects: [URL],
+        copy: [String],
+        sync: [String],
+        removedPresets: [String]
+    ) async -> [String] {
+        let settings = ProjectWorkspaceSettings(copy: copy, sync: sync, removedPresets: removedPresets, agents: agents)
+        let entries = (try? RootLinks.linkedNames(root: root, leaving: projects, agents: agents)) ?? []
+        return RootLinks.copies(settings: settings, root: root, entries: entries, agents: agents).refused
+    }
+
     /// The names of the entries of `root` a workspace's folder links to: of a root repository only what it ignores,
     /// as anything else is its work or in the workspace's worktree already; of a root without git all but what its
     /// copy list takes.

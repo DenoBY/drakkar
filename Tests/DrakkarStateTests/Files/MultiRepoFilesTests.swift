@@ -224,7 +224,7 @@ struct MultiRepoFilesTests {
         let all = try await files.searchProjects(TextSearchRequest(pattern: "needle"), in: folder, limit: 100)
         #expect(all.map(\.path).sorted() == ["CLAUDE.md", "README.md", "notes/plan.md", "own.md"])
         // Drakkar's notes of the synced files are no one's: neither listed nor searched.
-        #expect(files.listings[folder]?.files.contains { $0.hasPrefix(PlainWorkspaceNotes.name) } == false)
+        #expect(files.listings[folder]?.files.contains { $0.hasPrefix(PlainRootCopies.notesName) } == false)
         let notes = try await files.searchProjects(
             TextSearchRequest(pattern: "needle", folder: "notes"),
             in: folder,

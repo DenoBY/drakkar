@@ -1,7 +1,8 @@
 import DrakkarModel
 import Foundation
 
-/// Copies the untracked files a project names into a new workspace, cloning them on APFS.
+/// Copies the untracked files a workspace names into an agent's copy of it (`/copy`), cloning them on APFS; new
+/// workspaces get theirs from their machine's host.
 struct WorkspaceCopier: Sendable {
     /// What a copy did.
     struct Result: Sendable, Hashable {
@@ -42,7 +43,6 @@ struct WorkspaceCopier: Sendable {
     ///   - synced: The roots synced into it (``WorkspaceCopyList/syncedRoots``), normalized.
     ///   - marked: Lines of `patterns` an agent saved that wait for the user's Allow while git sees their files
     ///     (``ProjectWorkspaceSettings/markedCopyLines(_:)``).
-    ///   - progress: Called at most every 100 ms and once at the end.
     /// - Returns: What was copied and what failed; cancellation stops the copy early.
     @concurrent
     func copy(
@@ -50,8 +50,7 @@ struct WorkspaceCopier: Sendable {
         from project: URL,
         to workspace: URL,
         synced: [String] = [],
-        marked: [String] = [],
-        progress: (@Sendable (CopyProgress) -> Void)?
+        marked: [String] = []
     ) async -> Result {
         guard !patterns.isEmpty else {
             return Result()
@@ -65,34 +64,13 @@ struct WorkspaceCopier: Sendable {
             return Result(failures: [FailedCopy(path: patterns.joined(separator: ", "), reason: reason)])
         }
         let kept = await withoutSynced(paths, roots: synced, in: project)
-        return await copy(paths: kept, from: project, to: workspace, progress: progress)
-    }
-
-    /// Copies `paths` of `project` into `workspace` as they are, as ``copy(_:from:to:synced:progress:)`` copies
-    /// what its patterns match: a path the workspace has, or has under a link, is left alone, and a folder that
-    /// is a repository of its own is not copied.
-    ///
-    /// - Parameters:
-    ///   - paths: Paths relative to `project`; a folder may end with `/`.
-    ///   - project: The folder they are copied from.
-    ///   - workspace: The folder they are copied into.
-    ///   - progress: Called at most every 100 ms and once at the end.
-    /// - Returns: What was copied and what failed; cancellation stops the copy early.
-    @concurrent
-    func copy(
-        paths: [String],
-        from project: URL,
-        to workspace: URL,
-        progress: (@Sendable (CopyProgress) -> Void)?
-    ) async -> Result {
-        let tally = CopyTally(root: project, report: progress)
-        for path in paths {
+        let tally = CopyTally(root: project)
+        for path in kept {
             if Task.isCancelled {
                 break
             }
             Self.copy(path, from: project, to: workspace, tally: tally)
         }
-        progress?(tally.progress)
         return Result(copied: tally.progress, failures: tally.failures)
     }
 
@@ -315,34 +293,23 @@ struct WorkspaceCopier: Sendable {
 ///
 /// Only touched synchronously by the one copy that owns it.
 private final class CopyTally {
-    /// The shortest pause between two progress reports.
-    private static let reportInterval: Duration = .milliseconds(100)
-
     private(set) var progress = CopyProgress()
     private(set) var failures: [FailedCopy] = []
     /// Absolute paths of the folders the callback skipped as repositories, since the last take.
     private var skippedFolders: [String] = []
     private let rootPath: String
-    private let report: (@Sendable (CopyProgress) -> Void)?
-    private var lastReport = ContinuousClock.now
 
-    init(root: URL, report: (@Sendable (CopyProgress) -> Void)?) {
+    init(root: URL) {
         var path = root.path(percentEncoded: false)
         if !path.hasSuffix("/") {
             path += "/"
         }
         rootPath = path
-        self.report = report
     }
 
     func add(bytes: Int64) {
         progress.files += 1
         progress.bytes += bytes
-        let now = ContinuousClock.now
-        if let report, now - lastReport >= Self.reportInterval {
-            lastReport = now
-            report(progress)
-        }
     }
 
     /// Records a folder skipped as a repository: a failure, and an empty folder to remove afterwards.

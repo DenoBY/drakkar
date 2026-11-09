@@ -299,8 +299,7 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
             from: parent,
             to: request.copy,
             synced: linked,
-            marked: request.marked,
-            progress: nil
+            marked: request.marked
         )
         return CopiedFiles(copied: result.copied, failures: result.failures)
     }

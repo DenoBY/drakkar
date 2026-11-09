@@ -47,6 +47,8 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     /// Links the root's files into the folder of a workspace of several repositories; the answer is the
     /// ``FailedCopy`` list on a stream.
     case linkRootFiles(root: URL, folder: URL, leaving: [URL], preferences: ProjectPreferences)
+    /// The lines of a copy list a folder of several repositories without git refuses; the answer is a `[String]`.
+    case refusedRootCopies(root: URL, projects: [URL], copy: [String], sync: [String], removedPresets: [String])
     /// Runs a setup, full setup or teardown; the answer is a stream of ``ScriptLine``.
     case runScript(request: ScriptRequest)
     /// Readies a teardown for the purge of a trashed worktree; the answer is ``ReadiedTeardown``.
@@ -142,6 +144,7 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
         case .changeMarker: "workspace.marker.change"
         case .provideRootFiles: "workspace.rootFiles.provide"
         case .linkRootFiles: "workspace.rootFiles.link"
+        case .refusedRootCopies: "workspace.rootCopies.refused"
         case .runScript: "workspace.script.run"
         case .readyTeardown: "workspace.teardown.ready"
         case .runReadiedTeardown: "workspace.teardown.runReadied"
@@ -185,7 +188,8 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
             true
         case .settingsGet, .excludeGet, .copyMatches, .drakkarFolderFiles, .layout, .nextFreeName, .nextFreeGroupName,
             .holdsCopiedDrakkarFolder, .runsLoad, .trashed, .rootLinks, .groupFolderEntries, .unchangedRootCopies,
-            .groupCopyProjects, .agentFilesRecord, .agentFilesSummary, .agentFilesCopyChanges, .agentFilesVersions:
+            .groupCopyProjects, .agentFilesRecord, .agentFilesSummary, .agentFilesCopyChanges, .agentFilesVersions,
+            .refusedRootCopies:
             false
         }
     }

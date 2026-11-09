@@ -313,7 +313,7 @@ struct GroupWorktreesTests {
         #expect(created.members.map(\.workspace.path.lastPathComponent) == ["web"])
         // The root's untracked file is its own work: only what git ignores there is linked.
         #expect(!root.folder.exists("notes.txt", in: created.folder))
-        #expect(RootFileLinks.isLink(".env", in: created.folder, root: root.url))
+        #expect(RootLink.isLink(".env", in: created.folder, root: root.url))
         let exclude = try String(contentsOf: root.url.appending(path: ".git/info/exclude"), encoding: .utf8)
         for name in ["api", "web", "docs"] {
             #expect(exclude.contains("/\(name)/"))
@@ -337,7 +337,7 @@ struct GroupWorktreesTests {
         )
 
         #expect(failed.isEmpty)
-        #expect(RootFileLinks.isLink("compose.yml", in: folder, root: root.url))
+        #expect(RootLink.isLink("compose.yml", in: folder, root: root.url))
         #expect(!root.folder.exists("CLAUDE.md", in: folder))
         try root.folder.write("draft.txt", "mine\n", in: folder)
         #expect(try await manager.groupFolderEntries(folder, root: root.url) == ["draft.txt"])
@@ -556,9 +556,9 @@ struct GroupWorktreesTests {
             try String(contentsOf: folder.appending(path: ".idea/workspace.xml"), encoding: .utf8) == "<project/>\n"
         )
         #expect(try String(contentsOf: folder.appending(path: "notes/todo.md"), encoding: .utf8) == "todo\n")
-        #expect(RootFileLinks.isLink("compose.yml", in: folder, root: root.url))
+        #expect(RootLink.isLink("compose.yml", in: folder, root: root.url))
         // The rest of config/ would be missing beside a copy of one of its files: the folder stays a link.
-        #expect(RootFileLinks.isLink("config", in: folder, root: root.url))
+        #expect(RootLink.isLink("config", in: folder, root: root.url))
         #expect(
             created.root.failedCopies == [FailedCopy(path: "config/local.yml", reason: PlainRootCopies.nestedReason)]
         )
@@ -588,7 +588,7 @@ struct GroupWorktreesTests {
 
         try await manager.removeOwnRootCopies(in: folder, roots: [])
         #expect(!root.folder.exists(".env", in: folder))
-        #expect(!root.folder.exists(PlainWorkspaceNotes.name, in: folder))
+        #expect(!root.folder.exists(PlainRootCopies.notesName, in: folder))
         #expect(
             try String(contentsOf: folder.appending(path: ".idea/workspace.xml"), encoding: .utf8)
                 == "<project edited/>\n"

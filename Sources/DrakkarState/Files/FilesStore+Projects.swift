@@ -97,7 +97,7 @@ extension FilesStore {
             }
             if !repositories.contains(where: { $0.prefix.isEmpty }) {
                 // Drakkar's notes in a workspace's folder without git are no one's files.
-                let names = Set(nested.map { String($0.dropLast()) } + [PlainWorkspaceNotes.name])
+                let names = Set(nested.map { String($0.dropLast()) } + [PlainRootCopies.notesName])
                 group.addTask { ("", try await files.list(in: copy, leavingOut: names)) }
             }
             for try await (prefix, listing) in group {
@@ -218,7 +218,7 @@ extension FilesStore {
         var searches: [(folder: CopyRepository, request: TextSearchRequest)] = []
         if var own = Self.rootRequest(request, nested: nested.map(\.prefix)) {
             // Drakkar's notes in a workspace's folder without git are no one's files.
-            if !ownIsRepository { own.leftOut.append(PlainWorkspaceNotes.name) }
+            if !ownIsRepository { own.leftOut.append(PlainRootCopies.notesName) }
             searches.append((CopyRepository(folder: copy, prefix: ""), own))
         }
         for repository in nested {

@@ -161,6 +161,10 @@ final class RemovalSpy: WorktreeManager {
         try await inner.unlinkRootFiles(root, in: folder)
     }
 
+    func refusedRootCopies(of root: URL, projects: [URL], settings: ProjectWorkspaceSettings) async -> [String] {
+        await inner.refusedRootCopies(of: root, projects: projects, settings: settings)
+    }
+
     func rootLinks(among paths: [String], in folder: URL, root: URL) async -> Set<String> {
         await inner.rootLinks(among: paths, in: folder, root: root)
     }

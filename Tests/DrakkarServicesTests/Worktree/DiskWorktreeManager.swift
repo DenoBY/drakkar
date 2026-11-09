@@ -54,3 +54,16 @@ extension AgentFilesSync {
         self.init(git: git, platform: DarwinPlatform(processes: SystemProcessRunner()), agents: AgentAdapters.registry)
     }
 }
+
+/// The links the host makes in the folder of a workspace of several repositories, as a test reads them on disk.
+enum RootLink {
+    /// True when `name` in `folder` is a link to the entry of `root` named so.
+    static func isLink(_ name: String, in folder: URL, root: URL) -> Bool {
+        guard
+            let destination = try? FileManager.default.destinationOfSymbolicLink(
+                atPath: folder.appending(path: name).path(percentEncoded: false)
+            )
+        else { return false }
+        return WorktreeGroupPath.key(URL(filePath: destination)) == WorktreeGroupPath.key(root.appending(path: name))
+    }
+}

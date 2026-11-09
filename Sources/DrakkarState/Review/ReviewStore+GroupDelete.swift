@@ -418,7 +418,7 @@ extension ReviewStore {
         // Drakkar's copies of the root's own files go with the folder, unless edited: a synced file's edits are
         // settled in Review, an edited copy is someone's work and keeps the folder.
         let own = Set(
-            [".DS_Store", DrakkarFolder.name, PlainWorkspaceNotes.name]
+            [".DS_Store", DrakkarFolder.name, PlainRootCopies.notesName]
                 + project.services.agents.fileSets.flatMap(\.roots)
                 + synced.map { String($0.prefix { $0 != "/" }) }
                 + (await worktrees.unchangedRootCopies(in: group.folder))

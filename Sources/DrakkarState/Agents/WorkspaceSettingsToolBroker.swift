@@ -201,7 +201,7 @@ final class WorkspaceSettingsToolBroker {
     private func save(_ arguments: WorkspaceSettingsArguments, app: AppStore, for caller: Caller) async
         -> MCPToolResult
     {
-        if let refusal = Self.plainFolderRefusal(of: arguments, for: caller) { return .error(refusal) }
+        if let refusal = await Self.plainFolderRefusal(of: arguments, for: caller) { return .error(refusal) }
         var arguments = arguments
         var dropped: [String] = []
         var synced = SyncedLines()
@@ -490,7 +490,9 @@ final class WorkspaceSettingsToolBroker {
     /// Why a folder of several repositories without git does not take `arguments`, `nil` when it does or
     /// the caller's project is no such folder: it has no commands of its own, and its workspaces take only
     /// entries on its first level.
-    private static func plainFolderRefusal(of arguments: WorkspaceSettingsArguments, for caller: Caller) -> String? {
+    private static func plainFolderRefusal(of arguments: WorkspaceSettingsArguments, for caller: Caller) async
+        -> String?
+    {
         let folder = caller.project
         guard folder.owner == nil, folder.repository.isMultiRepo, !folder.repository.isGit else { return nil }
         let projects = folder.repository.projects
@@ -508,11 +510,10 @@ final class WorkspaceSettingsToolBroker {
         )
         let list = settings.copyList.replacingLines(copied: copied, synced: arguments.synced)
         (settings.copy, settings.sync, settings.removedPresets) = (list.copied, list.synced, list.removedPresets)
-        let refused = PlainRootCopies.refusedLines(
-            of: settings,
-            root: folder.project.root,
+        let refused = await folder.services.worktrees.refusedRootCopies(
+            of: folder.project.root,
             projects: projects.map(\.path),
-            agents: folder.services.agents
+            settings: settings
         )
         .filter { copied.contains($0) || arguments.synced.contains($0) }
         guard !refused.isEmpty else { return nil }

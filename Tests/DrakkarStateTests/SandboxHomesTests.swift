@@ -99,6 +99,10 @@ private struct LayoutMaker: WorkspaceMaker {
 
     func changeMarker(of worktree: URL, _ change: MarkerChange) async throws { throw Unsupported() }
 
+    func refusedRootCopies(of root: URL, projects: [URL], copy: [String], sync: [String], removedPresets: [String])
+        async -> [String]
+    { [] }
+
     func provideRootFiles(_ root: URL, into folder: URL, leaving: [URL], preferences: ProjectPreferences) async
         -> [FailedCopy]
     { [] }

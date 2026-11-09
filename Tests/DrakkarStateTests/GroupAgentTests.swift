@@ -175,8 +175,8 @@ struct GroupAgentTests {
         // A file of the folder's own, such as its copy of the root's notes, is the workspace's: edits land there.
         try disk.write("plan.md", "plan\n", in: fixture.model.path)
         let copy = try await makeCopy(fixture, name: "agent-g1")
-        #expect(RootFileLinks.isLink("plan.md", in: copy, root: fixture.model.path))
-        #expect(RootFileLinks.isLink("compose.yml", in: copy, root: disk.repo("ivroshe")))
+        #expect(RootLink.isLink("plan.md", in: copy, root: fixture.model.path))
+        #expect(RootLink.isLink("compose.yml", in: copy, root: disk.repo("ivroshe")))
         let environment = root.workspaceEnvironment(of: fixture.tab)
         #expect(
             WorkspaceEnvironment.path(of: copy) == (environment[WorkspaceEnvironment.agentWorktrees] ?? "")

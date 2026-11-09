@@ -13,6 +13,18 @@ extension GitWorktreeManager {
         try await maker.linkRootFiles(root, into: folder, leaving: leaving, preferences: preferences)
     }
 
+    package func refusedRootCopies(of root: URL, projects: [URL], settings: ProjectWorkspaceSettings) async
+        -> [String]
+    {
+        await maker.refusedRootCopies(
+            of: root,
+            projects: projects,
+            copy: settings.copy,
+            sync: settings.sync,
+            removedPresets: settings.removedPresets
+        )
+    }
+
     package func unlinkRootFiles(_ root: URL, in folder: URL) async throws {
         try await remover.unlinkRootFiles(root, in: folder)
     }

@@ -112,6 +112,24 @@ package struct HostWorkspaceMaker: WorkspaceMaker {
         return try await streamed(call, as: [FailedCopy].self)
     }
 
+    package func refusedRootCopies(
+        of root: URL,
+        projects: [URL],
+        copy: [String],
+        sync: [String],
+        removedPresets: [String]
+    ) async -> [String] {
+        let call = WorkspaceCall.refusedRootCopies(
+            root: root,
+            projects: projects,
+            copy: copy,
+            sync: sync,
+            removedPresets: removedPresets
+        )
+        // A folder that cannot be read refuses nothing, as before it was read: the save goes on.
+        return (try? await value(call)) ?? []
+    }
+
     /// Makes a call whose answer is in the RPC response; a change runs to its end.
     func value<Result: Codable & Sendable>(_ call: WorkspaceCall) async throws -> Result {
         let client = client
