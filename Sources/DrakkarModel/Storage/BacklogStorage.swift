@@ -138,7 +138,7 @@ extension BacklogTask {
     }
 
     /// The same task under another number.
-    fileprivate func numbered(_ number: Int) -> BacklogTask {
+    func numbered(_ number: Int) -> BacklogTask {
         BacklogTask(
             number: number,
             title: title,
