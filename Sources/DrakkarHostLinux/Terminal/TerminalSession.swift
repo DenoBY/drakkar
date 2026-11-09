@@ -33,6 +33,8 @@ actor TerminalSession {
     private var lastEpoch: UInt32 = 0
     private var nextStream: UInt32 = 1
     private var ended = false
+    /// The connections whose daemon holds a stream's last screen for its client.
+    private var lastScreenTakers: Set<ObjectIdentifier> = []
 
     /// - Parameters:
     ///   - size: The terminal's size when the program starts.
@@ -60,6 +62,11 @@ actor TerminalSession {
 
     /// Whether the program and its terminal are gone.
     var hasEnded: Bool { ended }
+
+    /// Gives the streams on `connection` the last screen when the program ends: its daemon said it holds it.
+    func sendLastScreen(on connection: FrameConnection) {
+        lastScreenTakers.insert(ObjectIdentifier(connection))
+    }
 
     /// Takes bytes the program wrote.
     func take(_ bytes: [UInt8]) {
@@ -96,10 +103,11 @@ actor TerminalSession {
         // No more output comes to reach ground: whoever waits for a snapshot gets it as the terminal is.
         takeAwaitedSnapshots()
         lastEpoch += 1
-        let screen = attachments.isEmpty ? [] : Self.pieces(of: terminal.snapshot(.screen))
+        let anyTaker = attachments.values.contains { lastScreenTakers.contains(ObjectIdentifier($0.connection)) }
+        let screen = anyTaker ? Self.pieces(of: terminal.snapshot(.screen)) : []
         for attachment in attachments.values {
             attachment.input?.cancel()
-            for piece in screen {
+            for piece in screen where lastScreenTakers.contains(ObjectIdentifier(attachment.connection)) {
                 let chunk = DataChunk(
                     stream: attachment.stream,
                     epoch: lastEpoch,
@@ -166,6 +174,7 @@ actor TerminalSession {
 
     /// Forgets the attachments of a connection that ended.
     func forget(_ connection: FrameConnection) {
+        lastScreenTakers.remove(ObjectIdentifier(connection))
         for (key, attachment) in attachments where key.connection == ObjectIdentifier(connection) {
             attachment.input?.cancel()
         }

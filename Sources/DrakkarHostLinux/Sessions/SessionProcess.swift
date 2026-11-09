@@ -227,7 +227,7 @@ private actor SessionAnswers {
     {
         switch method {
         case RPCMethod.sessionHello.name:
-            return hello
+            return try await hello(params(SessionHelloParams.self, message), on: connection)
         case RPCMethod.terminalAttach.name:
             return try await session.attach(try params(TerminalAttachParams.self, message), on: connection)
         case RPCMethod.terminalDetach.name:
@@ -252,6 +252,12 @@ private actor SessionAnswers {
         default:
             return nil
         }
+    }
+
+    /// Meets a daemon: the session's streams to it get their last screen if it holds it for its clients.
+    private func hello(_ params: SessionHelloParams, on connection: FrameConnection) async -> SessionHello {
+        if params.holdsLastScreen == true { await session.sendLastScreen(on: connection) }
+        return hello
     }
 
     /// What runs in front of the terminal: the group in front, unless it is the program's own.

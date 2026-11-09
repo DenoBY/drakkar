@@ -33,6 +33,9 @@ package struct SessionID: Hashable, Sendable, CustomStringConvertible {
 /// The params of `session.hello`, the daemon's first call on a session's socket.
 struct SessionHelloParams: Codable, Sendable {
     var sessionProtocolVersion: Int
+    /// Whether the daemon holds the last screen of a terminal stream for its client (`DataFlags.lastScreen`); an older
+    /// daemon, which says nothing, would take it for a snapshot and lose the stream's `end`.
+    var holdsLastScreen: Bool?
 }
 
 /// The session's answer to `session.hello`.
