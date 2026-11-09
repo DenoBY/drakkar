@@ -133,6 +133,7 @@ package actor HostEngine {
             ),
             WorkspaceService(
                 settings: WorkspaceSettingsDisk(log: platform.log, git: git),
+                groups: WorkspaceGroupStore(backing: storage.groups),
                 maker: DiskWorkspaceMaker(
                     platform: platform,
                     agents: agents,

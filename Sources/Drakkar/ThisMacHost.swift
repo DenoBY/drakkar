@@ -11,19 +11,24 @@ import os
 enum ThisMacHost {
     private nonisolated static let log = Logger(subsystem: "dev.drakkar", category: "host")
 
-    /// The storage of this Mac's host: `backlog/` and `review-notes/` in `folder`, the projects' preferences in
-    /// `state.json` through `appState`, the app's own store of that file, so the file has one writer.
+    /// The storage of this Mac's host: `backlog/` and `review-notes/` in `folder`, the projects' preferences and the
+    /// workspaces of several repositories in `state.json` through `appState`, the app's own store of that file, so
+    /// the file has one writer.
     ///
     /// - Parameters:
     ///   - folder: The app's data folder.
     ///   - appState: The store of `state.json` the app saves its windows with.
     /// - Returns: The storage, for the host's engine.
     static func storage(in folder: AppSupportFolder, appState: FileAppStateStore) -> HostStorage {
-        HostStorage(folder: folder.url, preferences: AppStatePreferences(store: appState))
+        HostStorage(
+            folder: folder.url,
+            preferences: AppStatePreferences(store: appState),
+            groups: AppStateGroups(store: appState)
+        )
     }
 
     /// Writes the files this Mac's agents start with, as the host writes a server's: its profile has every file,
-    /// the status line's mode read from Drakkar's settings and the `claude` shim of `shim`'s shells.
+    /// the status line's mode read from Drakkar's settings and the `claude` shim of the shells of `shim`.
     ///
     /// What could not be written besides the settings is logged and left out: agents then start without the tools,
     /// shells without status.
@@ -97,6 +102,25 @@ private nonisolated struct AppStatePreferences: PreferencesBacking {
             try await store.savePreferences(entries)
         } catch {
             Self.log.error("Saving the project preferences failed: \(String(describing: error), privacy: .private)")
+        }
+    }
+}
+
+/// The workspaces of several repositories of this Mac's host in the app's `state.json`, beside the app's own state.
+private nonisolated struct AppStateGroups: WorkspaceGroupsBacking {
+    let store: FileAppStateStore
+
+    private nonisolated static let log = Logger(subsystem: "dev.drakkar", category: "storage")
+
+    func loadGroups() async -> [WorkspaceGroup] {
+        await store.loadGroups()
+    }
+
+    func saveGroups(_ groups: [WorkspaceGroup]) async {
+        do {
+            try await store.saveGroups(groups)
+        } catch {
+            Self.log.error("Saving the workspace groups failed: \(String(describing: error), privacy: .private)")
         }
     }
 }

@@ -17,7 +17,8 @@ extension AppStore {
         workspaceGroups.first { $0.contains(path) }
     }
 
-    /// Keeps a workspace of several repositories, or takes its new state, for this and later launches.
+    /// Keeps a workspace of several repositories, or takes its new state, for this and later launches: this Mac's
+    /// host keeps the record.
     func keepGroup(_ group: WorkspaceGroup) {
         if let index = workspaceGroups.firstIndex(where: { $0.id == group.id }) {
             guard workspaceGroups[index] != group else { return }
@@ -25,14 +26,14 @@ extension AppStore {
         } else {
             workspaceGroups.append(group)
         }
-        scheduleSave()
+        groupRecords.keep(group)
     }
 
     /// Drops the record of a workspace of several repositories; its members' markers are left as they are.
     func forgetGroup(_ id: UUID) {
         guard workspaceGroups.contains(where: { $0.id == id }) else { return }
         workspaceGroups.removeAll { $0.id == id }
-        scheduleSave()
+        groupRecords.forget(id)
     }
 
     /// Brings back a workspace of several repositories after Undo of its Delete: its record, without git in

@@ -82,6 +82,97 @@ enum StateSamples {
         }
         """#
 
+    /// ``version1Changed`` after the host kept a workspace of several repositories too; the record as the app's
+    /// `WorkspaceGroup` before the host encoded it.
+    static let version1ChangedWithGroup = #"""
+        {
+          "closedProjects" : [
+
+          ],
+          "groups" : [
+
+          ],
+          "panels" : {
+            "dialogs" : {
+
+            }
+          },
+          "projectPreferences" : [
+            {
+              "approvedCommands" : [
+
+              ],
+              "commandsCheckScripts" : false,
+              "drakkarFolderKeptLocal" : false,
+              "favouriteBranches" : [
+
+              ],
+              "favouriteSessions" : [
+
+              ],
+              "favouritesOnly" : false,
+              "hideSharedDatabaseWarning" : false,
+              "languageServersAllowed" : false,
+              "lastBranchType" : "fix",
+              "pendingSyncPaths" : [
+
+              ],
+              "removedPresets" : [
+
+              ],
+              "root" : "file:///Users/dev/Projects/sundial/",
+              "skippedCommands" : [
+
+              ],
+              "unstarredBranches" : [
+
+              ],
+              "workspaceNames" : {
+
+              },
+              "workspaceSetupAnswered" : false
+            }
+          ],
+          "projects" : [
+            {
+              "name" : "sundial",
+              "root" : "file:///Users/dev/Projects/sundial/"
+            }
+          ],
+          "version" : 3,
+          "windows" : [
+            {
+              "projects" : [
+                {
+                  "root" : "file:///Users/dev/Projects/sundial/",
+                  "workspaces" : [
+
+                  ]
+                }
+              ]
+            }
+          ],
+          "workspaceGroups" : [
+            {
+              "branch" : "drakkar/ws-1",
+              "createdBy" : "agent",
+              "folder" : "file:///Users/dev/Projects/shop/.worktrees/shop-1a2b/ws-1/",
+              "id" : "6D3B7C1E-0000-4000-8000-000000000001",
+              "members" : [
+                {
+                  "base" : "main",
+                  "project" : "file:///Users/dev/Projects/shop/api/",
+                  "worktree" : "file:///Users/dev/Projects/shop/.worktrees/shop-1a2b/ws-1/api/"
+                }
+              ],
+              "name" : "ws-1",
+              "root" : "file:///Users/dev/Projects/shop/",
+              "task" : "Fix the cart"
+            }
+          ]
+        }
+        """#
+
     /// A file of the second layout, with keys of earlier builds, a value of another type and an entry without a root.
     static let version2 = #"""
         {"version": 2, "projects": [{"root": "file:///Users/dev/Projects/sundial/", "name": "sundial"},

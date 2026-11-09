@@ -10,6 +10,8 @@ import DrakkarProtocol
 /// The `workspace.*` group: the projects' workspaces on the host's disk and the files of their settings.
 struct WorkspaceService: CallService {
     let settings: WorkspaceSettingsDisk
+    /// The workspaces of several repositories the host keeps.
+    let groups: WorkspaceGroupStore
     let maker: DiskWorkspaceMaker
     /// Carries the synced files of the host's copies.
     let agentFiles: AgentFilesSync
@@ -47,8 +49,8 @@ struct WorkspaceService: CallService {
         case .agentFilesRecord, .agentFilesCheck, .agentFilesSummary, .agentFilesCopyChanges, .agentFilesVersions,
             .agentFilesCarry, .agentFilesResolve, .agentFilesJoin, .agentFilesResolveForMerge:
             return try await request.changesState ? syncedChange(request) : syncedRead(request)
-        case .runsLoad, .runsChange:
-            return try await runs(request)
+        case .runsLoad, .runsChange, .groupsLoad, .groupsChange:
+            return try await kept(request, call: call)
         case .inventory, .forgetEntry, .busy, .runningProcesses, .markedProcesses, .stopProcesses:
             return try await worktrees(request)
         default:
@@ -136,16 +138,26 @@ struct WorkspaceService: CallService {
         }
     }
 
-    /// Answers a call of the workspace run log.
-    private func runs(_ request: WorkspaceCall) async throws -> CallReply {
+    /// Answers a call of what the host keeps of its projects' workspaces: the run log, and the workspaces of several
+    /// repositories, whose change tells the other clients each record it touched, on the topic `workspaces` under the
+    /// record's id.
+    private func kept(_ request: WorkspaceCall, call: HostCall) async throws -> CallReply {
         switch request {
         case .runsLoad:
             return .streamed(await runLog.load())
         case .runsChange(let change):
             await runLog.change(change)
             return .value(Empty())
+        case .groupsLoad:
+            return .streamed(await groups.load())
+        case .groupsChange(let change):
+            await groups.apply(change)
+            for id in change.put.map(\.id) + change.removed {
+                call.changed(.workspaces, key: id.uuidString, naming: true)
+            }
+            return .value(Empty())
         default:
-            throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the run log")
+            throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of what the host keeps")
         }
     }
 
@@ -340,7 +352,8 @@ struct WorkspaceService: CallService {
         switch request {
         case .settingsGet, .settingsSave, .excludeGet, .excludeEdit, .copyMatches, .drakkarFolderFiles, .notCopied,
             .visibleToGit, .create, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript,
-            .holdsCopiedDrakkarFolder, .removeCopiedDrakkarFolder, .runsLoad, .runsChange, .remove, .restore, .purge,
+            .holdsCopiedDrakkarFolder, .removeCopiedDrakkarFolder, .runsLoad, .runsChange, .groupsLoad, .groupsChange,
+            .remove, .restore, .purge,
             .trashed, .unlinkRootFiles,
             .rootLinks, .provideRootFiles, .linkRootFiles, .refusedRootCopies, .groupFolderEntries,
             .unchangedRootCopies, .removeOwnRootCopies, .removeGroupFolderIfEmpty,

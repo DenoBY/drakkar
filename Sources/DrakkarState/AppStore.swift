@@ -155,6 +155,8 @@ package final class AppStore {
     package let machines: MachineStore
     /// Tells this Mac's host where the agent of each pane works.
     let agentPlacements: AgentPlacements
+    /// The workspaces of several repositories this Mac's host keeps: ``workspaceGroups`` is what it last told.
+    let groupRecords: HostWorkspaceGroups
 
     @ObservationIgnored let services: StoreServices
     @ObservationIgnored private var preferences: [ProjectPreferences] = []
@@ -266,6 +268,10 @@ package final class AppStore {
         self.services = services
         machines = MachineStore(thisMac: thisMac)
         agentPlacements = AgentPlacements(client: machines.thisMac.client)
+        let groupLog = Logger(subsystem: "dev.drakkar", category: "storage")
+        groupRecords = HostWorkspaceGroups(client: machines.thisMac.client) { method, error in
+            groupLog.error("\(method, privacy: .public) failed: \(String(describing: error), privacy: .public)")
+        }
         subagentActivity = SubagentActivity(copyNames: services.agents.subagentCopyNames)
         sleepKeeper = SleepKeeper(sleepGuard: services.sleepGuard)
         trash = TrashKeeper(services: services)
@@ -1494,6 +1500,21 @@ package final class AppStore {
     ///
     /// A change made here while they are read wins: they are read again after it. A read that fails leaves
     /// them as they are.
+    /// Reads the workspaces of several repositories again after another client changed them.
+    private func reloadGroups() async {
+        while true {
+            let before = workspaceGroups
+            let read = await groupRecords.load()
+            // Re-check after await: a change made meanwhile went out after the read began.
+            guard workspaceGroups == before else { continue }
+            guard let read else {
+                return Self.log.error("Reading the workspace groups again failed; they stay as they are")
+            }
+            workspaceGroups = read
+            return
+        }
+    }
+
     private func reloadPreferences() async {
         guard let storage = services.preferences else { return }
         while true {
@@ -1511,6 +1532,12 @@ package final class AppStore {
 
     /// Follows what other clients change on the host: backlogs, Review's notes and the projects' preferences.
     private func listenForStorageChanges() {
+        let groupChanges = groupRecords.changes()
+        tasks.append(
+            Task { [weak self] in
+                for await _ in groupChanges { await self?.reloadGroups() }
+            }
+        )
         if let changes = services.preferences?.changes() {
             tasks.append(
                 Task { [weak self] in
@@ -1584,7 +1611,8 @@ package final class AppStore {
         sessionPromptsWidth = state.panels.sessionPromptsWidth
         dialogSizes = state.panels.dialogs
         scratchWindowFrame = state.panels.scratchWindow
-        workspaceGroups = state.workspaceGroups
+        // The host keeps them; the app's own copy of the file is what is left when it cannot be asked.
+        workspaceGroups = await groupRecords.load() ?? state.workspaceGroups
         scratch.restore(state.scratch)
         // Tabs of a project removed from Welcome wait for Open folder only while its folder is
         // there; a listed project keeps them even then, its disk may just not be mounted yet.

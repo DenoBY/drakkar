@@ -142,6 +142,12 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     case runsLoad
     /// Changes the workspace run log.
     case runsChange(change: WorkspaceRunChange)
+    /// The workspaces of several repositories the host keeps, in creation order; the answer is the
+    /// ``WorkspaceGroup`` list on a stream.
+    case groupsLoad
+    /// Keeps and drops workspaces of several repositories, record by record; the topic `workspaces` tells the other
+    /// clients, an event per record keyed by its id.
+    case groupsChange(change: WorkspaceGroupsChange)
 
     /// The method's name.
     package var method: String {
@@ -200,6 +206,8 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
         case .stopProcesses: "workspace.processes.stop"
         case .runsLoad: "workspace.runs.load"
         case .runsChange: "workspace.runs.change"
+        case .groupsLoad: "workspace.groups.load"
+        case .groupsChange: "workspace.groups.change"
         }
     }
 
@@ -209,14 +217,15 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
         case .settingsSave, .excludeEdit, .create, .createGroup, .addGroupProject, .assignPorts, .changeMarker,
             .provideRootFiles,
             .linkRootFiles, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .removeCopiedDrakkarFolder,
-            .runsChange,
+            .runsChange, .groupsChange,
             .remove, .restore, .purge, .unlinkRootFiles, .removeOwnRootCopies, .removeGroupFolderIfEmpty,
             .removeGroupCopyFolderIfOnlyLinks, .agentFilesCheck, .agentFilesCarry, .agentFilesResolve, .agentFilesJoin,
             .agentFilesResolveForMerge, .forgetEntry, .stopProcesses:
             true
         case .settingsGet, .excludeGet, .copyMatches, .drakkarFolderFiles, .notCopied, .visibleToGit, .layout,
             .nextFreeName, .nextFreeGroupName,
-            .holdsCopiedDrakkarFolder, .runsLoad, .trashed, .rootLinks, .groupFolderEntries, .unchangedRootCopies,
+            .holdsCopiedDrakkarFolder, .runsLoad, .groupsLoad, .trashed, .rootLinks, .groupFolderEntries,
+            .unchangedRootCopies,
             .groupCopyProjects, .agentFilesRecord, .agentFilesSummary, .agentFilesCopyChanges, .agentFilesVersions,
             .refusedRootCopies, .inventory, .busy, .runningProcesses, .markedProcesses:
             false

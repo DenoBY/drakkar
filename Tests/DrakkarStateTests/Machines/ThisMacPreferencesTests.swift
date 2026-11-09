@@ -22,7 +22,21 @@ private struct StateFilePreferences: PreferencesBacking {
     }
 }
 
-@Suite("This Mac's project preferences in state.json", .hangGuard)
+/// The workspaces of several repositories of this Mac's host in the app's `state.json`, as the composition root wires
+/// them.
+private struct StateFileGroups: WorkspaceGroupsBacking {
+    let store: FileAppStateStore
+
+    func loadGroups() async -> [WorkspaceGroup] {
+        await store.loadGroups()
+    }
+
+    func saveGroups(_ groups: [WorkspaceGroup]) async {
+        try? await store.saveGroups(groups)
+    }
+}
+
+@Suite("This Mac's project preferences and workspace groups in state.json", .hangGuard)
 struct ThisMacPreferencesTests {
     /// This Mac's host on `state.json` in a temporary folder, and the app's store of the file.
     private struct Mac {
@@ -31,6 +45,7 @@ struct ThisMacPreferencesTests {
         /// Holds the engine: the connections hold it weakly.
         let host: LocalHost
         let preferences: HostProjectPreferences
+        let groups: HostWorkspaceGroups
 
         init(state: String?) async throws {
             folder = FileManager.default.temporaryDirectory.appending(path: "this-mac-\(UUID().uuidString)")
@@ -38,10 +53,15 @@ struct ThisMacPreferencesTests {
             if let state { try Data(state.utf8).write(to: folder.appending(path: "state.json")) }
             appState = FileAppStateStore(file: folder.appending(path: "state.json"))
             host = LocalHost.inProcess(
-                storage: HostStorage(folder: folder, preferences: StateFilePreferences(store: appState))
+                storage: HostStorage(
+                    folder: folder,
+                    preferences: StateFilePreferences(store: appState),
+                    groups: StateFileGroups(store: appState)
+                )
             )
             try await host.client.connect(over: await host.connect())
             preferences = HostProjectPreferences(client: host.client, delay: .zero)
+            groups = HostWorkspaceGroups(client: host.client)
         }
 
         var text: String? {
@@ -125,5 +145,61 @@ struct ThisMacPreferencesTests {
         #expect(saved.groups.map(\.name) == ["Work"])
         #expect(saved.projectPreferences.map(\.lastBranchType) == ["fix"])
         #expect(saved.projects.map(\.name) == ["sundial"])
+    }
+
+    private static let shop = WorkspaceGroup(
+        id: UUID(uuidString: "6D3B7C1E-0000-4000-8000-000000000001") ?? UUID(),
+        name: "ws-1",
+        branch: "drakkar/ws-1",
+        root: URL(filePath: "/Users/dev/Projects/shop/", directoryHint: .isDirectory),
+        folder: URL(filePath: "/Users/dev/Projects/shop/.worktrees/shop-1a2b/ws-1/", directoryHint: .isDirectory),
+        members: [
+            WorkspaceGroup.Member(
+                project: URL(filePath: "/Users/dev/Projects/shop/api/", directoryHint: .isDirectory),
+                worktree: URL(
+                    filePath: "/Users/dev/Projects/shop/.worktrees/shop-1a2b/ws-1/api/",
+                    directoryHint: .isDirectory
+                ),
+                base: "main"
+            )
+        ],
+        task: "Fix the cart",
+        createdBy: .agent
+    )
+
+    @Test("A workspace group the host keeps is written into state.json as the app wrote it, and read back")
+    func groupsAsTheAppWroteThem() async throws {
+        let mac = try await Mac(state: StateSamples.version1)
+        defer { mac.remove() }
+        _ = try await mac.appState.load()
+        #expect(await mac.groups.load() == [])
+        let previous = ProjectPreferences(root: Self.sundial)
+        var entry = previous
+        entry.lastBranchType = "fix"
+        entry.favouriteSessions = []
+        entry.setupCommand = nil
+        mac.preferences.keep(entry, previous: previous)
+        await mac.preferences.flush()
+        mac.groups.keep(Self.shop)
+        await mac.groups.flush()
+        #expect(mac.text == StateSamples.version1ChangedWithGroup)
+        let again = try await Mac(state: StateSamples.version1ChangedWithGroup)
+        defer { again.remove() }
+        #expect(await again.groups.load() == [Self.shop])
+        again.groups.forget(Self.shop.id)
+        #expect(await again.groups.load() == [])
+    }
+
+    @Test("The app's save of its windows keeps the workspace groups the host wrote")
+    func oneWriterForGroups() async throws {
+        let mac = try await Mac(state: StateSamples.version1)
+        defer { mac.remove() }
+        var state = try #require(try await mac.appState.load())
+        mac.groups.keep(Self.shop)
+        await mac.groups.flush()
+        state.workspaceGroups = []
+        try await mac.appState.save(state)
+        let saved = try #require(try await FileAppStateStore(file: mac.folder.appending(path: "state.json")).load())
+        #expect(saved.workspaceGroups == [Self.shop])
     }
 }

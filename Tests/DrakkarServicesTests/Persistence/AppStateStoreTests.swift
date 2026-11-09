@@ -491,7 +491,7 @@ struct AppStateStoreTests {
         #expect(!saved.contains("1F2E3D4C"))
     }
 
-    @Test("Workspaces of folders of several repositories survive a save and load; a file without them has none")
+    @Test("Workspaces of several repositories the host wrote survive the app's save and a load; an old file has none")
     func workspaceGroups() async throws {
         let folder = try TempFolder()
         let app = AppSupportFolder(url: folder.url)
@@ -515,11 +515,15 @@ struct AppStateStoreTests {
             task: "Payments",
             createdBy: .agent
         )
+        // The host's to write: the app's save keeps what the host wrote.
+        let store = FileAppStateStore(folder: app)
+        try await store.saveGroups([group])
         var state = Self.state
-        state.workspaceGroups = [group]
-        try await FileAppStateStore(folder: app).save(state)
+        state.workspaceGroups = []
+        try await store.save(state)
         let loaded = try #require(try await FileAppStateStore(folder: app).load())
         #expect(loaded.workspaceGroups == [group])
+        #expect(await FileAppStateStore(folder: app).loadGroups() == [group])
         let old = try folder.write(
             #"""
             {"version": 3, "projects": [], "groups": [], "windows": [{"projects": []}]}

@@ -16,21 +16,34 @@ package struct HostStorage: Sendable {
     package var folder: URL?
     /// Where the projects' preferences are kept.
     package var preferences: any PreferencesBacking
+    /// Where the workspaces of several repositories are kept.
+    package var groups: any WorkspaceGroupsBacking
 
-    /// Keeps the data in `folder`, the preferences with `preferences`.
-    package init(folder: URL?, preferences: any PreferencesBacking) {
+    /// Keeps the data in `folder`, the preferences with `preferences`, the workspaces of several repositories with
+    /// `groups`.
+    package init(folder: URL?, preferences: any PreferencesBacking, groups: any WorkspaceGroupsBacking) {
         self.folder = folder
         self.preferences = preferences
+        self.groups = groups
     }
 
-    /// Keeps everything in `folder`, the preferences in a file of their own there.
+    /// Keeps everything in `folder`, the preferences and the workspaces of several repositories in files of their
+    /// own there.
     package static func inFolder(_ folder: URL, log: any HostLog) -> HostStorage {
-        HostStorage(folder: folder, preferences: PreferencesFile(folder: folder, log: log))
+        HostStorage(
+            folder: folder,
+            preferences: PreferencesFile(folder: folder, log: log),
+            groups: WorkspaceGroupsFile(folder: folder, log: log)
+        )
     }
 
     /// Keeps everything only while the host runs.
     package static var inMemory: HostStorage {
-        HostStorage(folder: nil, preferences: PreferencesFile(folder: nil, log: SilentLog()))
+        HostStorage(
+            folder: nil,
+            preferences: PreferencesFile(folder: nil, log: SilentLog()),
+            groups: WorkspaceGroupsFile(folder: nil, log: SilentLog())
+        )
     }
 
     /// The folder of a store's files.

@@ -18,7 +18,8 @@ package protocol AppStateStore: Sendable {
     /// Replaces the saved state; does nothing while ``load()`` left a file in place that this
     /// Drakkar must not replace.
     ///
-    /// The state's `projectPreferences` are not the app's to save: the host of this Mac keeps them.
+    /// The state's `projectPreferences` and `workspaceGroups` are not the app's to save: the host of this Mac keeps
+    /// them.
     ///
     /// - Throws: `PersistenceError.writeFailed`.
     func save(_ state: AppState) async throws(PersistenceError)
@@ -26,9 +27,9 @@ package protocol AppStateStore: Sendable {
 
 /// `AppStateStore` on a versioned JSON file, by default `~/Library/Application Support/Drakkar/state.json`.
 ///
-/// The file also holds the projects' preferences, which belong to this Mac's host: the host keeps them through
-/// ``loadPreferences()`` and ``savePreferences(_:)``, and ``save(_:)`` keeps what the host last wrote, so the file
-/// has one writer.
+/// The file also holds the projects' preferences and the workspaces of several repositories, which belong to this
+/// Mac's host: the host keeps them through ``loadPreferences()`` and ``savePreferences(_:)``, ``loadGroups()`` and
+/// ``saveGroups(_:)``, and ``save(_:)`` keeps what the host last wrote, so the file has one writer.
 package actor FileAppStateStore: AppStateStore {
     private let file: URL
     /// The file on disk is one this run must not replace: unreadable, or from a newer Drakkar.
@@ -93,6 +94,26 @@ package actor FileAppStateStore: AppStateStore {
     package func save(_ state: AppState) throws(PersistenceError) {
         var state = state
         state.projectPreferences = known?.projectPreferences ?? []
+        state.workspaceGroups = known?.workspaceGroups ?? []
+        try write(state)
+    }
+
+    /// Reads the workspaces of several repositories the file holds, for this Mac's host.
+    ///
+    /// - Returns: The records; empty when the file has none or cannot be read.
+    package func loadGroups() -> [WorkspaceGroup] {
+        readForPreferences()
+        return known?.workspaceGroups ?? []
+    }
+
+    /// Replaces the workspaces of several repositories in the file, the rest as it was, for this Mac's host; does
+    /// nothing while the file is one this Drakkar must not replace.
+    ///
+    /// - Throws: `PersistenceError.writeFailed`.
+    package func saveGroups(_ groups: [WorkspaceGroup]) throws(PersistenceError) {
+        readForPreferences()
+        var state = known ?? AppState()
+        state.workspaceGroups = groups
         try write(state)
     }
 
@@ -115,8 +136,8 @@ package actor FileAppStateStore: AppStateStore {
         try write(state)
     }
 
-    /// Reads the file once for the preferences, before the app does: a failure is logged and kept for the
-    /// app's ``load()``.
+    /// Reads the file once for the host, before the app does: a failure is logged and kept for the app's
+    /// ``load()``.
     private func readForPreferences() {
         guard known == nil, failure == nil else { return }
         do {
