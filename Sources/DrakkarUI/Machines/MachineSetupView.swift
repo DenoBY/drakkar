@@ -420,7 +420,7 @@ struct MachineSetupView: View {
                 .font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
             HStack(alignment: .top, spacing: DesignTokens.Space.s10) {
                 HStack(spacing: DesignTokens.Space.s6) {
-                    MachineIcon(icon: .lock)
+                    MachineIcon(icon: .key)
                     Text("Key for this server").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
                 }
                 .padding(.top, DesignTokens.Space.s6)
@@ -617,7 +617,7 @@ struct MachineSetupView: View {
             case .unchecked, .checking: nil
             }
         }
-        lines.append(SummaryLine(icon: .lock, text: (["Key for this server"] + access).joined(separator: " · ")))
+        lines.append(SummaryLine(icon: .key, text: (["Key for this server"] + access).joined(separator: " · ")))
         if let placed = model.placedProject {
             lines.append(SummaryLine(icon: .folder, text: "\(placed.name) · \(placed.path)"))
         }

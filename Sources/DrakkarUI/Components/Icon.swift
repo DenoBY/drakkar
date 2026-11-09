@@ -13,6 +13,8 @@ package enum Icon: Sendable, CaseIterable {
     case archive, play, stop, question, list, ring
     /// Machines: a server rack and this Mac.
     case server, mac
+    /// A key: the key a server signs in to its hostings with.
+    case key
 
     /// SVG path data on the 24×24 grid.
     package var pathData: String {
@@ -121,6 +123,7 @@ package enum Icon: Sendable, CaseIterable {
             "M5 4h14a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM5 14h14a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H5"
                 + "a2 2 0 0 1-2-2v-2a2 2 0 0 1 2-2zM7 7h2M7 17h2"
         case .mac: "M6 5h12a2 2 0 0 1 2 2v9H4V7a2 2 0 0 1 2-2zM2 19h20"
+        case .key: "M12 15a4 4 0 1 1-8 0 4 4 0 0 1 8 0zm-1-3 9-9M17 6l3 3M14 9l2 2"
         // Material Icons `auto_fix_high` (Apache 2.0, notice in `Licenses/material-design-icons-Apache-2.0.txt`):
         // a wand and three sparks, filled, without a stroke.
         case .magicWand:
