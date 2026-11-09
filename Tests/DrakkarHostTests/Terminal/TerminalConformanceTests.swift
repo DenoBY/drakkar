@@ -131,7 +131,7 @@ extension HostSuites {
             _ = try await client.call(.terminalResize, TerminalResizeParams(sessionId: id, size: wider))
             try screen.type("\r")
             #expect(await eventually { screen.text.contains("40 120") })
-            _ = try await client.call(.terminalClose, TerminalCloseParams(sessionId: id))
+            #expect(await eventually { screen.ended })
         }
 
         @Test(arguments: HostKind.runningSessions)
@@ -196,6 +196,7 @@ final class TerminalScreen: Sendable {
     var firstOffset: UInt64? { seen.state.withLock { $0.firstOffset } }
     var position: TerminalPosition? { seen.state.withLock { $0.position } }
     var ended: Bool { seen.state.withLock { $0.ended } }
+    var gaps: [String] { seen.state.withLock { $0.gaps } }
 
     func type(_ text: String) throws {
         let bytes = Array(text.utf8)
@@ -216,6 +217,8 @@ private final class Seen: Sendable {
         var firstOffset: UInt64?
         var position: TerminalPosition?
         var ended = false
+        /// Chunks that did not start where the one before them of the same epoch ended.
+        var gaps: [String] = []
     }
 
     let state = Mutex(State())
@@ -226,6 +229,11 @@ private final class Seen: Sendable {
             guard !chunk.flags.contains(.end) || !chunk.bytes.isEmpty else { return }
             if seen.epochs.last != chunk.epoch { seen.epochs.append(chunk.epoch) }
             if seen.firstOffset == nil { seen.firstOffset = chunk.offset }
+            if !chunk.flags.contains(.snapshot), let position = seen.position, position.epoch == chunk.epoch,
+                position.offset != chunk.offset
+            {
+                seen.gaps.append("epoch \(chunk.epoch): \(position.offset) then \(chunk.offset)")
+            }
             if chunk.flags.contains(.snapshot) {
                 if seen.position?.epoch != chunk.epoch { seen.snapshots += 1 }
                 seen.position = TerminalPosition(epoch: chunk.epoch, offset: chunk.offset)

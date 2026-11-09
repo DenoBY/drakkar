@@ -87,6 +87,31 @@ struct SnapshotTests {
     }
 
     @Test
+    func screenSnapshotRebuildsTheScreenAndKeepsTheClientsScrollback() throws {
+        let host = try HeadlessTerminal(size: Self.narrow)
+        host.feed((1...300).flatMap { Array("row \($0)\r\n".utf8) })
+        let client = try HeadlessTerminal(size: Self.narrow)
+        client.feed(host.snapshot())
+        // The client falls behind: what it missed of the output is dropped.
+        host.feed((301...600).flatMap { Array("row \($0)\r\n".utf8) })
+        host.feed(Array("\u{1B}[1;31mred\u{1B}[0m\u{1B}[?2004h\u{1B}[12;8Hhere".utf8))
+        client.feed(Array("\u{1B}[?1h\u{1B}[?1049hstale".utf8))
+        let before = Grid(client).totalRows
+        let snapshot = host.snapshot(.screen)
+        client.feed(snapshot)
+        #expect(screenText(client) == screenText(host))
+        #expect(Grid(client).cursor == Grid(host).cursor)
+        #expect(Grid(client).screen == GHOSTTY_TERMINAL_SCREEN_PRIMARY)
+        #expect(client.mode(2004) == true)
+        #expect(client.mode(1) == false)
+        #expect(Grid(client).totalRows >= before)
+        #expect(snapshot.count < 8 * 1024, "a screen's size, not the scrollback's: \(snapshot.count) bytes")
+        host.feed(Array(" more".utf8))
+        client.feed(Array(" more".utf8))
+        #expect(screenText(client) == screenText(host))
+    }
+
+    @Test
     func snapshotEndsWithTheTitleAndTheProgress() throws {
         let host = try HeadlessTerminal(size: Self.narrow)
         host.feed(Array("\u{1B}]2;build \u{07}\u{1B}]9;4;1;50\u{07}text".utf8))
@@ -143,7 +168,28 @@ struct Grid: Equatable {
     }
 }
 
-private func plain(_ terminal: GhosttyTerminal, unwrap: Bool) -> String {
+/// The rows the cursor can move in, as plain text.
+private func screenText(_ terminal: HeadlessTerminal) -> String {
+    var start = GhosttyGridRef()
+    var end = GhosttyGridRef()
+    let size = terminal.size
+    let first = GhosttyPoint(
+        tag: GHOSTTY_POINT_TAG_ACTIVE,
+        value: GhosttyPointValue(coordinate: GhosttyPointCoordinate(x: 0, y: 0))
+    )
+    let last = GhosttyPoint(
+        tag: GHOSTTY_POINT_TAG_ACTIVE,
+        value: GhosttyPointValue(coordinate: GhosttyPointCoordinate(x: size.cols - 1, y: UInt32(size.rows) - 1))
+    )
+    _ = ghostty_terminal_grid_ref(terminal.terminal, first, &start)
+    _ = ghostty_terminal_grid_ref(terminal.terminal, last, &end)
+    var selection = GhosttySelection(start: start, end: end, rectangle: false)
+    return plain(terminal.terminal, unwrap: false, selection: &selection)
+}
+
+private func plain(_ terminal: GhosttyTerminal, unwrap: Bool, selection: UnsafeMutablePointer<GhosttySelection>? = nil)
+    -> String
+{
     var made: GhosttyFormatter?
     guard ghostty_formatter_terminal_new(nil, &made, terminal) == GHOSTTY_SUCCESS, let formatter = made else {
         return ""
@@ -153,6 +199,7 @@ private func plain(_ terminal: GhosttyTerminal, unwrap: Bool) -> String {
     var unwrapped = unwrap
     _ = ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_EMIT, &emit)
     _ = ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_UNWRAP, &unwrapped)
+    if let selection { _ = ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_SELECTION, selection) }
     var pointer: UnsafeMutablePointer<UInt8>?
     var count = 0
     guard ghostty_formatter_format_alloc(formatter, nil, &pointer, &count) == GHOSTTY_SUCCESS, let pointer else {

@@ -18,6 +18,8 @@ struct LinuxMachine: Sendable, CustomStringConvertible {
     let identity: HostEngine.Identity
     /// The container's sshd on this Mac's loopback, `nil` on Linux.
     let ssh: SSHAccess?
+    /// The container's image, `nil` on Linux.
+    var image: String?
 
     var description: String { name }
 
@@ -171,7 +173,8 @@ enum LinuxFixture {
                     environment: environment,
                     hostProgram: program,
                     identity: HostEngine.Identity(hostId: hostID, build: build),
-                    ssh: nil
+                    ssh: nil,
+                    image: nil
                 )
                 return (
                     .ready([machine]),
@@ -232,7 +235,9 @@ enum LinuxFixture {
                     )
                     .trimmingCharacters(in: .whitespacesAndNewlines)
                     started.containers.append(container)
-                    machines.append(try await machine(name, container: container, key: key, docker: docker))
+                    var machine = try await machine(name, container: container, key: key, docker: docker)
+                    machine.image = image
+                    machines.append(machine)
                 }
                 let all = started
                 return (.ready(machines), { await Docker.remove(all, folder: folder, docker: docker) })
@@ -270,7 +275,8 @@ enum LinuxFixture {
             return folder.appending(path: "drakkar-host-\(Docker.arch)")
         }
 
-        private static func machine(
+        /// The machine of a container started from a fixture image, once its sshd runs.
+        static func machine(
             _ name: String,
             container: String,
             key: String,
@@ -297,7 +303,8 @@ enum LinuxFixture {
                 environment: Docker.environment,
                 hostProgram: "/home/drakkar/.drakkar-host/bin/\(build)/drakkar-host",
                 identity: HostEngine.Identity(hostId: hostID, build: build),
-                ssh: SSHAccess(port: port, key: key)
+                ssh: SSHAccess(port: port, key: key),
+                image: nil
             )
         }
     #endif
