@@ -381,7 +381,7 @@ struct SSHIntegrationTests {
         let first = Task { try await link.signIn(interactive: true) }
         #expect(await eventually { prompts.all.count == 1 })
         let second = Task { try await link.signIn(interactive: true) }
-        try await Task.sleep(for: .milliseconds(200))
+        #expect(await eventually { await link.signInsWaiting == 1 })
         await link.close()
         closed.withLock { $0 = true }
         await #expect(throws: SSHFailure.cancelled) { try await first.value }

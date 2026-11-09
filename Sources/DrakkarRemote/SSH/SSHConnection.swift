@@ -234,6 +234,9 @@ package actor SSHConnection: RemoteLink, RemoteShell {
         return try await signInInTurn(interactive: interactive, started: started)
     }
 
+    /// How many sign-ins wait for the one that runs.
+    var signInsWaiting: Int { signInQueue.count }
+
     /// Waits until no other sign-in runs.
     ///
     /// - Returns: Whether the turn is this task's; `false` when the task was cancelled while it waited.
