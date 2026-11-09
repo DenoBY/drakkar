@@ -15,15 +15,14 @@ import Logging
 #endif
 
 /// The engine's platform on Linux.
-///
-/// It does not follow folders (`files.watch`) yet: it is refused.
 package struct LinuxPlatform: HostPlatform {
     package let system: HostSystem
     package let log: any HostLog
     /// The same log, for what the host's processes tell besides the engine's failures: starts, handovers, stops.
     package let logger: Logger
     package let processes: any ProcessRunner = SpawnRunner()
-    package let watcher: (any FolderWatcher)? = nil
+    /// inotify, its instance made on the first watch: a process that watches nothing, such as `proxy`, has none.
+    package let watcher: (any FolderWatcher)?
     /// The daemon's sessions; a process that runs none refuses terminals.
     package private(set) var terminals: any HostTerminals = NoTerminals()
     private let freedesktopTrash = FreedesktopTrash()
@@ -60,6 +59,7 @@ package struct LinuxPlatform: HostPlatform {
         logger[metadataKey: "pid"] = "\(getpid())"
         self.logger = logger
         log = LinuxLog(logger: logger)
+        watcher = InotifyWatcher(log: log)
         if let failure = sink.failure { log.error("The log file cannot be written: \(failure)") }
     }
 
