@@ -185,6 +185,32 @@ struct SessionsOverHostTests {
         #expect(await live.next() == (await fixture.direct.liveSessions()))
     }
 
+    @Test("A consumer that lets a live stream go stops what the host follows for it, the connection still up")
+    func consumerLeavingStops() async throws {
+        let fixture = try await Fixture()
+        let rootPath = fixture.path(fixture.root)
+        let file = try fixture.transcript("s", in: fixture.root, lines: [Lines.user("u1", "Hello", cwd: rootPath)])
+        do {
+            var transcript = fixture.store.followTranscript(at: file).makeAsyncIterator()
+            var updates = fixture.store.sessionUpdates(in: fixture.scope).makeAsyncIterator()
+            _ = try await transcript.next()
+            _ = await updates.next()
+            #expect(await eventually { fixture.hostWatcher.follows.count == 1 })
+        }
+        // Letting a stream go is only the client's: the host stops for `sessions.stop`.
+        #expect(await eventually { fixture.hostWatcher.endedFollowCount == 1 })
+        #expect(
+            await eventually {
+                fixture.hostWatcher.changeStreamCount > 0
+                    && fixture.hostWatcher.endedChangeStreamCount == fixture.hostWatcher.changeStreamCount
+            }
+        )
+        guard case .connected = await fixture.client.state else {
+            Issue.record("The connection ended")
+            return
+        }
+    }
+
     @Test("The updates of a scope come now and after a change of its transcripts, as on the disk")
     func updates() async throws {
         let fixture = try await Fixture()
