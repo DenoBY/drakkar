@@ -26,6 +26,8 @@ struct SettingsRootView: View {
                     SettingsAutomationsPage(model: model)
                 } else if model.page == .connections {
                     SettingsConnectionsPage(model: model)
+                } else if model.page == .machines {
+                    SettingsMachinesPage(model: model)
                 } else {
                     ScrollViewReader { scroller in
                         ScrollView {
@@ -243,7 +245,7 @@ struct SettingsPageView: View {
             case .agents: agents
             case .scratch: scratch
             case .notifications: NotificationsPage(model: model)
-            case .flows, .automations, .connections: EmptyView()
+            case .flows, .automations, .connections, .machines: EmptyView()
             case .git: git
             case .languages: LanguagesPage(model: model)
             case .keymap: KeymapPage(model: model)
@@ -358,14 +360,37 @@ struct SettingsPageView: View {
                 ) { $0.askBeforeClosingWorkingAgent = $1 }
             }
             SettingsGroup(title: "SLEEP") {
-                switchRow(
-                    .sleep,
-                    text: "Keep Mac awake while agents work",
-                    hint:
-                        "System sleep is paused while an agent is working; the display can still turn off. "
-                        + "Closing the lid still sleeps.",
-                    value: settings.keepAwakeWhileWorking
-                ) { $0.keepAwakeWhileWorking = $1 }
+                // Told why the Mac is kept awake now, the switch counts only this Mac's work.
+                if let awake = model.awake {
+                    SettingsRow(.sleep, highlighted: lit(.sleep)) {
+                        VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
+                            SettingsSwitch(
+                                text: "Keep this Mac awake while its agents work",
+                                isOn: settings.keepAwakeWhileWorking
+                            ) {
+                                let enable = !settings.keepAwakeWhileWorking
+                                model.update { $0.keepAwakeWhileWorking = enable }
+                            }
+                            Group {
+                                Text(awake.hint).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: SettingsMetrics.hintWidth, alignment: .leading)
+                                // Why it keeps the Mac awake now, only while it may.
+                                if settings.keepAwakeWhileWorking { AwakeLine(awake: awake) }
+                            }
+                            .padding(.leading, SettingsMetrics.switchHintIndent)
+                        }
+                    }
+                } else {
+                    switchRow(
+                        .sleep,
+                        text: "Keep Mac awake while agents work",
+                        hint:
+                            "System sleep is paused while an agent is working; the display can still turn off. "
+                            + "Closing the lid still sleeps.",
+                        value: settings.keepAwakeWhileWorking
+                    ) { $0.keepAwakeWhileWorking = $1 }
+                }
             }
             SettingsGroup(title: "UPDATES") {
                 SettingsRow(.updates, highlighted: lit(.updates)) {

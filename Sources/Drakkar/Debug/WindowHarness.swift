@@ -18,7 +18,8 @@ import Synchronization
 /// close, closepane (Close the pane? over a shell
 /// running `npm run dev`), closepane-live (⌘W on real shells, see `closeLivePanes`), closetab, closetab-two,
 /// closeothers (see `askToCloseTabs`), ctxrow, ctxmain, ctxtab, newtab, wsmenu, split, branch, rename, nw, nwtaken,
-/// nwname, created, exited (ring-buffer's claude exited with 1), exited-clean (the same with 0), notfound, wserror,
+/// nwname, nw-machines (-menu, -dev, -only: ``MachinesHarnessFixture``), created, exited (ring-buffer's claude
+/// exited with 1), exited-clean (the same with 0), notfound, wserror,
 /// nogit, nogit-init, firstcommit, multi, multi-nw, multi-add, multi-added, multi-branch, multi-log, multi-runsetup,
 /// multi-setupfailed (a folder of several repositories, see `multiRepo(in:)`),
 /// gitlog, gitlog-sessions, gitlog-files, gitlog-nosidebar, resized, resized-files, picker, picker-search,
@@ -51,7 +52,8 @@ import Synchronization
 /// fix-reattach's shell after long output) and terminal-scroller (the same shell, the pointer over its scroller),
 /// tabrows (main's tabs listed: its first claude at 81% waiting on one agent, a claude at 53% working and a shell), for
 /// the narrow sidebars of `DRAKKAR_HARNESS_SIDEBAR`, tabrows-copies (the same with the first claude's copies open under
-/// its tab, one of them +327 −31). `DRAKKAR_HARNESS_SIDEBAR=<points>` sets the sidebar's width.
+/// its tab, one of them +327 −31). `DRAKKAR_HARNESS_SIDEBAR=<points>` sets the sidebar's width. remote-*: the window
+/// with servers (``RemoteScreensHarness``).
 @MainActor
 final class WindowHarness {
     private let store: AppStore
@@ -66,6 +68,8 @@ final class WindowHarness {
     /// The Git screens of the states that show them: the root's branch menu and its Git log.
     private let gitFeature: GitFeature?
     private let backlog: BacklogMode
+    /// The servers of the remote states (``RemoteScreensHarness``).
+    private let remote: RemoteScreensHarness?
 
     init(terminalApp: TerminalApp) {
         let environment = ProcessInfo.processInfo.environment
@@ -89,7 +93,9 @@ final class WindowHarness {
             losesHookServer: state == "notices-history"
         )
         var services = demo.services
-        if state == "inbox" { services.automations = InboxHarnessServices.make(root: root) }
+        if state == "inbox" || state.hasPrefix("remote-inbox") {
+            services.automations = InboxHarnessServices.make(root: root)
+        }
         store = AppStore(services: services, thisMac: thisMac)
         if let width = environment["DRAKKAR_HARNESS_SIDEBAR"].flatMap(Double.init) { store.resizeSidebar(to: width) }
         welcome = WelcomeStore(app: store, finder: DemoFinder(root: root), home: root)
@@ -97,6 +103,8 @@ final class WindowHarness {
         let hooks = WindowHooks()
         backlog = BacklogMode(hooks: hooks)
         hooks.backlog = backlog
+        remote = state.hasPrefix("remote") ? RemoteScreensHarness(state: state) : nil
+        remote?.install(in: hooks)
         if state == "multi-branch" || state == "multi-log" {
             let feature = GitFeature(services: GitScreenServices(details: DemoGitDetails(), files: DemoFileReader()))
             feature.install(in: hooks)
@@ -160,6 +168,10 @@ final class WindowHarness {
         await settle()
         if state.hasPrefix("picker") {
             await showPicker(drakkar)
+            return
+        }
+        if let remote {
+            await showRemote(remote, drakkar)
             return
         }
         if await showSetup(drakkar) { return }
@@ -590,6 +602,42 @@ final class WindowHarness {
         return true
     }
 
+    /// New workspace of a project on this Mac and dev-1 (``MachinesHarnessFixture``), its Machine menu open for
+    /// nw-machines-menu.
+    private func showNewWorkspaceMachines(
+        _ state: String,
+        controller: ProjectWindowController,
+        window: NSWindow
+    ) async {
+        controller.newWorkspaceMachines = { project in
+            MachinesHarnessFixture.newWorkspace(project: project.project.name, state: state)
+        }
+        if state == "nw-machines-only" {
+            controller.newWorkspace(filledWith: NewWorkspaceRequest(branchType: "feature", base: "feature/login"))
+        } else {
+            controller.newWorkspaceWithOptions(nil)
+        }
+        guard state == "nw-machines-menu" else { return }
+        await settle()
+        // The Machine select opens its menu on a press, as a click does.
+        let select = views(of: NSView.self, in: window.contentView).first { $0.accessibilityLabel() == "Machine" }
+        if let select,
+            let press = NSEvent.mouseEvent(
+                with: .leftMouseDown,
+                location: select.convert(NSPoint(x: 4, y: 4), to: nil),
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: window.windowNumber,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: 1
+            )
+        {
+            select.mouseDown(with: press)
+        }
+    }
+
     /// Runs the store actions that lead to a state: dialogs, errors, new workspaces.
     private func runFlow(
         _ state: String,
@@ -602,6 +650,8 @@ final class WindowHarness {
             controller.newWorkspaceWithOptions(nil)
         case "shareddb-strip":
             await project.newWorkspace(agent: .claude)
+        case "nw-machines", "nw-machines-menu", "nw-machines-dev", "nw-machines-only":
+            await showNewWorkspaceMachines(state, controller: controller, window: window)
         case "nw", "nwtaken", "nwname":
             controller.newWorkspaceWithOptions(nil)
             guard state != "nw" else { return }
@@ -1105,6 +1155,49 @@ final class WindowHarness {
         await settle(0.5)
         let button = AccessibleElement.all(in: window).first { $0.role == .button && $0.reads(name) }
         _ = button?.press()
+    }
+
+    /// The remote states: the Inbox, the Backlog, the "+" menu and the bell first where they need them, then the
+    /// machines (``RemoteScreensHarness``).
+    private func showRemote(_ remote: RemoteScreensHarness, _ drakkar: ProjectStore) async {
+        guard let controller = coordinator.frontController ?? anyController(), let window = controller.window else {
+            return
+        }
+        if remote.state.hasPrefix("remote-inbox") {
+            InboxHarnessServices.fill(store, project: drakkar)
+            for _ in 0..<40 where store.inbox.visibleItems.isEmpty {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        if remote.state == "remote-backlog" {
+            drakkar.show(.backlog)
+            await BacklogHarness.show("backlog", project: drakkar, mode: backlog, window: window)
+            remote.markBacklog(of: drakkar)
+        }
+        let sidebar = views(of: WorkspacesSidebar.self, in: window.contentView).first
+        await remote.apply(
+            to: drakkar,
+            window: window,
+            sidebar: sidebar,
+            scratch: coordinator.scratch,
+            store: store
+        )
+        await settle()
+        if remote.state.hasPrefix("remote-sessions") { remote.showSessions(of: drakkar) }
+        // Its tab came forward meanwhile: the Backlog again.
+        if remote.state == "remote-backlog" { drakkar.show(.backlog) }
+        if remote.state == "remote-picker" { controller.openProjectPicker(nil) }
+        if remote.state.hasPrefix("remote-scratch"), let scratch = coordinator.scratch?.window {
+            // The snapshot draws the largest window on screen: the Scratch window alone.
+            window.orderOut(nil)
+            await settle()
+            if remote.state == "remote-scratch-menu" {
+                views(of: ScratchMachineButton.self, in: scratch.contentView).first?.onPress?()
+            }
+        }
+        if remote.state == "remote-bell" {
+            press(in: window) { $0.accessibilityIdentifier() == TitleBarView.bellIdentifier }
+        }
     }
 
     private func anyController() -> ProjectWindowController? {

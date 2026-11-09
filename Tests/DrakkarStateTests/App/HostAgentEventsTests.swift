@@ -115,7 +115,7 @@ struct HostAgentEventsTests {
         _ = try await client.connect(over: await engine.connectInMemory())
         defer { Task { await client.disconnect() } }
         var deliveries = await client.events([.agents]).makeAsyncIterator()
-        guard case .snapshot(_, _, let snapshots) = try await deliveries.next() else { return [] }
+        guard case .snapshot(_, let snapshots) = try await deliveries.next() else { return [] }
         return try #require(snapshots.first?.payload).decode([AgentRecord].self)
     }
 }

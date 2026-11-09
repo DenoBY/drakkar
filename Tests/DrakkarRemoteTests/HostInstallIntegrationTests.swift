@@ -129,6 +129,7 @@ struct HostInstallIntegrationTests {
             before.os == "Linux" && HostBinaries.architecture(of: before.architecture) == InstallFixture.architecture
         )
         #expect(before.cLibrary == .musl && before.home == "/home/drakkar" && before.hostFolderWritable)
+        #expect(before.systemName.hasPrefix("Alpine Linux") && before.user == "drakkar")
         #expect(before.installedBuilds.isEmpty && before.installedDigest == nil)
         // Alpine has no ssh client, git or bash; there is no systemd in the container.
         #expect(before.problems.contains(.noSSH) && before.problems.contains(.noGit))

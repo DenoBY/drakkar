@@ -7,6 +7,7 @@ import Testing
 func eventually(
     looks: Int = 6000,
     every pause: Duration = .milliseconds(5),
+    isolation: isolated (any Actor)? = #isolation,
     _ condition: () async -> Bool
 ) async -> Bool {
     for _ in 0..<looks {

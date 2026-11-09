@@ -1,0 +1,195 @@
+import DrakkarMachineLink
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarRemote
+import DrakkarUI
+import Foundation
+import Testing
+
+/// The setup of a server over a fake ssh and a host in memory that answers `claude.*` and `gitAccess.*`.
+@MainActor
+@Suite(.hangGuard)
+struct ServerSetterTests {
+    let host = ScriptedHost()
+    let session: FakeSession
+    let installer: CheckingInstaller
+    let remote: RemoteHostClient
+
+    nonisolated static let instructions = [
+        ClaudeInstructionFile(path: "CLAUDE.md", sha256: "new", executable: false, content: Data("Be brief.".utf8)),
+        ClaudeInstructionFile(path: "agents/a.md", sha256: "same", executable: false, content: Data("a".utf8)),
+    ]
+
+    init() async throws {
+        var check = ServerCheck.ready
+        check.cLibrary = .glibc
+        check.systemName = "Ubuntu 24.04.1 LTS"
+        check.user = "deploy"
+        check.systemd = true
+        session = FakeSession(prompts: { _ in .cancel }, check: check, host: host)
+        installer = CheckingInstaller(session: session)
+        var configuration = RemoteHostClient.Configuration()
+        configuration.backoff = Backoff(first: .milliseconds(10))
+        remote = RemoteHostClient(
+            client: HostClient(
+                identity: HostClient.Identity(
+                    build: "100",
+                    client: ClientInfo(kind: .mac, id: "mac", name: "Mac"),
+                    requiresExactBuild: true
+                )
+            ),
+            link: session,
+            systemEvents: TestSystemEvents(),
+            configuration: configuration
+        )
+        let version = try #require(ClaudeVersion("2.1.90"))
+        try await host.answer("claude.status", with: ClaudeSetupStatus(installed: [version]))
+        try await host.answer(
+            "claude.auth.status",
+            with: ClaudeAuthStatus(method: .none, signedIn: false),
+            ClaudeAuthStatus(method: .oauthToken, signedIn: true)
+        )
+        try await host.answer("claude.auth.setToken", with: Empty())
+        try await host.answer("claude.instructions.list", with: ClaudeInstructionsList(files: ["agents/a.md": "same"]))
+        try await host.answer(
+            "claude.instructions.sync",
+            with: ClaudeInstructionsSyncResult(written: 1, removed: 0, missing: [], refused: [])
+        )
+        try await host.answer("claude.settings.sync", with: ClaudeSettingsSyncResult(skipped: []))
+        try await host.answer(
+            "gitAccess.status",
+            with: GitAccessStatus(key: nil, identity: GitIdentity(name: nil, email: "srv@example.com"), remote: nil),
+            GitAccessStatus(key: nil, identity: GitIdentity(name: nil, email: nil), remote: .reachable)
+        )
+        try await host.answer("gitAccess.createKey", with: GitAccessKey(publicKey: "ssh-ed25519 AAAAsrv drakkar@dev-4"))
+        try await host.answer("gitAccess.identity.set", with: GitIdentity(name: "Me", email: "srv@example.com"))
+    }
+
+    func setter() throws -> ServerSetter {
+        let server = ConnectedServer(
+            target: ConnectTarget(name: "dev-4", address: "deploy@dev-4", configHost: "dev-4"),
+            session: session,
+            check: ServerCheck.ready,
+            keyFile: nil
+        )
+        let mac = MacSide(
+            claudeVersion: ClaudeVersion("2.1.90"),
+            instructions: { Self.instructions },
+            settings: { .object(["model": .string("opus"), "hooks": .object([:])]) },
+            origins: ["git@github.com:me/a.git", "https://github.com/me/b", "ssh://git@git.home.lan:2222/me/c"],
+            commitName: "Me",
+            commitEmail: "me@mac.example.com"
+        )
+        return ServerSetter(server: server, remote: remote, installer: installer, build: "100", mac: mac)
+    }
+
+    @Test func installsSignsInSyncsAndSetsGitUp() async throws {
+        let setter = try setter()
+        var signedIn: ClaudeSignInMethod?
+        var kept: (Bool, Bool)?
+        setter.onSignedIn = { method, _ in signedIn = method }
+        setter.onSyncKept = { kept = ($0, $1) }
+        let model = setter.makeModel()
+        #expect(model.hostings.map(\.host) == ["github.com", "git.home.lan:2222"])
+        #expect(model.hostings.map(\.projects) == [2, 1])
+        #expect(model.hostings.first?.keysPage == "https://github.com/settings/keys")
+
+        model.confirm()
+        #expect(await eventually { model.isInstalled })
+        #expect(
+            model.installItems.map(\.title) == [
+                "Upload drakkar-host 100", "Start drakkar-host", "Install Claude Code 2.1.90",
+            ]
+        )
+        #expect(model.installItems.map(\.detail) == ["sha256 ok", "in the background", "already there"])
+        #expect(await installer.installs == 1)
+        #expect(await eventually { model.serverKey == "ssh-ed25519 AAAAsrv drakkar@dev-4" })
+        #expect(model.commitName == "Me" && model.commitEmail == "srv@example.com")
+        // settings.json goes before Claude Code: its proxy is what the download goes through.
+        let order = await host.calls.map(\.method).filter { $0 == "claude.settings.sync" || $0 == "claude.status" }
+        #expect(order == ["claude.settings.sync", "claude.status"])
+        let settings = try #require(await host.params(of: "claude.settings.sync").first ?? nil)
+        #expect(settings.objectValue?["settingsSync"]?.objectValue?["settings"] == .object(["model": .string("opus")]))
+
+        model.confirm()
+        #expect(model.step == .signIn)
+        model.method = .token
+        model.signInSecret = "sk-ant-oat01-x"
+        model.syncConnections = false
+        model.confirm()
+        #expect(await eventually { model.step == .git })
+        #expect(model.signedIn == ClaudeSignedIn(account: "Token from this Mac", method: .token))
+        #expect(signedIn == .token)
+        #expect(kept.map { [$0.0, $0.1] } == [true, false])
+        let token = try #require(await host.params(of: "claude.auth.setToken").first ?? nil)
+        #expect(token.objectValue?["authSetToken"]?.objectValue?["value"] == .string("sk-ant-oat01-x"))
+        #expect(await eventually { await !host.params(of: "claude.instructions.sync").isEmpty })
+        let synced = try #require(await host.params(of: "claude.instructions.sync").first ?? nil)
+        let files = try #require(synced.objectValue?["instructionsSync"]?.objectValue?["files"]?.arrayValue)
+        // The bytes go only where the server's hash differs.
+        #expect(files.map { $0.objectValue?["content"] != nil } == [true, false])
+
+        model.checkAccess("github.com")
+        #expect(await eventually { model.hostings.first?.access == .fetchAndPush })
+        let checked = await host.params(of: "gitAccess.status").last ?? nil
+        #expect(checked?.objectValue?["status"]?.objectValue?["remote"] == .string("git@github.com:me/a.git"))
+        model.confirm()
+        #expect(await eventually { await !host.params(of: "gitAccess.identity.set").isEmpty })
+        #expect(model.step == .project)
+        await remote.stop()
+    }
+
+    @Test func aFixRunsWithSudoAndItsPasswordOnce() async throws {
+        var check = ServerCheck.ready
+        check.cLibrary = .glibc
+        check.user = "deploy"
+        check.systemd = true
+        let lingering = ServerConnectorTests.ConnectedFixture(check: check)
+        let setter = ServerSetter(
+            server: lingering.server(session: session),
+            remote: remote,
+            installer: installer,
+            build: "100",
+            mac: MacSide(claudeVersion: nil, instructions: { [] }, settings: { nil })
+        )
+        let model = setter.makeModel()
+        #expect(model.requirements.map(\.kind) == [.system, .disk, .memory, .tools, .linger])
+        let linger = try #require(model.requirements.first { $0.kind == .linger })
+        #expect(linger.command == "sudo loginctl enable-linger deploy")
+        model.askToFix(.linger)
+        model.sudoPassword = "pw"
+        model.runFix(.linger)
+        #expect(await eventually { model.requirements.first { $0.kind == .linger }?.fix == .fixed })
+        let run = try #require(await session.runs.last)
+        // The user the server named is only shown: `$SUDO_USER` runs.
+        #expect(run.command == FixCommand.linger(shownAs: "deploy").run)
+        #expect(!run.command.line.contains("deploy") && run.command.line.contains("$SUDO_USER"))
+        #expect(run.input == Array("pw\n".utf8))
+
+        await session.setCommandStatus(1)
+        model.askToFix(.linger)
+        model.sudoPassword = "wrong"
+        model.runFix(.linger)
+        #expect(
+            await eventually {
+                model.requirements.first { $0.kind == .linger }?.fix == .failed("sudo: 1 incorrect password")
+            }
+        )
+    }
+}
+
+extension ServerConnectorTests {
+    /// A server Connect a server reached, with the check a test gives.
+    struct ConnectedFixture {
+        var check: ServerCheck
+
+        @MainActor func server(session: FakeSession) -> ConnectedServer {
+            ConnectedServer(
+                target: ConnectTarget(name: "dev-4", address: "deploy@dev-4"),
+                session: session,
+                check: check,
+                keyFile: nil
+            )
+        }
+    }
+}

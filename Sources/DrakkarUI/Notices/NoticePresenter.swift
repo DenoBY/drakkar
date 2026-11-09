@@ -38,6 +38,7 @@ package final class NoticePresenter {
         face.count = notice.count
         if face.project == nil { face.project = notice.source.projectName }
         if face.tab == nil { face.tab = notice.source.tabTitle }
+        if face.machine == nil { face.machine = machine(of: notice) }
         if let text = face.text {
             let lines = text.count { $0 == "\n" } + 1
             face.textLines = max(face.textLines, lines)
@@ -211,6 +212,14 @@ package final class NoticePresenter {
     }
 
     // MARK: - Agents
+
+    /// The server of the workspace whose tab the notice comes from; `nil` on this Mac.
+    private func machine(of notice: Notice) -> MachineSummary? {
+        guard let marks = hooks?.machines, let root = notice.source.project, let id = notice.source.tab,
+            let project = store.project(at: root), let tab = project.tabs.first(where: { $0.id == id })
+        else { return nil }
+        return marks.machine(of: .workspace(project.workspace(of: tab).path.path))
+    }
 
     private func agentName(of notice: Notice) -> String {
         (notice.source.agent ?? .defaultAgent).name

@@ -16,11 +16,11 @@ extension HostSuites.HostConformanceTests {
             let fixture = try await repository(with: git, on: host)
             var deliveries = await client.events([.git]).makeAsyncIterator()
             // A client with nothing yet starts from the topics' snapshot.
-            guard case .snapshot(let hostId, _, let snapshots) = try await deliveries.next() else {
+            guard case .snapshot(let position, let snapshots) = try await deliveries.next() else {
                 Issue.record("No snapshot first")
                 return
             }
-            #expect(hostId == host.identity.hostId)
+            #expect(position.hostId == host.identity.hostId)
             #expect(snapshots.map(\.topic) == [.git])
             try await fixture.write("b.txt", "b\n")
             try await git.add(paths: ["b.txt"], in: fixture.repository)
@@ -30,6 +30,8 @@ extension HostSuites.HostConformanceTests {
             }
             #expect(event.topic == .git)
             #expect(event.kind == "git.add")
+            // The host tells the run its `seq` counts in, the one the handshake named.
+            #expect(event.runId == position.runId)
             #expect(event.key == fixture.repository.path(percentEncoded: false))
             // A change git refused may still have moved the repository: it is told too.
             await #expect(throws: GitError.self) {

@@ -131,7 +131,7 @@ extension HostClient {
             } catch {
                 return .trouble("An agent's notice \(event.kind) does not read: \(error)")
             }
-        case .snapshot(_, _, let snapshots):
+        case .snapshot(_, let snapshots):
             guard let payload = snapshots.first(where: { $0.topic == .agents })?.payload else { return nil }
             do {
                 return .snapshot(try payload.decode([AgentRecord].self))

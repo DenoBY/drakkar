@@ -1,5 +1,11 @@
 import DrakkarModel
 
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
 /// A topic of the host's event journal; a topic this build does not know still decodes.
 package struct EventTopic: RawRepresentable, Codable, Hashable, Sendable {
     package let rawValue: String
@@ -42,6 +48,8 @@ package struct HostEvent: Codable, Hashable, Sendable {
     package var kind: String
     package var payload: JSONValue
     package var at: Timestamp
+    /// The run of the host whose journal the event is in: `seq` counts within one run.
+    package var runId: UUID
 
     package init(
         hostId: HostID,
@@ -50,7 +58,8 @@ package struct HostEvent: Codable, Hashable, Sendable {
         key: String,
         kind: String,
         payload: JSONValue,
-        at: Timestamp
+        at: Timestamp,
+        runId: UUID
     ) {
         self.hostId = hostId
         self.seq = seq
@@ -59,6 +68,7 @@ package struct HostEvent: Codable, Hashable, Sendable {
         self.kind = kind
         self.payload = payload
         self.at = at
+        self.runId = runId
     }
 }
 
@@ -84,12 +94,21 @@ package struct EventsSubscribeResult: Codable, Hashable, Sendable {
     package var snapshots: [TopicSnapshot]?
     /// The topics' events after `since`, up to `head`.
     package var events: [HostEvent]
+    /// The run of the host the replay is from.
+    package var runId: UUID
 
-    package init(hostId: HostID, head: UInt64, snapshots: [TopicSnapshot]?, events: [HostEvent]) {
+    package init(
+        hostId: HostID,
+        head: UInt64,
+        snapshots: [TopicSnapshot]?,
+        events: [HostEvent],
+        runId: UUID
+    ) {
         self.hostId = hostId
         self.head = head
         self.snapshots = snapshots
         self.events = events
+        self.runId = runId
     }
 }
 

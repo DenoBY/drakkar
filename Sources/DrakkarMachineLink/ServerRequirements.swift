@@ -1,0 +1,241 @@
+import DrakkarRemote
+import DrakkarUI
+import Foundation
+
+/// The command that fixes what a server lacks: the words run with sudo, as the setup shows them and runs them.
+///
+/// Only Mac-side words go into the command: the user the server named is shown, and `$SUDO_USER` there runs.
+package struct FixCommand: Hashable, Sendable {
+    /// The command after `sudo` as the setup shows it, such as `apk add git`.
+    package var words: [String]
+    /// The command after `sudo` as it runs, when it differs from what is shown.
+    package var runs: [String]
+
+    package init(_ words: [String], runs: [String]? = nil) {
+        self.words = words
+        self.runs = runs ?? words
+    }
+
+    /// The line the setup shows: `sudo apk add git`.
+    package var shown: String { "sudo " + words.joined(separator: " ") }
+
+    /// The command that runs it: sudo reads the password once from stdin, and the command itself gets no stdin, so
+    /// the password never reaches it when sudo asks for none.
+    package var run: RemoteCommand {
+        RemoteCommand(["/bin/sh", "-c", "sudo -S -p '' -v && exec sudo -n \"$@\" </dev/null", "sh"] + runs)
+    }
+
+    /// Installs `packages` with the system's package manager: apk on musl (Alpine), apt on glibc; `nil` when the
+    /// C library is unknown.
+    package static func install(_ packages: [String], on library: ServerCheck.CLibrary?) -> FixCommand? {
+        switch library {
+        case .musl: FixCommand(["apk", "add"] + packages)
+        case .glibc: FixCommand(["apt-get", "install", "-y"] + packages)
+        case nil: nil
+        }
+    }
+
+    /// Keeps the user's systemd, and with it the host and its agents, after logout: the user signed in, shown by the
+    /// name the server gave.
+    package static func linger(shownAs user: String) -> FixCommand {
+        FixCommand(
+            ["loginctl", "enable-linger", user],
+            runs: ["/bin/sh", "-c", "exec loginctl enable-linger \"$SUDO_USER\""]
+        )
+    }
+}
+
+/// The lines of the setup's Requirements from the first look at a server, each lacking one with its fix.
+package struct ServerRequirements: Sendable {
+    package let check: ServerCheck
+
+    package init(_ check: ServerCheck) {
+        self.check = check
+    }
+
+    /// The lines: what the server has first, then what it lacks.
+    package var lines: [ServerRequirement] {
+        var lines = [system, disk, memory, tools]
+        lines += [home, hostFolder, installTools, ssh, git, linger, sandbox].compactMap(\.self)
+        return lines
+    }
+
+    /// The command that fixes the line of `kind`, `nil` when nothing does.
+    package func fix(_ kind: ServerRequirement.Kind) -> FixCommand? {
+        let library = check.cLibrary
+        switch kind {
+        case .tools: return FixCommand.install(missingForClaude, on: library)
+        case .installTools:
+            return FixCommand.install(["gzip", "coreutils"], on: library)
+        case .ssh: return FixCommand.install(["openssh-client"], on: library)
+        case .git: return FixCommand.install(["git"], on: library)
+        case .sandbox: return FixCommand.install(["bubblewrap"], on: library)
+        case .linger: return FixCommand.linger(shownAs: check.user.isEmpty ? "$USER" : check.user)
+        case .system, .disk, .memory, .home, .hostFolder: return nil
+        }
+    }
+
+    /// `deploy@dev-4.example.net · Ubuntu 24.04.1 LTS · x86_64`.
+    package func subtitle(address: String) -> String {
+        [address, check.systemName.isEmpty ? nil : check.systemName, check.architecture]
+            .compactMap(\.self).filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    // MARK: - Lines
+
+    private var system: ServerRequirement {
+        guard check.problems.contains(.unsupportedSystem) else {
+            return ServerRequirement(.system, .met, title: "Linux \(check.architecture)", detail: check.systemName)
+        }
+        let system = "\(check.os) \(check.architecture)".trimmingCharacters(in: .whitespaces)
+        return ServerRequirement(
+            .system,
+            .blocking,
+            title: "\(system) — drakkar-host runs on Linux x86_64 and aarch64",
+            detail: check.systemName
+        )
+    }
+
+    private var disk: ServerRequirement {
+        let free = check.diskFreeBytes.map(Self.size)
+        guard check.problems.contains(.notEnoughDisk) else {
+            return ServerRequirement(.disk, .met, title: "Disk space in ~", detail: free.map { "\($0) free" } ?? "")
+        }
+        return ServerRequirement(
+            .disk,
+            .warning,
+            title: "Disk space in ~: \(free ?? "") — Drakkar needs \(Self.size(ServerCheck.minimumDiskBytes))",
+            detail: free.map { "\($0) free" } ?? ""
+        )
+    }
+
+    private var memory: ServerRequirement {
+        let memory = check.memoryBytes.map(Self.size)
+        guard check.problems.contains(.tooLittleMemory) else {
+            return ServerRequirement(.memory, .met, title: "Memory", detail: memory ?? "")
+        }
+        return ServerRequirement(
+            .memory,
+            .warning,
+            title: "Memory: \(memory ?? "") — Claude Code needs \(Self.size(ServerCheck.minimumMemoryBytes))",
+            detail: memory ?? "",
+            why: ("Memory.", "Claude Code may stop on a server with less.")
+        )
+    }
+
+    /// What Claude Code needs on the server: curl for its install, and bash and ripgrep on Alpine, whose
+    /// libraries it needs too.
+    private var missingForClaude: [String] {
+        let wanted = check.cLibrary == .musl ? ["bash", "curl", "rg"] : ["curl"]
+        let missing = wanted.filter { check.tools[$0] == nil }.map { $0 == "rg" ? "ripgrep" : $0 }
+        guard !missing.isEmpty else { return [] }
+        return check.cLibrary == .musl ? missing + ["libgcc", "libstdc++"] : missing
+    }
+
+    private var tools: ServerRequirement {
+        let found = ["git", "bash", "curl"].filter { check.tools[$0] != nil }
+        let missing = missingForClaude
+        guard !missing.isEmpty else {
+            return ServerRequirement(.tools, .met, title: found.isEmpty ? "Tools" : found.joined(separator: ", "))
+        }
+        return ServerRequirement(
+            .tools,
+            .warning,
+            title: "Claude Code needs \(missing.joined(separator: ", "))",
+            detail: "Claude Code doesn't install",
+            why: ("Claude Code", "installs with curl; on Alpine it also needs bash, ripgrep and the C++ runtime."),
+            command: fix(.tools)?.shown,
+            fixedTitle: "Claude Code has what it needs"
+        )
+    }
+
+    private var home: ServerRequirement? {
+        guard check.problems.contains(.noHome) else { return nil }
+        return ServerRequirement(
+            .home,
+            .blocking,
+            title: "No home folder",
+            detail: check.home.isEmpty ? "HOME is empty" : check.home
+        )
+    }
+
+    private var hostFolder: ServerRequirement? {
+        guard check.problems.contains(.hostFolderUnwritable), !check.problems.contains(.noHome) else { return nil }
+        return ServerRequirement(
+            .hostFolder,
+            .blocking,
+            title: "~/.drakkar-host can't be written",
+            detail: check.hostFolder
+        )
+    }
+
+    private var installTools: ServerRequirement? {
+        guard check.problems.contains(.noInstallTools) else { return nil }
+        let missing = ["gzip", "sha256sum"].filter { check.tools[$0] == nil }
+        return ServerRequirement(
+            .installTools,
+            .blocking,
+            title: "\(missing.joined(separator: " and ")) \(missing.count == 1 ? "is" : "are") missing",
+            detail: "the install runs them",
+            command: fix(.installTools)?.shown,
+            fixedTitle: "gzip and sha256sum are there"
+        )
+    }
+
+    private var ssh: ServerRequirement? {
+        guard check.problems.contains(.noSSH) else { return nil }
+        return ServerRequirement(
+            .ssh,
+            .warning,
+            title: "ssh is missing",
+            detail: "git over ssh",
+            why: ("ssh.", "git reaches origins at git@… addresses with it; without it only https works."),
+            command: fix(.ssh)?.shown,
+            fixedTitle: "ssh is there"
+        )
+    }
+
+    private var git: ServerRequirement? {
+        guard check.problems.contains(.noGit) else { return nil }
+        return ServerRequirement(
+            .git,
+            .warning,
+            title: "git is missing",
+            detail: "projects need it",
+            why: ("git.", "Projects go onto the server as clones, and agents commit and push with it."),
+            command: fix(.git)?.shown,
+            fixedTitle: "git is there"
+        )
+    }
+
+    private var linger: ServerRequirement? {
+        guard check.problems.contains(.noLinger) else { return nil }
+        return ServerRequirement(
+            .linger,
+            .warning,
+            title: "Linger is off",
+            detail: "agents stop when you log out",
+            why: ("Linger.", "Without it, systemd stops drakkar-host and its agents when you log out of the server."),
+            command: fix(.linger)?.shown,
+            fixedTitle: "Linger is on"
+        )
+    }
+
+    private var sandbox: ServerRequirement? {
+        guard check.tools["bwrap"] == nil else { return nil }
+        return ServerRequirement(
+            .sandbox,
+            .warning,
+            title: "bubblewrap is missing",
+            detail: "automations with commands",
+            why: ("bubblewrap", "sandboxes automations that run commands. Without it they don't start; agents work."),
+            command: fix(.sandbox)?.shown,
+            fixedTitle: "bubblewrap is there"
+        )
+    }
+
+    /// `41 GB`, `512 MB`: in units of 1024, as `df -h` and `free -h` on the server count them.
+    nonisolated static func size(_ bytes: UInt64) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .memory)
+    }
+}

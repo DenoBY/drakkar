@@ -28,6 +28,12 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
     private let queryKey = TextLabel("⌘F", style: DesignTokens.Text.monoSmall, color: Theme.Color.textMuted)
     private let branch = FilterChip(name: "Branch")
     private var branchMenu: PopupMenu?
+    /// Machine: the sessions of one machine; shown while they come from more than one.
+    private let machine = FilterChip(name: "Machine")
+    private var machineMenu: PopupMenu?
+    private var machineChoices: [MachineFilterChoice] = []
+    /// The machines the sessions live on, and the filter by one of them.
+    var machines: MachineMarks?
     /// The last listing shown, whose branches and counts the Branch menu lists.
     private var listing: SessionListing?
     private var currentBranch = ""
@@ -50,11 +56,15 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         branch.emptyValue = "All"
         branch.onClick = { [weak self] in self?.toggleBranchMenu() }
         branch.onClear = { [weak store] in store?.filter.branch = .all }
+        machine.emptyValue = "All"
+        machine.isHidden = true
+        machine.onClick = { [weak self] in self?.toggleMachineMenu() }
+        machine.onClear = { [weak self] in self?.machines?.setFilter(.sessions, to: nil) }
         favourites.onFlip = { [weak store] in store?.filter.favouritesOnly.toggle() }
         liveOnly.onFlip = { [weak store] in store?.filter.liveOnly.toggle() }
         sdk.onFlip = { [weak store] in store?.filter.showsSDK.toggle() }
         shown.alignment = .right
-        [queryBox, branch, favourites, liveOnly, sdk, shown].forEach(addSubview)
+        [queryBox, branch, machine, favourites, liveOnly, sdk, shown].forEach(addSubview)
     }
 
     /// Puts the cursor in the text filter (⌘F).
@@ -79,6 +89,39 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         sdk.show(isOn: filter.showsSDK, count: listing.sdk)
         shown.stringValue = "\(listing.rows.count) of \(listing.searched)"
         needsLayout = true
+    }
+
+    /// Shows Machine with the machines of the sessions, and the count the machine filter leaves.
+    func showMachines(_ choices: [MachineFilterChoice], shown count: Int, of searched: Int) {
+        machineChoices = choices
+        machine.isHidden = choices.isEmpty
+        machine.show(value: machines?.filter(.sessions), isOpen: machineMenu != nil)
+        shown.stringValue = "\(count) of \(searched)"
+        needsLayout = true
+    }
+
+    private func toggleMachineMenu() {
+        if let machineMenu {
+            machineMenu.close()
+            return
+        }
+        guard let window, let machines else { return }
+        let menu = PopupMenu(
+            MachineFilterMenu.entries(
+                machineChoices,
+                selected: machines.filter(.sessions),
+                allTitle: "All machines"
+            ) { [weak machines] name in machines?.setFilter(.sessions, to: name) },
+            width: MachineMetrics.filterMenuWidth
+        )
+        machineMenu = menu
+        let anchor = machine.convert(machine.bounds, to: nil)
+        menu.show(in: window, anchor: anchor, placement: .belowLeading) { [weak self, weak menu] in
+            guard let self, self.machineMenu === menu else { return }
+            self.machineMenu = nil
+            self.machine.show(value: self.machines?.filter(.sessions), isOpen: false)
+        }
+        machine.show(value: machines.filter(.sessions), isOpen: true)
     }
 
     private func setText(_ text: String) {
@@ -219,6 +262,7 @@ final class SessionFiltersBar: Panel, NSTextFieldDelegate {
         layoutQuery()
         x = queryBox.frame.maxX + Dims.filtersGap
         var controls: [NSView] = branch.isHidden ? [] : [branch]
+        if !machine.isHidden { controls.append(machine) }
         controls += [favourites, liveOnly, sdk]
         for control in controls {
             let size = control.fittingSize

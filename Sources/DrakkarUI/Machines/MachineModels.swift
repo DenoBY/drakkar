@@ -1,0 +1,270 @@
+import DrakkarCore
+import Foundation
+import Observation
+
+/// How a machine is doing, as its label, its dot and its status word show it.
+package enum MachineHealth: Hashable, Sendable {
+    case online
+    /// Connecting, or connecting again after the connection dropped.
+    case connecting
+    /// No connection since a time as the user reads it, such as `14:02`.
+    case offline(since: String)
+    /// `drakkar-host` is being replaced by a newer build; agents keep running.
+    case updating
+    /// Agents there work, but something needs the user.
+    case attention(MachineAttention)
+    /// Agents there do not work.
+    case failed(MachineFailure)
+
+    /// The colour family of the machine's label.
+    package var tone: MachineTone {
+        switch self {
+        case .online, .connecting, .updating: .normal
+        case .offline: .offline
+        case .attention: .attention
+        case .failed: .error
+        }
+    }
+
+    /// The status as words, such as `online` or `offline since 14:02`.
+    package var word: String {
+        switch self {
+        case .online: "online"
+        case .connecting: "connecting"
+        case .offline(let since): "offline since \(since)"
+        case .updating: "updating"
+        case .attention(let attention): attention.word
+        case .failed(let failure): failure.word
+        }
+    }
+
+    /// Whether the machine answers: its data can be changed and new work started on it.
+    package var isReachable: Bool {
+        if case .offline = self { return false }
+        return true
+    }
+}
+
+/// What needs the user on a machine whose agents work.
+package enum MachineAttention: Hashable, Sendable {
+    /// The Claude sign-in there runs out in `days` days.
+    case signInExpiring(days: Int, method: ClaudeSignInMethod)
+    /// The server's git does not reach a project's origin: agents work, push and clone do not.
+    case noGitAccess
+    /// The server's disk is nearly full.
+    case lowDisk
+    /// The setup was closed before its end.
+    case setupUnfinished
+
+    /// The reason in a few words, such as `setup-token expires in 3 days`.
+    package var word: String {
+        switch self {
+        case .signInExpiring(let days, let method):
+            "\(method == .token ? "setup-token" : "sign-in") expires in \(days) day\(days == 1 ? "" : "s")"
+        case .noGitAccess: "no git access"
+        case .lowDisk: "low on disk space"
+        case .setupUnfinished: "setup not finished"
+        }
+    }
+}
+
+/// Why a machine's agents do not work.
+package enum MachineFailure: Hashable, Sendable {
+    /// The Claude sign-in there expired or is gone.
+    case signInExpired
+    /// `drakkar-host` there does not work: it refused, another host answered, or it could not be installed; the
+    /// reason in a few words.
+    case host(String)
+
+    /// The reason in a few words, such as `sign-in expired`.
+    package var word: String {
+        switch self {
+        case .signInExpired: "sign-in expired"
+        case .host(let reason): reason
+        }
+    }
+}
+
+/// The colour family of a machine's label and status.
+package enum MachineTone: Hashable, Sendable {
+    /// The colour of the branch name in a solid frame.
+    case normal
+    /// Faint text in a dashed frame.
+    case offline
+    /// Yellow: agents work, something waits for the user.
+    case attention
+    /// Red: agents there do not work.
+    case error
+}
+
+/// One machine of the machine list: this Mac or a server.
+package struct MachineSummary: Identifiable, Hashable, Sendable {
+    /// This Mac or a server.
+    package enum Kind: Hashable, Sendable {
+        case thisMac
+        case server
+    }
+
+    /// The name the user knows the machine by, such as `dev-1`; `This Mac` for this Mac.
+    package var name: String
+    /// How it is reached, such as `deploy@10.0.4.12`; for this Mac, what it is, such as `MacBook Pro · always on`.
+    package var address: String
+    package var kind: Kind
+    package var health: MachineHealth
+
+    package var id: String { name }
+
+    package init(name: String, address: String, kind: Kind = .server, health: MachineHealth = .online) {
+        self.name = name
+        self.address = address
+        self.kind = kind
+        self.health = health
+    }
+
+    /// The icon of its kind: the laptop for this Mac, the rack for a server.
+    package var icon: Icon { kind == .thisMac ? .mac : .server }
+}
+
+/// A project's folder on a server.
+package struct MachinePlace: Hashable, Sendable {
+    package var machine: MachineSummary
+    /// The folder on that machine, with `~` for its home.
+    package var path: String
+
+    package init(machine: MachineSummary, path: String) {
+        self.machine = machine
+        self.path = path
+    }
+}
+
+/// What the user asks of a machine from Welcome or Settings › Machines.
+package enum MachineAction: Hashable, Sendable {
+    /// Opens Connect a server.
+    case connectServer
+    case reconnect(String)
+    case restartHost(String)
+    /// Opens the host's logs in a terminal on the machine.
+    case logs(String)
+    /// Change… of the Claude sign-in, Sign in again…, Replace token….
+    case signIn(String)
+    /// Picks up the setup where it was closed.
+    case continueSetup(String)
+    /// Shows the key the server reaches git hostings with.
+    case showKey(String)
+    case checkGitAccess(String)
+    case changeCommitIdentity(String)
+    case addProject(String)
+    case setSyncConnections(String, Bool)
+    case setSyncInstructions(String, Bool)
+    /// Retry of a sync of the connections that did not reach the machine.
+    case retrySync(String)
+    /// Fix on <machine>… of a machine whose commands cannot run without a sandbox: the sudo sheet of the setup.
+    case fixSandbox(String)
+    case remove(String, RemoveMachineChoice)
+}
+
+/// What Remove machine also deletes on the server; the project folders always stay.
+package struct RemoveMachineChoice: Hashable, Sendable {
+    package var stopHost: Bool
+    /// Deleting `~/.drakkar-host` needs the host stopped.
+    package var deleteHostFolder: Bool
+
+    package init(stopHost: Bool = false, deleteHostFolder: Bool = false) {
+        self.stopHost = stopHost
+        self.deleteHostFolder = deleteHostFolder && stopHost
+    }
+}
+
+/// The machines Welcome and Settings › Machines show, and what the user asks of them.
+///
+/// Without servers there are no machine labels anywhere: Welcome shows only Connect a server… and the projects
+/// have no labels.
+@Observable
+@MainActor
+package final class MachinesModel {
+    package var thisMac: MachineSummary
+    package var servers: [MachineSummary]
+    /// The servers' folders of each project, by the project's root on this Mac.
+    package var places: [URL: [MachinePlace]]
+    /// What Settings › Machines shows of each machine, by name.
+    package var details: [String: MachineDetail]
+    /// The machine picked in Settings › Machines.
+    package var selected: String?
+    /// The machine whose projects Welcome lists; `nil` for every project.
+    package var welcomeFilter: String?
+    /// The machine whose Remove sheet is open in Settings › Machines.
+    package var removing: String?
+    /// Runs what the user asks.
+    @ObservationIgnored package var perform: (MachineAction) -> Void
+
+    package init(
+        thisMac: MachineSummary,
+        servers: [MachineSummary] = [],
+        places: [URL: [MachinePlace]] = [:],
+        details: [String: MachineDetail] = [:],
+        perform: @escaping (MachineAction) -> Void = { _ in }
+    ) {
+        self.thisMac = thisMac
+        self.servers = servers
+        self.places = places
+        self.details = details
+        self.perform = perform
+    }
+
+    /// This Mac, then the servers.
+    package var all: [MachineSummary] { [thisMac] + servers }
+
+    package var hasServers: Bool { !servers.isEmpty }
+
+    /// The machine named `name`.
+    package func machine(named name: String) -> MachineSummary? {
+        all.first { $0.name == name }
+    }
+
+    /// The servers' folders of the project rooted at `root`, as their labels show them.
+    package func serverPlaces(of root: URL) -> [MachinePlace] {
+        places[root.standardizedFileURL] ?? places[root] ?? []
+    }
+
+    /// How many of `roots` live on the machine named `name`: every project lives on this Mac.
+    package func projectCount(on name: String, of roots: [URL]) -> Int {
+        guard name != thisMac.name else { return roots.count }
+        return roots.count { root in serverPlaces(of: root).contains { $0.machine.name == name } }
+    }
+
+    /// Whether Welcome lists the project rooted at `root` under its machine filter.
+    package func showsOnWelcome(_ root: URL) -> Bool {
+        guard let filter = welcomeFilter, filter != thisMac.name else { return true }
+        return serverPlaces(of: root).contains { $0.machine.name == filter }
+    }
+
+    /// How many projects of the group named `group` Welcome lists under its machine filter, folded or not;
+    /// `projects` is every known project's root and group.
+    package func welcomeCount(ofGroup group: String, in projects: [(root: URL, group: String?)]) -> Int {
+        projects.count { $0.group == group && showsOnWelcome($0.root) }
+    }
+
+    /// Lists only the projects of the machine named `name` on Welcome; the machine listed already lists every
+    /// project again.
+    package func filterWelcome(by name: String) {
+        welcomeFilter = welcomeFilter == name ? nil : name
+    }
+
+    /// The machine Settings › Machines shows: the one picked, else the first server, else this Mac.
+    package var shown: MachineSummary {
+        selected.flatMap(machine(named:)) ?? servers.first ?? thisMac
+    }
+
+    /// Opens Remove machine for the server named `name`; this Mac cannot be removed.
+    package func askToRemove(_ name: String) {
+        guard name != thisMac.name, machine(named: name) != nil else { return }
+        removing = name
+    }
+
+    /// Removes the server Remove machine asked about, with what the user ticked.
+    package func confirmRemove(_ choice: RemoveMachineChoice) {
+        guard let name = removing else { return }
+        removing = nil
+        perform(.remove(name, choice))
+    }
+}

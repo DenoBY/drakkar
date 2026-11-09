@@ -1,0 +1,99 @@
+import AppKit
+import DrakkarCore
+import SwiftUI
+
+/// Where the connections go: this Mac is the source, every machine with Sync connections on gets them all.
+package struct ConnectionsSyncFacts: Hashable, Sendable {
+    /// A machine the connections go to.
+    package struct Target: Hashable, Sendable {
+        package var machine: String
+        /// Offline since a time as the user reads it: it gets the changes when it connects.
+        package var offlineSince: String?
+
+        package init(_ machine: String, offlineSince: String? = nil) {
+            self.machine = machine
+            self.offlineSince = offlineSince
+        }
+    }
+
+    /// A sync that did not reach a machine.
+    package struct Failure: Hashable, Sendable {
+        package var machine: String
+        /// `connection dropped at 14:20`.
+        package var reason: String
+
+        package init(machine: String, reason: String) {
+            self.machine = machine
+            self.reason = reason
+        }
+    }
+
+    package var targets: [Target]
+    package var failure: Failure?
+
+    package init(targets: [Target], failure: Failure? = nil) {
+        self.targets = targets
+        self.failure = failure
+    }
+
+    /// The line shows while the connections go somewhere or a sync failed.
+    package var isShown: Bool { !targets.isEmpty || failure != nil }
+
+    /// `Synced to dev-1, dev-2, home-server (offline)`: the words before Manage, each offline machine marked.
+    package var parts: [(text: String, isMuted: Bool)] {
+        var parts: [(String, Bool)] = [("Synced to ", false)]
+        for (index, target) in targets.enumerated() {
+            if index > 0 { parts.append((", ", false)) }
+            parts.append((target.machine, false))
+            if target.offlineSince != nil {
+                parts.append((" (offline)", true))
+            }
+        }
+        return parts
+    }
+
+    /// The tooltip of the line: the offline machines and when they get the changes.
+    package var tip: String? {
+        let tips = targets.compactMap { target in
+            target.offlineSince.map { "\(target.machine): offline since \($0) — gets the changes when it connects" }
+        }
+        return tips.isEmpty ? nil : tips.joined(separator: "\n")
+    }
+}
+
+/// The line under Settings › Connections' description: where the connections go, Manage; a failed sync in red
+/// with Retry.
+struct ConnectionsSyncLine: View {
+    var sync: ConnectionsSyncFacts
+    var manage: () -> Void
+    var retry: (String) -> Void
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        if let failure = sync.failure {
+            HStack(spacing: DesignTokens.Space.s6) {
+                StatusDot(style: .error, size: Metrics.dotSmall)
+                Text("Couldn't sync to \(failure.machine) · \(failure.reason) · ").foregroundStyle(
+                    Theme.Color.statusError.color
+                )
+                SettingsLink(title: "Retry", font: fonts.small) { retry(failure.machine) }
+            }
+            .font(fonts.small)
+        } else {
+            HStack(spacing: 0) {
+                MachineText.spans(
+                    sync.parts.map { part in
+                        MachineText.Span(
+                            text: part.text,
+                            color: part.isMuted ? Theme.Color.textFaint : Theme.Color.textMuted
+                        )
+                    },
+                    font: fonts.small
+                )
+                .help(sync.tip ?? "")
+                Text(" · ").font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+                SettingsLink(title: "Manage", font: fonts.small, action: manage)
+            }
+        }
+    }
+}

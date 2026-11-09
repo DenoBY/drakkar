@@ -54,6 +54,11 @@ package struct ServerCheck: Sendable, Hashable {
     package var architecture = ""
     /// `uname -r`.
     package var kernel = ""
+    /// The distribution's own name, `PRETTY_NAME` of `/etc/os-release`, such as `Ubuntu 24.04.1 LTS`; empty without
+    /// one.
+    package var systemName = ""
+    /// The user signed in, `id -un`, such as `deploy`.
+    package var user = ""
     package var cLibrary: CLibrary?
     /// `HOME` on the server; empty without one.
     package var home = ""
@@ -115,6 +120,8 @@ package struct ServerCheck: Sendable, Hashable {
         echo "os=$(uname -s)"
         echo "arch=$(uname -m)"
         echo "kernel=$(uname -r)"
+        [ -r /etc/os-release ] && echo "system=$(. /etc/os-release 2>/dev/null; echo "$PRETTY_NAME")"
+        echo "user=$(id -un)"
         if ls /lib/ld-musl-* >/dev/null 2>&1; then echo libc=musl
         elif getconf GNU_LIBC_VERSION >/dev/null 2>&1; then echo libc=glibc; fi
         echo "home=$HOME"
@@ -148,14 +155,21 @@ package struct ServerCheck: Sendable, Hashable {
         }
     }
 
+    /// The facts the server prints as they are.
+    private static var texts: [Substring: WritableKeyPath<ServerCheck, String>] {
+        [
+            "os": \.os, "arch": \.architecture, "kernel": \.kernel, "system": \.systemName, "user": \.user,
+            "home": \.home, "folder": \.hostFolder,
+        ]
+    }
+
     private mutating func read(key: Substring, value: String) {
+        if let text = Self.texts[key] {
+            self[keyPath: text] = value
+            return
+        }
         switch key {
-        case "os": os = value
-        case "arch": architecture = value
-        case "kernel": kernel = value
         case "libc": cLibrary = CLibrary(rawValue: value)
-        case "home": home = value
-        case "folder": hostFolder = value
         // In KiB, as `df -k` and `/proc/meminfo` print them.
         case "free": diskFreeBytes = UInt64(value).map { $0 * 1024 }
         case "memory": memoryBytes = UInt64(value).map { $0 * 1024 }

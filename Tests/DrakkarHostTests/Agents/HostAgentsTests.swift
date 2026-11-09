@@ -72,7 +72,7 @@ struct HostAgentsTests {
         )
         _ = try await client.connect(over: await host.connect())
         var deliveries = await client.events([.agents]).makeAsyncIterator()
-        guard case .snapshot(_, _, let snapshots) = try await deliveries.next() else {
+        guard case .snapshot(_, let snapshots) = try await deliveries.next() else {
             Issue.record("No snapshot first")
             return
         }
@@ -164,7 +164,7 @@ struct HostAgentsTests {
         _ = try await client.connect(over: await host.connect())
         defer { Task { await client.disconnect() } }
         var deliveries = await client.events([.agents]).makeAsyncIterator()
-        guard case .snapshot(_, _, let snapshots) = try await deliveries.next() else { return [] }
+        guard case .snapshot(_, let snapshots) = try await deliveries.next() else { return [] }
         return try #require(snapshots.first?.payload).decode([AgentRecord].self)
     }
 
@@ -261,7 +261,7 @@ func hooksReadInOrder() async throws {
     )
     _ = try await client.connect(over: await host.connect())
     var deliveries = await client.events([.agents]).makeAsyncIterator()
-    guard case .snapshot(_, _, let snapshots) = try await deliveries.next() else {
+    guard case .snapshot(_, let snapshots) = try await deliveries.next() else {
         Issue.record("No snapshot")
         return
     }

@@ -171,13 +171,19 @@ let appTargets: [Target] = [
     .executableTarget(
         name: "Drakkar",
         dependencies: [
-            "DrakkarCore", "DrakkarHost", "DrakkarHostDarwin", "DrakkarModel", "DrakkarProtocol", "DrakkarRemote",
-            "DrakkarServices", "DrakkarState", "DrakkarTerminal", "DrakkarUI",
+            "DrakkarCore", "DrakkarHost", "DrakkarHostDarwin", "DrakkarMachineLink", "DrakkarModel", "DrakkarProtocol",
+            "DrakkarRemote", "DrakkarServices", "DrakkarState", "DrakkarTerminal", "DrakkarUI",
         ],
         swiftSettings: mainActor
     ),
     // ssh to servers: the Mac's side of a remote machine.
     .target(name: "DrakkarRemote", dependencies: ["DrakkarModel", "DrakkarProtocol"], swiftSettings: strict),
+    // The machine screens' models run over ssh and the servers' hosts: the UI never imports DrakkarRemote.
+    .target(
+        name: "DrakkarMachineLink",
+        dependencies: ["DrakkarModel", "DrakkarProtocol", "DrakkarRemote", "DrakkarUI"],
+        swiftSettings: mainActor
+    ),
     // The command a surface of a server's terminal runs: it attaches to the session through the app.
     .executableTarget(
         name: "drakkar-remote",
@@ -186,7 +192,9 @@ let appTargets: [Target] = [
     ),
     .testTarget(
         name: "DrakkarRemoteTests",
-        dependencies: ["DrakkarHost", "DrakkarModel", "DrakkarProtocol", "DrakkarRemote"],
+        dependencies: [
+            "DrakkarHost", "DrakkarMachineLink", "DrakkarModel", "DrakkarProtocol", "DrakkarRemote", "DrakkarUI",
+        ],
         exclude: ["Fixtures"],
         swiftSettings: strict
     ),

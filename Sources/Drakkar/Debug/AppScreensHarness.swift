@@ -43,7 +43,9 @@ import os
 /// -mode-menu, -open, -off, -empty, -login-items.
 /// settings-installing (Languages after Install in terminal on Java, with a `lsp.json` that changes
 /// Ruby's command). settings-git opens throwaway repositories named like `~/Projects` ones; nothing of the
-/// real support folder or projects is read or written.
+/// real support folder or projects is read or written. machines-* and settings-machines-*: the machine screens
+/// (``MachinesHarnessFixture``); settings-automations-where*, settings-connections-sync*, settings-general-awake*:
+/// Settings with servers (``RemoteSettingsHarness``).
 @MainActor
 final class AppScreensHarness {
     private static let log = Logger(subsystem: "dev.drakkar", category: "app")
@@ -57,6 +59,13 @@ final class AppScreensHarness {
     private var window: WelcomeWindowController?
     /// What Settings › Automations runs on, on its own states only.
     private let automations: AutomationServices?
+    /// The sample machines of the machine states (``MachinesHarnessFixture``).
+    private var machines: MachinesModel?
+    private var machineCard: MachineCard?
+    private var connectModel: ConnectServerModel?
+    private var setupModel: MachineSetupModel?
+    private let connector = SampleConnector()
+    private let setting = SampleSetting()
 
     init(terminalApp: TerminalApp) {
         state = ProcessInfo.processInfo.environment["DRAKKAR_HARNESS_STATE"] ?? "welcome"
@@ -233,7 +242,10 @@ final class AppScreensHarness {
             projects: state.hasPrefix("settings-automations")
                 ? AutomationsHarnessFixture.projects(in: folder)
                 : zip(folders, groups).map { Project(root: $0, group: $1) },
-            groups: [ProjectGroup(name: "Drakkar"), ProjectGroup(name: "Clients", isCollapsed: state != "search")],
+            groups: [
+                ProjectGroup(name: "Drakkar"),
+                ProjectGroup(name: "Clients", isCollapsed: state != "search" && !state.hasPrefix("machines")),
+            ],
             windows: [
                 WindowLayout(projects: [
                     ProjectLayout(root: kitty, workspaces: [WorkspaceLayout(path: kitty, tabs: tabs)])
@@ -258,6 +270,8 @@ final class AppScreensHarness {
         await writeAutomations()
         await store.start(launchDirectory: nil)
         screens.start()
+        makeMachines()
+        RemoteSettingsHarness.install(state, in: screens.settingsModel)
         if state.hasPrefix("settings") {
             await prepareSettings()
             showSettings()
@@ -267,10 +281,12 @@ final class AppScreensHarness {
             welcome: welcome,
             version: "0.1.0",
             openFolder: {},
-            openSettings: { [weak self] in self?.screens.openSettings(page: nil) }
+            openSettings: { [weak self] in self?.screens.openSettings(page: nil) },
+            machines: machines
         )
         window = controller
         controller.present()
+        if let window = controller.window { showMachineCard(in: window) }
         let home = FileManager.default.homeDirectoryForCurrentUser.appending(
             path: "Projects",
             directoryHint: .isDirectory
@@ -295,6 +311,35 @@ final class AppScreensHarness {
         default:
             break
         }
+    }
+
+    /// The sample machines for Welcome and Settings › Machines, on the machine states only.
+    private func makeMachines() {
+        guard state.hasPrefix("machines") || state.hasPrefix("settings-machines") else { return }
+        let projects = FileManager.default.homeDirectoryForCurrentUser.appending(
+            path: "Projects",
+            directoryHint: .isDirectory
+        )
+        machines = MachinesHarnessFixture.machines(for: state, projects: projects)
+        screens.settingsModel.machines = machines
+    }
+
+    /// Shows Connect a server or the setup of a server over Welcome, for their states.
+    private func showMachineCard(in window: NSWindow) {
+        let card: MachineCard
+        if state.hasPrefix("machines-connect") {
+            let model = MachinesHarnessFixture.connect(for: state, connector: connector)
+            connectModel = model
+            card = .connectServer(model)
+        } else if state.hasPrefix("machines-setup") {
+            let model = MachinesHarnessFixture.setup(for: state, setting: setting)
+            setupModel = model
+            card = .setup(model)
+        } else {
+            return
+        }
+        machineCard = card
+        card.show(in: window)
     }
 
     /// Opens the projects the PROJECTS list shows, or settles the flows; nothing is written into projects.
@@ -518,6 +563,9 @@ final class AppScreensHarness {
             await AutomationsHarnessFixture.show(state: state, store: store, page: model.automationsPage) { label in
                 Task { await self.showRowMenu(label) }
             }
+            // The remote states pick their automation and menu over the sample's.
+            if let slug = RemoteSettingsHarness.selected(in: state) { model.automationsPage.select(slug: slug) }
+            if let menu = RemoteSettingsHarness.menu(in: state) { model.openMenu = menu }
         }
     }
 

@@ -7,8 +7,8 @@ import os
 
 /// A page of the Settings window.
 package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
-    case general, appearance, terminal, agents, scratch, notifications, flows, automations, connections, git, languages,
-        keymap
+    case general, appearance, terminal, agents, scratch, notifications, flows, automations, connections, machines, git,
+        languages, keymap
 
     package var id: String { rawValue }
 
@@ -24,6 +24,7 @@ package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
         case .flows: "Flows"
         case .automations: "Automations"
         case .connections: "Connections"
+        case .machines: "Machines"
         case .git: "Workspaces & Git"
         case .languages: "Languages"
         case .keymap: "Keymap"
@@ -43,6 +44,7 @@ package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
         case .flows: "M5 3v6a3 3 0 0 0 3 3h8a3 3 0 0 1 3 3v6M5 21v-4M19 3v4M3 9h4M17 15h4"
         case .automations: "M21 12a9 9 0 1 1-3-6.7M21 3v5h-5M12 7.5V12l3 2"
         case .connections: FlowIcon.hook
+        case .machines: Icon.server.pathData
         case .git: "M6 3v12M21 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M18 9a9 9 0 0 1-9 9"
         case .languages: "m8 6-6 6 6 6M16 6l6 6-6 6"
         case .keymap: "M3 6h18v12H3zM7 10h.01M11 10h.01M15 10h.01M7 14h10"
@@ -54,6 +56,14 @@ package enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
 @Observable
 package final class SettingsModel {
     package var page: SettingsPage = .general
+    /// This Mac and the servers, for Settings › Machines; without them the page is not listed.
+    package var machines: MachinesModel?
+    /// Why this Mac is kept awake now, for the line under Keep this Mac awake; `nil` keeps the switch as it was.
+    package var awake: AwakeNow?
+    /// Where the connections go: the line under Settings › Connections' description; `nil` shows none.
+    package var connectionsSync: ConnectionsSyncFacts?
+    /// The machines automations run on: Where to run, the labels in the tree, Move; `nil` keeps them on this Mac.
+    package var automationMachines: AutomationMachines?
     /// Text in the search field over the page list.
     package var query = "" {
         didSet { followSearch() }
@@ -248,7 +258,9 @@ package final class SettingsModel {
 
     /// Pages in the list: all of them, or the ones with a match while searching.
     var visiblePages: [SettingsPage] {
-        SettingsPage.allCases.filter { page in results.contains { $0.page == page } }
+        SettingsPage.allCases.filter { page in
+            (page != .machines || machines != nil) && results.contains { $0.page == page }
+        }
     }
 
     /// Matches on `page` while searching, `nil` without a search.
@@ -334,6 +346,7 @@ package final class SettingsModel {
             }
             .map { $0.hasSuffix("/") ? $0 : $0 + "/" } ?? ""
         case .connections: (settingsPath as NSString).deletingLastPathComponent + "/connections.json"
+        case .machines: (settingsPath as NSString).deletingLastPathComponent + "/machines.json"
         case .automations: automationsFooterPath
         default: settingsPath
         }
