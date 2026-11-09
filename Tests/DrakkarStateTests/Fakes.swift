@@ -1055,6 +1055,7 @@ struct Harness {
                 appState: appState,
                 notifier: notifier,
                 fileWatcher: fileWatcher,
+                folderWatcher: fileWatcher,
                 files: files,
                 environment: [:],
                 shellIntegration: ShellIntegration(folder: AppSupportFolder(url: URL(filePath: "/support/"))),

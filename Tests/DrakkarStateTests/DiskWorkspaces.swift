@@ -207,6 +207,7 @@ final class DiskWorkspaces {
             appState: appState,
             notifier: FakeNotifier(),
             fileWatcher: FakeWatcher(),
+            folderWatcher: FakeWatcher(),
             files: DiskFileProbe(),
             environment: [:],
             inventory: GitWorktreeInventory(

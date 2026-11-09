@@ -103,6 +103,7 @@ struct SessionsHarness {
                 appState: FakeAppState(),
                 notifier: FakeNotifier(),
                 fileWatcher: FakeWatcher(),
+                folderWatcher: FakeWatcher(),
                 files: files,
                 environment: [:],
                 inventory: FakeInventory(worktrees: worktrees),

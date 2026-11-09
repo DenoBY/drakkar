@@ -1469,6 +1469,7 @@ private final class DemoServices: Sendable {
             appState: DemoAppState(),
             notifier: DemoNotifier(),
             fileWatcher: DemoWatcher(),
+            folderWatcher: DemoWatcher(),
             files: SystemFileProbe(),
             inventory: worktrees,
             occupancy: DemoOccupancy(),

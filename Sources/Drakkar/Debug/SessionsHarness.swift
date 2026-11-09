@@ -69,6 +69,7 @@ final class SessionsHarness {
             appState: appState,
             notifier: QuietNotifier(),
             fileWatcher: watcher,
+            folderWatcher: HostFolderWatcher(client: thisMac.client),
             files: SystemFileProbe(),
             inventory: homes.inventory(git: git),
             preferences: HostProjectPreferences(client: thisMac.client),

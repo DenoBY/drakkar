@@ -158,6 +158,7 @@ struct BenchProject {
             appState: FileAppStateStore(folder: support),
             notifier: SilentNotifier(),
             fileWatcher: watcher,
+            folderWatcher: watcher,
             files: SystemFileProbe(),
             inventory: homes.inventory(git: git),
         )

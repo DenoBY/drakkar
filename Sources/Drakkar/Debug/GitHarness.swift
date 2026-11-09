@@ -68,6 +68,7 @@ final class GitHarness {
                 appState: appState,
                 notifier: UserNotifier(),
                 fileWatcher: watcher,
+                folderWatcher: HostFolderWatcher(client: thisMac.client),
                 files: SystemFileProbe(),
                 inventory: homes.inventory(git: git),
                 preferences: HostProjectPreferences(client: thisMac.client),

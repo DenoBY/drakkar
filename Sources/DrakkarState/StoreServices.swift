@@ -88,7 +88,7 @@ package struct StoreServices: Sendable {
         appState: any AppStateStore,
         notifier: any Notifier,
         fileWatcher: any FileWatcher,
-        folderWatcher: (any FolderWatcher)? = nil,
+        folderWatcher: any FolderWatcher,
         files: any FileProbe,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         playSound: @escaping @Sendable (NotificationSound) -> Void = { _ in },
@@ -128,7 +128,7 @@ package struct StoreServices: Sendable {
         self.appState = appState
         self.notifier = notifier
         self.fileWatcher = fileWatcher
-        self.folderWatcher = folderWatcher ?? fileWatcher
+        self.folderWatcher = folderWatcher
         self.files = files
         self.environment = environment
         self.playSound = playSound
