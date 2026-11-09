@@ -1,5 +1,6 @@
 #include "CDrakkarPTY.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -15,7 +16,25 @@ static int add_stdio(posix_spawn_file_actions_t *actions, int target, int fd, in
   return posix_spawn_file_actions_adddup2(actions, fd, target);
 }
 
+/// Marks every descriptor above stderr close-on-exec, so a program the host starts gets only its stdio: SwiftNIO
+/// accepts connections without SOCK_CLOEXEC, and a session that held a client's socket kept its proxy running.
+static void close_others_on_exec(void) {
+  DIR *folder = opendir("/proc/self/fd");
+  if (folder == NULL) return;
+  int own = dirfd(folder);
+  struct dirent *entry;
+  while ((entry = readdir(folder)) != NULL) {
+    char *end;
+    long fd = strtol(entry->d_name, &end, 10);
+    if (*end != '\0' || fd <= STDERR_FILENO || fd == own) continue;
+    int flags = fcntl((int)fd, F_GETFD);
+    if (flags >= 0 && (flags & FD_CLOEXEC) == 0) fcntl((int)fd, F_SETFD, flags | FD_CLOEXEC);
+  }
+  closedir(folder);
+}
+
 int drakkar_spawn(const drakkar_spawn_request *request, pid_t *pid) {
+  close_others_on_exec();
   posix_spawn_file_actions_t actions;
   int status = posix_spawn_file_actions_init(&actions);
   if (status != 0) return status;

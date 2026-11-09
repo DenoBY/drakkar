@@ -51,6 +51,43 @@ extension HostSuites {
             }
         }
 
+        @Test func proxyEndsWhenItsClientLeavesWhileAttached() async throws {
+            for machine in try LinuxMachines.require() {
+                let home = FreshHome(on: machine)
+                let client = home.client()
+                _ = try await client.connect(over: try home.proxy())
+                let params = TerminalOpenParams(
+                    cwd: nil,
+                    command: ["sh", "-c", "printf 'ready\\n'; exec cat"],
+                    environment: [:],
+                    size: TerminalSize(cols: 80, rows: 24)
+                )
+                // A session's socket, named by a UUID, is the longest path in the run folder: at the limit in this home.
+                guard case .session(let id) = try await client.call(.terminalOpen, params) else {
+                    Issue.record("No session")
+                    return
+                }
+                let screen = try await TerminalScreen.attach(id, resume: nil, size: params.size, on: client)
+                #expect(await eventually { screen.text.contains("ready") }, "\(machine)")
+                #expect(try await home.processes(of: nil, running: "proxy").count == 1, "\(machine)")
+                await client.disconnect()
+                // Its stdin ended: the daemon closes the connection, and the proxy goes, though the session runs on: no
+                // program the daemon started holds the connection's socket.
+                #expect(
+                    await eventually(looks: 50, every: .milliseconds(100)) {
+                        (try? await home.processes(of: nil, running: "proxy"))?.isEmpty == true
+                    },
+                    "\(machine)"
+                )
+                let closer = home.client()
+                _ = try await closer.connect(over: try home.proxy())
+                _ = try await closer.call(.terminalClose, TerminalCloseParams(sessionId: id))
+                await closer.disconnect()
+                #expect(await eventually { (try? await home.shutDown()) != nil }, "\(machine)")
+                await home.remove()
+            }
+        }
+
         @Test func handoverKeepsTheSessionsAndTheHookEndpoint() async throws {
             for machine in try LinuxMachines.require() {
                 let home = FreshHome(on: machine)

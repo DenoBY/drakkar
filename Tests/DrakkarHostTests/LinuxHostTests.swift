@@ -87,7 +87,13 @@ extension HostSuites {
                 }
                 #expect(Set(runs.map(\.hostId)).count == 1, "\(machine)")
                 #expect(Set(runs.map(\.runId)).count == 1, "\(machine)")
-                #expect(try await home.processes(of: machine.hostProgram, running: "daemon").count == 1, "\(machine)")
+                // The others waited for the lock and leave once they see the one that serves.
+                #expect(
+                    await eventually {
+                        (try? await home.processes(of: machine.hostProgram, running: "daemon"))?.count == 1
+                    },
+                    "\(machine)"
+                )
                 await home.remove()
             }
         }

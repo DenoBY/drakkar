@@ -31,7 +31,7 @@ typedef struct {
 } drakkar_spawn_request;
 
 /// Starts a program with posix_spawn: every signal back to its default and none blocked, so it sees SIGTERM
-/// and SIGHUP whatever thread starts it.
+/// and SIGHUP whatever thread starts it, and no descriptor of the caller's but its stdio.
 ///
 /// @return 0, or the errno that posix_spawn returned.
 int drakkar_spawn(const drakkar_spawn_request *request, pid_t *pid);
