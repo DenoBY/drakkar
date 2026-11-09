@@ -24,6 +24,7 @@ package protocol HostPlatform: Sendable {
     /// Tells when a process started, to know a process from a later one that took its pid.
     ///
     /// - Parameter pid: The process.
+    /// - Returns: When it started, that no process runs with it, or that the machine does not tell.
     func processStart(of pid: Int32) -> ProcessStart
 
     /// Moves an item to the machine's trash, from which the user can take it back.
@@ -36,7 +37,25 @@ package protocol HostPlatform: Sendable {
     /// `/var`, `/tmp` and `/etc` link into.
     ///
     /// - Parameter realPath: A path with every link resolved.
+    /// - Returns: The path as the machine's apps name it.
     func folderName(ofRealPath realPath: String) -> String
+
+    /// Copies the file, link or folder at `source` to `destination`, which must not exist yet: a clone where the
+    /// disk can make one, links copied as links.
+    ///
+    /// - Parameters:
+    ///   - source: The path copied from.
+    ///   - destination: The path copied to.
+    ///   - event: Told of each folder before it is copied, each file once it is, and each file or folder inside
+    ///     that could not be; its answer goes on, leaves that folder or failure out, or stops the copy.
+    /// - Returns: `nil` when the copy went through, else the `errno` that stopped it: a stopped copy's is
+    ///   `ECANCELED`.
+    func copy(_ source: String, to destination: String, event: (FileCopyEvent) -> FileCopyStep) -> Int32?
+
+    /// Keeps `folder` out of the machine's backups, such as Time Machine; a machine without them does nothing.
+    ///
+    /// - Throws: When the machine could not mark it.
+    func excludeFromBackup(_ folder: URL) throws
 }
 
 extension HostPlatform {
@@ -48,6 +67,14 @@ extension HostPlatform {
 
     /// Knows no start of a process.
     package func processStart(of pid: Int32) -> ProcessStart { .unknown }
+
+    /// Copies with plain reads and writes (``FileTreeCopy``).
+    package func copy(_ source: String, to destination: String, event: (FileCopyEvent) -> FileCopyStep) -> Int32? {
+        FileTreeCopy.copy(source, to: destination, event: event)
+    }
+
+    /// Knows no backups.
+    package func excludeFromBackup(_ folder: URL) throws {}
 }
 
 /// When a process started, as the machine tells it.
