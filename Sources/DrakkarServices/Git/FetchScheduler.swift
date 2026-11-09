@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Fetches open repositories in the background on the interval from Settings.

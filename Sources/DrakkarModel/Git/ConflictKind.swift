@@ -5,7 +5,7 @@
 #endif
 
 /// A side of a stopped merge or rebase, named the same for both, whichever one git calls ours.
-package enum ConflictSide: Sendable, Hashable, CaseIterable {
+package enum ConflictSide: Codable, Sendable, Hashable, CaseIterable {
     /// The branch it runs on (``GitOperation/branch``): the one checked out for a merge, the one replayed
     /// for a rebase.
     case branch
@@ -39,7 +39,7 @@ package enum ConflictSide: Sendable, Hashable, CaseIterable {
 }
 
 /// What a conflict is when no edit of a file resolves it: which choices it offers and what they do.
-package enum ConflictKind: Sendable, Hashable {
+package enum ConflictKind: Codable, Sendable, Hashable {
     /// The side deleted the file the other one kept or changed; also a file one side added under a name of its
     /// own, as after a rename the other side deleted.
     case deletedOnOneSide(ConflictSide)
@@ -84,7 +84,7 @@ package enum ConflictKind: Sendable, Hashable {
 }
 
 /// A way to resolve a conflict no edit of a file resolves.
-package enum ConflictChoice: Sendable, Hashable {
+package enum ConflictChoice: Codable, Sendable, Hashable {
     /// Keeps the file a side deleted, as the work tree holds it.
     case keep
     /// Deletes the file.

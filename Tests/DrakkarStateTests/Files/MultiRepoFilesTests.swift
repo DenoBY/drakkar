@@ -1,3 +1,5 @@
+import DrakkarHost
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Testing
@@ -17,7 +19,7 @@ struct MultiRepoFilesTests {
         try disk.write("new.txt", "new\n", in: disk.repo("ivroshe/api"))
         let project = await disk.open(root)
         let services = FilesServices(
-            files: SystemProjectFiles(runner: disk.runner),
+            files: DiskFiles(runner: disk.runner),
             languageServers: { _ in NoLanguageServers() }
         )
         let files = FilesStore(project: project, services: services)
@@ -143,7 +145,7 @@ struct MultiRepoFilesTests {
         try disk.write("shared.txt", "changed\n", in: disk.repo("shop/vendor"))
         let project = await disk.open(root)
         let services = FilesServices(
-            files: SystemProjectFiles(runner: disk.runner),
+            files: DiskFiles(runner: disk.runner),
             languageServers: { _ in NoLanguageServers() }
         )
         let files = FilesStore(project: project, services: services)
@@ -173,7 +175,7 @@ struct MultiRepoFilesTests {
         let folder = try #require(disk.app.workspaceGroups.first?.folder)
         try disk.write("shared.txt", "needle in web\n", in: folder.appending(path: "web"))
         let services = FilesServices(
-            files: SystemProjectFiles(runner: disk.runner),
+            files: DiskFiles(runner: disk.runner),
             languageServers: { _ in NoLanguageServers() }
         )
         let files = FilesStore(project: project, services: services)
@@ -213,7 +215,7 @@ struct MultiRepoFilesTests {
         // A file of the workspace's own, by the name of none of the root's.
         try disk.write("own.md", "needle of the workspace\n", in: folder)
         let services = FilesServices(
-            files: SystemProjectFiles(runner: disk.runner),
+            files: DiskFiles(runner: disk.runner),
             languageServers: { _ in NoLanguageServers() }
         )
         let files = FilesStore(project: project, services: services)

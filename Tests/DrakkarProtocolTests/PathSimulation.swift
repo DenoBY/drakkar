@@ -41,14 +41,17 @@ struct SimulationReport {
 /// Both sides are `ConnectionCore`, as in `FrameConnection`: the host's PTY writes `producerRate`
 /// into a terminal stream, and when the stream lags its owner queues a snapshot of a new epoch.
 /// The link serializes at `bandwidth` with an unbounded buffer, as ssh and TCP buffers do. The
-/// client's terminal parses at `terminalRate` and confirms each parsed chunk. Each side ticks
-/// every `creditInterval` and pings every `pingInterval`. The client sends an RPC every 100 ms,
+/// client's terminal parses at `terminalRate` and confirms each parsed chunk. Each side ticks as
+/// `FrameConnection` does: `creditInterval` after a receive, a confirmation or a send leaves it work
+/// (`needsTick`), and pings every `pingInterval`. The client sends an RPC every 100 ms,
 /// which the host echoes, and Ctrl-C at `ctrlCAt`; Ctrl-C stops the PTY when it reaches the host.
 struct Simulation {
     var path: Path
     var window = AdaptiveWindow.Configuration()
     var step: Duration = .microseconds(250)
     var producerRate = 150e6
+    /// The bytes of each chunk the PTY writes.
+    var chunkSize = DataChunk.maximumBytes
     var ctrlCAt: Duration = .seconds(3)
     var end: Duration = .seconds(5)
     var snapshotSize = 4096
@@ -80,7 +83,6 @@ struct Simulation {
         var up = Link(bandwidth: .infinity, delay: path.rtt / 2)
         var producerDebt = 0.0
         var nextPing = Duration.zero
-        var nextTick = creditInterval
         var nextRPC = Duration.zero
         var nextSample = Duration.zero
         var processedAtWarmup: (at: Duration, total: Int)?
@@ -101,9 +103,9 @@ struct Simulation {
             }
             if host.childAlive {
                 producerDebt += producerRate * step.seconds
-                while producerDebt >= Double(DataChunk.maximumBytes) {
-                    producerDebt -= Double(DataChunk.maximumBytes)
-                    host.write(DataChunk.maximumBytes, at: now)
+                while producerDebt >= Double(chunkSize) {
+                    producerDebt -= Double(chunkSize)
+                    host.write(chunkSize, at: now)
                 }
             }
             if now >= nextPing {
@@ -111,11 +113,8 @@ struct Simulation {
                 _ = client.core.heartbeat(at: now)
                 nextPing += pingInterval
             }
-            if now >= nextTick {
-                host.core.tick(at: now)
-                client.core.tick(at: now)
-                nextTick += creditInterval
-            }
+            host.timer.fire(&host.core, at: now, interval: creditInterval)
+            client.timer.fire(&client.core, at: now, interval: creditInterval)
             for _ in host.core.prepare(at: now) {
                 host.epoch += 1
                 host.core.enqueue(.data(host.chunk(snapshotSize, flags: .snapshot)), at: now)
@@ -123,6 +122,7 @@ struct Simulation {
             while let frame = host.core.next(at: now) {
                 down.send(frame, at: now)
             }
+            host.timer.schedule(host.core, at: now, interval: creditInterval)
             // Client: what arrived from the host, then the terminal.
             for frame in down.arrived(by: now) {
                 switch try? client.core.receive(frame, at: now) {
@@ -136,6 +136,7 @@ struct Simulation {
                 }
             }
             client.parse(budget: path.terminalRate * step.seconds, at: now)
+            client.timer.schedule(client.core, at: now, interval: creditInterval)
             if client.parsedThisStep, now >= ctrlCAt { report.screenStopped = now - ctrlCAt }
             if now >= nextRPC, now < ctrlCAt {
                 client.core.enqueue(.rpc(Array(String(now.nanosecondsValue).utf8)), at: now)
@@ -153,6 +154,7 @@ struct Simulation {
             while let frame = client.core.next(at: now) {
                 up.send(frame, at: now)
             }
+            client.timer.schedule(client.core, at: now, interval: creditInterval)
             if processedAtWarmup == nil, now >= ctrlCAt - .seconds(1) { processedAtWarmup = (now, client.parsedTotal) }
             if now >= nextSample {
                 report.windowSizes[now] = host.core.window.size
@@ -168,8 +170,28 @@ struct Simulation {
     }
 }
 
+/// The tick of one side, scheduled as `FrameConnection.scheduleTickIfNeeded` schedules it.
+private struct TickTimer {
+    var dueAt: Duration?
+
+    /// Schedules a tick `interval` from now when none is due and the core has work for one.
+    mutating func schedule(_ core: ConnectionCore, at now: Duration, interval: Duration) {
+        guard dueAt == nil, core.needsTick(at: now) else { return }
+        dueAt = now + interval
+    }
+
+    /// Ticks when the tick is due, then schedules the next one if there is work left.
+    mutating func fire(_ core: inout ConnectionCore, at now: Duration, interval: Duration) {
+        guard let dueAt, now >= dueAt else { return }
+        self.dueAt = nil
+        core.tick(at: now)
+        schedule(core, at: now, interval: interval)
+    }
+}
+
 private struct HostSide {
     var core: ConnectionCore
+    var timer = TickTimer()
     var epoch: UInt32 = 0
     var offset: UInt64 = 0
     var childAlive = true
@@ -193,6 +215,7 @@ private struct HostSide {
 
 private struct ClientSide {
     var core: ConnectionCore
+    var timer = TickTimer()
     let lease: UInt64
     var terminal: [DataChunk] = []
     var terminalHead = 0

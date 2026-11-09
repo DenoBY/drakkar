@@ -7,7 +7,7 @@
 /// One block of changes of a file diff, the unit Review rolls back.
 ///
 /// A run of removed lines and the added lines that took their place, between unchanged lines.
-package struct ChangeBlock: Sendable, Hashable {
+package struct ChangeBlock: Codable, Sendable, Hashable {
     /// Zero-based indices of the old file's lines the block removed; for a pure insertion, an empty
     /// range at the place the new lines went in.
     package var old: Range<Int>

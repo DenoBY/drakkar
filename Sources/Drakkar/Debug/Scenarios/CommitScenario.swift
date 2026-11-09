@@ -28,7 +28,7 @@ enum CommitScenario {
             "Sources/DrakkarState/Git/CommitStore.swift",
             "Sources/DrakkarState/Review/FileChecks.swift",
             "Sources/DrakkarUI/Components/Dialog.swift",
-        ),
+        ).adding(Scenarios.hostGit),
         summary:
             "⌘K in a 760×420 window: three changed files ticked, one cleared, Tab and Space in the files, a message, "
             + "Commit: git has the "

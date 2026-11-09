@@ -1,4 +1,6 @@
 import AppKit
+import DrakkarHostDarwin
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarTerminal
@@ -38,8 +40,9 @@ final class FilesHarness {
             url: URL(filePath: environment["DRAKKAR_SUPPORT_DIR"] ?? NSTemporaryDirectory() + "drakkar-files-support")
         )
         let runner = SystemProcessRunner()
-        let git = CLIGitClient(runner: runner)
-        let watcher = SystemFileWatcher()
+        let thisMac = AppDelegate.makeThisMac()
+        let git = HostGitClient(client: thisMac.client)
+        let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         // The demo root is the repository the window shows: homes there would turn up in its tree and changes.
         let homes = SandboxHomes(root: support.url)
         let services = StoreServices(
@@ -60,15 +63,16 @@ final class FilesHarness {
             appState: FileAppStateStore(folder: support),
             notifier: UserNotifier(),
             fileWatcher: watcher,
+            folderWatcher: HostFolderWatcher(client: thisMac.client),
             files: SystemFileProbe(),
             inventory: homes.inventory(git: git),
         )
-        store = AppStore(services: services, thisMac: AppDelegate.makeThisMac())
+        store = AppStore(services: services, thisMac: thisMac)
         let pool = TerminalPool(app: terminalApp, store: store)
         let locator = LanguageServerLocator.standard()
         provider = FilesWorkAreaProvider(
             services: FilesServices(
-                files: SystemProjectFiles(runner: runner),
+                files: HostProjectFiles(client: thisMac.client),
                 languageServers: { root in
                     LanguageServerPool(repositoryRoot: root.path(percentEncoded: false), locator: locator)
                 }
@@ -76,7 +80,7 @@ final class FilesHarness {
             hooks: hooks
         )
         provider.install()
-        gitFeature = GitFeature(services: GitScreenServices(details: git, files: SystemFileReader()))
+        gitFeature = GitFeature(services: GitScreenServices(details: git, files: HostProjectFiles(client: thisMac.client)))
         gitFeature.install(in: hooks)
         coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)
     }

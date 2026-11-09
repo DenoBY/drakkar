@@ -1,0 +1,180 @@
+import DrakkarHost
+import DrakkarModel
+import DrakkarProtocol
+import Foundation
+import Synchronization
+import Testing
+
+/// The `files.*`, `search.text` and `review.rollbackHunk` calls: what every host's files do the same, run
+/// through its client.
+extension HostSuites.HostConformanceTests {
+    /// The files of `host` and the client they go through, connected, of its build.
+    func files(of host: any HostUnderTest) async throws -> (files: HostProjectFiles, client: HostClient) {
+        let client = client(of: host)
+        try await client.connect(over: try await host.connect())
+        return (HostProjectFiles(client: client), client)
+    }
+
+    @Test(arguments: HostKind.seeingTestFiles)
+    func filesListReadAndMeasure(kind: HostKind) async throws {
+        let host = try kind.start()
+        let (files, client) = try await files(of: host)
+        let git = HostGitClient(client: client)
+        let fixture = try await repository(with: git)
+        try fixture.write("src/a.swift", "let a = 1\n")
+        try fixture.write("build/out.o", "x")
+        try fixture.write(".gitignore", "build/\n")
+        let listing = try await files.list(in: fixture.repository, isRepository: true)
+        #expect(listing.files == [".gitignore", "README.md", "src/a.swift"])
+        #expect(listing.ignored == ["build/"])
+        let entries = try await files.entries(of: fixture.repository)
+        #expect(Set(entries.map(\.name)) == [".gitignore", "README.md", "build", "src"])
+        #expect(entries.first { $0.name == "src" }?.isFolder == true)
+        let file = fixture.repository.appending(path: "src/a.swift")
+        #expect(try await files.read(file) == Data("let a = 1\n".utf8))
+        #expect(await files.read(file, limit: 3) == Data("let".utf8))
+        #expect(try await files.size(of: file) == 10)
+        #expect(try await files.size(of: fixture.repository.appending(path: "none")) == nil)
+        #expect(try await files.modificationDate(of: file) != nil)
+        #expect(try await files.snapshot(file, readingAtMost: 4) == .tooLarge(bytes: 10))
+        #expect(try await files.snapshot(fixture.repository.appending(path: "none"), readingAtMost: 4) == .missing)
+    }
+
+    @Test(arguments: HostKind.seeingTestFiles)
+    func readLargerThanAnRPCFrameComesWhole(kind: HostKind) async throws {
+        let host = try kind.start()
+        let (files, client) = try await files(of: host)
+        let git = HostGitClient(client: client)
+        let fixture = try await repository(with: git)
+        let text = String(repeating: "a line far longer than it needs to be, to fill frames\n", count: 40_000)
+        try fixture.write("large.txt", text)
+        let read = try await files.read(fixture.repository.appending(path: "large.txt"))
+        #expect(read == Data(text.utf8))
+    }
+
+    @Test(arguments: HostKind.seeingTestFiles)
+    func writeKeepsAnEditMadeSinceTheRead(kind: HostKind) async throws {
+        let host = try kind.start()
+        let (files, client) = try await files(of: host)
+        let git = HostGitClient(client: client)
+        let fixture = try await repository(with: git)
+        let file = fixture.repository.appending(path: "README.md")
+        let read = try await files.snapshot(file, readingAtMost: DiskSnapshot.largestRead)
+        #expect(try await files.write(Data("mine\n".utf8), to: file, ifUnchangedFrom: read) == .written)
+        // An agent writes the file after the editor's last look: the editor's write is refused.
+        try fixture.write("README.md", "agent\n")
+        let outcome = try await files.write(Data("again\n".utf8), to: file, ifUnchangedFrom: .bytes(Data("mine\n".utf8)))
+        #expect(outcome == .changed(.bytes(Data("agent\n".utf8))))
+        #expect(try String(contentsOf: file, encoding: .utf8) == "agent\n")
+        let created = fixture.repository.appending(path: "new.txt")
+        #expect(try await files.write(Data("new\n".utf8), to: created, ifUnchangedFrom: .missing) == .written)
+        let large = Data(repeating: 0x61, count: 600_000)
+        #expect(try await files.write(large, to: created, ifUnchangedFrom: .bytes(Data("new\n".utf8))) == .written)
+        #expect(try Data(contentsOf: created) == large)
+    }
+
+    @Test(arguments: HostKind.seeingTestFiles)
+    func createMoveAndRefuseAsTheDiskDoes(kind: HostKind) async throws {
+        let host = try kind.start()
+        let (files, client) = try await files(of: host)
+        let git = HostGitClient(client: client)
+        let fixture = try await repository(with: git)
+        let file = fixture.repository.appending(path: "deep/new.txt")
+        try await files.createFile(file)
+        #expect(try await files.size(of: file) == 0)
+        await #expect(throws: ProjectFilesError.alreadyExists("new.txt")) { try await files.createFile(file) }
+        let moved = fixture.repository.appending(path: "deep/moved.txt")
+        try await files.move(file, to: moved)
+        #expect(try await files.size(of: moved) == 0)
+        await #expect(throws: ProjectFilesError.alreadyExists("README.md")) {
+            try await files.move(moved, to: fixture.repository.appending(path: "README.md"))
+        }
+        await #expect(throws: ProjectFilesError.self) {
+            try await files.entries(of: fixture.repository.appending(path: "nowhere"))
+        }
+    }
+
+    @Test(arguments: HostKind.seeingTestFiles)
+    func searchFindsLinesAndRefusesABrokenPattern(kind: HostKind) async throws {
+        let host = try kind.start()
+        let (files, client) = try await files(of: host)
+        let git = HostGitClient(client: client)
+        let fixture = try await repository(with: git)
+        try fixture.write("a.txt", "one needle\ntwo\nthree needle\n")
+        let found = try await files.search(
+            TextSearchRequest(pattern: "needle"),
+            in: fixture.repository,
+            isRepository: true,
+            limit: 100
+        )
+        #expect(found == [GrepLine(path: "a.txt", line: 1, text: "one needle"), GrepLine(path: "a.txt", line: 3, text: "three needle")])
+        let limited = try await files.search(TextSearchRequest(pattern: "needle"), in: fixture.repository, isRepository: true, limit: 1)
+        #expect(limited.count == 1)
+        await #expect(throws: ProjectFilesError.self) {
+            try await files.search(
+                TextSearchRequest(pattern: "(", isRegex: true),
+                in: fixture.repository,
+                isRepository: true,
+                limit: 100
+            )
+        }
+    }
+
+    @Test(arguments: HostKind.seeingTestFiles)
+    func watchReportsAChangeAndStopsWhenLetGo(kind: HostKind) async throws {
+        let host = try kind.start()
+        let client = try await files(of: host).client
+        let git = HostGitClient(client: client)
+        let fixture = try await repository(with: git)
+        let watcher = HostFolderWatcher(client: client)
+        let changes = watcher.changes(under: fixture.repository, latency: .milliseconds(50))
+        let writer = Task {
+            // The platform's watcher starts a moment after the stream: a fresh file until one is seen.
+            for index in 0... {
+                try await Task.sleep(for: .milliseconds(200))
+                try fixture.write("seen-\(index).txt", "x")
+            }
+        }
+        var seen = false
+        for await batch in changes where batch.contains(where: { $0.path.contains("/seen-") }) {
+            seen = true
+            break
+        }
+        writer.cancel()
+        #expect(seen)
+    }
+
+    @Test(arguments: HostKind.seeingTestFiles)
+    func rollbackHunkWritesTheBlockBackAndRefusesAChangedFile(kind: HostKind) async throws {
+        let host = try kind.start()
+        let (files, client) = try await files(of: host)
+        let git = HostGitClient(client: client)
+        let fixture = try await repository(with: git)
+        try fixture.write("README.md", "hello\nadded\n")
+        let head = try await fixture.git("rev-parse", "HEAD")
+        let diff = try await git.diff(.workingTree, paths: ["README.md"], contextLines: 0, in: fixture.repository)
+        let blocks = try #require(diff.first?.changeBlocks)
+        let request = BlockRollbackRequest(
+            repository: fixture.repository,
+            path: "README.md",
+            basePath: "README.md",
+            revision: head,
+            blocks: blocks,
+            expectedLines: ["hello", "added"],
+            expectedBaseLines: [0: "hello"]
+        )
+        let rollbacker = HostBlockRollbacker(client: client)
+        var stale = request
+        stale.expectedLines = ["hello", "other"]
+        #expect(try await rollbacker.rollBack(stale) == .changedOnDisk)
+        #expect(try await rollbacker.rollBack(request) == .rolledBack(index: .untouched))
+        #expect(try await files.read(fixture.repository.appending(path: "README.md")) == Data("hello\n".utf8))
+        var missing = request
+        missing.basePath = "gone.md"
+        missing.expectedLines = ["hello"]
+        missing.blocks = []
+        await #expect(throws: BlockRollbackError.missingBase(path: "gone.md", revision: head)) {
+            try await rollbacker.rollBack(missing)
+        }
+    }
+}

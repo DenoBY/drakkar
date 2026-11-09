@@ -2,6 +2,7 @@ import DrakkarModel
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 @Suite("Worktree marker, occupancy and admin", .enabled(if: TempRepository.gitAvailable, "git is not installed"))

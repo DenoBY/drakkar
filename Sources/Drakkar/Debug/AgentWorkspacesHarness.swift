@@ -1,5 +1,8 @@
 import AppKit
 import DrakkarCore
+import DrakkarHostDarwin
+import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarTerminal
@@ -30,7 +33,8 @@ final class AgentWorkspacesHarness {
         let environment = ProcessInfo.processInfo.environment
         root = URL(filePath: environment["DRAKKAR_DEMO_ROOT"] ?? NSTemporaryDirectory() + "drakkar-agents-demo")
         state = environment["DRAKKAR_HARNESS_STATE"] ?? "nested"
-        let git = CLIGitClient(runner: runner)
+        let thisMac = AppDelegate.makeThisMac()
+        let git = HostGitClient(client: thisMac.client)
         var settings = Settings()
         settings.worktreesFolder = root.appending(path: "wt").path(percentEncoded: false)
         let homes = SandboxHomes(root: root)
@@ -49,21 +53,22 @@ final class AgentWorkspacesHarness {
             settings: HarnessSettings(settings),
             appState: HarnessAppState(),
             notifier: HarnessNotifier(),
-            fileWatcher: SystemFileWatcher(),
+            fileWatcher: SystemFileWatcher(folders: FSEventsWatcher()),
+            folderWatcher: HostFolderWatcher(client: thisMac.client),
             files: SystemFileProbe(),
             inventory: homes.inventory(git: git),
         )
-        store = AppStore(services: services, thisMac: AppDelegate.makeThisMac())
+        store = AppStore(services: services, thisMac: thisMac)
         let pool = TerminalPool(app: terminalApp, store: store)
         hooks = WindowHooks()
         coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)
-        let files = SystemProjectFiles(runner: runner)
-        let blocks = BlockRollbacker(git: git, files: files)
+        let files = HostProjectFiles(client: thisMac.client)
+        let blocks = HostBlockRollbacker(client: thisMac.client)
         center = ReviewCenter(
             services: ReviewServices(
                 github: HarnessGitHub(mode: "ready"),
                 trash: { try await files.trash($0) },
-                readFile: AppDelegate.readFile,
+                readFile: { try await files.contents(of: $0) },
                 fileSize: { try await files.size(of: $0) },
                 rollBackBlocks: { try await blocks.rollBack($0) }
             )

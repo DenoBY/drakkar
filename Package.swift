@@ -148,7 +148,7 @@ let appTargets: [Target] = [
         dependencies: ["DrakkarCore", "DrakkarModel", "DrakkarProtocol", "DrakkarServices"],
         swiftSettings: mainActor
     ),
-    .target(name: "DrakkarHostDarwin", dependencies: ["DrakkarHost"], swiftSettings: strict),
+    .target(name: "DrakkarHostDarwin", dependencies: ["DrakkarHost", "DrakkarModel"], swiftSettings: strict),
     .binaryTarget(name: "GhosttyKit", path: ghosttyKitPath),
     .target(
         name: "DrakkarTerminal",
@@ -185,7 +185,8 @@ let appTargets: [Target] = [
         swiftSettings: strict
     ),
     .testTarget(name: "DrakkarCoreTests", dependencies: ["DrakkarCore", "SwiftTreeSitter"], swiftSettings: strict),
-    .testTarget(name: "DrakkarServicesTests", dependencies: ["DrakkarServices"], swiftSettings: strict),
+    // The git the services run in their tests is the host's own.
+    .testTarget(name: "DrakkarServicesTests", dependencies: ["DrakkarHost", "DrakkarServices"], swiftSettings: strict),
     .testTarget(
         name: "DrakkarStateTests",
         dependencies: ["DrakkarHost", "DrakkarHostDarwin", "DrakkarState"],

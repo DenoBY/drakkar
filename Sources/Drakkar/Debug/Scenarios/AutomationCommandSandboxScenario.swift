@@ -28,6 +28,7 @@ enum AutomationCommandSandboxScenario {
             "Sources/DrakkarServices/Claude/ClaudeSettingsEnvironment.swift",
             "Sources/DrakkarServices/AgentHeadless.swift",
             "Sources/DrakkarServices/Automations/Background/AutomationRunSteps.swift",
+            "Sources/Drakkar/BackgroundCommands.swift",
         ),
         summary: "An automation with bash and a project: Run now, its commands write only to data/, not to the "
             + "project or over PROMPT.md, and it stays allowed"

@@ -3,6 +3,7 @@ import DrakkarModel
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 /// The main checkout's ignored `CLAUDE.md` and the contents of its ignored `.claude/` reach a new

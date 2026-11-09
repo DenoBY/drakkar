@@ -4,6 +4,7 @@ import DrakkarModel
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 /// Says every port is free, so the blocks given depend only on the markers.

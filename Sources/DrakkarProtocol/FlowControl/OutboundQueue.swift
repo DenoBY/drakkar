@@ -26,6 +26,16 @@ package struct OutboundQueue: Sendable {
     private var rotation = Fifo<UInt32>()
     private var lastLagDropAt: Duration?
     private var queuedPongs = 0
+    private var queuedCredit = false
+    /// Bytes of the control frames queued and not yet sent.
+    private var controlBytes = 0
+
+    /// The most bytes of control frames (RPC, events, CREDIT, PING, PONG) queued at once.
+    ///
+    /// A peer that does not read lets them pile up: past this the connection ends with
+    /// `FrameConnection.End.overloaded`, and the client's reconnect resends its calls and resumes its
+    /// subscriptions from their cursors, so nothing is dropped unseen.
+    package static let maximumControlBytes = 32 * 1024 * 1024
 
     /// The most PONGs queued at once: a peer that pings faster than this side writes gets no more,
     /// which it reads as missed PINGs, rather than a queue that grows without end.
@@ -34,6 +44,9 @@ package struct OutboundQueue: Sendable {
     package init(lagAge: Duration = .seconds(1)) {
         self.lagAge = lagAge
     }
+
+    /// Whether the queued control frames outgrew ``maximumControlBytes``: the connection is to end.
+    package var isOverloaded: Bool { controlBytes > Self.maximumControlBytes }
 
     /// Sets the policy of a stream before its first chunk; a stream not opened is `reliable`.
     package mutating func open(_ stream: UInt32, policy: StreamPolicy) {
@@ -73,11 +86,7 @@ package struct OutboundQueue: Sendable {
     ///   - now: The current time, the age of a DATA chunk.
     package mutating func enqueue(_ frame: Frame, at now: Duration) {
         guard case .data(let chunk) = frame else {
-            if case .pong = frame {
-                guard queuedPongs < Self.maximumQueuedPongs else { return }
-                queuedPongs += 1
-            }
-            control.append(frame)
+            enqueueControl(frame)
             return
         }
         guard chunk.countsTowardCredit else {
@@ -103,6 +112,38 @@ package struct OutboundQueue: Sendable {
         }
     }
 
+    private mutating func enqueueControl(_ frame: Frame) {
+        switch frame {
+        case .pong:
+            guard queuedPongs < Self.maximumQueuedPongs else { return }
+            queuedPongs += 1
+        case .credit where queuedCredit:
+            // `consumed` counts from the start: the newer CREDIT says all the older one did.
+            control.keep { frame in
+                guard case .credit = frame else { return true }
+                return false
+            }
+            controlBytes -= Frame.credit(Credit(consumed: 0)).encodedCount
+        case .credit:
+            queuedCredit = true
+        default:
+            break
+        }
+        control.append(frame)
+        controlBytes += frame.encodedCount
+    }
+
+    private mutating func takeControl() -> Frame {
+        let frame = control.removeFirst()
+        controlBytes -= frame.encodedCount
+        switch frame {
+        case .pong: queuedPongs -= 1
+        case .credit: queuedCredit = false
+        default: break
+        }
+        return frame
+    }
+
     /// Takes the next frame to send.
     ///
     /// - Parameters:
@@ -111,11 +152,7 @@ package struct OutboundQueue: Sendable {
     /// - Returns: The frame, or `nil` when nothing may go out now.
     package mutating func next(window: inout AdaptiveWindow, at now: Duration) -> Frame? {
         if !input.isEmpty { return input.removeFirst() }
-        if !control.isEmpty {
-            let frame = control.removeFirst()
-            if case .pong = frame { queuedPongs -= 1 }
-            return frame
-        }
+        if !control.isEmpty { return takeControl() }
         if let snapshot = snapshots.first {
             guard window.allows(snapshot.bytes.count, at: now) else { return nil }
             window.sent(snapshot.bytes.count, at: now)
@@ -130,7 +167,10 @@ package struct OutboundQueue: Sendable {
             }
             guard window.allows(size, at: now), let chunk = streams[stream]?.removeFirst() else { return nil }
             _ = rotation.removeFirst()
-            if streams[stream]?.isEmpty == true {
+            if chunk.flags.contains(.end), streams[stream]?.isEmpty == true {
+                // A stream id is not used again on a connection: its queue goes with its last chunk.
+                streams[stream] = nil
+            } else if streams[stream]?.isEmpty == true {
                 streams[stream]?.inRotation = false
             } else {
                 rotation.append(stream)

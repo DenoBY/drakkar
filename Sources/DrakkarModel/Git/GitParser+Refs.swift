@@ -5,7 +5,7 @@
 #endif
 
 /// One move of a ref in its reflog: the commit it moved to and git's subject, such as `commit: Fix`.
-package struct ReflogEntry: Sendable, Hashable {
+package struct ReflogEntry: Codable, Sendable, Hashable {
     package var commit: String
     package var subject: String
 
@@ -16,7 +16,7 @@ package struct ReflogEntry: Sendable, Hashable {
 }
 
 /// A local branch, remote branch or tag from `git for-each-ref`.
-package struct BranchRef: Sendable, Hashable {
+package struct BranchRef: Codable, Sendable, Hashable {
     /// Short name: `main`, `origin/main`, `v1.0`.
     package var name: String
     /// Full name: `refs/heads/main`.

@@ -816,7 +816,7 @@ extension ProjectStore {
             folderWatchTasks[key] = nil
         }
         for (key, folder) in wanted where folderWatchTasks[key] == nil {
-            let changes = services.fileWatcher.changes(under: folder, latency: Self.watchLatency)
+            let changes = services.folderWatcher.changes(under: folder, latency: Self.watchLatency)
             folderWatchTasks[key] = Task { [weak self] in
                 for await events in changes {
                     guard let self else { return }

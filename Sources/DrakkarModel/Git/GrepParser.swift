@@ -5,7 +5,7 @@
 #endif
 
 /// A line `git grep` found.
-package struct GrepLine: Sendable, Hashable {
+package struct GrepLine: Codable, Sendable, Hashable {
     /// Path relative to the folder git ran in.
     package var path: String
     /// One-based line number.

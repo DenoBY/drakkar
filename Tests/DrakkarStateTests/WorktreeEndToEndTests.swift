@@ -1,3 +1,4 @@
+import DrakkarHost
 import DrakkarServices
 import Foundation
 import Testing
@@ -397,7 +398,7 @@ struct WorktreeEndToEndTests {
         #expect(review.files.map(\.path) == ["mine.txt"])
 
         try disk.write(".gitignore", ".claude/\n", in: repo)
-        let files = SystemProjectFiles(runner: disk.runner)
+        let files = DiskFiles(runner: disk.runner)
         let ignored = try await files.ignoredFiles([".claude/"], in: repo, limit: 100, includingExcluded: false)
         #expect(ignored.isEmpty)
     }

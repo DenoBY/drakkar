@@ -4,6 +4,7 @@ import Foundation
 import Synchronization
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 @Suite("GitWorktreeManager", .enabled(if: TempRepository.gitAvailable, "git is not installed"))

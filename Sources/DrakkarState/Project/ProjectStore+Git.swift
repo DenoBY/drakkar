@@ -1,5 +1,6 @@
 import DrakkarCore
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
@@ -328,7 +329,7 @@ extension ProjectStore {
             updateFolderWatches()
             return
         }
-        let changes = services.fileWatcher.changes(under: project.root, latency: Self.watchLatency)
+        let changes = services.folderWatcher.changes(under: project.root, latency: Self.watchLatency)
         watchTask = Task { [weak self] in
             for await events in changes {
                 guard let self else { return }
@@ -387,6 +388,7 @@ extension ProjectStore {
         switch error {
         case let gitError as GitError: message(of: gitError)
         case WorktreeError.git(let gitError): message(of: gitError)
+        case let hostError as HostError: HostErrorText.sentence(hostError)
         default: String(describing: error)
         }
     }

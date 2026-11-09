@@ -114,6 +114,69 @@ struct HostClientTests {
         #expect(await host.executions == 1)
     }
 
+    @Test func cancellingAChangeThatWentOutLeavesItsOutcomeUnknown() async throws {
+        let host = TestHost()
+        let client = try await connected(to: host)
+        await host.setLosesChangeAnswers(true)
+        let call = Task { try await client.call(.change, Echo(text: "commit")) }
+        #expect(await eventually { await host.executions == 1 })
+        call.cancel()
+        await #expect(throws: HostError.outcomeUnknown) { try await call.value }
+    }
+
+    @Test func abandoningAChangeThatWentOutLeavesItsOutcomeUnknown() async throws {
+        let host = TestHost()
+        let client = try await connected(to: host)
+        await host.setLosesChangeAnswers(true)
+        let call = Task { try await client.call(.change, Echo(text: "commit")) }
+        #expect(await eventually { await host.executions == 1 })
+        await client.abandonPending()
+        await #expect(throws: HostError.outcomeUnknown) { try await call.value }
+    }
+
+    @Test func openedStreamReadsInOneLine() async throws {
+        let host = TestHost()
+        let client = try await connected(to: host)
+        let sending = Task { try await host.stream(5, kibibytes: 100) }
+        var received = 0
+        for try await chunk in try await client.open(.download, Echo(text: "")).stream {
+            received += chunk.bytes.count
+        }
+        try await sending.value
+        #expect(received == 100 * 1024)
+    }
+
+    @Test func subscriberThatFallsBehindEndsAndResumesWhereItStopped() async throws {
+        var configuration = HostClient.Configuration()
+        configuration.subscriptionBacklog = 8
+        let host = TestHost()
+        let client = try await connected(to: host, configuration: configuration)
+        let deliveries = await client.events([.agents])
+        #expect(await eventually { await host.subscribed == [.agents] })
+        for _ in 0...configuration.subscriptionBacklog {
+            await host.publish(.agents)
+        }
+        // Read only once the client gave up on the subscriber: a reader started earlier would keep up.
+        #expect(await eventually { await host.subscribed.isEmpty })
+        var taken: [EventDelivery] = []
+        var lagged: SubscriptionLagged?
+        do {
+            for try await delivery in deliveries {
+                taken.append(delivery)
+            }
+        } catch let error as SubscriptionLagged {
+            lagged = error
+        }
+        let stopped = try #require(lagged?.position)
+        #expect(stopped == taken.last?.position)
+        var resumed = await client.events([.agents], after: stopped).makeAsyncIterator()
+        guard case .event(let next)? = try await resumed.next() else {
+            Issue.record("expected the next event, not a snapshot")
+            return
+        }
+        #expect(next.seq == stopped.seq + 1)
+    }
+
     @Test func readInFlightIsRepeatedAfterReconnect() async throws {
         let host = TestHost()
         let client = try await connected(to: host)
@@ -184,11 +247,10 @@ struct HostClientTests {
     @Test func streamFromTheHostFlowsUnderCredits() async throws {
         let host = TestHost()
         let client = try await connected(to: host)
-        let id = try await client.call(.download, Echo(text: "")).streamId
-        let sending = Task { try await host.stream(id, kibibytes: 300) }
-        let stream = try await client.inboundStream(id)
+        let (download, stream) = try await client.open(.download, Echo(text: ""))
+        let sending = Task { try await host.stream(download.streamId, kibibytes: 300) }
         var received = 0
-        for await chunk in stream.chunks {
+        for try await chunk in stream {
             received += chunk.bytes.count
             await stream.processed(chunk)
         }
@@ -204,29 +266,23 @@ struct HostClientTests {
         let host = TestHost()
         let client = HostClient(identity: Self.identity)
         try await reconnect(client, to: host, configuration: hostConfiguration)
-        let id = try await client.call(.download, Echo(text: "")).streamId
-        let sending = Task { try await host.stream(id, kibibytes: 300) }
-        // Never confirmed: letting go of the stream gives up what the consumer held.
-        try await takeOneChunk(of: id, from: client)
+        let (download, first) = try await client.open(.download, Echo(text: ""))
+        let sending = Task { try await host.stream(download.streamId, kibibytes: 300) }
+        // Never confirmed: the iteration's end gives up what the consumer held, though the handle stays.
+        for try await _ in first { break }
         try await sending.value
         try await Task.sleep(for: .milliseconds(300))
-        let next = Task { try await host.stream(6, kibibytes: 300) }
-        let second = try await client.inboundStream(6)
+        let (nextDownload, second) = try await client.open(.download, Echo(text: "6"))
+        let next = Task { try await host.stream(nextDownload.streamId, kibibytes: 300) }
         var received = 0
-        for await chunk in second.chunks {
+        for try await chunk in second {
             received += chunk.bytes.count
             await second.processed(chunk)
         }
         try await next.value
         #expect(received == 300 * 1024)
         #expect(await eventually { await host.connection?.window.inFlight == 0 })
-    }
-
-    /// Reads one chunk of a stream and lets go of it.
-    func takeOneChunk(of stream: UInt32, from client: HostClient) async throws {
-        let inbound = try await client.inboundStream(stream)
-        var chunks = inbound.chunks.makeAsyncIterator()
-        _ = await chunks.next()
+        withExtendedLifetime(first) {}
     }
 
     @Test func cancelledCallThatOpensAStreamDiscardsItsLateStream() async throws {

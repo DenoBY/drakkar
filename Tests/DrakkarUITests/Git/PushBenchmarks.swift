@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import QuartzCore

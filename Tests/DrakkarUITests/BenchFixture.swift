@@ -1,4 +1,6 @@
 import AppKit
+import DrakkarHost
+import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -125,7 +127,7 @@ struct BenchProject {
         homes = SandboxHomes(root: base)
         git = CLIGitClient(runner: runner)
         let support = AppSupportFolder(url: base.appending(path: "support", directoryHint: .isDirectory))
-        let watcher = SystemFileWatcher()
+        let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let services = StoreServices(
             git: git,
             worktrees: homes.worktrees(git: git, runner: runner, shell: "/bin/zsh"),

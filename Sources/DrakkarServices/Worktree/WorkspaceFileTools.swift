@@ -141,18 +141,19 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
 
     private let copier: WorkspaceCopier
     private let runner: any ProcessRunner
-    private let git: CLIGitClient
+    private let git: any GitClient
     /// How long counting the sizes of ``notCopied(in:copy:)`` may take in all.
     private let sizeBudget: Duration
 
     package init(
         runner: any ProcessRunner,
+        git: any GitClient,
         sizeBudget: Duration = .seconds(2),
         agents: AgentRegistry = AgentAdapters.registry
     ) {
         copier = WorkspaceCopier(runner: runner, agents: agents)
         self.runner = runner
-        git = CLIGitClient(runner: runner)
+        self.git = git
         self.sizeBudget = sizeBudget
     }
 

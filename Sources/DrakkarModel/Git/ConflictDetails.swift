@@ -5,7 +5,7 @@
 #endif
 
 /// What a side holds at a conflict no edit of a file resolves.
-package enum ConflictSideContent: Sendable, Hashable {
+package enum ConflictSideContent: Codable, Sendable, Hashable {
     /// No file there: the side deleted it or never had it.
     case deleted
     /// Text changed from the common version; with none, every line counts as added.
@@ -24,7 +24,7 @@ package enum ConflictSideContent: Sendable, Hashable {
 
 /// The work tree at a conflict as it was when the user was shown it: a choice goes ahead only while it is
 /// still so.
-package struct ConflictDisk: Sendable, Hashable {
+package struct ConflictDisk: Codable, Sendable, Hashable {
     /// Each path of the conflict there is in the work tree, by path, with the mode and the object git would
     /// stage for it: a link is read, never followed.
     package var workTree: [String: IndexEntry]
@@ -60,7 +60,7 @@ package struct ConflictDisk: Sendable, Hashable {
 /// holds and what the work tree does.
 ///
 /// The choice is made against it, so a change since then is caught rather than lost.
-package struct ConflictDetails: Sendable, Hashable {
+package struct ConflictDetails: Codable, Sendable, Hashable {
     package var kind: ConflictKind
     /// The unmerged entries of the conflict as they were read: one, or a link and a file for
     /// ``ConflictKind/fileAgainstLink(name:fileSide:)``.

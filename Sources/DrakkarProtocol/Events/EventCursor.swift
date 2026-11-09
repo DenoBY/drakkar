@@ -5,6 +5,32 @@ package enum EventDelivery: Hashable, Sendable {
     /// The topics' state as of `head`: the subscriber replaces what it knew of them.
     case snapshot(hostId: HostID, head: UInt64, [TopicSnapshot])
     case event(HostEvent)
+
+    /// Where in the host's journal the subscriber is once it took this delivery.
+    package var position: EventPosition {
+        switch self {
+        case .snapshot(let hostId, let head, _): EventPosition(hostId: hostId, seq: head)
+        case .event(let event): EventPosition(hostId: event.hostId, seq: event.seq)
+        }
+    }
+}
+
+/// A place in one host's journal: the last `seq` a subscriber took.
+package struct EventPosition: Hashable, Sendable {
+    package var hostId: HostID
+    package var seq: UInt64
+
+    package init(hostId: HostID, seq: UInt64) {
+        self.hostId = hostId
+        self.seq = seq
+    }
+}
+
+/// A subscriber fell so far behind its subscription that the client ended it rather than drop an
+/// event; subscribing again after `position` resumes where it stopped.
+package struct SubscriptionLagged: Error, Hashable, Sendable {
+    /// The last delivery the subscriber took, `nil` when it took none.
+    package var position: EventPosition?
 }
 
 /// A client's place in one host's journal for one subscription.
@@ -19,7 +45,11 @@ package struct EventCursor: Sendable {
     private var replayPending = false
     private var held: [HostEvent] = []
 
-    package init() {}
+    /// Starts at the beginning, or right after `position` of an earlier subscription.
+    package init(after position: EventPosition? = nil) {
+        hostId = position?.hostId
+        lastSeq = position?.seq
+    }
 
     /// The `since` of the next `events.subscribe`.
     package var since: UInt64? { lastSeq }

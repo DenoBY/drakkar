@@ -27,7 +27,8 @@ struct Download: Codable, Hashable, Sendable, OpensStream {
 }
 
 extension RPCMethod where Params == Echo, Result == Download {
-    /// Returns stream 5, which the test then fills with `TestHost.stream(_:kibibytes:)`.
+    /// Returns the stream its text names, 5 when it names none, which the test then fills with
+    /// `TestHost.stream(_:kibibytes:)`.
     static var download: Self { Self("test.download", changesState: false) }
     /// Answers only on `TestHost.answerLateDownloads(stream:)`.
     static var lateDownload: Self { Self("test.lateDownload", changesState: false) }
@@ -158,7 +159,8 @@ actor TestHost {
         case RPCMethod.fail.name:
             send(RPCFailure(id: id, error: RPCErrorObject(.busy(.agentRunning))))
         case RPCMethod.download.name:
-            reply(id, Download(streamId: 5))
+            let text = (try? RPCCoding.decode(RPCRequest<Echo>.self, from: message))?.params.text ?? ""
+            reply(id, Download(streamId: UInt32(text) ?? 5))
         case RPCMethod.lateDownload.name:
             lateDownloads.append(id)
         case RPCMethod.slow.name:

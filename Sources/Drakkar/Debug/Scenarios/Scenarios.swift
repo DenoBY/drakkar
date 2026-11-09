@@ -205,6 +205,40 @@ enum Scenarios {
         "Sources/DrakkarUI/Components/Dialog.swift",
     ]
 
+    /// The way to this Mac's git: its client, the `git.*` calls the engine serves and the git it runs them on.
+    static let hostGit = [
+        "Sources/DrakkarProtocol/Git/",
+        "Sources/DrakkarProtocol/RPC/StreamedAnswer.swift",
+        "Sources/DrakkarHost/Calls/",
+        "Sources/DrakkarHost/Git/GitService.swift",
+        "Sources/DrakkarHost/Git/CLIGitClient.swift",
+        "Sources/DrakkarHost/Git/GitOutput.swift",
+        "Sources/DrakkarModel/Process/ProcessRunner.swift",
+    ]
+
+    /// The way to this Mac's files: their client, the `files.*` and `search.text` calls, the disk they run on and the
+    /// folder watcher of the platform.
+    static let hostFiles = [
+        "Sources/DrakkarProtocol/Files/",
+        "Sources/DrakkarProtocol/RPC/StreamedAnswer.swift",
+        "Sources/DrakkarProtocol/RPC/HostError.swift",
+        "Sources/DrakkarHost/Calls/",
+        "Sources/DrakkarHost/Files/",
+        "Sources/DrakkarHost/Platform/HostPlatform.swift",
+        "Sources/DrakkarHostDarwin/DarwinPlatform.swift",
+        "Sources/DrakkarHostDarwin/FSEventsWatcher.swift",
+        "Sources/DrakkarModel/Files/",
+        "Sources/DrakkarModel/Text/SHA256Digest.swift",
+        "Sources/DrakkarModel/Git/GrepParser.swift",
+    ]
+
+    /// Review's rollback of blocks on the host: `review.rollbackHunk` and what it runs.
+    static let hostReview = [
+        "Sources/DrakkarHost/Review/",
+        "Sources/DrakkarModel/Review/BlockRollbackRequest.swift",
+        "Sources/DrakkarModel/Git/ChangeBlock.swift",
+    ]
+
     /// The notice center, the stack of a window, what its notices show and the sounds they play.
     ///
     /// Copied posts there too; a scenario copies only where it can give a pasteboard of its own, as the general one

@@ -1,3 +1,4 @@
+import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -582,6 +583,7 @@ extension StoreServices {
     fileprivate func watching(with watcher: any FileWatcher) -> StoreServices {
         var services = self
         services.fileWatcher = watcher
+        services.folderWatcher = watcher
         return services
     }
 

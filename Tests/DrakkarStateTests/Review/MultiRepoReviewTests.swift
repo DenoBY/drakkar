@@ -1,3 +1,4 @@
+import DrakkarHost
 import DrakkarServices
 import Foundation
 import Testing
@@ -217,7 +218,7 @@ struct MultiRepoReviewTests {
         let store = CommitStore(
             project: root,
             copy: model,
-            services: GitScreenServices(details: disk.client, files: SystemFileReader()),
+            services: GitScreenServices(details: disk.client, files: DiskFiles(runner: SystemProcessRunner())),
             allFiles: false,
             message: "Change both"
         )
@@ -274,7 +275,7 @@ struct MultiRepoReviewTests {
         let store = CommitStore(
             project: root,
             copy: model,
-            services: GitScreenServices(details: disk.client, files: SystemFileReader()),
+            services: GitScreenServices(details: disk.client, files: DiskFiles(runner: SystemProcessRunner())),
             allFiles: false,
             message: "Root and api"
         )

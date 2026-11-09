@@ -3,6 +3,7 @@ import DrakkarCore
 import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarTerminal
@@ -38,10 +39,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let hooks = WindowHooks()
     /// Plays notification sounds, and the one picked in Settings › Notifications.
     private let sounds = NotificationSoundPlayer()
-    /// Commit, branch actions, the Git log and commit diffs.
-    private let git = GitFeature(
-        services: GitScreenServices(details: CLIGitClient(runner: SystemProcessRunner()), files: SystemFileReader())
-    )
+    /// Commit, branch actions, the Git log and commit diffs; made with the stores, on this Mac's git.
+    private var git: GitFeature?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Before libghostty spawns anything: terminals inherit this process environment.
@@ -169,16 +168,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let folder = environment.folder
         keepBehindIfWokenForTask(folder: folder)
         let build = Self.build
+        let thisMac = Self.makeThisMac(build: build, trash: environment.gitTrash)
+        // This Mac's git runs in its host: every git call of the stores and services goes through its client.
+        let thisMacGit = HostGitClient(client: thisMac.client)
+        // So do its files, their search and the watches of its projects' folders.
+        let thisMacFiles = HostProjectFiles(client: thisMac.client)
         let store = AppStore(
             services: Self.makeServices(
                 environment: environment,
                 settings: settingsStore,
                 sounds: sounds,
-                build: build
+                build: build,
+                thisMac: thisMac.client
             ),
-            thisMac: Self.makeThisMac(build: build)
+            thisMac: thisMac
         )
+        let git = GitFeature(services: GitScreenServices(details: thisMacGit, files: thisMacFiles))
         git.install(in: hooks)
+        self.git = git
         let pool = TerminalPool(app: terminalApp, store: store)
         if !environment.playsSounds { pool.ringBell = {} }
         hooks.sessions = SessionsMode()
@@ -195,11 +202,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         let coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks, projectList: welcome)
         let locator = environment.languageServerLocator
-        installFiles(locator: locator)
+        installFiles(locator: locator, files: thisMacFiles)
         hooks.installInTerminal = { [weak coordinator] project, command in
             coordinator?.installInTerminal(command, in: project)
         }
-        let reviews = ReviewCenter(services: Self.makeReviewServices(folder: folder))
+        let reviews = ReviewCenter(services: Self.makeReviewServices(folder: folder, thisMac: thisMac.client))
         store.reviews = reviews
         let review = ReviewCoordinator(center: reviews, pool: pool)
         review.install(in: hooks)
@@ -510,10 +517,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Composition
 
     /// The Files mode: tree, editor with language servers, Open file and Find in files.
-    private func installFiles(locator: LanguageServerLocator) {
+    private func installFiles(locator: LanguageServerLocator, files: HostProjectFiles) {
         let provider = FilesWorkAreaProvider(
             services: FilesServices(
-                files: SystemProjectFiles(runner: SystemProcessRunner()),
+                files: files,
                 languageServers: { root in
                     LanguageServerPool(repositoryRoot: root.path(percentEncoded: false), locator: locator)
                 }
@@ -530,16 +537,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         environment: LaunchEnvironment,
         settings: FileSettingsStore,
         sounds: NotificationSoundPlayer,
-        build: String
+        build: String,
+        thisMac client: HostClient
     ) -> StoreServices {
+        let git = HostGitClient(client: client)
         let folder = environment.folder
         // The claude a shell pane falls back to is looked for in this launch's home.
         let home = environment.home
         // A scenario's claude typed in a shell is its stand-in, whatever claude is on PATH.
         let shellClaude = environment.fakeClaude
         let runner = SystemProcessRunner()
-        let git = CLIGitClient(runner: runner, trash: environment.gitTrash)
-        let watcher = SystemFileWatcher()
+        let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let shell = ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh"
         let integration = ShellIntegration(folder: folder)
         let integrationReady: Bool
@@ -583,6 +591,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             appState: FileAppStateStore(folder: folder),
             notifier: environment.notifier(playSound: playSound),
             fileWatcher: watcher,
+            folderWatcher: HostFolderWatcher(client: client),
             files: SystemFileProbe(),
             playSound: playSound,
             // Without its .zshenv, a zsh pointed at the folder would skip the user's rc files.
@@ -609,12 +618,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// This Mac's host: its engine runs in the app on the macOS platform and is reached in memory.
     ///
-    /// - Parameter build: The app's build, which the host runs too.
+    /// - Parameters:
+    ///   - build: The app's build, which the host runs too.
+    ///   - trash: Where the host's git moves what a conflict's choice removes: the Finder's Trash, or a
+    ///     scenario's own.
     /// - Returns: The host, for ``AppStore``.
-    static func makeThisMac(build: String = build) -> LocalHost {
+    static func makeThisMac(
+        build: String = build,
+        trash: @escaping DarwinPlatform.Trash = DarwinPlatform.finderTrash
+    ) -> LocalHost {
         // A new id each launch: nothing kept on disk names this Mac's host yet.
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: build)
-        let engine = HostEngine(identity: identity, platform: DarwinPlatform())
+        // The engine starts its programs as the rest of the app does, with the user's shell environment.
+        let platform = DarwinPlatform(processes: SystemProcessRunner(), trash: trash)
+        let engine = HostEngine(identity: identity, platform: platform)
         return LocalHost(
             hostId: identity.hostId,
             build: build,
@@ -679,23 +696,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return path.hasPrefix(home) ? "~/" + path.dropFirst(home.count) : path
     }
 
-    private static func makeReviewServices(folder: AppSupportFolder) -> ReviewServices {
-        let runner = SystemProcessRunner()
-        let files = SystemProjectFiles(runner: runner)
-        let blocks = BlockRollbacker(git: CLIGitClient(runner: runner), files: files)
+    /// Review's services: GitHub on this Mac, the files of working copies and their rollback on the host of
+    /// their machine.
+    private static func makeReviewServices(folder: AppSupportFolder, thisMac client: HostClient) -> ReviewServices {
+        let files = HostProjectFiles(client: client)
+        let blocks = HostBlockRollbacker(client: client)
         return ReviewServices(
-            github: CLIGitHubClient(runner: runner),
+            github: CLIGitHubClient(runner: SystemProcessRunner()),
             trash: { try await files.trash($0) },
-            readFile: readFile,
+            readFile: { try await files.contents(of: $0) },
             fileSize: { try await files.size(of: $0) },
             rollBackBlocks: { try await blocks.rollBack($0) },
             notes: FileReviewNotesStore(folder: folder)
         )
-    }
-
-    /// Contents of a file in a working copy, `nil` when there is none.
-    nonisolated static func readFile(_ url: URL) async throws -> Data? {
-        try await SystemFileReader().contents(of: url)
     }
 
     private static var currentDirectory: URL {

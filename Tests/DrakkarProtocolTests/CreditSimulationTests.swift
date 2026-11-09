@@ -60,6 +60,19 @@ struct CreditSimulationTests {
         #expect(Simulation(path: path).run().inFlightAtEnd == 0)
     }
 
+    @Test(arguments: [Path.lan, .wan, .slow])
+    func smallChunksAreConfirmedWithoutWaitingForAPing(path: Path) {
+        var simulation = Simulation(path: path)
+        simulation.policy = .reliable
+        simulation.chunkSize = 1024
+        simulation.producerRate = 20e3
+        simulation.pingInterval = .seconds(60)
+        simulation.ctrlCAt = .seconds(2)
+        // Ctrl-C reaches the PTY half a round trip late; its last chunk takes a round trip and a tick to confirm.
+        simulation.end = .seconds(2) + path.rtt * 2 + simulation.creditInterval * 4
+        #expect(simulation.run().inFlightAtEnd == 0)
+    }
+
     @Test func slowPathBeatsFixedWindows() {
         let adaptive = Simulation(path: .slow).run()
         var fixed = Simulation(path: .slow)

@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -25,7 +26,7 @@ struct AgentCopyExclusionTests {
         let store = FilesStore(
             project: project,
             services: FilesServices(
-                files: SystemProjectFiles(runner: disk.runner),
+                files: DiskFiles(runner: disk.runner),
                 languageServers: { _ in NoLanguageServers() }
             )
         )

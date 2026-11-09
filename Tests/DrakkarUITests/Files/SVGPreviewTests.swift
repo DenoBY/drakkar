@@ -1,4 +1,5 @@
 import AppKit
+import DrakkarHost
 import DrakkarServices
 import Testing
 
@@ -24,7 +25,7 @@ struct SVGPreviewTests {
         let files = FilesStore(
             project: project.store,
             services: FilesServices(
-                files: SystemProjectFiles(runner: SystemProcessRunner()),
+                files: DiskFiles(runner: SystemProcessRunner()),
                 languageServers: { root in
                     LanguageServerPool(
                         repositoryRoot: root.path(percentEncoded: false),

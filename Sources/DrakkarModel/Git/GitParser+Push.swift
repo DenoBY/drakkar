@@ -5,7 +5,7 @@
 #endif
 
 /// Why the remote turned down a push.
-package enum PushRejection: Sendable, Hashable {
+package enum PushRejection: Codable, Sendable, Hashable {
     /// The remote branch has commits the local one lacks: update first.
     case needsUpdate
     /// `--force-with-lease` found the remote branch moved since the last fetch, or

@@ -1,3 +1,4 @@
+import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarServices
 import DrakkarState
@@ -14,7 +15,7 @@ enum InboxHarnessServices {
     static func make(root: URL) -> AutomationServices {
         let folder = folder(root: root)
         let runner = SystemProcessRunner()
-        let watcher = SystemFileWatcher()
+        let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let trash = FileFlowStore.trash(into: root.appending(path: ".inbox-trash", directoryHint: .isDirectory))
         let agent = AutomationLaunchAgent(
             bundleID: "dev.drakkar.harness",

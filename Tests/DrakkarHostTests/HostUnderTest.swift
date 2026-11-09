@@ -29,6 +29,10 @@ enum HostKind: Hashable, Sendable, CustomStringConvertible {
         [.inProcess] + LinuxMachines.names.map { .linuxStdio($0) }
     }
 
+    /// The hosts on the machine of the test, which see the repositories and files it makes: git, files and
+    /// their events; a Linux machine has none of them and refuses the watch and the trash.
+    static var seeingTestFiles: [HostKind] { [.inProcess] }
+
     var description: String {
         switch self {
         case .inProcess: "inProcess"
@@ -76,25 +80,32 @@ struct InProcessHost: HostUnderTest {
         await engine.connectInMemory()
     }
 
-    /// The platform the app gives the engine on this system.
+    /// The platform the app gives the engine on this system, with the tests' programs and a Trash that
+    /// takes nothing.
     static var systemPlatform: any HostPlatform {
         #if canImport(DrakkarHostDarwin)
-            DarwinPlatform()
+            DarwinPlatform(processes: TestProcesses(), trash: { _ in throw CocoaError(.featureUnsupported) })
         #else
             RecordingPlatform()
         #endif
     }
 }
 
-/// A platform that keeps what the engine logs.
+/// A platform that keeps what the engine logs; its programs run as the tests run them.
 final class RecordingPlatform: HostPlatform {
     let system = HostSystem(os: "linux", arch: "aarch64")
+    let processes: any ProcessRunner = TestProcesses()
+    let watcher: any FolderWatcher = PollingWatcher()
     private let lines = Lines()
 
     var log: any HostLog { lines }
 
     /// The errors logged so far.
     var errors: [String] { lines.errors.withLock { $0 } }
+
+    func trash(_ item: URL) throws {
+        throw CocoaError(.featureUnsupported)
+    }
 }
 
 private final class Lines: HostLog {

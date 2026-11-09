@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// Why a worktree entry was not dropped.

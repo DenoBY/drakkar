@@ -1,14 +1,23 @@
 import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarModel
+import DrakkarServices
 import DrakkarState
 import Foundation
 
 extension LocalHost {
     /// This Mac's host as the app builds it: the engine in this process on the macOS platform.
-    static func inProcess() -> LocalHost {
+    ///
+    /// - Parameters:
+    ///   - processes: What the engine starts its programs with, git among them.
+    ///   - trash: Where its git moves what a conflict's choice removes; by default nothing goes.
+    /// - Returns: The host, for an ``AppStore`` or a ``MachineStore``.
+    static func inProcess(
+        processes: any ProcessRunner = SystemProcessRunner(),
+        trash: @escaping DarwinPlatform.Trash = { _ in throw CocoaError(.featureUnsupported) }
+    ) -> LocalHost {
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test")
-        let engine = HostEngine(identity: identity, platform: DarwinPlatform())
+        let engine = HostEngine(identity: identity, platform: DarwinPlatform(processes: processes, trash: trash))
         return LocalHost(
             hostId: identity.hostId,
             build: identity.build,

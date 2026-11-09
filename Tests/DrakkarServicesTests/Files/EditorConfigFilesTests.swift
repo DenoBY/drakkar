@@ -1,12 +1,14 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 @Suite("EditorConfig files", .enabled(if: TempRepository.gitAvailable, "git is not installed"))
 struct EditorConfigFilesTests {
-    let files = SystemProjectFiles(runner: TempRepository.runner)
+    let files = DiskFiles(runner: TempRepository.runner)
 
     @Test("The search goes up from the file; a nearer file wins, and the far one fills in the rest")
     func nearerWins() async throws {

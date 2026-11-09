@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 @Suite("Nested repositories", .enabled(if: TempRepository.gitAvailable, "git is not installed"))

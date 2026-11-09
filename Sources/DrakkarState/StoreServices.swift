@@ -20,7 +20,10 @@ package struct StoreServices: Sendable {
     package var settings: any SettingsStore
     package var appState: any AppStateStore
     package var notifier: any Notifier
+    /// Follows the app's own data, such as automations and the Inbox.
     package var fileWatcher: any FileWatcher
+    /// Follows the folders of projects on their machine: `files.watch` of its host.
+    package var folderWatcher: any FolderWatcher
     /// Tells whether files and folders exist.
     package var files: any FileProbe
     /// Environment the panes inherit, for the proxy exceptions of the launchers.
@@ -83,6 +86,7 @@ package struct StoreServices: Sendable {
         appState: any AppStateStore,
         notifier: any Notifier,
         fileWatcher: any FileWatcher,
+        folderWatcher: (any FolderWatcher)? = nil,
         files: any FileProbe,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         playSound: @escaping @Sendable (NotificationSound) -> Void = { _ in },
@@ -121,6 +125,7 @@ package struct StoreServices: Sendable {
         self.appState = appState
         self.notifier = notifier
         self.fileWatcher = fileWatcher
+        self.folderWatcher = folderWatcher ?? fileWatcher
         self.files = files
         self.environment = environment
         self.playSound = playSound
@@ -138,7 +143,8 @@ package struct StoreServices: Sendable {
         self.leftBehind = leftBehind ?? SystemLeftBehindProcesses(commandLines: commandLines)
         self.serverProbe = serverProbe
         self.agentFiles = agentFiles ?? AgentFilesSync(git: git, agents: agents)
-        self.workspaceFiles = workspaceFiles ?? LocalWorkspaceFileTools(runner: SystemProcessRunner(), agents: agents)
+        self.workspaceFiles =
+            workspaceFiles ?? LocalWorkspaceFileTools(runner: SystemProcessRunner(), git: git, agents: agents)
         self.asksFirstWorkspaceSetup = asksFirstWorkspaceSetup
         self.workspaceRuns = workspaceRuns
         self.supportFolder = supportFolder

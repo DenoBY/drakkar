@@ -31,7 +31,7 @@ enum GitLogBranchDeleteScenario {
             "Sources/DrakkarUI/Git/BranchDeletionFlow.swift",
             "Sources/DrakkarState/Git/BranchDeletion.swift",
             "Sources/DrakkarState/Git/GitLogStore+Deletion.swift",
-            "Sources/DrakkarServices/Git/CLIGitClient+Branches.swift",
+            "Sources/DrakkarHost/Git/CLIGitClient+Branches.swift",
         ).adding(Scenarios.notices),
         summary:
             "Git log branches: click, ⇧ and ⌘ pick without filtering, double-click filters; Delete 2 branches with 1 kept, Undo "

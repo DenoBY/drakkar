@@ -2,6 +2,7 @@ import DrakkarModel
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 /// A repository with a workspace under a Drakkar root, a Claude copy in the main checkout made from

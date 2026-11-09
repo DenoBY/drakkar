@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// A home folder and a Claude Code folder under one root, for debug harnesses on real git.

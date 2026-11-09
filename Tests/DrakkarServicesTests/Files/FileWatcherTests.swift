@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 import Testing
 
@@ -5,39 +6,12 @@ import Testing
 
 @Suite("SystemFileWatcher", .hangGuard)
 struct FileWatcherTests {
-    let watcher = SystemFileWatcher()
+    let watcher = SystemFileWatcher(folders: NoFolders())
 
     private func temporaryFolder() throws -> URL {
         let folder = FileManager.default.temporaryDirectory.appending(path: "drakkar-fs-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder
-    }
-
-    @Test("Reports a file created inside the watched tree")
-    func treeChanges() async throws {
-        let folder = try temporaryFolder()
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let changes = watcher.changes(under: folder, latency: .milliseconds(50))
-        let isNewFile = { @Sendable (event: FileEvent) in
-            event.path.contains("/sub/new-") && event.path.hasSuffix(".txt")
-        }
-        let writer = Task {
-            // FSEvents starts delivering a moment after the stream is created, later on a loaded machine:
-            // a fresh file every 300 ms until one is seen.
-            for index in 0... {
-                try await Task.sleep(for: .milliseconds(300))
-                try Data("x".utf8).write(
-                    to: folder.appending(path: "sub/new-\(index).txt", directoryHint: .notDirectory).creatingFolder()
-                )
-            }
-        }
-        let batch = await eventually(first: changes) { batch in batch.contains(where: isNewFile) ? batch : nil }
-        writer.cancel()
-        // Under load FSEvents may report the path without the item flags (0, not `.created`). The stores
-        // need only the path and whether it is a folder, so that is what the watcher must deliver.
-        let event = try #require(batch?.first(where: isNewFile))
-        #expect(event.flags.isSubset(of: [.created, .modified]))
-        #expect(!event.flags.contains(.isDirectory))
     }
 
     @Test("Follows a growing file from an offset and notices truncation")
@@ -73,9 +47,9 @@ struct FileWatcherTests {
     }
 }
 
-extension URL {
-    fileprivate func creatingFolder() throws -> URL {
-        try FileManager.default.createDirectory(at: deletingLastPathComponent(), withIntermediateDirectories: true)
-        return self
+/// A folder watcher that reports nothing: these tests follow single files.
+private struct NoFolders: FolderWatcher {
+    func changes(under root: URL, latency: Duration) -> AsyncStream<[FileEvent]> {
+        AsyncStream { $0.finish() }
     }
 }

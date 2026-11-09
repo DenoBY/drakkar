@@ -50,7 +50,7 @@ enum MultiRepoScenario {
             "Sources/DrakkarUI/Review/ReviewCoordinator.swift",
             "Sources/DrakkarState/Review/ReviewStore+GroupMerge.swift",
             "Sources/DrakkarState/Review/GroupFinishTypes.swift",
-            "Sources/DrakkarServices/Git/CLIGitClient+Merge.swift",
+            "Sources/DrakkarHost/Git/CLIGitClient+Merge.swift",
             "Sources/DrakkarUI/Review/CheckTree.swift",
             "Sources/DrakkarUI/Git/CommitDialog.swift",
             "Sources/DrakkarUI/Git/GitFeature.swift",
