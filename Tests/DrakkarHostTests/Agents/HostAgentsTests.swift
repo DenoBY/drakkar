@@ -122,7 +122,49 @@ struct HostAgentsTests {
         _ = agents.read(HookRequest(route: .hook, agentID: "pane-1", body: hook("Stop")), at: Date())
         agents.forget(session: session)
         #expect(agents.snapshot.isEmpty)
+        #expect(try await Self.records(of: host).map(\.agentID) == ["pane-1"])
         await host.engine.forgetAgentSession(session)
+        #expect(try await Self.records(of: host).isEmpty)
+    }
+
+    @Test("A status line without a session is told every time; after a SessionStart the same usage is told again")
+    func statusLineTold() {
+        var agents = HostAgents()
+        let bare = Array(#"{"model":{"display_name":"Opus"}}"#.utf8)
+        for _ in 0..<2 {
+            let read = agents.read(HookRequest(route: .statusLine, agentID: "pane-1", body: bare), at: Date())
+            #expect(read?.notices == [.usage(agentID: "pane-1", AgentUsage(model: "Opus"))])
+        }
+        #expect(agents.snapshot.isEmpty)
+
+        let input = Array(#"{"session_id":"\#(session)","model":{"display_name":"Opus"}}"#.utf8)
+        func told() -> Int? {
+            agents.read(HookRequest(route: .statusLine, agentID: "pane-1", body: input), at: Date())?.notices.count
+        }
+        #expect(told() == 1)
+        #expect(told() == 0)
+        // claude started again in the pane without ending the last.
+        _ = agents.read(
+            HookRequest(route: .hook, agentID: "pane-1", body: hook("SessionStart", #","source":"startup""#)),
+            at: Date()
+        )
+        #expect(told() == 1)
+    }
+
+    /// The agents the engine keeps, as a new client's snapshot of the `agents` topic gives them.
+    private static func records(of host: InProcessHost) async throws -> [AgentRecord] {
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: host.identity.build,
+                client: ClientInfo(kind: .mac, id: "records", name: "Records"),
+                requiresExactBuild: true
+            )
+        )
+        _ = try await client.connect(over: await host.connect())
+        defer { Task { await client.disconnect() } }
+        var deliveries = await client.events([.agents]).makeAsyncIterator()
+        guard case .snapshot(_, _, let snapshots) = try await deliveries.next() else { return [] }
+        return try #require(snapshots.first?.payload).decode([AgentRecord].self)
     }
 
     @Test("/copy is no hook: a body that names no absolute path is 400, a folder that is no agent's copy 404")

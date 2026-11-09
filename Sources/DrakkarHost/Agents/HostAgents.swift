@@ -170,6 +170,9 @@ struct HostAgents {
         guard let event = told else { return Reading(notices: [], answer: .empty, reply: hook.reply, log: log) }
         var record = record(agentID: event.paneID, sessionID: event.sessionID, at: now)
         if event.subagentID == nil, let status = event.status { record.status = status }
+        // A claude started again in a shell pane may never have ended the last: its first status line is told even
+        // when it reports what the last one did.
+        if event.startsSession, event.subagentID == nil { record.usage = nil }
         if event.endsSession, event.subagentID == nil {
             // The agent's next session, after a `/clear` too, starts a record of its own.
             reader.forget(session: event.sessionID)
@@ -188,7 +191,10 @@ struct HostAgents {
     ) -> Reading {
         let line = StatusLineRenderer.render(usage, segments: StatusLineSegments(), now: now)
         let answer = HookAnswer(status: 200, body: Array(line.utf8))
-        guard let session = usage.sessionID else { return Reading(notices: [], answer: answer) }
+        // Without a session there is no agent to keep it on; it is told every time, for the limits and the pane.
+        guard let session = usage.sessionID else {
+            return Reading(notices: [.usage(agentID: agentID, usage)], answer: answer)
+        }
         var record = record(agentID: agentID, sessionID: session, at: now)
         let changed = record.usage != usage
         record.usage = usage
