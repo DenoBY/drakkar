@@ -870,7 +870,7 @@ final class FakeAppState: AppStateStore, Sendable {
 final class FakePreferences: ProjectPreferencesStorage {
     let entries = Mutex<[ProjectPreferences]>([])
 
-    func load() async -> [ProjectPreferences] { entries.withLock { $0 } }
+    func load() async -> [ProjectPreferences]? { entries.withLock { $0 } }
 
     func keep(_ entry: ProjectPreferences, previous: ProjectPreferences) {
         guard let change = try? ProjectPreferencesChange(from: previous, to: entry) else { return }

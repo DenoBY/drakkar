@@ -71,19 +71,25 @@ package actor PreferencesFile: PreferencesBacking {
             keepsFile = true
             return []
         }
-        guard let version = StoredFile.version(of: data),
-            let content = try? JSONDecoder().decode(Content.self, from: data)
-        else {
-            log.error("Project preferences file is broken; set aside")
-            if !StoredFile.setAside(file) { keepsFile = true }
-            return []
-        }
+        guard let version = StoredFile.version(of: data) else { return setAside(file) }
+        // Reading a newer layout could drop what this version does not know, and the next write would erase it
+        // for the newer Drakkar too.
         guard version <= Self.currentVersion else {
             log.error("Project preferences come from a newer Drakkar (version \(version)); left as they are")
             keepsFile = true
             return []
         }
+        guard let content = try? JSONDecoder().decode(Content.self, from: data) else { return setAside(file) }
         return content.projectPreferences
+    }
+
+    /// Moves a broken file aside, or keeps it in place when it cannot be moved.
+    ///
+    /// - Returns: No entries: the projects start empty.
+    private func setAside(_ file: URL) -> [ProjectPreferences] {
+        log.error("Project preferences file is broken; set aside")
+        if !StoredFile.setAside(file) { keepsFile = true }
+        return []
     }
 
     package func savePreferences(_ entries: [ProjectPreferences]) {
@@ -112,6 +118,19 @@ actor PreferencesStore {
         self.backing = backing
     }
 
+    /// The project a root names on this machine, as the app's stores name it: every link resolved, without the
+    /// `/private` macOS links its folders into, without a trailing slash.
+    ///
+    /// The app reaches a project under whichever path it was opened by; one entry holds it.
+    static func key(of root: URL) -> String {
+        var path = DiskFiles.realPath(root.standardizedFileURL.path(percentEncoded: false))
+        if privateLinks.contains(where: { path.hasPrefix($0) }) { path.removeFirst("/private".count) }
+        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
+    }
+
+    /// The folders macOS links into `/private`.
+    private static let privateLinks = ["/private/var/", "/private/tmp/", "/private/etc/"]
+
     /// Returns every entry.
     func load() async -> [ProjectPreferences] {
         if let entries { return entries }
@@ -126,7 +145,7 @@ actor PreferencesStore {
     ///
     /// - Throws: When the changed entry does not decode.
     func apply(_ change: ProjectPreferencesChange) async throws {
-        let changed = try change.applied(to: await load())
+        let changed = try change.applied(to: await load(), key: Self.key(of:))
         entries = changed
         // Saves land in the order of their changes: an older one landing last would undo the newer.
         let previous = lastSave

@@ -148,22 +148,18 @@ struct FrameConnectionTests {
         let (host, client) = await connectionPair()
         let stream = await client.inboundStream(1)
         try await write(1, on: 1, to: host, end: false)
-        let reading = Task { () async throws(HostError) -> [UInt8] in
-            try await StreamedAnswer.read([UInt8].self, from: stream)
-        }
+        let reading = failure { try await StreamedAnswer.read([UInt8].self, from: stream) }
         reading.cancel()
-        await #expect(throws: HostError.cancelled) { try await reading.value }
+        #expect(await reading.value == .cancelled)
     }
 
     @Test func streamedAnswerCutByTheConnectionIsOffline() async throws {
         let (host, client) = await connectionPair()
         let stream = await client.inboundStream(1)
         try await write(1, on: 1, to: host, end: false)
-        let reading = Task { () async throws(HostError) -> [UInt8] in
-            try await StreamedAnswer.read([UInt8].self, from: stream)
-        }
+        let reading = failure { try await StreamedAnswer.read([UInt8].self, from: stream) }
         await host.close()
-        await #expect(throws: HostError.offline) { try await reading.value }
+        #expect(await reading.value == .offline)
     }
 
     @Test func outcomeOfAChangeCutShortIsUnknown() async throws {
@@ -172,16 +168,12 @@ struct FrameConnectionTests {
         let cancelled = await client.inboundStream(3)
         try await write(1, on: 1, to: host, end: false)
         try await write(1, on: 3, to: host, end: false)
-        let reading = Task { () async throws(HostError) -> [UInt8] in
-            try await StreamedAnswer.readOutcome([UInt8].self, from: cancelled)
-        }
+        let reading = failure { try await StreamedAnswer.readOutcome([UInt8].self, from: cancelled) }
         reading.cancel()
-        await #expect(throws: HostError.outcomeUnknown) { try await reading.value }
-        let dropped = Task { () async throws(HostError) -> [UInt8] in
-            try await StreamedAnswer.readOutcome([UInt8].self, from: cut)
-        }
+        #expect(await reading.value == .outcomeUnknown)
+        let dropped = failure { try await StreamedAnswer.readOutcome([UInt8].self, from: cut) }
         await host.close()
-        await #expect(throws: HostError.outcomeUnknown) { try await dropped.value }
+        #expect(await dropped.value == .outcomeUnknown)
     }
 
     @Test func unreadRPCPastTheBacklogEndsTheConnection() async throws {
@@ -332,5 +324,19 @@ struct ConnectionCoreTests {
             if case .credit(let credit) = frame { credits.append(credit) }
         }
         #expect(credits == [Credit(consumed: 20 * 1024)])
+    }
+}
+
+/// Runs `read` in a task of its own: the task's value is what it failed with, `nil` when it read to the end.
+///
+/// The closure throws untyped: Swift 6.4.2 on Linux fails in IRGen on a task closure with typed throws.
+private func failure(of read: @escaping @Sendable () async throws -> [UInt8]) -> Task<HostError?, Never> {
+    Task {
+        do {
+            _ = try await read()
+            return nil
+        } catch {
+            return error as? HostError
+        }
     }
 }

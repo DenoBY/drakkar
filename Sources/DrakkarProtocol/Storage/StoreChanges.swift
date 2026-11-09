@@ -1,0 +1,197 @@
+import Synchronization
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// The changes a client's store sends its host: each goes out under a `requestKey` it keeps until the host
+/// confirms it, so one whose outcome is unknown goes out again and still runs once.
+///
+/// A change that did not reach the host (`offline`) or that the host may have run (`outcomeUnknown`) stays
+/// unconfirmed: it goes out again before the next change and when the store is read, and is laid over what is
+/// read. Once the host may have forgotten its `requestKey` (``HostClient/changeRetryLimit`` after it was first
+/// tried, or another run of the host), or the host refused it, it is dropped, and the store is read again as
+/// after another client's change.
+final class StoreChanges<Call: Codable & Sendable, Answer: Codable & Sendable>: Sendable {
+    /// Told of what the host answered to the change of a key.
+    typealias Answered = @Sendable (_ key: String, _ answer: Answer) -> Void
+
+    private struct Change: Sendable {
+        var key: String
+        var call: Call
+        let requestKey = UUID()
+        /// When it was first tried.
+        var tried: ContinuousClock.Instant?
+        /// The run of the host it may have reached; `nil` while it is known not to have.
+        var run: UUID?
+    }
+
+    private let client: HostClient
+    private let method: @Sendable (Call) -> String
+    private let failed: CallFailure
+    private let answered: Answered
+    private let unconfirmed = Mutex<[Change]>([])
+    private let rereads = Mutex<[UUID: AsyncStream<String?>.Continuation]>([:])
+
+    /// Sends the changes through `client`.
+    ///
+    /// - Parameters:
+    ///   - client: The machine's client.
+    ///   - method: The method of a call.
+    ///   - failed: Told of a change dropped and of a read that failed.
+    ///   - answered: Told of what the host answered to a change.
+    init(
+        client: HostClient,
+        method: @escaping @Sendable (Call) -> String,
+        failed: @escaping CallFailure,
+        answered: @escaping Answered = { _, _ in }
+    ) {
+        self.client = client
+        self.method = method
+        self.failed = failed
+        self.answered = answered
+    }
+
+    /// Sends the change `call` of `key` once the changes before it are confirmed.
+    func send(_ call: Call, key: String) async {
+        unconfirmed.withLock { $0.append(Change(key: key, call: call)) }
+        await sendUnconfirmed()
+    }
+
+    /// Sends the unconfirmed changes again in their order, up to one that stays unconfirmed.
+    func sendUnconfirmed() async {
+        while let change = unconfirmed.withLock({ $0.first }) {
+            guard await send(change) else { return }
+        }
+    }
+
+    /// The unconfirmed changes of `key`, or of every key for `nil`, in their order: what is read is behind them.
+    func unconfirmed(of key: String?) -> [Call] {
+        unconfirmed.withLock { $0.filter { key == nil || $0.key == key }.map(\.call) }
+    }
+
+    /// Reads a value of the store from the host's stream.
+    ///
+    /// - Returns: The value; `nil` when the call failed, which `failed` is told.
+    func load<Params: Codable & Sendable, Value: Decodable>(
+        _ params: Params,
+        _ method: String,
+        as type: Value.Type
+    ) async -> Value? {
+        do throws(HostError) {
+            let opened = try await client.open(RPCMethod<Params, StreamedAnswer>(method, changesState: false), params)
+            return try await StreamedAnswer.read(type, from: opened.stream)
+        } catch {
+            if error != .cancelled { failed(method, error) }
+            return nil
+        }
+    }
+
+    /// Returns the keys of a topic's events another client caused, and of the changes dropped here: the host
+    /// tells who changed what.
+    ///
+    /// - Returns: The keys in the host's order; `nil` when the host cannot tell which keys changed, as when the
+    ///   subscription starts or after a gap in its journal: then any may have.
+    func changes(of topic: EventTopic) -> AsyncStream<String?> {
+        let client = client
+        let own = client.connectionID.uuidString
+        let id = UUID()
+        let (stream, continuation) = AsyncStream<String?>.makeStream()
+        rereads.withLock { $0[id] = continuation }
+        let task = Task {
+            var position: EventPosition?
+            while !Task.isCancelled {
+                do {
+                    for try await delivery in await client.events([topic], after: position) {
+                        switch delivery {
+                        case .snapshot:
+                            // A change made before the subscription, or in a gap of the journal, is not told.
+                            continuation.yield(nil)
+                        case .event(let event):
+                            let origin = try? JSONDecoder().decode(
+                                StorageEventPayload.self,
+                                from: JSONEncoder().encode(event.payload)
+                            ).origin
+                            if origin != own { continuation.yield(event.key) }
+                        }
+                        position = delivery.position
+                    }
+                    break
+                } catch let lagged as SubscriptionLagged {
+                    position = lagged.position
+                } catch {
+                    // The host refused: it keeps no such topic.
+                    break
+                }
+            }
+            continuation.finish()
+        }
+        continuation.onTermination = { [weak self] _ in
+            task.cancel()
+            _ = self?.rereads.withLock { $0.removeValue(forKey: id) }
+        }
+        return stream
+    }
+
+    /// Sends one change, once, to its end, as a change is never cancelled.
+    ///
+    /// - Returns: True once it is confirmed or dropped; false while it stays unconfirmed.
+    private func send(_ change: Change) async -> Bool {
+        let now = ContinuousClock.now
+        let run = await client.run
+        let tried = change.tried ?? now
+        if now - tried > client.changeRetryLimit || (change.run != nil && change.run != run) {
+            drop(change, .outcomeUnknown)
+            return true
+        }
+        let client = client
+        let method = method(change.call)
+        let result: Result<Answer, HostError> = await Task {
+            do throws(HostError) {
+                let call = RPCMethod<Call, Answer>(method, changesState: true)
+                return .success(try await client.call(call, change.call, requestKey: change.requestKey))
+            } catch {
+                return .failure(error)
+            }
+        }.value
+        switch result {
+        case .success(let answer):
+            unconfirmed.withLock { $0.removeAll { $0.requestKey == change.requestKey } }
+            answered(change.key, answer)
+            return true
+        case .failure(.offline):
+            update(change) { $0.tried = tried }
+            return false
+        case .failure(.outcomeUnknown):
+            update(change) { kept in
+                kept.tried = tried
+                kept.run = kept.run ?? run
+            }
+            return false
+        case .failure(let error):
+            drop(change, error)
+            return true
+        }
+    }
+
+    private func update(_ change: Change, _ body: (inout Change) -> Void) {
+        unconfirmed.withLock { changes in
+            guard let index = changes.firstIndex(where: { $0.requestKey == change.requestKey }) else { return }
+            body(&changes[index])
+        }
+    }
+
+    /// Drops a change the host refused or may have forgotten, and has its key read again.
+    private func drop(_ change: Change, _ error: HostError) {
+        let found = unconfirmed.withLock { changes in
+            let count = changes.count
+            changes.removeAll { $0.requestKey == change.requestKey }
+            return changes.count != count
+        }
+        guard found else { return }
+        failed(method(change.call), error)
+        for continuation in rereads.withLock({ Array($0.values) }) { continuation.yield(change.key) }
+    }
+}

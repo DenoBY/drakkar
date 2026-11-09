@@ -13,8 +13,12 @@ private final class KeptNotes: ReviewNotesStore {
     /// Holds ``load(project:)`` back while `load` is held.
     let reads = HeldReads()
 
-    func load(project: String) async -> [String: CopyReviewNotes] {
+    /// Makes every read after it fail, as a host that cannot be reached does.
+    let fails = Mutex(false)
+
+    func load(project: String) async -> [String: CopyReviewNotes]? {
         await reads.pass("load")
+        guard !fails.withLock({ $0 }) else { return nil }
         return projects.withLock { $0[project] ?? [:] }
     }
 
@@ -83,6 +87,23 @@ struct ReviewSavedNotesTests {
         #expect(second.review.notes.first?.note.text == "Why new?")
         #expect(second.review.draft(inFile: "b.py") == NoteDraft(place: place, text: "Half written"))
         withExtendedLifetime((harness, again)) {}
+    }
+
+    @Test("Notes and drafts read again while the host cannot be read stay as they are")
+    func failedReloadKeepsNotesAndDrafts() async throws {
+        let kept = KeptNotes()
+        let harness = ReviewHarness(Self.repository, notes: kept)
+        let opened = try await opened(harness)
+        let note = try #require(
+            opened.review.addNote(path: "a.py", line: 2, onRemovedLine: false, code: "new", text: "Why new?")
+        )
+        let place = NoteDraft.Place(line: 1, onRemovedLine: false, rowText: "one")
+        opened.review.keepDraft(NoteDraft(place: place, text: "Half written"), inFile: "b.py")
+        kept.fails.withLock { $0 = true }
+        await opened.review.reloadNotes()
+        #expect(opened.review.notes(of: opened.fix).map(\.id) == [note.id])
+        #expect(opened.review.draft(inFile: "b.py") == NoteDraft(place: place, text: "Half written"))
+        withExtendedLifetime(harness) {}
     }
 
     @Test("Notes kept from the last launch are checked against the files on the first load")

@@ -9,8 +9,8 @@ package protocol BacklogStorage: Sendable {
     /// Reads the backlog kept for a project, with every change kept before.
     ///
     /// - Parameter project: The project's root, normalized.
-    /// - Returns: The backlog; empty when nothing is kept or it cannot be read.
-    func load(project: String) async -> Backlog
+    /// - Returns: The backlog, empty when nothing is kept; `nil` when it cannot be read.
+    func load(project: String) async -> Backlog?
 
     /// Keeps the change from `previous` to `backlog`, task by task, over what other clients changed.
     ///
@@ -86,15 +86,34 @@ package struct BacklogChanges: Codable, Sendable, Hashable {
     /// free number.
     ///
     /// - Parameter backlog: The backlog as the host keeps it.
-    /// - Returns: The new backlog.
-    package func applied(to backlog: Backlog) -> Backlog {
+    /// - Returns: The new backlog, and the added tasks numbered anew: the number the client gave each, and the
+    ///   one it has now.
+    package func applied(to backlog: Backlog) -> (backlog: Backlog, renumbered: [Int: Int]) {
         var tasks = backlog.tasks
         var next = max(backlog.nextNumber, nextNumber)
+        var renumbered: [Int: Int] = [:]
         ListChange.apply(self.tasks, to: &tasks, key: \.number) { task in
             defer { next += 1 }
+            renumbered[task.number] = next
             return task.numbered(next)
         }
-        return Backlog(tasks: tasks, nextNumber: next)
+        return (Backlog(tasks: tasks, nextNumber: next), renumbered)
+    }
+
+    /// Returns the changes with each task's number the host gave in place of the client's own.
+    ///
+    /// - Parameter numbers: The number each task has on the host, by the number the client gave it.
+    package func renumbered(_ numbers: [Int: Int]) -> BacklogChanges {
+        guard !numbers.isEmpty else { return self }
+        let number = { (old: Int) in numbers[old] ?? old }
+        let tasks = tasks.map { change -> ListChange<BacklogTask, Int> in
+            switch change {
+            case .added(let task, let after): .added(task.numbered(number(task.number)), after: after.map(number))
+            case .updated(let task): .updated(task.numbered(number(task.number)))
+            case .removed(let old): .removed(number(old))
+            }
+        }
+        return BacklogChanges(tasks: tasks, nextNumber: max(nextNumber, (numbers.values.max() ?? 0) + 1))
     }
 }
 

@@ -80,12 +80,22 @@ package struct InitializeParams: Codable, Hashable, Sendable {
     package var build: String
     package var client: ClientInfo
     package var capabilities: Set<Capability>
+    /// The client's connection: one per ``HostClient``, kept across its reconnects, so the app and another
+    /// program of the same installation are told each other's changes.
+    package var connection: UUID
 
-    package init(protocolVersion: Int, build: String, client: ClientInfo, capabilities: Set<Capability>) {
+    package init(
+        protocolVersion: Int,
+        build: String,
+        client: ClientInfo,
+        capabilities: Set<Capability>,
+        connection: UUID = UUID()
+    ) {
         self.protocolVersion = protocolVersion
         self.build = build
         self.client = client
         self.capabilities = capabilities
+        self.connection = connection
     }
 }
 

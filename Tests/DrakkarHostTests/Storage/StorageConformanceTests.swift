@@ -2,19 +2,25 @@ import DrakkarHost
 import DrakkarModel
 import DrakkarProtocol
 import Foundation
+import Synchronization
 import Testing
 
 /// `backlog.*`, `review.notes.*` and `preferences.*`: what every host keeps the same, changed by several clients at
 /// once.
 extension HostSuites.HostConformanceTests {
     /// A client of `host` named `id`, connected.
-    private func client(_ id: String, of host: any HostUnderTest) async throws -> HostClient {
+    private func client(
+        _ id: String,
+        of host: any HostUnderTest,
+        configuration: HostClient.Configuration = HostClient.Configuration()
+    ) async throws -> HostClient {
         let client = HostClient(
             identity: HostClient.Identity(
                 build: host.identity.build,
                 client: ClientInfo(kind: .mac, id: id, name: id),
                 requiresExactBuild: true
-            )
+            ),
+            configuration: configuration
         )
         try await client.connect(over: try await host.connect())
         return client
@@ -34,8 +40,8 @@ extension HostSuites.HostConformanceTests {
         first.keep(start, project: Self.project, previous: Backlog())
         await first.flush()
 
-        let mine = await first.load(project: Self.project)
-        let theirs = await second.load(project: Self.project)
+        let mine = try #require(await first.load(project: Self.project))
+        let theirs = try #require(await second.load(project: Self.project))
         var edited = mine
         try edited.edit(1, title: "One, edited", body: "")
         var labelled = theirs
@@ -46,7 +52,7 @@ extension HostSuites.HostConformanceTests {
         async let two: Void = second.flush()
         _ = await (one, two)
 
-        let kept = await first.load(project: Self.project)
+        let kept = try #require(await first.load(project: Self.project))
         #expect(kept.task(1)?.title == "One, edited")
         #expect(kept.task(2)?.label == .bug)
     }
@@ -65,10 +71,47 @@ extension HostSuites.HostConformanceTests {
         second.keep(theirs, project: Self.project, previous: Backlog())
         await second.flush()
 
-        let kept = await second.load(project: Self.project)
+        let kept = try #require(await second.load(project: Self.project))
         #expect(kept.tasks.map(\.title) == ["Theirs", "Mine"])
         #expect(Set(kept.tasks.map(\.number)) == [1, 2])
         #expect(kept.nextNumber == 3)
+    }
+
+    @Test(arguments: HostKind.seeingTestFiles)
+    func aChangeOfATaskTheHostNumberedAnewReachesThatTask(kind: HostKind) async throws {
+        let host = try kind.start()
+        let first = HostBacklogStorage(client: try await client("first", of: host), delay: .zero)
+        let second = HostBacklogStorage(client: try await client("second", of: host), delay: .zero)
+        var theirs = Backlog()
+        try theirs.add(title: "Theirs", at: Self.now)
+        first.keep(theirs, project: Self.project, previous: Backlog())
+        await first.flush()
+
+        // The second adds its task under the number the first took, then edits it before it reads the backlog.
+        var mine = Backlog()
+        try mine.add(title: "Mine", at: Self.now)
+        second.keep(mine, project: Self.project, previous: Backlog())
+        await second.flush()
+        var edited = mine
+        try edited.edit(1, title: "Mine, edited", body: "")
+        try edited.setLabel(.bug, of: 1)
+        second.keep(edited, project: Self.project, previous: mine)
+        await second.flush()
+
+        let kept = try #require(await second.load(project: Self.project))
+        #expect(kept.task(1)?.title == "Theirs")
+        #expect(kept.task(1)?.label == nil)
+        #expect(kept.task(2)?.title == "Mine, edited")
+        #expect(kept.task(2)?.label == .bug)
+
+        // Once it read the host's numbers, its changes go out under them.
+        var next = kept
+        try next.edit(1, title: "Theirs, edited", body: "")
+        second.keep(next, project: Self.project, previous: kept)
+        await second.flush()
+        let after = try #require(await first.load(project: Self.project))
+        #expect(after.tasks.map(\.title).sorted() == ["Mine, edited", "Theirs, edited"])
+        #expect(after.task(2)?.title == "Mine, edited")
     }
 
     @Test(arguments: HostKind.seeingTestFiles)
@@ -94,7 +137,7 @@ extension HostSuites.HostConformanceTests {
         }()
         _ = await (one, two)
 
-        let kept = try #require(await first.load(project: Self.project)[copy])
+        let kept = try #require(await first.load(project: Self.project)?[copy])
         #expect(Set(kept.notes.map(\.note.text)) == ["Mine", "Theirs"])
         #expect(kept.drafts == ["b.py": draft])
     }
@@ -117,7 +160,7 @@ extension HostSuites.HostConformanceTests {
         async let two: Void = second.flush()
         _ = await (one, two)
 
-        let kept = await first.load()
+        let kept = try #require(await first.load())
         #expect(kept.count == 1)
         #expect(kept.first?.lastBranchType == "fix")
         #expect(kept.first?.favouriteSessions == ["s1"])
@@ -129,7 +172,7 @@ extension HostSuites.HostConformanceTests {
         cleared.favouriteSessions = []
         first.keep(cleared, previous: try #require(kept.first))
         await first.flush()
-        #expect(await second.load().isEmpty)
+        #expect(await second.load()?.isEmpty == true)
     }
 
     @Test(arguments: HostKind.seeingTestFiles)
@@ -154,6 +197,77 @@ extension HostSuites.HostConformanceTests {
         await second.flush()
         // The first hears only the second's change: its own did not come back to it.
         #expect(await own.next() == .some(Self.project))
-        #expect(await first.load(project: Self.project).tasks.count == 2)
+        #expect(await first.load(project: Self.project)?.tasks.count == 2)
+    }
+
+    @Test(arguments: HostKind.seeingTestFiles)
+    func twoClientsOfOneInstallationHearOfEachOthersChanges(kind: HostKind) async throws {
+        let host = try kind.start()
+        // The app and a background program of one Mac name the same installation.
+        let app = HostBacklogStorage(client: try await client("this-mac", of: host), delay: .zero)
+        let background = HostBacklogStorage(client: try await client("this-mac", of: host), delay: .zero)
+        var heard = app.changes().makeAsyncIterator()
+        #expect(await heard.next() == .some(nil))
+        var backlog = Backlog()
+        try backlog.add(title: "One", at: Self.now)
+        background.keep(backlog, project: Self.project, previous: Backlog())
+        await background.flush()
+        #expect(await heard.next() == .some(Self.project))
+    }
+
+    @Test(arguments: HostKind.seeingTestFiles)
+    func aChangeThatDidNotReachTheHostGoesOnceItCan(kind: HostKind) async throws {
+        let host = try kind.start()
+        let connection = try await client("first", of: host)
+        let failures = Failures()
+        let notes = HostReviewNotesStore(client: connection, delay: .zero, failed: failures.record)
+        await connection.disconnect()
+        let copy = "/projects/sundial/.worktrees/ws-1"
+        let note = LineNote(note: ReviewNote(path: "a.py", line: 1, code: "x", text: "Mine"), onRemovedLine: false)
+        notes.keep([copy: CopyReviewNotes(notes: [note])], project: Self.project, previous: [:])
+        await notes.flush()
+        // Offline, nothing can be read: the caller keeps what it shows.
+        #expect(await notes.load(project: Self.project) == nil)
+
+        try await connection.connect(over: try await host.connect())
+        #expect(await notes.load(project: Self.project)?[copy]?.notes == [note])
+        let other = HostReviewNotesStore(client: try await client("second", of: host), delay: .zero)
+        #expect(await other.load(project: Self.project)?[copy]?.notes == [note])
+        #expect(failures.methods.allSatisfy { $0 != "review.notes.change" })
+    }
+
+    @Test(arguments: HostKind.seeingTestFiles)
+    func aChangeTheHostMayHaveForgottenIsDroppedAndReadAgain(kind: HostKind) async throws {
+        let host = try kind.start()
+        var configuration = HostClient.Configuration()
+        configuration.changeRetryLimit = .zero
+        let connection = try await client("first", of: host, configuration: configuration)
+        let failures = Failures()
+        let notes = HostReviewNotesStore(client: connection, delay: .zero, failed: failures.record)
+        var heard = notes.changes().makeAsyncIterator()
+        #expect(await heard.next() == .some(nil))
+        await connection.disconnect()
+        let copy = "/projects/sundial/.worktrees/ws-1"
+        let note = LineNote(note: ReviewNote(path: "a.py", line: 1, code: "x", text: "Mine"), onRemovedLine: false)
+        notes.keep([copy: CopyReviewNotes(notes: [note])], project: Self.project, previous: [:])
+        await notes.flush()
+
+        try await connection.connect(over: try await host.connect())
+        #expect(await notes.load(project: Self.project) == [:])
+        #expect(failures.methods.contains("review.notes.change"))
+        var key: String??
+        repeat { key = await heard.next() } while key == .some(nil)
+        #expect(key == .some(Self.project))
+    }
+}
+
+/// The calls a store said failed.
+private final class Failures: Sendable {
+    private let recorded = Mutex<[String]>([])
+
+    var methods: [String] { recorded.withLock { $0 } }
+
+    var record: CallFailure {
+        { method, _ in self.recorded.withLock { $0.append(method) } }
     }
 }

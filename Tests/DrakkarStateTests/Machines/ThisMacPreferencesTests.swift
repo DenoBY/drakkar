@@ -22,7 +22,7 @@ private struct StateFilePreferences: PreferencesBacking {
     }
 }
 
-@Suite("This Mac's project preferences in state.json")
+@Suite("This Mac's project preferences in state.json", .hangGuard)
 struct ThisMacPreferencesTests {
     /// This Mac's host on `state.json` in a temporary folder, and the app's store of the file.
     private struct Mac {
@@ -67,7 +67,7 @@ struct ThisMacPreferencesTests {
             defer { mac.remove() }
             // The app reads the file first, as it restores its windows.
             _ = try await mac.appState.load()
-            let read = await mac.preferences.load()
+            let read = try #require(await mac.preferences.load())
             let previous = read.last { $0.root == Self.sundial } ?? ProjectPreferences(root: Self.sundial)
             var entry = previous
             entry.lastBranchType = "fix"
@@ -82,11 +82,23 @@ struct ThisMacPreferencesTests {
         }
     }
 
+    @Test("A broken state.json the host read for the preferences first is still reported to the app's read")
+    func brokenStateReachesTheApp() async throws {
+        let mac = try await Mac(state: "{ not json")
+        defer { mac.remove() }
+        #expect(await mac.preferences.load()?.isEmpty == true)
+        await #expect(throws: PersistenceError.self) { try await mac.appState.load() }
+        let aside = try FileManager.default.contentsOfDirectory(atPath: mac.folder.path(percentEncoded: false))
+        #expect(aside.contains { $0.hasPrefix("state.broken") })
+        // As after any broken file, the app then starts from nothing.
+        #expect(try await mac.appState.load() == nil)
+    }
+
     @Test("Preferences of the second layout read as the app read them: keys of earlier builds and bad values")
     func secondLayoutReads() async throws {
         let mac = try await Mac(state: StateSamples.version2)
         defer { mac.remove() }
-        let read = await mac.preferences.load()
+        let read = try #require(await mac.preferences.load())
         #expect(read.map(\.root) == [Self.sundial, Self.notes])
         let sundial = try #require(read.first)
         #expect(sundial.setupCommand == "uv sync")

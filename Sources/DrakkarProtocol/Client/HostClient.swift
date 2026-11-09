@@ -68,7 +68,7 @@ package actor HostClient {
     package private(set) var state: State
     private var connection: FrameConnection?
     /// The run of the host behind the connection, once the handshake is done.
-    private var run: UUID?
+    package private(set) var run: UUID?
     private var nextID: Int64 = 1
     /// The id of the next stream the client sends; never used twice on a connection.
     private var nextUploadStream: UInt32 = 1
@@ -83,6 +83,11 @@ package actor HostClient {
 
     /// Who the client is to its host: the events of a change it made name it.
     package nonisolated var clientInfo: ClientInfo { identity.client }
+    /// How long after its first send a change may still go out again under its `requestKey`.
+    package nonisolated var changeRetryLimit: Duration { configuration.changeRetryLimit }
+    /// The id of the client's connection in the handshake: the host names it as the origin of the changes the
+    /// client makes.
+    package nonisolated let connectionID = UUID()
 
     /// Every change of `state`, for the one owner that reconnects and shows the machine's status.
     package nonisolated let stateChanges: AsyncStream<State>
@@ -150,7 +155,8 @@ package actor HostClient {
             protocolVersion: ProtocolVersion.current,
             build: identity.build,
             client: identity.client,
-            capabilities: identity.capabilities
+            capabilities: identity.capabilities,
+            connection: connectionID
         )
         let result: InitializeResult
         do {
@@ -208,19 +214,22 @@ package actor HostClient {
     /// - Parameters:
     ///   - method: The method.
     ///   - params: Its params.
+    ///   - requestKey: The `requestKey` of a change sent before whose outcome is unknown, to send it again: the
+    ///     host answers from memory if it ran it. A new one by default.
     /// - Returns: The method's result.
     /// - Throws: The host's `HostError`; `offline` while disconnected; `versionMismatch` for a
     ///   method the host's build does not allow.
     package func call<Params, Result>(
         _ method: RPCMethod<Params, Result>,
-        _ params: Params
+        _ params: Params,
+        requestKey: UUID? = nil
     ) async throws(HostError) -> Result {
         switch state {
         case .disconnected: throw .offline
         case .connected(_, let compatibility) where !compatibility.allows(group: method.group): throw .versionMismatch
         case .connecting, .connected: break
         }
-        return try await perform(method, params, boundTo: nil)
+        return try await perform(method, params, requestKey: requestKey, boundTo: nil)
     }
 
     /// Calls a host method that opens a stream the host sends, and opens that stream.
@@ -341,11 +350,12 @@ package actor HostClient {
     private func perform<Params, Result>(
         _ method: RPCMethod<Params, Result>,
         _ params: Params,
+        requestKey: UUID? = nil,
         boundTo bound: FrameConnection?
     ) async throws(HostError) -> Result {
         let id =
             if let bound { try register(method, params, boundTo: bound) } else {
-                try await registerAllowingLargeParams(method, params)
+                try await registerAllowingLargeParams(method, params, requestKey: requestKey)
             }
         return try await reply(to: id, as: Result.self)
     }
@@ -385,11 +395,12 @@ package actor HostClient {
     /// the handshake first.
     private func registerAllowingLargeParams<Params, Result>(
         _ method: RPCMethod<Params, Result>,
-        _ params: Params
+        _ params: Params,
+        requestKey given: UUID? = nil
     ) async throws(HostError) -> RequestID {
         let id = RequestID(rawValue: nextID)
         nextID += 1
-        let requestKey = method.changesState ? UUID() : nil
+        let requestKey = method.changesState ? given ?? UUID() : nil
         let whole = try RPCCoding.encodeWhole(
             RPCRequest(id: id, method: method.name, params: params, requestKey: requestKey)
         )

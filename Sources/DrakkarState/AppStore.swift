@@ -1462,7 +1462,8 @@ package final class AppStore {
 
     /// Reads the projects' preferences again after another client changed them on the host.
     ///
-    /// A change made here while they are read wins: they are read again after it.
+    /// A change made here while they are read wins: they are read again after it. A read that fails leaves
+    /// them as they are.
     private func reloadPreferences() async {
         guard let storage = services.preferences else { return }
         while true {
@@ -1470,6 +1471,9 @@ package final class AppStore {
             let read = await storage.load()
             // Re-check after await: a change made meanwhile went out after the read began.
             guard preferences == before else { continue }
+            guard let read else {
+                return Self.log.error("Reading the projects' preferences again failed; they stay as they are")
+            }
             preferences = read
             return
         }
@@ -1525,7 +1529,8 @@ package final class AppStore {
     }
 
     private func restore() async {
-        preferences = await services.preferences?.load() ?? []
+        // The app's state first: on this Mac the preferences are in the same file, and their read would set a
+        // broken file aside before the app hears of it.
         let state: AppState?
         do {
             state = try await services.appState.load()
@@ -1533,6 +1538,7 @@ package final class AppStore {
             Self.log.error("Reading the app state failed: \(String(describing: error), privacy: .private)")
             state = nil
         }
+        preferences = await services.preferences?.load() ?? []
         guard let state else {
             scratch.restore(nil)
             return

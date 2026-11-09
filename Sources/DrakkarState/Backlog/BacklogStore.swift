@@ -2,6 +2,7 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 import Observation
+import os
 
 /// The backlog of one project root: its tasks, kept between launches.
 ///
@@ -27,6 +28,7 @@ package final class BacklogStore {
     @ObservationIgnored private let storage: (any BacklogStorage)?
     @ObservationIgnored private var waitingEvents: [BacklogEvent] = []
     @ObservationIgnored private var loading: Task<Void, Never>?
+    private static let log = Logger(subsystem: "dev.drakkar", category: "backlog")
 
     /// Creates the store of the project at the normalized `root`; `storage` `nil` keeps it only while
     /// Drakkar runs.
@@ -75,7 +77,8 @@ package final class BacklogStore {
 
     /// Reads the backlog again after another client changed it on the host.
     ///
-    /// A change made here while it is read wins: the backlog is read again after it.
+    /// A change made here while it is read wins: the backlog is read again after it. A read that fails leaves
+    /// the backlog as it is.
     package func reload() async {
         guard isLoaded, let storage else { return }
         while true {
@@ -83,6 +86,9 @@ package final class BacklogStore {
             let read = await storage.load(project: root)
             // Re-check after await: a change made meanwhile went out after the read began.
             guard backlog == before else { continue }
+            guard let read else {
+                return Self.log.error("Reading the backlog again failed; it stays as it is")
+            }
             backlog = read
             return
         }

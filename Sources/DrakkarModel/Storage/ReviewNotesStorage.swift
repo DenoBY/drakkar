@@ -42,8 +42,9 @@ package protocol ReviewNotesStore: Sendable {
     /// deleting the copy in Drakkar drops them.
     ///
     /// - Parameter project: The project's root, normalized.
-    /// - Returns: Notes by the normalized path of their copy; empty when nothing can be read.
-    func load(project: String) async -> [String: CopyReviewNotes]
+    /// - Returns: Notes by the normalized path of their copy, empty when none are kept; `nil` when they cannot be
+    ///   read.
+    func load(project: String) async -> [String: CopyReviewNotes]?
 
     /// Keeps the change from `previous` to `copies`, note by note and draft by draft, over what other clients
     /// changed.
@@ -88,6 +89,7 @@ package struct ReviewNotesChanges: Codable, Sendable, Hashable {
         /// Files whose draft is gone.
         package var removedDrafts: [String]
 
+        /// True when they change nothing of the copy.
         package var isEmpty: Bool {
             notes.isEmpty && drafts.isEmpty && removedDrafts.isEmpty
         }

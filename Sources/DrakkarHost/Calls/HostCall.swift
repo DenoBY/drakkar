@@ -38,7 +38,7 @@ struct HostCall: Sendable {
     /// The whole request.
     let message: [UInt8]
     let connection: FrameConnection
-    /// The id of the client that made the call, as its handshake gave it.
+    /// The connection of the client that made the call, as its handshake named it.
     let origin: String
     /// What the call tells the subscribers of topics once it has run.
     let notices = ChangeNotices()

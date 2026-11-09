@@ -6,7 +6,7 @@ import Testing
 
 /// The host's backlogs and Review notes on disk: the files the app wrote before read and written the same, through
 /// this Mac's client, and what the host does with a broken file or one of a newer build.
-@Suite("Host storage on disk", .serialized)
+@Suite("Host storage on disk", .serialized, .hangGuard)
 struct StorageFileTests {
     /// A host keeping its data in a temporary folder, and a client of it.
     private struct Disk {
@@ -29,6 +29,7 @@ struct StorageFileTests {
 
         var backlog: HostBacklogStorage { HostBacklogStorage(client: client, delay: .zero) }
         var notes: HostReviewNotesStore { HostReviewNotesStore(client: client, delay: .zero) }
+        var preferences: HostProjectPreferences { HostProjectPreferences(client: client, delay: .zero) }
 
         /// The project's file in `name`.
         func file(in name: String) -> URL {
@@ -65,7 +66,7 @@ struct StorageFileTests {
         defer { disk.remove() }
         try disk.write(StorageSamples.backlog, in: "backlog")
         let storage = disk.backlog
-        let read = await storage.load(project: Self.project)
+        let read = try #require(await storage.load(project: Self.project))
         #expect(read.tasks.map(\.number) == [2, 1])
         var changed = read
         try changed.add(title: "Added on another Mac", label: .idea, at: Self.later)
@@ -83,7 +84,7 @@ struct StorageFileTests {
         defer { disk.remove() }
         try disk.write(StorageSamples.backlogOld, in: "backlog")
         let storage = disk.backlog
-        let read = await storage.load(project: Self.project)
+        let read = try #require(await storage.load(project: Self.project))
         #expect(read.tasks.map(\.number) == [3, 5, 7])
         #expect(read.nextNumber == 8)
         #expect(read.tasks.allSatisfy { $0.label == nil && $0.link == nil && $0.body.isEmpty })
@@ -107,7 +108,7 @@ struct StorageFileTests {
             defer { disk.remove() }
             try disk.write(sample, in: "review-notes")
             let store = disk.notes
-            let read = await store.load(project: Self.project)
+            let read = try #require(await store.load(project: Self.project))
             store.keep(Self.changed(read), project: Self.project, previous: read)
             await store.flush()
             #expect(try disk.text(in: "review-notes") == expected)
@@ -119,7 +120,7 @@ struct StorageFileTests {
         let disk = try await Disk()
         defer { disk.remove() }
         try disk.write(StorageSamples.notesOld, in: "review-notes")
-        let read = await disk.notes.load(project: Self.project)
+        let read = try #require(await disk.notes.load(project: Self.project))
         let copy = try #require(read["/Users/dev/Projects/sundial/.worktrees/ws-1"])
         #expect(read.count == 1)
         #expect(copy.notes.map(\.note.text) == ["Old"])
@@ -149,7 +150,7 @@ struct StorageFileTests {
         notes.forget(project: Self.project)
         await notes.flush()
         #expect(try disk.text(in: "review-notes") == nil)
-        #expect(await notes.load(project: Self.project).isEmpty)
+        #expect(await notes.load(project: Self.project)?.isEmpty == true)
     }
 
     @Test("A broken file is set aside and the project starts empty; one of a newer build is not written over")
@@ -157,7 +158,7 @@ struct StorageFileTests {
         let disk = try await Disk()
         defer { disk.remove() }
         try disk.write("{ not json", in: "backlog")
-        #expect(await disk.backlog.load(project: Self.project).isUnused)
+        #expect(await disk.backlog.load(project: Self.project)?.isUnused == true)
         let broken = disk.folder.appending(path: "backlog/\(StorageSamples.fileName)")
             .deletingPathExtension().appendingPathExtension("broken.json")
         #expect(FileManager.default.fileExists(atPath: broken.path(percentEncoded: false)))
@@ -165,10 +166,65 @@ struct StorageFileTests {
         let newer = #"{"version": 99, "copies": {}}"#
         try disk.write(newer, in: "review-notes")
         let notes = disk.notes
-        #expect(await notes.load(project: Self.project).isEmpty)
+        #expect(await notes.load(project: Self.project)?.isEmpty == true)
         notes.keep(Self.changed([:]), project: Self.project, previous: [:])
         await notes.flush()
         #expect(try disk.text(in: "review-notes") == newer)
+    }
+
+    @Test("A broken preferences file is set aside; one of a newer build, of another shape too, is not written over")
+    func brokenAndNewerPreferences() async throws {
+        let file = { (disk: Disk) in
+            try? FileManager.default.createDirectory(at: disk.folder, withIntermediateDirectories: true)
+            return disk.folder.appending(path: "project-preferences.json")
+        }
+        let text = { (disk: Disk) in
+            FileManager.default.contents(atPath: file(disk).path(percentEncoded: false)).flatMap {
+                String(bytes: $0, encoding: .utf8)
+            }
+        }
+        let broken = try await Disk()
+        defer { broken.remove() }
+        try Data("{ not json".utf8).write(to: file(broken))
+        #expect(await broken.preferences.load()?.isEmpty == true)
+        let aside = broken.folder.appending(path: "project-preferences.broken.json")
+        #expect(FileManager.default.fileExists(atPath: aside.path(percentEncoded: false)))
+
+        let newer = try await Disk()
+        defer { newer.remove() }
+        let shape = #"{"version": 99, "projectPreferences": {"by": "root"}}"#
+        try Data(shape.utf8).write(to: file(newer))
+        let preferences = newer.preferences
+        #expect(await preferences.load()?.isEmpty == true)
+        var entry = ProjectPreferences(root: URL(filePath: "/projects/sundial", directoryHint: .isDirectory))
+        entry.lastBranchType = "fix"
+        preferences.keep(entry, previous: ProjectPreferences(root: entry.root))
+        await preferences.flush()
+        #expect(text(newer) == shape)
+    }
+
+    @Test("Settings kept under a link to a project's folder and under its real path are the one project's entry")
+    func preferencesOfOneFolderUnderTwoPaths() async throws {
+        let disk = try await Disk()
+        defer { disk.remove() }
+        // The temporary folder is under `/var`, which macOS links into `/private`.
+        let real = disk.folder.appending(path: "sundial", directoryHint: .isDirectory)
+        let link = disk.folder.appending(path: "link", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+        let preferences = disk.preferences
+        var branch = ProjectPreferences(root: link)
+        branch.lastBranchType = "fix"
+        preferences.keep(branch, previous: ProjectPreferences(root: link))
+        var favourites = ProjectPreferences(root: real)
+        favourites.favouritesOnly = true
+        preferences.keep(favourites, previous: ProjectPreferences(root: real))
+        await preferences.flush()
+
+        let kept = try #require(await preferences.load())
+        #expect(kept.count == 1)
+        #expect(kept.first?.lastBranchType == "fix")
+        #expect(kept.first?.favouritesOnly == true)
     }
 
     /// The change the samples were changed with: a note added and the first removed, a draft added and one
