@@ -466,7 +466,7 @@ package actor HostEngine {
     package func receiveHook(_ request: HookRequest, copyDeadline: Duration = AgentCopyPost.deadline) async
         -> HookAnswer
     {
-        guard request.route == .copy else { return readHook(request).answer }
+        guard request.route == .copy else { return await readHook(request).answer }
         guard let post = AgentCopyPost(json: request.body) else { return .badRequest }
         return await withTaskGroup(of: HookAnswer?.self) { group in
             group.addTask { await self.fillAgentCopy(post) ? .empty : .notFound }
@@ -504,9 +504,17 @@ package actor HostEngine {
     /// Reads a hook of an agent on this machine, tells the subscribers of `agents` what it changed, and returns
     /// the events it told, for a hook server that answers the hook itself, such as this Mac's.
     ///
-    /// - Returns: The answer and the events: 400 and none for a body that is not the route's.
-    package func readHook(_ request: HookRequest) -> HookReceipt {
-        guard let reading = agents.read(request, at: Date()) else { return HookReceipt(answer: .badRequest) }
+    /// The body is parsed before the engine's actor takes it: a large hook holds up nothing else.
+    ///
+    /// - Returns: The answer, the events and what a reply may hold: 400 and none for a body that is not the route's.
+    package nonisolated func readHook(_ request: HookRequest) async -> HookReceipt {
+        guard let input = HostAgents.parse(request) else { return HookReceipt(answer: .badRequest) }
+        return await read(input, of: request)
+    }
+
+    /// Reads a parsed hook or status line and tells the subscribers of `agents` what it changed.
+    private func read(_ input: HostAgents.Input, of request: HookRequest) -> HookReceipt {
+        let reading = agents.read(input, agentID: request.agentID, at: Date())
         if let log = reading.log { platform.log.info(log.message, detail: log.detail) }
         for notice in reading.notices {
             guard let payload = try? JSONValue(encoding: notice) else { continue }
@@ -520,7 +528,7 @@ package actor HostEngine {
         let events = reading.notices.compactMap { notice -> AgentEvent? in
             if case .event(let event) = notice { event } else { nil }
         }
-        return HookReceipt(answer: reading.answer, events: events)
+        return HookReceipt(answer: reading.answer, events: events, reply: reading.reply)
     }
 
     /// Forgets what the hooks told of the session `session`, whose process is gone without telling, such as one of

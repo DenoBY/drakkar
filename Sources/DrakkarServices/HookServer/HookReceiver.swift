@@ -11,8 +11,9 @@ package protocol HookReceiver: Sendable {
     ///   - body: The hook's input as the agent sent it.
     ///   - agent: The agent that sent it.
     ///   - agentID: The pane from ``HookHeader/agent``, `nil` when the request named none.
-    /// - Returns: The events it told, in order; `nil` when the body is not a hook of the agent.
-    func receiveHook(_ body: Data, of agent: AgentKind, agentID: String?) async -> [AgentEvent]?
+    /// - Returns: The events it told, in order, and what the reply may hold; `nil` when the body is not a hook of
+    ///   the agent.
+    func receiveHook(_ body: Data, of agent: AgentKind, agentID: String?) async -> AgentHookReading?
 
     /// Reads a status line's input of an agent.
     ///

@@ -25,7 +25,8 @@ struct HostAgentEventsTests {
             of: .claude,
             agentID: pane.agentID
         )
-        #expect(started?.count == 1)
+        #expect(started?.events.count == 1)
+        #expect(started?.reply == .context)
         _ = await harness.hooks.receiveHook(
             hook("UserPromptSubmit", session: session, extra: #","prompt":"hi""#),
             of: .claude,

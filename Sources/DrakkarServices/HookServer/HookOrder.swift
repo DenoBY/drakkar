@@ -22,7 +22,7 @@ final class HookOrder: Sendable {
     }
 
     private enum Item: Sendable {
-        case hook(Data, AgentKind, agentID: String?, done: AsyncStream<[AgentEvent]?>.Continuation)
+        case hook(Data, AgentKind, agentID: String?, done: AsyncStream<AgentHookReading?>.Continuation)
         case statusLine(Data, AgentKind, agentID: String?, done: AsyncStream<Void>.Continuation)
         case forget(session: String)
     }
@@ -56,9 +56,9 @@ final class HookOrder: Sendable {
 
     /// Queues a hook of `agent` in the pane `agentID` after everything queued before.
     ///
-    /// - Returns: The events the receiver read from it, `nil` for a body that is not a hook of the agent.
-    func hook(_ body: Data, of agent: AgentKind, agentID: String?) -> Pending<[AgentEvent]?> {
-        let (stream, done) = AsyncStream.makeStream(of: [AgentEvent]?.self)
+    /// - Returns: What the receiver read from it, `nil` for a body that is not a hook of the agent.
+    func hook(_ body: Data, of agent: AgentKind, agentID: String?) -> Pending<AgentHookReading?> {
+        let (stream, done) = AsyncStream.makeStream(of: AgentHookReading?.self)
         items.yield(.hook(body, agent, agentID: agentID, done: done))
         return Pending(stream: stream)
     }

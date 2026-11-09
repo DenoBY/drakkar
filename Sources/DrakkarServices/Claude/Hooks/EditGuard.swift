@@ -15,14 +15,6 @@ import Foundation
 /// The output shape, checked against https://code.claude.com/docs/en/hooks (Claude Code 2.1.301):
 /// `hookSpecificOutput.permissionDecision: "deny"` with `permissionDecisionReason`, which claude reads.
 enum EditGuard {
-    /// The input key that holds the file, per checked tool.
-    private static let pathKeys = [
-        "Edit": "file_path",
-        "Write": "file_path",
-        "MultiEdit": "file_path",
-        "NotebookEdit": "notebook_path",
-    ]
-
     /// Claude Code's work folders and the temporary folders, writable from any workspace.
     static let alwaysWritable = writable(in: ClaudeHome())
 
@@ -32,12 +24,6 @@ enum EditGuard {
     static func writable(in home: ClaudeHome) -> [URL] {
         ["plans", "projects", "todos"].map { home.root.appending(path: $0, directoryHint: .isDirectory) }
             + EditScopeCheck.temporaryFolders
-    }
-
-    /// True for a `PreToolUse` of a tool the guard checks.
-    static func checks(_ event: ClaudeHookEvent) -> Bool {
-        guard event.name == .preToolUse, let tool = event.toolName else { return false }
-        return pathKeys[tool] != nil
     }
 
     /// Returns the hook's JSON output refusing the edit in `body`, `nil` when the edit may go ahead.
@@ -51,7 +37,7 @@ enum EditGuard {
     /// - Returns: The reply body, or `nil` for an empty reply that changes nothing.
     static func output(for body: Data, scope: AgentEditScope, writable: [URL] = alwaysWritable) -> Data? {
         guard let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
-            let tool = object["tool_name"] as? String, let key = pathKeys[tool],
+            let tool = object["tool_name"] as? String, let key = ClaudeHookEvent.editedFileKeys[tool],
             let input = object["tool_input"] as? [String: Any],
             let given = input[key] as? String, !given.isEmpty,
             let reason = EditScopeCheck.refusal(

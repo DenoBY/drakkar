@@ -48,28 +48,44 @@ package struct HookAnswer: Sendable, Hashable {
     package static let notFound = HookAnswer(status: 404, body: [])
 }
 
-/// What reading a hook told: the answer to the agent and the events published.
+/// What reading a hook told: the answer to the agent, the events published and what a hook server's reply may hold.
 package struct HookReceipt: Sendable {
     package var answer: HookAnswer
     /// The agents' events, in the order they were told; none for a status line.
     package var events: [AgentEvent]
+    /// What the reply to the hook may hold where a hook server answers it, such as this Mac's.
+    package var reply: AgentHookReply
 
-    package init(answer: HookAnswer, events: [AgentEvent] = []) {
+    package init(answer: HookAnswer, events: [AgentEvent] = [], reply: AgentHookReply = .empty) {
         self.answer = answer
         self.events = events
+        self.reply = reply
     }
 }
 
+/// A hook's input one agent's reader parsed, outside the host's actor.
+struct ParsedHook: Sendable {
+    /// What the reply to the hook may hold.
+    var reply: AgentHookReply
+    /// The reader's own reading of the input, which only it opens.
+    var input: any Sendable
+}
+
 /// How a host reads one agent's hooks: its adapter's dialect, kept for the life of the host.
+///
+/// The input is parsed once, by the type, before the host's actor takes it: a large body costs the actor nothing.
 protocol AgentHookReader: Sendable {
-    /// The event a hook's input tells, `nil` for one Drakkar does not follow.
+    init()
+    /// Parses a hook's input.
     ///
     /// - Throws: When the body is not a hook of the agent.
-    mutating func event(fromHook body: [UInt8], agentID: String?, at now: Date) throws -> AgentEvent?
+    static func parse(hook body: [UInt8], agentID: String?) throws -> ParsedHook
     /// What a status line's input reports.
     ///
     /// - Throws: When the body is not the agent's status line input.
-    func usage(fromStatusLine body: [UInt8]) throws -> AgentUsage
+    static func usage(fromStatusLine body: [UInt8]) throws -> AgentUsage
+    /// The event a parsed hook tells, `nil` for one Drakkar does not follow or another reader parsed.
+    mutating func event(from hook: ParsedHook, at now: Date) -> AgentEvent?
     /// Forgets what it keeps of `session`.
     mutating func forget(session: String)
     /// What the last hook read has to log, once.
@@ -85,8 +101,8 @@ struct HostAgents {
     private var readers: [AgentKind: any AgentHookReader]
     private(set) var records: [String: AgentRecord] = [:]
 
-    init(readers: [AgentKind: any AgentHookReader] = HostAgents.readers) {
-        self.readers = readers
+    init() {
+        readers = Self.readerTypes.mapValues { $0.init() }
     }
 
     /// The agents known, oldest heard of first: the topic's snapshot.
@@ -97,35 +113,61 @@ struct HostAgents {
         /// What to tell subscribers, empty when it changed nothing they see.
         var notices: [AgentNotice]
         var answer: HookAnswer
+        /// What the reply to a hook may hold where a hook server answers it.
+        var reply: AgentHookReply = .empty
         /// What to write to the host's log.
         var log: AgentHookLog?
     }
 
-    /// Reads a hook, `nil` when its body is not one of its agent's or the route is no hook's.
-    mutating func read(_ request: HookRequest, at now: Date) -> Reading? {
-        let kind = readers[request.agent] == nil ? AgentKind.defaultAgent : request.agent
-        guard var reader = readers[kind] else { return nil }
-        defer { readers[kind] = reader }
+    /// A request's body parsed by its agent's reader, before the host's actor reads it.
+    enum Input: Sendable {
+        case hook(ParsedHook, agent: AgentKind)
+        case statusLine(AgentUsage, agent: AgentKind)
+    }
+
+    /// The kind whose reader reads the hooks of `agent`; a kind none reads goes to the default agent's.
+    private static func readerKind(of agent: AgentKind) -> AgentKind {
+        readerTypes[agent] == nil ? .defaultAgent : agent
+    }
+
+    /// Parses a request's body, `nil` when it is not one of its agent's or the route is no hook's.
+    static func parse(_ request: HookRequest) -> Input? {
+        let kind = readerKind(of: request.agent)
+        guard let reader = readerTypes[kind] else { return nil }
         switch request.route {
-        case .hook: return readHook(request, with: &reader, at: now)
-        case .statusLine: return readStatusLine(request, with: &reader, at: now)
-        case .copy: return nil
+        case .hook:
+            return (try? reader.parse(hook: request.body, agentID: request.agentID)).map { .hook($0, agent: kind) }
+        case .statusLine:
+            return (try? reader.usage(fromStatusLine: request.body)).map { .statusLine($0, agent: kind) }
+        case .copy:
+            return nil
         }
     }
 
-    private mutating func readHook(
-        _ request: HookRequest,
-        with reader: inout any AgentHookReader,
-        at now: Date
-    ) -> Reading? {
-        let told: AgentEvent?
-        do {
-            told = try reader.event(fromHook: request.body, agentID: request.agentID, at: now)
-        } catch {
-            return nil
+    /// Parses and reads a request, `nil` when its body is not one of its agent's or the route is no hook's.
+    mutating func read(_ request: HookRequest, at now: Date) -> Reading? {
+        Self.parse(request).map { read($0, agentID: request.agentID, at: now) }
+    }
+
+    /// Reads a parsed request of the agent in the pane `agentID`.
+    mutating func read(_ input: Input, agentID: String?, at now: Date) -> Reading {
+        switch input {
+        case .hook(let hook, let kind):
+            guard var reader = readers[kind] else { return Reading(notices: [], answer: .empty) }
+            defer { readers[kind] = reader }
+            return readHook(hook, with: &reader, at: now)
+        case .statusLine(let usage, let kind):
+            guard var reader = readers[kind] else { return Reading(notices: [], answer: .empty) }
+            defer { readers[kind] = reader }
+            return readStatusLine(usage, agentID: agentID, with: &reader, at: now)
         }
+    }
+
+    private mutating func readHook(_ hook: ParsedHook, with reader: inout any AgentHookReader, at now: Date) -> Reading
+    {
+        let told = reader.event(from: hook, at: now)
         let log = reader.takeLog()
-        guard let event = told else { return Reading(notices: [], answer: .empty, log: log) }
+        guard let event = told else { return Reading(notices: [], answer: .empty, reply: hook.reply, log: log) }
         var record = record(agentID: event.paneID, sessionID: event.sessionID, at: now)
         if event.subagentID == nil, let status = event.status { record.status = status }
         if event.endsSession, event.subagentID == nil {
@@ -135,23 +177,23 @@ struct HostAgents {
         } else if let dropped = keep(record) {
             reader.forget(session: dropped.sessionID)
         }
-        return Reading(notices: [.event(event)], answer: .empty, log: log)
+        return Reading(notices: [.event(event)], answer: .empty, reply: hook.reply, log: log)
     }
 
     private mutating func readStatusLine(
-        _ request: HookRequest,
+        _ usage: AgentUsage,
+        agentID: String?,
         with reader: inout any AgentHookReader,
         at now: Date
-    ) -> Reading? {
-        guard let usage = try? reader.usage(fromStatusLine: request.body) else { return nil }
+    ) -> Reading {
         let line = StatusLineRenderer.render(usage, segments: StatusLineSegments(), now: now)
         let answer = HookAnswer(status: 200, body: Array(line.utf8))
         guard let session = usage.sessionID else { return Reading(notices: [], answer: answer) }
-        var record = record(agentID: request.agentID, sessionID: session, at: now)
+        var record = record(agentID: agentID, sessionID: session, at: now)
         let changed = record.usage != usage
         record.usage = usage
         if let dropped = keep(record) { reader.forget(session: dropped.sessionID) }
-        return Reading(notices: changed ? [.usage(agentID: request.agentID, usage)] : [], answer: answer)
+        return Reading(notices: changed ? [.usage(agentID: agentID, usage)] : [], answer: answer)
     }
 
     /// How many agents the host keeps: one that died without its `SessionEnd` would otherwise stay for ever.

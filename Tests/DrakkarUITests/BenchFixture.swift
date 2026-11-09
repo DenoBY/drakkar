@@ -344,7 +344,9 @@ struct SilentNotifier: Notifier {
 
 /// Hooks nobody reads: the benchmarks start no agent.
 private struct UnheardHooks: HookReceiver {
-    func receiveHook(_ body: Data, of agent: AgentKind, agentID: String?) async -> [AgentEvent]? { [] }
+    func receiveHook(_ body: Data, of agent: AgentKind, agentID: String?) async -> AgentHookReading? {
+        AgentHookReading(events: [])
+    }
 
     func receiveStatusLine(_ body: Data, of agent: AgentKind, agentID: String?) async {}
 

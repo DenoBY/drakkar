@@ -631,20 +631,22 @@ struct RequestHandler: Sendable {
         agent: AgentKind,
         agentID: String?,
         body: Data,
-        read: HookOrder.Pending<[AgentEvent]?>
+        read: HookOrder.Pending<AgentHookReading?>
     ) async -> Data {
-        guard let events = await read.value(or: []) else {
+        guard let reading = await read.value(or: AgentHookReading(events: [])) else {
             Self.log.error("Unreadable hook event")
             return HTTPStatus.badRequest.response
         }
         guard let agentID else { return HTTPStatus.ok.response }
-        switch dialects[agent].reply(toHook: body) {
-        case .context?:
-            guard let event = events.first(where: { $0.contextMoment != nil }) else { return HTTPStatus.ok.response }
+        switch reading.reply {
+        case .context:
+            guard let event = reading.events.first(where: { $0.contextMoment != nil }) else {
+                return HTTPStatus.ok.response
+            }
             return await sessionStartResponse(agent: agent, agentID: agentID, event: event)
-        case .editCheck?:
+        case .editCheck:
             return await editScopes.response(agentID: agentID, body: body, dialect: dialects[agent])
-        case .empty?, nil:
+        case .empty:
             return HTTPStatus.ok.response
         }
     }

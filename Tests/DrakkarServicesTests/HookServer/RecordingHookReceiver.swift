@@ -7,9 +7,9 @@ import Synchronization
 /// A receiver that reads the hooks as this Mac's host does, with the model's translator, and keeps their events,
 /// the status lines and the sessions forgotten; it fills the agents' copies as a test says.
 final class RecordingHookReceiver: HookReceiver, Sendable {
-    /// Reads a hook's body into the event it tells: `nil` for a body that is not a hook, `.some(nil)` for one
-    /// Drakkar does not follow.
-    typealias Read = @Sendable (_ body: Data, _ agentID: String?) -> AgentEvent??
+    /// Reads a hook's body into the event it tells, `nil` for one Drakkar does not follow, and what the reply may
+    /// hold; `nil` for a body that is not a hook.
+    typealias Read = @Sendable (_ body: Data, _ agentID: String?) -> (event: AgentEvent?, reply: AgentHookReply)?
 
     let events: AsyncStream<AgentEvent>
     private let continuation: AsyncStream<AgentEvent>.Continuation
@@ -25,7 +25,7 @@ final class RecordingHookReceiver: HookReceiver, Sendable {
         self.init { body, agentID in
             guard var hook = try? ClaudeHookEvent(json: body, agentID: agentID) else { return nil }
             hook.receivedAt = Date()
-            return .some(translator.withLock { $0.translate(hook) })
+            return (translator.withLock { $0.translate(hook) }, hook.reply)
         }
     }
 
@@ -34,11 +34,11 @@ final class RecordingHookReceiver: HookReceiver, Sendable {
         (events, continuation) = AsyncStream.makeStream(of: AgentEvent.self)
     }
 
-    func receiveHook(_ body: Data, of agent: AgentKind, agentID: String?) async -> [AgentEvent]? {
+    func receiveHook(_ body: Data, of agent: AgentKind, agentID: String?) async -> AgentHookReading? {
         guard let told = read(body, agentID) else { return nil }
-        guard let event = told else { return [] }
+        guard let event = told.event else { return AgentHookReading(events: [], reply: told.reply) }
         continuation.yield(event)
-        return [event]
+        return AgentHookReading(events: [event], reply: told.reply)
     }
 
     func receiveStatusLine(_ body: Data, of agent: AgentKind, agentID: String?) async {

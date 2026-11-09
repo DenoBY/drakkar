@@ -20,7 +20,7 @@ struct ClaudeHookDialectTests {
     @Test("Session and subagent starts ask for context, a PreToolUse of a file edit for a check, the rest for nothing")
     func replies() throws {
         func reply(_ json: String) throws -> AgentHookReply {
-            try #require(ClaudeHookDialect().reply(toHook: Data(json.utf8)))
+            try ClaudeHookEvent(json: Data(json.utf8), agentID: nil).reply
         }
         #expect(
             try reply(#"{"hook_event_name":"SessionStart","session_id":"\#(testSession)","source":"clear"}"#)

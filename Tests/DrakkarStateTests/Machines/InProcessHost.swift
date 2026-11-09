@@ -53,13 +53,13 @@ final class EngineHookRelay: HookReceiver, Sendable {
         (events, continuation) = AsyncStream.makeStream(of: AgentEvent.self)
     }
 
-    func receiveHook(_ body: Data, of agent: AgentKind, agentID: String?) async -> [AgentEvent]? {
-        guard let engine = engine.withLock({ $0 }) else { return [] }
+    func receiveHook(_ body: Data, of agent: AgentKind, agentID: String?) async -> AgentHookReading? {
+        guard let engine = engine.withLock({ $0 }) else { return AgentHookReading(events: []) }
         let request = HookRequest(route: .hook, agent: agent, agentID: agentID, body: [UInt8](body))
         let receipt = await engine.readHook(request)
         guard receipt.answer != .badRequest else { return nil }
         for event in receipt.events { continuation.yield(event) }
-        return receipt.events
+        return AgentHookReading(events: receipt.events, reply: receipt.reply)
     }
 
     func receiveStatusLine(_ body: Data, of agent: AgentKind, agentID: String?) async {

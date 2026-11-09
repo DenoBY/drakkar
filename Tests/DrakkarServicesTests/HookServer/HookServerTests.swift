@@ -91,12 +91,13 @@ struct HookServerTests {
         let receiver = RecordingHookReceiver { body, agentID in
             guard !body.isEmpty else { return nil }
             let session = String(bytes: body, encoding: .utf8) ?? ""
-            return AgentEvent(
+            let event = AgentEvent(
                 agent: .claude,
                 paneID: agentID,
                 sessionID: session,
                 kind: .sessionStarted(reason: .startup, title: nil)
             )
+            return (event, .context)
         }
         let server = LocalHookServer(
             receiver: receiver,
@@ -496,8 +497,6 @@ struct HookServerTests {
 /// A dialect for which every hook may get context, whose status line body is the model, and whose context reply
 /// is plain text.
 private struct PlainDialect: AgentHookDialect {
-    func reply(toHook body: Data) -> AgentHookReply? { body.isEmpty ? nil : .context }
-
     func usage(statusLine body: Data) throws -> AgentUsage {
         AgentUsage(model: String(bytes: body, encoding: .utf8))
     }
@@ -628,7 +627,7 @@ private final class SlowToolEnds: HookReceiver, Sendable {
     let forgottenAfterHook = Mutex(false)
     private let heldDone = Mutex(false)
 
-    func receiveHook(_ body: Data, of agent: AgentKind, agentID: String?) async -> [AgentEvent]? {
+    func receiveHook(_ body: Data, of agent: AgentKind, agentID: String?) async -> AgentHookReading? {
         if String(bytes: body.prefix(64), encoding: .utf8)?.contains("PostToolUse") == true {
             await entered.fire()
             try? await Task.sleep(for: .milliseconds(300))

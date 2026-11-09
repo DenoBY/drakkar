@@ -92,7 +92,7 @@ struct HostAgentsTests {
         await client.disconnect()
     }
 
-    @Test("A hook read for a hook server gives the events it told; a gone session is forgotten with its agent")
+    @Test("A hook read for a hook server gives the events and the reply it holds; a gone session is forgotten")
     func readForAHookServer() async throws {
         let claude = try LocalDisk().makeFolder(named: "drakkar-host-claude")
         defer { try? FileManager.default.removeItem(at: claude) }
@@ -102,6 +102,19 @@ struct HostAgentsTests {
         )
         #expect(receipt.answer == .empty)
         #expect(receipt.events.map(\.status) == [.working])
+        #expect(receipt.reply == .empty)
+        let start = await host.engine.readHook(
+            HookRequest(route: .hook, agentID: "pane-1", body: hook("SessionStart", #","source":"startup""#))
+        )
+        #expect(start.reply == .context)
+        let edit = await host.engine.readHook(
+            HookRequest(
+                route: .hook,
+                agentID: "pane-1",
+                body: hook("PreToolUse", #","tool_name":"Edit","tool_input":{"file_path":"/p/a"}"#)
+            )
+        )
+        #expect(edit.reply == .editCheck)
         #expect(
             await host.engine.readHook(HookRequest(route: .hook, agentID: nil, body: Array("{}".utf8))).events == []
         )

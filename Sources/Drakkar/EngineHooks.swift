@@ -8,11 +8,11 @@ import Foundation
 struct EngineHooks: HookReceiver {
     let engine: HostEngine
 
-    func receiveHook(_ body: Data, of agent: AgentKind, agentID: String?) async -> [AgentEvent]? {
+    func receiveHook(_ body: Data, of agent: AgentKind, agentID: String?) async -> AgentHookReading? {
         let receipt = await engine.readHook(
             HookRequest(route: .hook, agent: agent, agentID: agentID, body: [UInt8](body))
         )
-        return receipt.answer == .badRequest ? nil : receipt.events
+        return receipt.answer == .badRequest ? nil : AgentHookReading(events: receipt.events, reply: receipt.reply)
     }
 
     func receiveStatusLine(_ body: Data, of agent: AgentKind, agentID: String?) async {

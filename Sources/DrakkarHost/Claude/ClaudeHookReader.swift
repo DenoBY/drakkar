@@ -11,14 +11,19 @@ import DrakkarModel
 struct ClaudeHookReader: AgentHookReader {
     private var translator = ClaudeHookTranslator()
 
-    mutating func event(fromHook body: [UInt8], agentID: String?, at now: Date) throws -> AgentEvent? {
-        var hook = try ClaudeHookEvent(json: Data(body), agentID: agentID)
-        hook.receivedAt = now
-        return translator.translate(hook)
+    static func parse(hook body: [UInt8], agentID: String?) throws -> ParsedHook {
+        let hook = try ClaudeHookEvent(json: Data(body), agentID: agentID)
+        return ParsedHook(reply: hook.reply, input: hook)
     }
 
-    func usage(fromStatusLine body: [UInt8]) throws -> AgentUsage {
+    static func usage(fromStatusLine body: [UInt8]) throws -> AgentUsage {
         try ClaudeStatusLineInput.usage(json: Data(body))
+    }
+
+    mutating func event(from hook: ParsedHook, at now: Date) -> AgentEvent? {
+        guard var input = hook.input as? ClaudeHookEvent else { return nil }
+        input.receivedAt = now
+        return translator.translate(input)
     }
 
     mutating func forget(session: String) {
@@ -32,5 +37,5 @@ struct ClaudeHookReader: AgentHookReader {
 
 extension HostAgents {
     /// The agents a host reads the hooks of, by kind.
-    static var readers: [AgentKind: any AgentHookReader] { [.claude: ClaudeHookReader()] }
+    static let readerTypes: [AgentKind: any AgentHookReader.Type] = [.claude: ClaudeHookReader.self]
 }

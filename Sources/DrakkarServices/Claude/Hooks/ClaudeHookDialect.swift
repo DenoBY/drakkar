@@ -6,17 +6,6 @@ import Foundation
 package struct ClaudeHookDialect: AgentHookDialect {
     package init() {}
 
-    /// Context for `SessionStart` and `SubagentStart`, a check for a `PreToolUse` of a file-editing tool
-    /// (``EditGuard``).
-    package func reply(toHook body: Data) -> AgentHookReply? {
-        guard let hook = try? ClaudeHookEvent(json: body, agentID: nil) else { return nil }
-        return switch hook.name {
-        case .sessionStart, .subagentStart: .context
-        case .preToolUse where EditGuard.checks(hook): .editCheck
-        default: .empty
-        }
-    }
-
     package func usage(statusLine body: Data) throws -> AgentUsage {
         try ClaudeStatusLineInput.usage(json: body)
     }

@@ -108,9 +108,9 @@ struct EditGuardTests {
 
     @Test("Only a PreToolUse of a file-editing tool is checked")
     func checks() {
-        #expect(EditGuard.checks(ClaudeHookEvent(name: .preToolUse, sessionID: "s", toolName: "Edit")))
-        #expect(EditGuard.checks(ClaudeHookEvent(name: .preToolUse, sessionID: "s", toolName: "NotebookEdit")))
-        #expect(!EditGuard.checks(ClaudeHookEvent(name: .preToolUse, sessionID: "s", toolName: "Bash")))
-        #expect(!EditGuard.checks(ClaudeHookEvent(name: .postToolUse, sessionID: "s", toolName: "Write")))
+        #expect(ClaudeHookEvent(name: .preToolUse, sessionID: "s", toolName: "Edit").reply == .editCheck)
+        #expect(ClaudeHookEvent(name: .preToolUse, sessionID: "s", toolName: "NotebookEdit").reply == .editCheck)
+        #expect(ClaudeHookEvent(name: .preToolUse, sessionID: "s", toolName: "Bash").reply == .empty)
+        #expect(ClaudeHookEvent(name: .postToolUse, sessionID: "s", toolName: "Write").reply == .empty)
     }
 }
