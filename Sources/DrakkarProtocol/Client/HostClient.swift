@@ -302,6 +302,30 @@ package actor HostClient {
         return (result, opened)
     }
 
+    /// Calls a host method that opens a stream each way: the host's, which the answer names, and the client's,
+    /// whose id the params carry, such as a terminal's output and its input.
+    ///
+    /// Both belong to the connection the call went out on: once it drops, the client's stream refuses to send,
+    /// and the call fails rather than going out again.
+    ///
+    /// - Parameter make: The method and its params, given the id of the client's stream.
+    /// - Returns: The method's result, and the host's stream with the client's.
+    /// - Throws: `offline` while not connected, otherwise as ``call(_:_:)``.
+    package func open<Params, Result: OpensStream>(
+        sendingOn make: (UInt32) -> (RPCMethod<Params, Result>, Params)
+    ) async throws(HostError) -> (result: Result, streams: TwoWayStream) {
+        let (connection, compatibility) = try await uploadConnection()
+        let stream = nextUploadStream
+        nextUploadStream += 1
+        let (method, params) = make(stream)
+        guard compatibility.allows(group: method.group) else { throw .versionMismatch }
+        let id = try register(method, params, boundTo: connection)
+        let answer = try await answer(to: id)
+        let result = try Self.decode(answer.json, as: Result.self)
+        guard let opened = answer.stream else { throw .internal }
+        return (result, TwoWayStream(inbound: opened, outbound: OutboundStream(id: stream, connection: connection)))
+    }
+
     /// Sends a chunk of a stream the client writes: terminal input or an upload.
     ///
     /// - Parameter chunk: The chunk.
