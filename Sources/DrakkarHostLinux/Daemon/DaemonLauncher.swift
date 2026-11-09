@@ -33,6 +33,32 @@ enum DaemonLauncher {
         await startInBackground(program: program, logger: logger)
     }
 
+    /// Moves a daemon of this build that runs outside its systemd unit under it, when the user's systemd answers.
+    ///
+    /// Such a daemon started in the background before systemd did. The unit's daemon takes over by handover; meanwhile the
+    /// proxy goes on with the running one.
+    ///
+    /// - Parameters:
+    ///   - daemon: The running daemon's process.
+    ///   - build: Its build, this binary's.
+    ///   - folder: The host's folder, whose path the unit names.
+    ///   - logger: Where what fails is told.
+    static func moveUnderSystemd(daemon: Int32, build: String, folder: HostFolder, logger: Logger) async {
+        guard !runsInUnit(daemon, build: build), let systemctl = Executables.find("systemctl"),
+            await run([systemctl, "--user", "show-environment"], logger: nil)
+        else { return }
+        logger.info("The daemon, process \(daemon), runs outside its systemd unit; the unit takes over.")
+        _ = await startUnit(systemctl: systemctl, build: build, folder: folder, logger: logger)
+    }
+
+    /// Whether the process runs in the unit of `build`, as its cgroup, `/proc/<pid>/cgroup`, tells.
+    static func runsInUnit(_ pid: Int32, build: String) -> Bool {
+        guard let bytes = try? POSIX.readAll("/proc/\(pid)/cgroup"),
+            let cgroup = String(validating: bytes, as: UTF8.self)
+        else { return false }
+        return cgroup.split(separator: "\n").contains { $0.hasSuffix("/" + SystemdUnit.instance(build)) }
+    }
+
     /// Starts the daemon in a session of its own, through a process between that ends at once.
     ///
     /// The daemon is then nobody's child and has no terminal to take. It does not outlive the machine's restart.

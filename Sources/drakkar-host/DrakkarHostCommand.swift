@@ -20,7 +20,8 @@ import DrakkarProtocol
 ///   daemon, which it starts when none of this build runs; it ends when the client does.
 /// - `daemon [--replace] [--detach]`: the host itself, long-lived; `--replace` takes over from a daemon of this
 ///   same build too, `--detach` starts it in the background and returns.
-/// - `session <id> -- <program> [arguments…]`: one session, which the daemon meets on its socket.
+/// - `session <id> [--detach] -- <program> [arguments…]`: one session, which the daemon meets on its socket;
+///   `--detach` starts it in the background, in a systemd scope of its own where the user's systemd answers.
 /// - `version`: the build and protocol version, for the Mac to check after installing the binary.
 /// - `check`: what the machine has and lacks for Drakkar.
 @main
@@ -38,13 +39,18 @@ enum DrakkarHostCommand {
                 options.contains("--detach")
                 ? detach(replace: replace)
                 : await HostDaemon.run(build: hostBuild, replace: replace, makeEngine: engine)
-        case let arguments where arguments.first == "session" && arguments.count >= 4 && arguments[2] == "--":
-            guard let id = SessionID(arguments[1]) else {
-                Output.write("drakkar-host: a session id is 1 to 36 of a-z, 0-9 and -\n", to: STDERR_FILENO)
+        case let arguments where arguments.first == "session" && arguments.count >= 4:
+            let detach = arguments[2] == "--detach"
+            let program = Array(arguments.dropFirst(detach ? 4 : 3))
+            guard let id = SessionID(arguments[1]), arguments[detach ? 3 : 2] == "--", !program.isEmpty else {
+                Output.write(usage, to: STDERR_FILENO)
                 status = 64
                 break
             }
-            status = await SessionProcess.run(id: id, program: Array(arguments.dropFirst(3)), build: hostBuild)
+            status =
+                detach
+                ? await SessionLauncher.detach(id, program: program)
+                : await SessionProcess.run(id: id, program: program, build: hostBuild)
         case ["version"]:
             status = printJSON(Version.current, pretty: false)
         case ["check"]:
@@ -65,8 +71,10 @@ enum DrakkarHostCommand {
           daemon [--replace] [--detach]
                           run the host; --replace takes over from a daemon of this build too,
                           --detach runs it in the background
-          session <id> -- <program> [arguments...]
-                          run a program as a session the daemon finds
+          session <id> [--detach] -- <program> [arguments...]
+                          run a program as a session the daemon finds; --detach starts it in the
+                          background, in a systemd scope of its own where systemd answers
+                          (an id is 1 to 36 of a-z, 0-9 and -)
           version         print the build and protocol version as JSON
           check           print what this machine has and lacks for Drakkar as JSON
 

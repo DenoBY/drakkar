@@ -89,28 +89,84 @@ package struct HostFolder: Sendable {
     /// The longest socket name in the run folder, a session's: `sessions/<36-character id>.sock`.
     static let longestSocketName = "sessions/".utf8.count + SessionID.maximumLength + ".sock".utf8.count
 
-    /// The folder of the host's sockets and their lock, which this creates with its `sessions` subfolder.
+    /// The key of this machine among those that may share the home, over NFS say: its `/etc/machine-id`, or a
+    /// short hash of it, or of the host name where there is none, as in many containers.
     ///
-    /// It is `run/` in the host's folder, unless the home is too long for socket paths there: then the user's
+    /// The id itself only when the sockets under it fit their path limit.
+    package var machineKey: String {
+        let id = Self.machineID()
+        let hex = !id.isEmpty && id.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+        if hex, Self.socketsFit(in: machinesFolder + "/" + id) { return id }
+        return Self.shortHash(id.isEmpty ? "host " + Self.hostName() : id)
+    }
+
+    /// The folders of the machines, each holding what is that machine's own: sockets and hook endpoint.
+    var machinesFolder: String { path + "/machines" }
+
+    /// The folder of what is this machine's own, `machines/<machineKey>/`, which this creates.
+    ///
+    /// - Throws: `HostFolderError.unwritable` when it cannot be created or is not the user's own.
+    package func machineFolder() throws(HostFolderError) -> String {
+        let folder = machinesFolder + "/" + machineKey
+        try Self.makeDirectory(path)
+        try Self.makeDirectory(machinesFolder)
+        try Self.makeDirectory(folder)
+        return folder
+    }
+
+    /// This machine's `state/`, for what changes with its daemon, such as the hook endpoint; created here.
+    ///
+    /// - Throws: `HostFolderError.unwritable` when it cannot be created or is not the user's own.
+    package func machineStateFolder() throws(HostFolderError) -> String {
+        let state = try machineFolder() + "/state"
+        try Self.makeDirectory(state)
+        return state
+    }
+
+    /// The folder of this machine's sockets and their lock, which this creates with its `sessions` subfolder.
+    ///
+    /// It is `run/` in the machine's folder, unless the home is too long for socket paths there: then the user's
     /// runtime folder `/run/user/<uid>/drakkar-host`, else `/tmp/drakkar-host-<uid>`, each the user's own and
     /// 0700.
     ///
     /// - Returns: The folder's path.
     /// - Throws: `HostFolderError.unwritable` when the folder cannot be created or is not the user's own.
     package func runFolder() throws(HostFolderError) -> String {
+        let machine = try machineFolder()
         let run: String
-        if (path + "/run/").utf8.count + Self.longestSocketName <= Self.socketPathLimit {
-            run = try subfolder("run")
+        if Self.socketsFit(in: machine) {
+            run = machine + "/run"
         } else {
             let runtime = "/run/user/\(getuid())"
             var status = stat()
             let ownRuntime =
                 lstat(runtime, &status) == 0 && status.st_mode & S_IFMT == S_IFDIR && status.st_uid == geteuid()
             run = ownRuntime ? runtime + "/drakkar-host" : "/tmp/drakkar-host-\(getuid())"
-            try Self.makeDirectory(run)
         }
+        try Self.makeDirectory(run)
         try Self.makeDirectory(run + "/sessions")
         return run
+    }
+
+    /// Whether the longest socket path under `<machine>/run/` fits a socket address.
+    private static func socketsFit(in machine: String) -> Bool {
+        (machine + "/run/").utf8.count + longestSocketName <= socketPathLimit
+    }
+
+    /// Eight hex digits of FNV-1a over `text`: room is short in a socket path, and a home holds few machines.
+    static func shortHash(_ text: String) -> String {
+        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in text.utf8 {
+            hash = (hash ^ UInt64(byte)) &* 0x0000_0100_0000_01b3
+        }
+        let digits = String(UInt32(truncatingIfNeeded: hash ^ (hash >> 32)), radix: 16)
+        return String(repeating: "0", count: 8 - digits.count) + digits
+    }
+
+    private static func hostName() -> String {
+        var name = [CChar](repeating: 0, count: 256)
+        guard gethostname(&name, name.count - 1) == 0 else { return "" }
+        return String(validating: name.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self) ?? ""
     }
 
     /// Replaces `path` with a file of `bytes`, 0600, whole or not at all: a reader sees the old file or the new.

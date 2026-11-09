@@ -42,7 +42,9 @@ package enum Proxy {
             logger.error("proxy --stdio: \(error)")
             return 1
         }
-        if await !answers(socket, build: build) {
+        if let daemon = await answering(socket, build: build) {
+            await DaemonLauncher.moveUnderSystemd(daemon: daemon, build: build, folder: folder, logger: logger)
+        } else {
             guard let program = Spawn.ownProgram else {
                 logger.error("proxy --stdio: /proc/self/exe does not read")
                 return 1
@@ -64,18 +66,18 @@ package enum Proxy {
         return 0
     }
 
-    /// Whether a daemon of `build` answers on `socket`.
-    private static func answers(_ socket: String, build: String) async -> Bool {
-        guard let daemon = await LiveDaemon.reach(socket, build: build) else { return false }
+    /// The process of the daemon of `build` that answers on `socket`, `nil` when none does.
+    private static func answering(_ socket: String, build: String) async -> Int32? {
+        guard let daemon = await LiveDaemon.reach(socket, build: build) else { return nil }
         await daemon.disconnect()
-        return daemon.handshake.build == build
+        return daemon.handshake.build == build ? daemon.peer.pid : nil
     }
 
     private static func waitForDaemon(_ socket: String, build: String) async -> Bool {
         let clock = ContinuousClock()
         let deadline = clock.now + startTimeout
         while clock.now < deadline {
-            if await answers(socket, build: build) { return true }
+            if await answering(socket, build: build) != nil { return true }
             try? await Task.sleep(for: .milliseconds(50))
         }
         return false

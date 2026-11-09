@@ -163,7 +163,7 @@ package actor HostDaemon: HostDaemonControl {
     /// client that meets it meets it whole.
     private func settle(after previous: LiveDaemon?) async {
         do {
-            hooks = await HookListener.start(keptIn: try folder.subfolder("state") + "/hooks.json", logger: logger)
+            hooks = await HookListener.start(keptIn: try folder.machineStateFolder() + "/hooks.json", logger: logger)
         } catch {
             logger.error("The hook endpoint cannot be kept: \(error)")
         }
@@ -173,7 +173,16 @@ package actor HostDaemon: HostDaemonControl {
         let logger = logger
         await sessions.onEnd { _ = VersionCleanup.run(in: folder, logger: logger) }
         await sessions.refresh()
+        VersionCleanup.mark(in: folder, logger: logger)
         VersionCleanup.run(in: folder, logger: logger)
+        // Marks the versions in use again while the daemon lives, and removes those other machines let go.
+        Task {
+            while true {
+                try? await Task.sleep(for: VersionCleanup.markInterval)
+                VersionCleanup.mark(in: folder, logger: logger)
+                VersionCleanup.run(in: folder, logger: logger)
+            }
+        }
     }
 
     // MARK: - HostDaemonControl

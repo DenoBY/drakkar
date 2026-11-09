@@ -16,9 +16,11 @@ enum SystemdUnit {
             Description=Drakkar host %I
 
             [Service]
-            ExecStart="\(quoted(hostFolder))/bin/%I/drakkar-host" daemon
-            # Only the daemon: the sessions it started, agents and shells, keep running when it stops.
-            KillMode=process
+            # --replace: the unit's daemon takes over from one of its build started outside the unit.
+            ExecStart="\(quoted(hostFolder))/bin/%I/drakkar-host" daemon --replace
+            # The daemon gets SIGTERM, what it left running SIGKILL: sessions run in scopes of their own, out of
+            # this cgroup.
+            KillMode=mixed
             Restart=on-failure
             RestartSec=2
 
