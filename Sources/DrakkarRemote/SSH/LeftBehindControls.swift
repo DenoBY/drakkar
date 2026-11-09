@@ -25,7 +25,12 @@ package enum LeftBehindControls {
             guard let pid = await SSHConnection.controlProcess(at: path, ssh: ssh), pid > 0,
                 isLeftBehind(pid)
             else { continue }
-            _ = try? await SSHConnection.run(ssh, SSHArguments.control("exit", controlPath: path))
+            let exit = try? await SSHConnection.run(ssh, SSHArguments.control("exit", controlPath: path))
+            guard exit?.status == 0 else {
+                let reason = exit?.errors ?? "no answer"
+                log.error("ssh control connection \(pid, privacy: .public) left behind did not exit: \(reason)")
+                continue
+            }
             log.notice("Closed ssh control connection \(pid, privacy: .public) that an earlier Drakkar left running")
             closed.append(path)
         }

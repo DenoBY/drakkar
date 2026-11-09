@@ -96,7 +96,8 @@ final class SSHProcess: Sendable {
             }
         }
         // The app's ends of the pipes stay out of what it starts, a terminal's shell too: one holding the end of
-        // stdin open would keep the remote command, or a master's watcher, from seeing the app go.
+        // stdin open would keep the remote command, or a master's watcher, from seeing the app go. Foundation's Pipe
+        // has no close-on-exec of its own, so a fork in the moment since it was made still takes them.
         for handle in [stdin?.fileHandleForWriting, stdout?.fileHandleForReading, errors.fileHandleForReading] {
             if let handle { _ = fcntl(handle.fileDescriptor, F_SETFD, FD_CLOEXEC) }
         }

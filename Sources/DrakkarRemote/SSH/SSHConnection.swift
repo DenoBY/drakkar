@@ -240,7 +240,13 @@ package actor SSHConnection: RemoteLink, RemoteShell {
                 controlPath = ownPath
                 return ownPath
             }
-            _ = try? await Self.run(options.executable, SSHArguments.control("exit", controlPath: ownPath))
+            let exit = try? await Self.run(options.executable, SSHArguments.control("exit", controlPath: ownPath))
+            if exit?.status != 0 {
+                // Its socket goes below: a master that did not exit would stay signed in where no one finds it. Its
+                // parent is launchd, looked at a moment ago, so the pid is still its.
+                Self.log.error("ssh control connection \(pid, privacy: .public) left behind did not exit; stopping it")
+                kill(pid, SIGTERM)
+            }
         }
         unlink(ownPath)
         let control = try await startControl(at: ownPath, resolved: resolved, interactive: interactive)

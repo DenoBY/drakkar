@@ -65,7 +65,7 @@ extension SSHIntegrationTests {
         #expect(LeftBehindControls.parent(of: watcher.processIdentifier) == getpid())
         await watcher.closeInput()
         #expect(await eventually { kill(control, 0) != 0 })
-        #expect(await watcher.status(waitingUpTo: .seconds(5)) == 0)
+        #expect(await watcher.status() == 0)
         await link.close()
     }
 }

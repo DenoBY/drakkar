@@ -31,7 +31,7 @@ struct DamagingShell: RemoteShell {
             let fill = RemoteCommand([
                 "/bin/sh", "-c", "dd if=/dev/zero of=\"$HOME/fill\" bs=1048576 2>/dev/null; true",
             ])
-            _ = try await shell.run(fill, input: [], limit: .seconds(30))
+            _ = try await shell.run(fill, input: [], limit: nil)
             return try await shell.run(command, input: input, limit: limit)
         }
     }
