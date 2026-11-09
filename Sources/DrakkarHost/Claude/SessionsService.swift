@@ -162,20 +162,31 @@ struct SessionsService: CallService {
     }
 
     /// Sends the values of `values` on `stream`, a JSON line or a few each, until either ends.
-    ///
-    /// A value that comes while the line before is still waiting for the client's window takes the place of
-    /// those not sent yet: the client gets the latest.
-    ///
-    /// - Parameters:
-    ///   - values: The values.
-    ///   - stream: The live stream.
-    ///   - state: What `line` keeps from one line to the next, such as what the client has.
-    ///   - lines: The lines of a value, given what was sent before.
     private static func forwardLatest<Value: Sendable, State, Line: Encodable>(
         _ values: AsyncStream<Value>,
         to stream: LiveStream,
         state: State,
         lines: (inout State, Value) -> [Line]
+    ) async {
+        await forwardLatest(values, state: state, lines: lines) { await write($0, to: stream) }
+        stream.finish()
+    }
+
+    /// Hands the lines of each value of `values` to `write` until either ends.
+    ///
+    /// A value that comes while `write` is still waiting, such as for the client's window, takes the place of
+    /// those not written yet: the client gets the latest.
+    ///
+    /// - Parameters:
+    ///   - values: The values.
+    ///   - state: What `lines` keeps from one value to the next, such as what the client has.
+    ///   - lines: The lines of a value, given what was written before.
+    ///   - write: Writes lines; false once they can no longer go.
+    static func forwardLatest<Value: Sendable, State, Line>(
+        _ values: AsyncStream<Value>,
+        state: State,
+        lines: (inout State, Value) -> [Line],
+        write: ([Line]) async -> Bool
     ) async {
         let latest = Mutex<Value?>(nil)
         let (signals, signal) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
@@ -193,10 +204,9 @@ struct SessionsService: CallService {
                     defer { taken = nil }; return taken
                 })
             else { continue }
-            guard await write(lines(&state, value), to: stream) else { break }
+            guard await write(lines(&state, value)) else { break }
         }
         reader.cancel()
-        stream.finish()
     }
 
     /// Writes `lines` on `stream`, a JSON value a line.
