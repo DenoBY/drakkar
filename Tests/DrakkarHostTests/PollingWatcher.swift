@@ -7,9 +7,11 @@ struct PollingWatcher: FolderWatcher {
     var interval: Duration = .milliseconds(50)
 
     func changes(under root: URL, latency: Duration) -> AsyncStream<[FileEvent]> {
-        AsyncStream { continuation in
+        // The first look is taken before the stream is returned: a change made after it comes in the stream.
+        let first = Self.look(at: root)
+        return AsyncStream { continuation in
             let task = Task {
-                var seen = Self.look(at: root)
+                var seen = first
                 while !Task.isCancelled {
                     try? await Task.sleep(for: max(interval, latency))
                     let now = Self.look(at: root)

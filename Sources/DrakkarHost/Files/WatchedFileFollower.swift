@@ -47,6 +47,7 @@ package struct WatchedFileFollower: FileFollower {
                     )
                 }
                 let identity = (device: info.st_dev, inode: info.st_ino)
+                // The folder is watched before the first read: what is appended after the read comes as a change.
                 let changes = watcher.changes(under: file.deletingLastPathComponent(), latency: Self.latency)
                 var position = offset
                 do {
