@@ -71,6 +71,8 @@ package actor FrameConnection {
     private var writers: [UInt64: Writer] = [:]
     private var nextWriter: UInt64 = 0
     private var tickScheduled = false
+    /// Whether the writer took a batch and has not come back for the next: it may not be at the transport yet.
+    private var batchInFlight = false
     private var tasks: [Task<Void, Never>] = []
     private var endWaiters: [CheckedContinuation<End, Never>] = []
     private let wakeups: AsyncStream<Void>
@@ -264,6 +266,28 @@ package actor FrameConnection {
         finish(.closed)
     }
 
+    /// Ends the connection once what was queued went to the transport, or once `limit` passed, and waits for the
+    /// transport to close: the peer still gets the last chunks of a stream that ends with this side, such as a
+    /// session's output when its program ends.
+    package func close(flushingWithin limit: Duration) async {
+        let deadline = ContinuousClock.now + limit
+        while end == nil, ContinuousClock.now < deadline, !isFlushed {
+            try? await Task.sleep(for: Self.flushLook)
+        }
+        let transport = transport
+        finish(.closed)
+        // Waited for here, not in the background: the process may exit next.
+        await transport.close()
+    }
+
+    /// How often `close(flushingWithin:)` looks whether the queue went out.
+    private static let flushLook: Duration = .milliseconds(5)
+
+    private var isFlushed: Bool {
+        absorbOutbox()
+        return core.isIdle && !batchInFlight
+    }
+
     /// Waits until the connection ends.
     ///
     /// - Returns: Why it ended.
@@ -351,6 +375,8 @@ package actor FrameConnection {
     }
 
     private func takeBatch() -> [UInt8]? {
+        // Asked for the next batch: the one before is at the transport.
+        batchInFlight = false
         guard end == nil else { return nil }
         absorbOutbox()
         let now = elapsed()
@@ -363,6 +389,7 @@ package actor FrameConnection {
         }
         resumeWriters()
         scheduleTickIfNeeded()
+        batchInFlight = !batch.isEmpty
         return batch.isEmpty ? nil : batch
     }
 
@@ -459,15 +486,39 @@ package struct InboundStream: AsyncSequence, Sendable {
 
     private let chunks: AsyncThrowingStream<DataChunk, any Error>
     private let lease: StreamLease
-    private let unconfirmed = Unconfirmed()
+    private let unconfirmed: Unconfirmed
+    private let confirmsOnNext: Bool
 
     init(chunks: AsyncThrowingStream<DataChunk, any Error>, lease: StreamLease) {
         self.chunks = chunks
         self.lease = lease
+        unconfirmed = Unconfirmed()
+        confirmsOnNext = true
+    }
+
+    private init(_ stream: InboundStream, confirmsOnNext: Bool) {
+        chunks = stream.chunks
+        lease = stream.lease
+        unconfirmed = stream.unconfirmed
+        self.confirmsOnNext = confirmsOnNext
+    }
+
+    /// The same stream for a consumer that keeps chunks past the next one, such as a reader that hands them to a
+    /// writer of its own: its iteration confirms nothing by itself, so a chunk counts as processed only by
+    /// ``processed(_:)``, or when the iteration ends or nothing holds the stream any more.
+    ///
+    /// The peer sends no more than a window ahead of what the consumer confirmed.
+    package var confirmedWhenProcessed: InboundStream {
+        InboundStream(self, confirmsOnNext: false)
     }
 
     package func makeAsyncIterator() -> Iterator {
-        Iterator(base: chunks.makeAsyncIterator(), hold: IterationHold(lease: lease), unconfirmed: unconfirmed)
+        Iterator(
+            base: chunks.makeAsyncIterator(),
+            hold: IterationHold(lease: lease),
+            unconfirmed: unconfirmed,
+            confirmsOnNext: confirmsOnNext
+        )
     }
 
     /// Confirms a chunk as processed before the iteration asks for the next one; a chunk already
@@ -479,22 +530,30 @@ package struct InboundStream: AsyncSequence, Sendable {
         await lease.connection.processed(chunk, lease: lease.id)
     }
 
-    /// Reads the chunks of a stream; it confirms the previous chunk as it asks for the next, and lets go
-    /// of the stream when it goes.
+    /// Reads the chunks of a stream, and lets go of it when it goes.
+    ///
+    /// Unless the stream is ``confirmedWhenProcessed``, it confirms the previous chunk as it asks for the next.
     package struct Iterator: AsyncIteratorProtocol {
         private var base: AsyncThrowingStream<DataChunk, any Error>.Iterator
         private let hold: IterationHold
         private let unconfirmed: Unconfirmed
+        private let confirmsOnNext: Bool
         private var previous: DataChunk?
 
-        init(base: AsyncThrowingStream<DataChunk, any Error>.Iterator, hold: IterationHold, unconfirmed: Unconfirmed) {
+        init(
+            base: AsyncThrowingStream<DataChunk, any Error>.Iterator,
+            hold: IterationHold,
+            unconfirmed: Unconfirmed,
+            confirmsOnNext: Bool
+        ) {
             self.base = base
             self.hold = hold
             self.unconfirmed = unconfirmed
+            self.confirmsOnNext = confirmsOnNext
         }
 
         package mutating func next() async throws -> DataChunk? {
-            if let previous, unconfirmed.take(previous) {
+            if confirmsOnNext, let previous, unconfirmed.take(previous) {
                 await hold.lease.connection.processed(previous, lease: hold.lease.id)
             }
             let chunk = try await base.next()
@@ -508,15 +567,20 @@ package struct InboundStream: AsyncSequence, Sendable {
 /// The chunks a consumer was given and has not confirmed: each is confirmed once, whether by the
 /// iteration or by the handle.
 final class Unconfirmed: Sendable {
-    private let chunks = Mutex<Set<Key>>([])
+    /// How many chunks of each key: the chunks of one snapshot share their epoch, offset and flags.
+    private let chunks = Mutex<[Key: Int]>([:])
 
     func given(_ chunk: DataChunk) {
-        _ = chunks.withLock { $0.insert(Key(chunk)) }
+        chunks.withLock { $0[Key(chunk), default: 0] += 1 }
     }
 
     /// True when `chunk` was given and not confirmed yet; it counts as confirmed from now on.
     func take(_ chunk: DataChunk) -> Bool {
-        chunks.withLock { $0.remove(Key(chunk)) != nil }
+        chunks.withLock { chunks in
+            guard let count = chunks[Key(chunk)] else { return false }
+            chunks[Key(chunk)] = count > 1 ? count - 1 : nil
+            return true
+        }
     }
 
     private struct Key: Hashable {

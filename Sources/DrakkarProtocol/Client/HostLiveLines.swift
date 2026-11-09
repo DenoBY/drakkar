@@ -89,7 +89,7 @@ enum HostLiveLines {
     }
 
     /// How the reading of a stream ended.
-    private enum ReadEnd {
+    enum ReadEnd {
         /// The host ended the stream.
         case ended
         /// The connection dropped first.
@@ -99,7 +99,7 @@ enum HostLiveLines {
     }
 
     /// Reads the lines of a stream, a JSON value a line, into `continuation`.
-    private static func read<Line: Decodable & Sendable>(
+    static func read<Line: Decodable & Sendable>(
         _ stream: InboundStream,
         as type: Line.Type,
         into continuation: AsyncStream<Line>.Continuation

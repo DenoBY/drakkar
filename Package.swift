@@ -70,13 +70,25 @@ let grammarTargets: [Target] = grammars.map { grammar in
     )
 }
 
-// On macOS the host's tests also run it on the platform the app gives it.
+// The Linux host's own packages: SwiftNIO for its pipes and sockets, swift-log for its log. macOS declares them
+// too, so the one Package.resolved pins them, transitive ones included, for the Linux build.
+let hostPackages: [Package.Dependency] = [
+    .package(url: "https://github.com/apple/swift-nio.git", exact: "2.105.0"),
+    .package(url: "https://github.com/apple/swift-log.git", exact: "1.17.0"),
+]
+
+// On macOS the host's tests also run it on the platform the app gives it; on Linux they run `drakkar-host` too.
 #if os(macOS)
     let hostTestDependencies: [Target.Dependency] = [
         "DrakkarModel", "DrakkarProtocol", "DrakkarHost", "DrakkarHostDarwin",
+        // Workaround: never built on macOS, it only marks swift-nio as used. Without it every macOS build warns
+        // "dependency 'swift-nio' is not used by any target" (checkAllDependenciesAreUsed in SwiftPM's
+        // Sources/PackageGraph/ModulesGraph+Loading.swift). swift-log needs none: SwiftPM skips the check for a
+        // package with traits. Remove when a macOS target uses swift-nio.
+        .product(name: "NIOCore", package: "swift-nio", condition: .when(platforms: [.linux])),
     ]
 #else
-    let hostTestDependencies: [Target.Dependency] = ["DrakkarModel", "DrakkarProtocol", "DrakkarHost"]
+    let hostTestDependencies: [Target.Dependency] = ["DrakkarModel", "DrakkarProtocol", "DrakkarHost", "drakkar-host"]
 #endif
 
 // What the app shares with a Linux host, the model, the host protocol and the host's engine: FoundationEssentials,
@@ -91,7 +103,12 @@ let sharedTargets: [Target] = [
         swiftSettings: strict
     ),
     .target(name: "DrakkarHost", dependencies: ["DrakkarModel", "DrakkarProtocol"], swiftSettings: strict),
-    .testTarget(name: "DrakkarHostTests", dependencies: hostTestDependencies, swiftSettings: strict),
+    .testTarget(
+        name: "DrakkarHostTests",
+        dependencies: hostTestDependencies,
+        exclude: ["Fixtures"],
+        swiftSettings: strict
+    ),
 ]
 
 let appTargets: [Target] = [
@@ -159,6 +176,20 @@ let appTargets: [Target] = [
         ],
         swiftSettings: mainActor
     ),
+    // ssh to servers: the Mac's side of a remote machine.
+    .target(name: "DrakkarRemote", dependencies: ["DrakkarModel", "DrakkarProtocol"], swiftSettings: strict),
+    // The command a surface of a server's terminal runs: it attaches to the session through the app.
+    .executableTarget(
+        name: "drakkar-remote",
+        dependencies: ["DrakkarProtocol", "DrakkarRemote"],
+        swiftSettings: strict
+    ),
+    .testTarget(
+        name: "DrakkarRemoteTests",
+        dependencies: ["DrakkarHost", "DrakkarModel", "DrakkarProtocol", "DrakkarRemote"],
+        exclude: ["Fixtures"],
+        swiftSettings: strict
+    ),
     .testTarget(name: "DrakkarCoreTests", dependencies: ["DrakkarCore", "SwiftTreeSitter"], swiftSettings: strict),
     // The git the services run in their tests is the host's own.
     .testTarget(
@@ -198,20 +229,48 @@ let appTargets: [Target] = [
         dependencies: [
             // Markdown preview: CommonMark + GFM parser with source positions (Apple's, over cmark-gfm).
             .package(url: "https://github.com/swiftlang/swift-markdown.git", exact: "0.9.0")
-        ],
+        ] + hostPackages,
         targets: sharedTargets + appTargets + grammarTargets,
         swiftLanguageModes: [.v6]
     )
 #else
     let package = Package(
         name: "Drakkar",
+        dependencies: hostPackages,
         targets: sharedTargets + [
             // Links the shared modules alone into a static executable, so CI can see what they pull in.
             .executableTarget(
                 name: "DrakkarSharedProbe",
                 dependencies: ["DrakkarModel", "DrakkarProtocol", "DrakkarHost"],
                 swiftSettings: strict
-            )
+            ),
+            .target(
+                name: "DrakkarHostLinux",
+                dependencies: [
+                    "CDrakkarPTY", "CGhosttyVT", "DrakkarHost", "DrakkarModel", "DrakkarProtocol",
+                    .product(name: "NIOCore", package: "swift-nio"),
+                    .product(name: "NIOHTTP1", package: "swift-nio"),
+                    .product(name: "NIOPosix", package: "swift-nio"),
+                    .product(name: "Logging", package: "swift-log"),
+                ],
+                swiftSettings: strict
+            ),
+            // posix_spawn with a working folder and a controlling terminal, and the pseudo-terminal itself.
+            .target(name: "CDrakkarPTY", cSettings: [.define("_GNU_SOURCE")]),
+            // libghostty-vt of Scripts/build_ghostty_vt.sh, the sessions' headless terminal: its include and lib
+            // folders come as -Xcc -I and -Xlinker -L, since the manifest does not know the target architecture.
+            .systemLibrary(name: "CGhosttyVT"),
+            .testTarget(
+                name: "DrakkarHostLinuxTests",
+                dependencies: ["CGhosttyVT", "DrakkarHost", "DrakkarHostLinux", "DrakkarModel", "DrakkarProtocol"],
+                swiftSettings: strict
+            ),
+            // The host a server runs: `Scripts/build_host.sh` builds it as one static binary.
+            .executableTarget(
+                name: "drakkar-host",
+                dependencies: ["DrakkarHost", "DrakkarHostLinux", "DrakkarModel", "DrakkarProtocol"],
+                swiftSettings: strict
+            ),
         ],
         swiftLanguageModes: [.v6]
     )

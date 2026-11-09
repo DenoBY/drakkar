@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// The `statusLine` command in Drakkar's `--settings`: a proxy that follows Settings › Agents › STATUS

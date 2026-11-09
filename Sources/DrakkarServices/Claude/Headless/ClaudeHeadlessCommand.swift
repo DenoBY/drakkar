@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// The folders of a run at their real paths, checked: permission rules compare real paths.

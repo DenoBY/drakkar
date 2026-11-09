@@ -1,0 +1,143 @@
+import DrakkarModel
+import DrakkarProtocol
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// The `claude.*` group: the Claude Code a server's host installs, sets up and signs in for its agents.
+struct ClaudeService: CallService {
+    let setup: ClaudeSetup
+    let watches: Watches
+
+    var group: String { "claude" }
+
+    func answer(_ call: HostCall) async throws -> CallReply {
+        let request = try call.params(ClaudeCall.self)
+        guard request.method == call.method else {
+            throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "params of another method")
+        }
+        do throws(ClaudeSetupFailure) {
+            return try await answer(request)
+        } catch {
+            throw HostError.claude(error)
+        }
+    }
+
+    private func answer(_ request: ClaudeCall) async throws(ClaudeSetupFailure) -> CallReply {
+        switch request {
+        case .status:
+            return .value(ClaudeSetupStatus(installed: setup.installer.installed()))
+        case .install(let version, let id):
+            let lines = await setup.installer.install(version)
+            return await live(id) { stream in await Self.forward(lines, to: stream) }
+        case .instructionsList:
+            return .value(ClaudeInstructionsList(files: await setup.sync.instructions()))
+        case .instructionsSync(let files):
+            return .value(try await setup.sync.syncInstructions(files))
+        case .settingsSync(let settings):
+            return .value(try await setup.sync.syncSettings(settings))
+        case .authStatus:
+            return .value(try await setup.auth.status())
+        case .authLogin(let id):
+            let lines = await setup.auth.login(id)
+            return await live(id) { stream in await Self.forward(lines, to: stream) }
+        case .authSubmitCode(let id, let code):
+            try await setup.auth.submit(code, to: id)
+            return .value(Empty())
+        case .authSetToken(let kind, let value):
+            try await setup.auth.setToken(kind, value)
+            return .value(Empty())
+        case .authLogout:
+            try await setup.auth.logout()
+            return .value(Empty())
+        case .stop(let id):
+            await watches.stop(id)
+            return .value(Empty())
+        }
+    }
+
+    /// A live stream that `work` writes until `claude.stop` with `id` or the end of the connection.
+    private func live(_ id: UUID, _ work: @escaping @Sendable (LiveStream) async -> Void) async -> CallReply {
+        await watches.expect(id)
+        let watches = watches
+        return .live { stream in
+            let task = Task { await work(stream) }
+            guard await watches.add(id, task) else {
+                task.cancel()
+                await task.value
+                return
+            }
+            await withTaskCancellationHandler {
+                await task.value
+            } onCancel: {
+                task.cancel()
+            }
+            await watches.remove(id, task)
+        }
+    }
+
+    /// Sends every line of `lines`, a JSON value a line, then ends the stream.
+    private static func forward<Line: Encodable & Sendable>(_ lines: AsyncStream<Line>, to stream: LiveStream) async {
+        let encoder = RPCCoding.encoder
+        for await line in lines {
+            guard let encoded = try? encoder.encode(line) else { break }
+            do {
+                try await stream.write(Array(encoded) + [UInt8(ascii: "\n")])
+            } catch {
+                break
+            }
+        }
+        stream.finish()
+    }
+}
+
+/// What a server's host keeps of Claude Code for its agents: its versions, the user's instructions and settings,
+/// and the sign-in.
+package struct ClaudeSetup: Sendable {
+    package let folders: ClaudeSetupFolders
+    package let installer: ClaudeInstaller
+    package let sync: ClaudeConfigSync
+    package let auth: ClaudeAuth
+    private let hostEnvironment: [String: String]
+
+    /// The host's Claude Code in `folders`, on `platform`.
+    ///
+    /// - Parameters:
+    ///   - folders: Where it keeps everything.
+    ///   - platform: The machine.
+    ///   - hostEnvironment: The host's own environment, for its proxy and language.
+    package init(folders: ClaudeSetupFolders, platform: any HostPlatform, hostEnvironment: [String: String]) {
+        self.folders = folders
+        let sync = ClaudeConfigSync(folders: folders)
+        let proxy: @Sendable () -> [String: String] = {
+            HostClaudeEnvironment.proxy(settings: (try? sync.settings()) ?? [:], host: hostEnvironment)
+        }
+        installer = ClaudeInstaller(folders: folders, platform: platform, proxy: proxy)
+        self.sync = sync
+        self.hostEnvironment = hostEnvironment
+        let language = hostEnvironment["LANG"]
+        auth = ClaudeAuth(folders: folders, installer: installer, runner: platform.processes) {
+            HostClaudeEnvironment.variables(folders: folders, proxy: proxy(), signIn: nil, language: language)
+        }
+    }
+
+    /// The proxy the agents reach the network by: the one of the Mac's `settings.json`, else the host's own.
+    package func proxy() -> [String: String] {
+        HostClaudeEnvironment.proxy(settings: (try? sync.settings()) ?? [:], host: hostEnvironment)
+    }
+
+    /// The environment of an agent the host starts: the sign-in's variable included.
+    package func agentEnvironment() -> [String: String] {
+        let language = hostEnvironment["LANG"]
+        let proxy = HostClaudeEnvironment.proxy(settings: (try? sync.settings()) ?? [:], host: hostEnvironment)
+        return HostClaudeEnvironment.variables(
+            folders: folders,
+            proxy: proxy,
+            signIn: auth.signInVariable(),
+            language: language
+        )
+    }
+}

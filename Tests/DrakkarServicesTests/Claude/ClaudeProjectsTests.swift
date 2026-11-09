@@ -135,7 +135,7 @@ private struct ProjectsPlatform: HostPlatform {
     var system: HostSystem { HostSystem(os: "macos", arch: "aarch64") }
     var log: any HostLog { SilentLog() }
     var processes: any ProcessRunner { SystemProcessRunner() }
-    var watcher: any FolderWatcher { FakeFileWatcher() }
+    var watcher: (any FolderWatcher)? { FakeFileWatcher() }
 
     func trash(_ item: URL) throws {
         throw CocoaError(.featureUnsupported)

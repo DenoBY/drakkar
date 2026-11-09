@@ -12,7 +12,7 @@ package struct DarwinPlatform: HostPlatform {
     package let system: HostSystem
     package let log: any HostLog
     package let processes: any ProcessRunner
-    package let watcher: any FolderWatcher
+    package let watcher: (any FolderWatcher)?
     package let follower: any FileFollower
     package let shell: String
     private let moveToTrash: Trash

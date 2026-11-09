@@ -15,10 +15,13 @@ package protocol HostPlatform: Sendable {
     var log: any HostLog { get }
     /// Starts the programs the engine runs: git and the like.
     var processes: any ProcessRunner { get }
-    /// Follows folders for `files.watch`: FSEvents on macOS, inotify on Linux.
-    var watcher: any FolderWatcher { get }
+    /// Follows folders for `files.watch` and the live streams of `sessions.*`: FSEvents on macOS, inotify on
+    /// Linux; `nil` where the machine has none, which refuses them, as one that cannot watch now does.
+    var watcher: (any FolderWatcher)? { get }
     /// The user's login shell, which runs the workspaces' setup and teardown so they see the user's `PATH`.
     var shell: String { get }
+    /// The machine's terminals: on a Mac the surface runs the program itself, a server runs sessions.
+    var terminals: any HostTerminals { get }
 
     /// Follows files that grow, such as a live session's transcript.
     var follower: any FileFollower { get }
@@ -64,17 +67,23 @@ package protocol HostPlatform: Sendable {
     ///
     /// - Throws: When the machine could not mark it.
     func excludeFromBackup(_ folder: URL) throws
+    /// The programs the user's processes run, by path, `nil` when the machine does not tell: a program that may
+    /// still run is not removed.
+    func runningPrograms() -> Set<String>?
 }
 
 extension HostPlatform {
     /// The shell `SHELL` names, else `/bin/sh`.
     package var shell: String { ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/sh" }
 
+    /// A Mac's: the surface runs the program itself.
+    package var terminals: any HostTerminals { DirectTerminals() }
+
     /// The real path as it is.
     package func folderName(ofRealPath realPath: String) -> String { realPath }
 
-    /// Follows a file through the platform's watcher of its folder.
-    package var follower: any FileFollower { WatchedFileFollower(watcher: watcher) }
+    /// Follows a file through the platform's watcher of its folder; without one, it tells of nothing appended.
+    package var follower: any FileFollower { WatchedFileFollower(watcher: watcher ?? NoFolderWatcher()) }
 
     /// Hashes with ``SHA256Digest``, which needs no system library.
     package var sha256: SHA256Source { { SHA256Digest.Hasher() } }
@@ -92,6 +101,8 @@ extension HostPlatform {
 
     /// Knows no backups.
     package func excludeFromBackup(_ folder: URL) throws {}
+    /// Does not tell what runs.
+    package func runningPrograms() -> Set<String>? { nil }
 }
 
 /// When a process started, as the machine tells it.
@@ -101,6 +112,18 @@ package enum ProcessStart: Sendable, Hashable {
     case gone
     /// The machine does not tell.
     case unknown
+}
+
+/// The watcher of a machine that cannot watch folders yet: it tells of no change, and its streams end only when
+/// their iteration does.
+package struct NoFolderWatcher: FolderWatcher {
+    package init() {}
+
+    package func changes(under root: URL, latency: Duration) -> AsyncStream<[FileEvent]> {
+        AsyncStream { _ in }
+    }
+
+    package var canWatch: Bool { false }
 }
 
 /// The operating system and CPU of a host, as the handshake names them.
@@ -136,11 +159,12 @@ package protocol HostLog: Sendable {
     /// - Parameter message: What happened in the engine's terms, with no user data: it is logged in the clear.
     func info(_ message: String)
 
-    /// Writes what the engine did with what it was done to, such as a folder.
+    /// Writes what the engine did or noted with what it concerns, such as a folder or the background work an
+    /// agent's hook lists.
     ///
     /// - Parameters:
     ///   - message: What happened in the engine's terms, logged in the clear.
-    ///   - detail: What it was done to, which may name paths: a log keeps it private.
+    ///   - detail: What it concerns, which may name paths or hold the user's words: a log keeps it private.
     func info(_ message: String, detail: String)
 }
 

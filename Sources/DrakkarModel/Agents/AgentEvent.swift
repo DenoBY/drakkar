@@ -9,9 +9,9 @@
 ///
 /// The adapter of each agent reads the agent's own events (Claude Code's hooks) and turns them into these;
 /// the stores follow agents only through them.
-package struct AgentEvent: Sendable, Hashable {
+package struct AgentEvent: Sendable, Hashable, Codable {
     /// What happened.
-    package enum Kind: Sendable, Hashable {
+    package enum Kind: Sendable, Hashable, Codable {
         /// A session started in the agent, or went on in it after a `/clear`, a resume or a compaction.
         case sessionStarted(reason: SessionStartReason, title: String?)
         case sessionEnded(reason: SessionEndReason)
@@ -142,7 +142,7 @@ package struct AgentEvent: Sendable, Hashable {
 }
 
 /// Why a session started.
-package enum SessionStartReason: Sendable, Hashable {
+package enum SessionStartReason: Sendable, Hashable, Codable {
     /// A new agent, or a reason the agent does not name.
     case startup
     case resume
@@ -162,7 +162,7 @@ package enum SessionStartReason: Sendable, Hashable {
 }
 
 /// Why a session ended.
-package enum SessionEndReason: Sendable, Hashable {
+package enum SessionEndReason: Sendable, Hashable, Codable {
     /// `/clear`: another session goes on in the same agent.
     case clear
     /// A resume: another session goes on in the same agent.
@@ -177,7 +177,7 @@ package enum SessionEndReason: Sendable, Hashable {
 }
 
 /// Who wrote a prompt.
-package enum PromptAuthor: Sendable, Hashable {
+package enum PromptAuthor: Sendable, Hashable, Codable {
     case user
     /// The agent's own prompt that wakes it with the result of its background work, such as a finished
     /// background subagent or shell.
@@ -193,9 +193,9 @@ package enum AgentContextMoment: Sendable, Hashable {
 }
 
 /// A call of the agent that runs a subagent, as it returned.
-package struct HelperLaunch: Sendable, Hashable {
+package struct HelperLaunch: Sendable, Hashable, Codable {
     /// How the subagent runs once the call returned.
-    package enum Run: Sendable, Hashable {
+    package enum Run: Sendable, Hashable, Codable {
         /// It finished: the call returned its answer.
         case finished
         /// It goes on in the background, queued or running.
@@ -218,7 +218,7 @@ package struct HelperLaunch: Sendable, Hashable {
 }
 
 /// What still runs in the background of an agent's session, as the end of a turn lists it.
-package struct BackgroundWork: Sendable, Hashable {
+package struct BackgroundWork: Sendable, Hashable, Codable {
     /// Subagents running or about to, by id.
     package var agents: Set<String>
     /// The other tasks still running, by id.
@@ -240,7 +240,7 @@ package struct BackgroundWork: Sendable, Hashable {
 }
 
 /// A background task of an agent other than a subagent, as the end of a turn lists it.
-package struct RunningTask: Sendable, Hashable {
+package struct RunningTask: Sendable, Hashable, Codable {
     package var kind: BackgroundTaskKind
     /// The command of a shell; `nil` for other kinds or when the agent does not tell.
     package var command: String?

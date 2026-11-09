@@ -42,4 +42,13 @@ package protocol FolderWatcher: Sendable {
     /// ``FileEvent/Flags/mustRescan`` once it watches. Watching stops when the iteration ends. Events that were
     /// lost, as when the machine's connection dropped, come as one event for `root` with `mustRescan` too.
     func changes(under root: URL, latency: Duration) -> AsyncStream<[FileEvent]>
+
+    /// Whether a stream can watch now. A machine out of what watching takes, such as Linux past the user's limit
+    /// of inotify instances, cannot: a call that would watch is refused rather than left without changes.
+    var canWatch: Bool { get }
+}
+
+extension FolderWatcher {
+    /// Always.
+    package var canWatch: Bool { true }
 }

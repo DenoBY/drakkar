@@ -1,0 +1,110 @@
+import DrakkarProtocol
+
+/// The `terminal.*` group over the machine's ``HostTerminals``.
+///
+/// An attachment is a live stream that drops for a snapshot: when the client's queue falls behind, the
+/// connection drops it, and the session sends a snapshot of a new epoch on the same stream.
+struct TerminalService: CallService {
+    let terminals: any HostTerminals
+    let attachments: Attachments
+
+    var group: String { "terminal" }
+
+    func answer(_ call: HostCall) async throws -> CallReply {
+        switch call.method {
+        case RPCMethod.terminalOpen.name:
+            return .value(try await terminals.open(try call.params(TerminalOpenParams.self)))
+        case RPCMethod.terminalAttach.name:
+            let params = try call.params(TerminalAttachParams.self)
+            let input = await call.connection.inboundStream(params.inputStream)
+            let feed = try await terminals.attach(params, input: input)
+            let attachments = attachments
+            let connection = ObjectIdentifier(call.connection)
+            return .live { stream in
+                await stream.dropsWhenLagging()
+                let work = Task { await Self.forward(feed, to: stream) }
+                await attachments.add(Attachments.Key(connection: connection, stream: stream.id), work)
+                await withTaskCancellationHandler {
+                    await work.value
+                } onCancel: {
+                    work.cancel()
+                }
+                await attachments.remove(Attachments.Key(connection: connection, stream: stream.id))
+                await feed.detach()
+            }
+        case RPCMethod.terminalDetach.name:
+            let params = try call.params(TerminalDetachParams.self)
+            await attachments.stop(
+                Attachments.Key(connection: ObjectIdentifier(call.connection), stream: params.streamId)
+            )
+            return .value(Empty())
+        case RPCMethod.terminalResize.name:
+            try await terminals.resize(try call.params(TerminalResizeParams.self))
+            return .value(Empty())
+        case RPCMethod.terminalClose.name:
+            try await terminals.close(try call.params(TerminalCloseParams.self).sessionId)
+            return .value(Empty())
+        case RPCMethod.terminalList.name:
+            return .value(await terminals.list())
+        case RPCMethod.terminalSignal.name:
+            try await terminals.signal(try call.params(TerminalSignalParams.self))
+            return .value(Empty())
+        case RPCMethod.terminalForeground.name:
+            return .value(try await terminals.foreground(of: try call.params(TerminalForegroundParams.self).sessionId))
+        case RPCMethod.terminalPasteUpload.name:
+            let params = try call.params(TerminalPasteParams.self)
+            let bytes = try await call.upload(params.upload, atMost: TerminalPaste.limit)
+            let path = try await terminals.paste(bytes, named: params.name, into: params.sessionId)
+            return .value(TerminalPaste(path: path))
+        default:
+            throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: call.method)
+        }
+    }
+
+    /// Sends the feed's chunks on the stream until the session ends or the attachment stops; a stop sends the
+    /// stream's `end` itself, so the client's iteration ends too.
+    private static func forward(_ feed: any TerminalFeed, to stream: LiveStream) async {
+        let resyncs = Task {
+            for await _ in stream.lags {
+                await feed.resync()
+            }
+        }
+        defer { resyncs.cancel() }
+        var last: DataChunk?
+        for await chunk in feed.chunks {
+            stream.send(chunk)
+            last = chunk
+            if chunk.flags.contains(.end) { return }
+        }
+        stream.send(
+            DataChunk(stream: 0, epoch: last?.epoch ?? 0, offset: last.map(Self.after) ?? 0, flags: .end, bytes: [])
+        )
+    }
+
+    /// The offset after a chunk: a snapshot does not move the stream.
+    private static func after(_ chunk: DataChunk) -> UInt64 {
+        chunk.flags.contains(.snapshot) ? chunk.offset : chunk.offset + UInt64(chunk.bytes.count)
+    }
+}
+
+/// The attachments that run, by connection and stream: `terminal.detach` stops one.
+actor Attachments {
+    struct Key: Hashable {
+        let connection: ObjectIdentifier
+        let stream: UInt32
+    }
+
+    private var running: [Key: Task<Void, Never>] = [:]
+
+    func add(_ key: Key, _ task: Task<Void, Never>) {
+        running[key] = task
+    }
+
+    func remove(_ key: Key) {
+        running[key] = nil
+    }
+
+    func stop(_ key: Key) {
+        running.removeValue(forKey: key)?.cancel()
+    }
+}

@@ -23,6 +23,24 @@ package struct ClaudeFolders: Sendable, Hashable {
         self.root = root
     }
 
+    /// The folder Claude Code uses with `environment`: `CLAUDE_CONFIG_DIR`, `~/` in it meaning `home`, else
+    /// `.claude` in `home`.
+    package init(environment: [String: String], home: String) {
+        let configured = environment["CLAUDE_CONFIG_DIR"].map { path in
+            path == "~" || path.hasPrefix("~/") ? home + path.dropFirst() : path
+        }
+        if let configured, configured.hasPrefix("/") {
+            root = URL(filePath: configured, directoryHint: .isDirectory)
+        } else {
+            root = URL(filePath: home, directoryHint: .isDirectory).appending(path: ".claude", directoryHint: .isDirectory)
+        }
+    }
+
+    /// Claude Code's user settings, which this only reads.
+    var settings: URL {
+        root.appending(path: "settings.json", directoryHint: .notDirectory)
+    }
+
     /// Folder with one subfolder of session transcripts per working directory.
     var projects: URL {
         root.appending(path: "projects", directoryHint: .isDirectory)

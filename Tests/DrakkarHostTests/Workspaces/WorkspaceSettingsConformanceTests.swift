@@ -5,28 +5,28 @@ import Foundation
 import Testing
 
 /// `workspace.settings.*`: what every host reads and writes of a project's workspace settings the same.
-extension HostConformanceTests {
-    /// A project folder with `workspace.json` holding `config`, a script beside it and `.worktreeinclude`.
-    private func settingsProject(config: String) throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appending(path: "drakkar-conformance-\(UUID().uuidString)", directoryHint: .isDirectory)
+extension HostSuites.HostConformanceTests {
+    /// A project folder on `disk` with `workspace.json` holding `config`, a script beside it and `.worktreeinclude`.
+    private func settingsProject(config: String, on disk: any TestDisk) async throws -> URL {
+        let root = try await disk.makeFolder(named: "drakkar-conformance")
         let folder = root.appending(path: WorkspaceConfig.folderPath, directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try Data(config.utf8).write(to: folder.appending(path: "workspace.json"))
-        try Data("echo hi\n".utf8).write(to: folder.appending(path: "setup.sh"))
-        try Data(".env\n".utf8).write(to: root.appending(path: ".worktreeinclude"))
+        try await disk.write([
+            (folder.appending(path: "workspace.json"), Data(config.utf8)),
+            (folder.appending(path: "setup.sh"), Data("echo hi\n".utf8)),
+            (root.appending(path: ".worktreeinclude"), Data(".env\n".utf8)),
+        ])
         return root
     }
 
     @Test(arguments: HostKind.allCases)
     func workspaceSettingsAreReadAndWrittenOnTheHost(kind: HostKind) async throws {
-        let host = kind.start()
+        let host = try kind.start()
         let client = client(of: host)
         try await client.connect(over: try await host.connect())
         let settings = HostWorkspaceSettings(client: client)
         let config = #"{"setup": "make up", "ports": {"web": 3000}}"#
-        let root = try settingsProject(config: config)
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = try await settingsProject(config: config, on: host.disk)
+        defer { if host.disk is LocalDisk { try? FileManager.default.removeItem(at: root) } }
 
         let files = try await settings.files(of: root, copyListFiles: [".worktreeinclude", ".missing"])
         #expect(files.config == Data(config.utf8))
@@ -71,21 +71,19 @@ extension HostConformanceTests {
 
     @Test(arguments: HostKind.allCases)
     func infoExcludeAndTheScriptsFolderAreReadAndEditedOnTheHost(kind: HostKind) async throws {
-        let host = kind.start()
+        let host = try kind.start()
         let client = client(of: host)
         try await client.connect(over: try await host.connect())
         let settings = HostWorkspaceSettings(client: client)
-        let root = try settingsProject(config: "{}")
-        defer { try? FileManager.default.removeItem(at: root) }
+        let root = try await settingsProject(config: "{}", on: host.disk)
+        defer { if host.disk is LocalDisk { try? FileManager.default.removeItem(at: root) } }
         let exclude = root.appending(path: "git/info/exclude")
-        try FileManager.default.createDirectory(
-            at: exclude.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
+        try await host.disk.makeFolders(exclude.deletingLastPathComponent())
 
         try await settings.edit(.drakkarFolder(excluded: true), excludeFile: exclude)
         try await settings.edit(.folder(".worktrees"), excludeFile: exclude)
-        #expect(try String(contentsOf: exclude, encoding: .utf8) == "/.drakkar/workspace/\n/.worktrees/\n")
+        let excluded = String(decoding: try await host.disk.read(exclude), as: UTF8.self)
+        #expect(excluded == "/.drakkar/workspace/\n/.worktrees/\n")
         #expect(
             try await settings.excludedDrakkarFolder(excludeFile: exclude)
                 == ExcludedDrakkarFolder(isExcluded: true, byOwnLine: false)
@@ -107,25 +105,26 @@ extension HostConformanceTests {
 
     @Test(arguments: HostKind.allCases)
     func whatGitSeesAndNewWorkspacesMissAreToldByTheHost(kind: HostKind) async throws {
-        try #require(TempRepository.gitAvailable)
-        let host = kind.start()
+        let host = try kind.start()
         let client = client(of: host)
         try await client.connect(over: try await host.connect())
         let settings = HostWorkspaceSettings(client: client)
-        let repo = try await TempRepository()
-        try repo.write(".gitignore", "vendor/\nnode_modules/\nCLAUDE.md\n")
-        try repo.write("AGENTS.md", "agents\n")
-        try await repo.commitAll("init")
-        try repo.write("vendor/a.txt", String(repeating: "a", count: 100))
-        try repo.write("node_modules/pkg/index.js", "x")
-        try repo.write("CLAUDE.md", "rules\n")
-        try repo.write("CLAUDE.local.md", "mine\n")
+        let repo = try await repository(with: HostGitClient(client: client), on: host)
+        try await repo.write([(".gitignore", "vendor/\nnode_modules/\nCLAUDE.md\n"), ("AGENTS.md", "agents\n")])
+        try await repo.git("add", ".gitignore", "AGENTS.md")
+        try await repo.git("commit", "-q", "-m", "Ignored files")
+        try await repo.write([
+            ("vendor/a.txt", String(repeating: "a", count: 100)), ("node_modules/pkg/index.js", "x"),
+            ("CLAUDE.md", "rules\n"), ("CLAUDE.local.md", "mine\n"),
+        ])
 
-        let missed = try await settings.notCopied(in: repo.url, copy: ["node_modules/"])
+        let missed = try await settings.notCopied(in: repo.repository, copy: ["node_modules/"])
         #expect(missed == [NotCopiedEntry(name: "vendor", isFolder: true, bytes: 100)])
         #expect(
-            try await settings.visibleToGit(["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "gone.md"], in: repo.url)
-                == ["CLAUDE.local.md"]
+            try await settings.visibleToGit(
+                ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "gone.md"],
+                in: repo.repository
+            ) == ["CLAUDE.local.md"]
         )
     }
 }

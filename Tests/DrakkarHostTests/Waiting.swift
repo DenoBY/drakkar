@@ -10,6 +10,8 @@ func eventually(
     _ condition: () async -> Bool
 ) async -> Bool {
     for _ in 0..<looks {
+        // A cancelled test's sleeps end at once: looking on would only spin.
+        guard !Task.isCancelled else { break }
         if await condition() { return true }
         try? await Task.sleep(for: pause)
     }

@@ -16,7 +16,8 @@ import DrakkarProtocol
 /// - Calls run side by side. A read listens to `$/cancel`; a change that carries a `requestKey` runs once
 ///   for all its repeats (``ChangeMemory``) and runs to its end.
 /// - A result that can outgrow an RPC frame goes on a stream the answer names (`StreamedAnswer`).
-/// - The machine it runs on comes in through `HostPlatform`.
+/// - The machine it runs on comes in through `HostPlatform`; a daemon of its own, on a server, through
+///   `HostDaemonControl`.
 package actor HostEngine {
     /// Who the host is in the handshake.
     package struct Identity: Sendable, Hashable {
@@ -34,12 +35,18 @@ package actor HostEngine {
     /// The run of this engine: it keeps no `requestKey` results from an earlier one.
     private let runId = UUID()
     private let platform: any HostPlatform
+    private let daemon: (any HostDaemonControl)?
     private let configuration: FrameConnection.Configuration
     private var clients: [ObjectIdentifier: Client] = [:]
     private let services: [String: any CallService]
     private let changes = ChangeMemory()
     /// The journal of events clients subscribe to with `events.subscribe`.
     private var journal: EventJournal
+    /// The agents of the machine as their hooks tell, for the `agents` topic.
+    private var agents = HostAgents()
+
+    /// How long a daemon that gave way waits for its caller to hang up on the answer before it ends anyway.
+    static let hangUpWait: Duration = .seconds(10)
 
     /// Creates the engine of a host.
     ///
@@ -51,6 +58,11 @@ package actor HostEngine {
     ///   - claude: The folder of Claude Code whose sessions it reads.
     ///   - agents: The agents whose files its workspaces sync and whose copy folders git leaves out.
     ///   - home: The user's home folder, for the agents' rules of where their copies live.
+    ///   - claudeSetup: The Claude Code the host installs and signs in for its agents, which `claude.*` serves; `nil`
+    ///     where the agents run the user's own, as on a Mac.
+    ///   - gitAccess: The server's own way to its projects' remotes, which `gitAccess.*` serves; `nil` where git is
+    ///     the user's own, as on a Mac.
+    ///   - daemon: The daemon the engine runs in, `nil` inside the app.
     ///   - configuration: The timings of its connections.
     package init(
         identity: Identity,
@@ -59,21 +71,26 @@ package actor HostEngine {
         claude: ClaudeFolders,
         agents: AgentRegistry,
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        claudeSetup: ClaudeSetup? = nil,
+        gitAccess: GitAccess? = nil,
+        daemon: (any HostDaemonControl)? = nil,
         configuration: FrameConnection.Configuration = FrameConnection.Configuration()
     ) {
         self.identity = identity
         journal = EventJournal(hostId: identity.hostId, capacity: Self.journalCapacity)
         self.platform = platform
+        self.daemon = daemon
         self.configuration = configuration
         let git = CLIGitClient(runner: platform.processes, trash: { try platform.trash($0) }, log: platform.log)
         let files = DiskFiles(runner: platform.processes, trash: { try platform.trash($0) })
         let probes: [AgentKind: any AgentCopyProbe] = [
             .claude: ClaudeCopyProbe(home: claude, processStart: { platform.processStart(of: $0) })
         ]
-        let services: [any CallService] = [
+        var services: [any CallService] = [
             GitService(git: git),
             FilesService(files: files, watcher: platform.watcher, watches: Watches()),
             SearchService(files: files),
+            TerminalService(terminals: platform.terminals, attachments: Attachments()),
             ReviewService(
                 rollbacker: BlockRollbacker(git: git, files: files),
                 notes: ReviewNotesService(
@@ -92,14 +109,15 @@ package actor HostEngine {
             SessionsService(
                 sessions: ClaudeSessions(
                     home: claude,
-                    watcher: platform.watcher,
+                    watcher: platform.watcher ?? NoFolderWatcher(),
                     follower: platform.follower,
                     log: platform.log,
                     index: storage.folder.map { SessionIndexFile.inside($0, build: identity.build) },
                     isRunning: { ClaudeSessions.isRunning($0, processStart: platform.processStart(of:)) }
                 ),
                 projects: ClaudeProjects(home: claude),
-                watches: Watches()
+                watches: Watches(),
+                watcher: platform.watcher
             ),
             WorkspaceService(
                 settings: WorkspaceSettingsDisk(log: platform.log, git: git),
@@ -120,6 +138,8 @@ package actor HostEngine {
                 processes: MachineProcesses(table: platform.processTable, probes: probes)
             ),
         ]
+        if let claudeSetup { services.append(ClaudeService(setup: claudeSetup, watches: Watches())) }
+        if let gitAccess { services.append(GitAccessService(access: gitAccess)) }
         self.services = Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })
     }
 
@@ -132,17 +152,28 @@ package actor HostEngine {
     }
 
     /// How many connections the engine serves: one ends when either side closes it.
-    var connectionCount: Int { clients.count }
+    package var connectionCount: Int { clients.count }
 
     /// How many streams stay open after their answer, such as watches of folders, on every connection.
     var liveStreamCount: Int { clients.values.reduce(0) { $0 + $1.live.count } }
 
     /// Serves a connection over `transport` until it ends.
+    ///
+    /// - Parameter transport: A fresh transport from a client.
+    package func accept(_ transport: any HostTransport) async {
+        await accept(transport, configuration: configuration)
+    }
+
     private func accept(_ transport: any HostTransport, configuration: FrameConnection.Configuration) async {
         let connection = FrameConnection(transport: transport, role: .host, configuration: configuration)
         let key = ObjectIdentifier(connection)
         clients[key] = Client(connection: connection)
         await connection.start()
+        Task { [weak self] in
+            for await stream in connection.laggingStreams {
+                await self?.lagged(stream, from: key)
+            }
+        }
         Task { [weak self] in
             for await message in connection.rpcMessages {
                 await self?.received(Incoming.read(message), from: key)
@@ -214,6 +245,20 @@ package actor HostEngine {
         guard client.isIntroduced else {
             send(RPCFailure(id: id, error: RPCErrorObject(.unauthorized)), on: client.connection)
             return
+        }
+        switch method {
+        case RPCMethod.handover.name:
+            stop(id, message, on: client.connection) { (daemon, params: HandoverParams) async throws(HostError) in
+                try await daemon.handOver(to: params.build)
+            }
+            return
+        case RPCMethod.shutdown.name:
+            stop(id, message, on: client.connection) { (daemon, _: Empty) async throws(HostError) in
+                try await daemon.shutDown()
+            }
+            return
+        default:
+            break
         }
         if answersUploaded(id, method, incoming, from: key) { return }
         if method.hasPrefix("events.") { return answerEvents(id, method, message, from: key) }
@@ -332,6 +377,7 @@ package actor HostEngine {
             let stream = client.nextStream
             client.nextStream += 1
             let live = LiveStream(id: stream, connection: connection)
+            client.liveStreams[stream] = live
             client.live[stream] = Task {
                 await run(live)
                 self.stopped(stream, from: key)
@@ -341,8 +387,14 @@ package actor HostEngine {
         }
     }
 
+    /// Tells a live stream that the connection dropped its queue, as it does a terminal's that fell behind.
+    private func lagged(_ stream: UInt32, from key: ObjectIdentifier) {
+        clients[key]?.liveStreams[stream]?.lag()
+    }
+
     private func stopped(_ stream: UInt32, from key: ObjectIdentifier) {
         clients[key]?.live[stream] = nil
+        clients[key]?.liveStreams[stream] = nil
     }
 
     // MARK: - Events
@@ -365,8 +417,10 @@ package actor HostEngine {
                         events: events
                     )
                 case .snapshotNeeded:
-                    // No topic keeps state yet: its snapshot says only that the client knows nothing older.
-                    let snapshots = params.topics.map { TopicSnapshot(topic: $0, payload: .null) }
+                    // A topic without state of its own says only that the client knows nothing older.
+                    let snapshots = params.topics.map { topic in
+                        TopicSnapshot(topic: topic, payload: topic == .agents ? agentsSnapshot() : .null)
+                    }
                     result = EventsSubscribeResult(
                         hostId: identity.hostId,
                         head: journal.head,
@@ -386,6 +440,31 @@ package actor HostEngine {
         } catch {
             send(RPCFailure(id: id, error: error), on: client.connection)
         }
+    }
+
+    // MARK: - Agents
+
+    /// Reads a hook of an agent on this machine and tells the subscribers of `agents` what it changed.
+    ///
+    /// - Returns: The answer to the agent: 400 for a body that is not the route's.
+    package func receiveHook(_ request: HookRequest) -> HookAnswer {
+        guard let reading = agents.read(request, at: Date()) else { return .badRequest }
+        if let log = reading.log { platform.log.info(log.message, detail: log.detail) }
+        for notice in reading.notices {
+            guard let payload = try? JSONValue(encoding: notice) else { continue }
+            let key: String
+            switch notice {
+            case .event(let event): key = event.paneID ?? event.sessionID
+            case .usage(let agentID, let usage): key = agentID ?? usage.sessionID ?? ""
+            }
+            publish(.agents, key: key, kind: request.route.rawValue, payload: payload)
+        }
+        return reading.answer
+    }
+
+    /// The last of each agent, the `agents` topic's snapshot.
+    private func agentsSnapshot() -> JSONValue {
+        (try? JSONValue(encoding: agents.snapshot)) ?? .array([])
     }
 
     /// Adds an event to the journal and sends it to every client subscribed to its topic.
@@ -409,6 +488,54 @@ package actor HostEngine {
             hostTime: Timestamp(Date()),
             runId: runId
         )
+    }
+
+    /// Answers `host.handover` or `host.shutdown`: the daemon lets go, the caller gets the answer, and the
+    /// process ends once the caller hangs up on it, since the answer may still be queued until then.
+    private func stop<Params: Codable & Sendable>(
+        _ id: RequestID,
+        _ message: [UInt8],
+        on connection: FrameConnection,
+        _ body: @escaping @Sendable (any HostDaemonControl, Params) async throws(HostError) -> Void
+    ) {
+        let params: Params
+        do {
+            params = try RPCCoding.decode(RPCRequest<Params>.self, from: message).params
+        } catch {
+            send(RPCFailure(id: id, error: error), on: connection)
+            return
+        }
+        guard let daemon else {
+            send(RPCFailure(id: id, error: RPCErrorObject(.refused(.notADaemon))), on: connection)
+            return
+        }
+        Task {
+            do throws(HostError) {
+                try await body(daemon, params)
+            } catch {
+                send(RPCFailure(id: id, error: RPCErrorObject(error)), on: connection)
+                return
+            }
+            reply(id, Empty(), on: connection)
+            await Self.waitForEnd(of: connection, upTo: Self.hangUpWait)
+            await daemon.exit()
+        }
+    }
+
+    /// Waits until `connection` ends, or `limit` passes.
+    private static func waitForEnd(of connection: FrameConnection, upTo limit: Duration) async {
+        let (signal, continuation) = AsyncStream.makeStream(of: Void.self)
+        let ended = Task {
+            _ = await connection.ended()
+            continuation.yield()
+        }
+        let timer = Task {
+            try? await Task.sleep(for: limit)
+            continuation.yield()
+        }
+        for await _ in signal { break }
+        ended.cancel()
+        timer.cancel()
     }
 
     private func reply(_ id: RequestID, _ result: some Codable & Sendable, on connection: FrameConnection) {
@@ -473,6 +600,8 @@ private struct Client {
     var topics: Set<EventTopic> = []
     /// Streams that stay open after their answer, by id: they stop when the connection ends.
     var live: [UInt32: Task<Void, Never>] = [:]
+    /// The same streams, which hear when the connection drops their queue.
+    var liveStreams: [UInt32: LiveStream] = [:]
 }
 
 /// A message of a client as the engine reads it before it answers, read off the engine's actor: a large request

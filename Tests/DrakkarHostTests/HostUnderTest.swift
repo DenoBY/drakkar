@@ -15,28 +15,114 @@ protocol HostUnderTest: Sendable {
 
     /// Opens a new connection to the host.
     func connect() async throws -> any HostTransport
+
+    /// The disk of the host's machine, where a test makes what the host works on.
+    var disk: any TestDisk { get }
 }
 
-/// The hosts ``HostConformanceTests`` runs against.
-enum HostKind: String, CaseIterable, Sendable, CustomStringConvertible {
+/// The hosts ``HostSuites/HostConformanceTests`` runs against.
+enum HostKind: Hashable, Sendable, CustomStringConvertible {
     /// The engine in this process over a transport in memory, as the app runs this Mac's host.
     case inProcess
+    /// `drakkar-host proxy --stdio` of a Linux build on the machine of this name, over its stdin and stdout
+    /// as over ssh: a Docker container on macOS, a child process on Linux.
+    case linuxStdio(String)
 
-    var description: String { rawValue }
+    static var allCases: [HostKind] {
+        [.inProcess] + LinuxMachines.names.map { .linuxStdio($0) }
+    }
 
-    func start() -> any HostUnderTest {
+    var description: String {
+        switch self {
+        case .inProcess: "inProcess"
+        case .linuxStdio(let name): "linuxStdio(\(name))"
+        }
+    }
+
+    /// The host of this kind.
+    ///
+    /// - Throws: Cancels the test, which is then skipped, when there is no Docker here; fails it when the
+    ///   Linux machines could not start.
+    func start() throws -> any HostUnderTest {
         switch self {
         case .inProcess: InProcessHost()
+        case .linuxStdio(let name): LinuxStdioHost(machine: try LinuxMachines.require(name))
         }
     }
 
     /// Starts the host with its programs run by `processes`, where the host runs in this process; a host of its own
     /// runs its own.
-    func start(processes: any ProcessRunner) -> any HostUnderTest {
+    func start(processes: any ProcessRunner) throws -> any HostUnderTest {
         switch self {
         case .inProcess: InProcessHost(platform: InProcessHost.platform(processes: processes))
+        case .linuxStdio: try start()
         }
     }
+
+    /// Runs `body` with a host of its own, which keeps nothing of another test's: an engine of its own here, a
+    /// daemon in a home of its own on a Linux machine, its home removed after `body`.
+    ///
+    /// - Parameter body: Takes the host and its folder of Claude Code, which is there and empty.
+    func withFreshHost(_ body: (any HostUnderTest, _ claude: URL) async throws -> Void) async throws {
+        switch self {
+        case .inProcess:
+            let claude = try LocalDisk().makeFolder(named: "drakkar-host-claude")
+            defer { try? FileManager.default.removeItem(at: claude) }
+            try await body(InProcessHost(claude: ClaudeFolders(root: claude)), claude)
+        case .linuxStdio(let name):
+            let home = FreshHome(on: try LinuxMachines.require(name))
+            let host = FreshLinuxHost(home: home, hostId: HostID(rawValue: UUID().uuidString.lowercased()))
+            // The agents' Claude Code on a server: the host's own, apart from the user's `~/.claude`.
+            let claude = URL(filePath: home.hostFolder + "/claude/config", directoryHint: .isDirectory)
+            do {
+                try await host.keepHostId()
+                try await host.disk.makeFolders(claude)
+                try await body(host, claude)
+            } catch {
+                await home.remove()
+                throw error
+            }
+            await home.remove()
+        }
+    }
+}
+
+/// `drakkar-host proxy --stdio` on a Linux machine: each connection is a process of its own.
+struct LinuxStdioHost: HostUnderTest {
+    let machine: LinuxMachine
+
+    var identity: HostEngine.Identity { machine.identity }
+
+    func connect() throws -> any HostTransport {
+        try machine.proxy()
+    }
+
+    var disk: any TestDisk { machine.disk }
+}
+
+/// `drakkar-host proxy --stdio` in a home of its own on a Linux machine: its daemon is the test's alone.
+struct FreshLinuxHost: HostUnderTest {
+    let home: FreshHome
+    let hostId: HostID
+
+    var identity: HostEngine.Identity { HostEngine.Identity(hostId: hostId, build: home.machine.identity.build) }
+
+    /// Keeps the host's id in the home before its daemon starts, beside the machine's id, as the images keep theirs.
+    func keepHostId() async throws {
+        let state = home.hostFolder + "/state"
+        let line =
+            "install -d -m 700 '\(home.hostFolder)' '\(state)' && "
+            + "machine=$(cat /etc/machine-id /var/lib/dbus/machine-id 2>/dev/null | grep -m 1 . || true) && "
+            + "printf '%s\\n%s\\n' '\(hostId.rawValue)' \"$machine\" >'\(state)/host-id' && chmod 600 '\(state)/host-id'"
+        let result = try await home.run(line)
+        guard result.status == 0 else { throw FixtureError(description: "No host id in \(home.path): \(result.errors)") }
+    }
+
+    func connect() throws -> any HostTransport {
+        try home.proxy()
+    }
+
+    var disk: any TestDisk { home.machine.disk }
 }
 
 /// The engine on this system's platform, reached in memory.
@@ -64,6 +150,8 @@ struct InProcessHost: HostUnderTest {
         await engine.connectInMemory()
     }
 
+    var disk: any TestDisk { LocalDisk() }
+
     /// A folder of Claude Code that is not there: the user's own is never read by a test.
     static var noClaude: ClaudeFolders {
         ClaudeFolders(root: FileManager.default.temporaryDirectory.appending(path: "no-claude-\(UUID().uuidString)"))
@@ -89,7 +177,7 @@ struct InProcessHost: HostUnderTest {
 final class RecordingPlatform: HostPlatform {
     let system = HostSystem(os: "linux", arch: "aarch64")
     let processes: any ProcessRunner
-    let watcher: any FolderWatcher = PollingWatcher()
+    let watcher: (any FolderWatcher)? = PollingWatcher()
     /// Runs setup and teardown without the user's login files.
     let shell = "/bin/sh"
     private let lines = Lines()

@@ -1,0 +1,109 @@
+import DrakkarModel
+import DrakkarProtocol
+import Foundation
+import Testing
+
+@testable import DrakkarHost
+
+private let session = "5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10"
+
+private func hook(_ name: String, _ extra: String = "") -> [UInt8] {
+    Array(#"{"session_id":"\#(session)","cwd":"/p","hook_event_name":"\#(name)"\#(extra)}"#.utf8)
+}
+
+@Suite("The agents of a server as their hooks tell")
+struct HostAgentsTests {
+    @Test("A hook is an event of its agent and leaves the agent's status; its end drops the agent")
+    func hooks() throws {
+        var agents = HostAgents()
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let read = agents.read(
+            HookRequest(route: .hook, agentID: "pane-1", body: hook("UserPromptSubmit", #","prompt":"hi""#)),
+            at: now
+        )
+        let prompt = try #require(read)
+        #expect(prompt.answer == .empty)
+        guard case .event(let event) = try #require(prompt.notices.first) else {
+            Issue.record("no event")
+            return
+        }
+        #expect(event.paneID == "pane-1" && event.sessionID == session && event.status == .working)
+        #expect(agents.snapshot.map(\.status) == [.working])
+        _ = agents.read(HookRequest(route: .hook, agentID: "pane-1", body: hook("Stop")), at: now)
+        #expect(agents.snapshot.map(\.status) == [.done])
+        _ = agents.read(HookRequest(route: .hook, agentID: "pane-1", body: hook("SessionEnd", #","reason":"exit""#)), at: now)
+        #expect(agents.snapshot.isEmpty)
+        #expect(agents.read(HookRequest(route: .hook, agentID: nil, body: Array("{}".utf8)), at: now) == nil)
+    }
+
+    @Test("A status line's input is the agent's usage, told once a change, and answered with the line")
+    func statusLine() throws {
+        var agents = HostAgents()
+        let input = Array(#"{"session_id":"\#(session)","model":{"display_name":"Opus"}}"#.utf8)
+        let firstRead = agents.read(HookRequest(route: .statusLine, agentID: "pane-1", body: input), at: Date())
+        let first = try #require(firstRead)
+        #expect(first.notices.count == 1)
+        #expect(String(decoding: first.answer.body, as: UTF8.self).contains("Opus"))
+        let againRead = agents.read(HookRequest(route: .statusLine, agentID: "pane-1", body: input), at: Date())
+        let again = try #require(againRead)
+        #expect(again.notices.isEmpty)
+        #expect(agents.snapshot.first?.usage?.model == "Opus")
+    }
+
+    @Test("The engine tells the hook to subscribers of agents and keeps the agent for a snapshot")
+    func engineTellsTheHook() async throws {
+        let claude = try LocalDisk().makeFolder(named: "drakkar-host-claude")
+        defer { try? FileManager.default.removeItem(at: claude) }
+        let host = InProcessHost(claude: ClaudeFolders(root: claude))
+        let answer = await host.engine.receiveHook(
+            HookRequest(route: .hook, agentID: "pane-1", body: hook("UserPromptSubmit", #","prompt":"hi""#))
+        )
+        #expect(answer == .empty)
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: host.identity.build,
+                client: ClientInfo(kind: .mac, id: "agents", name: "Agents"),
+                requiresExactBuild: true
+            )
+        )
+        _ = try await client.connect(over: await host.connect())
+        var deliveries = await client.events([.agents]).makeAsyncIterator()
+        guard case .snapshot(_, _, let snapshots) = try await deliveries.next() else {
+            Issue.record("No snapshot first")
+            return
+        }
+        let records = try #require(snapshots.first?.payload).decode([AgentRecord].self)
+        #expect(records.map(\.agentID) == ["pane-1"])
+        #expect(records.first?.status == .working)
+        _ = await host.engine.receiveHook(HookRequest(route: .hook, agentID: "pane-1", body: hook("Stop")))
+        guard case .event(let event) = try await deliveries.next() else {
+            Issue.record("No event of the hook")
+            return
+        }
+        #expect(event.topic == .agents && event.key == "pane-1" && event.kind == "/hook")
+        guard case .event(let told) = try event.payload.decode(AgentNotice.self) else {
+            Issue.record("Not an agent's event")
+            return
+        }
+        #expect(told.status == .done)
+        await client.disconnect()
+    }
+}
+
+
+@Test("The agents' settings file posts the status hooks to the host and runs its status line, the user's command in it")
+func agentSupport() throws {
+    let root = try LocalDisk().makeFolder(named: "drakkar-support")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let user = ClaudeFolders(environment: ["CLAUDE_CONFIG_DIR": root.path(percentEncoded: false) + "/user"], home: "/")
+    try FileManager.default.createDirectory(at: user.root, withIntermediateDirectories: true)
+    try Data(#"{"statusLine":{"type":"command","command":"echo it's mine"}}"#.utf8)
+        .write(to: user.root.appending(path: "settings.json"))
+    let settings = try ClaudeAgentSupport.write(hookURL: "http://127.0.0.1:4100/hook", in: root, user: user)
+    let json = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: settings))
+    #expect(json.value(atPath: "hooks.Stop")?.arrayValue?.count == 1)
+    #expect(json["hooks"]?["Stop"]?.arrayValue?.first?["hooks"]?.arrayValue?.first?["url"] == "http://127.0.0.1:4100/hook")
+    #expect(json["statusLine"]?["command"]?.stringValue?.hasSuffix("/statusline'") == true)
+    let script = try String(contentsOf: root.appending(path: "statusline"), encoding: .utf8)
+    #expect(script.contains(#"own='echo it'\''s mine'"#))
+}

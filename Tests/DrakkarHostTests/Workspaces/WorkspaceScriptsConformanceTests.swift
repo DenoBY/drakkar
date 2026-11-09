@@ -7,31 +7,28 @@ import Testing
 
 /// `workspace.script.*` and `workspace.teardown.*`: what every host does the same when a client runs a workspace's
 /// setup and teardown on it.
-extension HostConformanceTests {
-    /// A repository with one commit, as a project whose main checkout is also where its commands run.
-    private func scriptsProject() async throws -> TempRepository {
-        let repo = try await TempRepository()
-        try repo.write("README.md", "readme\n")
-        try await repo.commitAll("init")
-        return repo
+extension HostSuites.HostConformanceTests {
+    /// A repository with one commit on the host's machine, as a project whose main checkout is also where its
+    /// commands run.
+    private func scriptsProject(on host: any HostUnderTest, client: HostClient) async throws -> GitFixture {
+        try await repository(with: HostGitClient(client: client), on: host)
     }
 
     @Test(arguments: HostKind.allCases)
     func setupRunsOnTheHostAndTellsItsStart(kind: HostKind) async throws {
-        try #require(TempRepository.gitAvailable)
-        let host = kind.start()
+        let host = try kind.start()
         let client = client(of: host)
         try await client.connect(over: try await host.connect())
         let scripts = HostWorkspaceMaker(client: client)
-        let repo = try await scriptsProject()
-        var preferences = ProjectPreferences(root: repo.url)
+        let repo = try await scriptsProject(on: host, client: client)
+        var preferences = ProjectPreferences(root: repo.repository)
         preferences.setupCommand = "echo \"ready in $DRAKKAR_WORKSPACE\""
 
         let started = Mutex<[String]>([])
         let request = ScriptRequest(
             script: .setup,
-            workspace: repo.url,
-            project: repo.url,
+            workspace: repo.repository,
+            project: repo.repository,
             preferences: preferences,
             variables: .given(name: "login-form", ports: nil, groupPorts: nil, projects: nil)
         )
@@ -44,25 +41,24 @@ extension HostConformanceTests {
         none.id = UUID()
         none.script = .fullSetup
         #expect(try await scripts.run(none) { _ in } == nil)
-        #expect(try await !scripts.holdsCopiedDrakkarFolder(repo.url))
+        #expect(try await !scripts.holdsCopiedDrakkarFolder(repo.repository))
     }
 
     @Test(arguments: HostKind.allCases)
     func aStoppedCallerStopsTheSetupOnTheHost(kind: HostKind) async throws {
-        try #require(TempRepository.gitAvailable)
-        let host = kind.start()
+        let host = try kind.start()
         let client = client(of: host)
         try await client.connect(over: try await host.connect())
         let scripts = HostWorkspaceMaker(client: client)
-        let repo = try await scriptsProject()
-        var preferences = ProjectPreferences(root: repo.url)
+        let repo = try await scriptsProject(on: host, client: client)
+        var preferences = ProjectPreferences(root: repo.repository)
         preferences.setupCommand = "echo up; exec sleep 60"
 
         let started = Mutex(false)
         let request = ScriptRequest(
             script: .setup,
-            workspace: repo.url,
-            project: repo.url,
+            workspace: repo.repository,
+            project: repo.repository,
             preferences: preferences,
             variables: .marker(projects: nil)
         )
@@ -79,18 +75,17 @@ extension HostConformanceTests {
 
     @Test(arguments: HostKind.allCases)
     func aTeardownIsReadiedAndRunLaterOnTheHost(kind: HostKind) async throws {
-        try #require(TempRepository.gitAvailable)
-        let host = kind.start()
+        let host = try kind.start()
         let client = client(of: host)
         try await client.connect(over: try await host.connect())
         let scripts = HostWorkspaceMaker(client: client)
-        let repo = try await scriptsProject()
-        var preferences = ProjectPreferences(root: repo.url)
+        let repo = try await scriptsProject(on: host, client: client)
+        var preferences = ProjectPreferences(root: repo.repository)
         preferences.teardownCommand = "echo \"bye $DRAKKAR_PROJECTS\""
         let request = ScriptRequest(
             script: .teardown,
-            workspace: repo.url,
-            project: repo.url,
+            workspace: repo.repository,
+            project: repo.repository,
             preferences: preferences,
             variables: .marker(projects: ["api", "web"])
         )
@@ -103,15 +98,15 @@ extension HostConformanceTests {
         #expect(setAside == nil)
         #expect(teardown.workspace == "login-form")
         #expect(teardown.approvedFiles == nil)
-        let ran = try await scripts.runReadied(teardown, in: repo.url, limit: .seconds(30))
+        let ran = try await scripts.runReadied(teardown, in: repo.repository, limit: .seconds(30))
         #expect(ran.outcome.succeeded)
         #expect(ran.run.output.hasPrefix("bye "))
 
         preferences.teardownCommand = nil
         let nothing = ScriptRequest(
             script: .teardown,
-            workspace: repo.url,
-            project: repo.url,
+            workspace: repo.repository,
+            project: repo.repository,
             preferences: preferences,
             variables: .marker(projects: nil)
         )

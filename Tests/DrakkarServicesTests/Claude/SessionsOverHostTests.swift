@@ -10,7 +10,7 @@ private typealias Lines = TranscriptLines
 
 /// The engine's platform for these tests: folders and growing files through the test's own watcher.
 private struct WatchedPlatform: HostPlatform {
-    let watcher: any FolderWatcher
+    let watcher: (any FolderWatcher)?
     let follower: any FileFollower
     var system: HostSystem { HostSystem(os: "macos", arch: "aarch64") }
     var log: any HostLog { SilentLog() }

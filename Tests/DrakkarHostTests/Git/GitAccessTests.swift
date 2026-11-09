@@ -1,0 +1,142 @@
+import DrakkarModel
+import DrakkarProtocol
+import Foundation
+import Testing
+
+@testable import DrakkarHost
+
+/// A server's own git access, `gitAccess.*`, on this machine's programs in a home of the test's: its key, the commits'
+/// identity, and which remotes it checks.
+@Suite(.hangGuard)
+struct GitAccessTests {
+    let home: URL
+    /// Kept for the test: the client's calls go to it in memory.
+    let engine: HostEngine
+    let access: HostGitAccess
+
+    init() async throws {
+        home = try LocalDisk().makeFolder(named: "git-access-home")
+        let home = home.path(percentEncoded: false)
+        let gitAccess = GitAccess(
+            home: home,
+            keyComment: "drakkar-host@test",
+            runner: TestProcesses(),
+            variables: { ["HOME": home, "GIT_CONFIG_GLOBAL": home + "/.gitconfig"] },
+            hostEnvironment: [:],
+            log: InProcessHost.systemPlatform.log
+        )
+        engine = HostEngine(
+            identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
+            platform: InProcessHost.systemPlatform,
+            storage: .inMemory,
+            claude: InProcessHost.noClaude,
+            agents: AgentRegistry([]),
+            gitAccess: gitAccess
+        )
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: "test-build",
+                client: ClientInfo(kind: .mac, id: "git-access", name: "Git access"),
+                requiresExactBuild: true
+            )
+        )
+        try await client.connect(over: await engine.connectInMemory())
+        access = HostGitAccess(client: client)
+    }
+
+    @Test func keyIsMadeOnceInTheHomesSSHFolderPrivateToTheUser() async throws {
+        let before = try await access.status()
+        #expect(before.key == nil)
+        let key = try await access.createKey()
+        #expect(key.publicKey.hasPrefix("ssh-ed25519 "))
+        #expect(key.publicKey.hasSuffix(" drakkar-host@test"))
+        let file = home.appending(path: ".ssh/id_ed25519").path(percentEncoded: false)
+        let attributes = try FileManager.default.attributesOfItem(atPath: file)
+        #expect((attributes[.posixPermissions] as? Int) == 0o600)
+        let folder = try FileManager.default.attributesOfItem(atPath: home.appending(path: ".ssh").path)
+        #expect((folder[.posixPermissions] as? Int) == 0o700)
+        // A second call keeps the key a hosting may already have.
+        #expect(try await access.createKey() == key)
+        #expect(try await access.status().key == key)
+        // A key whose public file went is read from the private one.
+        try FileManager.default.removeItem(atPath: file + ".pub")
+        let derived = try await access.status().key?.publicKey.split(separator: " ").prefix(2)
+        #expect(derived == key.publicKey.split(separator: " ").prefix(2))
+    }
+
+    @Test func keyThatTakesAPassphraseStaysTheUsersAndIsNoKeyOfTheHosts() async throws {
+        let folder = home.appending(path: ".ssh", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: "id_ed25519").path(percentEncoded: false)
+        let made = try await TestProcesses().run(
+            ProcessRequest(executable: "ssh-keygen", arguments: ["-q", "-t", "ed25519", "-N", "secret", "-f", file])
+        )
+        #expect(made.status == 0)
+        try FileManager.default.removeItem(atPath: file + ".pub")
+        let before = try Data(contentsOf: URL(filePath: file))
+        #expect(try await access.status().key == nil)
+        await #expect(throws: HostError.refused(.keyWithPassphrase)) { try await access.createKey() }
+        #expect(try Data(contentsOf: URL(filePath: file)) == before)
+    }
+
+    @Test func identityFillsOnlyWhatTheGlobalConfigLacks() async throws {
+        #expect(try await access.status().identity == GitIdentity(name: nil, email: nil))
+        try Data("[user]\n\temail = own@example.com\n".utf8).write(to: home.appending(path: ".gitconfig"))
+        let set = try await access.setIdentity(name: "Mac User", email: "mac@example.com")
+        #expect(set == GitIdentity(name: "Mac User", email: "own@example.com"))
+        #expect(try await access.status().identity == set)
+        await #expect(throws: HostError.refused(.invalidIdentity)) {
+            try await access.setIdentity(name: "Two\nLines", email: "a@b.c")
+        }
+        await #expect(throws: HostError.refused(.invalidIdentity)) {
+            try await access.setIdentity(name: "Name", email: "  ")
+        }
+    }
+
+    @Test(arguments: [
+        "", "-uhost", "/srv/repo.git", "./repo", "file:///srv/repo.git", "ext::sh -c id", "repo", "a b:c",
+    ])
+    func remoteThatIsNoHostingsAddressIsRefused(_ remote: String) async {
+        await #expect(throws: HostError.refused(.invalidRemote)) { try await access.status(checking: remote) }
+    }
+
+    @Test func addressesOfHostingsAreRemotes() {
+        for remote in [
+            "https://github.com/a/b.git", "ssh://git@github.com/a/b.git", "git@github.com:a/b.git",
+            "gitlab.com:a/b", "git://example.com/b", "HTTP://example.com/b",
+        ] {
+            #expect(GitRemoteAddress.isRemote(remote), "\(remote)")
+        }
+        for remote in ["https://", "git@github.com:", "/a:b", "ftp://example.com/b"] {
+            #expect(!GitRemoteAddress.isRemote(remote), "\(remote)")
+        }
+    }
+
+    @Test func whatGitSaysTellsWhyARemoteIsNotReached() {
+        #expect(GitRemoteAccess.reading(status: 0, errors: "") == .reachable)
+        let key = "git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository."
+        #expect(GitRemoteAccess.reading(status: 128, errors: key) == .denied(message: key))
+        let https = "fatal: could not read Username for 'https://github.com': terminal prompts disabled"
+        #expect(GitRemoteAccess.reading(status: 128, errors: https) == .denied(message: https))
+        let host = "fatal: unable to access 'https://nowhere.invalid/': Could not resolve host: nowhere.invalid"
+        #expect(GitRemoteAccess.reading(status: 128, errors: host) == .unreachable(message: host))
+        #expect(GitRemoteAccess.reading(status: 1, errors: "fatal: odd\n") == .failed(message: "fatal: odd"))
+        let advice = "\nPlease make sure you have the correct access rights\nand the repository exists.\n"
+        let closed = "Connection closed by 10.0.0.1 port 22\nfatal: Could not read from remote repository.\n"
+        #expect(
+            GitRemoteAccess.reading(status: 128, errors: closed + advice)
+                == .denied(
+                    message: "Connection closed by 10.0.0.1 port 22\nfatal: Could not read from remote repository."
+                )
+        )
+        let tunnel = "fatal: unable to access 'https://nowhere.invalid/a.git/': CONNECT tunnel failed, response 503"
+        #expect(GitRemoteAccess.reading(status: 128, errors: tunnel) == .unreachable(message: tunnel))
+        let firstTime = "Warning: Permanently added 'github.com' (ED25519) to the list of known hosts.\n" + key
+        #expect(GitRemoteAccess.reading(status: 128, errors: firstTime) == .denied(message: key))
+        let noSSH = "sh: line 0: ssh: not found\nfatal: Could not read from remote repository.\n"
+        guard case .failed = GitRemoteAccess.reading(status: 128, errors: noSSH + advice) else {
+            Issue.record("A machine without ssh reads as a refusal")
+            return
+        }
+    }
+}

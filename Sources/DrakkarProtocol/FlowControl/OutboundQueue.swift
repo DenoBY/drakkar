@@ -70,6 +70,11 @@ package struct OutboundQueue: Sendable {
             + snapshots.elements.reduce(0) { $0 + ($1.stream == stream ? $1.bytes.count : 0) }
     }
 
+    /// Whether nothing waits to be sent.
+    package var isEmpty: Bool {
+        input.isEmpty && control.isEmpty && snapshots.isEmpty && streams.values.allSatisfy(\.isEmpty)
+    }
+
     /// Whether a terminal stream has unsent DATA that may start lagging.
     package var hasDroppableData: Bool {
         streams.values.contains { $0.policy == .dropsWhenLagging && $0.bytes > 0 }

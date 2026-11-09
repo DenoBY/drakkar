@@ -1,8 +1,9 @@
 #!/bin/sh
 # Builds and tests what the app shares with a Linux host, DrakkarModel, DrakkarProtocol and DrakkarHost, on
-# Linux, then links them alone into a static musl executable and stops when that executable pulls in full
-# Foundation or ICU: only a Linux build sees an `import Foundation` or an API FoundationEssentials lacks, since
-# on macOS they compile against Foundation.
+# Linux, with the Linux host itself, whose tests run drakkar-host from this build; then links the shared modules
+# alone into a static musl executable and stops when that executable pulls in full Foundation or ICU: only a
+# Linux build sees an `import Foundation` or an API FoundationEssentials lacks, since on macOS they compile
+# against Foundation. Scripts/build_host.sh checks the release drakkar-host the same way.
 #
 # Runs on Linux with the Static Linux SDK of the toolchain's version installed: CI's linux job, or locally
 #   docker run --rm -v "$PWD":/src -w /src swift:<version>-noble sh -c \
@@ -16,10 +17,19 @@ if [ "$(uname -s)" != Linux ]; then
     exit 2
 fi
 
-swift test
+# The versions Package.resolved pins, and imports only of declared dependencies, as on macOS.
+set -- --force-resolved-versions --explicit-target-dependency-import-check error
+# The host's sessions link libghostty-vt: its glibc build for the tests (Scripts/build_ghostty_vt.sh <arch> gnu).
+vt=${DRAKKAR_GHOSTTY_VT:-.build/ghostty-vt/$(uname -m)-gnu}
+if [ ! -f "$vt/lib/libghostty-vt.a" ]; then
+    echo "No libghostty-vt in $vt: Scripts/build_ghostty_vt.sh $(uname -m) gnu makes it." >&2
+    exit 1
+fi
+swift test "$@" -Xcc -I"$vt/include" -Xlinker -L"$vt/lib"
 
 scratch=.build/static
-swift build -c release --swift-sdk "$(uname -m)-swift-linux-musl" --scratch-path "$scratch" --product DrakkarSharedProbe
+swift build "$@" -c release --swift-sdk "$(uname -m)-swift-linux-musl" --scratch-path "$scratch" \
+    --product DrakkarSharedProbe
 autolink=$(find "$scratch" -name DrakkarSharedProbe.autolink | head -1)
 if [ -z "$autolink" ]; then
     echo "No autolink file of DrakkarSharedProbe under $scratch." >&2
@@ -32,7 +42,7 @@ if grep -qxE -- '-l(Foundation|FoundationInternationalization|_FoundationICU)' "
     exit 1
 fi
 
-binary="$(swift build -c release --swift-sdk "$(uname -m)-swift-linux-musl" --scratch-path "$scratch" \
+binary="$(swift build "$@" -c release --swift-sdk "$(uname -m)-swift-linux-musl" --scratch-path "$scratch" \
     --show-bin-path)/DrakkarSharedProbe"
 llvm-objcopy --strip-all "$binary" "$scratch/DrakkarSharedProbe-stripped"
 echo "Probe size after strip: $(wc -c <"$scratch/DrakkarSharedProbe-stripped") bytes"

@@ -16,6 +16,8 @@ struct SessionsService: CallService {
     let sessions: ClaudeSessions
     let projects: ClaudeProjects
     let watches: Watches
+    /// What the live streams follow the disk with; `nil` on a machine that cannot, which refuses them.
+    let watcher: (any FolderWatcher)?
 
     var group: String { "sessions" }
 
@@ -24,7 +26,7 @@ struct SessionsService: CallService {
         guard request.method == call.method else {
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "params of another method")
         }
-        if let live = await liveReply(to: request) { return live }
+        if let live = try await liveReply(to: request) { return live }
         switch request {
         case .list(let scope):
             return .streamed(await sessions.sessions(in: scope))
@@ -80,7 +82,16 @@ struct SessionsService: CallService {
     }
 
     /// The live stream a call opens; `nil` for a call answered once.
-    private func liveReply(to request: SessionsCall) async -> CallReply? {
+    ///
+    /// - Throws: `refused(notOnThisMachine)` while the machine cannot watch its disk: a stream that never told of
+    ///   a change would look like sessions that never change.
+    private func liveReply(to request: SessionsCall) async throws(HostError) -> CallReply? {
+        switch request {
+        case .watch, .follow, .watchLive:
+            guard let watcher, watcher.canWatch else { throw .refused(.notOnThisMachine) }
+        default:
+            return nil
+        }
         switch request {
         case .watch(let scope, let id):
             let updates = sessions.sessionUpdates(in: scope)
