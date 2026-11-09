@@ -1820,7 +1820,4 @@ enum LiveClaude {
 }
 
 /// This Mac's agent files as the composition root writes them, without the shim.
-private let liveProfile = ClaudeAgentSupport.Profile.mac(
-    mode: StatusLineScript.ModeSetting(file: FileSettingsStore.fileName, key: Settings.statusLineKey(of: .claude)),
-    shim: nil
-)
+private let liveProfile = ClaudeAgentSupport.Profile.mac(.thisMac(shim: nil))

@@ -48,9 +48,14 @@ package enum ClaudeAgentSupport {
             self.shim = shim
         }
 
-        /// This Mac's: everything, the status line's mode read from `mode`.
-        package static func mac(mode: StatusLineScript.ModeSetting, shim: Shim?) -> Profile {
-            Profile(statusLine: .mac(mode), tools: true, worktreeHooks: true, shim: shim)
+        /// This Mac's: everything, the status line's mode and the shim as `setup` has them.
+        package static func mac(_ setup: MacAgentSetup) -> Profile {
+            Profile(
+                statusLine: .mac(StatusLineScript.ModeSetting(file: setup.modeFile, key: setup.modeKey)),
+                tools: true,
+                worktreeHooks: true,
+                shim: setup.shim.map { Shim(file: $0.file, fallbacks: $0.fallbacks, claude: $0.claude) }
+            )
         }
 
         /// A server's: the status hooks and the status line, with the user's own `statusLine` command there.

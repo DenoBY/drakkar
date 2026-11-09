@@ -43,16 +43,7 @@ enum ThisMacHost {
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         claude: URL? = nil
     ) throws -> HookFiles {
-        let profile = ClaudeAgentSupport.Profile.mac(
-            mode: statusLineMode,
-            shim: shim.map {
-                ClaudeAgentSupport.Shim(
-                    file: $0.shim(of: ClaudeAdapter.shellCommand),
-                    fallbacks: LoginShellClaudeLocator.knownPaths(home: home),
-                    claude: claude
-                )
-            }
-        )
+        let profile = ClaudeAgentSupport.Profile.mac(.thisMac(shim: shim, home: home, claude: claude))
         let written = try ClaudeAgentSupport.write(for: endpoint.address, profile: profile, in: folder.url)
         for failure in written.leftOut {
             agentLog.error(
@@ -61,12 +52,6 @@ enum ThisMacHost {
         }
         return HookFiles(settings: written.settings, mcpConfig: written.mcpConfig, cleanSettings: written.cleanSettings)
     }
-
-    /// Where this Mac's status line reads its mode: Settings › Agents › STATUS LINE in Drakkar's `settings.json`.
-    nonisolated static let statusLineMode = StatusLineScript.ModeSetting(
-        file: FileSettingsStore.fileName,
-        key: Settings.statusLineKey(of: .claude)
-    )
 
     private nonisolated static let agentLog = Logger(subsystem: "dev.drakkar", category: "claude")
 
