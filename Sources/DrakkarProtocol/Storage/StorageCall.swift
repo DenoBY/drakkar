@@ -31,6 +31,38 @@ package enum BacklogCall: Codable, Hashable, Sendable {
     }
 }
 
+/// The answer to `backlog.change`.
+package struct BacklogChangeAnswer: Codable, Hashable, Sendable {
+    /// The tasks added under a number another client took meanwhile: each has the next free number instead.
+    package var renumbered: [Renumbering]
+
+    /// A task the host numbered anew.
+    package struct Renumbering: Codable, Hashable, Sendable {
+        /// The number the client gave the task.
+        package var from: Int
+        /// The number the task has on the host.
+        package var to: Int
+
+        package init(from: Int, to: Int) {
+            self.from = from
+            self.to = to
+        }
+    }
+
+    package init(renumbered: [Renumbering]) {
+        self.renumbered = renumbered
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case renumbered
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        renumbered = try container.decodeIfPresent([Renumbering].self, forKey: .renumbered) ?? []
+    }
+}
+
 /// A call of `review.notes.*`: Review's notes and drafts of a project's copies, kept by the host.
 ///
 /// A change is laid over what the host keeps, note by note and draft by draft.

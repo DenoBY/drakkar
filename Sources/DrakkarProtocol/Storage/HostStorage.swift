@@ -1,4 +1,5 @@
 import DrakkarModel
+import Synchronization
 
 #if canImport(FoundationEssentials)
     import FoundationEssentials
@@ -7,9 +8,21 @@ import DrakkarModel
 #endif
 
 /// ``BacklogStorage`` of a machine: `backlog.*` on its host, each change task by task.
+///
+/// A task the host numbered anew, as another client took its number meanwhile, keeps the client's number here
+/// until the caller loads the backlog again and takes it: every change sent until then has its number rewritten.
 package struct HostBacklogStorage: BacklogStorage {
+    /// What a project's changes go out with.
+    private struct Numbers {
+        /// The number each task has on the host, by the number the caller gave it.
+        var renumbered: [Int: Int] = [:]
+        /// The backlog last loaded while some task was renumbered: a change made from it is in the host's numbers.
+        var loaded: Backlog?
+    }
+
     private let client: HostClient
     private let outbox: ChangeOutbox<String, Backlog>
+    private let numbers: NumbersByProject
     private let failed: CallFailure
 
     /// Reaches the machine through `client`.
@@ -21,21 +34,34 @@ package struct HostBacklogStorage: BacklogStorage {
     package init(client: HostClient, delay: Duration = .seconds(1), failed: @escaping CallFailure = { _, _ in }) {
         self.client = client
         self.failed = failed
+        let numbers = NumbersByProject()
+        self.numbers = numbers
         outbox = ChangeOutbox(delay: delay) { project, previous, latest in
             let changes = BacklogChanges(from: previous, to: latest)
             guard !changes.changeNothing(of: previous) else { return }
-            let call = BacklogCall.change(project: project, changes: changes)
-            await HostStorageCalls.change(call, call.method, on: client, failed: failed)
+            let call = BacklogCall.change(project: project, changes: changes.renumbered(numbers.renumbered(project)))
+            let answer = await HostStorageCalls.change(
+                call,
+                call.method,
+                answer: BacklogChangeAnswer.self,
+                on: client,
+                failed: failed
+            )
+            numbers.add(answer?.renumbered ?? [], project: project)
         }
     }
 
     package func load(project: String) async -> Backlog {
         await outbox.flush()
         let call = BacklogCall.load(project: project)
-        return await HostStorageCalls.load(call, call.method, as: Backlog.self, on: client, failed: failed) ?? Backlog()
+        let backlog =
+            await HostStorageCalls.load(call, call.method, as: Backlog.self, on: client, failed: failed) ?? Backlog()
+        numbers.loaded(backlog, project: project)
+        return backlog
     }
 
     package func keep(_ backlog: Backlog, project: String, previous: Backlog) {
+        numbers.keep(from: previous, project: project)
         outbox.keep(backlog, key: project, previous: previous)
     }
 
@@ -45,6 +71,41 @@ package struct HostBacklogStorage: BacklogStorage {
 
     package func changes() -> AsyncStream<String?> {
         HostStorageCalls.changes(of: .backlog, on: client)
+    }
+
+    /// The numbers the host gave tasks of each project.
+    private final class NumbersByProject: Sendable {
+        private let projects = Mutex<[String: Numbers]>([:])
+
+        /// The number each task of `project` has on the host, by the number the caller gave it.
+        func renumbered(_ project: String) -> [Int: Int] {
+            projects.withLock { $0[project]?.renumbered ?? [:] }
+        }
+
+        /// Takes the numbers the host gave tasks of `project` in place of the ones it was sent.
+        func add(_ renumbered: [BacklogChangeAnswer.Renumbering], project: String) {
+            guard !renumbered.isEmpty else { return }
+            projects.withLock { projects in
+                // An added task goes out under the caller's own number: the host has not numbered it before.
+                for change in renumbered { projects[project, default: Numbers()].renumbered[change.from] = change.to }
+            }
+        }
+
+        /// Notes a backlog of `project` the caller loaded: in the host's numbers.
+        func loaded(_ backlog: Backlog, project: String) {
+            projects.withLock { projects in
+                guard projects[project] != nil else { return }
+                projects[project]?.loaded = backlog
+            }
+        }
+
+        /// Forgets the numbers of `project` once the caller changes a backlog it loaded since: it took the host's.
+        func keep(from previous: Backlog, project: String) {
+            projects.withLock { projects in
+                guard let loaded = projects[project]?.loaded, loaded == previous else { return }
+                projects[project] = nil
+            }
+        }
     }
 }
 
@@ -181,17 +242,34 @@ enum HostStorageCalls {
     }
 
     /// Sends a change: once, as its `requestKey` makes it, and to its end, as a change is never cancelled.
+    ///
+    /// - Returns: True when the host made the change; false when the call failed, which `failed` is told.
+    @discardableResult
     static func change<Call: Codable & Sendable>(
         _ call: Call,
         _ method: String,
         on client: HostClient,
         failed: @escaping CallFailure
-    ) async {
+    ) async -> Bool {
+        await change(call, method, answer: Empty.self, on: client, failed: failed) != nil
+    }
+
+    /// Sends a change, as ``change(_:_:on:failed:)`` does, and reads what the host answers to it.
+    ///
+    /// - Returns: The answer; `nil` when the call failed, which `failed` is told.
+    static func change<Call: Codable & Sendable, Answer: Codable & Sendable>(
+        _ call: Call,
+        _ method: String,
+        answer: Answer.Type,
+        on client: HostClient,
+        failed: @escaping CallFailure
+    ) async -> Answer? {
         await Task {
             do throws(HostError) {
-                _ = try await client.call(RPCMethod<Call, Empty>(method, changesState: true), call)
+                return try await client.call(RPCMethod<Call, Answer>(method, changesState: true), call)
             } catch {
                 failed(method, error)
+                return nil
             }
         }.value
     }

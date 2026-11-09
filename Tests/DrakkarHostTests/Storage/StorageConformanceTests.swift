@@ -72,6 +72,43 @@ extension HostConformanceTests {
     }
 
     @Test(arguments: HostKind.allCases)
+    func aChangeOfATaskTheHostNumberedAnewReachesThatTask(kind: HostKind) async throws {
+        let host = kind.start()
+        let first = HostBacklogStorage(client: try await client("first", of: host), delay: .zero)
+        let second = HostBacklogStorage(client: try await client("second", of: host), delay: .zero)
+        var theirs = Backlog()
+        try theirs.add(title: "Theirs", at: Self.now)
+        first.keep(theirs, project: Self.project, previous: Backlog())
+        await first.flush()
+
+        // The second adds its task under the number the first took, then edits it before it reads the backlog.
+        var mine = Backlog()
+        try mine.add(title: "Mine", at: Self.now)
+        second.keep(mine, project: Self.project, previous: Backlog())
+        await second.flush()
+        var edited = mine
+        try edited.edit(1, title: "Mine, edited", body: "")
+        try edited.setLabel(.bug, of: 1)
+        second.keep(edited, project: Self.project, previous: mine)
+        await second.flush()
+
+        let kept = await second.load(project: Self.project)
+        #expect(kept.task(1)?.title == "Theirs")
+        #expect(kept.task(1)?.label == nil)
+        #expect(kept.task(2)?.title == "Mine, edited")
+        #expect(kept.task(2)?.label == .bug)
+
+        // Once it read the host's numbers, its changes go out under them.
+        var next = kept
+        try next.edit(1, title: "Theirs, edited", body: "")
+        second.keep(next, project: Self.project, previous: kept)
+        await second.flush()
+        let after = await first.load(project: Self.project)
+        #expect(after.tasks.map(\.title).sorted() == ["Mine, edited", "Theirs, edited"])
+        #expect(after.task(2)?.title == "Mine, edited")
+    }
+
+    @Test(arguments: HostKind.allCases)
     func twoClientsChangeNotesOfOneCopyAndBothChangesStay(kind: HostKind) async throws {
         let host = kind.start()
         let first = HostReviewNotesStore(client: try await client("first", of: host), delay: .zero)

@@ -1,5 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
+import Synchronization
 
 #if canImport(FoundationEssentials)
     import FoundationEssentials
@@ -52,10 +53,15 @@ struct BacklogService: CallService {
         case .load(let project):
             return .streamed(await files.content(of: project).backlog)
         case .change(let project, let changes):
-            await files.change(project) { file in BacklogFile(root: project, backlog: changes.applied(to: file.backlog))
+            let renumbered = Mutex<[Int: Int]>([:])
+            await files.change(project) { file in
+                let applied = changes.applied(to: file.backlog)
+                renumbered.withLock { $0 = applied.renumbered }
+                return BacklogFile(root: project, backlog: applied.backlog)
             }
             call.changed(.backlog, key: project, naming: true)
-            return .value(Empty())
+            let numbers = renumbered.withLock { $0 }.sorted { $0.key < $1.key }
+            return .value(BacklogChangeAnswer(renumbered: numbers.map { .init(from: $0.key, to: $0.value) }))
         }
     }
 }
