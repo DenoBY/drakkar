@@ -1035,6 +1035,30 @@ struct WorktreeManagerTests {
         #expect(FileManager.default.fileExists(atPath: created.workspace.path.path()))
     }
 
+    @Test("A setup whose machine did not say how it went did not start: no copy failure, the agent waits for it")
+    func setupUnanswered() async throws {
+        var project = try await project()
+        project.preferences.setupCommand = "true"
+        let disk = manager.disk
+        let unanswered = GitWorktreeManager(
+            git: TempRepository.client,
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            maker: disk,
+            scripts: UnansweredScripts(inner: disk),
+            remover: disk
+        )
+        let created = try await unanswered.create(
+            WorkspaceOptions(),
+            in: project.url,
+            layout: project.layout,
+            preferences: project.preferences,
+            progress: nil
+        )
+        #expect(created.setup == .couldNotStart(reason: "Its machine did not say how it went."))
+        #expect(created.failedCopies.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: created.workspace.path.path()))
+    }
+
     @Test("Cancelling during setup stops the command with its process group and still returns the workspace")
     func setupCancelled() async throws {
         var project = try await project()
@@ -1357,5 +1381,30 @@ private final class EndlessSetupRunner: ProcessRunner {
         }
         started.withLock { $0 = true }
         return stream
+    }
+}
+
+/// Scripts of a machine whose answer to a run was cut: the rest is `inner`'s.
+private struct UnansweredScripts: WorkspaceScripts {
+    let inner: any WorkspaceScripts
+
+    func run(_ request: ScriptRequest, started: @escaping @Sendable (String) -> Void) async throws -> RanScript? {
+        throw WorktreeError.unanswered(mayHaveRun: true)
+    }
+
+    func readyTeardown(_ request: ScriptRequest, workspaceName: String) async throws -> ReadiedTeardown {
+        try await inner.readyTeardown(request, workspaceName: workspaceName)
+    }
+
+    func runReadied(_ teardown: TrashedWorktree.Teardown, in folder: URL, limit: Duration?) async throws -> RanScript {
+        try await inner.runReadied(teardown, in: folder, limit: limit)
+    }
+
+    func holdsCopiedDrakkarFolder(_ workspace: URL) async throws -> Bool {
+        try await inner.holdsCopiedDrakkarFolder(workspace)
+    }
+
+    func removeCopiedDrakkarFolder(in folder: URL) async throws {
+        try await inner.removeCopiedDrakkarFolder(in: folder)
     }
 }

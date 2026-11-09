@@ -147,8 +147,9 @@ package struct GitWorktreeManager: WorktreeManager {
             created.setup = ran?.outcome
             created.setupRun = ran?.run
         } catch {
-            // Nothing is run with settings nobody could read.
-            created.failedCopies.append(FailedCopy(path: WorkspaceConfig.relativePath, reason: Self.reason(error)))
+            // The machine was not asked, or did not say how it went: a setup that did not start, which the agent waits
+            // for as for a failed one.
+            created.setup = .couldNotStart(reason: Self.reason(error))
         }
         return created
     }
@@ -275,7 +276,7 @@ package struct GitWorktreeManager: WorktreeManager {
         }
     }
 
-    /// Returns the text a removal notice shows for a failed step.
+    /// Returns the text a removal notice shows for a failed step, and a setup that did not start for why.
     static func reason(_ error: any Error) -> String {
         switch error {
         case GitError.commandFailed(_, _, let message, _):
@@ -284,6 +285,10 @@ package struct GitWorktreeManager: WorktreeManager {
             "git is not installed"
         case let error as WorktreeEntryError:
             String(describing: error)
+        case WorktreeError.unanswered(mayHaveRun: false):
+            "Not connected to its machine."
+        case WorktreeError.unanswered(mayHaveRun: true):
+            "Its machine did not say how it went."
         default:
             error.localizedDescription
         }

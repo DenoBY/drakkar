@@ -14,8 +14,13 @@ extension HostWorkspaceMaker: WorkspaceScripts {
     package func run(_ request: ScriptRequest, started: @escaping @Sendable (String) -> Void) async throws
         -> RanScript?
     {
-        try await script(.runScript(request: request), id: request.id) { event in
-            if case .started(let command) = event { started(command) }
+        do {
+            return try await script(.runScript(request: request), id: request.id) { event in
+                if case .started(let command) = event { started(command) }
+            }
+        } catch let error as HostError {
+            // Not reached, or no outcome: as ``WorkspaceScripts`` throws for a machine that cannot be asked.
+            throw WorktreeError.host(error)
         }
     }
 
