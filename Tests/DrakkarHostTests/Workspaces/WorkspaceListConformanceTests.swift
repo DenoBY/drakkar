@@ -37,7 +37,11 @@ extension HostSuites.HostConformanceTests {
             #expect(after.entries.map(\.worktree.path.lastPathComponent).contains("by-hand"))
 
             try await fixture.git("worktree", "remove", folder.path(percentEncoded: false))
-            let removed = try await Self.next(from: &deliveries)
+            // Read in the middle of the removal, the worktree may first show without its folder: changed.
+            var removed = try await Self.next(from: &deliveries)
+            while removed?.kind == WorkspaceListEvent.Kind.changed.rawValue {
+                removed = try await Self.next(from: &deliveries)
+            }
             #expect(removed?.kind == WorkspaceListEvent.Kind.removed.rawValue)
             #expect(removed?.told.workspace.lastPathComponent == "by-hand")
         }
