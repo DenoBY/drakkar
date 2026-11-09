@@ -84,8 +84,8 @@ package struct HostFolder: Sendable {
     /// The folder of the binaries, `bin/<build>/drakkar-host`; not created here, the Mac installs into it.
     package var binFolder: String { path + "/bin" }
 
-    /// The longest socket path: `sun_path` holds 108 bytes with the closing zero.
-    static let socketPathLimit = 107
+    /// The longest socket path: SwiftNIO takes 103 bytes on every system, below the 107 of Linux's `sun_path`.
+    static let socketPathLimit = 103
     /// The longest socket name in the run folder, a session's: `sessions/<36-character id>.sock`.
     static let longestSocketName = "sessions/".utf8.count + SessionID.maximumLength + ".sock".utf8.count
 

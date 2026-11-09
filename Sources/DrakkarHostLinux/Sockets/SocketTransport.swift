@@ -84,7 +84,7 @@ package final class UnixSocketServer: Sendable {
     /// - Returns: The server.
     /// - Throws: `UnixSocketError.failed` when the socket cannot be bound.
     package static func listen(at path: String) async throws(UnixSocketError) -> UnixSocketServer {
-        guard path.utf8.count < 108 else { throw .tooLong }
+        guard path.utf8.count <= HostFolder.socketPathLimit else { throw .tooLong }
         let (connections, accepted) = AsyncStream.makeStream(of: SocketTransport.self)
         let channel: any Channel
         do {

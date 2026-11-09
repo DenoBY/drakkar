@@ -14,7 +14,7 @@ struct FreshHome: Sendable {
 
     init(on machine: LinuxMachine) {
         self.machine = machine
-        path = "/tmp/dkh-" + UUID().uuidString.prefix(8).lowercased()
+        path = "/tmp/dh-" + UUID().uuidString.prefix(8).lowercased()
     }
 
     /// The home at `path`, which already exists.

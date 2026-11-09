@@ -159,7 +159,7 @@ enum LinuxFixture {
                 return (ProcessInfo.processInfo.environment["CI"] == nil ? .unavailable(reason) : .failed(reason), {})
             }
             // Short: the daemon's sockets live in the home only while their paths fit a socket address.
-            let home = URL(filePath: "/tmp/dkh-" + UUID().uuidString.prefix(8).lowercased())
+            let home = URL(filePath: "/tmp/dh-" + UUID().uuidString.prefix(8).lowercased())
             do {
                 let state = home.appending(path: ".drakkar-host/state")
                 try FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
