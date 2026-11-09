@@ -119,6 +119,7 @@ jobs:
           DRAKKAR_HOST_BINARIES=$binaries Scripts/package_app.sh release
           codesign --verify --strict build/Drakkar.app
           plutil -lint build/Drakkar.app/Contents/Info.plist
+          test -x build/Drakkar.app/Contents/MacOS/drakkar-remote
           test -f build/Drakkar.app/Contents/Resources/Drakkar.icns
           test -f build/Drakkar.app/Contents/Resources/Licenses/GhosttyKit/NOTICE.txt
           [ "$binaries" = none ] || test -f build/Drakkar.app/Contents/Resources/drakkar-host-x86_64.xz

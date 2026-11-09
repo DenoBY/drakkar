@@ -1,5 +1,5 @@
 #!/bin/sh
-# Assembles build/Drakkar.app from the SwiftPM build: binary, Ghostty
+# Assembles build/Drakkar.app from the SwiftPM build: binary, drakkar-remote, Ghostty
 # resources, icon, drakkar-host for servers, Info.plist, signature.
 # Usage: Scripts/package_app.sh [debug|release]  (VERSION=0.1.0 to stamp)
 #        APP_PATH=build/Other.app APP_NAME="Drakkar Other" for a bundle beside the everyday one
@@ -26,11 +26,14 @@ APP_NAME=${APP_NAME:-Drakkar}
 
 Scripts/build_ghosttykit.sh
 swift build -c "$CONFIG" --product Drakkar
+swift build -c "$CONFIG" --product drakkar-remote
 BIN=$(swift build -c "$CONFIG" --show-bin-path)
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN/Drakkar" "$APP/Contents/MacOS/Drakkar"
+# The command a surface of a server's terminal runs to attach to its session through the app.
+cp "$BIN/drakkar-remote" "$APP/Contents/MacOS/drakkar-remote"
 # libghostty finds terminfo next to its resources folder.
 cp -R Vendor/ghostty-resources/ghostty Vendor/ghostty-resources/terminfo "$APP/Contents/Resources/"
 # Fonts from Resources/Fonts (OFL texts included); third-party licences next to them,
@@ -119,5 +122,7 @@ if [ -z "${SIGN_IDENTITY:-}" ]; then
         sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) "Apple Development: .*$/\1/p' | head -n 1)
     SIGN_IDENTITY=${SIGN_IDENTITY:--}
 fi
+# A helper in Contents/MacOS is signed on its own before the bundle, whose signature seals it.
+codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP/Contents/MacOS/drakkar-remote"
 codesign --force --sign "$SIGN_IDENTITY" --timestamp=none "$APP"
 echo "Built $APP ($BUILD, $CONFIG)"
