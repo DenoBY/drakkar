@@ -15,17 +15,20 @@ extension LocalHost {
     ///   - storage: Where it keeps the projects' data; by default only while the test runs.
     ///   - hooks: Hands a hook server's hooks to the engine, as the app's composition root does; `nil` leaves the
     ///     engine without hooks.
+    ///   - terminals: The terminals in place of this Mac's, such as a server's sessions; `nil` keeps this Mac's.
     /// - Returns: The host, for an ``AppStore`` or a ``MachineStore``.
     static func inProcess(
         processes: any ProcessRunner = SystemProcessRunner(),
         trash: @escaping DarwinPlatform.Trash = { _ in throw CocoaError(.featureUnsupported) },
         storage: HostStorage = .inMemory,
-        hooks: EngineHookRelay? = nil
+        hooks: EngineHookRelay? = nil,
+        terminals: (any HostTerminals)? = nil
     ) -> LocalHost {
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test")
+        let darwin = DarwinPlatform(processes: processes, trash: trash)
         let engine = HostEngine(
             identity: identity,
-            platform: DarwinPlatform(processes: processes, trash: trash),
+            platform: terminals.map { TerminalsInPlace(base: darwin, terminals: $0) as any HostPlatform } ?? darwin,
             storage: storage,
             claude: ClaudeFolders(
                 root: FileManager.default.temporaryDirectory.appending(path: "no-claude-\(UUID().uuidString)")
@@ -39,6 +42,30 @@ extension LocalHost {
             connect: { await engine.connectInMemory() }
         )
     }
+}
+
+/// The macOS platform with other terminals in place of its own.
+private struct TerminalsInPlace: HostPlatform {
+    let base: DarwinPlatform
+    let terminals: any HostTerminals
+
+    var system: HostSystem { base.system }
+    var log: any HostLog { base.log }
+    var processes: any ProcessRunner { base.processes }
+    var watcher: (any FolderWatcher)? { base.watcher }
+    var shell: String { base.shell }
+    var follower: any FileFollower { base.follower }
+    var sha256: SHA256Source { base.sha256 }
+    var processTable: any ProcessTable { base.processTable }
+    func processStart(of pid: Int32) -> ProcessStart { base.processStart(of: pid) }
+    func creationDate(ofPath path: String) -> Date? { base.creationDate(ofPath: path) }
+    func trash(_ item: URL) throws { try base.trash(item) }
+    func folderName(ofRealPath realPath: String) -> String { base.folderName(ofRealPath: realPath) }
+    func copy(_ source: String, to destination: String, event: (FileCopyEvent) -> FileCopyStep) -> Int32? {
+        base.copy(source, to: destination, event: event)
+    }
+    func excludeFromBackup(_ folder: URL) throws { try base.excludeFromBackup(folder) }
+    func runningPrograms() -> Set<String>? { base.runningPrograms() }
 }
 
 /// Hands a hook server's hooks to the engine of an in-process host made after the server, keeping every event the

@@ -1036,6 +1036,7 @@ struct Harness {
     ///   - backlog: Keeps the backlogs; none by default, so they live only in memory.
     ///   - supportFolder: Drakkar's data folder; none by default.
     ///   - automations: Automations, connections and the Inbox; none by default.
+    ///   - terminals: The terminals of this Mac's host; the surface runs the program itself by default.
     init(
         repository: FakeRepository = FakeRepository(),
         root: URL? = nil,
@@ -1053,7 +1054,8 @@ struct Harness {
         probe: (any ServerProbe)? = nil,
         backlog: (any BacklogStorage)? = nil,
         supportFolder: URL? = nil,
-        automations: AutomationServices? = nil
+        automations: AutomationServices? = nil,
+        terminals: (any HostTerminals)? = nil
     ) {
         self.root = root ?? URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
         files.add(self.root, .folder)
@@ -1103,7 +1105,7 @@ struct Harness {
                 createFolder: { files.add($0, .folder) },
                 automations: automations
             ),
-            thisMac: .inProcess(hooks: hooks)
+            thisMac: .inProcess(hooks: hooks, terminals: terminals)
         )
         // A shell serves as soon as it is found to listen; the tests of the wait before that set it.
         store.serverSettle = .zero

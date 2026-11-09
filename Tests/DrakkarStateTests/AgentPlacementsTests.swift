@@ -1,6 +1,8 @@
+import DrakkarHost
 import DrakkarModel
 import DrakkarProtocol
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarState
@@ -33,5 +35,63 @@ struct AgentPlacementsTests {
         let pane = try #require(harness.store.scratch.pane)
         #expect(harness.store.agentPlacement(of: pane) == AgentPlacement(agentID: agentID, workspace: nil))
         #expect(engine.workspace(ofAgent: agentID) == nil)
+    }
+}
+
+/// Terminals of a server: every open is a session, answered once ``release()`` lets it go.
+private final class HeldSessions: HostTerminals, Sendable {
+    let opened = Mutex(0)
+    let closed = Mutex<[TerminalSessionID]>([])
+    private let gate = AsyncStream<Void>.makeStream()
+
+    func release() {
+        gate.continuation.finish()
+    }
+
+    func open(_ params: TerminalOpenParams) async throws(HostError) -> TerminalLaunch {
+        opened.withLock { $0 += 1 }
+        for await _ in gate.stream {}
+        return .session(TerminalSessionID(rawValue: "s-1"))
+    }
+
+    func attach(_ params: TerminalAttachParams, input: InboundStream) async throws(HostError) -> any TerminalFeed {
+        throw .notFound
+    }
+
+    func resize(_ params: TerminalResizeParams) async throws(HostError) {}
+
+    func close(_ session: TerminalSessionID) async throws(HostError) {
+        closed.withLock { $0.append(session) }
+    }
+
+    func list() async -> [TerminalSessionInfo] { [] }
+
+    func signal(_ params: TerminalSignalParams) async throws(HostError) {}
+
+    func foreground(of session: TerminalSessionID) async throws(HostError) -> TerminalForeground {
+        throw .notFound
+    }
+
+    func paste(_ bytes: [UInt8], named name: String, into session: TerminalSessionID) async throws(HostError)
+        -> String
+    {
+        throw .notFound
+    }
+}
+
+@Suite("A session an agent's start made that no pane takes")
+@MainActor
+struct DiscardedSessionTests {
+    @Test("The pane closed while its agent started: the session its start made is ended")
+    func paneClosed() async throws {
+        let terminals = HeldSessions()
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]), terminals: terminals)
+        let project = await harness.open()
+        project.open(project.workspaces[0])
+        let tab = try #require(project.tab(for: project.workspaces[0]))
+        #expect(await eventually { terminals.opened.withLock { $0 } == 1 })
+        project.removeTab(tab)
+        terminals.release()
+        #expect(await eventually { terminals.closed.withLock { $0 } == [TerminalSessionID(rawValue: "s-1")] })
     }
 }

@@ -228,11 +228,16 @@ extension AppStore {
         // Re-check after await: the pane may have been closed, or its agent started again, meanwhile.
         guard runningAgent(pane.agentID) != nil else {
             agentPlacements.forgetAgain(pane.agentID)
+            closeDiscarded(opened)
             return
         }
-        guard pane.agentStartAttempt == attempt else { return }
+        guard pane.agentStartAttempt == attempt else {
+            closeDiscarded(opened)
+            return
+        }
         // A server's session needs an attaching surface, which a pane of this Mac does not make yet.
         guard case .direct(let direct) = opened, let commandLine = direct.commandLine else {
+            closeDiscarded(opened)
             cannotLaunchAgent(in: pane, start: start)
             return
         }
@@ -245,6 +250,19 @@ extension AppStore {
     }
 
     private static let agentStartLog = Logger(subsystem: "dev.drakkar", category: "agents")
+
+    /// Ends the session a start no pane takes made: nothing would ever attach to it, and its agent would run on.
+    private func closeDiscarded(_ opened: TerminalLaunch) {
+        guard case .session(let session) = opened else { return }
+        let client = machines.thisMac.client
+        Task {
+            do {
+                _ = try await client.call(.terminalClose, TerminalCloseParams(sessionId: session))
+            } catch {
+                Self.agentStartLog.error("The host did not end a session no pane took: \(String(describing: error))")
+            }
+        }
+    }
 
     /// Marks the pane whose agent has no way to start: Restart runs `start` once there is one.
     private func cannotLaunchAgent(in pane: PaneModel, start: AgentStart) {
