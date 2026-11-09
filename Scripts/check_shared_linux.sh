@@ -5,15 +5,23 @@
 # Linux build sees an `import Foundation` or an API FoundationEssentials lacks, since on macOS they compile
 # against Foundation. Scripts/build_host.sh checks the release drakkar-host the same way.
 #
-# Runs on Linux with the Static Linux SDK of the toolchain's version installed: CI's linux job, or locally
-#   docker run --rm -v "$PWD":/src -w /src swift:<version>-noble sh -c \
-#     'swift sdk install <static-sdk-url> --checksum <sha256> && Scripts/check_shared_linux.sh'
+# Runs on Linux with the Static Linux SDK of the toolchain's version installed, as a user other than root whom the
+# password database knows, under an init that reaps: CI's linux job, or locally on a copy of the checkout in a volume
+# that user owns (Package.swift Package.resolved Sources Tests Scripts, the gnu libghostty-vt in .build/ghostty-vt)
+#   docker run --rm --init --user ubuntu -e HOME=/work/home -v <volume>:/work -w /work/src swift:<version>-noble \
+#     sh -c 'swift sdk install <static-sdk-url> --checksum <sha256> && Scripts/check_shared_linux.sh'
 # On Linux the manifest leaves out the app, so no Vendor or GhosttyKit is needed.
 set -eu
 cd "$(dirname "$0")/.."
 
 if [ "$(uname -s)" != Linux ]; then
     echo "Linux only: on macOS the shared modules build with the app." >&2
+    exit 2
+fi
+# Root passes every permission the tests of permissions expect refused, and git run by root replaces /dev/null;
+# ssh-keygen and ssh refuse a user the password database does not know.
+if [ "$(id -u)" = 0 ] || ! getent passwd "$(id -u)" >/dev/null; then
+    echo "Run as a user other than root whom /etc/passwd knows (docker run --user ubuntu)." >&2
     exit 2
 fi
 
