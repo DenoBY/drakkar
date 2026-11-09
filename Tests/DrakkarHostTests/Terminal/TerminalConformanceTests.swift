@@ -275,6 +275,26 @@ extension HostSuites {
                 })
             }
         }
+
+        @Test(arguments: HostKind.runningSessions)
+        func slowClientOfAProgramThatFloodsAndEndsSeesItsLastOutput(kind: HostKind) async throws {
+            let client = try await connectedClient(of: try kind.start())
+            let id = try await open(
+                ["sh", "-c", "read line; seq 1 200000; sleep 0.3; printf 'bye-%s\\n' 42"],
+                on: client
+            )
+            let screen = try await TerminalScreen.attach(id, resume: nil, size: Self.size, on: client)
+            #expect(await eventually { screen.snapshots == 1 })
+            // A client that stops reading: its queue in the daemon drops for the last time a second after the flood,
+            // when the program has ended and its session can take no snapshot.
+            screen.stopReading()
+            try screen.type("\r")
+            try await Task.sleep(for: .seconds(3))
+            screen.readAgain()
+            #expect(await eventually(looks: 600, every: .milliseconds(100)) { screen.ended })
+            #expect(screen.snapshots >= 2, "no snapshot after the drop")
+            #expect(screen.text.contains("bye-42"))
+        }
     }
 }
 
@@ -291,8 +311,12 @@ final class TerminalScreen: Sendable {
         self.input = input
         reading = Task {
             do {
-                for try await chunk in stream {
+                for try await chunk in stream.confirmedWhenProcessed {
+                    while seen.held.withLock({ $0 }) {
+                        try await Task.sleep(for: .milliseconds(10))
+                    }
                     seen.take(chunk)
+                    await stream.processed(chunk)
                 }
             } catch {}
             seen.finish()
@@ -329,6 +353,16 @@ final class TerminalScreen: Sendable {
     /// The bytes of output that came, snapshots included.
     var received: Int { seen.state.withLock { $0.bytes.count } }
 
+    /// Stops reading: the host's window for the screen fills, and its queue falls behind.
+    func stopReading() {
+        seen.held.withLock { $0 = true }
+    }
+
+    /// Reads again what came meanwhile and what comes.
+    func readAgain() {
+        seen.held.withLock { $0 = false }
+    }
+
     func type(_ text: String) throws {
         let bytes = Array(text.utf8)
         let offset = typed.withLock { offset in
@@ -353,6 +387,8 @@ private final class Seen: Sendable {
     }
 
     let state = Mutex(State())
+    /// Whether the screen holds the chunk it took, unconfirmed, as a client that stopped reading does.
+    let held = Mutex(false)
 
     func take(_ chunk: DataChunk) {
         state.withLock { seen in

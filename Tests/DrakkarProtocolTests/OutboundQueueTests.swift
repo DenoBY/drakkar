@@ -135,6 +135,92 @@ struct OutboundQueueTests {
         #expect(drain(&queue, &window) == [.data(chunk(1, 0, flags: .end))])
     }
 
+    @Test func lastScreenGoesToAClientOnlyAfterADrop() {
+        var queue = OutboundQueue()
+        var window = AdaptiveWindow()
+        queue.open(1, policy: .dropsWhenLagging)
+        queue.enqueue(.data(chunk(1, 10)), at: .zero)
+        queue.enqueue(.data(chunk(1, 5, epoch: 1, flags: [.snapshot, .lastScreen])), at: .zero)
+        queue.enqueue(.data(chunk(1, 0, flags: .end)), at: .zero)
+        #expect(drain(&queue, &window) == [.data(chunk(1, 10)), .data(chunk(1, 0, flags: .end))])
+    }
+
+    @Test func dropBeforeTheEndSendsTheLastScreenThenTheEndInItsEpoch() {
+        var queue = OutboundQueue()
+        var window = AdaptiveWindow()
+        queue.open(1, policy: .dropsWhenLagging)
+        for _ in 0..<4 {
+            queue.enqueue(.data(chunk(1, 32 * 1024)), at: .zero)
+        }
+        queue.enqueue(.data(chunk(1, 5, epoch: 1, flags: [.snapshot, .lastScreen])), at: .zero)
+        queue.enqueue(.data(chunk(1, 6, epoch: 1, flags: [.snapshot, .lastScreen])), at: .zero)
+        queue.enqueue(.data(chunk(1, 0, flags: .end)), at: .zero)
+        // The queue answers the drop itself: the program is gone, nobody would send a snapshot.
+        #expect(queue.dropLagging(windowSize: 64 * 1024, at: .zero).isEmpty)
+        #expect(
+            drain(&queue, &window) == [
+                .data(chunk(1, 5, epoch: 1, flags: .snapshot)), .data(chunk(1, 6, epoch: 1, flags: .snapshot)),
+                .data(chunk(1, 0, epoch: 1, flags: .end)),
+            ]
+        )
+    }
+
+    @Test func lastScreenAfterADropIsTheSnapshotItWaitsFor() {
+        var queue = OutboundQueue()
+        var window = AdaptiveWindow()
+        queue.open(1, policy: .dropsWhenLagging)
+        for _ in 0..<4 {
+            queue.enqueue(.data(chunk(1, 32 * 1024)), at: .zero)
+        }
+        #expect(queue.dropLagging(windowSize: 64 * 1024, at: .zero) == [1])
+        queue.enqueue(.data(chunk(1, 5, epoch: 2, flags: [.snapshot, .lastScreen])), at: .zero)
+        queue.enqueue(.data(chunk(1, 6, epoch: 2, flags: [.snapshot, .lastScreen])), at: .zero)
+        queue.enqueue(.data(chunk(1, 0, flags: .end)), at: .zero)
+        #expect(
+            drain(&queue, &window) == [
+                .data(chunk(1, 5, epoch: 2, flags: .snapshot)), .data(chunk(1, 6, epoch: 2, flags: .snapshot)),
+                .data(chunk(1, 0, epoch: 2, flags: .end)),
+            ]
+        )
+    }
+
+    @Test func relayGetsTheLastScreenAsItIs() {
+        var queue = OutboundQueue()
+        var window = AdaptiveWindow()
+        queue.open(1, policy: .dropsWhenLaggingToRelay)
+        let screen = chunk(1, 5, epoch: 1, flags: [.snapshot, .lastScreen])
+        queue.enqueue(.data(chunk(1, 10)), at: .zero)
+        queue.enqueue(.data(screen), at: .zero)
+        queue.enqueue(.data(chunk(1, 0, flags: .end)), at: .zero)
+        #expect(drain(&queue, &window) == [.data(chunk(1, 10)), .data(screen), .data(chunk(1, 0, flags: .end))])
+    }
+
+    @Test func relayWhoseDataDropsGetsTheLastScreenAsASnapshot() {
+        var queue = OutboundQueue()
+        var window = AdaptiveWindow()
+        queue.open(1, policy: .dropsWhenLaggingToRelay)
+        for _ in 0..<4 {
+            queue.enqueue(.data(chunk(1, 32 * 1024)), at: .zero)
+        }
+        queue.enqueue(.data(chunk(1, 5, epoch: 1, flags: [.snapshot, .lastScreen])), at: .zero)
+        queue.enqueue(.data(chunk(1, 0, flags: .end)), at: .zero)
+        #expect(queue.dropLagging(windowSize: 64 * 1024, at: .zero).isEmpty)
+        #expect(
+            drain(&queue, &window) == [
+                .data(chunk(1, 5, epoch: 1, flags: .snapshot)), .data(chunk(1, 0, epoch: 1, flags: .end)),
+            ]
+        )
+    }
+
+    @Test func endAndLastScreenAloneAreNotLagging() {
+        var queue = OutboundQueue(lagAge: .seconds(1))
+        queue.open(1, policy: .dropsWhenLaggingToRelay)
+        queue.enqueue(.data(chunk(1, 5, epoch: 1, flags: [.snapshot, .lastScreen])), at: .zero)
+        queue.enqueue(.data(chunk(1, 0, flags: .end)), at: .zero)
+        // Nothing would be lost: they wait for credits, however long.
+        #expect(queue.dropLagging(windowSize: 64 * 1024, at: .seconds(5)).isEmpty)
+    }
+
     @Test func forgottenStreamSendsNothing() {
         var queue = OutboundQueue()
         var window = AdaptiveWindow()

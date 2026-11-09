@@ -7,6 +7,9 @@ import DrakkarProtocol
 /// only the bytes it missed. Otherwise it gets a snapshot of a new epoch, taken where the stream is between
 /// sequences, then the live stream from the snapshot's offset. A client whose stream fell behind (its queue
 /// dropped for a slow connection) gets a snapshot of a new epoch the same way.
+///
+/// When the program ends, each stream gets the last screen before its `end`: a queue that drops the stream's DATA
+/// after that, here or in the daemon, sends the screen in its place, since nobody is left to take a snapshot.
 actor TerminalSession {
     private struct Attachment {
         let connection: FrameConnection
@@ -90,8 +93,22 @@ actor TerminalSession {
     func end() {
         ended = true
         writer.finish()
+        // No more output comes to reach ground: whoever waits for a snapshot gets it as the terminal is.
+        takeAwaitedSnapshots()
+        lastEpoch += 1
+        let screen = attachments.isEmpty ? [] : Self.pieces(of: terminal.snapshot(.screen))
         for attachment in attachments.values {
             attachment.input?.cancel()
+            for piece in screen {
+                let chunk = DataChunk(
+                    stream: attachment.stream,
+                    epoch: lastEpoch,
+                    offset: ring.end,
+                    flags: [.snapshot, .lastScreen],
+                    bytes: piece
+                )
+                guard (try? attachment.connection.send(chunk)) != nil else { break }
+            }
             try? attachment.connection.send(
                 DataChunk(stream: attachment.stream, epoch: attachment.epoch, offset: ring.end, flags: .end, bytes: [])
             )
@@ -110,7 +127,8 @@ actor TerminalSession {
         resize(params.size)
         let stream = nextStream
         nextStream += 1
-        await connection.open(stream, policy: .dropsWhenLagging)
+        // The daemon passes the stream on: the last screen goes to it, held for clients whose queue drops.
+        await connection.open(stream, policy: .dropsWhenLaggingToRelay)
         let key = AttachmentKey(connection: ObjectIdentifier(connection), stream: stream)
         if let resume = params.resume, resume.epoch > 0, resume.epoch <= lastEpoch,
             let missed = ring.bytes(from: resume.offset)
