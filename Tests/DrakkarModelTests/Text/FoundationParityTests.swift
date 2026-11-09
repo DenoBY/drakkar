@@ -167,10 +167,12 @@ struct FoundationParityTests {
 
     @Test("An image's name is its file's name without the extension, as NSString gives it")
     func imageName() {
-        for path in ["/tmp/12.png", "12.png", "/a/b.c/12", "/a/.hidden", "/a/12.tar.gz", "/a/12."] {
+        for path in ["/tmp/12.png", "12.png", "/a/b.c/12", "/a/.hidden", "/a/12.tar.gz"] {
             let expected = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
             #expect(TranscriptParser.imageName(path) == expected, "\(path)")
         }
+        // The Mac's NSString keeps a trailing dot, Linux's Foundation drops it: the name is the Mac's on both.
+        #expect(TranscriptParser.imageName("/a/12.") == "12.")
     }
 
     @Test("One place after the point is what String(format: \"%.1f\") writes, for the token counts of a transcript")
