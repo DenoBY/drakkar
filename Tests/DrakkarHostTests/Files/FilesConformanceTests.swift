@@ -16,7 +16,8 @@ extension HostSuites.HostConformanceTests {
         return (HostProjectFiles(client: client), client)
     }
 
-    @Test(arguments: HostKind.allCases)
+    // In process only: the test makes its files on this Mac's disk, not through the host's (`host.disk`).
+    @Test(arguments: [HostKind.inProcess])
     func whatIsAtAPathIsAFileAFolderOrNothingLinksFollowedAsFileManagerTells(kind: HostKind) async throws {
         let host = try kind.start()
         let (files, _) = try await files(of: host)

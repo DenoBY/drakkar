@@ -18,7 +18,8 @@ extension HostSuites.HostConformanceTests {
         return root
     }
 
-    @Test(arguments: HostKind.allCases)
+    // In process only: the test makes its files on this Mac's disk, not through the host's (`host.disk`).
+    @Test(arguments: [HostKind.inProcess])
     func workspaceSettingsAreReadAndWrittenOnTheHost(kind: HostKind) async throws {
         let host = try kind.start()
         let client = client(of: host)

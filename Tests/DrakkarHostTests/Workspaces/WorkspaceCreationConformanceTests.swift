@@ -7,7 +7,8 @@ import Testing
 
 /// `workspace.*` creations: what every host does the same when a client makes workspaces on it.
 extension HostSuites.HostConformanceTests {
-    @Test(arguments: HostKind.allCases)
+    // In process only: the test makes its repository on this Mac's disk, not through the host's (`host.disk`).
+    @Test(arguments: [HostKind.inProcess])
     func workspacesAreMadeOnTheHost(kind: HostKind) async throws {
         try #require(TempRepository.gitAvailable)
         let host = try kind.start()
