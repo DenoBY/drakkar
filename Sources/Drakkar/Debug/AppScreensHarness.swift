@@ -44,7 +44,8 @@ import os
 /// settings-installing (Languages after Install in terminal on Java, with a `lsp.json` that changes
 /// Ruby's command). settings-git opens throwaway repositories named like `~/Projects` ones; nothing of the
 /// real support folder or projects is read or written. machines-* and settings-machines-*: the machine screens
-/// (``MachinesHarnessFixture``).
+/// (``MachinesHarnessFixture``); settings-automations-where*, settings-connections-sync*, settings-general-awake*:
+/// Settings with servers (``RemoteSettingsHarness``).
 @MainActor
 final class AppScreensHarness {
     private static let log = Logger(subsystem: "dev.drakkar", category: "app")
@@ -270,6 +271,7 @@ final class AppScreensHarness {
         await store.start(launchDirectory: nil)
         screens.start()
         makeMachines()
+        RemoteSettingsHarness.install(state, in: screens.settingsModel)
         if state.hasPrefix("settings") {
             await prepareSettings()
             showSettings()
@@ -561,6 +563,9 @@ final class AppScreensHarness {
             await AutomationsHarnessFixture.show(state: state, store: store, page: model.automationsPage) { label in
                 Task { await self.showRowMenu(label) }
             }
+            // The remote states pick their automation and menu over the sample's.
+            if let slug = RemoteSettingsHarness.selected(in: state) { model.automationsPage.select(slug: slug) }
+            if let menu = RemoteSettingsHarness.menu(in: state) { model.openMenu = menu }
         }
     }
 
