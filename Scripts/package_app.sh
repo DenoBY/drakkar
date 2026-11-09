@@ -53,7 +53,9 @@ if [ "$HOST_BINARIES" != none ]; then
     for arch in aarch64 x86_64; do
         binary=$HOST_BINARIES/drakkar-host-$arch
         # A binary of another build would be installed on every connect and never taken up.
-        if ! LC_ALL=C grep -qaF "$BUILD" "$binary"; then
+        # A substring match: a clean build also rejects the binary of its .dirty one.
+        if ! LC_ALL=C grep -qaF "$BUILD" "$binary" \
+            || { [ "${BUILD%.dirty}" = "$BUILD" ] && LC_ALL=C grep -qaF "$BUILD.dirty" "$binary"; }; then
             echo "$binary is not of the build $BUILD: Scripts/build_host.sh with DRAKKAR_HOST_BUILD=$BUILD makes it." >&2
             exit 1
         fi
