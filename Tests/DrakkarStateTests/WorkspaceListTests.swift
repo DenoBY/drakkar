@@ -14,15 +14,6 @@ struct WorkspaceListTests {
         project.copies.contains { PathKey.normalized($0.path) == PathKey.normalized(folder) }
     }
 
-    /// Looks every 20 ms, up to 10 s, until `condition` holds.
-    private func eventually(_ condition: () -> Bool) async -> Bool {
-        for _ in 0..<500 {
-            if condition() { return true }
-            try? await Task.sleep(for: .milliseconds(20))
-        }
-        return condition()
-    }
-
     @Test("A worktree added or removed in a terminal comes and goes: the host tells, the app watches nothing of it")
     func pastTheApp() async throws {
         // The app's own folder watching is a fake that tells nothing: only the host can.
