@@ -173,11 +173,12 @@ jobs:
       # swift:6.4.2-noble; the toolchain and the Static Linux SDK must be the same version.
       image: swift@sha256:bca121f6eb59fd80340d1296887b2698ed8f3eb9eca7d80c181f8af769dc7ee0
       # Not root, under whom the tests of permissions fail and git replaces /dev/null: the runner's user, who owns
-      # the workspace, with its entry of the runner's passwd, without which ssh-keygen and ssh refuse to run.
-      # --init reaps what the tests' processes leave behind.
+      # the workspace, with its entry of the runner's passwd, without which ssh-keygen and ssh refuse to run, and its
+      # home, where SwiftPM keeps the SDK whatever $HOME says. --init reaps what the tests' processes leave behind.
       options: --init --user 1001
       volumes:
         - /etc/passwd:/etc/passwd:ro
+        - /home/runner:/home/runner
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -209,11 +210,12 @@ jobs:
       version: ${{ steps.name.outputs.version }}
       build: ${{ steps.name.outputs.build }}
     container:
-      # swift:6.4.2-noble, its user and passwd as in shared-linux.
+      # swift:6.4.2-noble, its user, passwd and home as in shared-linux.
       image: swift@sha256:bca121f6eb59fd80340d1296887b2698ed8f3eb9eca7d80c181f8af769dc7ee0
       options: --init --user 1001
       volumes:
         - /etc/passwd:/etc/passwd:ro
+        - /home/runner:/home/runner
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:

@@ -6,9 +6,10 @@
 # against Foundation. Scripts/build_host.sh checks the release drakkar-host the same way.
 #
 # Runs on Linux with the Static Linux SDK of the toolchain's version installed, as a user other than root whom the
-# password database knows, under an init that reaps: CI's linux job, or locally on a copy of the checkout in a volume
-# that user owns (Package.swift Package.resolved Sources Tests Scripts, the gnu libghostty-vt in .build/ghostty-vt)
-#   docker run --rm --init --user ubuntu -e HOME=/work/home -v <volume>:/work -w /work/src swift:<version>-noble \
+# password database knows, with a home of its own, under an init that reaps: CI's linux jobs, or locally on a copy of
+# the checkout in a volume that user owns (Package.swift Package.resolved Sources Tests Scripts, the gnu
+# libghostty-vt in .build/ghostty-vt)
+#   docker run --rm --init --user ubuntu -v <volume>:/work -w /work/src swift:<version>-noble \
 #     sh -c 'swift sdk install <static-sdk-url> --checksum <sha256> && Scripts/check_shared_linux.sh'
 # On Linux the manifest leaves out the app, so no Vendor or GhosttyKit is needed.
 set -eu
@@ -19,9 +20,11 @@ if [ "$(uname -s)" != Linux ]; then
     exit 2
 fi
 # Root passes every permission the tests of permissions expect refused, and git run by root replaces /dev/null;
-# ssh-keygen and ssh refuse a user the password database does not know.
-if [ "$(id -u)" = 0 ] || ! getent passwd "$(id -u)" >/dev/null; then
-    echo "Run as a user other than root whom /etc/passwd knows (docker run --user ubuntu)." >&2
+# ssh-keygen and ssh refuse a user the password database does not know, and SwiftPM keeps its SDKs in the home that
+# database names, whatever $HOME says.
+home=$(getent passwd "$(id -u)" | cut -d: -f6)
+if [ "$(id -u)" = 0 ] || [ -z "$home" ] || [ ! -w "$home" ]; then
+    echo "Run as a user other than root whom /etc/passwd knows, with a home it can write (docker run --user ubuntu)." >&2
     exit 2
 fi
 
