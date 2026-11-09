@@ -410,9 +410,11 @@ extension HostSuites.HostDaemonTests {
             let post =
                 "curl -s -o /dev/null -H 'X-Drakkar-Token: \(endpoint.token)' -H 'X-Drakkar-Agent: pane-1' "
                 + "--data-binary @- http://127.0.0.1:\(endpoint.port)/hook"
-            // A tool's end with 16 MiB of output, long to parse. The permission goes once the tool's end is all in
-            // curl's pipe: read whole well before the permission, and read after it would the status be wrong. Curl
-            // streams it (`-T -`), with no `Expect: 100-continue`, which would hold the body back a second.
+            // A tool's end with 16 MiB of output, then a permission half a second after the tool's end is all in
+            // curl's pipe: the daemon reads both through its order, and the agent's status is the later hook's. Curl
+            // streams the large one (`-T -`), with no `Expect: 100-continue`, which would hold the body back a
+            // second. Which of two requests a moment apart is read first is `HookOrder`'s, checked on the engine
+            // (`hooksReadInOrder`): from outside, the moment the daemon has a body whole is not seen.
             let body = "\(home.path)/tool-end.json"
             let uploaded = "\(home.path)/uploaded"
             let toolEnd =
@@ -427,7 +429,7 @@ extension HostSuites.HostDaemonTests {
                 + #""tool_input":{"command":"ls"}}'"#
             let sent = try await home.run(
                 "{ cat '\(body)'; : > '\(uploaded)'; } | \(streamed) & "
-                    + "while [ ! -e '\(uploaded)' ]; do sleep 0.01; done; \(permission) | \(post); wait"
+                    + "while [ ! -e '\(uploaded)' ]; do sleep 0.01; done; sleep 0.5; \(permission) | \(post); wait"
             )
             #expect(sent.status == 0, "\(machine) \(sent.errors)")
             let client = home.client()
