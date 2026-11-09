@@ -35,20 +35,20 @@ enum DaemonLauncher {
 
     /// Moves a daemon of this build that runs outside its systemd unit under it, when the user's systemd answers.
     ///
-    /// Such a daemon started in the background before systemd did. The unit's daemon takes over by handover; meanwhile the
-    /// proxy goes on with the running one.
+    /// Such a daemon started in the background before systemd did. The unit's daemon takes over by handover.
     ///
     /// - Parameters:
     ///   - daemon: The running daemon's process.
     ///   - build: Its build, this binary's.
     ///   - folder: The host's folder, whose path the unit names.
     ///   - logger: Where what fails is told.
-    static func moveUnderSystemd(daemon: Int32, build: String, folder: HostFolder, logger: Logger) async {
+    /// - Returns: Whether the unit started, and its daemon takes over.
+    static func moveUnderSystemd(daemon: Int32, build: String, folder: HostFolder, logger: Logger) async -> Bool {
         guard !runsInUnit(daemon, build: build), let systemctl = Executables.find("systemctl"),
             await run([systemctl, "--user", "show-environment"], logger: nil)
-        else { return }
+        else { return false }
         logger.info("The daemon, process \(daemon), runs outside its systemd unit; the unit takes over.")
-        _ = await startUnit(systemctl: systemctl, build: build, folder: folder, logger: logger)
+        return await startUnit(systemctl: systemctl, build: build, folder: folder, logger: logger)
     }
 
     /// Whether the process runs in the unit of `build`, as its cgroup, `/proc/<pid>/cgroup`, tells.

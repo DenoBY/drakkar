@@ -43,7 +43,12 @@ package enum Proxy {
             return 1
         }
         if let daemon = await answering(socket, build: build) {
-            await DaemonLauncher.moveUnderSystemd(daemon: daemon, build: build, folder: folder, logger: logger)
+            // The client meets the unit's daemon, not the one that gives way to it and drops the connection.
+            if await DaemonLauncher.moveUnderSystemd(daemon: daemon, build: build, folder: folder, logger: logger),
+                !(await waitForDaemon(socket, build: build, other: daemon))
+            {
+                logger.error("proxy --stdio: the systemd unit's daemon did not take over; going on with \(daemon)")
+            }
         } else {
             guard let program = Spawn.ownProgram else {
                 logger.error("proxy --stdio: /proc/self/exe does not read")
@@ -73,11 +78,12 @@ package enum Proxy {
         return daemon.handshake.build == build ? daemon.peer.pid : nil
     }
 
-    private static func waitForDaemon(_ socket: String, build: String) async -> Bool {
+    /// Waits for a daemon of `build` to answer on `socket`, one other than the process `other` when given.
+    private static func waitForDaemon(_ socket: String, build: String, other: Int32? = nil) async -> Bool {
         let clock = ContinuousClock()
         let deadline = clock.now + startTimeout
         while clock.now < deadline {
-            if await answering(socket, build: build) != nil { return true }
+            if let daemon = await answering(socket, build: build), daemon != other { return true }
             try? await Task.sleep(for: .milliseconds(50))
         }
         return false
