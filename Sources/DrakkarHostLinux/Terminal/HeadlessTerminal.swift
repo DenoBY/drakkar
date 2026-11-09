@@ -101,19 +101,38 @@ final class HeadlessTerminal {
         effects.takeAnswers()
     }
 
-    /// The screen as VT bytes that rebuild it in a fresh terminal of the same size: the grid, its styles and
-    /// hyperlinks, the cursor, the modes and Kitty's keyboard flags, the scrollback and soft wraps; then the
-    /// title and the progress, which the formatter leaves out.
+    /// What a snapshot rebuilds.
+    enum SnapshotScope {
+        /// Everything, on a terminal it resets first (RIS): a client with nothing on screen, or one whose screen
+        /// cannot be trusted.
+        case everything
+        /// The screen without the scrollback, on the client's terminal as it is: a client whose output was dropped
+        /// for a slow connection keeps its scrollback, and its snapshot stays a screen's size.
+        case screen
+    }
+
+    /// Reset to initial state, before a whole snapshot.
+    static let reset: [UInt8] = Array("\u{1B}c".utf8)
+    /// Before a snapshot of the screen: leave the alternate screen, reset the modes but not the screen or the
+    /// scrollback (DECSTR), clear the screen.
+    static let screenReset: [UInt8] = Array("\u{1B}[?1049l\u{1B}[!p\u{1B}[H\u{1B}[2J".utf8)
+
+    /// VT bytes that rebuild the terminal in a client's terminal of the same size: the grid, its styles and
+    /// hyperlinks, the cursor, the modes and Kitty's keyboard flags, the scrollback and soft wraps as `scope`
+    /// says; then the title and the progress, which the formatter leaves out.
     ///
-    /// The palette is left out: the host's is not the user's theme.
-    func snapshot() -> [UInt8] {
-        var bytes = formatted()
+    /// The bytes start with the reset the scope needs. The palette is left out: the host's is not the user's
+    /// theme. Only the active screen comes out: a client that attaches while a program has the alternate screen
+    /// gets the primary one empty.
+    func snapshot(_ scope: SnapshotScope = .everything) -> [UInt8] {
+        var bytes = scope == .everything ? Self.reset : Self.screenReset
+        bytes += formatted(scope)
         bytes += titleSequence()
         bytes += progressSequence()
         return bytes
     }
 
-    private func formatted() -> [UInt8] {
+    private func formatted(_ scope: SnapshotScope) -> [UInt8] {
         var made: GhosttyFormatter?
         guard ghostty_formatter_terminal_new(nil, &made, terminal) == GHOSTTY_SUCCESS, let formatter = made else {
             return []
@@ -130,12 +149,35 @@ final class HeadlessTerminal {
         _ = ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_TRIM, &trim)
         _ = ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_UNWRAP, &unwrap)
         _ = ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_EXTRAS, &extras)
+        if scope == .screen, var selection = activeArea() {
+            _ = ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_SELECTION, &selection)
+        }
         var pointer: UnsafeMutablePointer<UInt8>?
         var count = 0
         guard ghostty_formatter_format_alloc(formatter, nil, &pointer, &count) == GHOSTTY_SUCCESS else { return [] }
         defer { ghostty_free(nil, pointer, count) }
         guard let pointer, count > 0 else { return [] }
         return Array(UnsafeBufferPointer(start: pointer, count: count))
+    }
+
+    /// The rows the cursor can move in, without the scrollback.
+    private func activeArea() -> GhosttySelection? {
+        var start = GhosttyGridRef()
+        var end = GhosttyGridRef()
+        let first = GhosttyPoint(
+            tag: GHOSTTY_POINT_TAG_ACTIVE,
+            value: GhosttyPointValue(coordinate: GhosttyPointCoordinate(x: 0, y: 0))
+        )
+        let last = GhosttyPoint(
+            tag: GHOSTTY_POINT_TAG_ACTIVE,
+            value: GhosttyPointValue(
+                coordinate: GhosttyPointCoordinate(x: size.cols - 1, y: UInt32(size.rows) - 1)
+            )
+        )
+        guard ghostty_terminal_grid_ref(terminal, first, &start) == GHOSTTY_SUCCESS,
+            ghostty_terminal_grid_ref(terminal, last, &end) == GHOSTTY_SUCCESS
+        else { return nil }
+        return GhosttySelection(start: start, end: end, rectangle: false)
     }
 
     /// OSC 2 with the program's title, without the control bytes a title must not hold.

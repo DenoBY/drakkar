@@ -7,13 +7,10 @@ import Foundation
 /// - Input is read on a thread of its own and sent at once: it never waits behind output.
 /// - Output is written on a queue of its own and confirmed once written, so the session sends no more than a
 ///   window ahead of what the surface took.
-/// - A snapshot of a new epoch resets the terminal (RIS) before it is written; output of an older epoch that
-///   comes after it is not written.
+/// - A snapshot of a new epoch carries its own reset; output of an older epoch that comes after it is not
+///   written.
 /// - A dropped connection to the machine is the app's to mend; the helper sees only a pause.
 package enum AttachHelper {
-    /// Reset to initial state: a snapshot is written onto a clean terminal.
-    static let reset: [UInt8] = [0x1b, 0x63]
-
     /// Runs the helper until the session or the app's socket ends.
     ///
     /// - Parameters:
@@ -73,21 +70,17 @@ package enum AttachHelper {
         do {
             for try await chunk in stream {
                 if chunk.flags.contains(.end) { return true }
-                var bytes = chunk.bytes
-                if chunk.flags.contains(.snapshot) {
-                    if epoch != chunk.epoch { bytes = reset + bytes }
-                    epoch = chunk.epoch
-                } else if let current = epoch, chunk.epoch < current {
+                if let current = epoch, chunk.epoch < current {
                     // Output of an epoch a snapshot already replaced.
                     await stream.processed(chunk)
                     continue
-                } else {
-                    epoch = chunk.epoch
                 }
-                let written = bytes
+                epoch = chunk.epoch
+                let bytes = chunk.bytes
+                // A snapshot's reset and contents, or live output, as they came.
                 await withCheckedContinuation { continuation in
                     writer.async {
-                        _ = writeAll(output, written)
+                        _ = writeAll(output, bytes)
                         continuation.resume()
                     }
                 }

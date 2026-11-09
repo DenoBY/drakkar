@@ -12,8 +12,10 @@ actor TerminalSession {
         let connection: FrameConnection
         let stream: UInt32
         var epoch: UInt32
-        /// Waits for the stream to reach ground for its snapshot; gets no live bytes until then.
-        var awaitsSnapshot: Bool
+        /// The snapshot it waits for the stream to reach ground for; it gets no live bytes until then.
+        var awaits: HeadlessTerminal.SnapshotScope?
+
+        var awaitsSnapshot: Bool { awaits != nil }
     }
 
     private let terminal: HeadlessTerminal
@@ -105,12 +107,12 @@ actor TerminalSession {
                 connection: connection,
                 stream: stream,
                 epoch: resume.epoch,
-                awaitsSnapshot: false
+                awaits: nil
             )
             attachments[key] = attachment
             send(missed, from: resume.offset, to: attachment)
         } else {
-            attachments[key] = Attachment(connection: connection, stream: stream, epoch: 0, awaitsSnapshot: true)
+            attachments[key] = Attachment(connection: connection, stream: stream, epoch: 0, awaits: .everything)
             if terminal.isAtGround { takeAwaitedSnapshots() }
         }
         terminal.answersQueries = false
@@ -140,8 +142,9 @@ actor TerminalSession {
     /// Gives a client whose stream fell behind a snapshot of a new epoch.
     func resync(_ stream: UInt32, on connection: FrameConnection) {
         let key = AttachmentKey(connection: ObjectIdentifier(connection), stream: stream)
-        guard attachments[key] != nil else { return }
-        attachments[key]?.awaitsSnapshot = true
+        // The client keeps its scrollback: only what was dropped of the screen is lost.
+        guard let attachment = attachments[key], attachment.awaits == nil else { return }
+        attachments[key]?.awaits = .screen
         if terminal.isAtGround { takeAwaitedSnapshots() }
     }
 
@@ -196,14 +199,14 @@ actor TerminalSession {
     private func takeAwaitedSnapshots() {
         let waiting = attachments.filter(\.value.awaitsSnapshot)
         guard !waiting.isEmpty else { return }
-        let snapshot = terminal.snapshot()
-        let pieces = stride(from: 0, to: max(snapshot.count, 1), by: DataChunk.maximumBytes).map {
-            Array(snapshot[$0..<min($0 + DataChunk.maximumBytes, snapshot.count)])
-        }
+        var snapshots: [HeadlessTerminal.SnapshotScope: [[UInt8]]] = [:]
         for (key, var attachment) in waiting {
+            guard let scope = attachment.awaits else { continue }
+            let pieces = snapshots[scope] ?? Self.pieces(of: terminal.snapshot(scope))
+            snapshots[scope] = pieces
             lastEpoch += 1
             attachment.epoch = lastEpoch
-            attachment.awaitsSnapshot = false
+            attachment.awaits = nil
             attachments[key] = attachment
             for piece in pieces {
                 let chunk = DataChunk(
@@ -215,6 +218,15 @@ actor TerminalSession {
                 )
                 guard (try? attachment.connection.send(chunk)) != nil else { break }
             }
+        }
+    }
+}
+
+extension TerminalSession {
+    /// A snapshot cut to chunks: at least one, so even an empty snapshot starts its epoch.
+    fileprivate static func pieces(of snapshot: [UInt8]) -> [[UInt8]] {
+        stride(from: 0, to: max(snapshot.count, 1), by: DataChunk.maximumBytes).map {
+            Array(snapshot[$0..<min($0 + DataChunk.maximumBytes, snapshot.count)])
         }
     }
 }
