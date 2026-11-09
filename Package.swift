@@ -262,7 +262,7 @@ let appTargets: [Target] = [
             .systemLibrary(name: "CGhosttyVT"),
             .testTarget(
                 name: "DrakkarHostLinuxTests",
-                dependencies: ["CGhosttyVT", "DrakkarHostLinux", "DrakkarProtocol"],
+                dependencies: ["CGhosttyVT", "DrakkarHost", "DrakkarHostLinux", "DrakkarModel", "DrakkarProtocol"],
                 swiftSettings: strict
             ),
             // The host a server runs: `Scripts/build_host.sh` builds it as one static binary.

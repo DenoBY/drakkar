@@ -31,6 +31,10 @@ package struct LinuxPlatform: HostPlatform {
         throw HostError.refused(.notOnThisMachine)
     }
 
+    package func processStart(of pid: Int32) -> ProcessStart {
+        ProcessStartTime.of(pid)
+    }
+
     /// The platform with the terminals of the daemon's sessions.
     func with(terminals: any HostTerminals) -> LinuxPlatform {
         var platform = self
