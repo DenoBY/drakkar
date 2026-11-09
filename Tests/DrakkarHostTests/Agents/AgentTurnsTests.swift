@@ -23,14 +23,27 @@ final class AgentNoticeLog: Sendable {
         following.withLock { $0?.cancel() }
     }
 
-    /// The facts about the agents' turns told so far, by pane.
-    var turnFacts: [(agentID: String, fact: AgentTurnFact)] {
+    /// A fact about a pane's turn as the host told it.
+    struct TurnFact {
+        var agentID: String
+        var fact: AgentTurnFact
+        /// The connection that told it, `nil` for one the host found.
+        var origin: String?
+    }
+
+    /// The facts about the agents' turns told so far.
+    var turnFacts: [TurnFact] {
         told.withLock { told in
             told.compactMap { delivery in
-                guard case .notice(.turn(let agentID, let fact)) = delivery else { return nil }
-                return (agentID, fact)
+                guard case .notice(.turn(let agentID, let fact, let origin)) = delivery else { return nil }
+                return TurnFact(agentID: agentID, fact: fact, origin: origin)
             }
         }
+    }
+
+    /// The facts the host found itself.
+    var foundFacts: [AgentTurnFact] {
+        turnFacts.filter { $0.origin == nil }.map(\.fact)
     }
 
     /// The events told so far.
@@ -89,8 +102,8 @@ struct AgentTurnsTests {
         let client = try await client(of: host)
         let log = AgentNoticeLog(client, host: host.identity.hostId)
         for hook in shellEndedInTurn { await self.hook(hook.name, hook.extra, on: host) }
-        #expect(await eventually { log.turnFacts.contains { $0.agentID == "pane-1" } })
-        guard case .wakeLapsed? = log.turnFacts.first?.fact else {
+        #expect(await eventually { !log.foundFacts.isEmpty })
+        guard case .wakeLapsed? = log.foundFacts.first else {
             Issue.record("Not the wake's end: \(log.turnFacts)")
             return
         }
@@ -98,27 +111,50 @@ struct AgentTurnsTests {
         await client.disconnect()
     }
 
-    @Test("Facts a client tells are taken in turn and not told back; a launch with its prompt starts until it comes")
+    @Test("Facts a client tells are taken in order with the hooks and told on with their origin")
     func toldFacts() async throws {
         let host = InProcessHost(turnTimings: AgentTurnTimings(promptGrace: .milliseconds(50)))
         let client = try await client(of: host)
         let log = AgentNoticeLog(client, host: host.identity.hostId)
-        _ = try await client.call(
-            .agentTurn,
-            AgentTurnParams(agentID: "pane-1", fact: .launched(withPrompt: true, session: Self.session))
-        )
-        // The answer comes once the fact is queued; the program's first hook comes after it is taken.
-        #expect(await eventually { await host.engine.turns["pane-1"]?.turn.isStarting == true })
+        let launched = AgentTurnFact.launched(withPrompt: true, session: Self.session)
+        // The answer comes once the fact is queued: the program's first hook is read after it.
+        _ = try await client.call(.agentTurn, AgentTurnParams(agentID: "pane-1", fact: launched))
         await hook("SessionStart", #","source":"startup""#, on: host)
-        #expect(await eventually { !log.turnFacts.isEmpty })
-        #expect(log.turnFacts.map(\.fact) == [.promptLapsed])
+        #expect(await eventually { !log.foundFacts.isEmpty })
+        #expect(log.foundFacts == [.promptLapsed])
+        #expect(log.turnFacts.first?.fact == launched)
+        #expect(log.turnFacts.first?.origin != nil)
         #expect(try await snapshotStatus(of: host) == .idle)
         _ = try await client.call(.agentTurn, AgentTurnParams(agentID: "pane-1", fact: .exited(code: 2)))
-        #expect(await eventually { (try? await snapshotStatus(of: host)) == .exited(code: 2) })
+        #expect(try await snapshotStatus(of: host) == .exited(code: 2))
         // A hook of the gone process does not bring the agent back.
         await hook("UserPromptSubmit", #","prompt":"late""#, on: host)
         #expect(try await snapshotStatus(of: host) == .exited(code: 2))
-        #expect(log.turnFacts.map(\.fact) == [.promptLapsed])
+        #expect(await eventually { log.turnFacts.map(\.fact) == [launched, .promptLapsed, .exited(code: 2)] })
+        await client.disconnect()
+    }
+
+    @Test("Tasks past their deadlines end one after another; the agent then waits for its wake and is done")
+    func deadlinesOneAfterAnother() async throws {
+        let host = InProcessHost(turnTimings: AgentTurnTimings(wakeGrace: .milliseconds(50)))
+        let client = try await client(of: host)
+        let log = AgentNoticeLog(client, host: host.identity.hostId)
+        await hook("UserPromptSubmit", #","prompt":"watch""#, on: host)
+        for (task, limit) in [("m1", 1), ("m2", 1500)] {
+            await hook(
+                "PostToolUse",
+                #","tool_name":"Monitor","tool_input":{"timeout_ms":\#(limit)},"#
+                    + #""tool_response":{"taskId":"\#(task)","timeoutMs":\#(limit),"persistent":false}"#,
+                on: host
+            )
+        }
+        let tasks = ["m1", "m2"].map { #"{"id":"\#($0)","type":"shell","status":"running","command":"tail"}"# }
+        await hook("Stop", #","background_tasks":[\#(tasks.joined(separator: ","))]"#, on: host)
+        // Each monitor's deadline is a margin past its limit: the second comes a moment after the first.
+        #expect(
+            await eventually { log.foundFacts.filter { if case .tasksExpired = $0 { true } else { false } }.count == 2 }
+        )
+        #expect(await eventually { (try? await snapshotStatus(of: host)) == .done })
         await client.disconnect()
     }
 
@@ -164,8 +200,8 @@ extension HostSuites.HostConformanceTests {
 
     /// True when the host told that the agent of `pane-turn` did not wake.
     private func lapsed(in log: AgentNoticeLog) -> Bool {
-        log.turnFacts.contains { fact in
-            guard fact.agentID == "pane-turn", case .wakeLapsed = fact.fact else { return false }
+        log.turnFacts.contains { told in
+            guard told.agentID == "pane-turn", case .wakeLapsed = told.fact else { return false }
             return true
         }
     }

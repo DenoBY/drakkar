@@ -162,7 +162,7 @@ package struct AgentTurn: Sendable, Hashable {
         case .registry(let live, let settle):
             let wasBusy = ownStatus.isBusy
             adopt(live)
-            if status == .idle, wasBusy { idleSettle = settle }
+            if status == .idle, wasBusy, !isStarting { idleSettle = settle }
         case .idleSettled(let settle) where idleSettle == settle:
             idleSettle = nil
         case .tasksExpired(let date):

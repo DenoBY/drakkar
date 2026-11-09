@@ -22,9 +22,9 @@
 /// holds neither.
 ///
 /// A shell that serves (listens on a TCP port, such as `npm run dev`) never ends on its own: it is not
-/// waited for once found. A server binds within seconds of its start, so a shell that has not within
-/// the bind window of its checks of its first check is not checked again. It serves once it listens through
-/// the settle time of its checks with its processes quiet: a server waits for requests, while a test run that
+/// waited for once found. A server binds within seconds of its start, so a shell that has not bound within
+/// the checks' bind window since its first check is not checked again. It serves once it listens through
+/// the checks' settle time with its processes quiet: a server waits for requests, while a test run that
 /// listens on a port of its own for a while keeps working and ends.
 package struct AgentBackground: Sendable, Hashable {
     /// Subagents that started or asked and have not stopped, by id.
@@ -58,10 +58,12 @@ package struct AgentBackground: Sendable, Hashable {
 
     package init() {}
 
+    /// Subagent `id` started.
     package mutating func start(_ id: String) {
         running.insert(id)
     }
 
+    /// Subagent `id` stopped.
     package mutating func stop(_ id: String) {
         running.remove(id)
     }

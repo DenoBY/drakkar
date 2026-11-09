@@ -7,13 +7,16 @@ import os
 /// agent's hooks and tools come from, so the window never works that out for it.
 ///
 /// An agent's start carries its pane's placement itself; ``update(_:)`` places the rest, such as a shell pane whose
-/// claude the shim starts, moves a pane that went to another workspace's tab and forgets one that closed. The calls
-/// go out one by one in the order they were made: a forget never overtakes the place before it.
+/// claude the shim starts, moves a pane that went to another workspace's tab and forgets one that closed. It tells the
+/// host what only the window knows of an agent's turn too (``tell(_:of:)``), and starts the agents (``start(_:)``).
+/// The calls go out one by one in the order they were made: a forget never overtakes the place before it, nor an
+/// exit the start after it.
 final class AgentPlacements {
     private enum Call {
         case place(AgentPlacement)
         case forget(String)
         case turn(AgentTurnParams)
+        case start(AgentStartParams, CheckedContinuation<TerminalLaunch, any Error>)
     }
 
     /// The panes the host was told of, by agent id, with their workspaces.
@@ -28,12 +31,21 @@ final class AgentPlacements {
         self.calls = calls
         sender = Task { [weak self] in
             for await call in stream {
+                if case .start(let params, let started) = call {
+                    do {
+                        started.resume(returning: try await client.call(.agentStart, params))
+                    } catch {
+                        started.resume(throwing: error)
+                    }
+                    continue
+                }
                 do {
                     switch call {
                     case .place(let placement): _ = try await client.call(.agentPlace, placement)
                     case .forget(let agentID):
                         _ = try await client.call(.agentForget, AgentForgetParams(agentID: agentID))
                     case .turn(let told): _ = try await client.call(.agentTurn, told)
+                    case .start: break
                     }
                 } catch {
                     Self.log.error("The host did not take a pane's placement: \(String(describing: error))")
@@ -67,6 +79,16 @@ final class AgentPlacements {
     /// the exit of its process, in order with the panes' placements.
     func tell(_ fact: AgentTurnFact, of agentID: String) {
         calls.yield(.turn(AgentTurnParams(agentID: agentID, fact: fact)))
+    }
+
+    /// Has the host start an agent in a terminal, after every call made before.
+    ///
+    /// - Returns: How the terminal runs it.
+    /// - Throws: What the host answered, or `CancellationError` once the window's calls ended.
+    func start(_ params: AgentStartParams) async throws -> TerminalLaunch {
+        try await withCheckedThrowingContinuation { started in
+            if case .terminated = calls.yield(.start(params, started)) { started.resume(throwing: CancellationError()) }
+        }
     }
 
     /// Notes a placement an agent's start carried to the host.

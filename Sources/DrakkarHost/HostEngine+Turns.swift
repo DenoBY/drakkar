@@ -57,16 +57,17 @@ extension HostEngine {
         startWaits(of: agentID, change, startsSession: event.startsSession)
     }
 
-    /// Takes a fact a client told about a pane's turn; the client applied it already, so it is not told back.
-    func takeTold(_ told: AgentTurnParams) {
-        take(told.fact, of: told.agentID, tell: false)
+    /// Takes a fact a client told about a pane's turn.
+    func takeTold(_ told: ToldTurnFact) {
+        take(told.told.fact, of: told.told.agentID, kind: told.agent, origin: told.origin)
     }
 
-    /// Applies `fact` to the turn of the pane `agentID`, tells the subscribers of `agents` when `tell` and it changed
-    /// the turn, and starts the waits the change calls for.
-    func take(_ fact: AgentTurnFact, of agentID: String, tell: Bool) {
-        guard let change = turns.take(fact, of: agentID, now: Date()) else { return }
-        if tell, let payload = try? JSONValue(encoding: AgentNotice.turn(agentID: agentID, fact)) {
+    /// Applies `fact` to the turn of the pane `agentID`, tells the subscribers of `agents` when it changed the turn,
+    /// with the connection that told it, `nil` for one the engine found, and starts the waits the change calls for.
+    func take(_ fact: AgentTurnFact, of agentID: String, kind: AgentKind? = nil, origin: String?) {
+        guard let change = turns.take(fact, of: agentID, kind: kind, now: Date()) else { return }
+        let notice = AgentNotice.turn(agentID: agentID, fact, origin: origin)
+        if let payload = try? JSONValue(encoding: notice) {
             publish(.agents, key: agentID, kind: RPCMethod.agentTurn.name, payload: payload)
         }
         startWaits(of: agentID, change, startsSession: false)
@@ -119,7 +120,7 @@ extension HostEngine {
 
     func lapsePrompt(of agentID: String, launch: Int) {
         guard turns[agentID]?.launches == launch else { return }
-        take(.promptLapsed, of: agentID, tell: true)
+        take(.promptLapsed, of: agentID, origin: nil)
     }
 
     /// Makes the agent at the usage limit idle once the limit starts over; nothing tells when but its time, and a
@@ -144,7 +145,7 @@ extension HostEngine {
         }
         let left = resetsAt.timeIntervalSince(Date())
         if left > 0 { return min(.seconds(left), turnTimings.checkInterval) }
-        take(.limitEnded, of: agentID, tell: true)
+        take(.limitEnded, of: agentID, origin: nil)
         return nil
     }
 
@@ -172,8 +173,9 @@ extension HostEngine {
         let now = Date()
         let left = next.timeIntervalSince(now)
         if left > 0 { return min(.seconds(left), turnTimings.checkInterval) }
-        take(.tasksExpired(at: now), of: agentID, tell: true)
-        return nil
+        take(.tasksExpired(at: now), of: agentID, origin: nil)
+        // The tasks left may have deadlines of their own: this watch goes on for them.
+        return nextDeadline(of: agentID) == nil ? nil : .zero
     }
 
     private func dropDeadlineWatch(of agentID: String) {
@@ -211,22 +213,25 @@ extension HostEngine {
         let shells = shellsToProbe(of: agentID)
         guard !shells.isEmpty else { return false }
         // The registry has not listed the agent's process yet.
-        guard let pid = turns[agentID]?.processID else { return true }
+        guard let entry = turns[agentID], let pid = entry.processID else { return true }
         turns.update(agentID) { $0.turn.background.noteProbed(shells.keys, at: .now) }
         let activity = await serverProbe.activity(of: shells, under: pid)
-        // Re-check after the probe: the agent may work again, its pane may have closed.
+        // Re-check after the probe: the agent may work again or start anew, its pane may have closed.
+        guard turns[agentID]?.launches == entry.launches else { return false }
+        let probed = shells.keys.filter { shellsToProbe(of: agentID)[$0] != nil }
+        guard !probed.isEmpty else { return false }
         let timings = turnTimings
         let servers =
             turns.update(agentID) { entry in
                 entry.turn.background.noteActivity(
                     activity,
-                    among: shells.keys,
+                    among: probed,
                     at: .now,
                     settle: timings.serverSettle,
                     busyShare: timings.serverBusyShare
                 )
             } ?? []
-        if !servers.isEmpty { take(.serversFound(servers), of: agentID, tell: true) }
+        if !servers.isEmpty { take(.serversFound(servers), of: agentID, origin: nil) }
         return !shellsToProbe(of: agentID).isEmpty
     }
 
@@ -263,7 +268,7 @@ extension HostEngine {
             // A starting pane may share its session with an agent outside Drakkar for a moment.
             if !entry.turn.isStarting, entry.turn.exit == nil { turns.update(agentID) { $0.processID = presence.pid } }
             let settle = UUID()
-            take(.registry(presence, settle: settle), of: agentID, tell: true)
+            take(.registry(presence, settle: settle), of: agentID, origin: nil)
             if turns[agentID]?.turn.idleSettle == settle { awaitSettle(of: agentID, settle: settle, kind: entry.kind) }
         }
     }

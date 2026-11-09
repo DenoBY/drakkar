@@ -196,7 +196,7 @@ package actor HostEngine {
             isRunning: { ClaudeSessions.isRunning($0, processStart: platform.processStart(of:)) }
         )
         liveSessionUpdates = { sessions.liveSessionUpdates() }
-        let (toldTurns, turnTold) = AsyncStream.makeStream(of: AgentTurnParams.self)
+        let (toldTurns, turnTold) = AsyncStream.makeStream(of: ToldTurnFact.self)
         var services: [any CallService] = [
             GitService(git: git),
             FilesService(files: files, watcher: platform.watcher, watches: Watches()),
@@ -264,7 +264,11 @@ package actor HostEngine {
         }
         Task { [weak self] in
             for await told in toldTurns {
-                self?.queueTold(told)
+                guard let self else {
+                    told.queued()
+                    continue
+                }
+                queueTold(told)
             }
         }
     }
@@ -273,15 +277,17 @@ package actor HostEngine {
         turnWaits.registry?.cancel()
     }
 
-    /// Queues a fact a client told about a pane's turn after every hook queued before it (``takeTold(_:)``).
-    nonisolated func queueTold(_ told: AgentTurnParams) {
+    /// Queues a fact a client told about a pane's turn after every hook queued before it (``takeTold(_:)``), and lets
+    /// the client's call answer.
+    nonisolated func queueTold(_ told: ToldTurnFact) {
         _ = hookOrder.enqueue { await self.takeTold(told) }
+        told.queued()
     }
 
     /// Queues a fact the engine's own wait or check found about the turn of the pane `agentID` after every hook queued
     /// before it: a hook read first may make it no longer hold.
     nonisolated func queueTake(_ fact: AgentTurnFact, of agentID: String) {
-        _ = hookOrder.enqueue { await self.take(fact, of: agentID, tell: true) }
+        _ = hookOrder.enqueue { await self.take(fact, of: agentID, origin: nil) }
     }
 
     /// Queues the end of the start of an agent whose prompt did not come, after every hook queued before it.
@@ -769,7 +775,7 @@ package actor HostEngine {
             switch notice {
             case .event(let event): key = event.paneID ?? event.sessionID
             case .usage(let agentID, let usage): key = agentID ?? usage.sessionID ?? ""
-            case .turn(let agentID, _): key = agentID
+            case .turn(let agentID, _, _): key = agentID
             }
             publish(.agents, key: key, kind: request.route.rawValue, payload: payload)
         }
@@ -794,7 +800,7 @@ package actor HostEngine {
             placed.workspace = record.agentID.flatMap(places.workspace(of:))
             // The turn the engine follows knows what the last event does not: a wake that lapsed, a deadline.
             if let turn = record.agentID.flatMap({ turns[$0]?.turn }), turn.sessionID == record.sessionID {
-                placed.status = turn.ownStatus
+                placed.status = turn.status
             }
             return placed
         }

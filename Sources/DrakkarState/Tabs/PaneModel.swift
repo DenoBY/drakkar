@@ -76,7 +76,20 @@ package final class PaneModel: Identifiable {
     /// The folder the pane's program starts in; a retired agent's Resume moves it.
     package internal(set) var directory: URL
     /// The agent's turn as its events and the facts about it tell: its status, session and background work.
-    var turn = AgentTurn()
+    ///
+    /// Views follow the parts they show, each on its own (``mirrorTurn()``): the rest of the turn, such as the checks
+    /// of its shells every few seconds, changes nothing they show.
+    @ObservationIgnored var turn = AgentTurn() {
+        didSet { mirrorTurn() }
+    }
+    private var shownStatus: AgentStatus = .idle
+    private var shownIsStarting = false
+    private var shownStartsWithPrompt = false
+    private var shownIdleSettle: UUID?
+    private var shownStatusDetail: String?
+    private var shownAsk: AgentAsk?
+    private var shownSessionID: String?
+    private var shownExit: PaneExit?
     /// Title the session got from the user or the agent.
     package internal(set) var sessionTitle: String?
     /// What the agent last reported for the status line: context and limits; `nil` until its first update
@@ -181,42 +194,42 @@ package final class PaneModel: Identifiable {
 
     /// Status from the agent's hooks; shells stay idle.
     package internal(set) var status: AgentStatus {
-        get { turn.status }
+        get { shownStatus }
         set { if turn.status != newValue { turn.status = newValue } }
     }
     /// From launch until the agent's first hook event: the row says "starting".
     package internal(set) var isStarting: Bool {
-        get { turn.isStarting }
+        get { shownIsStarting }
         set { if turn.isStarting != newValue { turn.isStarting = newValue } }
     }
     /// True from a launch with its prompt already sent until the agent's first event after its session start.
     var startsWithPrompt: Bool {
-        get { turn.startsWithPrompt }
+        get { shownStartsWithPrompt }
         set { if turn.startsWithPrompt != newValue { turn.startsWithPrompt = newValue } }
     }
     /// Set for a moment after the registry made the agent idle, until its next event.
     var idleSettle: UUID? {
-        get { turn.idleSettle }
+        get { shownIdleSettle }
         set { if turn.idleSettle != newValue { turn.idleSettle = newValue } }
     }
     /// The tool the agent waits on or runs, such as `Bash`.
     package internal(set) var statusDetail: String? {
-        get { turn.statusDetail }
+        get { shownStatusDetail }
         set { if turn.statusDetail != newValue { turn.statusDetail = newValue } }
     }
     /// What the agent asks of the user while it needs them; `nil` when the event that asked did not tell.
     package internal(set) var ask: AgentAsk? {
-        get { turn.ask }
+        get { shownAsk }
         set { if turn.ask != newValue { turn.ask = newValue } }
     }
     /// The agent's session the pane runs.
     package internal(set) var sessionID: String? {
-        get { turn.sessionID }
+        get { shownSessionID }
         set { if turn.sessionID != newValue { turn.sessionID = newValue } }
     }
     /// Set after the agent process ended; its last screen stays visible.
     package internal(set) var exit: PaneExit? {
-        get { turn.exit }
+        get { shownExit }
         set { if turn.exit != newValue { turn.exit = newValue } }
     }
     /// When an agent event last set ``status``.
@@ -238,6 +251,18 @@ package final class PaneModel: Identifiable {
     var lastTurnEnd: AgentTurnEnd? { turn.lastTurnEnd }
     /// The session the agent ended to go on in another one, which its next session start names.
     var leftSession: String? { turn.leftSession }
+
+    /// Copies the parts of ``turn`` views show that changed into their own observed properties.
+    private func mirrorTurn() {
+        if shownStatus != turn.status { shownStatus = turn.status }
+        if shownIsStarting != turn.isStarting { shownIsStarting = turn.isStarting }
+        if shownStartsWithPrompt != turn.startsWithPrompt { shownStartsWithPrompt = turn.startsWithPrompt }
+        if shownIdleSettle != turn.idleSettle { shownIdleSettle = turn.idleSettle }
+        if shownStatusDetail != turn.statusDetail { shownStatusDetail = turn.statusDetail }
+        if shownAsk != turn.ask { shownAsk = turn.ask }
+        if shownSessionID != turn.sessionID { shownSessionID = turn.sessionID }
+        if shownExit != turn.exit { shownExit = turn.exit }
+    }
 
     package init(id: UUID = UUID(), kind: AgentKind, directory: URL) {
         self.id = id

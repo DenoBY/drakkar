@@ -47,12 +47,16 @@ struct AgentTurns {
         return (before, entry.turn)
     }
 
-    /// Applies `fact` to the turn of the pane `agentID` at `now`; a launch starts a turn the host did not know.
+    /// Applies `fact` to the turn of the pane `agentID` at `now`; a launch, of `kind` when known, starts a turn the
+    /// host did not know.
     ///
     /// - Returns: The turn before and after; `nil` when the fact changed nothing.
-    mutating func take(_ fact: AgentTurnFact, of agentID: String, now: Date) -> (before: AgentTurn, after: AgentTurn)? {
+    mutating func take(_ fact: AgentTurnFact, of agentID: String, kind: AgentKind? = nil, now: Date)
+        -> (before: AgentTurn, after: AgentTurn)?
+    {
         let isLaunch = if case .launched = fact { true } else { false }
-        guard var entry = entries[agentID] ?? (isLaunch ? Entry(kind: .defaultAgent) : nil) else { return nil }
+        guard var entry = entries[agentID] ?? (isLaunch ? Entry(kind: kind ?? .defaultAgent) : nil) else { return nil }
+        if let kind { entry.kind = kind }
         let before = entry.turn
         guard entry.turn.take(fact, now: now) else { return nil }
         switch fact {

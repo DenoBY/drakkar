@@ -203,8 +203,8 @@ extension AppStore {
         agentPlacements.started(placement)
         let opened: TerminalLaunch
         do {
-            opened = try await machines.thisMac.client.call(
-                .agentStart,
+            // In order with the facts told of the pane's last run, such as its exit.
+            opened = try await agentPlacements.start(
                 AgentStartParams(
                     agent: pane.kind,
                     sessionID: launch.sessionID,
