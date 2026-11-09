@@ -4,7 +4,8 @@ import DrakkarModel
 package struct AgentWorkspace: Codable, Hashable, Sendable {
     /// The main checkout of the workspace's project.
     package var project: String
-    /// The workspace's folder: the main checkout, a worktree or the folder of a workspace of several repositories.
+    /// The folder of the agent's tab: the main checkout, a worktree, an agent's copy, the folder of a workspace of
+    /// several repositories or one of its projects' worktrees; a gone workspace's tab keeps its folder.
     package var folder: String
     /// The id of the workspace's marker, `nil` for the main checkout and any folder without one.
     package var id: String?

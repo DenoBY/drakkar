@@ -96,13 +96,13 @@ extension AppStore {
 }
 
 extension ProjectStore {
-    /// The workspace the agents of `tab` work in, as this Mac's host keeps it.
+    /// The workspace the agents of `tab` work in, as this Mac's host keeps it: the tab's own folder, which the host
+    /// works out the agents' edit scope from, a gone workspace's too.
     func agentWorkspace(of tab: TabModel) -> AgentWorkspace {
-        let workspace = workspace(of: tab)
-        return AgentWorkspace(
+        AgentWorkspace(
             project: project.root.path(percentEncoded: false),
-            folder: workspace.path.path(percentEncoded: false),
-            id: workspace.markerID?.uuidString
+            folder: tab.workspacePath.path(percentEncoded: false),
+            id: workspace(of: tab).markerID?.uuidString
         )
     }
 }
