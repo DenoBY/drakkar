@@ -10,7 +10,7 @@ import Testing
 /// Agents' copies kept out of the main checkout on real repositories: the `info/exclude` lines
 /// Drakkar writes, git status, the Files tree and Open file, and where the `worktree-create` hook
 /// puts a copy for each Location.
-@Suite("Agent copy exclusions end to end", .serialized)
+@Suite("Agent copy exclusions end to end", .serialized, .hangGuard)
 @MainActor
 struct AgentCopyExclusionTests {
     private func excludeText(of repo: URL) throws -> String {
@@ -54,8 +54,7 @@ struct AgentCopyExclusionTests {
             ProcessRequest(
                 executable: scripts.create.path(percentEncoded: false),
                 environment: project.workspaceEnvironment(of: tab),
-                input: input,
-                timeout: .seconds(30)
+                input: input
             )
         )
         #expect(result.succeeded, "\(result.stderrText)")

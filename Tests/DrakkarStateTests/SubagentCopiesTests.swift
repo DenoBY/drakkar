@@ -7,7 +7,7 @@ import Testing
 
 /// Subagents' copies made by the real `worktree-create` script in a repository on disk, followed
 /// through the hook events Claude Code sends (claude 2.1.301) and removed once they hold nothing.
-@Suite("Subagent copies", .serialized)
+@Suite("Subagent copies", .serialized, .hangGuard)
 @MainActor
 struct SubagentCopiesTests {
     static let session = "3a651bcb-7015-4a40-884c-756d61ef59d2"
@@ -88,8 +88,7 @@ struct SubagentCopiesTests {
             ProcessRequest(
                 executable: fixture.scripts.create.path(percentEncoded: false),
                 environment: environment,
-                input: input,
-                timeout: .seconds(30)
+                input: input
             )
         )
         #expect(result.succeeded, "\(result.stderrText)")
@@ -1007,8 +1006,7 @@ struct SubagentCopiesTests {
         _ = try await fixture.disk.runner.run(
             ProcessRequest(
                 executable: "/bin/chmod",
-                arguments: ["-R", "u+rwx", fixture.disk.base.path(percentEncoded: false)],
-                timeout: .seconds(30)
+                arguments: ["-R", "u+rwx", fixture.disk.base.path(percentEncoded: false)]
             )
         )
     }

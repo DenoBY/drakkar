@@ -214,7 +214,12 @@ package enum WorkspaceFiles {
         let path = target.path(percentEncoded: false)
         let fileManager = FileManager.default
         do {
-            try fileManager.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            // Only `info` may be missing. A git directory that is gone went with its repository, deleted since git
+            // named the file: making it again would bring the repository back as a folder with a `.git` in it.
+            let info = target.deletingLastPathComponent()
+            if !fileManager.fileExists(atPath: info.path(percentEncoded: false)) {
+                try fileManager.createDirectory(at: info, withIntermediateDirectories: false)
+            }
             let permissions = try? fileManager.attributesOfItem(atPath: path)[.posixPermissions]
             // Compare and replace: an edit made since the read wins over this one.
             guard try read(target) == original else {

@@ -219,6 +219,9 @@ package final class AppStore {
     /// The share of one processor the processes of a listening background shell may use and still count as
     /// waiting for requests: a test run that serves on a port of its own works, a server idles.
     @ObservationIgnored package var serverBusyShare = 0.5
+    /// The current instant that ``serverBindWindow`` and ``serverSettle`` go by; tests move it on instead of
+    /// waiting.
+    @ObservationIgnored var serverProbeNow: () -> ContinuousClock.Instant = { .now }
     /// How often the processes that keep agents' copies and external worktrees busy are checked for
     /// having exited (``ProjectStore/refreshBusy(workRead:)``).
     @ObservationIgnored var busyProcessCheckInterval = Duration.seconds(5)

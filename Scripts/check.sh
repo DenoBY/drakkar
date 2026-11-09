@@ -46,10 +46,19 @@ step ghosttykit Scripts/build_ghosttykit.sh
 step build swift build --explicit-target-dependency-import-check error
 step lint swiftlint lint --strict --quiet
 step format swift format lint --strict --recursive Package.swift Sources Tests Scripts
+# The suites that wait for a WKWebView's page run on their own, one test at a time, after the others: amid
+# thousands of tests at once WebKit does not start the process's first page for minutes, and they give up.
+webkit='^DrakkarUITests\.(MarkdownPreviewControlsTests|FlowCodeEditorPreviewTests|FlowCodeEditorLinkTests|FlowCodeEditorPageTests)'
 if [ $# -eq 0 ]; then
-    step test swift test --explicit-target-dependency-import-check error
+    step test swift test --explicit-target-dependency-import-check error --skip "$webkit"
+    step webkit swift test --explicit-target-dependency-import-check error --no-parallel --filter "$webkit"
 else
     filter="^($(echo "$@" | tr ' ' '|'))\\."
-    step test swift test --explicit-target-dependency-import-check error --filter "$filter"
+    step test swift test --explicit-target-dependency-import-check error --filter "$filter" --skip "$webkit"
+    case " $* " in
+    *" DrakkarUITests "*)
+        step webkit swift test --explicit-target-dependency-import-check error --no-parallel --filter "$webkit"
+        ;;
+    esac
 fi
-grep -E 'Test run with [0-9]+ tests' "$log" | tail -1
+grep -E 'Test run with [0-9]+ tests' "$log" | tail -2
