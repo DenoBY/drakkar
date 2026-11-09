@@ -240,7 +240,7 @@ struct AwakeTests {
         defer { Task { await client.disconnect() } }
         let power = HostPower(client: client)
         var deliveries = await client.events([.machine]).makeAsyncIterator()
-        guard case .snapshot(_, _, let snapshots) = try await deliveries.next() else {
+        guard case .snapshot(_, let snapshots) = try await deliveries.next() else {
             Issue.record("No snapshot first")
             return
         }

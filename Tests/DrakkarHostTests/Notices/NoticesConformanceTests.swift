@@ -89,7 +89,7 @@ extension HostSuites.HostConformanceTests {
             #expect(page.summary == NoticeSummary(events: 2, waiting: 1))
 
             var deliveries = await second.events([.notices]).makeAsyncIterator()
-            guard case .snapshot(_, _, let snapshots) = try await deliveries.next() else {
+            guard case .snapshot(_, let snapshots) = try await deliveries.next() else {
                 Issue.record("No snapshot first")
                 return
             }
