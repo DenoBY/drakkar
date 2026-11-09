@@ -165,11 +165,18 @@ struct FoundationParityTests {
         }
     }
 
-    @Test("An image's name is its file's name without the extension, as NSString gives it")
+    @Test("An image's name is its file's name without the extension, as NSString on macOS gives it")
     func imageName() {
-        for path in ["/tmp/12.png", "12.png", "/a/b.c/12", "/a/.hidden", "/a/12.tar.gz", "/a/12."] {
-            let expected = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
-            #expect(TranscriptParser.imageName(path) == expected, "\(path)")
+        // macOS's answers: Foundation on Linux takes the dot off `12.` too.
+        let names = [
+            "/tmp/12.png": "12", "12.png": "12", "/a/b.c/12": "12", "/a/.hidden": ".hidden", "/a/12.tar.gz": "12.tar",
+            "/a/12.": "12.",
+        ]
+        for (path, name) in names {
+            #expect(TranscriptParser.imageName(path) == name, "\(path)")
+            #if canImport(Darwin)
+                #expect(((path as NSString).lastPathComponent as NSString).deletingPathExtension == name, "\(path)")
+            #endif
         }
     }
 

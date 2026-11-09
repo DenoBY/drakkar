@@ -23,7 +23,8 @@ struct ProcTableTests {
         let table = ProcTable()
 
         let process = try #require(table.snapshot().processes.first { $0.pid == pid })
-        #expect(process.directory == folder.resolvingSymlinksInPath().path(percentEncoded: false))
+        // No trailing slash: a working folder reads as `/proc/<pid>/cwd` gives it.
+        #expect(process.directory + "/" == folder.resolvingSymlinksInPath().path(percentEncoded: false))
         #expect(process.name == "sleep")
         #expect(table.snapshot().parents[pid] == getpid())
         #expect(table.allPIDs().contains(pid))
