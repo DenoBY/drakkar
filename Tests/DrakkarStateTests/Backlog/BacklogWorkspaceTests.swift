@@ -60,6 +60,28 @@ struct BacklogWorkspaceTests {
         #expect(task.doneAt != nil)
     }
 
+    @Test("A refresh while Drakkar's own merge holds the workspace leaves its task to that merge, which knows its commit")
+    func refreshDuringOwnMerge() async throws {
+        let disk = try await DiskWorkspaces()
+        let project = await disk.open(disk.repo())
+        let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "count")
+        let backlog = try await backlog(of: project, workingIn: workspace)
+        try await commit("count.txt", in: workspace.path, project, disk)
+        let branch = try #require(workspace.branch)
+        // The merge has gone into git; its own Merge has not told the backlog yet.
+        let key = PathKey.normalized(workspace.path)
+        project.finishingByUser.insert(key)
+        _ = try await disk.git("merge", "--no-ff", "-m", "Merge \(branch)", branch, in: disk.repo())
+        await project.refreshGit()
+        #expect(backlog.task(1)?.status == .inProgress)
+        #expect(!workspace.isMerged)
+
+        // Once no merge of Drakkar's holds it, a merge it did not make is noted.
+        project.finishingByUser.remove(key)
+        await project.refreshGit()
+        #expect(backlog.task(1)?.status == .done)
+    }
+
     @Test("An agent's merge_workspace into main makes the task done too")
     func mergedByAgent() async throws {
         let disk = try await DiskWorkspaces()

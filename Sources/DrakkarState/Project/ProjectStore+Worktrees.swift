@@ -475,6 +475,8 @@ extension ProjectStore {
             copy.noteAhead(at: (head, target))
             return
         }
+        // Drakkar's own Merge holds it: that merge tells the backlog, with the commit it made in the target.
+        guard !finishingByUser.contains(PathKey.normalized(copy.path)) else { return }
         if let seen = copy.aheadTip, seen == (head, target), !copy.isMerged {
             copy.markMerged(tip: head)
             noteMergedInBacklog(copy, commit: copy.mergeCommit)
