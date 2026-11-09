@@ -103,6 +103,8 @@ package struct ClaudeSetup: Sendable {
     package let auth: ClaudeAuth
     private let hostEnvironment: [String: String]
 
+    /// The host's Claude Code in `folders`, on `platform`.
+    ///
     /// - Parameters:
     ///   - folders: Where it keeps everything.
     ///   - platform: The machine.

@@ -118,8 +118,23 @@ extension HostSuites {
                 #expect(try await home.run("cat \(home.hooksFile)").output == hooks, "\(machine)")
                 let endpoint = try JSONDecoder().decode(Endpoint.self, from: Data(hooks.utf8))
                 if try await home.run("command -v curl").status == 0 {
+                    // A GET is no hook; the token is checked first.
                     #expect(try await home.hookStatus(endpoint, token: endpoint.token) == "404", "\(machine)")
                     #expect(try await home.hookStatus(endpoint, token: "wrong") == "403", "\(machine)")
+                    let session = "5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10"
+                    let hook = #"{"session_id":"\#(session)","hook_event_name":"Stop"}"#
+                    #expect(try await home.post(hook, to: "/hook", endpoint, token: endpoint.token) == "200 ", "\(machine)")
+                    #expect(try await home.post(hook, to: "/hook", endpoint, token: "wrong") == "403 ", "\(machine)")
+                    #expect(try await home.post("{}", to: "/hook", endpoint, token: endpoint.token) == "400 ", "\(machine)")
+                    let line = #"{"session_id":"\#(session)","model":{"display_name":"Opus"}}"#
+                    let answered = try await home.post(line, to: "/statusline", endpoint, token: endpoint.token)
+                    #expect(answered.hasPrefix("200 ") && answered.contains("Opus"), "\(machine)")
+                    // Over 32 MiB of body: refused, not read on.
+                    let large = try await home.run(
+                        "head -c 33554500 /dev/zero | curl -s -o /dev/null -w '%{http_code}' -H 'X-Drakkar-Token: "
+                            + "\(endpoint.token)' --data-binary @- http://127.0.0.1:\(endpoint.port)/hook"
+                    )
+                    #expect(large.output == "413", "\(machine)")
                 }
 
                 // The session ends: nothing runs the old version any more.
@@ -351,5 +366,18 @@ extension FreshHome {
             "curl -s -o /dev/null -w '%{http_code}' -H 'X-Drakkar-Token: \(token)' "
                 + "http://127.0.0.1:\(endpoint.port)/hook"
         ).output
+    }
+
+    /// The HTTP status and body the hook endpoint answers a POST of `body` to `path` with `token`, a space between.
+    func post(
+        _ body: String,
+        to path: String,
+        _ endpoint: HostSuites.HostDaemonTests.Endpoint,
+        token: String
+    ) async throws -> String {
+        try await run(
+            "printf '%s' '\(body)' | curl -s -w ' %{http_code}' -H 'X-Drakkar-Token: \(token)' --data-binary @- "
+                + "http://127.0.0.1:\(endpoint.port)\(path) | awk '{ code = $NF; $NF = \"\"; print code \" \" $0 }'"
+        ).output.trimmingCharacters(in: .newlines)
     }
 }

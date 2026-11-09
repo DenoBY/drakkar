@@ -202,7 +202,7 @@ private final class HookRequests: ChannelInboundHandler {
 
     private enum Outcome {
         case status(HTTPResponseStatus)
-        case serve(HookRequest.Route, agentID: String?)
+        case serve(HookRequest.Route, agent: AgentKind, agentID: String?)
     }
 
     init(token: String, serve: @escaping @Sendable (HookRequest) async -> HookAnswer) {
@@ -232,7 +232,10 @@ private final class HookRequests: ChannelInboundHandler {
                 outcome = .status(.notFound)
                 return
             }
-            outcome = .serve(route, agentID: head.headers.first(name: Self.agentHeader).flatMap { $0.isEmpty ? nil : $0 })
+            let agentID = head.headers.first(name: Self.agentHeader).flatMap { $0.isEmpty ? nil : $0 }
+            // Written as is by the hooks: a header of no known agent is the default agent's, as on the Mac.
+            let agent = head.headers.first(name: HookHeader.agentKind).flatMap(AgentKind.init(rawValue:))
+            outcome = .serve(route, agent: agent ?? .defaultAgent, agentID: agentID)
         case .body(var part):
             guard case .serve = outcome else { return }
             guard body.count + part.readableBytes <= HookListener.bodyLimit else {
@@ -247,8 +250,8 @@ private final class HookRequests: ChannelInboundHandler {
             switch outcome {
             case .status(let status):
                 respond(context: context, status: status, body: [])
-            case .serve(let route, let agentID):
-                let request = HookRequest(route: route, agentID: agentID, body: body)
+            case .serve(let route, let agent, let agentID):
+                let request = HookRequest(route: route, agent: agent, agentID: agentID, body: body)
                 body = []
                 let serve = serve
                 let bound = NIOLoopBound((self, context), eventLoop: context.eventLoop)

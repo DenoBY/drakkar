@@ -95,9 +95,11 @@ struct HostAgentsTests {
 func agentSupport() throws {
     let root = try LocalDisk().makeFolder(named: "drakkar-support")
     defer { try? FileManager.default.removeItem(at: root) }
-    let user = root.appending(path: "user-settings.json")
-    try Data(#"{"statusLine":{"type":"command","command":"echo it's mine"}}"#.utf8).write(to: user)
-    let settings = try HostAgentSupport.write(hookURL: "http://127.0.0.1:4100/hook", in: root, userSettings: user)
+    let user = ClaudeFolders(environment: ["CLAUDE_CONFIG_DIR": root.path(percentEncoded: false) + "/user"], home: "/")
+    try FileManager.default.createDirectory(at: user.root, withIntermediateDirectories: true)
+    try Data(#"{"statusLine":{"type":"command","command":"echo it's mine"}}"#.utf8)
+        .write(to: user.root.appending(path: "settings.json"))
+    let settings = try ClaudeAgentSupport.write(hookURL: "http://127.0.0.1:4100/hook", in: root, user: user)
     let json = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: settings))
     #expect(json.value(atPath: "hooks.Stop")?.arrayValue?.count == 1)
     #expect(json["hooks"]?["Stop"]?.arrayValue?.first?["hooks"]?.arrayValue?.first?["url"] == "http://127.0.0.1:4100/hook")

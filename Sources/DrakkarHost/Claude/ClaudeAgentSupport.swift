@@ -11,7 +11,7 @@ import DrakkarModel
 ///
 /// Written each time the daemon starts listening for hooks: the port may have changed. They hold no secret: the
 /// token reaches the hooks through `DRAKKAR_TOKEN`.
-package enum HostAgentSupport {
+package enum ClaudeAgentSupport {
     /// The settings file of `claude --settings`.
     package static let settingsName = "claude-hooks.json"
     /// The status line command.
@@ -24,14 +24,14 @@ package enum HostAgentSupport {
     /// - Parameters:
     ///   - hookURL: Where the hooks post, `http://127.0.0.1:<port>/hook`.
     ///   - support: The host's `support/` folder.
-    ///   - userSettings: The user's own `~/.claude/settings.json` on the server: a `statusLine` command there is
-    ///     what the line runs, as Mine does on the Mac; without one it prints Drakkar's line.
+    ///   - user: The user's own Claude Code on the server, found as it finds itself: a `statusLine` command in its
+    ///     `settings.json` is what the line runs, as Mine does on the Mac; without one it prints Drakkar's line.
     /// - Returns: The settings file, for `--settings`.
     /// - Throws: When a file cannot be written, in the C library's words.
     @discardableResult
-    package static func write(hookURL: String, in support: URL, userSettings: URL) throws -> URL {
+    package static func write(hookURL: String, in support: URL, user: ClaudeFolders) throws -> URL {
         let statusLine = support.appending(path: statusLineName, directoryHint: .notDirectory)
-        let own = (try? StoredFile.read(userSettings)).flatMap { $0 }.flatMap(Self.statusLineCommand(in:))
+        let own = (try? StoredFile.read(user.settings)).flatMap { $0 }.flatMap(Self.statusLineCommand(in:))
         try StoredFile.write(Data(script(own: own).utf8), to: statusLine, mode: 0o700)
         let file = ClaudeHookSettings.File(
             hooks: ClaudeHookSettings.statusHooks(hookURL: hookURL),

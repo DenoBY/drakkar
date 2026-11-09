@@ -425,8 +425,9 @@ package actor HostEngine {
     ///
     /// - Returns: The answer to the agent: 400 for a body that is not the route's.
     package func receiveHook(_ request: HookRequest) -> HookAnswer {
-        guard let (notices, answer) = agents.read(request, at: Date()) else { return .badRequest }
-        for notice in notices {
+        guard let reading = agents.read(request, at: Date()) else { return .badRequest }
+        if let log = reading.log { platform.log.info(log.message, detail: log.detail) }
+        for notice in reading.notices {
             guard let payload = try? JSONValue(encoding: notice) else { continue }
             let key: String
             switch notice {
@@ -435,7 +436,7 @@ package actor HostEngine {
             }
             publish(.agents, key: key, kind: request.route.rawValue, payload: payload)
         }
-        return answer
+        return reading.answer
     }
 
     /// The last of each agent, the `agents` topic's snapshot.

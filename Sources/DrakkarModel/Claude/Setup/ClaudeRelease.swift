@@ -39,6 +39,7 @@ package struct ClaudeVersion: Codable, Hashable, Sendable, Comparable, CustomStr
 /// What Claude Code's release server publishes of a version, as its own installer reads it:
 /// `<base>/<version>/manifest.json`, with each platform's binary at `<base>/<version>/<platform>/<binary>`.
 package struct ClaudeReleaseManifest: Decodable, Hashable, Sendable {
+    /// One platform's binary in a release.
     package struct Platform: Decodable, Hashable, Sendable {
         /// The binary's file name.
         package var binary: String

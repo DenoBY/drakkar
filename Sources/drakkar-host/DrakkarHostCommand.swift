@@ -113,7 +113,8 @@ enum DrakkarHostCommand {
         let folders = ClaudeSetupFolders(
             root: URL(filePath: root + "/claude", directoryHint: .isDirectory),
             secrets: URL(filePath: root + "/secrets", directoryHint: .isDirectory),
-            home: home
+            home: home,
+            machine: folder?.machineKey ?? "unknown"
         )
         return ClaudeSetup(folders: folders, platform: platform, hostEnvironment: environment)
     }

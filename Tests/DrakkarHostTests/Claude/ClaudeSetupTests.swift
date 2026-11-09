@@ -11,7 +11,8 @@ struct ClaudeConfigSyncTests {
         ClaudeSetupFolders(
             root: root.appending(path: "claude"),
             secrets: root.appending(path: "secrets"),
-            home: root.path(percentEncoded: false)
+            home: root.path(percentEncoded: false),
+            machine: "test"
         )
     }
 

@@ -32,6 +32,8 @@ package actor ClaudeAuth {
     /// How long a status may take: Claude Code may refresh the account's sign-in on the way.
     static let statusLimit: Duration = .seconds(30)
 
+    /// The sign-in of the Claude Code `installer` puts in `folders`.
+    ///
     /// - Parameters:
     ///   - environment: The variables of the Claude Code the host runs, without the sign-in's
     ///     (``HostClaudeEnvironment/variables(folders:proxy:signIn:language:)``).
@@ -196,7 +198,12 @@ package actor ClaudeAuth {
             return
         }
         // A token kept would hide the account from the agents: the account the user just signed in wins.
-        try? StoredFile.remove(folders.token)
+        do {
+            try StoredFile.remove(folders.token)
+        } catch {
+            continuation.yield(.failed(.diskFailed(error.reason)))
+            return
+        }
         continuation.yield(.signedIn)
     }
 

@@ -116,6 +116,11 @@ private struct LinuxLog: HostLog {
     func error(_ message: String) {
         logger.error("\(message)")
     }
+
+    /// The note alone: the log file keeps nothing of the user's words.
+    func info(_ message: String, detail: String) {
+        logger.info("\(message)")
+    }
 }
 
 /// What `uname` tells about the system.

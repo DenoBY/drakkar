@@ -136,6 +136,12 @@ package protocol HostLog: Sendable {
     ///   - message: The failure in the engine's terms, logged in the clear.
     ///   - detail: The program's words, which may name paths and contents: a log keeps them private.
     func error(_ message: String, detail: String)
+    /// Writes what the engine noted on the way, such as the background work an agent's hook lists.
+    ///
+    /// - Parameters:
+    ///   - message: The note in the engine's terms, logged in the clear.
+    ///   - detail: What may hold the user's words: a log keeps it private.
+    func info(_ message: String, detail: String)
 }
 
 extension HostLog {
@@ -143,6 +149,9 @@ extension HostLog {
     package func error(_ message: String, detail: String) {
         error(message)
     }
+
+    /// Drops the note: a log of failures alone keeps none.
+    package func info(_ message: String, detail: String) {}
 }
 
 /// A log that drops what it is given: for git run outside a host, as in tests.

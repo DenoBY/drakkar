@@ -36,6 +36,11 @@ package struct ClaudeFolders: Sendable, Hashable {
         }
     }
 
+    /// Claude Code's user settings, which this only reads.
+    var settings: URL {
+        root.appending(path: "settings.json", directoryHint: .notDirectory)
+    }
+
     /// Folder with one subfolder of session transcripts per working directory.
     var projects: URL {
         root.appending(path: "projects", directoryHint: .isDirectory)

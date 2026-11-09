@@ -9,11 +9,12 @@ import DrakkarModel
 /// Where a server's host keeps the Claude Code it installs for its agents, apart from the user's own.
 ///
 /// ```
-/// <claude>/versions/<v>/claude   the versions installed, the newest the one new agents start
+/// <claude>/versions/<v>/<platform>/claude  the versions installed, by platform: machines of one HOME may differ
+/// <claude>/marks/<v>-<platform>@<machine>  touched while a machine of the HOME runs that version
 /// <claude>/config/               CLAUDE_CONFIG_DIR of the agents: their sign-in, settings, instructions, sessions
 /// <claude>/instructions.json     the user's instructions the client sent, path → SHA-256
 /// <claude>/settings-carried.json the keys of settings.json the client carried the last time
-/// <secrets>/claude-token         the token or API key the agents sign in with, 0600
+/// <secrets>/claude-token.json    the token or API key the agents sign in with, 0600
 /// ```
 package struct ClaudeSetupFolders: Sendable, Hashable {
     /// `~/.drakkar-host/claude`.
@@ -22,20 +23,27 @@ package struct ClaudeSetupFolders: Sendable, Hashable {
     package var secrets: URL
     /// The user's home on the server, the agents' `HOME`.
     package var home: String
+    /// The key of this machine among those sharing the home, as its own folder `machines/<key>/` is named.
+    package var machine: String
 
-    package init(root: URL, secrets: URL, home: String) {
+    /// Folders under `root`, the secrets in `secrets`, for the user of `home` on machine `machine`.
+    package init(root: URL, secrets: URL, home: String, machine: String) {
         self.root = root
         self.secrets = secrets
         self.home = home
+        self.machine = machine
     }
 
     /// The agents' `CLAUDE_CONFIG_DIR`.
     package var config: URL { root.appending(path: "config", directoryHint: .isDirectory) }
     /// The folder of the installed versions.
     var versions: URL { root.appending(path: "versions", directoryHint: .isDirectory) }
-    /// The binary of `version`.
-    func binary(of version: ClaudeVersion) -> URL {
+    /// The marks of the versions the machines of the home run.
+    var marks: URL { root.appending(path: "marks", directoryHint: .isDirectory) }
+    /// The binary of `version` for `platform`, such as `linux-arm64`.
+    func binary(of version: ClaudeVersion, for platform: String) -> URL {
         versions.appending(path: version.description, directoryHint: .isDirectory)
+            .appending(path: platform, directoryHint: .isDirectory)
             .appending(path: "claude", directoryHint: .notDirectory)
     }
     /// The list of the instructions the client sent.
@@ -84,8 +92,8 @@ package enum HostClaudeEnvironment {
         // Drakkar's hooks go to 127.0.0.1: a proxy must not take them.
         let local = "127.0.0.1,localhost"
         for name in ["NO_PROXY", "no_proxy"] {
-            if let given = variables[name], !given.isEmpty {
-                variables[name] = given + "," + local
+            if let given = variables[name] {
+                variables[name] = given.isEmpty ? local : given + "," + local
             }
         }
         if variables["NO_PROXY"] == nil { variables["NO_PROXY"] = local }

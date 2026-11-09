@@ -240,10 +240,10 @@ package actor HostDaemon: HostDaemonControl {
         guard let hooks else { return }
         do {
             let support = try folder.machineFolder() + "/support"
-            try HostAgentSupport.write(
+            try ClaudeAgentSupport.write(
                 hookURL: hooks.endpoint.hookURL,
                 in: URL(filePath: support, directoryHint: .isDirectory),
-                userSettings: URL(filePath: folder.home + "/.claude/settings.json", directoryHint: .notDirectory)
+                user: ClaudeFolders(environment: ProcessInfo.processInfo.environment, home: folder.home)
             )
         } catch {
             logger.error("The agents' settings file cannot be written: \(error)")
