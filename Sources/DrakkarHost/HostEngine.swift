@@ -84,6 +84,28 @@ package actor HostEngine {
         self.configuration = configuration
         let git = CLIGitClient(runner: platform.processes, trash: { try platform.trash($0) }, log: platform.log)
         let files = DiskFiles(runner: platform.processes, trash: { try platform.trash($0) })
+        let maker = DiskWorkspaceMaker(platform: platform, agents: agents)
+        let moves = MoveFolders(
+            root: storage.folder(named: MoveFolders.folderName)
+                ?? FileManager.default.temporaryDirectory.appending(
+                    path: "drakkar-moves-\(UUID().uuidString.lowercased())",
+                    directoryHint: .isDirectory
+                )
+        )
+        let mover = WorkspaceMover(
+            maker: maker,
+            platform: platform,
+            folders: moves,
+            home: ProcessInfo.processInfo.environment["HOME"] ?? ""
+        )
+        let sessions = ClaudeSessions(
+            home: claude,
+            watcher: platform.watcher ?? NoFolderWatcher(),
+            follower: platform.follower,
+            log: platform.log,
+            index: storage.folder.map { SessionIndexFile.inside($0, build: identity.build) },
+            isRunning: { ClaudeSessions.isRunning($0, processStart: platform.processStart(of:)) }
+        )
         var services: [any CallService] = [
             GitService(git: git),
             FilesService(files: files, watcher: platform.watcher, watches: Watches()),
@@ -105,22 +127,21 @@ package actor HostEngine {
                 store: PreferencesStore(backing: storage.preferences, folderName: platform.folderName(ofRealPath:))
             ),
             SessionsService(
-                sessions: ClaudeSessions(
-                    home: claude,
-                    watcher: platform.watcher ?? NoFolderWatcher(),
-                    follower: platform.follower,
-                    log: platform.log,
-                    index: storage.folder.map { SessionIndexFile.inside($0, build: identity.build) },
-                    isRunning: { ClaudeSessions.isRunning($0, processStart: platform.processStart(of:)) }
-                ),
+                sessions: sessions,
                 projects: ClaudeProjects(home: claude),
                 watches: Watches(),
-                watcher: platform.watcher
+                watcher: platform.watcher,
+                mover: SessionMover(
+                    home: claude,
+                    folders: moves,
+                    gates: mover.gates,
+                    platform: platform,
+                    byWorkspaceID: claudeSetup != nil,
+                    running: { await sessions.liveSessions() }
+                )
             ),
-            WorkspaceService(
-                settings: WorkspaceSettingsDisk(log: platform.log),
-                maker: DiskWorkspaceMaker(platform: platform, agents: agents)
-            ),
+            WorkspaceService(settings: WorkspaceSettingsDisk(log: platform.log), maker: maker),
+            MoveService(mover: mover),
         ]
         if let claudeSetup { services.append(ClaudeService(setup: claudeSetup, watches: Watches())) }
         if let gitAccess { services.append(GitAccessService(access: gitAccess)) }

@@ -25,6 +25,12 @@ package enum ProjectFolderName {
         return "\(cut)-\(String(abs(Int64(hash(path))), radix: 36))"
     }
 
+    /// The folder name of a workspace's sessions on a server, whose agents run with
+    /// `CLAUDE_CODE_PROJECT_DIR_NAME` set to it: the workspace's marker id, so its sessions do not follow its path.
+    package static func workspace(_ id: UUID) -> String {
+        id.uuidString.lowercased()
+    }
+
     private static func isASCIIAlphanumeric(_ unit: UInt16) -> Bool {
         switch unit {
         case 0x30...0x39, 0x41...0x5A, 0x61...0x7A: true

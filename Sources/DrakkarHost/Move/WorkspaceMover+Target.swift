@@ -1,0 +1,394 @@
+import DrakkarModel
+import DrakkarProtocol
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
+#endif
+
+extension WorkspaceMover {
+    /// Checks that the project at `project` takes the workspace `source` describes.
+    func check(_ id: UUID, source: MoveSource, project: URL, layout: WorktreeLayout) async throws -> MoveTargetCheck {
+        try await gates.run(id) {
+            let workspace = layout.workspacesFolder(project: project)
+                .appending(path: source.marker.name, directoryHint: .isDirectory)
+            let kept = folders.journal(of: id)
+            if let kept, kept.role == .target, kept.step > .checked {
+                // Its own branch and draft are there by now: the checks were made before them.
+                return try await targetCheck(workspace, project: project)
+            }
+            try await checkPlace(for: source, at: workspace, in: project)
+            var journal = MoveJournal(id: id, role: .target, step: .checked, workspace: workspace, source: source)
+            journal.project = project
+            journal.layout = layout
+            if let kept, kept.role == .target, kept.source == source { journal.expected = kept.expected }
+            try folders.write(journal)
+            return try await targetCheck(workspace, project: project)
+        }
+    }
+
+    private func checkPlace(for source: MoveSource, at workspace: URL, in project: URL) async throws {
+        var shared = false
+        for root in source.roots {
+            let result = try await git.git(["cat-file", "-e", "\(root)^{commit}"], in: project, accepting: [0, 1, 128])
+            if result.status == 0 {
+                shared = true
+                break
+            }
+        }
+        guard shared else { throw MoveRefusal.otherProject }
+        let name = source.marker.name
+        let taken = try await git.worktrees(in: project).contains { $0.path.lastPathComponent == name }
+        guard !taken, !Self.exists(workspace) else { throw MoveRefusal.nameTaken(name) }
+        let branch = source.fingerprint.branch
+        if let tip = try await tip(of: branch, in: project) {
+            let checkedOut = try await git.worktrees(in: project).contains { $0.branch == branch }
+            guard tip == source.fingerprint.head, !checkedOut else { throw MoveRefusal.branchTaken(branch) }
+        }
+    }
+
+    private func targetCheck(_ workspace: URL, project: URL) async throws -> MoveTargetCheck {
+        let refs = try await git.git(["for-each-ref", "--format=%(objectname)"], in: project).stdoutText
+        return MoveTargetCheck(
+            workspace: workspace,
+            known: Array(Set(refs.split(separator: "\n").map(String.init))).sorted(),
+            freeBytes: Self.freeBytes(at: workspace)
+        )
+    }
+
+    /// The commit `branch` points at, `nil` without the branch.
+    private func tip(of branch: String, in project: URL) async throws -> String? {
+        let result = try await git.git(
+            ["rev-parse", "--verify", "--quiet", "refs/heads/\(branch)"],
+            in: project,
+            accepting: [0, 1]
+        )
+        let tip = CLIGitClient.trimmed(result)
+        return result.status == 0 && !tip.isEmpty ? tip : nil
+    }
+
+    /// Takes the bytes of a part as they come, telling on `stream` how many it has; a whole workspace part is
+    /// unpacked into the draft.
+    func receive(_ id: UUID, _ incoming: MoveUpload, stream: LiveStream) async {
+        let line: MoveImportLine
+        do {
+            line = try await gates.run(id) { try await receive(id, incoming, stream: stream) }
+        } catch let refusal as MoveRefusal {
+            line = .failed(.move(refusal))
+        } catch let error as HostError {
+            line = .failed(error)
+        } catch let error as GitError {
+            line = .failed(.git(error))
+        } catch {
+            line = .failed(.move(.unpackFailed(FileFailure.text(of: error))))
+        }
+        try? await Self.write(line, to: stream)
+        stream.finish()
+    }
+
+    private func receive(_ id: UUID, _ incoming: MoveUpload, stream: LiveStream) async throws -> MoveImportLine {
+        var journal = try self.journal(id, role: .target, atLeast: .checked)
+        let part = incoming.part
+        let package = incoming.package
+        if part == .workspace, journal.step >= .unpacked { return .done }
+        let file = folders.part(part, of: id)
+        if journal.expected[part.rawValue] != package {
+            // Bytes of another pack: they go, and the part starts anew.
+            journal.expected[part.rawValue] = package
+            try? FileManager.default.removeItem(at: file)
+            try folders.write(journal)
+        }
+        guard incoming.offset <= folders.received(part, of: id), incoming.offset <= package.size else {
+            throw MoveRefusal.outOfOrder
+        }
+        guard let size = try await take(incoming, into: file, telling: stream), size == package.size else {
+            return .received(folders.received(part, of: id))
+        }
+        guard (try? MovePackage.of(file)) == package else {
+            try? FileManager.default.removeItem(at: file)
+            throw MoveRefusal.damaged
+        }
+        guard part == .workspace else { return .done }
+        try await unpack(&journal)
+        return .done
+    }
+
+    /// Writes the upload's bytes into `file` from its offset, telling on `stream` how many it has.
+    ///
+    /// - Returns: The size of the file once the upload ended, `nil` when the client went first: what came stays
+    ///   for the next import to go on from.
+    private func take(_ incoming: MoveUpload, into file: URL, telling stream: LiveStream) async throws -> UInt64? {
+        let descriptor = open(file.path(percentEncoded: false), O_WRONLY | O_CREAT | O_CLOEXEC, 0o600)
+        guard descriptor >= 0 else { throw Descriptor.lastError }
+        let writer = Descriptor(descriptor)
+        let offset = incoming.offset
+        guard ftruncate(descriptor, off_t(offset)) == 0, lseek(descriptor, off_t(offset), SEEK_SET) >= 0 else {
+            throw Descriptor.lastError
+        }
+        var size = offset
+        var told = size
+        do {
+            for try await chunk in incoming.bytes {
+                guard size + UInt64(chunk.bytes.count) <= incoming.package.size else { throw MoveRefusal.damaged }
+                try writer.writeAll(Data(chunk.bytes))
+                size += UInt64(chunk.bytes.count)
+                await incoming.bytes.processed(chunk)
+                if size - told >= Self.receivedStep {
+                    told = size
+                    try? await Self.write(.received(size), to: stream)
+                }
+                if chunk.flags.contains(.end) { return size }
+            }
+        } catch is InboundStream.Interruption {
+            return nil
+        }
+        return nil
+    }
+
+    /// How many bytes come between two `received` lines.
+    static let receivedStep: UInt64 = 1 << 20
+
+    private static func write(_ line: MoveImportLine, to stream: LiveStream) async throws {
+        try await stream.write(Array(try RPCCoding.encoder.encode(line)) + [UInt8(ascii: "\n")])
+    }
+
+    /// Lays the workspace part out in a draft folder beside the workspaces: the branch, a worktree of it, the index
+    /// and the files of the working copy.
+    private func unpack(_ journal: inout MoveJournal) async throws {
+        guard let project = journal.project, let layout = journal.layout else { throw MoveRefusal.outOfOrder }
+        let id = journal.id
+        let source = journal.source
+        try await removeDraft(of: journal)
+        let draft = layout.workspacesFolder(project: project)
+            .appending(path: ".drakkar-move-\(id.uuidString.lowercased())", directoryHint: .isDirectory)
+            .appending(path: source.marker.name, directoryHint: .isDirectory)
+        let scratch = try folders.scratch(of: id)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let reader = try MovePackReader(at: folders.part(.workspace, of: id))
+        var made = false
+        while let entry = try reader.next() {
+            if entry.kind == .bundle {
+                let bundle = scratch.appending(path: "branch.bundle")
+                try write(entry, of: reader, to: bundle, mode: 0o600)
+                try await git.git(["bundle", "unbundle", bundle.path(percentEncoded: false)], in: project)
+                continue
+            }
+            if !made {
+                try await makeDraft(draft, for: &journal)
+                made = true
+            }
+            try await lay(entry, of: reader, into: draft, scratch: scratch)
+        }
+        if !made { try await makeDraft(draft, for: &journal) }
+        journal.step = .unpacked
+        try folders.write(journal)
+    }
+
+    /// Makes the branch where it is not yet, and the draft worktree on it, locked while it is a draft.
+    private func makeDraft(_ draft: URL, for journal: inout MoveJournal) async throws {
+        guard let project = journal.project, let layout = journal.layout else { throw MoveRefusal.outOfOrder }
+        let branch = journal.source.fingerprint.branch
+        let head = journal.source.fingerprint.head
+        let present = try await git.git(["cat-file", "-e", "\(head)^{commit}"], in: project, accepting: [0, 1, 128])
+        guard present.status == 0 else { throw MoveRefusal.unpackFailed("The commit \(head) did not arrive.") }
+        if let tip = try await tip(of: branch, in: project) {
+            guard tip == head else { throw MoveRefusal.branchTaken(branch) }
+        } else {
+            try await git.git(["branch", branch, head], in: project)
+            journal.madeBranch = true
+        }
+        if let root = layout.root { try maker.prepareRoot(root) }
+        try FileManager.default.createDirectory(at: draft.deletingLastPathComponent(), withIntermediateDirectories: true)
+        journal.draft = draft
+        try folders.write(journal)
+        try await git.git(["worktree", "add", "--lock", draft.path(percentEncoded: false), branch], in: project)
+    }
+
+    /// Lays one entry of the pack into the draft.
+    private func lay(_ entry: MovePackEntry, of reader: MovePackReader, into draft: URL, scratch: URL) async throws {
+        switch entry.kind {
+        case .bundle:
+            return
+        case .index:
+            let patch = scratch.appending(path: "index.patch")
+            try write(entry, of: reader, to: patch, mode: 0o600)
+            try await git.git(
+                ["apply", "--index", "--binary", "--whitespace=nowarn", patch.path(percentEncoded: false)],
+                in: draft
+            )
+        case .file, .link, .deleted:
+            guard let path = entry.path, let target = try Self.place(path, in: draft) else {
+                throw MoveRefusal.damaged
+            }
+            try? FileManager.default.removeItem(at: target)
+            switch entry.kind {
+            case .file:
+                try write(entry, of: reader, to: target, mode: entry.mode ?? 0o644)
+            case .link:
+                guard let destination = String(bytes: try reader.bytes(of: entry), encoding: .utf8) else {
+                    throw MoveRefusal.damaged
+                }
+                guard symlink(destination, target.path(percentEncoded: false)) == 0 else { throw Descriptor.lastError }
+            default:
+                _ = try reader.bytes(of: entry)
+            }
+        }
+    }
+
+    /// The file at `path` inside `folder`, its folders made; `nil` for a path that would leave the folder: absolute,
+    /// with `..`, or through a link.
+    static func place(_ path: String, in folder: URL) throws -> URL? {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        guard !path.hasPrefix("/"), !parts.isEmpty, !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." })
+        else { return nil }
+        var current = folder
+        for part in parts.dropLast() {
+            current = current.appending(path: String(part), directoryHint: .isDirectory)
+            var info = stat()
+            if lstat(current.path(percentEncoded: false), &info) == 0 {
+                guard info.st_mode & S_IFMT == S_IFDIR else { return nil }
+            } else {
+                try FileManager.default.createDirectory(at: current, withIntermediateDirectories: false)
+            }
+        }
+        return current.appending(path: String(parts.last ?? ""), directoryHint: .notDirectory)
+    }
+
+    private func write(_ entry: MovePackEntry, of reader: MovePackReader, to file: URL, mode: UInt32) throws {
+        let descriptor = open(file.path(percentEncoded: false), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        guard descriptor >= 0 else { throw Descriptor.lastError }
+        let writer = Descriptor(descriptor)
+        try reader.copy(entry, to: writer)
+        guard fchmod(descriptor, mode_t(mode & 0o7777)) == 0 else { throw Descriptor.lastError }
+    }
+
+    /// Checks that the draft holds what the workspace held on the machine it left.
+    ///
+    /// - Throws: `MoveRefusal.mismatch` with the paths that differ.
+    func verify(_ id: UUID) async throws {
+        try await gates.run(id) {
+            var journal = try self.journal(id, role: .target, atLeast: .unpacked)
+            guard journal.step < .verified else { return }
+            guard let draft = journal.draft else { throw MoveRefusal.outOfOrder }
+            let expected = journal.source.fingerprint
+            let found = try await MoveSnapshot.read(draft, paths: expected.files.keys, git: git)
+            let differ = expected.differences(from: found)
+            guard differ.isEmpty else { throw MoveRefusal.mismatch(differ) }
+            journal.step = .verified
+            try folders.write(journal)
+        }
+    }
+
+    /// Makes the draft the workspace: moved to its place, with its marker of the same id and ports of this machine.
+    func commit(_ id: UUID) async throws -> MoveArrival {
+        try await gates.run(id) {
+            var journal = try self.journal(id, role: .target, atLeast: .verified)
+            if let arrival = journal.arrival, journal.step >= .committed { return arrival }
+            guard let draft = journal.draft, let project = journal.project, let layout = journal.layout else {
+                throw MoveRefusal.outOfOrder
+            }
+            let workspace = journal.workspace
+            let source = journal.source
+            let arrival = try await maker.addGate.run {
+                try await place(draft, at: workspace, of: source, in: project, layout: layout)
+            }
+            journal.arrival = arrival
+            journal.step = .committed
+            try folders.write(journal)
+            for part in MovePart.allCases { try? FileManager.default.removeItem(at: folders.part(part, of: id)) }
+            return arrival
+        }
+    }
+
+    private func place(
+        _ draft: URL,
+        at workspace: URL,
+        of source: MoveSource,
+        in project: URL,
+        layout: WorktreeLayout
+    ) async throws -> MoveArrival {
+        if Self.exists(draft) {
+            guard !Self.exists(workspace) else { throw MoveRefusal.nameTaken(source.marker.name) }
+            try await git.git(["worktree", "unlock", draft.path(percentEncoded: false)], in: project, accepting: [0, 128])
+            try await git.git(
+                ["worktree", "move", draft.path(percentEncoded: false), workspace.path(percentEncoded: false)],
+                in: project
+            )
+            try? FileManager.default.removeItem(at: draft.deletingLastPathComponent())
+        }
+        var marker = source.marker
+        marker.projectRoot = maker.resolvedPath(project)
+        // Paths of the machine it left name nothing here: Merge goes into the parent's branch from the main checkout.
+        marker.parent = nil
+        marker.root = nil
+        marker.instance = nil
+        marker.cameBackFromTrash = false
+        let file = try await git.gitPath(DrakkarWorktreeMarker.fileName, in: workspace)
+        // A commit asked again keeps the ports its first run gave.
+        var ports = WorktreeMarkers.read(at: file, log: platform.log)?.ports
+        if ports == nil { ports = await maker.allocatePorts(for: [project], layout: layout) }
+        marker.ports = ports
+        try await maker.markers.write(marker, to: file)
+        let arrival = Workspace(
+            name: source.marker.name,
+            path: workspace,
+            branch: source.fingerprint.branch,
+            isMain: false
+        )
+        return MoveArrival(workspace: arrival, id: marker.id, ports: ports, source: source)
+    }
+
+    /// Takes back what the target made: its draft and the branch it made.
+    func takeBack(_ journal: MoveJournal) async throws {
+        try await removeDraft(of: journal)
+        if journal.madeBranch, let project = journal.project {
+            try await git.git(["branch", "-D", journal.source.fingerprint.branch], in: project, accepting: [0, 1])
+        }
+    }
+
+    private func removeDraft(of journal: MoveJournal) async throws {
+        guard let draft = journal.draft, let project = journal.project else { return }
+        if Self.exists(draft) {
+            let path = draft.path(percentEncoded: false)
+            try await git.git(["worktree", "unlock", path], in: project, accepting: [0, 128])
+            try await git.git(["worktree", "remove", "--force", "--force", path], in: project)
+        } else {
+            // git removes no worktree whose folder is gone, and pruning would take others' too: only its entry goes.
+            let common = try await git.commonDir(in: project)
+            if let entry = Self.entry(of: draft, in: common) { try FileManager.default.removeItem(at: entry) }
+        }
+        try? FileManager.default.removeItem(at: draft.deletingLastPathComponent())
+    }
+
+    /// The folder of git's entry for the worktree at `folder`, found by the `gitdir` file that names it.
+    static func entry(of folder: URL, in common: URL) -> URL? {
+        let worktrees = common.appending(path: "worktrees", directoryHint: .isDirectory)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: worktrees.path(percentEncoded: false))) ?? []
+        let expected = folder.appending(path: ".git").standardizedFileURL.path(percentEncoded: false)
+        return names.map { worktrees.appending(path: $0, directoryHint: .isDirectory) }.first { entry in
+            guard let data = try? Data(contentsOf: entry.appending(path: "gitdir")) else { return false }
+            let named = (String(bytes: data, encoding: .utf8) ?? "").trimming(.whitespacesAndNewlines)
+            return URL(filePath: named).standardizedFileURL.path(percentEncoded: false) == expected
+        }
+    }
+
+    /// The bytes free on the disk of `folder`, or of the nearest folder above it that is there.
+    static func freeBytes(at folder: URL) -> Int64? {
+        var path = folder.path(percentEncoded: false)
+        while !path.isEmpty {
+            var info = statvfs()
+            if statvfs(path, &info) == 0 { return Int64(info.f_bavail) * Int64(info.f_frsize) }
+            guard let slash = path.dropLast().lastIndex(of: "/") else { return nil }
+            path = slash == path.startIndex ? "/" : String(path[..<slash])
+        }
+        return nil
+    }
+}

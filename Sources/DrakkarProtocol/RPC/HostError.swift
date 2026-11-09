@@ -41,6 +41,8 @@ package enum HostError: Error, Hashable, Sendable {
     case worktree(WorktreeError)
     /// Installing, setting up or signing in the host's Claude Code failed, as `ClaudeSetupFailure` tells.
     case claude(ClaudeSetupFailure)
+    /// A step of moving a workspace between machines was refused, as `MoveRefusal` tells.
+    case move(MoveRefusal)
 
     /// The kind on the wire.
     package var kind: String {
@@ -63,6 +65,7 @@ package enum HostError: Error, Hashable, Sendable {
         case .workspaceFiles: "workspaceFiles"
         case .worktree: "worktree"
         case .claude: "claude"
+        case .move: "move"
         }
     }
 
@@ -87,13 +90,14 @@ package enum HostError: Error, Hashable, Sendable {
         case .workspaceFiles: -32015
         case .worktree: -32016
         case .claude: -32017
+        case .move: -32019
         }
     }
 }
 
 extension HostError: Codable {
     private enum CodingKeys: String, CodingKey {
-        case kind, reason, git, files, rollback, sessions, workspaceFiles, worktree, claude
+        case kind, reason, git, files, rollback, sessions, workspaceFiles, worktree, claude, move
     }
 
     package init(from decoder: any Decoder) throws {
@@ -102,19 +106,29 @@ extension HostError: Codable {
         switch kind {
         case "busy": self = .busy(try container.decode(BusyReason.self, forKey: .reason))
         case "refused": self = .refused(try container.decode(RefusalReason.self, forKey: .reason))
-        case "git": self = .git(try container.decode(GitError.self, forKey: .git))
-        case "files": self = .files(try container.decode(ProjectFilesError.self, forKey: .files))
-        case "rollback": self = .rollback(try container.decode(BlockRollbackError.self, forKey: .rollback))
-        case "sessions": self = .sessions(try container.decode(SessionStoreError.self, forKey: .sessions))
-        case "workspaceFiles":
-            self = .workspaceFiles(try container.decode(WorkspaceFilesError.self, forKey: .workspaceFiles))
-        case "worktree": self = .worktree(try container.decode(WorktreeError.self, forKey: .worktree))
-        case "claude": self = .claude(try container.decode(ClaudeSetupFailure.self, forKey: .claude))
         default:
-            guard let error = Self.withoutFields.first(where: { $0.kind == kind }) else {
+            if let error = try Self.failure(kind, in: container) {
+                self = error
+            } else if let error = Self.withoutFields.first(where: { $0.kind == kind }) {
+                self = error
+            } else {
                 throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "kind \(kind)")
             }
-            self = error
+        }
+    }
+
+    /// The failure of a layer of the host that `kind` names, as `container` carries it; `nil` for any other kind.
+    private static func failure(_ kind: String, in container: KeyedDecodingContainer<CodingKeys>) throws -> HostError? {
+        switch kind {
+        case "git": .git(try container.decode(GitError.self, forKey: .git))
+        case "files": .files(try container.decode(ProjectFilesError.self, forKey: .files))
+        case "rollback": .rollback(try container.decode(BlockRollbackError.self, forKey: .rollback))
+        case "sessions": .sessions(try container.decode(SessionStoreError.self, forKey: .sessions))
+        case "workspaceFiles": .workspaceFiles(try container.decode(WorkspaceFilesError.self, forKey: .workspaceFiles))
+        case "worktree": .worktree(try container.decode(WorktreeError.self, forKey: .worktree))
+        case "claude": .claude(try container.decode(ClaudeSetupFailure.self, forKey: .claude))
+        case "move": .move(try container.decode(MoveRefusal.self, forKey: .move))
+        default: nil
         }
     }
 
@@ -129,6 +143,13 @@ extension HostError: Codable {
         switch self {
         case .busy(let reason): try container.encode(reason, forKey: .reason)
         case .refused(let reason): try container.encode(reason, forKey: .reason)
+        default: try encodeFailure(into: &container)
+        }
+    }
+
+    /// Writes the failure of a layer of the host that the case carries; nothing for any other case.
+    private func encodeFailure(into container: inout KeyedEncodingContainer<CodingKeys>) throws {
+        switch self {
         case .git(let error): try container.encode(error, forKey: .git)
         case .files(let error): try container.encode(error, forKey: .files)
         case .rollback(let error): try container.encode(error, forKey: .rollback)
@@ -136,6 +157,7 @@ extension HostError: Codable {
         case .workspaceFiles(let error): try container.encode(error, forKey: .workspaceFiles)
         case .worktree(let error): try container.encode(error, forKey: .worktree)
         case .claude(let failure): try container.encode(failure, forKey: .claude)
+        case .move(let refusal): try container.encode(refusal, forKey: .move)
         default: break
         }
     }
