@@ -33,15 +33,9 @@ extension HostSuites {
                 let nextUnit = "drakkar-host@\(next.replacingOccurrences(of: "+", with: "\\x2b")).service"
 
                 // A daemon started in the background before the unit, as before systemd answered: the next proxy
-                // moves it under its unit, whose daemon takes over.
+                // moves it under its unit and goes on with the unit's daemon, which took over.
                 #expect(try await server.ssh("'\(server.program(old))' daemon --detach").status == 0)
-                let background = try await server.handshake(build: old)
-                var inUnit: InitializeResult?
-                _ = await eventually(looks: 1500, every: .milliseconds(20)) {
-                    inUnit = try? await server.handshake(build: old)
-                    return inUnit.map { $0.runId != background.runId } ?? false
-                }
-                let first = try #require(inUnit)
+                let first = try await server.handshake(build: old)
                 #expect(try await server.user("systemctl --user is-active '\(oldUnit)'") == "active")
                 #expect(try await server.user("systemctl --user is-enabled '\(oldUnit)'") == "enabled")
                 #expect(try await server.user("systemctl --user show -p KillMode --value '\(oldUnit)'") == "mixed")
