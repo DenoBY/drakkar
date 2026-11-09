@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// The `claude` of Drakkar's shells: a shim in the shim folder of ``ShellIntegration`` that runs the

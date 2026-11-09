@@ -21,39 +21,18 @@ package enum HookSettings {
     /// Name of the file of a clean start in the Application Support folder.
     package static let cleanFileName = "claude-hooks-clean.json"
 
-    /// Events sent over HTTP: everything `ClaudeHookEvent.agentStatus` reads, plus `SessionEnd` and
-    /// `SubagentStop`, after which Drakkar removes a subagent's clean copy.
-    ///
-    /// `Notification` is left out on purpose: it arrives 6–60 s late and would undo newer events.
-    package static let httpEvents = [
-        "UserPromptSubmit",
-        "PreToolUse",
-        "PostToolUse",
-        "PostToolUseFailure",
-        "PermissionRequest",
-        "Elicitation",
-        "ElicitationResult",
-        "Stop",
-        "StopFailure",
-        "SessionEnd",
-        "SubagentStop",
-    ]
+    /// Events sent over HTTP (``ClaudeHookSettings/httpEvents``).
+    package static let httpEvents = ClaudeHookSettings.httpEvents
 
-    /// Seconds Claude Code waits for Drakkar before going on; the default of 600 would freeze an
-    /// agent for ten minutes if Drakkar hung.
-    static let timeoutSeconds = 5
+    /// Seconds Claude Code waits for Drakkar before going on (``ClaudeHookSettings/timeoutSeconds``).
+    static let timeoutSeconds = ClaudeHookSettings.timeoutSeconds
 
     /// Seconds the `Stop` hook waits in the background for reports of the workspaces the agent created;
     /// by then Drakkar answers with none, and the reports wait for the next `Stop`.
     static let reportWaitSeconds = HookServerTiming.reportWaitSeconds
 
-    /// The settings JSON for `endpoint`.
+    /// The settings JSON for `endpoint`: the status hooks of ``ClaudeHookSettings`` and the rest.
     ///
-    /// Schema of `type: "http"` hooks, checked against https://code.claude.com/docs/en/hooks
-    /// (Claude Code 2.1.296): `url`, `headers` whose values interpolate only the variables named
-    /// in `allowedEnvVars`, `timeout` in seconds. The JSON input is the POST body; an empty 2xx
-    /// reply changes nothing, and a failed request is a non-blocking error. `SessionStart`
-    /// supports only `command` and `mcp_tool` hooks, so it posts the same body with `curl`.
     /// `WorktreeCreate` and `WorktreeRemove` run `WorktreeHooks` scripts: they work without Drakkar
     /// and its hook server, and a failed create would fail the subagent. `Stop` also runs
     /// ``reportsCommand`` with `asyncRewake` (Claude Code 2.1.310): in the background, and its exit
@@ -70,9 +49,9 @@ package enum HookSettings {
         worktreeHooks: WorktreeHooks.Paths? = nil,
         statusLine: URL? = nil
     ) -> Data {
-        var hooks = statusHooks(for: endpoint)
+        var hooks = ClaudeHookSettings.statusHooks(hookURL: endpoint.url.absoluteString)
         let http = Handler.http(url: endpoint.url.absoluteString, timeout: timeoutSeconds)
-        hooks["Stop"] = [Matcher(hooks: [http, .reports(reportsCommand, timeout: reportWaitSeconds + 60)])]
+        hooks["Stop"] = [Matcher(hooks: [http, .rewaking(reportsCommand, timeout: reportWaitSeconds + 60)])]
         if let worktreeHooks {
             let create = Handler.command(
                 WorktreeHooks.command(worktreeHooks.create),
@@ -86,14 +65,13 @@ package enum HookSettings {
             hooks["WorktreeRemove"] = [Matcher(hooks: [remove])]
         }
 
-        return encoded(
-            File(
-                hooks: hooks,
-                worktree: Worktree(baseRef: "head"),
-                permissions: Permissions(allow: [MCPConfig.permission]),
-                statusLine: statusLine.map { StatusLine(command: StatusLineScript.command($0)) }
-            )
+        return File(
+            hooks: hooks,
+            worktree: ["baseRef": "head"],
+            permissions: ["allow": [MCPConfig.permission]],
+            statusLine: statusLine.map { StatusLine(command: StatusLineScript.command($0)) }
         )
+        .json
     }
 
     /// The settings JSON of a clean start for `endpoint`: only the hooks that report its status.
@@ -103,54 +81,16 @@ package enum HookSettings {
     ///   - statusLine: The script `StatusLineScript.write(in:)` wrote; `nil` leaves the user's own line.
     /// - Returns: The JSON of the settings file.
     package static func cleanJSON(for endpoint: HookEndpoint, statusLine: URL? = nil) -> Data {
-        encoded(
-            File(
-                hooks: statusHooks(for: endpoint),
-                statusLine: statusLine.map { StatusLine(command: StatusLineScript.command($0)) }
-            )
+        File(
+            hooks: ClaudeHookSettings.statusHooks(hookURL: endpoint.url.absoluteString),
+            statusLine: statusLine.map { StatusLine(command: StatusLineScript.command($0)) }
         )
+        .json
     }
 
-    /// The hooks that tell Drakkar what an agent does, which every start has.
-    private static func statusHooks(for endpoint: HookEndpoint) -> [String: [Matcher]] {
-        var hooks: [String: [Matcher]] = [:]
-        let http = Handler.http(url: endpoint.url.absoluteString, timeout: timeoutSeconds)
-        for event in httpEvents {
-            hooks[event] = [Matcher(hooks: [http])]
-        }
-        // `SubagentStart` takes the same command: its reply adds context to the subagent, which
-        // does not inherit the `SessionStart` context of its parent.
-        let contextHook = [Matcher(hooks: [.command(sessionStartCommand, timeout: timeoutSeconds)])]
-        hooks["SessionStart"] = contextHook
-        hooks["SubagentStart"] = contextHook
-        return hooks
-    }
-
-    private static func encoded(_ file: File) -> Data {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        // The value holds only strings and integers; encoding cannot fail.
-        return (try? encoder.encode(file)) ?? Data()
-    }
-
-    /// Posts the hook input to `DRAKKAR_HOOK_URL` and prints the reply.
-    ///
-    /// Claude Code adds what a `SessionStart` hook prints to Claude's context, so only the reply
-    /// body reaches stdout: empty, or the hook's JSON output with `additionalContext` for a linked
-    /// workspace. `-f` keeps an error reply out of it, curl's own messages go nowhere, and the exit
-    /// status is always 0.
-    ///
-    /// The headers reach curl as a config on descriptor 3, written by a POSIX `sh` here-document,
-    /// so the token never shows in the argument list `ps` prints. Stdin stays the hook input.
-    static let sessionStartCommand = [
-        #"[ -n "${\#(DrakkarEnvironment.hookURL)}" ] || exit 0"#,
-        #"curl -s -f -m 2 -X POST -H 'Content-Type: application/json' -K /dev/fd/3"#
-            + #" --data-binary @- "${\#(DrakkarEnvironment.hookURL)}" 2>/dev/null 3<<DRAKKAR_HEADERS"#,
-        #"header = "\#(HookHeader.token): ${\#(DrakkarEnvironment.token)}""#,
-        #"header = "\#(HookHeader.agent): ${\#(DrakkarEnvironment.agentID)}""#,
-        "DRAKKAR_HEADERS",
-        "exit 0",
-    ].joined(separator: "\n")
+    /// Posts the hook input to `DRAKKAR_HOOK_URL` and prints the reply
+    /// (``ClaudeHookSettings/sessionStartCommand``).
+    static let sessionStartCommand = ClaudeHookSettings.sessionStartCommand
 
     /// Waits for the reports of the workspaces the agent created, and wakes the agent with them.
     ///
@@ -221,72 +161,10 @@ package enum HookSettings {
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "claude")
 
-    private struct File: Encodable {
-        var hooks: [String: [Matcher]]
-        var worktree: Worktree?
-        var permissions: Permissions?
-        var statusLine: StatusLine?
-    }
-
-    /// Claude Code's `statusLine`: a command that reads the session's state on stdin and prints the line.
-    private struct StatusLine: Encodable {
-        var type = "command"
-        var command: String
-    }
-
-    /// Rules Claude Code adds to the user's own; `allow` runs a tool without asking.
-    private struct Permissions: Encodable {
-        var allow: [String]
-    }
-
-    /// Claude Code's `worktree` settings; `baseRef` is `fresh` (origin/<default>) or `head`.
-    private struct Worktree: Encodable {
-        var baseRef: String
-    }
-
-    /// A matcher group; without `matcher` it fires on every occurrence of the event.
-    private struct Matcher: Encodable {
-        var hooks: [Handler]
-    }
-
-    private enum Handler: Encodable {
-        case http(url: String, timeout: Int)
-        case command(String, timeout: Int)
-        /// A command run in the background whose exit status 2 wakes the agent.
-        case reports(String, timeout: Int)
-
-        private enum CodingKeys: String, CodingKey {
-            case type, url, headers, allowedEnvVars, timeout, command, async, asyncRewake
-        }
-
-        func encode(to encoder: any Encoder) throws {
-            var container = encoder.container(keyedBy: CodingKeys.self)
-            switch self {
-            case .http(let url, let timeout):
-                try container.encode("http", forKey: .type)
-                try container.encode(url, forKey: .url)
-                try container.encode(
-                    [
-                        HookHeader.token: "${\(DrakkarEnvironment.token)}",
-                        HookHeader.agent: "${\(DrakkarEnvironment.agentID)}",
-                    ],
-                    forKey: .headers
-                )
-                try container.encode([DrakkarEnvironment.token, DrakkarEnvironment.agentID], forKey: .allowedEnvVars)
-                try container.encode(timeout, forKey: .timeout)
-            case .command(let command, let timeout):
-                try container.encode("command", forKey: .type)
-                try container.encode(command, forKey: .command)
-                try container.encode(timeout, forKey: .timeout)
-            case .reports(let command, let timeout):
-                try container.encode("command", forKey: .type)
-                try container.encode(command, forKey: .command)
-                try container.encode(timeout, forKey: .timeout)
-                try container.encode(true, forKey: .async)
-                try container.encode(true, forKey: .asyncRewake)
-            }
-        }
-    }
+    private typealias File = ClaudeHookSettings.File
+    private typealias StatusLine = ClaudeHookSettings.StatusLine
+    private typealias Matcher = ClaudeHookSettings.Matcher
+    private typealias Handler = ClaudeHookSettings.Handler
 }
 
 /// Claude Code's own environment variables Drakkar sets for `claude` in a pane, besides ``DrakkarEnvironment``.

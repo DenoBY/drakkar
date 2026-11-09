@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// A connection ready to start, with `${NAME}` replaced by its values: only ever the last allowed config.

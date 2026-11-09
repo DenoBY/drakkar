@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// The folder Drakkar keeps its own files in: settings, restore state, Claude Code hook settings.

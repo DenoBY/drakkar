@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// Builds `claude` command lines that report status to Drakkar through hooks.
