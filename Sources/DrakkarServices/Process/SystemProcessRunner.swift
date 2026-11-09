@@ -337,14 +337,6 @@ private final class RunningProcess: Sendable {
     }
 }
 
-extension Duration {
-    /// The duration in seconds, for Dispatch and Foundation APIs.
-    var timeInterval: TimeInterval {
-        let (seconds, attoseconds) = components
-        return TimeInterval(seconds) + TimeInterval(attoseconds) / 1e18
-    }
-}
-
 extension DispatchQueue {
     /// Where the timeout, the SIGKILL after the grace period and the end of the drain fire.
     ///

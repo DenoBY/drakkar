@@ -40,10 +40,8 @@ package enum ClaudeAgent {
         subagentCopies: subagentCopies
     )
 
-    /// The names Claude Code gives the copies `WorktreeCreate` asks for: `agent-<agent_id>` for a subagent,
-    /// `wf_<run id>-<n>` for a workflow's agent (`isolation: "worktree"`), which says nothing of the agent's
-    /// id.
-    package static let subagentCopies = SubagentCopyNames(agentPrefix: "agent-", workflowPrefix: "wf_")
+    /// The names Claude Code gives the copies `WorktreeCreate` asks for (``SubagentCopyNames/claude``).
+    package static let subagentCopies = SubagentCopyNames.claude
 
     /// Claude Code's list of ignored files to copy into the worktrees it makes, relative to the repository
     /// root, in gitignore syntax.

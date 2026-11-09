@@ -1,7 +1,7 @@
-import DrakkarModel
-import DrakkarServices
 import Foundation
 import Testing
+
+@testable import DrakkarModel
 
 /// A status line input with a subscription, after a few replies.
 private let fullInput = #"""

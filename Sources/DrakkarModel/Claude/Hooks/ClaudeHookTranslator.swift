@@ -1,6 +1,15 @@
-import DrakkarModel
-import Foundation
-import os
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+extension SubagentCopyNames {
+    /// The names Claude Code gives the copies `WorktreeCreate` asks for: `agent-<agent_id>` for a subagent,
+    /// `wf_<run id>-<n>` for a workflow's agent (`isolation: "worktree"`), which says nothing of the agent's
+    /// id.
+    package static let claude = SubagentCopyNames(agentPrefix: "agent-", workflowPrefix: "wf_")
+}
 
 extension AgentTimings {
     /// Claude Code wakes an agent with the result of its background work, or with the reports its async
@@ -46,9 +55,16 @@ package struct ClaudeHookTranslator: Sendable {
     /// with the notice, within seconds; that wake, when it comes, ends the wait the usual way.
     package static let deadlineMargin = Duration.seconds(10)
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "hooks")
+    /// What the last event translated has to log, until ``takeLog()``.
+    private var pendingLog: AgentHookLog?
 
     package init() {}
+
+    /// What the last event translated has to log, once: the model logs nothing itself.
+    package mutating func takeLog() -> AgentHookLog? {
+        defer { pendingLog = nil }
+        return pendingLog
+    }
 
     /// Returns the agent event `event` tells, `nil` for one Drakkar does not follow.
     package mutating func translate(_ event: ClaudeHookEvent) -> AgentEvent? {
@@ -159,7 +175,7 @@ package struct ClaudeHookTranslator: Sendable {
         case .subagentStop:
             // A background `Agent` call's `PostToolUse` names no copy (Claude Code 2.1.302), but its subagent
             // stops in it, or in a folder inside it.
-            let inCopy = event.subagentID.map { ClaudeAgent.subagentCopies.mayBeCopy(event.cwd, of: $0) } ?? false
+            let inCopy = event.subagentID.map { SubagentCopyNames.claude.mayBeCopy(event.cwd, of: $0) } ?? false
             return .subagentEnded(work: work(of: event), maybeInCopy: inCopy)
         case .notification, .other:
             return nil
@@ -207,7 +223,7 @@ package struct ClaudeHookTranslator: Sendable {
             )
         }
         for cron in crons[session] ?? [] { tasks[Self.cronTaskPrefix + cron.id] = RunningTask(kind: .cron) }
-        log(event, tasks: tasks)
+        pendingLog = Self.log(event, tasks: tasks)
         // A failed turn wakes nobody.
         let wakes = event.name == .stop && event.subagentID == nil && event.backgroundTasks != nil
         let started = wakes ? startedInTurn[session] ?? [] : []
@@ -221,9 +237,9 @@ package struct ClaudeHookTranslator: Sendable {
     /// The start of the id of a session cron among the tasks, which keeps it apart from a task's own id.
     private static let cronTaskPrefix = "cron:"
 
-    /// Logs the `background_tasks` list of `event`: each entry's type, id, status and description, with the
+    /// The log of the `background_tasks` list of `event`: each entry's type, id, status and description, with the
     /// owner and deadline of a running task, then the session crons; commands and prompts are never logged.
-    private func log(_ event: ClaudeHookEvent, tasks: [String: RunningTask]) {
+    private static func log(_ event: ClaudeHookEvent, tasks: [String: RunningTask]) -> AgentHookLog {
         let entries = (event.backgroundEntries ?? []).map { entry in
             let id = entry.id ?? "?"
             let task = tasks[id]
@@ -234,15 +250,13 @@ package struct ClaudeHookTranslator: Sendable {
                 entry.description ?? ""
             )
         }
-        let crons = tasks.keys.filter { $0.hasPrefix(Self.cronTaskPrefix) }.sorted()
+        let crons = tasks.keys.filter { $0.hasPrefix(cronTaskPrefix) }.sorted()
         let listed = (entries.map(\.0) + crons).joined(separator: "; ")
         let descriptions = entries.map(\.1).joined(separator: "; ")
         let source = event.subagentID.map { "subagent \($0)" } ?? "agent"
-        Self.log.info(
-            """
-            \(event.name.rawName, privacy: .public) of \(source, privacy: .public) lists \
-            [\(listed, privacy: .public)], described [\(descriptions, privacy: .private)]
-            """
+        return AgentHookLog(
+            message: "\(event.name.rawName) of \(source) lists [\(listed)]",
+            detail: "described [\(descriptions)]"
         )
     }
 

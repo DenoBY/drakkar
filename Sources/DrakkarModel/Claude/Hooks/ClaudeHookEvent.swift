@@ -1,5 +1,8 @@
-import DrakkarModel
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// A Claude Code hook event delivered to Drakkar, decoded from the hook's JSON input.
 package struct ClaudeHookEvent: Sendable, Hashable {
@@ -415,10 +418,10 @@ extension ClaudeHookEvent {
         /// Whether `submitted`, the text of a prompt, is this one fired.
         package func fired(as submitted: String) -> Bool {
             guard let prompt else { return false }
-            guard let cut = prompt.range(of: #"… \[\+\d+ chars\]$"#, options: .regularExpression) else {
+            guard let cut = prompt.firstMatch(of: /… \[\+\d+ chars\]$/) else {
                 return submitted == prompt
             }
-            return submitted.hasPrefix(prompt[..<cut.lowerBound])
+            return submitted.hasPrefix(prompt[..<cut.range.lowerBound])
         }
     }
 

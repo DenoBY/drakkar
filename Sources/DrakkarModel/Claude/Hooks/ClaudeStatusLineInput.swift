@@ -1,5 +1,8 @@
-import DrakkarModel
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// Reads what Claude Code passes to a `statusLine` command on stdin.
 ///
@@ -16,7 +19,7 @@ package enum ClaudeStatusLineInput {
     /// - Returns: The usage it reports.
     /// - Throws: `ClaudeHookEventError.invalidJSON` when the data is not a JSON object.
     package static func usage(json data: Data) throws(ClaudeHookEventError) -> AgentUsage {
-        guard let object = try? JSONSerialization.jsonObject(with: data), let root = object as? [String: Any] else {
+        guard case .object(let root)? = try? JSONDecoder().decode(JSONValue.self, from: data) else {
             throw .invalidJSON
         }
         let fields = Fields(root)
@@ -58,27 +61,27 @@ package enum ClaudeStatusLineInput {
 
     /// Lenient reads from a JSON object: a missing key or another type reads as absent.
     private struct Fields {
-        let values: [String: Any]
+        let values: [String: JSONValue]
 
-        init(_ values: [String: Any]) {
+        init(_ values: [String: JSONValue]) {
             self.values = values
         }
 
         func object(_ key: String) -> Fields {
-            Fields(values[key] as? [String: Any] ?? [:])
+            if case .object(let object)? = values[key] { Fields(object) } else { Fields([:]) }
         }
 
         func string(_ key: String) -> String? {
-            guard let text = values[key] as? String, !text.isEmpty else { return nil }
+            guard let text = values[key]?.stringValue, !text.isEmpty else { return nil }
             return text
         }
 
         /// A number, or a string holding one.
         func number(_ key: String) -> Double? {
             switch values[key] {
-            case let number as NSNumber where CFGetTypeID(number) != CFBooleanGetTypeID():
-                return number.doubleValue.isFinite ? number.doubleValue : nil
-            case let text as String:
+            case .number(let number)?:
+                return number.isFinite ? number : nil
+            case .string(let text)?:
                 return Double(text).flatMap { $0.isFinite ? $0 : nil }
             default:
                 return nil
@@ -87,18 +90,15 @@ package enum ClaudeStatusLineInput {
 
         /// Unix seconds (milliseconds when too large for seconds) or an ISO 8601 date.
         func date(_ key: String) -> Date? {
-            if values[key] is NSNumber, let seconds = number(key) {
+            if case .number? = values[key], let seconds = number(key) {
                 return Date(timeIntervalSince1970: seconds > 1e11 ? seconds / 1000 : seconds)
             }
             guard let text = string(key) else { return nil }
             if let seconds = Double(text) {
                 return Date(timeIntervalSince1970: seconds > 1e11 ? seconds / 1000 : seconds)
             }
-            let formatter = ISO8601DateFormatter()
-            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            if let date = formatter.date(from: text) { return date }
-            formatter.formatOptions = [.withInternetDateTime]
-            return formatter.date(from: text)
+            return (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text))
+                ?? (try? Date.ISO8601FormatStyle().parse(text))
         }
     }
 }

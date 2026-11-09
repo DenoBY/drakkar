@@ -1,8 +1,7 @@
-import DrakkarModel
 import Foundation
 import Testing
 
-@testable import DrakkarServices
+@testable import DrakkarModel
 
 private let testSession = "3a651bcb-7015-4a40-884c-756d61ef59d2"
 

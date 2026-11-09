@@ -1,4 +1,8 @@
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 extension ClaudeHookEvent {
     /// Hook event names Drakkar reacts to; the rest are kept by name.

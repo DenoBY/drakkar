@@ -1,6 +1,7 @@
 import DrakkarModel
 import Foundation
 import Synchronization
+import os
 
 /// How the hook server reads one agent's hook requests and writes the replies its hooks understand.
 ///
@@ -60,6 +61,14 @@ package protocol AgentHookTranslator: Sendable {
 
     /// Forgets what it keeps of `session`, whose process is gone without telling.
     mutating func forget(session: String)
+
+    /// What the last hook translated has to log, once.
+    mutating func takeLog() -> AgentHookLog?
+}
+
+extension AgentHookTranslator {
+    /// Nothing: a translator that keeps no lists has nothing of its own to log.
+    package mutating func takeLog() -> AgentHookLog? { nil }
 }
 
 /// What the reply to a hook may hold.
@@ -133,6 +142,7 @@ protocol AgentHookTranslation: Sendable {
 /// An ``AgentHookTranslation`` that reads outside its lock and translates under it.
 final class LockedHookTranslation<Translator: AgentHookTranslator>: AgentHookTranslation {
     private let translator = Mutex(Translator())
+    private static var log: Logger { Logger(subsystem: "dev.drakkar", category: "hooks") }
 
     func translate(
         _ body: Data,
@@ -141,10 +151,13 @@ final class LockedHookTranslation<Translator: AgentHookTranslator>: AgentHookTra
         publish: (AgentEvent) -> Void
     ) throws -> AgentHookReading {
         let hook = try Translator.read(body, agentID: agentID, receivedAt: receivedAt)
-        let event = translator.withLock { translator in
+        let (event, log) = translator.withLock { translator in
             let event = translator.translate(hook)
             if let event { publish(event) }
-            return event
+            return (event, translator.takeLog())
+        }
+        if let log {
+            Self.log.info("\(log.message, privacy: .public), \(log.detail, privacy: .private)")
         }
         return AgentHookReading(event: event, reply: Translator.reply(to: hook))
     }
