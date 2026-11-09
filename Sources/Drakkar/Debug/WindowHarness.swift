@@ -3,6 +3,7 @@ import DrakkarCore
 import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarTerminal
@@ -72,9 +73,12 @@ final class WindowHarness {
         state = environment["DRAKKAR_HARNESS_STATE"] ?? "main"
         manyCopies = state == "worktrees-many" || state == "worktrees-cleanup"
         let claude = URL(filePath: environment["DRAKKAR_FAKE_CLAUDE"] ?? "/usr/bin/true")
+        // This Mac's host serves the services that are its, as the app's does.
+        let thisMac = AppDelegate.makeThisMac(storage: .inMemory)
         demo = DemoServices(
             root: root,
             claude: claude,
+            thisMac: thisMac.client,
             withCopies: state.hasPrefix("worktrees") || state == "tabrows-copies",
             manyCopies: manyCopies,
             withSessions: state.hasPrefix("rowmenu"),
@@ -86,7 +90,7 @@ final class WindowHarness {
         )
         var services = demo.services
         if state == "inbox" { services.automations = InboxHarnessServices.make(root: root) }
-        store = AppStore(services: services, thisMac: AppDelegate.makeThisMac(storage: .inMemory))
+        store = AppStore(services: services, thisMac: thisMac)
         if let width = environment["DRAKKAR_HARNESS_SIDEBAR"].flatMap(Double.init) { store.resizeSidebar(to: width) }
         welcome = WelcomeStore(app: store, finder: DemoFinder(root: root), home: root)
         pool = TerminalPool(app: terminalApp, store: store)
@@ -1440,6 +1444,7 @@ private final class DemoServices: Sendable {
     init(
         root: URL,
         claude: URL,
+        thisMac client: HostClient,
         withCopies: Bool,
         manyCopies: Bool = false,
         withSessions: Bool,
@@ -1473,17 +1478,13 @@ private final class DemoServices: Sendable {
             fileWatcher: DemoWatcher(),
             folderWatcher: DemoWatcher(),
             files: HostFileProbe { DiskFiles.kind(of: $0) } nestedRepositories: { NestedRepositories.firstLevel(in: $0) },
-            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
-            agentFiles: AgentFilesSync(
-                git: git,
-                platform: DarwinPlatform(processes: SystemProcessRunner()),
-                agents: AgentAdapters.registry
-            ),
+            workspaceSettings: HostWorkspaceSettings(client: client),
+            agentFiles: HostAgentFiles(client: client),
             inventory: worktrees,
             occupancy: DemoOccupancy(),
             backlog: backlog,
             commandLines: realCommandLines ? SystemProcessCommandLines() : DemoCommandLines(),
-            leftBehind: MachineProcesses(table: DarwinProcessTable()),
+            leftBehind: HostWorktrees(client: client),
             workspaceFiles: DemoWorkspaceFiles(visibleToGit: visibleToGit),
             asksFirstWorkspaceSetup: asksFirstWorkspaceSetup
         )
