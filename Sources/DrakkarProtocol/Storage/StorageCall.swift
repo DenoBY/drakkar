@@ -14,19 +14,31 @@ package enum BacklogCall: Codable, Hashable, Sendable {
     /// The project's backlog, on a stream: it can outgrow an RPC frame.
     case load(project: String)
     case change(project: String, changes: BacklogChanges)
+    /// How far the host's replica of the backlog goes: ``ReplicaPosition``.
+    case position(project: String)
+    /// The writes of the host's replica `since` does not cover, on a stream: ``ReplicaChanges``.
+    case changes(project: String, since: ReplicaPosition)
+    /// Lays another replica's changes over the host's, on a stream: its ``ReplicaPosition`` after. Applying them
+    /// again changes nothing.
+    case apply(project: String, changes: ReplicaChanges)
 
     /// The method's name.
     package var method: String {
         switch self {
         case .load: "backlog.load"
         case .change: "backlog.change"
+        case .position: "backlog.position"
+        case .changes: "backlog.changes"
+        case .apply: "backlog.apply"
         }
     }
 
     /// The project the call is about, normalized.
     package var project: String {
         switch self {
-        case .load(let project), .change(let project, _): project
+        case .load(let project), .change(let project, _), .position(let project), .changes(let project, _),
+            .apply(let project, _):
+            project
         }
     }
 }
@@ -102,12 +114,23 @@ package enum PreferencesCall: Codable, Hashable, Sendable {
     /// Every project's entry, on a stream: they can outgrow an RPC frame.
     case load
     case change(ProjectPreferencesChange)
+    /// How far the host's replica of the project's shared settings goes: ``ReplicaPosition``.
+    case position(root: URL)
+    /// The writes of the host's replica of the shared settings `since` does not cover, on a stream:
+    /// ``ReplicaChanges``.
+    case changes(root: URL, since: ReplicaPosition)
+    /// Lays another replica's changes over the host's and over the project's entry, on a stream: the host's
+    /// ``ReplicaPosition`` after.
+    case apply(root: URL, changes: ReplicaChanges)
 
     /// The method's name.
     package var method: String {
         switch self {
         case .load: "preferences.load"
         case .change: "preferences.change"
+        case .position: "preferences.position"
+        case .changes: "preferences.changes"
+        case .apply: "preferences.apply"
         }
     }
 }

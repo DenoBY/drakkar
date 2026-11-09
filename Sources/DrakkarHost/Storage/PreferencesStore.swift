@@ -109,17 +109,28 @@ package actor PreferencesFile: PreferencesBacking {
 
 /// The projects' preferences a host keeps: read from its backing once, each change laid over them setting by
 /// setting and kept at once.
+///
+/// The settings a project's machines share (``SharedPreferences``) also go to the machine's replica of them, one file
+/// per project: a change records the shared settings it names; another machine's changes go to the replica, then
+/// to the entry. A replica's first use takes in what the entry set before replicas, and nothing it did not set.
 actor PreferencesStore {
     private let backing: any PreferencesBacking
     private let folderName: @Sendable (String) -> String
+    private let replicas: ProjectFileStore<PreferencesReplicaFile>
     private var entries: [ProjectPreferences]?
     private var lastSave: Task<Void, Never>?
 
     /// - Parameters:
     ///   - backing: Where the preferences are kept.
+    ///   - replicas: Where the replicas of the shared settings are kept.
     ///   - folderName: The name of a folder on this machine, given its real path, as the app's stores name it.
-    init(backing: any PreferencesBacking, folderName: @escaping @Sendable (String) -> String = { $0 }) {
+    init(
+        backing: any PreferencesBacking,
+        replicas: ProjectFileStore<PreferencesReplicaFile>,
+        folderName: @escaping @Sendable (String) -> String = { $0 }
+    ) {
         self.backing = backing
+        self.replicas = replicas
         self.folderName = folderName
     }
 
@@ -142,10 +153,78 @@ actor PreferencesStore {
         return loaded
     }
 
-    /// Lays `change` over its project's entry and keeps them all.
+    /// Lays `change` over its project's entry and keeps them all, and the shared settings it names in the project's
+    /// replica.
     ///
     /// - Throws: When the changed entry does not decode.
     func apply(_ change: ProjectPreferencesChange) async throws {
+        let project = key(of: change.root)
+        await seedReplica(of: change.root)
+        try await save(change)
+        let entry = entry(of: project) ?? ProjectPreferences(root: change.root)
+        let named = Array(change.values.keys) + change.removed
+        let now = HybridClock.millis(of: Date())
+        await replicas.change(project) { file in
+            var file = file
+            file.replica.record(entry, keys: named, now: now)
+            return file
+        }
+    }
+
+    /// How far the replica of a project's shared settings goes.
+    func position(of root: URL) async -> ReplicaPosition {
+        await seedReplica(of: root)
+        return await replicas.content(of: key(of: root)).replica.position
+    }
+
+    /// The writes of the replica of a project's shared settings `position` does not cover.
+    func changes(of root: URL, since position: ReplicaPosition) async -> ReplicaChanges {
+        await seedReplica(of: root)
+        return await replicas.content(of: key(of: root)).replica.changes(since: position)
+    }
+
+    /// Lays another machine's changes over the replica of a project's shared settings, then over its entry.
+    ///
+    /// - Returns: How far the replica goes after, and whether the entry changed.
+    /// - Throws: When the changed entry does not decode.
+    func applyReplica(_ changes: ReplicaChanges, of root: URL) async throws -> (position: ReplicaPosition, changed: Bool) {
+        let project = key(of: root)
+        await seedReplica(of: root)
+        let file = await replicas.change(project) { file in
+            var file = file
+            file.replica.apply(changes)
+            return file
+        }
+        let entry = entry(of: project) ?? ProjectPreferences(root: root)
+        guard let change = file.replica.change(of: entry) else { return (file.replica.position, false) }
+        try await save(change)
+        return (file.replica.position, true)
+    }
+
+    /// Takes in what a project's entry set before its replica, at the replica's first use.
+    private func seedReplica(of root: URL) async {
+        let project = key(of: root)
+        guard await replicas.content(of: project).replica.isUnused, let entry = entry(of: project, in: await load())
+        else { return }
+        let now = HybridClock.millis(of: Date())
+        await replicas.change(project) { file in
+            var file = file
+            file.replica.seed(entry, now: now)
+            return file
+        }
+    }
+
+    /// The entry of the project `project` names, as kept.
+    private func entry(of project: String) -> ProjectPreferences? {
+        entry(of: project, in: entries ?? [])
+    }
+
+    private func entry(of project: String, in entries: [ProjectPreferences]) -> ProjectPreferences? {
+        entries.last { key(of: $0.root) == project }
+    }
+
+    /// Lays `change` over its project's entry and keeps the entries.
+    private func save(_ change: ProjectPreferencesChange) async throws {
         let changed = try change.applied(to: await load(), key: key(of:))
         entries = changed
         // Saves land in the order of their changes: an older one landing last would undo the newer.
@@ -158,4 +237,25 @@ actor PreferencesStore {
         lastSave = save
         await save.value
     }
+}
+
+/// What a project's file in `shared-preferences/` holds: the machine's replica of the settings the project's
+/// machines share.
+struct PreferencesReplicaFile: ProjectFileContent {
+    static let currentVersion = 1
+    static let name = "Shared settings"
+    /// The folder the files go in, in the host's data folder.
+    static let folderName = "shared-preferences"
+
+    var version = Self.currentVersion
+    /// The project's root, for whoever opens the file.
+    var root: String
+    var replica: PreferencesReplica
+
+    init(root: String) {
+        self.root = root
+        replica = PreferencesReplica(id: BacklogFile.newReplicaID())
+    }
+
+    var isEmpty: Bool { replica.isUnused }
 }

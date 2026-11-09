@@ -124,7 +124,14 @@ package actor HostEngine {
                 files: ProjectFileStore(folder: storage.folder(named: BacklogFile.folderName), log: platform.log)
             ),
             PreferencesService(
-                store: PreferencesStore(backing: storage.preferences, folderName: platform.folderName(ofRealPath:))
+                store: PreferencesStore(
+                    backing: storage.preferences,
+                    replicas: ProjectFileStore(
+                        folder: storage.folder(named: PreferencesReplicaFile.folderName),
+                        log: platform.log
+                    ),
+                    folderName: platform.folderName(ofRealPath:)
+                )
             ),
             SessionsService(
                 sessions: sessions,
