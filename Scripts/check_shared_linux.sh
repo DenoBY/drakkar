@@ -33,6 +33,8 @@ if [ ! -f "$vt/lib/libghostty-vt.a" ]; then
     echo "No libghostty-vt in $vt: Scripts/build_ghostty_vt.sh $(uname -m) gnu makes it." >&2
     exit 1
 fi
+# An absolute path: the compiler does not run in the package's folder.
+vt=$(cd "$vt" && pwd)
 swift test "$@" -Xcc -I"$vt/include" -Xlinker -L"$vt/lib"
 
 scratch=.build/static
