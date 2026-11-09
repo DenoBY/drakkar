@@ -45,12 +45,11 @@ package struct MoveFingerprint: Codable, Hashable, Sendable {
         return differ.sorted()
     }
 
-    /// The path a `--porcelain=v2` entry names: its last field, the new one of a rename.
+    /// The path a `--porcelain=v2` entry names, its last field: a move reads status without renames.
     package static func path(ofStatus line: String) -> String {
         let fields = line.split(separator: " ", omittingEmptySubsequences: false)
         switch fields.first {
         case "1": return fields.dropFirst(8).joined(separator: " ")
-        case "2": return fields.dropFirst(9).joined(separator: " ").split(separator: "\t").first.map(String.init) ?? line
         case "u": return fields.dropFirst(10).joined(separator: " ")
         case "?", "!": return fields.dropFirst().joined(separator: " ")
         default: return line

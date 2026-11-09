@@ -244,7 +244,8 @@ package struct WorkspaceMove: Sendable {
     }
 
     /// Takes the workspace on the target, then removes it from the source and forgets the move on both.
-    private func finish(_ plan: MovePlan, progress: @escaping @Sendable (MoveProgress) -> Void) async throws(MoveFailure)
+    private func finish(_ plan: MovePlan, progress: @escaping @Sendable (MoveProgress) -> Void)
+        async throws(MoveFailure)
         -> MoveResult
     {
         let id = plan.id
@@ -281,9 +282,17 @@ package struct WorkspaceMove: Sendable {
 
     /// Takes the move back on both machines, as far as each can be reached; nothing on the source was removed.
     ///
+    /// Once the target took the workspace nothing is taken back: the sessions and the workspace are its there.
+    ///
     /// - Parameter id: The move's id.
     package func abort(_ id: UUID) async {
-        try? await target.abortSessions(id)
+        do {
+            try await target.abortSessions(id)
+        } catch HostError.move(.committed) {
+            return
+        } catch {
+            // A target that cannot be reached keeps its draft until the move is taken back again.
+        }
         try? await target.abort(id)
         try? await source.abortSessions(id)
         try? await source.abort(id)

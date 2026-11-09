@@ -181,7 +181,7 @@ package struct MoveStatus: Codable, Hashable, Sendable {
     package var step: Step
     /// The workspace's folder on the host: where it is on the source, where it will be on the target.
     package var workspace: URL
-    /// How many bytes of each part the target has, by ``MovePart``'s raw value.
+    /// How many bytes of each part the target has, by the raw value of ``MovePart``.
     package var received: [String: UInt64]
 
     package init(id: UUID, role: Role, step: Step, workspace: URL, received: [String: UInt64] = [:]) {

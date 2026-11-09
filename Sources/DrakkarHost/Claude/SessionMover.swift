@@ -39,6 +39,8 @@ struct SessionMover: Sendable {
         var files: [String: String]
         var sessions: [String]
         var transcripts: [String: URL] = [:]
+        /// What the target was asked to lay, by path in the agent's folder: an import of other files lays anew.
+        var asked: [String: String] = [:]
     }
 
     private func recordFile(of move: UUID) -> URL {
@@ -102,7 +104,9 @@ struct SessionMover: Sendable {
     /// transcript, and every file in the folder of its id.
     private func sessionFiles(of workspace: URL, workspaceID: UUID) -> [String: URL] {
         var folders = home.projectFolders(for: workspace)
-        folders.append(home.projects.appending(path: ProjectFolderName.workspace(workspaceID), directoryHint: .isDirectory))
+        folders.append(
+            home.projects.appending(path: ProjectFolderName.workspace(workspaceID), directoryHint: .isDirectory)
+        )
         var files: [String: URL] = [:]
         var seen: Set<String> = []
         for folder in folders {
@@ -150,8 +154,14 @@ struct SessionMover: Sendable {
         -> SessionsImport
     {
         try await gates.run(move) {
-            if let record = record(of: move), record.role == .target, !record.transcripts.isEmpty || files.isEmpty {
-                return SessionsImport(transcripts: record.transcripts)
+            if let record = record(of: move), record.role == .target {
+                // Asked again once the workspace was taken, or with the same files: what was laid holds.
+                if files.isEmpty || record.asked == files, !record.transcripts.isEmpty || files.isEmpty {
+                    return SessionsImport(transcripts: record.transcripts)
+                }
+                // Asked with other files, as after the workspace changed on the source: what this move laid goes.
+                Self.remove(laid: record)
+                try? FileManager.default.removeItem(at: recordFile(of: move))
             }
             guard !files.isEmpty else {
                 try write(Record(role: .target, files: [:], sessions: []), of: move)
@@ -163,16 +173,17 @@ struct SessionMover: Sendable {
                 : home.projectFolders(for: workspace)[0]
             let sessions = files.keys.compactMap(Self.session(ofTranscript:)).sorted()
             for session in sessions where hasTranscript(session) { throw MoveRefusal.sessionTaken(session) }
-            var record = Record(role: .target, files: [:], sessions: sessions)
+            var record = Record(role: .target, files: [:], sessions: sessions, asked: files)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let reader = try MovePackReader(at: folders.part(.sessions, of: move))
             while let entry = try reader.next() {
                 guard entry.kind == .file, let path = entry.path, let file = try WorkspaceMover.place(path, in: folder)
                 else { throw MoveRefusal.damaged }
-                // Written first, so taking the move back finds every file it laid.
+                // Opened before it is recorded: a file that was there is not this move's to take back.
+                let writer = try Self.create(file)
                 record.files[file.path(percentEncoded: false)] = files[path] ?? ""
                 try write(record, of: move)
-                try Self.lay(entry, of: reader, to: file)
+                try Self.lay(entry, of: reader, into: writer)
                 guard try MoveSnapshot.fileEntry(file) == files[path] else { throw MoveRefusal.mismatch([path]) }
             }
             for session in sessions {
@@ -190,12 +201,22 @@ struct SessionMover: Sendable {
         return names.contains { WorkspaceMover.exists(home.projects.appending(path: "\($0)/\(session).jsonl")) }
     }
 
-    private static func lay(_ entry: MovePackEntry, of reader: MovePackReader, to file: URL) throws {
-        let descriptor = open(file.path(percentEncoded: false), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600)
+    /// Makes the file at `file`, which must not be there yet.
+    private static func create(_ file: URL) throws -> Descriptor {
+        let descriptor = open(
+            file.path(percentEncoded: false),
+            O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW,
+            0o600
+        )
         guard descriptor >= 0 else { throw Descriptor.lastError }
-        let writer = Descriptor(descriptor)
+        return Descriptor(descriptor)
+    }
+
+    private static func lay(_ entry: MovePackEntry, of reader: MovePackReader, into writer: Descriptor) throws {
         try reader.copy(entry, to: writer)
-        guard fchmod(descriptor, mode_t((entry.mode ?? 0o600) & 0o7777)) == 0 else { throw Descriptor.lastError }
+        guard fchmod(writer.descriptor, mode_t((entry.mode ?? 0o600) & 0o7777)) == 0 else {
+            throw Descriptor.lastError
+        }
     }
 
     // MARK: - Release and abort
@@ -207,7 +228,8 @@ struct SessionMover: Sendable {
         try await gates.run(move) {
             guard var record = record(of: move), record.role == .source else { return }
             var changed = record.files.filter { path, entry in
-                WorkspaceMover.exists(URL(filePath: path)) && (try? MoveSnapshot.fileEntry(URL(filePath: path))) != entry
+                WorkspaceMover.exists(URL(filePath: path))
+                    && (try? MoveSnapshot.fileEntry(URL(filePath: path))) != entry
             }
             .map(\.key)
             // A file a session wrote after the pack is not on the other machine.
@@ -223,7 +245,8 @@ struct SessionMover: Sendable {
             let sessions = Set(record.sessions)
             for path in record.files.keys.sorted() {
                 let file = URL(filePath: path)
-                guard let session = Self.session(ofTranscript: file.lastPathComponent), sessions.contains(session) else {
+                guard let session = Self.session(ofTranscript: file.lastPathComponent), sessions.contains(session)
+                else {
                     continue
                 }
                 remove(file.deletingPathExtension())
@@ -236,20 +259,30 @@ struct SessionMover: Sendable {
     }
 
     /// Takes back what `export` or `import` did: the pack, and on the machine the workspace moves to the files laid.
+    ///
+    /// - Throws: `MoveRefusal.committed` once the target took the workspace or the source released it: the
+    ///   sessions are the workspace's there.
     func abort(_ move: UUID) async throws {
         try await gates.run(move) {
+            if let journal = folders.journal(of: move), journal.step >= .committed { throw MoveRefusal.committed }
             guard let record = record(of: move) else { return }
-            if record.role == .target {
-                for path in record.files.keys.sorted(by: >) {
-                    try? FileManager.default.removeItem(at: URL(filePath: path))
-                }
-                for (_, transcript) in record.transcripts {
-                    let folder = transcript.deletingPathExtension()
-                    Self.removeEmptyFolders(folder)
-                }
-            }
+            if record.role == .target { Self.remove(laid: record) }
             try? FileManager.default.removeItem(at: recordFile(of: move))
             try? FileManager.default.removeItem(at: folders.part(.sessions, of: move))
+        }
+    }
+
+    /// Removes the files an import laid, and the folders of their sessions that are left empty.
+    private static func remove(laid record: Record) {
+        for path in record.files.keys.sorted(by: >) {
+            try? FileManager.default.removeItem(at: URL(filePath: path))
+        }
+        for (_, transcript) in record.transcripts {
+            removeEmptyFolders(transcript.deletingPathExtension())
+        }
+        for path in record.files.keys {
+            guard let session = session(ofTranscript: URL(filePath: path).lastPathComponent) else { continue }
+            removeEmptyFolders(URL(filePath: path).deletingLastPathComponent().appending(path: session))
         }
     }
 

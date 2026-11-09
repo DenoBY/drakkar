@@ -38,8 +38,13 @@ extension HostSuites.HostConformanceTests {
                 from: "one",
                 to: "two"
             )
-            let result = try await WorkspaceMove(source: first.client, target: second.client, sourceClaude: nil, targetClaude: nil)
-                .run(plan) { _ in }
+            let result = try await WorkspaceMove(
+                source: first.client,
+                target: second.client,
+                sourceClaude: nil,
+                targetClaude: nil
+            )
+            .run(plan) { _ in }
             let arrived = result.arrival.workspace.path
             #expect(try await MovedState.read(arrived, on: second) == before)
             #expect(try await !first.disk.exists(moving.workspace))
@@ -48,7 +53,13 @@ extension HostSuites.HostConformanceTests {
             #expect(transcript.deletingLastPathComponent().lastPathComponent == folder.lastPathComponent)
             let text = try await second.disk.text(of: transcript)
             #expect(text == MoveWorkspace.transcript(cwd: moving.workspace.path(percentEncoded: false)))
-            #expect(try await !first.disk.exists(first.sessionsFolder(of: moving.workspace, id: moving.id).appending(path: "\(MoveWorkspace.session).jsonl")))
+            #expect(
+                try await !first.disk.exists(
+                    first.sessionsFolder(of: moving.workspace, id: moving.id).appending(
+                        path: "\(MoveWorkspace.session).jsonl"
+                    )
+                )
+            )
             let marker = try await second.git(["rev-parse", "--git-path", DrakkarWorktreeMarker.fileName], in: arrived)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             let markerFile = marker.hasPrefix("/") ? URL(filePath: marker) : arrived.appending(path: marker)
@@ -76,26 +87,42 @@ extension HostSuites.HostConformanceTests {
             }
             let source = try await moves.prepare(id, workspace: moving.workspace, copy: MoveWorkspace.copy)
             #expect(source.marker.id == moving.id)
-            #expect(source.fingerprint.files.keys.sorted() == [".env", "big.bin", "link", "notes/todo.md", "src/app.txt", "tool.sh"])
+            #expect(
+                source.fingerprint.files.keys.sorted() == [
+                    ".env", "big.bin", "link", "notes/todo.md", "src/app.txt", "tool.sh",
+                ]
+            )
             #expect(try await moves.status(id)?.step == .prepared)
             await #expect(throws: HostError.move(.outOfOrder)) { try await moves.recheck(id) }
             let package = try await moves.pack(id, known: [])
             #expect(try await moves.pack(id, known: []) == package)
             try await moves.recheck(id)
             // Its bytes, from any offset.
-            let tail = try await StreamedBytes.read(try await moves.export(id, part: .workspace, from: package.size - 10))
+            let tail = try await StreamedBytes.read(
+                try await moves.export(id, part: .workspace, from: package.size - 10)
+            )
             #expect(tail.count == 10)
             // The session and its subagent's transcript are packed.
             let exported = try await moves.exportSessions(id, workspace: moving.workspace, workspaceID: moving.id)
             #expect(exported.sessions == [MoveWorkspace.session])
-            #expect(exported.files.keys.sorted() == ["\(MoveWorkspace.session).jsonl", "\(MoveWorkspace.session)/subagents/agent-1.jsonl"])
+            #expect(
+                exported.files.keys.sorted() == [
+                    "\(MoveWorkspace.session).jsonl", "\(MoveWorkspace.session)/subagents/agent-1.jsonl",
+                ]
+            )
             try await side.disk.write("late\n", to: moving.workspace.appending(path: "late.txt"))
             await #expect(throws: HostError.move(.changed(["late.txt"]))) { try await moves.release(id) }
             #expect(try await side.disk.exists(moving.workspace.appending(path: "big.bin")))
             try await moves.abortSessions(id)
             try await moves.abort(id)
             #expect(try await moves.status(id) == nil)
-            #expect(try await side.disk.exists(side.sessionsFolder(of: moving.workspace, id: moving.id).appending(path: "\(MoveWorkspace.session).jsonl")))
+            #expect(
+                try await side.disk.exists(
+                    side.sessionsFolder(of: moving.workspace, id: moving.id).appending(
+                        path: "\(MoveWorkspace.session).jsonl"
+                    )
+                )
+            )
         }
     }
 
@@ -132,31 +159,45 @@ extension HostSuites.HostConformanceTests {
                     from: "\(from)",
                     to: "\(to)"
                 )
-                let result = try await WorkspaceMove(source: source.client, target: target.client, sourceClaude: nil, targetClaude: nil)
-                    .run(plan) { progress in
-                        guard case .sending(.workspace, _, _) = progress else { return }
-                        let first = dropped.withLock { was in
-                            defer { was = true }
-                            return !was
-                        }
-                        guard first else { return }
-                        Task {
-                            await dropping.client.disconnect()
-                            try? await Task.sleep(for: .milliseconds(300))
-                            try? await dropping.reconnect()
-                        }
+                let result = try await WorkspaceMove(
+                    source: source.client,
+                    target: target.client,
+                    sourceClaude: nil,
+                    targetClaude: nil
+                )
+                .run(plan) { progress in
+                    guard case .sending(.workspace, _, _) = progress else { return }
+                    let first = dropped.withLock { was in
+                        defer { was = true }
+                        return !was
                     }
+                    guard first else { return }
+                    Task {
+                        await dropping.client.disconnect()
+                        try? await Task.sleep(for: .milliseconds(300))
+                        try? await dropping.reconnect()
+                    }
+                }
                 #expect(dropped.withLock { $0 })
                 workspace = result.arrival.workspace.path
                 #expect(try await MovedState.read(workspace, on: target) == before, "leg \(step)")
                 #expect(try await !source.disk.exists(plan.workspace), "leg \(step)")
                 let transcript = try #require(result.transcripts[MoveWorkspace.session])
                 let text = try await target.disk.text(of: transcript)
-                #expect(text == MoveWorkspace.transcript(cwd: moving.workspace.path(percentEncoded: false)), "leg \(step)")
+                #expect(
+                    text == MoveWorkspace.transcript(cwd: moving.workspace.path(percentEncoded: false)),
+                    "leg \(step)"
+                )
                 from = to
             }
             #expect(workspace == moving.workspace)
-            #expect(try await mac.disk.exists(mac.sessionsFolder(of: moving.workspace, id: moving.id).appending(path: "\(MoveWorkspace.session).jsonl")))
+            #expect(
+                try await mac.disk.exists(
+                    mac.sessionsFolder(of: moving.workspace, id: moving.id).appending(
+                        path: "\(MoveWorkspace.session).jsonl"
+                    )
+                )
+            )
         }
     }
 }

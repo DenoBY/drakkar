@@ -149,7 +149,11 @@ struct WorkspaceMover: Sendable {
         let present = try await present(known, in: workspace)
         let exclusions = Data(present.map { "^\($0)\n" }.joined().utf8)
         let count = CLIGitClient.trimmed(
-            try await git.git(["rev-list", "--count", "--stdin", "refs/heads/\(branch)"], in: workspace, input: exclusions)
+            try await git.git(
+                ["rev-list", "--count", "--stdin", "refs/heads/\(branch)"],
+                in: workspace,
+                input: exclusions
+            )
         )
         guard count != "0" else { return nil }
         let bundle = scratch.appending(path: "branch.bundle")
@@ -225,16 +229,21 @@ struct WorkspaceMover: Sendable {
             var journal = try self.journal(id, role: .source, atLeast: .packed)
             guard journal.step < .released else { return }
             let workspace = journal.workspace
-            if Self.exists(workspace) {
-                // What changed after the pack is not on the other machine: the workspace stays with it.
-                try await unchanged(journal)
-            }
             let project = URL(filePath: journal.source.marker.projectRoot, directoryHint: .isDirectory)
             if Self.exists(workspace) {
-                try await remove(workspace, of: project, leaving: journal.source.left)
+                let entry = try await gitEntry(of: workspace)
+                // What changed after the pack is not on the other machine: the workspace stays with it. Checked
+                // last, right before the folder goes.
+                try await unchanged(journal)
+                try await remove(workspace, entry: entry, of: project, leaving: journal.source.left)
             }
+            let fingerprint = journal.source.fingerprint
             do {
-                try await git.git(["branch", "-D", journal.source.fingerprint.branch], in: project)
+                // Only while it is where it was packed: a commit made on it since stays.
+                try await git.git(
+                    ["update-ref", "-d", "refs/heads/\(fingerprint.branch)", fingerprint.head],
+                    in: project
+                )
             } catch {
                 // The branch is the other machine's now; one left here holds nothing that is not there.
                 platform.log.error("Removing a moved workspace's branch failed", detail: String(describing: error))
@@ -247,12 +256,13 @@ struct WorkspaceMover: Sendable {
 
     /// Takes the worktree at `workspace` away: to the trash, from which the user can take it back; where the machine
     /// has none, removed by git, unless folders that did not move are in it.
-    private func remove(_ workspace: URL, of project: URL, leaving left: [String]) async throws {
-        let gitDir = URL(
-            filePath: CLIGitClient.trimmed(try await git.git(["rev-parse", "--absolute-git-dir"], in: workspace)),
-            directoryHint: .isDirectory
-        )
-        let common = try await git.commonDir(in: workspace).standardizedFileURL
+    private func remove(
+        _ workspace: URL,
+        entry: (gitDir: URL, common: URL),
+        of project: URL,
+        leaving left: [String]
+    ) async throws {
+        let (gitDir, common) = entry
         do {
             try platform.trash(workspace)
         } catch {
@@ -266,6 +276,15 @@ struct WorkspaceMover: Sendable {
         if gitDir.standardizedFileURL.path(percentEncoded: false).hasPrefix(worktrees) {
             try? FileManager.default.removeItem(at: gitDir)
         }
+    }
+
+    /// The worktree's own folder in git and the repository's common one.
+    private func gitEntry(of workspace: URL) async throws -> (gitDir: URL, common: URL) {
+        let gitDir = URL(
+            filePath: CLIGitClient.trimmed(try await git.git(["rev-parse", "--absolute-git-dir"], in: workspace)),
+            directoryHint: .isDirectory
+        )
+        return (gitDir, try await git.commonDir(in: workspace).standardizedFileURL)
     }
 
     // MARK: - Both

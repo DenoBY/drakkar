@@ -36,7 +36,7 @@ struct MoveJournal: Codable, Hashable, Sendable {
     var draft: URL?
     /// True once the target made the branch, which taking the move back removes.
     var madeBranch = false
-    /// What the target takes of each part, by ``MovePart``'s raw value.
+    /// What the target takes of each part, by the raw value of ``MovePart``.
     var expected: [String: MovePackage] = [:]
     /// What the target's commit made.
     var arrival: MoveArrival?

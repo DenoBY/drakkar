@@ -70,7 +70,8 @@ struct MoveSnapshot: Sendable {
 
     /// Reads the copy at `workspace` on the machine the workspace moves to: its commit, what git tells of the
     /// paths it tracks, and the files at `paths`.
-    static func read(_ workspace: URL, paths: some Sequence<String>, git: CLIGitClient) async throws -> MoveFingerprint {
+    static func read(_ workspace: URL, paths: some Sequence<String>, git: CLIGitClient) async throws -> MoveFingerprint
+    {
         let (head, branch) = try await commit(of: workspace, git: git)
         let entries = try await statusEntries(of: workspace, git: git)
         var files: [String: String] = [:]

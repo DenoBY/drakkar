@@ -18,9 +18,21 @@ extension WorkspaceMover {
     /// Checks that the project at `project` takes the workspace `source` describes.
     func check(_ id: UUID, source: MoveSource, project: URL, layout: WorktreeLayout) async throws -> MoveTargetCheck {
         try await gates.run(id) {
-            let workspace = layout.workspacesFolder(project: project)
-                .appending(path: source.marker.name, directoryHint: .isDirectory)
-            let kept = folders.journal(of: id)
+            let name = source.marker.name
+            guard !name.isEmpty, name != ".", name != "..", !name.contains("/") else {
+                throw MoveRefusal.nameTaken(name)
+            }
+            let workspace = layout.workspacesFolder(project: project).appending(path: name, directoryHint: .isDirectory)
+            var kept = folders.journal(of: id)
+            if let journal = kept, journal.role == .target, journal.source != source {
+                // The workspace changed on the source since the draft was made: the draft goes, and so does
+                // what this move made, so nothing of the old pack can be taken.
+                guard journal.step < .committed else { throw MoveRefusal.committed }
+                try await takeBack(journal)
+                try? FileManager.default.removeItem(at: folders.journalFile(of: id))
+                try? FileManager.default.removeItem(at: folders.part(.workspace, of: id))
+                kept = nil
+            }
             if let kept, kept.role == .target, kept.step > .checked {
                 // Its own branch and draft are there by now: the checks were made before them.
                 return try await targetCheck(workspace, project: project)
@@ -38,7 +50,11 @@ extension WorkspaceMover {
     private func checkPlace(for source: MoveSource, at workspace: URL, in project: URL) async throws {
         var shared = false
         for root in source.roots {
-            let result = try await git.git(["cat-file", "-e", "\(root)^{commit}"], in: project, accepting: [0, 1, 128])
+            let result = try await git.git(
+                ["cat-file", "-e", "\(root)^{commit}"],
+                in: project,
+                accepting: [0, 1, 128]
+            )
             if result.status == 0 {
                 shared = true
                 break
@@ -98,7 +114,7 @@ extension WorkspaceMover {
         var journal = try self.journal(id, role: .target, atLeast: .checked)
         let part = incoming.part
         let package = incoming.package
-        if part == .workspace, journal.step >= .unpacked { return .done }
+        if part == .workspace, journal.step >= .unpacked, journal.expected[part.rawValue] == package { return .done }
         let file = folders.part(part, of: id)
         if journal.expected[part.rawValue] != package {
             // Bytes of another pack: they go, and the part starts anew.
@@ -206,7 +222,10 @@ extension WorkspaceMover {
             journal.madeBranch = true
         }
         if let root = layout.root { try maker.prepareRoot(root) }
-        try FileManager.default.createDirectory(at: draft.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: draft.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
         journal.draft = draft
         try folders.write(journal)
         try await git.git(["worktree", "add", "--lock", draft.path(percentEncoded: false), branch], in: project)
@@ -247,7 +266,9 @@ extension WorkspaceMover {
     /// with `..`, or through a link.
     static func place(_ path: String, in folder: URL) throws -> URL? {
         let parts = path.split(separator: "/", omittingEmptySubsequences: false)
-        guard !path.hasPrefix("/"), !parts.isEmpty, !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." })
+        // `.git` in any case: a file of the pack must not replace the worktree's link to its repository.
+        guard !path.hasPrefix("/"), !parts.isEmpty,
+            !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." || $0.lowercased() == ".git" })
         else { return nil }
         var current = folder
         for part in parts.dropLast() {
@@ -263,7 +284,11 @@ extension WorkspaceMover {
     }
 
     private func write(_ entry: MovePackEntry, of reader: MovePackReader, to file: URL, mode: UInt32) throws {
-        let descriptor = open(file.path(percentEncoded: false), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        let descriptor = open(
+            file.path(percentEncoded: false),
+            O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW,
+            0o600
+        )
         guard descriptor >= 0 else { throw Descriptor.lastError }
         let writer = Descriptor(descriptor)
         try reader.copy(entry, to: writer)
@@ -317,7 +342,11 @@ extension WorkspaceMover {
     ) async throws -> MoveArrival {
         if Self.exists(draft) {
             guard !Self.exists(workspace) else { throw MoveRefusal.nameTaken(source.marker.name) }
-            try await git.git(["worktree", "unlock", draft.path(percentEncoded: false)], in: project, accepting: [0, 128])
+            try await git.git(
+                ["worktree", "unlock", draft.path(percentEncoded: false)],
+                in: project,
+                accepting: [0, 128]
+            )
             try await git.git(
                 ["worktree", "move", draft.path(percentEncoded: false), workspace.path(percentEncoded: false)],
                 in: project
