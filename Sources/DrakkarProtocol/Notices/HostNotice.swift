@@ -56,7 +56,7 @@ package struct HostNotice: Codable, Hashable, Sendable {
     package var folder: String?
     /// The headline, such as an automation's name; `nil` where the client makes its own.
     package var title: String?
-    /// What the agent said or asks, or the detail of a failure.
+    /// What the agent said, or the detail of a failure: the start of it, ``bodyLimit`` characters at most.
     package var body: String?
     /// What an agent that waits for the user asks.
     package var ask: AgentAsk.Draft?
@@ -91,11 +91,14 @@ package struct HostNotice: Codable, Hashable, Sendable {
         self.sessionID = sessionID
         self.folder = folder
         self.title = title
-        self.body = body
+        self.body = body.map { $0.count > Self.bodyLimit ? String($0.prefix(Self.bodyLimit - 1)) + "…" : $0 }
         self.ask = ask
         self.trouble = trouble
         self.inboxItem = inboxItem
     }
+
+    /// The most characters of a ``body``: enough for a banner; the whole message is in the agent's transcript.
+    package static let bodyLimit = 1000
 
     /// The subject of an agent's notices: its pane, or its session outside one.
     package static func subject(ofAgent key: String) -> String { "agent:\(key)" }
@@ -159,26 +162,48 @@ package struct NoticeSummary: Codable, Hashable, Sendable {
     }
 }
 
-/// The notices a client did not know of, the answer of `notices.list`.
+/// A place in a host's journal of notices: a client lists what changed after it.
+package struct NoticePosition: Codable, Hashable, Sendable {
+    /// The journal: a new one, after its file was lost, has places of its own.
+    package var journal: UUID
+    package var seq: UInt64
+
+    package init(journal: UUID, seq: UInt64) {
+        self.journal = journal
+        self.seq = seq
+    }
+}
+
+/// The notices a client did not know of, the answer of `notices.list`, a page at a time.
 package struct NoticesPage: Codable, Hashable, Sendable {
-    /// The journal's last place: the position the client lists after next time.
-    package var head: UInt64
-    /// True when ``notices`` are all the notices still standing, and the client replaces what it knew: it listed
+    /// The place the client lists after next: the page's last, the journal's head once nothing is left.
+    package var position: NoticePosition
+    /// True when the page starts the notices still standing over, and the client replaces what it knew: it listed
     /// from no position, or from one the journal no longer tells about.
     package var complete: Bool
-    /// The notices standing posted after the position, oldest first; all of them when ``complete``.
+    /// True when more notices follow: the client lists again after ``position``.
+    package var more: Bool
+    /// The notices standing posted after the position, oldest first.
     package var notices: [HostNotice]
-    /// The notices dismissed after the position; empty when ``complete``.
+    /// The notices dismissed after the position up to the page's end; empty when ``complete``.
     package var dismissed: [UUID]
-    /// The summary of ``notices``.
+    /// The summary of all the notices standing after the position asked for, this page's and the pages that follow.
     package var summary: NoticeSummary
 
-    package init(head: UInt64, complete: Bool, notices: [HostNotice], dismissed: [UUID]) {
-        self.head = head
+    package init(
+        position: NoticePosition,
+        complete: Bool,
+        more: Bool,
+        notices: [HostNotice],
+        dismissed: [UUID],
+        summary: NoticeSummary
+    ) {
+        self.position = position
         self.complete = complete
+        self.more = more
         self.notices = notices
         self.dismissed = dismissed
-        summary = NoticeSummary(of: notices)
+        self.summary = summary
     }
 }
 
@@ -186,8 +211,8 @@ package struct NoticesPage: Codable, Hashable, Sendable {
 ///
 /// The method is `notices.<name>`; its params are the call itself.
 package enum NoticesCall: Codable, Hashable, Sendable {
-    /// The notices changed after `after`, a ``NoticesPage``; `nil` lists all those standing.
-    case list(after: UInt64?)
+    /// The notices changed after `after`, a ``NoticesPage``; `nil` lists those standing from the start.
+    case list(after: NoticePosition?)
     /// Dismisses notices on every client; one already gone is no failure.
     case dismiss(ids: [UUID])
 
@@ -218,8 +243,8 @@ package struct HostNotices: Sendable {
         self.client = client
     }
 
-    /// The notices changed after `position`; all those standing for `nil`.
-    package func list(after position: UInt64?) async throws(HostError) -> NoticesPage {
+    /// A page of the notices changed after `position`; of all those standing for `nil`.
+    package func list(after position: NoticePosition?) async throws(HostError) -> NoticesPage {
         let call = NoticesCall.list(after: position)
         return try await client.call(RPCMethod<NoticesCall, NoticesPage>(call.method, changesState: false), call)
     }

@@ -11,15 +11,18 @@ import Synchronization
 /// The journal of a host's notices, kept on its disk: what a client that was away finds once it connects.
 ///
 /// Each change takes the next place in the journal, which only grows, across restarts too: a client lists what changed
-/// after the last place it knows. A dismissal is kept as long as ``dismissalLimit`` allows; a client whose place is
-/// older gets all the notices standing instead.
+/// after the last place it knows, a page of ``pageLimit`` notices at a time, so a list always fits a frame. A dismissal
+/// is kept as long as ``dismissalLimit`` allows; a client whose place is older, or of a journal lost since, gets all
+/// the notices standing instead.
 final class NoticeBook: Sendable {
     /// The name of the file in the host's data folder.
     static let fileName = "notices.json"
     /// The most notices kept standing: past it the oldest goes, as if dismissed.
-    static let standingLimit = 512
+    static let standingLimit = 256
     /// The most dismissals remembered for clients that come back.
     static let dismissalLimit = 1024
+    /// The most notices of a page.
+    static let pageLimit = 64
 
     private let file: URL?
     private let log: any HostLog
@@ -69,18 +72,24 @@ final class NoticeBook: Sendable {
         }.first
     }
 
-    /// The notices changed after `position`, or all those standing.
-    func page(after position: UInt64?) -> NoticesPage {
+    /// A page of the notices changed after `position`, or of all those standing from the start.
+    func page(after position: NoticePosition?) -> NoticesPage {
         journal.withLock { journal in
-            // A place past the head is another journal's: this one was lost or is another host's.
-            guard let position, position >= journal.floor, position <= journal.head else {
-                return NoticesPage(head: journal.head, complete: true, notices: journal.notices, dismissed: [])
-            }
+            let known =
+                position.map { $0.journal == journal.id && $0.seq >= journal.floor && $0.seq <= journal.head } ?? false
+            let after = known ? position?.seq ?? 0 : 0
+            let newer = journal.notices.filter { $0.seq > after }
+            let page = Array(newer.prefix(Self.pageLimit))
+            let more = newer.count > page.count
+            // The page ends at its last notice while more follow: what changed after it comes with the next.
+            let end = more ? page.last?.seq ?? journal.head : journal.head
             return NoticesPage(
-                head: journal.head,
-                complete: false,
-                notices: journal.notices.filter { $0.seq > position },
-                dismissed: journal.dismissed.filter { $0.seq > position }.map(\.id)
+                position: NoticePosition(journal: journal.id, seq: end),
+                complete: !known,
+                more: more,
+                notices: page,
+                dismissed: known ? journal.dismissed.filter { $0.seq > after && $0.seq <= end }.map(\.id) : [],
+                summary: NoticeSummary(of: newer)
             )
         }
     }
@@ -135,6 +144,8 @@ struct NoticeJournalFile: Codable, Sendable {
     }
 
     var version = 1
+    /// The journal, made with its file.
+    var id = UUID()
     /// The last place taken.
     var head: UInt64 = 0
     /// The place from which every dismissal is remembered: a client listing from an older one gets all.

@@ -95,8 +95,8 @@ extension HostSuites.HostConformanceTests {
                 return
             }
             let change = try event.payload.decode(NoticeChange.self)
-            #expect(change == .dismissed(ids: [done.id], seq: page.head + 1))
-            let after = try await HostNotices(client: second).list(after: page.head)
+            #expect(change == .dismissed(ids: [done.id], seq: page.position.seq + 1))
+            let after = try await HostNotices(client: second).list(after: page.position)
             #expect(!after.complete)
             #expect(after.dismissed == [done.id])
             #expect(after.notices.isEmpty)

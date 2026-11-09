@@ -9,6 +9,17 @@ import Testing
 struct NoticeBookTests {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
 
+    /// Every notice standing, page after page from the start.
+    func standing(in book: NoticeBook) -> [HostNotice] {
+        var page = book.page(after: nil)
+        var notices = page.notices
+        while page.more {
+            page = book.page(after: page.position)
+            notices += page.notices
+        }
+        return notices
+    }
+
     func notice(_ kind: HostNotice.Kind, _ subject: String) -> HostNotice {
         HostNotice(at: Timestamp(now), kind: kind, subject: subject)
     }
@@ -28,16 +39,18 @@ struct NoticeBookTests {
         _ = book.post(notice(.needsYou, "agent:b"))
 
         let all = book.page(after: nil)
-        #expect(all.complete && all.head == 4)
+        #expect(all.complete && !all.more && all.position.seq == 4)
         #expect(all.notices.map(\.kind) == [.done, .needsYou])
         #expect(all.summary == NoticeSummary(events: 2, waiting: 1))
 
-        let since = book.page(after: 1)
+        let since = book.page(after: NoticePosition(journal: all.position.journal, seq: 1))
         #expect(!since.complete)
         #expect(since.notices.map(\.seq) == [3, 4])
         #expect(since.dismissed == [asked.id])
-        // A place past the head is another journal's.
-        #expect(book.page(after: 99).complete)
+        #expect(since.summary == all.summary)
+        // A place past the head, or of another journal, is not this journal's: the client gets all.
+        #expect(book.page(after: NoticePosition(journal: all.position.journal, seq: 99)).complete)
+        #expect(book.page(after: NoticePosition(journal: UUID(), seq: 1)).complete)
     }
 
     @Test("Dismissing takes a place; a notice already gone is no change")
@@ -48,7 +61,8 @@ struct NoticeBookTests {
         #expect(book.dismiss([id]) == .dismissed(ids: [id], seq: 2))
         #expect(book.dismiss([id]) == nil)
         #expect(book.dismiss(subject: "agent:a") == nil)
-        #expect(book.page(after: 1).dismissed == [id])
+        let journal = book.page(after: nil).position.journal
+        #expect(book.page(after: NoticePosition(journal: journal, seq: 1)).dismissed == [id])
         #expect(book.page(after: nil).notices.isEmpty)
     }
 
@@ -86,18 +100,21 @@ struct NoticeBookTests {
         for index in 0...NoticeBook.standingLimit {
             _ = book.post(notice(.done, "agent:\(index)"))
         }
-        let all = book.page(after: nil)
-        #expect(all.notices.count == NoticeBook.standingLimit)
-        #expect(all.notices.first?.subject == "agent:1")
-        for notice in all.notices.prefix(NoticeBook.dismissalLimit) {
+        let all = standing(in: book)
+        #expect(all.count == NoticeBook.standingLimit)
+        #expect(all.first?.subject == "agent:1")
+        #expect(book.page(after: nil).notices.count == NoticeBook.pageLimit)
+        #expect(book.page(after: nil).summary.events == NoticeBook.standingLimit)
+        for notice in all {
             _ = book.dismiss([notice.id])
         }
         for index in 0..<NoticeBook.dismissalLimit {
             _ = book.post(notice(.done, "more:\(index)"))
             _ = book.dismiss(subject: "more:\(index)")
         }
-        #expect(book.page(after: 1).complete)
-        #expect(!book.page(after: book.page(after: nil).head - 1).complete)
+        let head = book.page(after: nil).position
+        #expect(book.page(after: NoticePosition(journal: head.journal, seq: 1)).complete)
+        #expect(!book.page(after: NoticePosition(journal: head.journal, seq: head.seq - 1)).complete)
     }
 }
 
@@ -124,6 +141,14 @@ struct AgentNoticesTests {
         #expect(outcome(.needsUser(activity: "Bash", ask: nil)).posted.map(\.subject) == ["agent:p"])
         #expect(outcome(.working(activity: nil)) == AgentNotices.Outcome(dismissed: ["agent:p"]))
         #expect(outcome(.promptSubmitted(by: .user, title: nil)).dismissed == ["agent:p"])
+    }
+
+    @Test("A long message is kept to its start, so a page of notices fits a frame")
+    func longMessage() {
+        let message = String(repeating: "word ", count: 2000)
+        let body = outcome(.turnEnded(lastMessage: message, work: nil)).posted.first?.body
+        #expect(body?.count == HostNotice.bodyLimit)
+        #expect(body?.hasSuffix("…") == true)
     }
 
     @Test("A turn that leaves work in the background is not done yet; a subagent's events tell nothing")
