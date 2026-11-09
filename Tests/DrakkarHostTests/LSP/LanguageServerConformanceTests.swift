@@ -260,19 +260,35 @@ extension HostSuites {
             let project = try await Project(on: host.disk)
             defer { Task { try? await host.disk.remove(project.root) } }
             let servers = try await connected(host)
-            let bytes = 64 * 1024 * 1024
+            let mebibytes = 64
+            let bytes = mebibytes * 1024 * 1024
             let done = project.path + "/written"
+            let progress = project.path + "/progress"
             let channel = try await servers.start(
                 LanguageServerLaunch(
                     executable: "/bin/sh",
-                    arguments: ["-c", "head -c \(bytes) /dev/zero; : > '\(done)'; exec cat"],
+                    arguments: [
+                        "-c",
+                        "i=0; while [ $i -lt \(mebibytes) ]; do head -c 1048576 /dev/zero; i=$((i+1)); "
+                            + "echo $i > '\(progress)'; done; : > '\(done)'; exec cat",
+                    ],
                     directory: project.path,
                     environment: [:]
                 )
             )
             let written = ["sh", "-c", "test -e '\(done)'"]
-            // Nobody reads: the connection's window holds the server back long before its last byte.
-            try await Task.sleep(for: .seconds(1))
+            // Nobody reads: the connection's window holds the server back long before its last byte. It started, and
+            // then wrote no more for a few looks in a row.
+            var last: String?
+            var still = 0
+            let held = await eventually(looks: 600, every: .milliseconds(20)) {
+                let now = try? await host.disk.run(["cat", progress], in: project.root).output
+                still = now != nil && now == last && now?.isEmpty == false ? still + 1 : 0
+                last = now
+                return still == 5
+            }
+            #expect(held)
+            #expect(Int(last?.trimmingCharacters(in: .newlines) ?? "").map { $0 < mebibytes } == true)
             #expect(try await host.disk.run(written, in: project.root).status != 0)
 
             var read = 0
