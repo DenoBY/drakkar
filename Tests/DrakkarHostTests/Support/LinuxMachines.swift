@@ -1,5 +1,6 @@
 import DrakkarHost
 import DrakkarModel
+import DrakkarProtocol
 import Foundation
 import Testing
 
@@ -438,3 +439,13 @@ enum LinuxFixture {
         }
     }
 #endif
+
+extension HostClient.Configuration {
+    /// A client of the tests' Linux hosts: its handshake may wait a minute, as a burst of the run's tests opens a
+    /// proxy each through `docker exec`, far slower than ssh to a server, and the first one starts the daemon.
+    static var linuxTests: Self {
+        var configuration = Self()
+        configuration.handshakeTimeout = .seconds(60)
+        return configuration
+    }
+}

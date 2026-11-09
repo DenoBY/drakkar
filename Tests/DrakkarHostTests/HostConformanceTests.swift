@@ -16,7 +16,8 @@ extension HostSuites {
                     build: host.identity.build,
                     client: ClientInfo(kind: .mac, id: "conformance", name: "Conformance"),
                     requiresExactBuild: true
-                )
+                ),
+                configuration: .linuxTests
             )
         }
 

@@ -23,7 +23,8 @@ extension HostSuites {
                     build: host.identity.build,
                     client: ClientInfo(kind: .mac, id: "terminal", name: "Terminal"),
                     requiresExactBuild: true
-                )
+                ),
+                configuration: .linuxTests
             )
             try await client.connect(over: try await host.connect())
             return client

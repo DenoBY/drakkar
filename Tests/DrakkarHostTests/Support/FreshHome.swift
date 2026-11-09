@@ -63,7 +63,8 @@ struct FreshHome: Sendable {
                 build: machine.identity.build,
                 client: ClientInfo(kind: .mac, id: "host-tests", name: "Host tests"),
                 requiresExactBuild: true
-            )
+            ),
+            configuration: .linuxTests
         )
     }
 

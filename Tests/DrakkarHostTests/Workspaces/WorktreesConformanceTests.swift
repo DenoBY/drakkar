@@ -48,8 +48,13 @@ extension HostSuites.HostConformanceTests {
         #endif
         // A process the user left in the worktree, marked as an agent's are, outside the host's own processes.
         let pid = try await leftProcess(in: made.workspace.path, kind: kind, disk: fixture.disk)
-        let busy = await worktrees.busyReasons(of: inventory.entries, own: .ignored)
-        #expect(busy[entry.worktree.path]?.contains(.process(pid: pid, name: "sleep")) == true)
+        // Until its shell's fork runs `sleep`, the process is `sh`.
+        #expect(
+            await eventually(looks: 100, every: .milliseconds(100)) {
+                let busy = await worktrees.busyReasons(of: inventory.entries, own: .ignored)
+                return busy[entry.worktree.path]?.contains(.process(pid: pid, name: "sleep")) == true
+            }
+        )
         #expect(await worktrees.runningProcesses(among: [pid, Int32.max]) == [pid])
         #expect(await worktrees.marked(among: [pid], carrying: "DRAKKAR_TEST_MARK", oneOf: ["2"]).isEmpty)
         guard case .linuxStdio = kind else {
@@ -77,7 +82,7 @@ extension HostSuites.HostConformanceTests {
             return child.processIdentifier
         }
         let started = try await disk.run(
-            ["sh", "-c", "DRAKKAR_TEST_MARK=1 nohup sleep 120 </dev/null >/dev/null 2>&1 & echo $!"],
+            ["sh", "-c", "DRAKKAR_TEST_MARK=1 sleep 120 </dev/null >/dev/null 2>&1 & echo $!"],
             in: folder
         )
         return try #require(Int32(started.output.trimming(.whitespacesAndNewlines)))

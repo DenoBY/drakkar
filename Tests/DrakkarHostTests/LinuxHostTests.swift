@@ -14,7 +14,8 @@ extension HostSuites {
                     build: build,
                     client: ClientInfo(kind: .mac, id: "linux-host-tests", name: "Linux host tests"),
                     requiresExactBuild: true
-                )
+                ),
+                configuration: .linuxTests
             )
             defer { Task { await client.disconnect() } }
             return try await client.connect(over: transport)
