@@ -526,6 +526,18 @@ package protocol GitClient: Sendable {
     /// Returns the git directory shared by all worktrees of the repository, as an absolute path.
     func commonDir(in repository: URL) async throws -> URL
 
+    // MARK: - Files a workspace copies
+
+    /// Returns the paths git does not track that match `patterns`, ignored ones too: `ls-files --others --ignored
+    /// --directory` with each pattern an `--exclude`. A folder matched as a whole ends with `/`.
+    func untrackedPaths(matching patterns: [String], in repository: URL) async throws -> [String]
+
+    /// Returns the paths of `paths` git ignores: one `check-ignore` for all.
+    func ignoredPaths(_ paths: [String], in repository: URL) async throws -> [String]
+
+    /// Returns the files git tracks at or under `paths`, by path from the root.
+    func trackedFiles(under paths: [String], in repository: URL) async throws -> [String]
+
     /// Returns the id of a tree of the working copy as it is now: tracked and untracked files,
     /// ignored ones left out.
     ///

@@ -151,7 +151,7 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
         sizeBudget: Duration = .seconds(2),
         agents: AgentRegistry = AgentAdapters.registry
     ) {
-        copier = WorkspaceCopier(runner: runner, agents: agents)
+        copier = WorkspaceCopier(git: git, agents: agents)
         self.runner = runner
         self.git = git
         self.sizeBudget = sizeBudget
@@ -260,7 +260,7 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
 
     /// The files at or under `paths` git tracks (in the index), by path from the root.
     private func trackedFiles(in paths: [String], of project: URL) async throws -> [String] {
-        try await copier.listFiles(["--"] + paths.map { ":(literal)\($0)" }, in: project)
+        try await copier.trackedFiles(under: paths, in: project)
     }
 
     package func copyIntoAgentCopy(_ request: AgentCopyFiles) async throws -> CopiedFiles {
