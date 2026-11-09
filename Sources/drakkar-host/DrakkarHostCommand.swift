@@ -96,7 +96,21 @@ enum DrakkarHostCommand {
             claude: setup.folders.claudeFolders,
             agents: AgentRegistry([ClaudeAgent.profile]),
             claudeSetup: setup,
+            gitAccess: gitAccess(platform: platform, proxy: { setup.proxy() }),
             daemon: daemon
+        )
+    }
+
+    /// The server's own git access in the user's home: git and ssh-keygen go out by the agents' proxy.
+    private static func gitAccess(platform: LinuxPlatform, proxy: @escaping @Sendable () -> [String: String])
+        -> GitAccess
+    {
+        let home = (try? HostFolder.ofCurrentUser())?.home ?? ProcessInfo.processInfo.environment["HOME"] ?? "/"
+        return GitAccess(
+            home: home,
+            keyComment: "drakkar-host@" + ProcessInfo.processInfo.hostName,
+            runner: platform.processes,
+            variables: proxy
         )
     }
 

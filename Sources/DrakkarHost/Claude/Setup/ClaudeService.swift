@@ -124,6 +124,11 @@ package struct ClaudeSetup: Sendable {
         }
     }
 
+    /// The proxy the agents reach the network by: the one of the Mac's `settings.json`, else the host's own.
+    package func proxy() -> [String: String] {
+        HostClaudeEnvironment.proxy(settings: (try? sync.settings()) ?? [:], host: hostEnvironment)
+    }
+
     /// The environment of an agent the host starts: the sign-in's variable included.
     package func agentEnvironment() -> [String: String] {
         let language = hostEnvironment["LANG"]
