@@ -57,16 +57,12 @@ package struct HostWorkspaceMaker: WorkspaceMaker {
         do {
             outcome = try await lines(of: .createGroup(options: options), as: GroupCreationLine.self, events: events)
         } catch {
-            // The host was not reached, or its answer was cut: nothing is known to have been made.
-            throw GroupCreationError(
-                project: options.root,
-                error: .fileOperationFailed(path: "", reason: String(describing: error))
-            )
+            throw .host((error as? HostError) ?? .internal, root: options.root)
         }
         switch outcome {
         case .done(let prepared): return prepared
         case .failed(let error): throw error
-        case .event: throw GroupCreationError(project: options.root, error: .fileOperationFailed(path: "", reason: ""))
+        case .event: throw .host(.internal, root: options.root)
         }
     }
 
@@ -194,5 +190,22 @@ package struct HostWorkspaceMaker: WorkspaceMaker {
         }
         // The host ran the creation whatever became of its answer: one cut short is no creation that failed.
         throw .outcomeUnknown
+    }
+}
+
+extension GroupCreationError {
+    /// The failure of a creation of a workspace of several repositories whose host gave no answer: one not reached
+    /// made nothing; one whose answer was cut, or did not read, may have made it.
+    ///
+    /// - Parameters:
+    ///   - error: Why the answer did not come.
+    ///   - root: The folder of several repositories.
+    package static func host(_ error: HostError, root: URL) -> GroupCreationError {
+        let notReached: Bool =
+            switch error {
+            case .offline, .versionMismatch, .unauthorized: true
+            default: false
+            }
+        return GroupCreationError(project: root, error: .unanswered(mayHaveRun: !notReached))
     }
 }

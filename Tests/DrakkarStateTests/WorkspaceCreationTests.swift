@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Synchronization
@@ -119,6 +120,21 @@ struct WorkspaceCreationTests {
         #expect(cause(WorktreeError.fileOperationFailed(path: "/tmp/x", reason: "No space left on device")) == .other)
         #expect(cause(git("error: post-checkout hook exited with status 1")) == .other)
         #expect(cause(WorktreeError.needsWorkspaceRoot) == .other)
+    }
+
+    @Test("A workspace of several projects its host did not answer about says whether it may have been made")
+    func unansweredGroup() {
+        let root = URL(filePath: "/tmp/folder", directoryHint: .isDirectory)
+        let request = NewWorkspaceRequest(branchName: "login")
+        func card(_ error: HostError) -> WorkspaceCreationError {
+            let failure = GroupCreationError.host(error, root: root)
+            return ProjectStore.creationError(failure.error, name: "ws-1", agent: .claude, request: request)
+        }
+        #expect(card(.offline).explanation == "Not connected. Nothing was created.")
+        #expect(card(.outcomeUnknown).explanation == "The result is unknown — check the sidebar before trying again.")
+        #expect(card(.internal).explanation == card(.outcomeUnknown).explanation)
+        #expect(card(.offline).gitMessage == nil)
+        #expect(card(.offline).cause == .other)
     }
 
     @Test("⌘N hands the project's own preferences on: no copy list means the defaults, not nothing")

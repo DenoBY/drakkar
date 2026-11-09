@@ -135,6 +135,9 @@ package enum WorktreeError: Error, Sendable, Hashable, Codable {
     /// several repositories cannot sit side by side.
     case needsWorkspaceRoot
     case git(GitError)
+    /// The machine's host gave no answer: it was not reached, so nothing was made, or the answer was cut, so what was
+    /// made is not known.
+    case unanswered(mayHaveRun: Bool)
 }
 
 /// A workspace whose worktree and marker were just made and whose files were copied; its setup has not run.

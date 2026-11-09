@@ -430,6 +430,12 @@ extension ProjectStore {
         case WorktreeError.invalidBranch(let branch):
             gitMessage = nil
             explanation = "\(branch) is not a usable branch name. Nothing was created."
+        case WorktreeError.unanswered(let mayHaveRun):
+            gitMessage = nil
+            explanation =
+                mayHaveRun
+                ? "The result is unknown — check the sidebar before trying again." : "Not connected. Nothing was created."
+            cause = .other
         case WorktreeError.fileOperationFailed(_, let reason):
             gitMessage = reason
             explanation = "The folder could not be made. Nothing was created."
