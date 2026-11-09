@@ -53,8 +53,7 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         if isStale { render() }
     }
 
-    private func render() {
-        let wanted = Self.filtered(welcome.rows, by: machines)
+    private func render(_ wanted: [WelcomeRow]) {
         // Every agent's status reaches the rows; a window nobody sees does not rebuild them.
         guard window?.isVisible == true else {
             isStale = true
@@ -89,8 +88,17 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         }
     }
 
-    /// The rows of the projects on the machine Welcome is filtered by, and the headers of groups that keep some.
-    private static func filtered(_ rows: [WelcomeRow], by machines: MachinesModel?) -> [WelcomeRow] {
+    private func render() {
+        render(Self.filtered(welcome.rows, by: machines, grouped: welcome.app.knownProjects.map { ($0.root, $0.group) }))
+    }
+
+    /// The rows of the projects on the machine Welcome is filtered by, and the headers of groups that keep some,
+    /// each counting the projects it keeps; `grouped` is every known project's root and group.
+    package static func filtered(
+        _ rows: [WelcomeRow],
+        by machines: MachinesModel?,
+        grouped: [(root: URL, group: String?)]
+    ) -> [WelcomeRow] {
         guard let machines, machines.welcomeFilter != nil else { return rows }
         let kept = rows.filter { row in
             if case .project(let project) = row { return machines.showsOnWelcome(project.root) }
@@ -98,11 +106,12 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
         }
         // A group header stays only over a project it still has.
         return kept.enumerated().compactMap { index, row in
-            guard case .group(let group) = row else { return row }
-            // A folded group lists no rows to look at: it stays, and unfolds to the filtered ones.
-            if group.isCollapsed { return row }
+            guard case .group(var group) = row else { return row }
+            // A folded group lists no rows to look at: its projects are counted from the known ones.
+            group.projects = grouped.count { $0.group == group.name && machines.showsOnWelcome($0.root) }
+            if group.isCollapsed { return group.projects > 0 ? .group(group) : nil }
             let next = kept.indices.contains(index + 1) ? kept[index + 1] : nil
-            if case .project(let project)? = next, project.group != nil { return row }
+            if case .project(let project)? = next, project.group != nil { return .group(group) }
             return nil
         }
     }
