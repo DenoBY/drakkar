@@ -246,12 +246,34 @@ package struct CLIGitClient: GitClient {
 
     /// Runs the diff of `target`.
     ///
+    /// `diff` and `show` read no pathspec file: past ``pathsOnCommandLine`` paths the diff runs a batch of them at
+    /// a time, in the order git sorts them, and their output is joined.
+    private func diffOutput(
+        _ target: DiffTarget,
+        format: [String],
+        paths: [String],
+        in repository: URL
+    ) async throws -> String {
+        guard paths.count > Self.pathsOnCommandLine else {
+            return try await diffOutput(target, format: format, batch: paths, in: repository)
+        }
+        let sorted = paths.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
+        var output = ""
+        for start in stride(from: 0, to: sorted.count, by: Self.pathsOnCommandLine) {
+            let batch = Array(sorted[start..<min(start + Self.pathsOnCommandLine, sorted.count)])
+            output += try await diffOutput(target, format: format, batch: batch, in: repository)
+        }
+        return output
+    }
+
+    /// Runs the diff of `target` for paths that fit the command line.
+    ///
     /// `--merge-base` refuses a base that shares several merge bases with `HEAD` (criss-cross merges);
     /// the diff then starts at the one `git merge-base` picks, as `git diff base...HEAD` does.
     private func diffOutput(
         _ target: DiffTarget,
         format: [String],
-        paths: [String],
+        batch paths: [String],
         in repository: URL
     ) async throws -> String {
         let arguments = try await diffArguments(target, format: format, in: repository)
