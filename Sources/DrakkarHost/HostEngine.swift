@@ -44,6 +44,8 @@ package actor HostEngine {
     private var journal: EventJournal
     /// The agents of the machine as their hooks tell, for the `agents` topic.
     private var agents = HostAgents()
+    /// The journal of notices for clients that were away (`notices.*`).
+    let notices: NoticeBook
 
     /// How long a daemon that gave way waits for its caller to hang up on the answer before it ends anyway.
     static let hangUpWait: Duration = .seconds(10)
@@ -81,6 +83,7 @@ package actor HostEngine {
         configuration: FrameConnection.Configuration = FrameConnection.Configuration()
     ) {
         self.identity = identity
+        notices = NoticeBook(folder: storage.folder, log: platform.log)
         journal = EventJournal(hostId: identity.hostId, capacity: Self.journalCapacity)
         self.platform = platform
         self.daemon = daemon
@@ -282,8 +285,22 @@ package actor HostEngine {
             break
         }
         if answersUploaded(id, method, incoming, from: key) { return }
-        if method.hasPrefix("events.") { return answerEvents(id, method, message, from: key) }
-        run(id, method, incoming, of: client, from: key)
+        dispatch(id, method, incoming, of: client, from: key)
+    }
+
+    /// Answers a call of a group the engine keeps itself, and runs the call of a service otherwise.
+    private func dispatch(
+        _ id: RequestID,
+        _ method: String,
+        _ incoming: Incoming,
+        of client: Client,
+        from key: ObjectIdentifier
+    ) {
+        switch method.prefix(while: { $0 != "." }) {
+        case "events": answerEvents(id, method, incoming.message, from: key)
+        case "notices": answerNotices(id, method, incoming.message, on: client.connection)
+        default: run(id, method, incoming, of: client, from: key)
+        }
     }
 
     /// Runs a call of a service: a change once for all its repeats, a read until `$/cancel`.
@@ -438,10 +455,7 @@ package actor HostEngine {
                         events: events
                     )
                 case .snapshotNeeded:
-                    // A topic without state of its own says only that the client knows nothing older.
-                    let snapshots = params.topics.map { topic in
-                        TopicSnapshot(topic: topic, payload: topic == .agents ? agentsSnapshot() : .null)
-                    }
+                    let snapshots = params.topics.map { TopicSnapshot(topic: $0, payload: snapshot(of: $0)) }
                     result = EventsSubscribeResult(
                         hostId: identity.hostId,
                         head: journal.head,
@@ -472,6 +486,9 @@ package actor HostEngine {
         guard let reading = agents.read(request, at: Date()) else { return .badRequest }
         if let log = reading.log { platform.log.info(log.message, detail: log.detail) }
         for notice in reading.notices {
+            if case .event(let event) = notice {
+                notify(of: event)
+            }
             guard let payload = try? JSONValue(encoding: notice) else { continue }
             let key: String
             switch notice {
@@ -483,13 +500,18 @@ package actor HostEngine {
         return reading.answer
     }
 
-    /// The last of each agent, the `agents` topic's snapshot.
-    private func agentsSnapshot() -> JSONValue {
-        (try? JSONValue(encoding: agents.snapshot)) ?? .array([])
+    /// The state of a topic for a client that missed its events: `null` for a topic without state of its own, which
+    /// says only that the client knows nothing older.
+    private func snapshot(of topic: EventTopic) -> JSONValue {
+        switch topic {
+        case .agents: (try? JSONValue(encoding: agents.snapshot)) ?? .array([])
+        case .notices: (try? JSONValue(encoding: notices.page(after: nil))) ?? .null
+        default: .null
+        }
     }
 
     /// Adds an event to the journal and sends it to every client subscribed to its topic.
-    private func publish(_ topic: EventTopic, key: String, kind: String, payload: JSONValue = .null) {
+    func publish(_ topic: EventTopic, key: String, kind: String, payload: JSONValue = .null) {
         let event = journal.append(topic: topic, key: key, kind: kind, payload: payload, at: Timestamp(Date()))
         guard let json = try? RPCCoding.encode(RPCNotification(method: RPCNotificationMethod.event.name, params: event))
         else { return }
@@ -559,7 +581,7 @@ package actor HostEngine {
         timer.cancel()
     }
 
-    private func reply(_ id: RequestID, _ result: some Codable & Sendable, on connection: FrameConnection) {
+    func reply(_ id: RequestID, _ result: some Codable & Sendable, on connection: FrameConnection) {
         do {
             try connection.sendRPC(try RPCCoding.encode(RPCSuccess(id: id, result: result)))
         } catch is HostError {
@@ -572,7 +594,7 @@ package actor HostEngine {
 
     /// Sends a failure; one that does not fit a frame or does not encode goes as `internal`, so the call
     /// never waits for ever.
-    private func send(_ failure: RPCFailure, on connection: FrameConnection) {
+    func send(_ failure: RPCFailure, on connection: FrameConnection) {
         let json: [UInt8]
         do {
             json = try RPCCoding.encode(failure)

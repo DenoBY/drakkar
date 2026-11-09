@@ -1,0 +1,145 @@
+import DrakkarModel
+import DrakkarProtocol
+import Foundation
+import Testing
+
+@testable import DrakkarHost
+
+@Suite("The host's journal of notices")
+struct NoticeBookTests {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    func notice(_ kind: HostNotice.Kind, _ subject: String) -> HostNotice {
+        HostNotice(at: Timestamp(now), kind: kind, subject: subject)
+    }
+
+    @Test("A notice takes the next place and replaces the one of its subject; a page tells what changed after a place")
+    func postAndPage() throws {
+        let book = NoticeBook(folder: nil, log: SilentLog())
+        let first = book.post(notice(.needsYou, "agent:a"))
+        guard case .posted(let asked) = try #require(first.first) else {
+            Issue.record("Not posted")
+            return
+        }
+        #expect(asked.seq == 1)
+        let replaced = book.post(notice(.done, "agent:a"))
+        #expect(replaced.first == .dismissed(ids: [asked.id], seq: 2))
+        #expect(replaced.last?.seq == 3)
+        _ = book.post(notice(.needsYou, "agent:b"))
+
+        let all = book.page(after: nil)
+        #expect(all.complete && all.head == 4)
+        #expect(all.notices.map(\.kind) == [.done, .needsYou])
+        #expect(all.summary == NoticeSummary(events: 2, waiting: 1))
+
+        let since = book.page(after: 1)
+        #expect(!since.complete)
+        #expect(since.notices.map(\.seq) == [3, 4])
+        #expect(since.dismissed == [asked.id])
+        // A place past the head is another journal's.
+        #expect(book.page(after: 99).complete)
+    }
+
+    @Test("Dismissing takes a place; a notice already gone is no change")
+    func dismiss() {
+        let book = NoticeBook(folder: nil, log: SilentLog())
+        _ = book.post(notice(.done, "agent:a"))
+        let id = book.page(after: nil).notices[0].id
+        #expect(book.dismiss([id]) == .dismissed(ids: [id], seq: 2))
+        #expect(book.dismiss([id]) == nil)
+        #expect(book.dismiss(subject: "agent:a") == nil)
+        #expect(book.page(after: 1).dismissed == [id])
+        #expect(book.page(after: nil).notices.isEmpty)
+    }
+
+    @Test("The journal outlives the host: its places go on from where they were")
+    func outlivesTheHost() throws {
+        let folder = try LocalDisk().makeFolder(named: "drakkar-notices")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let book = NoticeBook(folder: folder, log: SilentLog())
+        _ = book.post(notice(.done, "agent:a"))
+        _ = book.post(notice(.machine, HostNotice.subject(of: .claudeLogin)))
+        let attributes = try FileManager.default.attributesOfItem(
+            atPath: folder.appending(path: NoticeBook.fileName).path(percentEncoded: false)
+        )
+        #expect((attributes[.posixPermissions] as? Int) == 0o600)
+
+        let again = NoticeBook(folder: folder, log: SilentLog())
+        #expect(again.page(after: nil) == book.page(after: nil))
+        let next = again.post(notice(.done, "agent:b"))
+        #expect(next.last?.seq == 3)
+    }
+
+    @Test("A file that does not read is set aside, and the journal starts empty")
+    func brokenFile() throws {
+        let folder = try LocalDisk().makeFolder(named: "drakkar-notices")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data("{".utf8).write(to: folder.appending(path: NoticeBook.fileName))
+        let book = NoticeBook(folder: folder, log: SilentLog())
+        #expect(book.page(after: nil).notices.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: folder.appending(path: "notices.broken.json").path))
+    }
+
+    @Test("Past its limits the journal drops the oldest notice, and a client from before what it remembers gets all")
+    func limits() {
+        let book = NoticeBook(folder: nil, log: SilentLog())
+        for index in 0...NoticeBook.standingLimit {
+            _ = book.post(notice(.done, "agent:\(index)"))
+        }
+        let all = book.page(after: nil)
+        #expect(all.notices.count == NoticeBook.standingLimit)
+        #expect(all.notices.first?.subject == "agent:1")
+        for notice in all.notices.prefix(NoticeBook.dismissalLimit) {
+            _ = book.dismiss([notice.id])
+        }
+        for index in 0..<NoticeBook.dismissalLimit {
+            _ = book.post(notice(.done, "more:\(index)"))
+            _ = book.dismiss(subject: "more:\(index)")
+        }
+        #expect(book.page(after: 1).complete)
+        #expect(!book.page(after: book.page(after: nil).head - 1).complete)
+    }
+}
+
+@Suite("The notices of an agent's events")
+struct AgentNoticesTests {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    func outcome(_ kind: AgentEvent.Kind, subagent: String? = nil) -> AgentNotices.Outcome {
+        AgentNotices.outcome(
+            of: AgentEvent(agent: .claude, paneID: "p", sessionID: "s", subagentID: subagent, kind: kind),
+            at: now
+        )
+    }
+
+    @Test("A turn's end, failure, limit and a question each post the agent's notice; work again takes it back")
+    func kinds() {
+        #expect(outcome(.turnEnded(lastMessage: "Done.", work: nil)).posted.map(\.kind) == [.done])
+        #expect(outcome(.turnEnded(lastMessage: "Done.", work: nil)).posted.first?.body == "Done.")
+        #expect(
+            outcome(.turnFailed(error: "server_error", details: "500", lastMessage: nil, work: nil)).posted.map(\.body)
+                == ["500"]
+        )
+        #expect(outcome(.limitReached(lastMessage: nil, work: nil)).posted.map(\.kind) == [.limit])
+        #expect(outcome(.needsUser(activity: "Bash", ask: nil)).posted.map(\.subject) == ["agent:p"])
+        #expect(outcome(.working(activity: nil)) == AgentNotices.Outcome(dismissed: ["agent:p"]))
+        #expect(outcome(.promptSubmitted(by: .user, title: nil)).dismissed == ["agent:p"])
+    }
+
+    @Test("A turn that leaves work in the background is not done yet; a subagent's events tell nothing")
+    func notYet() {
+        let waiting = outcome(.turnEnded(lastMessage: nil, work: BackgroundWork(agents: ["a"])))
+        #expect(waiting.posted.isEmpty)
+        #expect(outcome(.turnEnded(lastMessage: nil, work: nil), subagent: "a") == AgentNotices.Outcome())
+    }
+
+    @Test("A turn that failed for the login is the machine's trouble too, and a turn done ends it")
+    func login() {
+        let failed = outcome(
+            .turnFailed(error: AgentNotices.loginError, details: nil, lastMessage: nil, work: nil)
+        )
+        #expect(failed.posted.map(\.kind) == [.failed, .machine])
+        #expect(failed.posted.last?.trouble == .claudeLogin)
+        #expect(outcome(.turnEnded(lastMessage: nil, work: nil)).dismissed == [HostNotice.subject(of: .claudeLogin)])
+    }
+}
