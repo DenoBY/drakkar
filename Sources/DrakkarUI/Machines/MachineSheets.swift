@@ -1,0 +1,53 @@
+import AppKit
+import DrakkarState
+import SwiftUI
+
+/// The sheets of a project's machines a window opens, and what the connection (2.7) hands over to fill them.
+///
+/// Every factory answers `nil` until the connection sets it: the item that opens the sheet then does nothing.
+@MainActor
+package final class MachineSheets {
+    /// The machines `workspace` can move to: Move to › lists them, none hides it.
+    package var moveTargets: (ProjectStore, WorkspaceModel) -> [MoveTarget] = { _, _ in [] }
+    /// The Move sheet of `workspace` to the machine named.
+    package var move: (ProjectStore, WorkspaceModel, String) -> MoveWorkspaceModel? = { _, _, _ in nil }
+    /// Add <project> to the machine named.
+    package var addTo: (String, String) -> AddToMachineModel? = { _, _ in nil }
+    /// Remove <project> from the machine named.
+    package var removeFrom: (String, String) -> RemoveFromMachineModel? = { _, _ in nil }
+    /// Open folder on a server…: the picker over the servers; `nil` while there is none.
+    package var openFolder: () -> RemoteFolderModel? = { nil }
+
+    package init() {}
+
+    /// Shows the move sheet of `model` over `window`; Cancel and Close take it down.
+    package static func present(_ model: MoveWorkspaceModel, over window: NSWindow) {
+        let card = MachineCard.move(model)
+        model.onClose = { [weak card] in card?.close() }
+        card.show(in: window)
+    }
+
+    /// Shows Add to <machine> of `model` over `window`.
+    package static func present(_ model: AddToMachineModel, over window: NSWindow) {
+        let card = MachineCard(width: AddToMachineMetrics.width) { AnyView(AddToMachineView(model: model)) }
+        card.onCancel = { model.cancel() }
+        model.onClose = { [weak card] in card?.close() }
+        card.show(in: window)
+    }
+
+    /// Shows Remove from <machine> of `model` over `window`.
+    package static func present(_ model: RemoveFromMachineModel, over window: NSWindow) {
+        let card = MachineCard(width: MachineMetrics.removeWidth) { AnyView(RemoveFromMachineView(model: model)) }
+        card.onCancel = { model.onClose() }
+        model.onClose = { [weak card] in card?.close() }
+        card.show(in: window)
+    }
+
+    /// Shows Open folder on a server of `model` over `window`.
+    package static func present(_ model: RemoteFolderModel, over window: NSWindow) {
+        let card = MachineCard(width: RemoteFolderMetrics.width) { AnyView(RemoteFolderView(model: model)) }
+        card.onCancel = { model.onClose() }
+        model.onClose = { [weak card] in card?.close() }
+        card.show(in: window)
+    }
+}

@@ -1,0 +1,386 @@
+import Foundation
+import Observation
+
+/// A machine a workspace can move to, as Move to › lists it.
+package struct MoveTarget: Hashable, Sendable {
+    package var machine: MachineSummary
+    /// The project's folder there, `no drakkar yet`, or why it cannot be picked.
+    package var note: String?
+    package var isEnabled: Bool
+
+    package init(machine: MachineSummary, note: String? = nil, isEnabled: Bool = true) {
+        self.machine = machine
+        self.note = note
+        self.isEnabled = isEnabled
+    }
+
+    /// The project's other machines: an offline one greyed with since when, one without the project's place with
+    /// `no <project> yet` (Move clones it first).
+    package static func targets(
+        of project: String,
+        from current: String,
+        machines: [MachineSummary],
+        places: [String: String]
+    ) -> [MoveTarget] {
+        machines.filter { $0.name != current }.map { machine in
+            guard machine.health.isReachable else {
+                return MoveTarget(machine: machine, note: machine.health.word, isEnabled: false)
+            }
+            return MoveTarget(machine: machine, note: places[machine.name] ?? "no \(project) yet")
+        }
+    }
+}
+
+/// What only the user can solve before a move: Move stays off, the reason in red with its action.
+package enum MoveBlocker: Hashable, Sendable {
+    /// The target lacks room, sizes as the user reads them.
+    case noSpace(free: String, needed: String)
+    case offline(since: String)
+    /// Claude is not signed in on the target: the agent could not go on there.
+    case signedOut
+}
+
+/// What a workspace takes along, as the source and the target told before the move.
+package struct MoveFacts: Hashable, Sendable {
+    package var workspace: String
+    package var project: String
+    package var from: String
+    package var to: String
+    package var branch: String
+    package var commitsNotInOrigin = 0
+    package var uncommitted = 0
+    package var untracked = 0
+    /// Claude tabs that reopen on the target, and sessions without a tab that go to its history.
+    package var claudeTabs = 0
+    package var inHistory = 0
+    /// The Copy files that go along, secrets and all.
+    package var copyFiles: [String] = []
+    /// Untracked folders with a repository of their own: they stay on the source.
+    package var left: [String] = []
+    /// The setup the target runs after the move, `nil` for none.
+    package var setup: String?
+    /// The agent works: Stop and move stops it first.
+    package var agentWorking = false
+    /// The target has no place of the project: the move clones it from origin first.
+    package var needsPlace = false
+    /// The target's Claude Code is older: the move brings it up first.
+    package var claudeUpdate: VersionChange?
+    /// The bytes to send, as the user reads them: `3.5 MB`.
+    package var size = ""
+    package var blocker: MoveBlocker?
+
+    package init(workspace: String, project: String, from: String, to: String, branch: String) {
+        self.workspace = workspace
+        self.project = project
+        self.from = from
+        self.to = to
+        self.branch = branch
+    }
+}
+
+/// A version brought up to another: `2.1.94 → 2.1.96`.
+package struct VersionChange: Hashable, Sendable {
+    package var from: String
+    package var to: String
+
+    package init(from: String, to: String) {
+        self.from = from
+        self.to = to
+    }
+}
+
+/// A step of a move, in its order.
+package enum MoveStep: Hashable, Sendable {
+    case stopAgent, clone, updateClaude, send, importing, verify, switchOver, cleanUp, setup
+}
+
+/// What a move asks of the machines: the connection runs it and tells the model where it is.
+@MainActor
+package protocol WorkspaceMoving: AnyObject {
+    /// Starts the move; `stopAgent` stops the working agent first, `runSetup` runs the setup on the target.
+    func move(stopAgent: Bool, runSetup: Bool)
+    /// Takes the move back; only before Switch.
+    func cancel()
+    /// Runs the move again from where it stopped.
+    func retry()
+    /// The blocker's action: a shell on the target for no room, Reconnect, Sign in again….
+    func resolve(_ blocker: MoveBlocker)
+    /// Add to <machine>… with its other ways than a clone from origin.
+    func addOtherWays()
+}
+
+/// The Move sheet of a workspace: what moves, then the steps, the failure with what stays, the outcome.
+@Observable
+@MainActor
+package final class MoveWorkspaceModel: MoveSheetModel {
+    package enum Stage: Equatable {
+        case review
+        case moving
+        /// Nothing moved: the reason, the output, Retry.
+        case failed(MoveStep, reason: String, output: String?)
+        case done
+        /// The workspace moved, but the source kept its copy: what changed there after the pack is only there.
+        case notReleased(String)
+    }
+
+    package private(set) var facts: MoveFacts
+    package private(set) var stage = Stage.review
+    package private(set) var runSetup: Bool
+    /// Where each step is, while it moves.
+    package private(set) var progress: [MoveStep: InstallItem.Progress] = [:]
+    /// The connection dropped at a share of Send: it goes on from there when the target is back.
+    package private(set) var lostAt: Int?
+    /// Runs once the sheet should go: Cancel, Close.
+    @ObservationIgnored package var onClose: () -> Void = {}
+    @ObservationIgnored private let mover: any WorkspaceMoving
+
+    package init(facts: MoveFacts, mover: any WorkspaceMoving) {
+        self.facts = facts
+        self.mover = mover
+        runSetup = facts.setup != nil
+    }
+
+    /// The facts measured again: the room freed on the target lifts the blocker by itself.
+    package func update(_ facts: MoveFacts) {
+        self.facts = facts
+    }
+
+    /// The steps the move takes, those only some moves need included when they do.
+    package var steps: [MoveStep] {
+        var steps: [MoveStep] = []
+        if facts.agentWorking { steps.append(.stopAgent) }
+        if facts.needsPlace { steps.append(.clone) }
+        if facts.claudeUpdate != nil { steps.append(.updateClaude) }
+        steps += [.send, .importing, .verify, .switchOver, .cleanUp]
+        if runSetup, facts.setup != nil { steps.append(.setup) }
+        return steps
+    }
+
+    // MARK: - What the connection tells
+
+    package func started(_ step: MoveStep, share: Double = 0) {
+        lostAt = nil
+        progress[step] = .running(share)
+        for earlier in steps.prefix(while: { $0 != step }) where progress[earlier] != .done {
+            progress[earlier] = .done
+        }
+    }
+
+    package func finished(_ step: MoveStep) {
+        progress[step] = .done
+    }
+
+    /// The connection dropped during Send at `percent`: the move waits for the target.
+    package func lost(at percent: Int) {
+        lostAt = percent
+        progress[.send] = .interrupted("reconnecting…")
+    }
+
+    package func failed(_ step: MoveStep, reason: String, output: String? = nil) {
+        progress[step] = .failed("")
+        // The steps it did not reach do not show after the rollback.
+        stage = .failed(step, reason: reason, output: output)
+    }
+
+    package func moved() {
+        for step in steps { progress[step] = .done }
+        stage = .done
+    }
+
+    package func movedButKept(_ error: String) {
+        for step in steps where step != .cleanUp && step != .setup { progress[step] = .done }
+        progress[.cleanUp] = .interrupted("kept")
+        stage = .notReleased(error)
+    }
+
+    // MARK: - The sheet
+
+    package func press(_ action: MoveSheetAction) {
+        switch action {
+        case .confirm:
+            guard facts.blocker == nil else { return }
+            stage = .moving
+            progress = [:]
+            mover.move(stopAgent: facts.agentWorking, runSetup: runSetup && facts.setup != nil)
+        case .cancel:
+            if stage == .moving { mover.cancel() }
+            onClose()
+        case .close:
+            onClose()
+        case .retry:
+            stage = .moving
+            progress = progress.filter { $0.value == .done }
+            mover.retry()
+        case .toggleCheck:
+            runSetup.toggle()
+        case .blockerLink:
+            if let blocker = facts.blocker { mover.resolve(blocker) }
+        case .link:
+            mover.addOtherWays()
+        }
+    }
+
+    package var sheet: MoveSheet {
+        var sheet = MoveSheet(title: "Move \(facts.workspace)", route: "\(facts.from) → \(facts.to)")
+        switch stage {
+        case .review: review(&sheet)
+        case .moving: moving(&sheet)
+        case .failed(let step, let reason, let output): failed(&sheet, step: step, reason: reason, output: output)
+        case .done: done(&sheet)
+        case .notReleased(let error): kept(&sheet, error: error)
+        }
+        return sheet
+    }
+
+    private func review(_ sheet: inout MoveSheet) {
+        let to = facts.to
+        sheet.heading = "Moves to \(to)"
+        if let blocker = facts.blocker { sheet.blocker = Self.strip(of: blocker, to: to) }
+        if facts.agentWorking { sheet.lines.append(.init("Stop the agent", icon: .stop, detail: "continues on \(to)")) }
+        if facts.needsPlace {
+            sheet.lines.append(.init("Clone \(facts.project) to \(to)", icon: .update, detail: "from origin"))
+        }
+        let commits = facts.commitsNotInOrigin
+        sheet.lines.append(
+            .init(
+                "Branch \(facts.branch)",
+                icon: .branch,
+                detail: commits == 0 ? "in origin" : "\(commits) commit\(commits == 1 ? "" : "s") not in origin"
+            )
+        )
+        if facts.uncommitted + facts.untracked > 0 {
+            sheet.lines.append(
+                .init("Uncommitted changes", icon: .file, detail: "\(facts.uncommitted) · \(facts.untracked) untracked")
+            )
+        }
+        if facts.claudeTabs + facts.inHistory > 0 {
+            sheet.lines.append(
+                .init(
+                    "Claude tabs · reopen on \(to)",
+                    agentMark: true,
+                    detail: "\(facts.claudeTabs)",
+                    extra: facts.inHistory > 0 ? "+\(facts.inHistory) in history" : nil
+                )
+            )
+        }
+        if !facts.copyFiles.isEmpty {
+            let files = facts.copyFiles.map { "`\($0)`" }.joined(separator: ", ")
+            sheet.warnings.append("Copy files \(files) go as they are — with any secrets in them.")
+        }
+        if !facts.left.isEmpty {
+            let folders = facts.left.map { "`\($0)`" }.joined(separator: ", ")
+            sheet.warnings.append(
+                "\(folders) stay\(facts.left.count == 1 ? "s" : "") on \(facts.from): a folder with a repository of "
+                    + "its own doesn't move."
+            )
+        }
+        if let setup = facts.setup { sheet.check = ("Run setup on \(to): `\(setup)`", runSetup) }
+        let primary: String
+        if facts.needsPlace {
+            primary = "Add \(facts.project) and move"
+            sheet.link = "Other ways to add \(facts.project)…"
+        } else {
+            primary = facts.agentWorking ? "Stop and move" : "Move to \(to)"
+        }
+        sheet.hints = [KeyHint("↵", facts.agentWorking ? "stop and move" : "move"), KeyHint("Esc", "cancel")]
+        if facts.needsPlace { sheet.hints = [] }
+        sheet.buttons = [
+            .init(title: "Cancel", kind: .secondary, action: .cancel),
+            .init(title: primary, kind: .primary, isEnabled: facts.blocker == nil, action: .confirm),
+        ]
+    }
+
+    private static func strip(of blocker: MoveBlocker, to: String) -> MoveSheet.Blocker {
+        switch blocker {
+        case .noSpace(let free, let needed):
+            .init(text: "\(to) has \(free) free; the move needs about \(needed).", link: "Open terminal on \(to)")
+        case .offline(let since): .init(text: "\(to) is offline since \(since).", link: "Reconnect")
+        case .signedOut:
+            .init(text: "Claude isn't signed in on \(to): the agent can't go on there.", link: "Sign in again…")
+        }
+    }
+
+    /// The step's line: its title, its detail and where it is.
+    private func item(_ step: MoveStep) -> InstallItem {
+        let to = facts.to
+        var item: InstallItem =
+            switch step {
+            case .stopAgent: InstallItem("Stop the agent")
+            case .clone: InstallItem("Clone \(facts.project) to \(to)", detail: "from origin")
+            case .updateClaude:
+                InstallItem(
+                    "Update Claude Code on \(to)",
+                    detail: facts.claudeUpdate.map { "\($0.from) → \($0.to)" } ?? ""
+                )
+            case .send: InstallItem("Send to \(to)", detail: facts.size)
+            case .importing: InstallItem("Import on \(to)")
+            case .verify: InstallItem("Verify")
+            case .switchOver: InstallItem("Switch to \(to)")
+            case .cleanUp: InstallItem("Clean up \(facts.from)")
+            case .setup: InstallItem("Setup on \(to)", detail: facts.setup ?? "")
+            }
+        item.progress = progress[step] ?? .waiting
+        if step == .send, let lostAt {
+            item.title = "Send to \(to) — connection lost at \(lostAt)%"
+        }
+        return item
+    }
+
+    private func moving(_ sheet: inout MoveSheet) {
+        sheet.steps = steps.map(item)
+        if let lostAt {
+            sheet.note =
+                "The move continues from \(lostAt)% when \(facts.to) is back. Nothing changed on \(facts.from)."
+        }
+        let switched = progress[.switchOver] == .done
+        sheet.footnote = switched ? nil : "Cancel works until Switch"
+        sheet.buttons = [.init(title: "Cancel", kind: .secondary, isEnabled: !switched, action: .cancel)]
+    }
+
+    private func failed(_ sheet: inout MoveSheet, step: MoveStep, reason: String, output: String?) {
+        // The steps it did not reach do not show: the move was taken back.
+        let shown = steps.prefix { $0 != step } + [step]
+        sheet.steps = shown.map(item)
+        sheet.problem = .init(
+            reason: reason,
+            output: output,
+            after: "Nothing moved: \(facts.workspace) stays on \(facts.from), its tabs reopen here."
+        )
+        sheet.buttons = [
+            .init(title: "Close", kind: .secondary, action: .close),
+            .init(title: step == .verify ? "Try again" : "Retry", kind: .primary, action: .retry),
+        ]
+    }
+
+    private func done(_ sheet: inout MoveSheet) {
+        sheet.steps = steps.map(item)
+        let tabs = facts.claudeTabs
+        var note =
+            "\(facts.workspace) moved to \(facts.to)."
+            + (tabs == 0
+                ? ""
+                : " \(tabs) Claude tab\(tabs == 1 ? "" : "s") reopened there; each continues its conversation with "
+                    + "your next message.")
+        if runSetup, let setup = facts.setup { note += " Setup ran: \(setup)." }
+        sheet.note = note
+        if !facts.left.isEmpty {
+            sheet.warnings = []
+            sheet.problem = .init(
+                reason: "\(facts.left.joined(separator: ", ")) stayed on \(facts.from) with the old folder.",
+                after: "A folder with a repository of its own doesn't move; it's in the Trash of \(facts.from)."
+            )
+        }
+        sheet.buttons = [.init(title: "Close", kind: .primary, action: .close)]
+    }
+
+    private func kept(_ sheet: inout MoveSheet, error: String) {
+        sheet.steps = steps.filter { $0 != .setup || runSetup }.map(item)
+        sheet.problem = .init(
+            reason: "\(facts.workspace) moved to \(facts.to), but \(facts.from) kept its copy.",
+            output: error,
+            after: "What changed there after the move started is only on \(facts.from). Drakkar cleans it up when "
+                + "nothing changed there."
+        )
+        sheet.buttons = [.init(title: "Close", kind: .primary, action: .close)]
+    }
+}

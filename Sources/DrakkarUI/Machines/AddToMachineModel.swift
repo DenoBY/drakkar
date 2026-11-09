@@ -1,0 +1,245 @@
+import Foundation
+import Observation
+
+/// How a project gets a place on another machine.
+package enum AddWay: Hashable, Sendable, CaseIterable {
+    /// The machine clones origin itself, partially.
+    case clone
+    /// The machine the project is on packs a git bundle and sends it over ssh.
+    case send
+    /// A folder already there, checked to be the same repository.
+    case folder
+}
+
+/// Why Add to stopped, said under the choice.
+package enum AddProblem: Hashable, Sendable {
+    /// The machine cannot fetch origin: git's output.
+    case noOriginAccess(String)
+    /// Free room and the room the clone needs, as the user reads them, and where.
+    case noSpace(free: String, needed: String, in: String)
+    /// The folder picked is another repository: its origin, `nil` without one.
+    case notThisRepository(folder: String, origin: String?)
+}
+
+/// What Add to asks of the machines; the connection runs it and tells the model where it is.
+@MainActor
+package protocol PlaceAdding: AnyObject {
+    func add(_ way: AddWay, at path: String)
+    /// Stops a clone or a send; the folder half there is deleted.
+    func cancel()
+    /// Picks the folder on the machine: Open folder on a server.
+    func chooseFolder()
+    /// Checks the folder typed is the project's repository.
+    func check(folder: String)
+    /// Settings › Machines on the machine's git access.
+    func setUpGitAccess()
+    /// New workspace in the project on the machine, once it is there.
+    func newWorkspace()
+    /// Makes a repository of a folder without git.
+    func initializeGit()
+}
+
+/// Add <project> to <machine>: the three ways, the progress, the problems with what to do next, the outcome.
+@Observable
+@MainActor
+package final class AddToMachineModel {
+    package enum Stage: Equatable {
+        case choose
+        /// The clone's share and git's progress line.
+        case cloning(Double, String)
+        /// The bundle's steps: pack, send, clone from it.
+        case sending([InstallItem])
+        /// The project's folder there and its head: `main at a41c9e2`.
+        case done(path: String, head: String)
+    }
+
+    package let project: String
+    package let machine: String
+    /// The machine the project is on now, which packs the bundle: `this Mac`.
+    package let source: String
+    /// `github.com:DenoBY/drakkar`; `nil` for a folder without git.
+    package let origin: String?
+    /// A folder of several repositories: only Use a folder in this version.
+    package let severalRepositories: Bool
+    /// The folder of a project without git, which lives on one machine: `~/Documents/notes`.
+    package let folderWithoutGit: String?
+    package var way = AddWay.clone
+    package var path: String
+    package private(set) var stage = Stage.choose
+    package private(set) var problem: AddProblem?
+    /// What the check of a folder found: `drakkar: shares the first commit, origin … · on main, clean`.
+    package private(set) var folderCheck: String?
+    @ObservationIgnored package var onClose: () -> Void = {}
+    @ObservationIgnored private let adder: any PlaceAdding
+
+    package init(
+        project: String,
+        machine: String,
+        source: String = "this Mac",
+        origin: String?,
+        path: String,
+        severalRepositories: Bool = false,
+        folderWithoutGit: String? = nil,
+        adder: any PlaceAdding
+    ) {
+        self.project = project
+        self.machine = machine
+        self.source = source
+        self.origin = origin
+        self.path = path
+        self.severalRepositories = severalRepositories
+        self.folderWithoutGit = folderWithoutGit
+        self.adder = adder
+        if severalRepositories { way = .folder }
+    }
+
+    /// Why a way cannot be picked, `nil` when it can.
+    package func reasonOff(_ way: AddWay) -> String? {
+        guard severalRepositories, way != .folder else { return nil }
+        return "A folder of several repositories is added as a folder on \(machine) for now."
+    }
+
+    package func pick(_ way: AddWay) {
+        guard reasonOff(way) == nil else { return }
+        self.way = way
+        problem = nil
+        folderCheck = nil
+        if way == .folder { adder.check(folder: path) }
+    }
+
+    /// The folder typed changed: a folder is checked again.
+    package func pathChanged() {
+        problem = nil
+        folderCheck = nil
+        if way == .folder { adder.check(folder: path) }
+    }
+
+    /// The button's title: what the way does.
+    package var actionTitle: String {
+        switch way {
+        case .clone: "Clone"
+        case .send: "Send"
+        case .folder: "Use this folder"
+        }
+    }
+
+    package var canConfirm: Bool {
+        guard stage == .choose, folderWithoutGit == nil, !path.isEmpty else { return false }
+        if way == .folder { return folderCheck != nil && problem == nil }
+        return true
+    }
+
+    package func confirm() {
+        switch stage {
+        case .choose:
+            guard canConfirm else { return }
+            problem = nil
+            stage =
+                way == .send
+                ? .sending(sendSteps(sent: nil)) : way == .clone ? .cloning(0, "Connecting to origin…") : .choose
+            adder.add(way, at: path)
+        case .done:
+            adder.newWorkspace()
+            onClose()
+        case .cloning, .sending:
+            break
+        }
+    }
+
+    /// Cancel and Esc: a clone or a send under way stops, its half-downloaded folder goes.
+    package func cancel() {
+        if case .cloning = stage { adder.cancel() }
+        if case .sending = stage { adder.cancel() }
+        onClose()
+    }
+
+    package func chooseFolder() { adder.chooseFolder() }
+    package func setUpGitAccess() { adder.setUpGitAccess() }
+    package func initializeGit() { adder.initializeGit() }
+
+    /// Send from this Mac instead, after origin could not be reached.
+    package func sendInstead() {
+        pick(.send)
+    }
+
+    // MARK: - What the connection tells
+
+    package func cloned(_ share: Double, _ line: String) {
+        stage = .cloning(share, line)
+    }
+
+    /// Where the bundle is: packed (with its size), the share sent (with its line), cloned.
+    package func sent(packed: String?, share: Double?, line: String = "") {
+        var steps = sendSteps(sent: nil)
+        if let packed {
+            steps[0].progress = .done
+            steps[0].detail = "git bundle · \(packed)"
+            steps[1].progress = .running(share ?? 0)
+            steps[1].detail = line
+            if share == 1 {
+                steps[1].progress = .done
+                steps[2].progress = .running(0)
+            }
+        } else {
+            steps[0].progress = .running(0)
+        }
+        stage = .sending(steps)
+    }
+
+    private func sendSteps(sent: Double?) -> [InstallItem] {
+        [
+            InstallItem("Pack on \(source)"),
+            InstallItem("Send to \(machine)"),
+            InstallItem("Clone from the bundle, set origin"),
+        ]
+    }
+
+    /// The folder typed is the project: what the check found.
+    package func folderChecked(_ found: String) {
+        folderCheck = found
+    }
+
+    package func failed(_ problem: AddProblem) {
+        self.problem = problem
+        stage = .choose
+    }
+
+    package func added(path: String, head: String) {
+        stage = .done(path: path, head: head)
+    }
+
+    // MARK: - Words
+
+    /// The title's muted part: the origin, or the folder and `no git`.
+    package var subtitle: String {
+        if let folderWithoutGit { return "\(folderWithoutGit) · no git" }
+        return origin.map { "origin \($0)" } ?? ""
+    }
+
+    package var hints: [KeyHint] {
+        switch stage {
+        case .choose:
+            folderWithoutGit == nil ? [KeyHint("↵", "add"), KeyHint("Esc", "cancel")] : [KeyHint("Esc", "cancel")]
+        case .cloning, .sending: [KeyHint("Esc", "cancel")]
+        case .done: [KeyHint("↵", "new workspace"), KeyHint("Esc", "close")]
+        }
+    }
+
+    /// The reason in red and the line under it.
+    package var problemText: (reason: String, detail: String?)? {
+        switch problem {
+        case nil: nil
+        case .noOriginAccess: ("\(machine) can't reach origin", nil)
+        case .noSpace(let free, let needed, let place):
+            (
+                "Not enough space on \(machine)",
+                "\(free) free in \(place); the clone needs about \(needed). Free some space, or pick a folder on another disk."
+            )
+        case .notThisRepository(let folder, let origin):
+            (
+                "\(folder) isn't \(project)",
+                "No commit in common" + (origin.map { ", and its origin is \($0)." } ?? ", and it has no origin.")
+            )
+        }
+    }
+}

@@ -105,6 +105,8 @@ package struct InstallItem: Identifiable, Hashable, Sendable {
         case running(Double)
         case done
         case failed(String)
+        /// Stopped for a while, such as a dropped connection; the detail says why.
+        case interrupted(String)
     }
 
     package var title: String

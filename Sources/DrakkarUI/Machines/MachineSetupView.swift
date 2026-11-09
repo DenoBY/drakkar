@@ -245,7 +245,7 @@ struct MachineSetupView: View {
                     switch item.progress {
                     case .done: MachineIcon(icon: .check, color: Theme.Color.statusDone, size: MachineMetrics.mark)
                     case .running: Spinner()
-                    case .waiting: StatusDot(style: .idle, size: Metrics.dotSmall)
+                    case .waiting, .interrupted: StatusDot(style: .idle, size: Metrics.dotSmall)
                     case .failed: MachineIcon(icon: .close, color: Theme.Color.statusError, size: MachineMetrics.mark)
                     }
                 }
