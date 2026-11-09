@@ -61,7 +61,9 @@ extension DiskWorkspaceMaker {
     @concurrent
     private static func removeOwnCopies(in workspace: URL, roots: [String], sha256: SHA256Source) async throws {
         guard let notes = WorkspaceNotes.folder(of: workspace) else { return }
-        let paths = (roots + RootCopyNotes.unchanged(in: workspace, sha256: sha256)).map { workspace.appending(path: $0) }
+        let paths = (roots + RootCopyNotes.unchanged(in: workspace, sha256: sha256)).map {
+            workspace.appending(path: $0)
+        }
         var failure: (any Error)?
         for path in paths + [notes] {
             var info = stat()

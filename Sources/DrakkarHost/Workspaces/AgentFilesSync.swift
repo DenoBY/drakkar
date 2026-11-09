@@ -764,7 +764,9 @@ package struct AgentFilesSync: AgentFilesSyncing {
         }
         record = current
         if !carry.isEmpty {
-            log.info("Carried \(carry.carried.count) agent files \(direction.rawValue), \(carry.conflicts.count) conflicts")
+            log.info(
+                "Carried \(carry.carried.count) agent files \(direction.rawValue), \(carry.conflicts.count) conflicts"
+            )
         }
         if let aside = record.skipped[direction.rawValue] {
             log.info("Set aside \(aside.count) unreadable agent files \(direction.rawValue)")
@@ -1148,7 +1150,13 @@ private struct Pass {
     /// one the write takes. A file grown past ``AgentFileSet/textLimit`` is checked too: it would go whole.
     private func bringsMarkers(_ path: String, source new: AgentFileState?) -> Bool {
         guard direction == .toBase, marked.contains(path), let new, case .file = new.kind,
-            case .file(let staged, _)? = try? tree.stage(path, from: source, expecting: new, into: staging, copy: copyFile)
+            case .file(let staged, _)? = try? tree.stage(
+                path,
+                from: source,
+                expecting: new,
+                into: staging,
+                copy: copyFile
+            )
         else { return false }
         let file = staged.path(percentEncoded: false)
         defer { unlink(file) }

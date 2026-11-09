@@ -40,16 +40,30 @@ struct WorktreesOverHostTests {
         let fixture = try await WorktreeFixture()
         let (engine, host) = try await Self.connected(home: fixture.repo.sibling("home"))
         defer { withExtendedLifetime(engine) {} }
-        try await fixture.repo.git("worktree", "lock", "--reason", "someone", fixture.external.path(percentEncoded: false))
+        try await fixture.repo.git(
+            "worktree",
+            "lock",
+            "--reason",
+            "someone",
+            fixture.external.path(percentEncoded: false)
+        )
 
-        let inventory = try await host.inventory(of: fixture.repo.url, legacyFolder: ".worktrees", drakkarRoot: fixture.root)
+        let inventory = try await host.inventory(
+            of: fixture.repo.url,
+            legacyFolder: ".worktrees",
+            drakkarRoot: fixture.root
+        )
         let local = try await fixture.inventory()
         #expect(inventory.entries == local.entries)
         #expect(inventory.nestedByCopy == local.nestedByCopy)
         #expect(inventory.gitdirs == local.gitdirs)
         // Times go over the wire to the millisecond.
         #expect(Set(inventory.madeAt.keys) == Set(local.madeAt.keys))
-        #expect(local.madeAt.allSatisfy { abs(($0.value.timeIntervalSince(inventory.madeAt[$0.key] ?? .distantPast))) < 0.001 })
+        #expect(
+            local.madeAt.allSatisfy {
+                abs(($0.value.timeIntervalSince(inventory.madeAt[$0.key] ?? .distantPast))) < 0.001
+            }
+        )
         let external = try #require(inventory.entry(fixture.external))
         let busy = await host.busyReasons(of: inventory.entries)
         #expect(busy[external.worktree.path] == [.foreignLock(reason: "someone")])
@@ -63,7 +77,11 @@ struct WorktreesOverHostTests {
         await #expect(throws: WorktreeEntryError.entryNotFound(id: gitdir.lastPathComponent)) {
             try await host.forgetEntry(gitdir: gitdir)
         }
-        let after = try await host.inventory(of: fixture.repo.url, legacyFolder: ".worktrees", drakkarRoot: fixture.root)
+        let after = try await host.inventory(
+            of: fixture.repo.url,
+            legacyFolder: ".worktrees",
+            drakkarRoot: fixture.root
+        )
         #expect(after.entry(fixture.external) == nil)
     }
 
@@ -80,12 +98,17 @@ struct WorktreesOverHostTests {
     @Test("A host that cannot be asked lists and forgets nothing, tells no reasons and counts every process running")
     func unansweredHost() async throws {
         let host = HostWorktrees(client: Self.client())
-        let main = ClassifiedWorktree(worktree: Worktree(path: URL(filePath: "/repo/"), head: nil, branch: "main"), kind: .main)
+        let main = ClassifiedWorktree(
+            worktree: Worktree(path: URL(filePath: "/repo/"), head: nil, branch: "main"),
+            kind: .main
+        )
 
         await #expect(throws: (any Error).self) {
             try await host.inventory(of: URL(filePath: "/repo/"), legacyFolder: ".worktrees", drakkarRoot: nil)
         }
-        await #expect(throws: (any Error).self) { try await host.forgetEntry(gitdir: URL(filePath: "/repo/.git/worktrees/x/")) }
+        await #expect(throws: (any Error).self) {
+            try await host.forgetEntry(gitdir: URL(filePath: "/repo/.git/worktrees/x/"))
+        }
         #expect(await host.busyReasons(of: [main]) == [main.worktree.path: []])
         #expect(await host.runningProcesses(among: [1, 2]) == [1, 2])
         #expect(await host.stop([1, 2], carrying: "DRAKKAR_TOKEN", oneOf: ["t"]) == [1, 2])

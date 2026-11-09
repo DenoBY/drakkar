@@ -36,6 +36,9 @@ struct LearnedParentSampleTests {
         let file = try await fixture.gitdir(of: fixture.copy).appending(path: "drakkar-parent.json")
         let written = try String(contentsOf: file, encoding: .utf8)
         let learnedAt = try #require(written.firstMatch(of: #/"learnedAt" : "([^"]+)"/#)).output.1
-        #expect(written == LearnedParentSamples.file(parent: parent.path(percentEncoded: false), learnedAt: String(learnedAt)))
+        #expect(
+            written
+                == LearnedParentSamples.file(parent: parent.path(percentEncoded: false), learnedAt: String(learnedAt))
+        )
     }
 }

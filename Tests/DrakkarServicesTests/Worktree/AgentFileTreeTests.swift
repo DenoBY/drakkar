@@ -92,7 +92,13 @@ struct AgentFileTreeTests {
             let content = AgentFileTree.Content.data(Data("new\n".utf8), mode: 0o644)
             for content in [content, .absent] {
                 #expect(throws: AgentFileTree.Failure.changedMeanwhile) {
-                    try Self.tree.put(content, at: path, in: folder.url, expecting: .state(nil), copy: { _, _ in false })
+                    try Self.tree.put(
+                        content,
+                        at: path,
+                        in: folder.url,
+                        expecting: .state(nil),
+                        copy: { _, _ in false }
+                    )
                 }
             }
         }

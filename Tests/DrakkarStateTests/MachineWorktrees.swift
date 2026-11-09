@@ -7,7 +7,9 @@ import Foundation
 
 extension MachineProcesses {
     /// The processes of this Mac, with Claude's probe of its locks reading the session registry of `claude`.
-    static func onThisMac(claude: ClaudeHome = ClaudeHome(root: URL(filePath: "/nonexistent-claude"))) -> MachineProcesses {
+    static func onThisMac(claude: ClaudeHome = ClaudeHome(root: URL(filePath: "/nonexistent-claude")))
+        -> MachineProcesses
+    {
         MachineProcesses(table: DarwinProcessTable(), probes: [.claude: ClaudeCopyProbe.onThisMac(claude: claude)])
     }
 }

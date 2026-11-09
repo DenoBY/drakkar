@@ -206,13 +206,16 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     /// Whether the call changes the disk: it carries a `requestKey`, and the host runs it once.
     package var changesState: Bool {
         switch self {
-        case .settingsSave, .excludeEdit, .create, .createGroup, .addGroupProject, .assignPorts, .changeMarker, .provideRootFiles,
-            .linkRootFiles, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .removeCopiedDrakkarFolder, .runsChange,
+        case .settingsSave, .excludeEdit, .create, .createGroup, .addGroupProject, .assignPorts, .changeMarker,
+            .provideRootFiles,
+            .linkRootFiles, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .removeCopiedDrakkarFolder,
+            .runsChange,
             .remove, .restore, .purge, .unlinkRootFiles, .removeOwnRootCopies, .removeGroupFolderIfEmpty,
             .removeGroupCopyFolderIfOnlyLinks, .agentFilesCheck, .agentFilesCarry, .agentFilesResolve, .agentFilesJoin,
             .agentFilesResolveForMerge, .forgetEntry, .stopProcesses:
             true
-        case .settingsGet, .excludeGet, .copyMatches, .drakkarFolderFiles, .notCopied, .visibleToGit, .layout, .nextFreeName, .nextFreeGroupName,
+        case .settingsGet, .excludeGet, .copyMatches, .drakkarFolderFiles, .notCopied, .visibleToGit, .layout,
+            .nextFreeName, .nextFreeGroupName,
             .holdsCopiedDrakkarFolder, .runsLoad, .trashed, .rootLinks, .groupFolderEntries, .unchangedRootCopies,
             .groupCopyProjects, .agentFilesRecord, .agentFilesSummary, .agentFilesCopyChanges, .agentFilesVersions,
             .refusedRootCopies, .inventory, .busy, .runningProcesses, .markedProcesses:
