@@ -50,6 +50,10 @@ package protocol HostPlatform: Sendable {
     /// - Throws: When the item stays where it is, as on a volume without a trash.
     func trash(_ item: URL) throws
 
+    /// Whether an item the trash did not take may be removed instead: on a server, whose user does not go to a
+    /// trash; never on a Mac, whose user takes back from the trash what went there.
+    var removesWhatTrashRefuses: Bool { get }
+
     /// The name of a folder, given its real path, as the machine's apps name it: macOS drops the `/private` its
     /// `/var`, `/tmp` and `/etc` link into.
     ///
@@ -99,6 +103,9 @@ extension HostPlatform {
 
     /// Knows no processes.
     package var processTable: any ProcessTable { UnknownProcessTable() }
+
+    /// A machine whose user may go to its trash keeps what the trash did not take.
+    package var removesWhatTrashRefuses: Bool { false }
 
     /// Knows no start of a process.
     package func processStart(of pid: Int32) -> ProcessStart { .unknown }

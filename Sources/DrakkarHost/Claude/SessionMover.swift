@@ -249,8 +249,8 @@ struct SessionMover: Sendable {
                 else {
                     continue
                 }
-                remove(file.deletingPathExtension())
-                remove(file)
+                try remove(file.deletingPathExtension())
+                try remove(file)
             }
             record.files = [:]
             try write(record, of: move)
@@ -286,13 +286,20 @@ struct SessionMover: Sendable {
         }
     }
 
-    /// Moves a file to the machine's trash; where it has none, removes it.
-    private func remove(_ file: URL) {
+    /// Moves a file to the machine's trash; on a server whose trash does not take it, removes it.
+    ///
+    /// - Throws: `MoveRefusal.notRemoved` when it stays: the session stays on the machine, as before the release.
+    private func remove(_ file: URL) throws {
         guard WorkspaceMover.exists(file) else { return }
         do {
             try platform.trash(file)
         } catch {
-            try? FileManager.default.removeItem(at: file)
+            guard platform.removesWhatTrashRefuses else { throw MoveRefusal.notRemoved(FileFailure.text(of: error)) }
+            do {
+                try FileManager.default.removeItem(at: file)
+            } catch {
+                throw MoveRefusal.notRemoved(FileFailure.text(of: error))
+            }
         }
     }
 

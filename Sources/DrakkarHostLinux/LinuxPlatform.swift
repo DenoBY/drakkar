@@ -37,6 +37,9 @@ package struct LinuxPlatform: HostPlatform {
         try freedesktopTrash.trash(item.path(percentEncoded: false))
     }
 
+    /// A server's user does not go to its trash: what it does not take is removed.
+    package var removesWhatTrashRefuses: Bool { true }
+
     package func processStart(of pid: Int32) -> ProcessStart {
         ProcessStartTime.of(pid)
     }
