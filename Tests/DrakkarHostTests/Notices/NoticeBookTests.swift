@@ -143,6 +143,29 @@ struct AgentNoticesTests {
         #expect(outcome(.promptSubmitted(by: .user, title: nil)).dismissed == ["agent:p"])
     }
 
+    @Test("This Mac's host keeps its notices in memory; a server's keeps the journal in its data folder")
+    func journalOnDisk() async throws {
+        for keeps in [false, true] {
+            let folder = FileManager.default.temporaryDirectory.appending(path: "host-notices-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let engine = HostEngine(
+                identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
+                platform: InProcessHost.systemPlatform,
+                storage: .inFolder(folder, log: SilentLog()),
+                claude: InProcessHost.noClaude,
+                agents: AgentRegistry([]),
+                keepsNotices: keeps
+            )
+            let session = "11111111-1111-4111-8111-111111111111"
+            _ = await engine.receiveHook(TestHooks.request("UserPromptSubmit", agent: "pane-1", session: session))
+            _ = await engine.receiveHook(TestHooks.request("Stop", agent: "pane-1", session: session))
+            let book = await engine.notices
+            #expect(!book.page(after: nil).notices.isEmpty)
+            let file = folder.appending(path: NoticeBook.fileName).path(percentEncoded: false)
+            #expect(FileManager.default.fileExists(atPath: file) == keeps)
+        }
+    }
+
     @Test("A long message is kept to its start, so a page of notices fits a frame")
     func longMessage() {
         let message = String(repeating: "word ", count: 2000)

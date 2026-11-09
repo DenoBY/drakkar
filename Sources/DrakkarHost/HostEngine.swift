@@ -85,6 +85,8 @@ package actor HostEngine {
     ///   - connections: The copy of the Mac's connections the host keeps, which `connection.*` serves; `nil` where they
     ///     come from, on a Mac.
     ///   - daemon: The daemon the engine runs in, `nil` inside the app.
+    ///   - keepsNotices: Whether the journal of notices goes to the data folder: not for this Mac's host, whose
+    ///     notices no client reads after a restart yet.
     ///   - keepAwake: The user's setting: keep the machine awake while its agents and automations work.
     ///   - awakeReleaseDelay: How long nothing has to work before the machine may sleep again.
     ///   - configuration: The timings of its connections.
@@ -100,12 +102,13 @@ package actor HostEngine {
         languageServers: LanguageServerSetup? = nil,
         connections: ConnectionStore? = nil,
         daemon: (any HostDaemonControl)? = nil,
+        keepsNotices: Bool = true,
         keepAwake: Bool = false,
         awakeReleaseDelay: Duration = HostEngine.awakeReleaseDelay,
         configuration: FrameConnection.Configuration = FrameConnection.Configuration()
     ) {
         self.identity = identity
-        notices = NoticeBook(folder: storage.folder, log: platform.log)
+        notices = NoticeBook(folder: keepsNotices ? storage.folder : nil, log: platform.log)
         awake = AwakeKeeper(hold: platform.sleepHold, enabled: keepAwake, releaseDelay: awakeReleaseDelay)
         journal = EventJournal(hostId: identity.hostId, capacity: Self.journalCapacity)
         self.platform = platform

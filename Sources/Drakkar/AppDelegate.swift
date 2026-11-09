@@ -710,7 +710,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             claude: claude,
             agents: AgentAdapters.registry,
             home: home,
-            languageServers: languageServers
+            languageServers: languageServers,
+            // The Mac shows its notices as they come: a journal kept on disk would be read by no one.
+            keepsNotices: false
         )
         let host = LocalHost(
             hostId: identity.hostId,
