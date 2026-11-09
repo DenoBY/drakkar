@@ -711,9 +711,11 @@ package actor ClaudeSessions: SessionStore {
         // The id names a file: anything but a UUID could reach outside the transcript folders.
         guard UUID(uuidString: sessionID) != nil else { return false }
         let manager = FileManager.default
-        let folders = (try? manager.contentsOfDirectory(at: projects, includingPropertiesForKeys: nil)) ?? []
+        // By path: FoundationEssentials lists a folder only so.
+        let root = projects.path(percentEncoded: false)
+        let folders = (try? manager.contentsOfDirectory(atPath: root)) ?? []
         return folders.contains { folder in
-            manager.fileExists(atPath: folder.appending(path: "\(sessionID).jsonl").path(percentEncoded: false))
+            manager.fileExists(atPath: root + "/" + folder + "/\(sessionID).jsonl")
         }
     }
 
