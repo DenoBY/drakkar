@@ -68,7 +68,13 @@ struct StorageFileTests {
     private static let project = StorageSamples.project
     private static let later = Date(timeIntervalSinceReferenceDate: 800_000_600)
 
-    @Test("A backlog the app wrote before replicas reads the same, becomes a replica at once and stays beside it")
+    /// How far the machine's replica of the backlog goes, as a sync asks before it sends anything: the machine
+    /// starts to sync.
+    private static func syncPosition(of disk: Disk) async throws(HostError) -> ReplicaPosition {
+        try await ReplicaSync(.backlog).position(of: ReplicaPeer(client: disk.client, project: project))
+    }
+
+    @Test("A backlog the app wrote before replicas stays as the app writes it, changed too, until the machine syncs")
     func backlogAsTheAppWroteIt() async throws {
         let disk = try await Disk()
         defer { disk.remove() }
@@ -76,23 +82,56 @@ struct StorageFileTests {
         let storage = disk.backlog
         let read = try #require(await storage.load(project: Self.project))
         #expect(read.tasks.map(\.number) == [2, 1])
-        let replica = try #require(try disk.text(in: "backlog"))
-        #expect(replica.contains(#""version" : 2"#))
-        #expect(try disk.text(in: "backlog", version: 1) == StorageSamples.backlog)
+        #expect(try disk.text(in: "backlog") == StorageSamples.backlog)
         var changed = read
         try changed.add(title: "Added on another Mac", label: .idea, at: Self.later)
         try changed.edit(1, title: "Git log keeps the old branch, again", body: "")
         try changed.delete(4, listed: { _ in false })
         storage.keep(changed, project: Self.project, previous: read)
         await storage.flush()
+        #expect(try disk.text(in: "backlog") == StorageSamples.backlogChanged)
+        #expect(try disk.text(in: "backlog", version: 1) == nil)
         #expect(await disk.backlog.load(project: Self.project) == changed)
+
+        // The first sync makes it a replica on disk, the file as the app wrote it beside it.
+        let position = try await Self.syncPosition(of: disk)
+        #expect(try disk.text(in: "backlog")?.contains(#""version" : 2"#) == true)
+        #expect(try disk.text(in: "backlog", version: 1) == StorageSamples.backlogChanged)
         // Another run reads the same replica: its tasks are the same records.
         let again = try await Disk(folder: disk.folder)
         #expect(await again.backlog.load(project: Self.project) == changed)
-        #expect(try disk.text(in: "backlog", version: 1) == StorageSamples.backlog)
+        #expect(try await Self.syncPosition(of: again) == position)
     }
 
-    @Test("A backlog of an older shape reads as the app read it, changed and read again")
+    @Test("A write that fails turns no write off: the next one goes through, and the backlog syncs once it is on disk")
+    func failedWrite() async throws {
+        let disk = try await Disk()
+        defer { disk.remove() }
+        try disk.write(StorageSamples.backlog, in: "backlog")
+        let storage = disk.backlog
+        let read = try #require(await storage.load(project: Self.project))
+        let folder = disk.file(in: "backlog").deletingLastPathComponent().path(percentEncoded: false)
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: folder)
+        var changed = read
+        try changed.edit(1, title: "Not written", body: "")
+        storage.keep(changed, project: Self.project, previous: read)
+        await storage.flush()
+        #expect(try disk.text(in: "backlog") == StorageSamples.backlog)
+        await #expect(throws: HostError.self) { try await Self.syncPosition(of: disk) }
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder)
+        var again = changed
+        try again.add(title: "Written", at: Self.later)
+        storage.keep(again, project: Self.project, previous: changed)
+        await storage.flush()
+        let written = try #require(try disk.text(in: "backlog"))
+        #expect(written.contains("Not written") && written.contains("Written"))
+        #expect(written.contains(#""version" : 1"#))
+        _ = try await Self.syncPosition(of: disk)
+        #expect(try disk.text(in: "backlog")?.contains(#""version" : 2"#) == true)
+    }
+
+    @Test("A backlog of an older shape reads as the app read it and is written as the app wrote it")
     func olderBacklog() async throws {
         let disk = try await Disk()
         defer { disk.remove() }
@@ -109,11 +148,9 @@ struct StorageFileTests {
         try changed.edit(3, title: "Old task, edited", body: "now with a body")
         storage.keep(changed, project: Self.project, previous: read)
         await storage.flush()
+        #expect(try disk.text(in: "backlog") == StorageSamples.backlogOldChanged)
         let again = try await Disk(folder: disk.folder)
-        let reread = try #require(await again.backlog.load(project: Self.project))
-        #expect(reread == changed)
-        #expect(reread.task(8)?.title == "Added on another Mac")
-        #expect(try disk.text(in: "backlog", version: 1) == StorageSamples.backlogOld)
+        #expect(await again.backlog.load(project: Self.project) == changed)
     }
 
     @Test("Review notes the app wrote, of the current and an older shape, are written after a change as the app did")

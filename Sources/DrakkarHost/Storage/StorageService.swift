@@ -70,6 +70,8 @@ struct BacklogService: CallService {
             let renumbered = Mutex<[Int: Int]>([:])
             await files.change(project) { file in
                 var file = file
+                // A file the app wrote without its root gets it, as the app wrote it.
+                file.root = project
                 let numbers = file.replica.change(changes, now: HybridClock.millis(of: Date()))
                 renumbered.withLock { $0 = numbers }
                 return file
@@ -98,10 +100,10 @@ struct BacklogService: CallService {
         }
     }
 
-    /// Refuses to sync a replica its file does not keep: the next run would read another, of another id, and its
-    /// tasks would come to the other machines twice.
+    /// Readies the replica to sync, its file upgraded at the first sync; refuses to sync a replica its file does not
+    /// keep: the next run would read another, of another id, and its tasks would come to the other machines twice.
     private func checkReplica(_ project: String) async throws(HostError) {
-        guard await files.writes(project) else { throw .internal }
+        guard await files.readyToSync(project) else { throw .internal }
     }
 }
 
