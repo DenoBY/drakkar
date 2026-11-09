@@ -199,11 +199,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hooks.backlog = BacklogMode(hooks: hooks)
         let welcome = WelcomeStore(
             app: store,
-            finder: ClaudeProjectScanner(
-                home: environment.claudeHome,
+            finder: HostProjectFinder(
+                client: thisMac.client,
                 worktreesRoot: { @MainActor [store, environment] in
                     store.settings.worktreesRoot(home: environment.home)
-                }
+                },
+                failed: ThisMacHost.failed
             ),
             home: environment.home
         )

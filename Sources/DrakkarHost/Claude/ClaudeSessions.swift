@@ -369,7 +369,7 @@ package actor ClaudeSessions: SessionStore {
     }
 
     /// Size and date of a transcript when it was listed.
-    private struct FileStamp: Sendable, Equatable {
+    struct FileStamp: Sendable, Equatable {
         var url: URL
         var size: UInt64
         var modified: Date
@@ -383,7 +383,7 @@ package actor ClaudeSessions: SessionStore {
     }
 
     /// The `.jsonl` files directly in `folder`; subfolders hold subagent transcripts.
-    private static func transcripts(in folder: URL) -> [FileStamp] {
+    static func transcripts(in folder: URL) -> [FileStamp] {
         let names: [String]
         do {
             names = try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))
@@ -726,7 +726,7 @@ package actor ClaudeSessions: SessionStore {
 }
 
 /// A transcript open for reading at offsets.
-private struct TranscriptFile {
+struct TranscriptFile {
     /// Why a transcript could not be read.
     struct Failure: Error {
         var reason: String

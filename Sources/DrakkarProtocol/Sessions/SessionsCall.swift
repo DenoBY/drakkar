@@ -33,6 +33,9 @@ package enum SessionsCall: Codable, Hashable, Sendable {
     case hasTranscript(sessionID: String)
     /// Writes what the host keeps of the sessions between runs now.
     case saveIndex
+    /// The folders the agent has worked in that still exist, most recently active first, on a stream; none under
+    /// `worktreesRoot`, the configured root of workspaces.
+    case projects(worktreesRoot: URL?)
 
     /// The method's name.
     package var method: String {
@@ -47,6 +50,7 @@ package enum SessionsCall: Codable, Hashable, Sendable {
         case .rename: "sessions.rename"
         case .hasTranscript: "sessions.hasTranscript"
         case .saveIndex: "sessions.saveIndex"
+        case .projects: "sessions.projects"
         }
     }
 

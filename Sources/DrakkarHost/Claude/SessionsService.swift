@@ -14,6 +14,7 @@ import Synchronization
 /// to what comes after it.
 struct SessionsService: CallService {
     let sessions: ClaudeSessions
+    let projects: ClaudeProjects
     let watches: Watches
 
     var group: String { "sessions" }
@@ -43,14 +44,28 @@ struct SessionsService: CallService {
                 try await sessions.rename(session, to: title)
             }
             return .value(Empty())
-        case .hasTranscript(let sessionID):
-            return .value(await sessions.hasTranscript(ofSession: sessionID))
-        case .saveIndex:
-            await sessions.saveIndex()
-            return .value(Empty())
+        case .hasTranscript, .saveIndex, .projects:
+            return await lookup(request)
         case .watch, .follow, .watchLive:
             throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: call.method)
         }
+    }
+
+    /// The answer to a call that looks something up or writes the index.
+    private func lookup(_ request: SessionsCall) async -> CallReply {
+        switch request {
+        case .hasTranscript(let sessionID):
+            .value(await sessions.hasTranscript(ofSession: sessionID))
+        case .projects(let worktreesRoot):
+            .streamed(await projects.projects(worktreesRoot: worktreesRoot))
+        default:
+            await saveIndex()
+        }
+    }
+
+    private func saveIndex() async -> CallReply {
+        await sessions.saveIndex()
+        return .value(Empty())
     }
 
     /// Runs `work`, a failure of the store as the client reads it.

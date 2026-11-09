@@ -89,6 +89,7 @@ package actor HostEngine {
                     index: storage.folder.map { SessionIndexFile.inside($0, build: identity.build) },
                     isRunning: { ClaudeSessions.isRunning($0, processStart: platform.processStart(of:)) }
                 ),
+                projects: ClaudeProjects(home: claude),
                 watches: Watches()
             ),
         ]

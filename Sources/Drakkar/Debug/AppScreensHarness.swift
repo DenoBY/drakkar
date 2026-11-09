@@ -129,7 +129,7 @@ final class AppScreensHarness {
             ),
             thisMac: thisMac
         )
-        welcome = WelcomeStore(app: store, finder: ClaudeProjectScanner(home: ClaudeHome()))
+        welcome = WelcomeStore(app: store, finder: HostProjectFinder(client: thisMac.client))
         let updates = UpdateChecker(
             feed: GitHubReleaseFeed(repository: "DenoBY/drakkar"),
             currentVersion: "0.1.0",
