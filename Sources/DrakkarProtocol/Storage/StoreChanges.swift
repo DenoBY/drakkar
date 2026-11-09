@@ -12,8 +12,11 @@ import Synchronization
 /// A change that did not reach the host (`offline`) or that the host may have run (`outcomeUnknown`) stays
 /// unconfirmed: it goes out again before the next change and when the store is read, and is laid over what is
 /// read. Once the host may have forgotten its `requestKey` (``HostClient/changeRetryLimit`` after it was first
-/// tried, or another run of the host), or the host refused it, it is dropped, and the store is read again as
-/// after another client's change.
+/// tried, or another run of the host than the one it went out to), or the host refused it, it is dropped, and the
+/// store is read again as after another client's change. While no host is connected, none is another run.
+///
+/// A change is kept as the caller made it; `prepare` turns it into what goes out, before each sending and each
+/// overlay, so what the host told meanwhile, such as a task's new number, applies to the changes still waiting.
 final class StoreChanges<Call: Codable & Sendable, Answer: Codable & Sendable>: Sendable {
     /// Told of what the host answered to the change of a key.
     typealias Answered = @Sendable (_ key: String, _ answer: Answer) -> Void
@@ -24,12 +27,13 @@ final class StoreChanges<Call: Codable & Sendable, Answer: Codable & Sendable>: 
         let requestKey = UUID()
         /// When it was first tried.
         var tried: ContinuousClock.Instant?
-        /// The run of the host it may have reached; `nil` while it is known not to have.
+        /// The run of the host it went out to; `nil` while it never went out.
         var run: UUID?
     }
 
     private let client: HostClient
     private let method: @Sendable (Call) -> String
+    private let prepare: @Sendable (Call, String) -> Call
     private let failed: CallFailure
     private let answered: Answered
     private let unconfirmed = Mutex<[Change]>([])
@@ -40,16 +44,20 @@ final class StoreChanges<Call: Codable & Sendable, Answer: Codable & Sendable>: 
     /// - Parameters:
     ///   - client: The machine's client.
     ///   - method: The method of a call.
+    ///   - prepare: What a change of a key goes out as, given what the host answered before; the change as it is by
+    ///     default.
     ///   - failed: Told of a change dropped and of a read that failed.
     ///   - answered: Told of what the host answered to a change.
     init(
         client: HostClient,
         method: @escaping @Sendable (Call) -> String,
+        prepare: @escaping @Sendable (Call, String) -> Call = { call, _ in call },
         failed: @escaping CallFailure,
         answered: @escaping Answered = { _, _ in }
     ) {
         self.client = client
         self.method = method
+        self.prepare = prepare
         self.failed = failed
         self.answered = answered
     }
@@ -67,9 +75,11 @@ final class StoreChanges<Call: Codable & Sendable, Answer: Codable & Sendable>: 
         }
     }
 
-    /// The unconfirmed changes of `key`, or of every key for `nil`, in their order: what is read is behind them.
+    /// The unconfirmed changes of `key`, or of every key for `nil`, in their order and as they go out: what is read
+    /// is behind them.
     func unconfirmed(of key: String?) -> [Call] {
-        unconfirmed.withLock { $0.filter { key == nil || $0.key == key }.map(\.call) }
+        let changes = unconfirmed.withLock { $0.filter { key == nil || $0.key == key } }
+        return changes.map { prepare($0.call, $0.key) }
     }
 
     /// Reads a value of the store from the host's stream.
@@ -140,18 +150,26 @@ final class StoreChanges<Call: Codable & Sendable, Answer: Codable & Sendable>: 
     /// - Returns: True once it is confirmed or dropped; false while it stays unconfirmed.
     private func send(_ change: Change) async -> Bool {
         let now = ContinuousClock.now
-        let run = await client.run
         let tried = change.tried ?? now
-        if now - tried > client.changeRetryLimit || (change.run != nil && change.run != run) {
-            drop(change, .outcomeUnknown)
+        if now - tried > client.changeRetryLimit {
+            await drop(change, .outcomeUnknown)
             return true
         }
+        if let sent = change.run {
+            // Without a connection the host's run is not known: the change waits for one.
+            guard let run = await client.run else { return false }
+            if run != sent {
+                await drop(change, .outcomeUnknown)
+                return true
+            }
+        }
         let client = client
-        let method = method(change.call)
+        let call = prepare(change.call, change.key)
+        let method = method(call)
         let result: Result<Answer, HostError> = await Task {
             do throws(HostError) {
-                let call = RPCMethod<Call, Answer>(method, changesState: true)
-                return .success(try await client.call(call, change.call, requestKey: change.requestKey))
+                let rpc = RPCMethod<Call, Answer>(method, changesState: true)
+                return .success(try await client.call(rpc, call, requestKey: change.requestKey))
             } catch {
                 return .failure(error)
             }
@@ -159,19 +177,21 @@ final class StoreChanges<Call: Codable & Sendable, Answer: Codable & Sendable>: 
         switch result {
         case .success(let answer):
             unconfirmed.withLock { $0.removeAll { $0.requestKey == change.requestKey } }
+            await client.forget(change: change.requestKey)
             answered(change.key, answer)
             return true
         case .failure(.offline):
             update(change) { $0.tried = tried }
             return false
         case .failure(.outcomeUnknown):
+            let sent = await client.run(reachedBy: change.requestKey)
             update(change) { kept in
                 kept.tried = tried
-                kept.run = kept.run ?? run
+                kept.run = sent ?? kept.run
             }
             return false
         case .failure(let error):
-            drop(change, error)
+            await drop(change, error)
             return true
         }
     }
@@ -184,7 +204,8 @@ final class StoreChanges<Call: Codable & Sendable, Answer: Codable & Sendable>: 
     }
 
     /// Drops a change the host refused or may have forgotten, and has its key read again.
-    private func drop(_ change: Change, _ error: HostError) {
+    private func drop(_ change: Change, _ error: HostError) async {
+        await client.forget(change: change.requestKey)
         let found = unconfirmed.withLock { changes in
             let count = changes.count
             changes.removeAll { $0.requestKey == change.requestKey }

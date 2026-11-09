@@ -29,6 +29,11 @@ package struct HostBacklogStorage: BacklogStorage {
         let sent = StoreChanges<BacklogCall, BacklogChangeAnswer>(
             client: client,
             method: \.method,
+            prepare: { call, _ in
+                // In the host's numbers as they are known when it goes out, not when it was made.
+                guard case .change(let project, let changes) = call else { return call }
+                return .change(project: project, changes: changes.renumbered(numbers.renumbered(project)))
+            },
             failed: failed,
             answered: { project, answer in numbers.add(answer.renumbered, project: project) }
         )
@@ -36,10 +41,7 @@ package struct HostBacklogStorage: BacklogStorage {
         outbox = ChangeOutbox(delay: delay) { project, previous, latest in
             let changes = BacklogChanges(from: previous, to: latest)
             guard !changes.changeNothing(of: previous) else { return }
-            await sent.send(
-                .change(project: project, changes: changes.renumbered(numbers.renumbered(project))),
-                key: project
-            )
+            await sent.send(.change(project: project, changes: changes), key: project)
         }
     }
 

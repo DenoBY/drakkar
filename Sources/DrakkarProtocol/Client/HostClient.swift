@@ -73,6 +73,8 @@ package actor HostClient {
     /// The id of the next stream the client sends; never used twice on a connection.
     private var nextUploadStream: UInt32 = 1
     private var pending: [RequestID: PendingCall] = [:]
+    /// The run of the host each change sent under a caller's own `requestKey` last went out to.
+    private var changeRuns: [UUID: UUID] = [:]
     /// Calls that open a stream, given up on before their answer: the answer's stream is discarded.
     private var abandonedStreams: [RequestID: AbandonedStream] = [:]
     private var expiry: Task<Void, Never>?
@@ -232,6 +234,22 @@ package actor HostClient {
         return try await perform(method, params, requestKey: requestKey, boundTo: nil)
     }
 
+    /// The run of the host a change sent under the caller's own `requestKey` last went out to: what a repeat must
+    /// reach for the host to remember it.
+    ///
+    /// - Parameter requestKey: The key the caller gave ``call(_:_:requestKey:)``.
+    /// - Returns: `nil` while the change never went out.
+    package func run(reachedBy requestKey: UUID) -> UUID? {
+        changeRuns[requestKey]
+    }
+
+    /// Forgets the run of a change the caller confirmed or gave up.
+    ///
+    /// - Parameter requestKey: The key the caller gave ``call(_:_:requestKey:)``.
+    package func forget(change requestKey: UUID) {
+        changeRuns[requestKey] = nil
+    }
+
     /// Calls a host method that opens a stream the host sends, and opens that stream.
     ///
     /// The stream is opened on the connection that carried the answer, as the answer arrives: a
@@ -380,14 +398,22 @@ package actor HostClient {
         let whole = try RPCCoding.encodeWhole(
             RPCRequest(id: id, method: method.name, params: params, requestKey: requestKey)
         )
-        guard whole.count > Frame.maximumRPCBytes else { return try record(method, id: id, json: whole, boundTo: nil) }
+        guard whole.count > Frame.maximumRPCBytes else {
+            return try record(method, id: id, json: whole, boundTo: nil, givenKey: method.changesState ? given : nil)
+        }
         let (connection, compatibility) = try await uploadConnection()
         guard compatibility.allows(group: method.group) else { throw .versionMismatch }
         let stream = nextUploadStream
         nextUploadStream += 1
         var request = RPCRequest<Empty?>(id: id, method: method.name, params: nil, requestKey: requestKey)
         request.paramsUpload = stream
-        let recorded = try record(method, id: id, json: try RPCCoding.encode(request), boundTo: connection)
+        let recorded = try record(
+            method,
+            id: id,
+            json: try RPCCoding.encode(request),
+            boundTo: connection,
+            givenKey: method.changesState ? given : nil
+        )
         Self.upload(whole, on: stream, over: connection)
         return recorded
     }
@@ -418,7 +444,8 @@ package actor HostClient {
         _ method: RPCMethod<Params, Result>,
         id: RequestID,
         json: [UInt8],
-        boundTo bound: FrameConnection?
+        boundTo bound: FrameConnection?,
+        givenKey: UUID? = nil
     ) throws(HostError) -> RequestID {
         let streamOf: (@Sendable ([UInt8]) -> UInt32?)? =
             Result.self is any OpensStream.Type
@@ -431,6 +458,7 @@ package actor HostClient {
             json: json,
             bound: bound,
             changesState: method.changesState,
+            givenKey: givenKey,
             streamOf: streamOf
         )
         if let target = bound ?? readyConnection { transmit(id, on: target) }
@@ -481,6 +509,7 @@ package actor HostClient {
             if call.changesState {
                 call.firstSentAt = call.firstSentAt ?? .now
                 call.sentToRun = run
+                if let key = call.givenKey { changeRuns[key] = run }
             }
             pending[id] = call
         } catch {
@@ -781,6 +810,8 @@ private struct PendingCall {
     /// The connection the call belongs to: the handshake and replays are not repeated on another.
     var bound: FrameConnection?
     var changesState: Bool
+    /// The `requestKey` the caller gave a change, whose run ``HostClient/run(reachedBy:)`` tells.
+    var givenKey: UUID?
     /// The stream id in the call's answer, for a method that opens a stream.
     var streamOf: (@Sendable ([UInt8]) -> UInt32?)?
     /// The connection the call last went out on.

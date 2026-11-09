@@ -83,7 +83,8 @@ package struct BacklogChanges: Codable, Sendable, Hashable {
     /// Returns `backlog` with the changes laid over it.
     ///
     /// A task another client numbered the same meanwhile keeps its number; the added one gets the next
-    /// free number.
+    /// free number. A task added before under its number, as by a change sent again, is not added twice: it is
+    /// the same task to the millisecond, the precision the protocol carries.
     ///
     /// - Parameter backlog: The backlog as the host keeps it.
     /// - Returns: The new backlog, and the added tasks numbered anew: the number the client gave each, and the
@@ -92,11 +93,17 @@ package struct BacklogChanges: Codable, Sendable, Hashable {
         var tasks = backlog.tasks
         var next = max(backlog.nextNumber, nextNumber)
         var renumbered: [Int: Int] = [:]
-        ListChange.apply(self.tasks, to: &tasks, key: \.number) { task in
-            defer { next += 1 }
-            renumbered[task.number] = next
-            return task.numbered(next)
-        }
+        ListChange.apply(
+            self.tasks,
+            to: &tasks,
+            key: \.number,
+            rekey: { task in
+                defer { next += 1 }
+                renumbered[task.number] = next
+                return task.numbered(next)
+            },
+            isSame: { kept, added in kept.inMilliseconds == added.inMilliseconds }
+        )
         return (Backlog(tasks: tasks, nextNumber: next), renumbered)
     }
 
@@ -118,6 +125,18 @@ package struct BacklogChanges: Codable, Sendable, Hashable {
 }
 
 extension BacklogTask {
+    /// The task with its dates to the millisecond, as the protocol carries them.
+    fileprivate var inMilliseconds: BacklogTask {
+        var task = self
+        task.createdAt = Self.milliseconds(createdAt)
+        task.doneAt = doneAt.map(Self.milliseconds)
+        return task
+    }
+
+    private static func milliseconds(_ date: Date) -> Date {
+        Date(timeIntervalSince1970: (date.timeIntervalSince1970 * 1000).rounded() / 1000)
+    }
+
     /// The same task under another number.
     fileprivate func numbered(_ number: Int) -> BacklogTask {
         BacklogTask(
