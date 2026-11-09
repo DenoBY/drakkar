@@ -110,6 +110,7 @@ package actor AttachBroker {
             let params = try? RPCCoding.decode(RPCRequest<AttachOpenParams>.self, from: first).params,
             let registered = panes[params.pane], Self.same(registered.token, params.token)
         else {
+            Self.log.error("A helper named a pane or a token the app does not know.")
             await connection.close()
             return
         }
@@ -147,6 +148,9 @@ package actor AttachBroker {
     }
 
     /// Passes the pane's session to the helper until the session ends, attaching again after each drop.
+    ///
+    /// A helper that leaves detaches the session's stream: the host would go on sending to nobody, and its terminal
+    /// would leave the program's queries unanswered.
     private func relay(_ pane: String, to helper: FrameConnection, on stream: UInt32, input: HostInput) async {
         while !Task.isCancelled, let registered = panes[pane] {
             let client = registered.pane.client
@@ -155,8 +159,9 @@ package actor AttachBroker {
                 continue
             }
             let size = registered.size ?? TerminalSize(cols: 80, rows: 24)
+            let opened: (result: TerminalAttachment, streams: TwoWayStream)
             do {
-                let (_, streams) = try await client.open { inputStream in
+                opened = try await client.open { inputStream in
                     (
                         RPCMethod.terminalAttach,
                         TerminalAttachParams(
@@ -167,18 +172,29 @@ package actor AttachBroker {
                         )
                     )
                 }
-                input.use(streams.outbound)
-                if try await pass(streams.inbound.confirmedWhenProcessed, of: pane, to: helper, on: stream) { return }
-            } catch HostError.notFound {
-                // The session ended while the machine was away.
+            } catch .offline {
+                // The connection dropped between the look and the call: attach again once it is back.
+                continue
+            } catch {
+                // The session ended while the machine was away, or the host refuses it: the pane's stream ends.
+                if error != .notFound { Self.log.error("A pane's attach failed: \(String(describing: error))") }
                 try? helper.send(DataChunk(stream: stream, offset: 0, flags: .end, bytes: []))
                 return
+            }
+            input.use(opened.streams.outbound)
+            do {
+                if try await pass(opened.streams.inbound.confirmedWhenProcessed, of: pane, to: helper, on: stream) {
+                    return
+                }
             } catch {
-                // The connection to the machine dropped: attach again once it is back. A helper that left
-                // ends the relay.
-                if Task.isCancelled { return }
-                if await helper.end != nil { return }
-                try? await Task.sleep(for: Self.reconnectLook)
+                // The helper's connection ended, or the machine's: only the second is attached again.
+            }
+            let helperLeft = await helper.end != nil
+            if Task.isCancelled || helperLeft {
+                let detach = TerminalDetachParams(sessionId: registered.pane.session, streamId: opened.result.streamId)
+                // Its own task: a cancelled one would fail the call at once.
+                Task { _ = try? await client.call(.terminalDetach, detach) }
+                return
             }
         }
     }

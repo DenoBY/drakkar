@@ -100,8 +100,8 @@ package struct TerminalPosition: Codable, Hashable, Sendable {
 /// The answer of `terminal.attach`: the stream the session's output comes on.
 ///
 /// Its DATA carries the session's epoch and the offset of its first byte in the program's output. A chunk
-/// flagged `snapshot` is a screen of a new epoch, the program's output going on from its offset: a client resets
-/// its terminal (RIS) before the first one and writes no more DATA of the older epoch. The stream ends with the
+/// flagged `snapshot` is a screen of a new epoch, the program's output going on from its offset, and starts with
+/// the reset it needs: a client writes it as it comes, and no more DATA of the older epoch. The stream ends with the
 /// session.
 package struct TerminalAttachment: Codable, Hashable, Sendable, OpensStream {
     package var streamId: UInt32

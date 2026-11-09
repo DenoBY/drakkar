@@ -112,6 +112,18 @@ struct SnapshotTests {
     }
 
     @Test
+    func screenSnapshotOfTheAlternateScreenReplacesTheClientsOwn() throws {
+        let host = try HeadlessTerminal(size: Self.narrow)
+        host.feed(Array("shell\r\n\u{1B}[?1049h\u{1B}[2J\u{1B}[3;4Hfull screen".utf8))
+        let client = try HeadlessTerminal(size: Self.narrow)
+        client.feed(Array("old prompt\r\n".utf8))
+        client.feed(host.snapshot(.screen))
+        #expect(Grid(client).screen == GHOSTTY_TERMINAL_SCREEN_ALTERNATE)
+        #expect(screenText(client) == screenText(host))
+        #expect(Grid(client).cursor == Grid(host).cursor)
+    }
+
+    @Test
     func snapshotEndsWithTheTitleAndTheProgress() throws {
         let host = try HeadlessTerminal(size: Self.narrow)
         host.feed(Array("\u{1B}]2;build \u{07}\u{1B}]9;4;1;50\u{07}text".utf8))

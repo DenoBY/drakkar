@@ -49,6 +49,11 @@ actor SessionSupervisor {
             let identity = FileIdentity(of: path)
             switch await Self.meet(path) {
             case .met(let hello, let link):
+                // Re-check after await: another refresh may have met the session meanwhile.
+                guard sessions[id] == nil else {
+                    await link.connection.close()
+                    continue
+                }
                 sessions[id] = Session(hello: hello, link: link)
                 logger.info("Met session \(id) of build \(hello.build), process \(hello.pid).")
                 Task {

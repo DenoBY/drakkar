@@ -28,8 +28,8 @@
                 )
                 let screen = try await TerminalScreen.attach(id, resume: nil, size: Self.size, on: client)
                 #expect(await eventually { screen.text.contains("flood\r\nflood") })
-                // Let the flood fill the window and the queues.
-                try await Task.sleep(for: .seconds(2))
+                // The flood fills the window and the queues: a quarter MiB is two seconds of the link.
+                #expect(await eventually(looks: 12_000) { screen.received > 256 * 1024 })
                 let called = ContinuousClock.now
                 _ = try await client.call(.terminalList, Empty())
                 let call = ContinuousClock.now - called

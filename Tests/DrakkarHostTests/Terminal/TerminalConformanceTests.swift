@@ -135,6 +135,15 @@ extension HostSuites {
         }
 
         @Test(arguments: HostKind.runningSessions)
+        func folderThatIsNotAPathIsRefused(kind: HostKind) async throws {
+            let client = try await connectedClient(of: try kind.start())
+            let params = TerminalOpenParams(cwd: "projects", command: ["true"], environment: [:], size: Self.size)
+            await #expect(throws: HostError.refused(HostError.RefusalReason(rawValue: "relativeFolder"))) {
+                try await client.call(.terminalOpen, params)
+            }
+        }
+
+        @Test(arguments: HostKind.runningSessions)
         func sessionOfAProgramThatEndsEndsItsStream(kind: HostKind) async throws {
             let client = try await connectedClient(of: try kind.start())
             let id = try await open(["sh", "-c", "read line; printf 'bye\\n'"], on: client)
@@ -197,6 +206,8 @@ final class TerminalScreen: Sendable {
     var position: TerminalPosition? { seen.state.withLock { $0.position } }
     var ended: Bool { seen.state.withLock { $0.ended } }
     var gaps: [String] { seen.state.withLock { $0.gaps } }
+    /// The bytes of output that came, snapshots included.
+    var received: Int { seen.state.withLock { $0.bytes.count } }
 
     func type(_ text: String) throws {
         let bytes = Array(text.utf8)

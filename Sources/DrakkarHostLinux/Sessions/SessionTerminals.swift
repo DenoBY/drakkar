@@ -27,6 +27,7 @@ struct SessionTerminals: HostTerminals {
         guard let id = SessionID(UUID().uuidString.lowercased()) else { throw .internal }
         let program = params.command ?? [TerminalEnvironment.loginShell, "-l"]
         guard !program.isEmpty else { throw .refused(.emptyCommand) }
+        guard params.cwd?.hasPrefix("/") ?? true else { throw .refused(.relativeFolder) }
         let command = SessionCommand(id: id, cwd: params.cwd ?? folder.home, size: params.size, program: program)
         let environment = TerminalEnvironment.make(adding: params.environment, folder: folder)
         do {
@@ -89,6 +90,7 @@ private final class SessionFeed: TerminalFeed {
     private let link: SessionLink
     private let session: TerminalSessionID
     private let stream: UInt32
+    private let sessionInput: OutboundStream
     private let tasks: [Task<Void, Never>]
 
     init(
@@ -102,6 +104,7 @@ private final class SessionFeed: TerminalFeed {
         self.link = link
         self.session = session
         self.stream = stream
+        self.sessionInput = sessionInput
         let (chunks, continuation) = AsyncStream.makeStream(of: DataChunk.self)
         self.chunks = chunks
         tasks = [
@@ -139,6 +142,8 @@ private final class SessionFeed: TerminalFeed {
         for task in tasks {
             task.cancel()
         }
+        // The session's own detach ends its side of the input too; the end reaches a session of an older build.
+        try? sessionInput.send([], at: 0, flags: [.input, .end])
         _ = try? await link.call(.terminalDetach, TerminalDetachParams(sessionId: session, streamId: stream))
     }
 }
@@ -187,4 +192,6 @@ enum TerminalEnvironment {
 extension HostError.RefusalReason {
     /// `terminal.open` was given an empty command.
     static let emptyCommand = HostError.RefusalReason(rawValue: "emptyCommand")
+    /// `terminal.open` was given a folder that is not an absolute path.
+    static let relativeFolder = HostError.RefusalReason(rawValue: "relativeFolder")
 }

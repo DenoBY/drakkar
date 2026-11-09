@@ -80,6 +80,25 @@ struct AttachTests {
     }
 
     @Test
+    func helperThatLeavesDetachesTheSession() async throws {
+        try await client.connect(over: await engine.connectInMemory())
+        try await broker.start()
+        let token = await broker.register("pane", AttachBroker.Pane(client: client, session: session))
+        let helper = FrameConnection(transport: try LocalSocket.dial(broker.socketPath), role: .client)
+        await helper.start()
+        let open = RPCRequest(
+            id: RequestID(rawValue: 1),
+            method: RPCMethod.attachOpen.name,
+            params: AttachOpenParams(pane: "pane", token: token, size: TerminalSize(cols: 80, rows: 24), inputStream: 1)
+        )
+        try helper.sendRPC(try RPCCoding.encode(open))
+        #expect(await eventually { terminals.attaches.count == 1 })
+        await helper.close()
+        #expect(await eventually { terminals.detaches == 1 })
+        await broker.stop()
+    }
+
+    @Test
     func helperWithAnotherPanesTokenIsRefused() async throws {
         try await client.connect(over: await engine.connectInMemory())
         try await broker.start()
@@ -163,10 +182,12 @@ final class PlayedTerminals: HostTerminals {
         var typed: [UInt8] = []
         var output: [UInt8] = []
         var feeds: [AsyncStream<DataChunk>.Continuation] = []
+        var detaches = 0
     }
 
     var attaches: [TerminalAttachParams] { state.withLock { $0.attaches } }
     var typed: String { state.withLock { String(validating: $0.typed, as: UTF8.self) ?? "" } }
+    var detaches: Int { state.withLock { $0.detaches } }
 
     func open(_ params: TerminalOpenParams) async throws(HostError) -> TerminalLaunch {
         throw .notFound
@@ -195,7 +216,7 @@ final class PlayedTerminals: HostTerminals {
                 state.withLock { $0.typed += chunk.bytes }
             }
         }
-        return PlayedFeed(chunks: chunks)
+        return PlayedFeed(chunks: chunks) { state.withLock { $0.detaches += 1 } }
     }
 
     /// Sends output to the attached clients.
@@ -229,8 +250,11 @@ final class PlayedTerminals: HostTerminals {
 
 private struct PlayedFeed: TerminalFeed {
     let chunks: AsyncStream<DataChunk>
+    let detached: @Sendable () -> Void
 
     func resync() async {}
 
-    func detach() async {}
+    func detach() async {
+        detached()
+    }
 }

@@ -14,6 +14,8 @@ actor TerminalSession {
         var epoch: UInt32
         /// The snapshot it waits for the stream to reach ground for; it gets no live bytes until then.
         var awaits: HeadlessTerminal.SnapshotScope?
+        /// Passes the client's input on; it ends with the attachment.
+        var input: Task<Void, Never>?
 
         var awaitsSnapshot: Bool { awaits != nil }
     }
@@ -61,6 +63,12 @@ actor TerminalSession {
                 let rest = UnsafeBufferPointer(rebasing: all[start...])
                 if attachments.values.contains(where: \.awaitsSnapshot), !terminal.isAtGround {
                     let count = terminal.writeUntilGround(rest)
+                    guard count > 0 else {
+                        // The terminal refused the bytes: they go in whole, and the snapshot waits for the next.
+                        terminal.write(rest)
+                        emit(rest)
+                        break
+                    }
                     emit(UnsafeBufferPointer(rebasing: rest[..<count]))
                     start += count
                     if terminal.isAtGround { takeAwaitedSnapshots() }
@@ -80,6 +88,7 @@ actor TerminalSession {
         ended = true
         writer.finish()
         for attachment in attachments.values {
+            attachment.input?.cancel()
             try? attachment.connection.send(
                 DataChunk(stream: attachment.stream, epoch: attachment.epoch, offset: ring.end, flags: .end, bytes: [])
             )
@@ -119,7 +128,7 @@ actor TerminalSession {
         let inbound = await connection.inboundStream(params.inputStream)
         let writer = writer
         // Off the actor: input never waits behind the output the terminal is parsing.
-        Task { await Self.forward(inbound, to: writer) }
+        attachments[key]?.input = Task { await Self.forward(inbound, to: writer) }
         return TerminalAttachment(streamId: stream)
     }
 
@@ -127,6 +136,7 @@ actor TerminalSession {
     func detach(_ stream: UInt32, on connection: FrameConnection) {
         let key = AttachmentKey(connection: ObjectIdentifier(connection), stream: stream)
         guard let attachment = attachments.removeValue(forKey: key) else { return }
+        attachment.input?.cancel()
         try? connection.send(
             DataChunk(stream: stream, epoch: attachment.epoch, offset: ring.end, flags: .end, bytes: [])
         )
@@ -135,6 +145,9 @@ actor TerminalSession {
 
     /// Forgets the attachments of a connection that ended.
     func forget(_ connection: FrameConnection) {
+        for (key, attachment) in attachments where key.connection == ObjectIdentifier(connection) {
+            attachment.input?.cancel()
+        }
         attachments = attachments.filter { $0.key.connection != ObjectIdentifier(connection) }
         answerQueriesIfAlone()
     }

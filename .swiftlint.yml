@@ -52,7 +52,7 @@ custom_rules:
   host_linux_imports:
     included: "Sources/(DrakkarHostLinux|drakkar-host)/.*\\.swift"
     regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|Darwin|os|Dispatch|Network|Markdown|SwiftTreeSitter|FoundationXML|FoundationNetworking|CoreFoundation|DrakkarCore|DrakkarServices|DrakkarState|DrakkarTerminal|DrakkarUI|DrakkarHostDarwin)\\b"
-    message: "ARCH-17: the Linux host is one static binary: DrakkarHost, DrakkarProtocol, DrakkarModel, NIO, swift-log, FoundationEssentials, Glibc/Musl"
+    message: "ARCH-17: the Linux host is one static binary: DrakkarHost, DrakkarProtocol, DrakkarModel, CDrakkarPTY, CGhosttyVT, NIO, swift-log, FoundationEssentials, Glibc/Musl"
     severity: error
   host_linux_foundation:
     included: "Sources/(DrakkarHostLinux|drakkar-host)/.*\\.swift"
