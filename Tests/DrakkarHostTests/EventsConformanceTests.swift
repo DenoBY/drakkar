@@ -31,7 +31,6 @@ extension HostSuites.HostConformanceTests {
             #expect(event.topic == .git)
             #expect(event.kind == "git.add")
             // The host tells the run its `seq` counts in, the one the handshake named.
-            #expect(event.runId != nil)
             #expect(event.runId == position.runId)
             #expect(event.key == fixture.repository.path(percentEncoded: false))
             // A change git refused may still have moved the repository: it is told too.

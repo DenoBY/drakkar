@@ -13,15 +13,15 @@ import DrakkarModel
 package struct EventJournal: Sendable {
     package let hostId: HostID
     /// The run of the host the journal belongs to, stamped on every event.
-    package let runId: UUID?
+    package let runId: UUID
     package let capacity: Int
     /// The `seq` of the last event, 0 before the first.
     package private(set) var head: UInt64
     private var retained: [HostEvent] = []
     private var first = 0
 
-    /// Creates a journal that goes on after `head`, the last `seq` a previous run of the host gave.
-    package init(hostId: HostID, runId: UUID? = nil, capacity: Int, head: UInt64 = 0) {
+    /// Creates the journal of the run `runId`, its `seq` going on after `head`.
+    package init(hostId: HostID, runId: UUID, capacity: Int, head: UInt64 = 0) {
         precondition(capacity > 0, "a journal keeps at least one event")
         self.hostId = hostId
         self.runId = runId

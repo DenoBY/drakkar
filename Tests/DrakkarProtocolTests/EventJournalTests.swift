@@ -7,7 +7,7 @@ struct EventJournalTests {
     static let host = HostID(rawValue: "h1")
 
     func journal(capacity: Int = 100, events count: Int, head: UInt64 = 0) -> EventJournal {
-        var journal = EventJournal(hostId: Self.host, capacity: capacity, head: head)
+        var journal = EventJournal(hostId: Self.host, runId: UUID(), capacity: capacity, head: head)
         for index in 0..<count {
             journal.append(
                 topic: index.isMultiple(of: 2) ? .agents : .inbox,
@@ -70,7 +70,9 @@ struct EventJournalTests {
 struct EventCursorTests {
     static let host = HostID(rawValue: "h1")
 
-    func event(_ seq: UInt64, host: HostID = host, run: UUID? = nil) -> HostEvent {
+    static let run = UUID()
+
+    func event(_ seq: UInt64, host: HostID = host, run: UUID = run) -> HostEvent {
         HostEvent(
             hostId: host,
             seq: seq,
@@ -88,7 +90,8 @@ struct EventCursorTests {
             hostId: Self.host,
             head: head,
             snapshots: snapshot ? [TopicSnapshot(topic: .agents, payload: .object([:]))] : nil,
-            events: events.map { event($0) }
+            events: events.map { event($0) },
+            runId: Self.run
         )
     }
 
@@ -101,7 +104,7 @@ struct EventCursorTests {
         #expect(
             deliveries == [
                 .snapshot(
-                    EventPosition(hostId: Self.host, seq: 10),
+                    EventPosition(hostId: Self.host, runId: Self.run, seq: 10),
                     [TopicSnapshot(topic: .agents, payload: .object([:]))]
                 )
             ]
@@ -154,7 +157,7 @@ struct EventCursorTests {
     }
 
     @Test func anotherRunOfTheHostStartsFromNothing() {
-        let first = UUID()
+        let first = Self.run
         let second = UUID()
         var cursor = EventCursor()
         cursor.connected(to: Self.host, run: first)
@@ -195,11 +198,13 @@ struct EventCursorTests {
     }
 
     @Test func journalAndCursorReplayAGapExactly() {
-        var journal = EventJournal(hostId: Self.host, capacity: 100)
+        var journal = EventJournal(hostId: Self.host, runId: Self.run, capacity: 100)
         var cursor = EventCursor()
         cursor.connected(to: Self.host, run: nil)
         cursor.replayRequested()
-        _ = cursor.apply(EventsSubscribeResult(hostId: Self.host, head: journal.head, snapshots: [], events: []))
+        _ = cursor.apply(
+            EventsSubscribeResult(hostId: Self.host, head: journal.head, snapshots: [], events: [], runId: Self.run)
+        )
         var seen: [UInt64] = []
         for index in 0..<20 {
             let event = journal.append(topic: .agents, key: "a", kind: "x", payload: .null, at: Timestamp(rawValue: 0))
@@ -212,7 +217,13 @@ struct EventCursorTests {
                     return
                 }
                 seen += cursor.apply(
-                    EventsSubscribeResult(hostId: Self.host, head: journal.head, snapshots: nil, events: tail)
+                    EventsSubscribeResult(
+                        hostId: Self.host,
+                        head: journal.head,
+                        snapshots: nil,
+                        events: tail,
+                        runId: Self.run
+                    )
                 )
                 .compactMap(\.seq)
             }

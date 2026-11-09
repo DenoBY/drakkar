@@ -49,7 +49,7 @@ package struct HostEvent: Codable, Hashable, Sendable {
     package var payload: JSONValue
     package var at: Timestamp
     /// The run of the host whose journal the event is in: `seq` counts within one run.
-    package var runId: UUID?
+    package var runId: UUID
 
     package init(
         hostId: HostID,
@@ -59,7 +59,7 @@ package struct HostEvent: Codable, Hashable, Sendable {
         kind: String,
         payload: JSONValue,
         at: Timestamp,
-        runId: UUID? = nil
+        runId: UUID
     ) {
         self.hostId = hostId
         self.seq = seq
@@ -95,14 +95,14 @@ package struct EventsSubscribeResult: Codable, Hashable, Sendable {
     /// The topics' events after `since`, up to `head`.
     package var events: [HostEvent]
     /// The run of the host the replay is from.
-    package var runId: UUID?
+    package var runId: UUID
 
     package init(
         hostId: HostID,
         head: UInt64,
         snapshots: [TopicSnapshot]?,
         events: [HostEvent],
-        runId: UUID? = nil
+        runId: UUID
     ) {
         self.hostId = hostId
         self.head = head
