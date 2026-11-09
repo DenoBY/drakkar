@@ -112,7 +112,8 @@ final class DiskWorkspaces {
     ///     `Default`, instead of `flows` in memory.
     ///   - hasInbox: Gives the app an Inbox over `<base>/support`.
     ///   - gitThroughHost: Reaches git through this Mac's in-process host, as the app does, rather than directly.
-    ///   - hooks: Hands the hooks of a real hook server to this Mac's in-process host; `nil` for none.
+    ///   - hooks: Hands the hooks of a real hook server to this Mac's in-process host, which then keeps the projects'
+    ///     preferences too, as the app's does: the host reads them for an agent's copy. `nil` for none.
     /// - Throws: When a folder or a git command fails.
     init(
         repositories: [String] = ["repo"],
@@ -168,7 +169,7 @@ final class DiskWorkspaces {
                 claude: claude,
                 settings: settings,
                 appState: appState,
-                preferences: preferences,
+                preferences: hooks == nil ? preferences : HostProjectPreferences(client: thisMac.client, delay: .zero),
                 thisMac: gitThroughHost ? thisMac : nil
             )
             .watching(with: fileWatcher)
@@ -206,7 +207,7 @@ final class DiskWorkspaces {
         claude: ClaudeDoubles,
         settings: FakeSettings,
         appState: FakeAppState,
-        preferences: FakePreferences,
+        preferences: any ProjectPreferencesStorage,
         thisMac: LocalHost?
     ) -> StoreServices {
         let client: any GitClient = thisMac.map { HostGitClient(client: $0.client) } ?? CLIGitClient(runner: runner)

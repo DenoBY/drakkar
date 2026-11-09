@@ -128,20 +128,15 @@ struct AgentCopyFilesTests {
         #expect(DiskWorkspaces.realPath(URL(filePath: link)) == DiskWorkspaces.realPath(notes))
         #expect(read("vendor/lib/a.php", in: copy) == "lib\n")
         #expect(try await fixture.disk.git("status", "--porcelain", in: copy).isEmpty)
-
-        // A pane Drakkar does not know: the hook links only the agent's own files, none here.
-        let stranger = try await runCreateHook(fixture, agentID: "not-a-pane", name: "agent-d7654321")
-        #expect(!fixture.disk.exists(stranger.appending(path: "notes")))
         await fixture.server.stop()
     }
 
-    @Test("A copy asked for by a pane Drakkar does not know gets no copy list and is still made")
+    @Test("A copy asked for by a pane Drakkar does not know gets the copy list too: its marker names its workspace")
     func unknownPane() async throws {
         let fixture = try await fixture()
         let copy = try await runCreateHook(fixture, agentID: "not-a-pane", name: "agent-b7654321")
         #expect(fixture.disk.exists(copy.appending(path: "shared.txt")))
-        #expect(!fixture.disk.exists(copy.appending(path: "vendor")))
-        #expect(!fixture.disk.exists(copy.appending(path: ".claude/settings.local.json")))
+        #expect(read("vendor/lib/a.php", in: copy) == "lib\n")
         await fixture.server.stop()
     }
 }
