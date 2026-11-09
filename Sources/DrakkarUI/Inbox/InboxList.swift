@@ -294,20 +294,11 @@ final class InboxListColumn: Surface {
             height: segmentsSize.height
         )
         var right = width - Dims.headRight
-        if !chip.isHidden {
-            let chipSize = chip.fittingSize
-            right -= chipSize.width
-            chip.frame = NSRect(
-                x: right,
-                y: (Dims.headHeight - chipSize.height) / 2,
-                width: chipSize.width,
-                height: chipSize.height
-            )
-            right -= DesignTokens.Space.s8
-        }
+        // Project, then Machine at the right edge.
         if !machineChip.isHidden {
             // A narrow column drops the chip's name first, keeping its value: `dev-1 ×`.
-            let room = right - segments.frame.maxX - DesignTokens.Space.s8
+            let project = chip.isHidden ? 0 : chip.fittingSize.width + DesignTokens.Space.s8
+            let room = right - project - segments.frame.maxX - DesignTokens.Space.s8
             machineChip.showsName = true
             if machineChip.fittingSize.width > room {
                 machineChip.showsName = false
@@ -315,9 +306,11 @@ final class InboxListColumn: Surface {
             } else {
                 machineChip.toolTip = nil
             }
-            let chipSize = machineChip.fittingSize
+        }
+        for view in [machineChip, chip] where !view.isHidden {
+            let chipSize = view.fittingSize
             right -= chipSize.width
-            machineChip.frame = NSRect(
+            view.frame = NSRect(
                 x: right,
                 y: (Dims.headHeight - chipSize.height) / 2,
                 width: chipSize.width,

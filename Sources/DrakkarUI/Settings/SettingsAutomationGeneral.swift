@@ -164,8 +164,7 @@ struct AutomationGeneralFields: View {
                     noteColor: {
                         if case .failed = machine.health { return Theme.Color.statusError }
                         return nil
-                    }(),
-                    detail: machine.kind == .server ? machine.address : nil
+                    }()
                 )
             }
         // A line between the machines and Connect a server….
