@@ -67,8 +67,8 @@ package struct HostLanguageServers: LanguageServerMachine {
     }
 }
 
-/// A server's stdio on a host's connection: its stdout from the host's stream, its stdin on the client's, each chunk
-/// of it sent once the connection's window has room.
+/// A server's stdio on a host's connection: its stdout from the host's stream as its consumer reads it, its stdin on
+/// the client's, each chunk of it sent once the connection's window has room.
 private final class HostLanguageServerChannel: LanguageServerChannel {
     let output: AsyncStream<Data>
     private let id: UUID
@@ -79,23 +79,17 @@ private final class HostLanguageServerChannel: LanguageServerChannel {
     init(id: UUID, streams: TwoWayStream, client: HostClient) {
         self.id = id
         self.client = client
-        let (output, delivered) = AsyncStream.makeStream(of: Data.self)
-        self.output = output
         let (pending, input) = AsyncStream.makeStream(of: Data.self)
         self.input = input
         let ended = ended
-        Task {
-            // A chunk counts as processed once the next is asked for: the parser keeps up with the server.
-            do {
-                for try await chunk in streams.inbound where !chunk.bytes.isEmpty {
-                    delivered.yield(Data(chunk.bytes))
-                }
-            } catch {
-                // The connection ended: so did the server, which was the connection's.
-            }
+        // Read only as the consumer asks: a chunk counts as processed once the consumer, the client's RPC
+        // connection, asks for the next, so the connection's window holds the server back when it falls behind.
+        let reader = OutputReader(streams.inbound)
+        output = AsyncStream {
+            if let data = await reader.next() { return data }
             ended.flag.store(true, ordering: .releasing)
-            delivered.finish()
             input.finish()
+            return nil
         }
         Task {
             let outbound = streams.outbound
@@ -146,4 +140,28 @@ private final class HostLanguageServerChannel: LanguageServerChannel {
 /// Raised once a server's stdout ended: the server is gone, or the connection that carried it is.
 private final class OutputEnd: Sendable {
     let flag = Atomic(false)
+}
+
+/// Reads a server's stdout from the host's stream one chunk at a time, as its consumer asks.
+private actor OutputReader {
+    private var chunks: InboundStream.Iterator?
+
+    init(_ stream: InboundStream) {
+        chunks = stream.makeAsyncIterator()
+    }
+
+    /// The next bytes of the server's stdout; `nil` once it ended, or the connection, which was the server's, did.
+    func next() async -> Data? {
+        while var current = chunks {
+            let chunk: DataChunk?
+            do {
+                chunk = try await current.next(isolation: self)
+            } catch {
+                chunk = nil
+            }
+            chunks = chunk == nil ? nil : current
+            if let chunk, !chunk.bytes.isEmpty { return Data(chunk.bytes) }
+        }
+        return nil
+    }
 }

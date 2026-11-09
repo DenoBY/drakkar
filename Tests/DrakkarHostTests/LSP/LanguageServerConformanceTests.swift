@@ -252,6 +252,38 @@ extension HostSuites {
             }
         }
 
+        // Not this Mac's: its runner reads a program's output as it comes (`readabilityHandler`), whoever reads it.
+        @Test(arguments: HostKind.allCases.filter { $0 != .inProcess })
+        func aServerWaitsForItsOutputToBeRead(kind: HostKind) async throws {
+            let host = try kind.start()
+            let project = try await Project(on: host.disk)
+            defer { Task { try? await host.disk.remove(project.root) } }
+            let servers = try await connected(host)
+            let bytes = 64 * 1024 * 1024
+            let done = project.path + "/written"
+            let channel = try await servers.start(
+                LanguageServerLaunch(
+                    executable: "/bin/sh",
+                    arguments: ["-c", "head -c \(bytes) /dev/zero; : > '\(done)'; exec cat"],
+                    directory: project.path,
+                    environment: [:]
+                )
+            )
+            let written = ["sh", "-c", "test -e '\(done)'"]
+            // Nobody reads: the connection's window holds the server back long before its last byte.
+            try await Task.sleep(for: .seconds(1))
+            #expect(try await host.disk.run(written, in: project.root).status != 0)
+
+            var read = 0
+            for await data in channel.output {
+                read += data.count
+                if read >= bytes { break }
+            }
+            #expect(read == bytes)
+            #expect(await eventually { (try? await host.disk.run(written, in: project.root).status) == 0 })
+            await channel.stop()
+        }
+
         /// A message framed as LSP frames it.
         static func frame(_ json: String) -> Data {
             Data("Content-Length: \(json.utf8.count)\r\n\r\n\(json)".utf8)
