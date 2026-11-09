@@ -2,6 +2,17 @@ import DrakkarModel
 import Foundation
 import os
 
+/// A byte pipe to a JSON-RPC peer; lets the connection run over a server's stdio or an in-memory fake.
+protocol RPCTransport: Sendable {
+    /// Bytes from the peer in arrival order; finishes when the peer closes its output.
+    var incoming: AsyncStream<Data> { get }
+    /// Queues bytes for the peer without waiting; bytes reach it in call order.
+    ///
+    /// A failed write is not reported here: a peer that cannot take input is gone, and the
+    /// reader sees its output close.
+    func enqueue(_ data: Data)
+}
+
 /// A notification from the server.
 struct RPCNotification: Sendable {
     var method: String
