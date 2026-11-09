@@ -1,0 +1,201 @@
+import DrakkarHost
+import DrakkarModel
+import DrakkarProtocol
+import Foundation
+import Testing
+
+/// The host's backlogs and Review notes on disk: the files the app wrote before read and written the same, through
+/// this Mac's client, and what the host does with a broken file or one of a newer build.
+@Suite("Host storage on disk", .serialized)
+struct StorageFileTests {
+    /// A host keeping its data in a temporary folder, and a client of it.
+    private struct Disk {
+        let folder: URL
+        let host: InProcessHost
+        let client: HostClient
+
+        init() async throws {
+            folder = FileManager.default.temporaryDirectory.appending(path: "host-storage-\(UUID().uuidString)")
+            host = InProcessHost(storage: .inFolder(folder, log: SilentLog()))
+            client = HostClient(
+                identity: HostClient.Identity(
+                    build: host.identity.build,
+                    client: ClientInfo(kind: .mac, id: "disk", name: "Disk"),
+                    requiresExactBuild: true
+                )
+            )
+            try await client.connect(over: await host.connect())
+        }
+
+        var backlog: HostBacklogStorage { HostBacklogStorage(client: client, delay: .zero) }
+        var notes: HostReviewNotesStore { HostReviewNotesStore(client: client, delay: .zero) }
+
+        /// The project's file in `name`.
+        func file(in name: String) -> URL {
+            folder.appending(path: "\(name)/\(StorageSamples.fileName)")
+        }
+
+        func write(_ text: String, in name: String) throws {
+            let file = file(in: name)
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try Data(text.utf8).write(to: file)
+        }
+
+        func text(in name: String) throws -> String? {
+            guard let data = FileManager.default.contents(atPath: file(in: name).path(percentEncoded: false)) else {
+                return nil
+            }
+            return String(bytes: data, encoding: .utf8)
+        }
+
+        func remove() {
+            try? FileManager.default.removeItem(at: folder)
+        }
+    }
+
+    private static let project = StorageSamples.project
+    private static let later = Date(timeIntervalSinceReferenceDate: 800_000_600)
+
+    @Test("A backlog the app wrote is read and, changed, written as the app wrote it")
+    func backlogAsTheAppWroteIt() async throws {
+        let disk = try await Disk()
+        defer { disk.remove() }
+        try disk.write(StorageSamples.backlog, in: "backlog")
+        let storage = disk.backlog
+        let read = await storage.load(project: Self.project)
+        #expect(read.tasks.map(\.number) == [2, 1])
+        var changed = read
+        try changed.add(title: "Added on another Mac", label: .idea, at: Self.later)
+        try changed.edit(1, title: "Git log keeps the old branch, again", body: "")
+        try changed.delete(4, listed: { _ in false })
+        storage.keep(changed, project: Self.project, previous: read)
+        await storage.flush()
+        #expect(try disk.text(in: "backlog") == StorageSamples.backlogChanged)
+        #expect(await disk.backlog.load(project: Self.project) == changed)
+    }
+
+    @Test("A backlog of an older shape reads as the app read it and is written as the app wrote it")
+    func olderBacklog() async throws {
+        let disk = try await Disk()
+        defer { disk.remove() }
+        try disk.write(StorageSamples.backlogOld, in: "backlog")
+        let storage = disk.backlog
+        let read = await storage.load(project: Self.project)
+        #expect(read.tasks.map(\.number) == [3, 5, 7])
+        #expect(read.nextNumber == 8)
+        #expect(read.tasks.allSatisfy { $0.label == nil && $0.link == nil && $0.body.isEmpty })
+        #expect(read.task(5)?.commit == "abc1234")
+        #expect(read.task(7)?.projects == ["web"])
+        var changed = read
+        try changed.add(title: "Added on another Mac", at: Self.later)
+        try changed.edit(3, title: "Old task, edited", body: "now with a body")
+        storage.keep(changed, project: Self.project, previous: read)
+        await storage.flush()
+        #expect(try disk.text(in: "backlog") == StorageSamples.backlogOldChanged)
+    }
+
+    @Test("Review notes the app wrote, of the current and an older shape, are written after a change as the app did")
+    func notesAsTheAppWroteThem() async throws {
+        for (sample, expected) in [
+            (StorageSamples.notes, StorageSamples.notesChanged),
+            (StorageSamples.notesOld, StorageSamples.notesOldChanged),
+        ] {
+            let disk = try await Disk()
+            defer { disk.remove() }
+            try disk.write(sample, in: "review-notes")
+            let store = disk.notes
+            let read = await store.load(project: Self.project)
+            store.keep(Self.changed(read), project: Self.project, previous: read)
+            await store.flush()
+            #expect(try disk.text(in: "review-notes") == expected)
+        }
+    }
+
+    @Test("Notes of an older shape read as the app read them: what cannot be read costs only itself")
+    func olderNotes() async throws {
+        let disk = try await Disk()
+        defer { disk.remove() }
+        try disk.write(StorageSamples.notesOld, in: "review-notes")
+        let read = await disk.notes.load(project: Self.project)
+        let copy = try #require(read["/Users/dev/Projects/sundial/.worktrees/ws-1"])
+        #expect(read.count == 1)
+        #expect(copy.notes.map(\.note.text) == ["Old"])
+        #expect(copy.notes.first?.isOutdated == false)
+        #expect(copy.notes.first?.rows == nil)
+        #expect(copy.drafts.keys.sorted() == ["a.py"])
+    }
+
+    @Test("A project left without tasks or notes has no file; what is kept is the owner's alone")
+    func emptyHasNoFileAndFilesAreOwnersOnly() async throws {
+        let disk = try await Disk()
+        defer { disk.remove() }
+        let storage = disk.backlog
+        var backlog = Backlog()
+        try backlog.add(title: "One", at: Self.later)
+        storage.keep(backlog, project: Self.project, previous: Backlog())
+        await storage.flush()
+        let attributes = try FileManager.default.attributesOfItem(
+            atPath: disk.file(in: "backlog").path(percentEncoded: false)
+        )
+        #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+        let notes = disk.notes
+        let copies = Self.changed([:])
+        notes.keep(copies, project: Self.project, previous: [:])
+        await notes.flush()
+        #expect(try disk.text(in: "review-notes") != nil)
+        notes.forget(project: Self.project)
+        await notes.flush()
+        #expect(try disk.text(in: "review-notes") == nil)
+        #expect(await notes.load(project: Self.project).isEmpty)
+    }
+
+    @Test("A broken file is set aside and the project starts empty; one of a newer build is not written over")
+    func brokenAndNewer() async throws {
+        let disk = try await Disk()
+        defer { disk.remove() }
+        try disk.write("{ not json", in: "backlog")
+        #expect(await disk.backlog.load(project: Self.project).isUnused)
+        let broken = disk.folder.appending(path: "backlog/\(StorageSamples.fileName)")
+            .deletingPathExtension().appendingPathExtension("broken.json")
+        #expect(FileManager.default.fileExists(atPath: broken.path(percentEncoded: false)))
+
+        let newer = #"{"version": 99, "copies": {}}"#
+        try disk.write(newer, in: "review-notes")
+        let notes = disk.notes
+        #expect(await notes.load(project: Self.project).isEmpty)
+        notes.keep(Self.changed([:]), project: Self.project, previous: [:])
+        await notes.flush()
+        #expect(try disk.text(in: "review-notes") == newer)
+    }
+
+    /// The change the samples were changed with: a note added and the first removed, a draft added and one
+    /// removed, and a copy added.
+    private static func changed(_ read: [String: CopyReviewNotes]) -> [String: CopyReviewNotes] {
+        var copies = read
+        let key = "/Users/dev/Projects/sundial/.worktrees/ws-1"
+        var copy = copies[key] ?? CopyReviewNotes()
+        copy.notes.append(
+            LineNote(
+                note: ReviewNote(
+                    id: UUID(uuidString: "BBBBBBBB-0000-0000-0000-000000000003") ?? UUID(),
+                    path: "b.py",
+                    line: 1,
+                    code: "y",
+                    text: "Added"
+                ),
+                onRemovedLine: false
+            )
+        )
+        copy.drafts["c.py"] = NoteDraft(place: NoteDraft.Place(line: 4, onRemovedLine: true), text: "New draft")
+        copy.drafts["a.py"] = nil
+        if !copy.notes.isEmpty { copy.notes.removeFirst() }
+        copies[key] = copy
+        copies["/Users/dev/Projects/sundial/.worktrees/ws-2"] = CopyReviewNotes(
+            drafts: ["d.py": NoteDraft(place: NoteDraft.Place(line: 1, onRemovedLine: false), text: "Other")]
+        )
+        return copies
+    }
+}

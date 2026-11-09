@@ -43,6 +43,21 @@ package final class ReviewCenter {
         services.notes?.forget(project: PathKey.normalized(root))
     }
 
+    /// The projects whose notes another client changed on the host: `nil` when any may have.
+    func notesChanges() -> AsyncStream<String?>? {
+        services.notes?.changes()
+    }
+
+    /// Reads again the notes of the project at the normalized `root`, or of every project for `nil`, after
+    /// another client changed them on the host.
+    func reloadNotes(ofProject root: String?) async {
+        let reviews = stores.values.filter { store in
+            guard let project = store.project else { return false }
+            return root == nil || PathKey.normalized(project.project.root) == root
+        }
+        for review in reviews { await review.reloadNotes() }
+    }
+
     /// Writes the notes and drafts waiting to be kept for the next launch, before the app quits.
     package func saveNotes() async {
         await services.notes?.flush()

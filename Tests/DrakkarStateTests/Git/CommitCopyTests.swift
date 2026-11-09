@@ -74,6 +74,7 @@ private final class DiskRepository {
                 appState: FakeAppState(),
                 notifier: FakeNotifier(),
                 fileWatcher: FakeWatcher(),
+                folderWatcher: FakeWatcher(),
                 files: DiskProbe(),
                 environment: [:],
                 inventory: GitWorktreeInventory(

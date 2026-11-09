@@ -13,10 +13,16 @@ import DrakkarModel
 /// `CancellationError`; anything else is the call's `HostError`, such as `offline`.
 package struct HostProjectFiles: ProjectFiles, FileReader {
     private let client: HostClient
+    private let failed: CallFailure
 
     /// Reaches the machine through `client`.
-    package init(client: HostClient) {
+    ///
+    /// - Parameters:
+    ///   - client: The machine's client.
+    ///   - failed: Told of a read that failed, which answers as one of a file without text.
+    package init(client: HostClient, failed: @escaping CallFailure = { _, _ in }) {
         self.client = client
+        self.failed = failed
     }
 
     package func list(in root: URL, isRepository: Bool) async throws -> FileListing {
@@ -45,7 +51,16 @@ package struct HostProjectFiles: ProjectFiles, FileReader {
     }
 
     package func read(_ file: URL, limit: Int) async -> Data? {
-        (try? await perform(.readPrefix(file: file, limit: limit), as: Data?.self)) ?? nil
+        let call = FilesCall.readPrefix(file: file, limit: limit)
+        do {
+            return try await perform(call, as: Data?.self)
+        } catch is CancellationError {
+            return nil
+        } catch {
+            // A file the host could not read shows as one without text; the caller says so.
+            failed(call.method, error as? HostError ?? (error as? ProjectFilesError).map(HostError.files) ?? .internal)
+            return nil
+        }
     }
 
     package func size(of file: URL) async throws -> Int? {
@@ -72,13 +87,17 @@ package struct HostProjectFiles: ProjectFiles, FileReader {
         -> WriteOutcome
     {
         let expectation = DiskExpectation(expected)
-        do throws(HostError) {
-            let opened = try await client.open(uploading: Array(data)) { stream in
-                let call = FilesCall.write(file: file, expected: expectation, upload: stream)
-                return (RPCMethod<FilesCall, StreamedAnswer>(call.method, changesState: call.changesState), call)
+        let client = client
+        do {
+            // A change runs to its end on the host: its outcome is read to the end too, whatever the caller does.
+            return try await toItsEnd {
+                let opened = try await client.open(uploading: Array(data)) { stream in
+                    let call = FilesCall.write(file: file, expected: expectation, upload: stream)
+                    return (RPCMethod<FilesCall, StreamedAnswer>(call.method, changesState: call.changesState), call)
+                }
+                return try await StreamedAnswer.readOutcome(WriteOutcome.self, from: opened.stream)
             }
-            return try await StreamedAnswer.read(WriteOutcome.self, from: opened.stream)
-        } catch {
+        } catch let error as HostError {
             throw error.asThrownOnHost
         }
     }
@@ -113,7 +132,10 @@ package struct HostProjectFiles: ProjectFiles, FileReader {
     private func perform<Result: Codable & Sendable>(_ call: FilesCall, as type: Result.Type) async throws -> Result {
         do throws(HostError) {
             guard call.streamsAnswer else {
-                return try await client.call(RPCMethod<FilesCall, Result>(call.method, changesState: call.changesState), call)
+                return try await client.call(
+                    RPCMethod<FilesCall, Result>(call.method, changesState: call.changesState),
+                    call
+                )
             }
             let opened = try await client.open(
                 RPCMethod<FilesCall, StreamedAnswer>(call.method, changesState: call.changesState),

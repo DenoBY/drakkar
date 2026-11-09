@@ -713,6 +713,7 @@ struct ReviewHarness {
                 appState: self.appState,
                 notifier: FakeNotifier(),
                 fileWatcher: FakeWatcher(),
+                folderWatcher: FakeWatcher(),
                 files: files,
                 environment: [:],
                 inventory: worktrees,

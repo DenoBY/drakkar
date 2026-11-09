@@ -866,6 +866,31 @@ final class FakeAppState: AppStateStore, Sendable {
     }
 }
 
+/// The projects' preferences as a host keeps them: each change laid over its entry.
+final class FakePreferences: ProjectPreferencesStorage {
+    let entries = Mutex<[ProjectPreferences]>([])
+
+    func load() async -> [ProjectPreferences] { entries.withLock { $0 } }
+
+    func keep(_ entry: ProjectPreferences, previous: ProjectPreferences) {
+        guard let change = try? ProjectPreferencesChange(from: previous, to: entry) else { return }
+        entries.withLock { entries in
+            if let changed = try? change.applied(to: entries) { entries = changed }
+        }
+    }
+
+    func flush() async {}
+
+    /// The first entry kept.
+    var first: ProjectPreferences? { entries.withLock { $0.first } }
+
+    /// The entry kept for the project at `root`.
+    func entry(of root: URL) -> ProjectPreferences? {
+        let path = root.path(percentEncoded: false)
+        return entries.withLock { $0.last { $0.root.path(percentEncoded: false) == path } }
+    }
+}
+
 final class FakeNotifier: Notifier, Sendable {
     let posted = Mutex<[BannerNotification]>([])
     /// The tabs whose notifications were cleared, in order.
@@ -970,6 +995,7 @@ struct Harness {
     let locator = FakeLocator()
     let notifier = FakeNotifier()
     let appState = FakeAppState()
+    let preferences = FakePreferences()
     let settings = FakeSettings()
     let files = FakeFiles()
     let sleepGuard = FakeSleepGuard()
@@ -1029,6 +1055,7 @@ struct Harness {
                 appState: appState,
                 notifier: notifier,
                 fileWatcher: fileWatcher,
+                folderWatcher: fileWatcher,
                 files: files,
                 environment: [:],
                 shellIntegration: ShellIntegration(folder: AppSupportFolder(url: URL(filePath: "/support/"))),
@@ -1039,6 +1066,7 @@ struct Harness {
                 flowStore: flowStore,
                 flowPlugins: flowPlugins,
                 backlog: backlog,
+                preferences: preferences,
                 flowCommands: flowCommands,
                 commandLines: commandLines,
                 serverProbe: probe ?? serverProbe,
@@ -1052,6 +1080,9 @@ struct Harness {
         )
         // A shell serves as soon as it is found to listen; the tests of the wait before that set it.
         store.serverSettle = .zero
+        // The tests tick the automations by hand and count what a tick does: under load a test outlasts the
+        // minute after which the store would tick by itself.
+        store.automations.tickEvery = nil
     }
 
     /// Starts the store and opens the project folder.

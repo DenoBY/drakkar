@@ -18,6 +18,8 @@ struct GitService: CallService {
         guard request.method == call.method else {
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "params of another method")
         }
+        // A change that reached git may have moved the repository even when it failed, as a conflict does.
+        defer { if request.changesState { call.changed(.git, key: request.repository.path(percentEncoded: false)) } }
         do {
             return try await run(request, call)
         } catch let error as GitError {
@@ -57,6 +59,8 @@ struct GitService: CallService {
             return .streamed(try await git.refs(in: repository))
         case .fileContents(let path, let revision, let repository):
             return .streamed(try await git.fileContents(path, at: revision, in: repository))
+        case .fileContentsPrefix(let path, let revision, let limit, let repository):
+            return .streamed(try await git.fileContents(path, at: revision, in: repository, readingAtMost: limit))
         case .checkoutContents(let path, let revision, let repository):
             return .streamed(try await git.checkoutContents(path, at: revision, in: repository))
         case .commit(let message, let paths, let amend, let repository):

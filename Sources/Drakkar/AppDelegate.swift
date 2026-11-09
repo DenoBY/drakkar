@@ -168,17 +168,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let folder = environment.folder
         keepBehindIfWokenForTask(folder: folder)
         let build = Self.build
-        let thisMac = Self.makeThisMac(build: build, trash: environment.gitTrash)
+        // One store of state.json for the windows and this Mac's host, whose projects' preferences are in it.
+        let appState = FileAppStateStore(folder: folder)
+        let thisMac = Self.makeThisMac(
+            build: build,
+            trash: environment.gitTrash,
+            storage: ThisMacHost.storage(in: folder, appState: appState)
+        )
         // This Mac's git runs in its host: every git call of the stores and services goes through its client.
         let thisMacGit = HostGitClient(client: thisMac.client)
         // So do its files, their search and the watches of its projects' folders.
-        let thisMacFiles = HostProjectFiles(client: thisMac.client)
+        let thisMacFiles = HostProjectFiles(client: thisMac.client, failed: ThisMacHost.failed)
         let store = AppStore(
             services: Self.makeServices(
                 environment: environment,
                 settings: settingsStore,
                 sounds: sounds,
-                build: build,
+                appState: appState,
                 thisMac: thisMac.client
             ),
             thisMac: thisMac
@@ -206,7 +212,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hooks.installInTerminal = { [weak coordinator] project, command in
             coordinator?.installInTerminal(command, in: project)
         }
-        let reviews = ReviewCenter(services: Self.makeReviewServices(folder: folder, thisMac: thisMac.client))
+        let reviews = ReviewCenter(services: Self.makeReviewServices(thisMac: thisMac.client))
         store.reviews = reviews
         let review = ReviewCoordinator(center: reviews, pool: pool)
         review.install(in: hooks)
@@ -537,7 +543,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         environment: LaunchEnvironment,
         settings: FileSettingsStore,
         sounds: NotificationSoundPlayer,
-        build: String,
+        appState: FileAppStateStore,
         thisMac client: HostClient
     ) -> StoreServices {
         let git = HostGitClient(client: client)
@@ -585,10 +591,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             sessions: ClaudeSessionStore(
                 home: environment.claudeHome,
                 watcher: watcher,
-                index: .inside(folder, build: build)
+                index: .inside(folder, build: Self.build)
             ),
             settings: settings,
-            appState: FileAppStateStore(folder: folder),
+            appState: appState,
             notifier: environment.notifier(playSound: playSound),
             fileWatcher: watcher,
             folderWatcher: HostFolderWatcher(client: client),
@@ -602,7 +608,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             flowStore: FileFlowStore(folder: folder, watcher: watcher, trash: environment.flowTrash),
             flowPlugins: FlowPluginWriter(folder: folder),
             flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: environment.claudeHome.root),
-            backlog: FileBacklogStore(folder: folder),
+            backlog: HostBacklogStorage(client: client, failed: ThisMacHost.failed),
+            preferences: HostProjectPreferences(client: client, failed: ThisMacHost.failed),
             asksFirstWorkspaceSetup: true,
             workspaceRuns: WorkspaceRunLog(folder: folder),
             supportFolder: folder.url,
@@ -622,16 +629,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ///   - build: The app's build, which the host runs too.
     ///   - trash: Where the host's git moves what a conflict's choice removes: the Finder's Trash, or a
     ///     scenario's own.
+    ///   - storage: Where the host keeps the projects' backlogs, Review's notes and preferences.
     /// - Returns: The host, for ``AppStore``.
     static func makeThisMac(
         build: String = build,
-        trash: @escaping DarwinPlatform.Trash = DarwinPlatform.finderTrash
+        trash: @escaping DarwinPlatform.Trash = DarwinPlatform.finderTrash,
+        storage: HostStorage
     ) -> LocalHost {
         // A new id each launch: nothing kept on disk names this Mac's host yet.
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: build)
         // The engine starts its programs as the rest of the app does, with the user's shell environment.
         let platform = DarwinPlatform(processes: SystemProcessRunner(), trash: trash)
-        let engine = HostEngine(identity: identity, platform: platform)
+        let engine = HostEngine(identity: identity, platform: platform, storage: storage)
         return LocalHost(
             hostId: identity.hostId,
             build: build,
@@ -698,8 +707,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Review's services: GitHub on this Mac, the files of working copies and their rollback on the host of
     /// their machine.
-    private static func makeReviewServices(folder: AppSupportFolder, thisMac client: HostClient) -> ReviewServices {
-        let files = HostProjectFiles(client: client)
+    private static func makeReviewServices(thisMac client: HostClient) -> ReviewServices {
+        let files = HostProjectFiles(client: client, failed: ThisMacHost.failed)
         let blocks = HostBlockRollbacker(client: client)
         return ReviewServices(
             github: CLIGitHubClient(runner: SystemProcessRunner()),
@@ -707,7 +716,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             readFile: { try await files.contents(of: $0) },
             fileSize: { try await files.size(of: $0) },
             rollBackBlocks: { try await blocks.rollBack($0) },
-            notes: FileReviewNotesStore(folder: folder)
+            notes: HostReviewNotesStore(client: client, failed: ThisMacHost.failed)
         )
     }
 

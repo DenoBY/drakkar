@@ -70,6 +70,11 @@ package protocol GitClient: Sendable {
     /// Returns a file's bytes at `revision`, `nil` when the file does not exist there.
     func fileContents(_ path: String, at revision: Revision, in repository: URL) async throws -> Data?
 
+    /// Returns at most `limit` bytes of a file at `revision`, `nil` when the file does not exist there: a
+    /// file past `limit` comes cut, which tells a reader that shows no more that it is too large.
+    func fileContents(_ path: String, at revision: Revision, in repository: URL, readingAtMost limit: Int)
+        async throws -> Data?
+
     /// Returns a file's bytes at `revision` as a checkout writes them to disk, through the path's eol
     /// and smudge filters; `nil` when the file does not exist there.
     ///
@@ -535,6 +540,13 @@ package protocol GitClient: Sendable {
 }
 
 extension GitClient {
+    /// Reads the whole file and keeps its first `limit` bytes; a client of a machine reads no more than that.
+    package func fileContents(_ path: String, at revision: Revision, in repository: URL, readingAtMost limit: Int)
+        async throws -> Data?
+    {
+        try await fileContents(path, at: revision, in: repository).map { $0.count > limit ? Data($0.prefix(limit)) : $0 }
+    }
+
     /// Merges `branch` into the branch checked out in `repository`, its uncommitted changes put aside
     /// in the stash meanwhile when the merge meets them (``MergeStashReason``).
     package func merge(_ branch: String, strategy: MergeStrategy, in repository: URL) async throws -> MergeOutcome {

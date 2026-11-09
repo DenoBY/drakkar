@@ -8,7 +8,7 @@ import Testing
 /// The agent of a workspace of a folder of several repositories: where it runs, what it reads and edits,
 /// and its subagents' copies, made by the real `worktree-create` script.
 @MainActor
-@Suite("Agent in a workspace of several repositories", .serialized)
+@Suite("Agent in a workspace of several repositories", .serialized, .hangGuard)
 struct GroupAgentTests {
     static let session = "5b2c7a10-3f4e-4d6a-9a8b-2c1d0e9f8a7b"
 
@@ -68,8 +68,7 @@ struct GroupAgentTests {
             ProcessRequest(
                 executable: scripts.create.path(percentEncoded: false),
                 environment: fixture.root.workspaceEnvironment(of: fixture.tab),
-                input: input,
-                timeout: .seconds(30)
+                input: input
             )
         )
         #expect(made.succeeded, "\(made.stderrText)")

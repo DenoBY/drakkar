@@ -65,7 +65,8 @@ final class AppScreensHarness {
         )
         folder = AppSupportFolder(url: url)
         let runner = SystemProcessRunner()
-        let thisMac = AppDelegate.makeThisMac()
+        let appState = FileAppStateStore(folder: folder)
+        let thisMac = AppDelegate.makeThisMac(storage: ThisMacHost.storage(in: folder, appState: appState))
         let git = HostGitClient(client: thisMac.client)
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let locator: any AgentLocator =
@@ -105,9 +106,10 @@ final class AppScreensHarness {
                 hookServer: LocalHookServer(),
                 sessions: ClaudeSessionStore(home: homes.claude, watcher: watcher),
                 settings: FileSettingsStore(folder: folder),
-                appState: FileAppStateStore(folder: folder),
+                appState: appState,
                 notifier: SilentNotifier(),
                 fileWatcher: watcher,
+                folderWatcher: HostFolderWatcher(client: thisMac.client),
                 files: SystemFileProbe(),
                 // Import reads only the harness's home: a variable pointing elsewhere would reach the user's settings.
                 environment: connections == nil ? ProcessInfo.processInfo.environment : [:],
@@ -118,6 +120,7 @@ final class AppScreensHarness {
                     trash: FileFlowStore.trash(into: url.appending(path: "Trash", directoryHint: .isDirectory))
                 ),
                 flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: homes.claude.root),
+                preferences: HostProjectPreferences(client: thisMac.client),
                 automations: connections?.services ?? automations
             ),
             thisMac: thisMac

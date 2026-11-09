@@ -25,6 +25,7 @@ package enum GitCall: Codable, Hashable, Sendable {
     case log(query: LogQuery, repository: URL)
     case refs(repository: URL)
     case fileContents(path: String, revision: Revision, repository: URL)
+    case fileContentsPrefix(path: String, revision: Revision, limit: Int, repository: URL)
     case checkoutContents(path: String, revision: Revision, repository: URL)
     case commit(message: String, paths: [String], amend: Bool, repository: URL)
     case rollback(paths: [String], revision: String, deletingAdded: Bool, repository: URL)
@@ -120,6 +121,7 @@ package enum GitCall: Codable, Hashable, Sendable {
         case .log: "git.log"
         case .refs: "git.refs"
         case .fileContents: "git.fileContents"
+        case .fileContentsPrefix: "git.fileContentsPrefix"
         case .checkoutContents: "git.checkoutContents"
         case .commit: "git.commit"
         case .rollback: "git.rollback"
@@ -201,11 +203,101 @@ package enum GitCall: Codable, Hashable, Sendable {
     }
 
     /// The working copy the call runs in: its `repository`, or the `folder` of a call that makes one.
-    package var repository: URL? {
-        guard let payload = Mirror(reflecting: self).children.first?.value else { return nil }
-        if let url = payload as? URL { return url }
-        return Mirror(reflecting: payload).children
-            .first { $0.label == "repository" || $0.label == "folder" }?.value as? URL
+    package var repository: URL {  // swiftlint:disable:this function_body_length
+        switch self {
+        case .repositoryRoot(let url): url
+        case .initRepository(let url): url
+        case .hasCommits(let url): url
+        case .gitPath(_, let url): url
+        case .status(let url): url
+        case .diff(_, _, _, let url): url
+        case .numstat(_, _, let url): url
+        case .changedFiles(_, let url): url
+        case .mergeBase(_, _, let url): url
+        case .commitCount(_, let url): url
+        case .defaultBranch(_, let url): url
+        case .log(_, let url): url
+        case .refs(let url): url
+        case .fileContents(_, _, let url): url
+        case .fileContentsPrefix(_, _, _, let url): url
+        case .checkoutContents(_, _, let url): url
+        case .commit(_, _, _, let url): url
+        case .rollback(_, _, _, let url): url
+        case .add(_, let url): url
+        case .stage(_, _, let url): url
+        case .createBranch(_, _, _, let url): url
+        case .checkout(_, _, let url): url
+        case .deleteBranch(_, _, let url): url
+        case .deleteBranchAtTip(_, _, let url): url
+        case .renameBranch(_, _, let url): url
+        case .branchExists(_, let url): url
+        case .remoteBranchExists(_, _, let url): url
+        case .uniqueCommits(_, let url): url
+        case .mergedBranches(let url): url
+        case .lostCommits(_, let url): url
+        case .tracking(_, let url): url
+        case .setTracking(_, _, let url): url
+        case .reflogTips(_, let url): url
+        case .renames(_, let url): url
+        case .headReflog(_, let url): url
+        case .revision(_, let url): url
+        case .mergeFile(_, _, _, let url): url
+        case .joinFile(_, _, _, _, let url): url
+        case .fetch(let url): url
+        case .cloneWithoutCheckout(_, let url): url
+        case .treeSize(let url, _): url
+        case .checkoutHead(let url): url
+        case .pull(_, _, let url): url
+        case .push(_, let url): url
+        case .deleteRemoteBranch(_, _, let url): url
+        case .deleteRemoteBranchAtTip(_, _, _, let url): url
+        case .fetchRemoteBranch(_, _, let url): url
+        case .isAncestor(_, _, let url): url
+        case .remoteURL(_, let url): url
+        case .checkMerge(_, _, let url): url
+        case .holdsPatches(_, _, let url): url
+        case .merge(_, _, _, _, let url): url
+        case .mergeStashReason(_, let url): url
+        case .mergeWithoutCheckout(_, _, _, _, let url): url
+        case .restoreUncommitted(_, let url): url
+        case .undoMerge(_, _, _, let url): url
+        case .operationInProgress(let url, _): url
+        case .changesSinceStop(_, let url): url
+        case .abort(_, let url): url
+        case .continueOperation(_, let url): url
+        case .skip(_, let url): url
+        case .startMerge(_, let url): url
+        case .startRebase(_, let url): url
+        case .unmergedFiles(_, let url): url
+        case .accept(_, _, _, let url): url
+        case .conflictDetails(_, _, let url): url
+        case .resolveChoosing(_, _, _, let url): url
+        case .workTreeContents(_, let url): url
+        case .resolveWriting(_, _, _, let url): url
+        case .worktrees(let url): url
+        case .addWorktree(_, _, _, let url): url
+        case .removeWorktree(_, _, let url): url
+        case .unlockWorktree(_, let url): url
+        case .repairWorktree(_, let url): url
+        case .commonDir(let url): url
+        case .worktreeTree(let url): url
+        case .symbolicLinks(_, _, let url): url
+        case .mergeStashes(let url): url
+        case .commitMessage(_, let url): url
+        case .branchesContaining(_, let url): url
+        case .userName(let url): url
+        case .trackedFiles(let url): url
+        case .numstatBetween(_, _, let url): url
+        case .unpushedChangedFiles(_, let url): url
+        case .unpushedCommits(_, let url): url
+        case .changedFilesOfCommits(_, let url): url
+        case .changedFilesOverSpans(_, let url): url
+        case .upstream(_, let url): url
+        case .remotes(let url): url
+        case .pushRemote(_, let url): url
+        case .pushDefault(let url): url
+        case .createdFrom(_, let url): url
+        }
     }
 
     /// Whether the call changes the repository: it carries a `requestKey`, and the host runs it once.
@@ -219,7 +311,8 @@ package enum GitCall: Codable, Hashable, Sendable {
             .unlockWorktree, .repairWorktree:
             true
         case .repositoryRoot, .hasCommits, .gitPath, .status, .diff, .numstat, .changedFiles, .mergeBase,
-            .commitCount, .defaultBranch, .log, .refs, .fileContents, .checkoutContents, .branchExists,
+            .commitCount, .defaultBranch, .log, .refs, .fileContents, .fileContentsPrefix, .checkoutContents,
+            .branchExists,
             .remoteBranchExists, .uniqueCommits, .mergedBranches, .lostCommits, .tracking, .reflogTips, .renames,
             .headReflog, .revision, .mergeFile, .joinFile, .treeSize, .isAncestor, .remoteURL, .checkMerge,
             .holdsPatches, .mergeStashReason, .operationInProgress, .changesSinceStop, .unmergedFiles,
@@ -234,7 +327,8 @@ package enum GitCall: Codable, Hashable, Sendable {
     /// Whether the answer comes on a stream rather than in the RPC answer: it can outgrow an RPC frame.
     package var streamsAnswer: Bool {
         switch self {
-        case .status, .diff, .numstat, .changedFiles, .log, .refs, .fileContents, .checkoutContents,
+        case .status, .diff, .numstat, .changedFiles, .log, .refs, .fileContents, .fileContentsPrefix,
+            .checkoutContents,
             .mergedBranches, .lostCommits, .reflogTips, .renames, .headReflog, .mergeFile, .joinFile, .checkMerge,
             .mergeStashReason, .operationInProgress, .changesSinceStop, .unmergedFiles, .conflictDetails,
             .workTreeContents, .worktrees, .symbolicLinks, .mergeStashes, .commitMessage, .branchesContaining,

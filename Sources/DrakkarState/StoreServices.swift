@@ -49,6 +49,8 @@ package struct StoreServices: Sendable {
     package var flowImports: (any FlowPluginImports)?
     /// Keeps the projects' backlogs between launches; `nil` keeps them only while Drakkar runs.
     package var backlog: (any BacklogStorage)?
+    /// Keeps what Drakkar knows about each project between launches; `nil` keeps it only while Drakkar runs.
+    package var preferences: (any ProjectPreferencesStorage)?
     /// Runs the commands of flow checks.
     package var flowCommands: any ProcessRunner
     /// Reads the command line of the program running in a pane, for "Close the pane?".
@@ -86,7 +88,7 @@ package struct StoreServices: Sendable {
         appState: any AppStateStore,
         notifier: any Notifier,
         fileWatcher: any FileWatcher,
-        folderWatcher: (any FolderWatcher)? = nil,
+        folderWatcher: any FolderWatcher,
         files: any FileProbe,
         environment: [String: String] = ProcessInfo.processInfo.environment,
         playSound: @escaping @Sendable (NotificationSound) -> Void = { _ in },
@@ -99,6 +101,7 @@ package struct StoreServices: Sendable {
         flowPlugins: (any FlowPlugins)? = nil,
         flowImports: (any FlowPluginImports)? = nil,
         backlog: (any BacklogStorage)? = nil,
+        preferences: (any ProjectPreferencesStorage)? = nil,
         flowCommands: any ProcessRunner = SystemProcessRunner(),
         commandLines: any ProcessCommandLines = SystemProcessCommandLines(),
         leftBehind: (any LeftBehindProcesses)? = nil,
@@ -125,7 +128,7 @@ package struct StoreServices: Sendable {
         self.appState = appState
         self.notifier = notifier
         self.fileWatcher = fileWatcher
-        self.folderWatcher = folderWatcher ?? fileWatcher
+        self.folderWatcher = folderWatcher
         self.files = files
         self.environment = environment
         self.playSound = playSound
@@ -138,6 +141,7 @@ package struct StoreServices: Sendable {
         self.flowPlugins = flowPlugins
         self.flowImports = flowImports
         self.backlog = backlog
+        self.preferences = preferences
         self.flowCommands = flowCommands
         self.commandLines = commandLines
         self.leftBehind = leftBehind ?? SystemLeftBehindProcesses(commandLines: commandLines)

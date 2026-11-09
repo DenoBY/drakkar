@@ -33,7 +33,7 @@ final class AgentWorkspacesHarness {
         let environment = ProcessInfo.processInfo.environment
         root = URL(filePath: environment["DRAKKAR_DEMO_ROOT"] ?? NSTemporaryDirectory() + "drakkar-agents-demo")
         state = environment["DRAKKAR_HARNESS_STATE"] ?? "nested"
-        let thisMac = AppDelegate.makeThisMac()
+        let thisMac = AppDelegate.makeThisMac(storage: .inMemory)
         let git = HostGitClient(client: thisMac.client)
         var settings = Settings()
         settings.worktreesFolder = root.appending(path: "wt").path(percentEncoded: false)

@@ -204,7 +204,7 @@ extension HostSuites {
                 let calls = try await home.run("cat '\(home.path)/calls'").output.split(separator: "\n")
                 let run =
                     "systemd-run --user --scope --collect --unit=drakkar-session-scoped -- "
-                    + "\(machine.hostProgram) session scoped -- sleep 600"
+                    + "\(machine.hostProgram) session scoped --size 80x24 -- sleep 600"
                 #expect(calls.contains { $0 == run }, "\(machine) \(calls)")
                 _ = try await home.run("kill \(session)")
                 await home.remove()

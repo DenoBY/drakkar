@@ -7,7 +7,7 @@ import Testing
 
 /// Which tab's row an agent's copy stands under: copies made by the real `worktree-create` script from
 /// the claude of one of two tabs, matched by the pane its marker names, then by the session.
-@Suite("Agent copies under their tab", .serialized)
+@Suite("Agent copies under their tab", .serialized, .hangGuard)
 @MainActor
 struct CopyOwnerTests {
     private static let firstSession = "3a651bcb-7015-4a40-884c-756d61ef59d2"
@@ -64,8 +64,7 @@ struct CopyOwnerTests {
             ProcessRequest(
                 executable: fixture.scripts.create.path(percentEncoded: false),
                 environment: environment,
-                input: input,
-                timeout: .seconds(30)
+                input: input
             )
         )
         #expect(result.succeeded, "\(result.stderrText)")

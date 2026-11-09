@@ -52,3 +52,29 @@ struct HostEngineTests {
         #expect(platform.errors.count == 1)
     }
 }
+
+@Suite("Watches of a host")
+struct WatchesTests {
+    @Test("An unwatch that comes before the watch's stream starts stops it; a stopped watch's end leaves a new one")
+    func unwatchBeforeTheStream() async {
+        let watches = Watches()
+        let id = UUID()
+        await watches.expect(id)
+        await watches.stop(id)
+        let work = Task<Void, Never> {}
+        #expect(await watches.add(id, work) == false)
+
+        let second = UUID()
+        await watches.expect(second)
+        let first = Task<Void, Never> { try? await Task.sleep(for: .seconds(3600)) }
+        #expect(await watches.add(second, first))
+        let next = Task<Void, Never> { try? await Task.sleep(for: .seconds(3600)) }
+        await watches.stop(second)
+        await watches.expect(second)
+        #expect(await watches.add(second, next))
+        await watches.remove(second, first)
+        await watches.stop(second)
+        #expect(next.isCancelled)
+        #expect(first.isCancelled)
+    }
+}

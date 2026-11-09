@@ -319,6 +319,9 @@ struct WorkspaceReportsTests {
         let creator = try await creator()
         creator.store.serverProbeInterval = .milliseconds(20)
         creator.store.serverSettle = .seconds(1)
+        // The time the checks go by stands still unless the test moves it: under load a check may come late.
+        let clock = ProbeClock()
+        creator.store.serverProbeNow = { clock.now }
         let child = try await child(of: creator)
         child.pane.processID = 4242
         creator.send(.stop)
@@ -336,7 +339,9 @@ struct WorkspaceReportsTests {
         #expect(await eventually { child.pane.subagents.listeningSince["b1"] != nil })
         probe.serving.withLock { $0 = [] }
         #expect(await eventually { child.pane.subagents.listeningSince["b1"] == nil })
-        try await Task.sleep(for: .milliseconds(1200))
+        clock.now += .seconds(2)
+        let checks = probe.asked.withLock { $0.count }
+        #expect(await eventually { probe.asked.withLock { $0.count } >= checks + 2 })
         #expect(child.pane.statusWord == "waiting · 1 shell")
         #expect(creator.store.reportWaits[creator.pane.id] != nil)
 

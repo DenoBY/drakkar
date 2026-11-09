@@ -83,9 +83,15 @@ enum DrakkarHostCommand {
     private static func engine(
         hostId: HostID,
         platform: LinuxPlatform,
+        storage: HostStorage,
         daemon: any HostDaemonControl
     ) -> HostEngine {
-        HostEngine(identity: HostEngine.Identity(hostId: hostId, build: hostBuild), platform: platform, daemon: daemon)
+        HostEngine(
+            identity: HostEngine.Identity(hostId: hostId, build: hostBuild),
+            platform: platform,
+            storage: storage,
+            daemon: daemon
+        )
     }
 
     /// The options of `daemon`, `nil` for an unknown one.

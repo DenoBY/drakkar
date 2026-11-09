@@ -30,6 +30,12 @@ enum WorkspaceSettingsScenario {
         block: .mcp,
         covers: ScenarioPaths(
             "Sources/DrakkarModel/MCP/WorkspaceSettingsMCPTools.swift",
+            "Sources/DrakkarModel/Project/ProjectPreferences.swift",
+            "Sources/DrakkarModel/Storage/ProjectPreferencesStorage.swift",
+            "Sources/DrakkarServices/Persistence/AppStateStore.swift",
+            "Sources/DrakkarProtocol/Storage/",
+            "Sources/DrakkarHost/Storage/",
+            "Sources/Drakkar/ThisMacHost.swift",
             "Sources/DrakkarModel/Text/",
             "Sources/DrakkarUI/WorkspaceSettings/",
             "Sources/DrakkarUI/Settings/SettingsAllowBox.swift",

@@ -31,6 +31,12 @@ enum BacklogScenario {
         block: .backlog,
         covers: ScenarioPaths(
             "Sources/DrakkarModel/Backlog/",
+            "Sources/DrakkarModel/Storage/BacklogStorage.swift",
+            "Sources/DrakkarModel/Storage/ListChange.swift",
+            "Sources/DrakkarModel/JSON/Lossy.swift",
+            "Sources/DrakkarProtocol/Storage/",
+            "Sources/DrakkarHost/Storage/",
+            "Sources/Drakkar/ThisMacHost.swift",
             "Sources/DrakkarModel/MCP/BacklogMCPTools.swift",
             "Sources/DrakkarUI/Backlog/",
             "Sources/DrakkarState/Backlog/",

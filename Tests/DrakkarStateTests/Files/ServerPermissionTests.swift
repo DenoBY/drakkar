@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarServices
 import Foundation
 import Synchronization
@@ -137,7 +138,7 @@ struct ServerPermissionTests {
     @Test("A project allowed before starts its servers without asking")
     func allowedBefore() async {
         let entry = ProjectPreferences(root: harness.root, languageServersAllowed: true)
-        harness.appState.saved.withLock { $0 = AppState(projectPreferences: [entry]) }
+        harness.preferences.entries.withLock { $0 = [entry] }
         let opened = await open()
         let store = opened.store
         let document = opened.document

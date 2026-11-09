@@ -3,6 +3,12 @@ import DrakkarModel
 import DrakkarProtocol
 import Logging
 
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
 #if canImport(Musl)
     import Musl
 #elseif canImport(Glibc)
@@ -44,14 +50,17 @@ package actor HostDaemon: HostDaemonControl {
     /// - Parameters:
     ///   - build: The build of this binary.
     ///   - replace: Whether to take over from a daemon of this same build too.
-    ///   - makeEngine: Builds the engine the daemon serves, for the host of `hostId` on `platform`.
+    ///   - makeEngine: Builds the engine the daemon serves, for the host of `hostId` on `platform`, which keeps
+    ///     its data in `storage`.
     /// - Returns: 0 when a daemon of this build already runs; 1 when the daemon could not start. A daemon that
     ///   started ends its process itself.
     package static func run(
         build: String,
         replace: Bool,
         makeEngine:
-            @Sendable (_ hostId: HostID, _ platform: LinuxPlatform, _ daemon: any HostDaemonControl) -> HostEngine
+            @Sendable (
+                _ hostId: HostID, _ platform: LinuxPlatform, _ storage: HostStorage, _ daemon: any HostDaemonControl
+            ) -> HostEngine
     ) async -> Int32 {
         umask(0o077)
         signal(SIGPIPE, SIG_IGN)
@@ -68,10 +77,12 @@ package actor HostDaemon: HostDaemonControl {
         let logger = platform.logger
         let run: String
         let hostId: HostID
+        let state: String
         let lock: Int32
         do {
             run = try folder.runFolder()
             hostId = try folder.hostID()
+            state = try folder.subfolder("state")
             lock = try await HostFolder.lockWithoutBlocking(run + "/daemon.lock")
         } catch {
             logger.error("daemon: \(error)")
@@ -103,7 +114,9 @@ package actor HostDaemon: HostDaemonControl {
             return 1
         }
         let terminals = SessionTerminals(folder: folder, sessions: daemon.sessions, logger: logger)
-        let engine = makeEngine(hostId, platform.with(terminals: terminals), daemon)
+        // The projects' preferences, backlogs and Review's notes, in the host's state shared by the home's machines.
+        let storage = HostStorage.inFolder(URL(filePath: state, directoryHint: .isDirectory), log: platform.log)
+        let engine = makeEngine(hostId, platform.with(terminals: terminals), storage, daemon)
         await daemon.settle(after: previous)
         POSIX.closeDescriptor(lock)
         Signals.handle([SIGTERM, SIGINT]) { _ in Task { await daemon.terminate() } }

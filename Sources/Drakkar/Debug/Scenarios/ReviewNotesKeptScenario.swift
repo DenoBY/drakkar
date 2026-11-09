@@ -24,7 +24,10 @@ enum ReviewNotesKeptScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarModel/Review/",
             "Sources/DrakkarCore/Review/",
-            "Sources/DrakkarServices/Persistence/ReviewNotesStore.swift",
+            "Sources/DrakkarModel/Storage/ReviewNotesStorage.swift",
+            "Sources/DrakkarModel/Storage/ListChange.swift",
+            "Sources/DrakkarProtocol/Storage/",
+            "Sources/DrakkarHost/Storage/",
             "Sources/DrakkarState/Review/ReviewStore+SavedNotes.swift",
             "Sources/DrakkarState/Review/ReviewStore+Drafts.swift",
             "Sources/DrakkarUI/Review/ReviewView.swift",

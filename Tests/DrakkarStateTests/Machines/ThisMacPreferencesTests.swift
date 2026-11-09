@@ -1,0 +1,117 @@
+import DrakkarHost
+import DrakkarHostDarwin
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// The projects' preferences of this Mac's host in the app's `state.json`, kept through the store the app saves its
+/// windows with, as the composition root wires them.
+private struct StateFilePreferences: PreferencesBacking {
+    let store: FileAppStateStore
+
+    func loadPreferences() async -> [ProjectPreferences] {
+        await store.loadPreferences()
+    }
+
+    func savePreferences(_ entries: [ProjectPreferences]) async {
+        try? await store.savePreferences(entries)
+    }
+}
+
+@Suite("This Mac's project preferences in state.json")
+struct ThisMacPreferencesTests {
+    /// This Mac's host on `state.json` in a temporary folder, and the app's store of the file.
+    private struct Mac {
+        let folder: URL
+        let appState: FileAppStateStore
+        /// Holds the engine: the connections hold it weakly.
+        let host: LocalHost
+        let preferences: HostProjectPreferences
+
+        init(state: String?) async throws {
+            folder = FileManager.default.temporaryDirectory.appending(path: "this-mac-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            if let state { try Data(state.utf8).write(to: folder.appending(path: "state.json")) }
+            appState = FileAppStateStore(file: folder.appending(path: "state.json"))
+            host = LocalHost.inProcess(
+                storage: HostStorage(folder: folder, preferences: StateFilePreferences(store: appState))
+            )
+            try await host.client.connect(over: await host.connect())
+            preferences = HostProjectPreferences(client: host.client, delay: .zero)
+        }
+
+        var text: String? {
+            FileManager.default.contents(atPath: folder.appending(path: "state.json").path(percentEncoded: false))
+                .flatMap { String(bytes: $0, encoding: .utf8) }
+        }
+
+        func remove() {
+            try? FileManager.default.removeItem(at: folder)
+        }
+    }
+
+    private static let sundial = URL(filePath: "/Users/dev/Projects/sundial/", directoryHint: .isDirectory)
+    private static let notes = URL(filePath: "/Users/dev/notes/", directoryHint: .isDirectory)
+
+    @Test("Preferences the app kept in state.json, of either layout, are read and written after a change as it did")
+    func asTheAppWroteThem() async throws {
+        for (sample, expected) in [
+            (StateSamples.version1, StateSamples.version1Changed),
+            (StateSamples.version2, StateSamples.version2Changed),
+        ] {
+            let mac = try await Mac(state: sample)
+            defer { mac.remove() }
+            // The app reads the file first, as it restores its windows.
+            _ = try await mac.appState.load()
+            let read = await mac.preferences.load()
+            let previous = read.last { $0.root == Self.sundial } ?? ProjectPreferences(root: Self.sundial)
+            var entry = previous
+            entry.lastBranchType = "fix"
+            entry.favouriteSessions = []
+            entry.setupCommand = nil
+            mac.preferences.keep(entry, previous: previous)
+            if let notes = read.last(where: { $0.root == Self.notes }) {
+                mac.preferences.keep(ProjectPreferences(root: Self.notes), previous: notes)
+            }
+            await mac.preferences.flush()
+            #expect(mac.text == expected)
+        }
+    }
+
+    @Test("Preferences of the second layout read as the app read them: keys of earlier builds and bad values")
+    func secondLayoutReads() async throws {
+        let mac = try await Mac(state: StateSamples.version2)
+        defer { mac.remove() }
+        let read = await mac.preferences.load()
+        #expect(read.map(\.root) == [Self.sundial, Self.notes])
+        let sundial = try #require(read.first)
+        #expect(sundial.setupCommand == "uv sync")
+        #expect(sundial.approvedCommands.isEmpty)
+        #expect(sundial.pendingLines == [".env"])
+        #expect(sundial.workspaceNames == ["/Users/dev/Projects/sundial/.worktrees/ws-1": "fix noon"])
+        #expect(read.last?.flow == "writing")
+        #expect(read.last?.languageServersAllowed == false)
+    }
+
+    @Test("The app's save of its windows keeps the preferences the host wrote; the host's keeps the windows")
+    func oneWriterForBoth() async throws {
+        let mac = try await Mac(state: StateSamples.version1)
+        defer { mac.remove() }
+        var state = try #require(try await mac.appState.load())
+        let previous = ProjectPreferences(root: Self.sundial)
+        var entry = previous
+        entry.lastBranchType = "fix"
+        mac.preferences.keep(entry, previous: previous)
+        await mac.preferences.flush()
+        state.groups = [ProjectGroup(name: "Work")]
+        try await mac.appState.save(state)
+        let saved = try #require(try await FileAppStateStore(file: mac.folder.appending(path: "state.json")).load())
+        #expect(saved.groups.map(\.name) == ["Work"])
+        #expect(saved.projectPreferences.map(\.lastBranchType) == ["fix"])
+        #expect(saved.projects.map(\.name) == ["sundial"])
+    }
+}

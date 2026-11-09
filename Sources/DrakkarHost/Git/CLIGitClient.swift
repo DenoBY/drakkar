@@ -5,6 +5,13 @@ import DrakkarModel
 #else
     import Foundation
 #endif
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
+#endif
 
 /// `GitClient` that runs the `git` command line through a `ProcessRunner`: the host's git, which its
 /// clients reach through `git.*` calls.
@@ -167,12 +174,26 @@ package struct CLIGitClient: GitClient {
         guard paths.count > Self.pathsOnCommandLine else {
             return try await git(arguments + Self.pathspec(paths), in: repository, input: input)
         }
-        let file = FileManager.default.temporaryDirectory.appending(
+        let folder = FileManager.default.temporaryDirectory.appending(
             path: "drakkar-pathspec-\(UUID().uuidString)",
-            directoryHint: .notDirectory
+            directoryHint: .isDirectory
         )
-        try Data(paths.map { Self.literal($0) + "\0" }.joined().utf8).write(to: file)
-        defer { try? FileManager.default.removeItem(at: file) }
+        let file = folder.appending(path: "paths", directoryHint: .notDirectory)
+        // The paths name the user's files: a folder of its own, 0700, and the file 0600, made by this call alone.
+        do {
+            guard mkdir(folder.path(percentEncoded: false), 0o700) == 0 else { throw Descriptor.lastError }
+            let descriptor = open(file.path(percentEncoded: false), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+            guard descriptor >= 0 else { throw Descriptor.lastError }
+            try Descriptor(descriptor).writeAll(Data(paths.map { Self.literal($0) + "\0" }.joined().utf8))
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            throw GitError.commandFailed(
+                command: arguments.first ?? "git",
+                status: -1,
+                message: FileFailure.text(of: error)
+            )
+        }
+        defer { try? FileManager.default.removeItem(at: folder) }
         return try await git(
             arguments + ["--pathspec-from-file=\(file.path(percentEncoded: false))", "--pathspec-file-nul"],
             in: repository,
@@ -246,12 +267,34 @@ package struct CLIGitClient: GitClient {
 
     /// Runs the diff of `target`.
     ///
+    /// `diff` and `show` read no pathspec file: past ``pathsOnCommandLine`` paths the diff runs a batch of them at
+    /// a time, in the order git sorts them, and their output is joined.
+    private func diffOutput(
+        _ target: DiffTarget,
+        format: [String],
+        paths: [String],
+        in repository: URL
+    ) async throws -> String {
+        guard paths.count > Self.pathsOnCommandLine else {
+            return try await diffOutput(target, format: format, batch: paths, in: repository)
+        }
+        let sorted = paths.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
+        var output = ""
+        for start in stride(from: 0, to: sorted.count, by: Self.pathsOnCommandLine) {
+            let batch = Array(sorted[start..<min(start + Self.pathsOnCommandLine, sorted.count)])
+            output += try await diffOutput(target, format: format, batch: batch, in: repository)
+        }
+        return output
+    }
+
+    /// Runs the diff of `target` for paths that fit the command line.
+    ///
     /// `--merge-base` refuses a base that shares several merge bases with `HEAD` (criss-cross merges);
     /// the diff then starts at the one `git merge-base` picks, as `git diff base...HEAD` does.
     private func diffOutput(
         _ target: DiffTarget,
         format: [String],
-        paths: [String],
+        batch paths: [String],
         in repository: URL
     ) async throws -> String {
         let arguments = try await diffArguments(target, format: format, in: repository)
@@ -344,20 +387,57 @@ package struct CLIGitClient: GitClient {
         try await blob(path, at: revision, filtered: false, in: repository)
     }
 
+    package func fileContents(_ path: String, at revision: Revision, in repository: URL, readingAtMost limit: Int)
+        async throws -> Data?
+    {
+        let object = Self.object(path, at: revision)
+        let exists = try await git(["cat-file", "-e", object], in: repository, accepting: [0, 1, 128])
+        guard exists.succeeded else { return nil }
+        var data = Data()
+        var status: Int32 = 0
+        var stderr = Data()
+        do {
+            // Ending the stream once enough came stops git: a large blob is never read whole.
+            for try await event in runner.stream(gitRequest(["cat-file", "blob", object], in: repository)) {
+                switch event {
+                case .stdout(let piece):
+                    data.append(piece)
+                    if data.count >= limit { return Data(data.prefix(limit)) }
+                case .stderr(let piece): stderr.append(piece)
+                case .exited(let code): status = code
+                }
+            }
+        } catch {
+            throw Self.gitError(error, ["cat-file"])
+        }
+        guard status == 0 else {
+            throw GitError.commandFailed(
+                command: "cat-file",
+                status: status,
+                message: Self.tail(Self.firstLine(String(bytes: stderr, encoding: .utf8) ?? ""))
+            )
+        }
+        return data
+    }
+
     package func checkoutContents(_ path: String, at revision: Revision, in repository: URL) async throws -> Data? {
         try await blob(path, at: revision, filtered: true, in: repository)
+    }
+
+    /// The name git gives the blob of `path` at `revision`.
+    static func object(_ path: String, at revision: Revision) -> String {
+        switch revision {
+        case .index: ":\(path)"
+        case .ref(let ref): "\(ref):\(path)"
+        case .stage(let stage): ":\(stage):\(path)"
+        }
     }
 
     /// Reads a blob; `filtered` runs it through the path's eol and smudge filters, as a checkout does.
     private func blob(_ path: String, at revision: Revision, filtered: Bool, in repository: URL) async throws
         -> Data?
     {
-        let object =
-            switch revision {
-            case .index: ":\(path)"
-            case .ref(let ref): "\(ref):\(path)"
-            case .stage(let stage): ":\(stage):\(path)"
-            }
+        let object = Self.object(path, at: revision)
         let exists = try await git(["cat-file", "-e", object], in: repository, accepting: [0, 1, 128])
         guard exists.succeeded else { return nil }
         return try await git(["cat-file", filtered ? "--filters" : "blob", object], in: repository).stdout

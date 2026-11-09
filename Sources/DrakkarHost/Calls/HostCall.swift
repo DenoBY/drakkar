@@ -1,3 +1,4 @@
+import DrakkarModel
 import DrakkarProtocol
 import Synchronization
 
@@ -37,6 +38,26 @@ struct HostCall: Sendable {
     /// The whole request.
     let message: [UInt8]
     let connection: FrameConnection
+    /// The id of the client that made the call, as its handshake gave it.
+    let origin: String
+    /// What the call tells the subscribers of topics once it has run.
+    let notices = ChangeNotices()
+
+    /// Tells the subscribers of `topic` that the call changed what `key` names.
+    ///
+    /// - Parameters:
+    ///   - topic: The topic.
+    ///   - key: What changed, such as a repository's path.
+    ///   - naming: Whether the event names the client that made the change, so the others read it again.
+    func changed(_ topic: EventTopic, key: String, naming: Bool = false) {
+        let payload: JSONValue =
+            if naming {
+                .object(["origin": .string(self.origin)])
+            } else {
+                .null
+            }
+        notices.post(ChangeNotice(topic: topic, key: key, payload: payload))
+    }
 
     /// Decodes the call's params.
     ///
@@ -139,5 +160,27 @@ final class LiveStream: Sendable {
     func finish() {
         let at = offset.withLock { $0 }
         try? connection.send(DataChunk(stream: id, offset: at, flags: .end, bytes: []))
+    }
+}
+
+/// An event a change tells the subscribers of its topic.
+struct ChangeNotice: Sendable {
+    let topic: EventTopic
+    let key: String
+    let payload: JSONValue
+}
+
+/// The events a call posts while it runs, which the engine publishes once it has run: once for all its repeats,
+/// as only the first run posts any.
+final class ChangeNotices: Sendable {
+    private let notices = Mutex<[ChangeNotice]>([])
+
+    func post(_ notice: ChangeNotice) {
+        notices.withLock { $0.append(notice) }
+    }
+
+    /// The events posted so far.
+    var posted: [ChangeNotice] {
+        notices.withLock { $0 }
     }
 }

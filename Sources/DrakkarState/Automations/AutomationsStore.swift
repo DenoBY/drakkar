@@ -96,6 +96,9 @@ package final class AutomationsStore {
     private(set) var authors: [UUID: AgentChangeAuthor] = [:]
 
     @ObservationIgnored weak var app: AppStore?
+    /// How often the store ticks by itself once started; `nil` for never, as in tests that call ``tick()``
+    /// themselves and count what it does.
+    @ObservationIgnored package var tickEvery: Duration? = AutomationsStore.tickInterval
     @ObservationIgnored let services: AutomationServices?
     @ObservationIgnored private let watcher: any FileWatcher
     @ObservationIgnored private let createFolder: @Sendable (URL) throws -> Void
@@ -328,10 +331,11 @@ package final class AutomationsStore {
                 }
             }
         )
+        guard let interval = tickEvery else { return }
         watching.append(
             Task { [weak self] in
                 while !Task.isCancelled {
-                    try? await Task.sleep(for: Self.tickInterval)
+                    try? await Task.sleep(for: interval)
                     await self?.tick()
                 }
             }

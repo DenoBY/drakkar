@@ -1,0 +1,159 @@
+import DrakkarHost
+import DrakkarModel
+import DrakkarProtocol
+import Foundation
+import Testing
+
+/// `backlog.*`, `review.notes.*` and `preferences.*`: what every host keeps the same, changed by several clients at
+/// once.
+extension HostSuites.HostConformanceTests {
+    /// A client of `host` named `id`, connected.
+    private func client(_ id: String, of host: any HostUnderTest) async throws -> HostClient {
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: host.identity.build,
+                client: ClientInfo(kind: .mac, id: id, name: id),
+                requiresExactBuild: true
+            )
+        )
+        try await client.connect(over: try await host.connect())
+        return client
+    }
+
+    private static let project = "/projects/sundial"
+    private static let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
+
+    @Test(arguments: HostKind.seeingTestFiles)
+    func twoClientsChangeDifferentTasksAndBothChangesStay(kind: HostKind) async throws {
+        let host = try kind.start()
+        let first = HostBacklogStorage(client: try await client("first", of: host), delay: .zero)
+        let second = HostBacklogStorage(client: try await client("second", of: host), delay: .zero)
+        var start = Backlog()
+        try start.add(title: "One", at: Self.now)
+        try start.add(title: "Two", at: Self.now)
+        first.keep(start, project: Self.project, previous: Backlog())
+        await first.flush()
+
+        let mine = await first.load(project: Self.project)
+        let theirs = await second.load(project: Self.project)
+        var edited = mine
+        try edited.edit(1, title: "One, edited", body: "")
+        var labelled = theirs
+        try labelled.setLabel(.bug, of: 2)
+        first.keep(edited, project: Self.project, previous: mine)
+        second.keep(labelled, project: Self.project, previous: theirs)
+        async let one: Void = first.flush()
+        async let two: Void = second.flush()
+        _ = await (one, two)
+
+        let kept = await first.load(project: Self.project)
+        #expect(kept.task(1)?.title == "One, edited")
+        #expect(kept.task(2)?.label == .bug)
+    }
+
+    @Test(arguments: HostKind.seeingTestFiles)
+    func tasksTwoClientsAddUnderOneNumberAreBothKept(kind: HostKind) async throws {
+        let host = try kind.start()
+        let first = HostBacklogStorage(client: try await client("first", of: host), delay: .zero)
+        let second = HostBacklogStorage(client: try await client("second", of: host), delay: .zero)
+        var mine = Backlog()
+        try mine.add(title: "Mine", at: Self.now)
+        var theirs = Backlog()
+        try theirs.add(title: "Theirs", at: Self.now)
+        first.keep(mine, project: Self.project, previous: Backlog())
+        await first.flush()
+        second.keep(theirs, project: Self.project, previous: Backlog())
+        await second.flush()
+
+        let kept = await second.load(project: Self.project)
+        #expect(kept.tasks.map(\.title) == ["Theirs", "Mine"])
+        #expect(Set(kept.tasks.map(\.number)) == [1, 2])
+        #expect(kept.nextNumber == 3)
+    }
+
+    @Test(arguments: HostKind.seeingTestFiles)
+    func twoClientsChangeNotesOfOneCopyAndBothChangesStay(kind: HostKind) async throws {
+        let host = try kind.start()
+        let first = HostReviewNotesStore(client: try await client("first", of: host), delay: .zero)
+        let second = HostReviewNotesStore(client: try await client("second", of: host), delay: .zero)
+        let copy = "/projects/sundial/.worktrees/ws-1"
+        let mine = LineNote(note: ReviewNote(path: "a.py", line: 1, code: "x", text: "Mine"), onRemovedLine: false)
+        let theirs = LineNote(note: ReviewNote(path: "a.py", line: 1, code: "x", text: "Theirs"), onRemovedLine: false)
+        let draft = NoteDraft(place: NoteDraft.Place(line: 3, onRemovedLine: false), text: "Half")
+        async let one: Void = {
+            first.keep([copy: CopyReviewNotes(notes: [mine])], project: Self.project, previous: [:])
+            await first.flush()
+        }()
+        async let two: Void = {
+            second.keep(
+                [copy: CopyReviewNotes(notes: [theirs], drafts: ["b.py": draft])],
+                project: Self.project,
+                previous: [:]
+            )
+            await second.flush()
+        }()
+        _ = await (one, two)
+
+        let kept = try #require(await first.load(project: Self.project)[copy])
+        #expect(Set(kept.notes.map(\.note.text)) == ["Mine", "Theirs"])
+        #expect(kept.drafts == ["b.py": draft])
+    }
+
+    @Test(arguments: HostKind.seeingTestFiles)
+    func twoClientsChangeDifferentSettingsAndBothStay(kind: HostKind) async throws {
+        let host = try kind.start()
+        let first = HostProjectPreferences(client: try await client("first", of: host), delay: .zero)
+        let second = HostProjectPreferences(client: try await client("second", of: host), delay: .zero)
+        let root = URL(filePath: "/projects/sundial/", directoryHint: .isDirectory)
+        let empty = ProjectPreferences(root: root)
+        var branch = empty
+        branch.lastBranchType = "fix"
+        var favourites = empty
+        favourites.favouritesOnly = true
+        favourites.favouriteSessions = ["s1"]
+        first.keep(branch, previous: empty)
+        second.keep(favourites, previous: empty)
+        async let one: Void = first.flush()
+        async let two: Void = second.flush()
+        _ = await (one, two)
+
+        let kept = await first.load()
+        #expect(kept.count == 1)
+        #expect(kept.first?.lastBranchType == "fix")
+        #expect(kept.first?.favouriteSessions == ["s1"])
+        #expect(kept.first?.favouritesOnly == true)
+
+        var cleared = try #require(kept.first)
+        cleared.lastBranchType = nil
+        cleared.favouritesOnly = false
+        cleared.favouriteSessions = []
+        first.keep(cleared, previous: try #require(kept.first))
+        await first.flush()
+        #expect(await second.load().isEmpty)
+    }
+
+    @Test(arguments: HostKind.seeingTestFiles)
+    func aClientHearsOfAnotherClientsChangesNotOfItsOwn(kind: HostKind) async throws {
+        let host = try kind.start()
+        let first = HostBacklogStorage(client: try await client("first", of: host), delay: .zero)
+        let second = HostBacklogStorage(client: try await client("second", of: host), delay: .zero)
+        var heard = second.changes().makeAsyncIterator()
+        var own = first.changes().makeAsyncIterator()
+        // Each subscription starts with "anything may have changed".
+        #expect(await heard.next() == .some(nil))
+        #expect(await own.next() == .some(nil))
+        var backlog = Backlog()
+        try backlog.add(title: "One", at: Self.now)
+        first.keep(backlog, project: Self.project, previous: Backlog())
+        await first.flush()
+        #expect(await heard.next() == .some(Self.project))
+
+        var more = backlog
+        try more.add(title: "Two", at: Self.now)
+        second.keep(more, project: Self.project, previous: backlog)
+        await second.flush()
+        // The first hears only the second's change: its own did not come back to it.
+        #expect(await own.next() == .some(Self.project))
+        #expect(await first.load(project: Self.project).tasks.count == 2)
+    }
+}

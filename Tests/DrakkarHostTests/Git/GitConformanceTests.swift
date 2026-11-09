@@ -115,10 +115,14 @@ extension HostSuites.HostConformanceTests {
         let runs = fixture.root.appending(path: "runs")
         try Data().write(to: lock)
         let hook = fixture.repository.appending(path: ".git/hooks/pre-commit")
-        let script = "#!/bin/sh\necho run >> '\(runs.path(percentEncoded: false))'\n"
+        let script =
+            "#!/bin/sh\necho run >> '\(runs.path(percentEncoded: false))'\n"
             + "while [ -e '\(lock.path(percentEncoded: false))' ]; do sleep 0.05; done\n"
         try Data(script.utf8).write(to: hook)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path(percentEncoded: false))
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: hook.path(percentEncoded: false)
+        )
         let call = GitCall.commit(message: "Once", paths: [], amend: false, repository: fixture.repository)
         let key = UUID()
         // The same change on two connections, the repeat while the first run is held, as a client resends it
@@ -174,7 +178,10 @@ extension HostSuites.HostConformanceTests {
         let host = try kind.start()
         let git = try await git(of: host)
         let fixture = try await repository(with: git)
-        let paths = (0..<10_000).map { String(format: "a-folder-with-a-rather-long-name/file-number-%05d.txt", $0) }
+        // 3000 paths of about 110 bytes: over a frame and over the command line's share, at a third of the disk work
+        // of 10 000, so the suite does not starve the others that run beside it.
+        let folder = String(repeating: "a-folder-with-a-rather-long-name-", count: 2)
+        let paths = (0..<3000).map { String(format: "\(folder)/file-of-the-commit-number-%05d.txt", $0) }
         for path in paths { try fixture.write(path, "x\n") }
         try await git.add(paths: paths, in: fixture.repository)
         _ = try await git.commit(message: "Many", paths: paths, amend: false, in: fixture.repository)
@@ -187,9 +194,10 @@ extension HostSuites.HostConformanceTests {
         let host = try kind.start()
         let git = try await git(of: host)
         let fixture = try await repository(with: git)
-        for index in 0..<10_000 { try fixture.write(String(format: "untracked-with-a-long-name-%05d.txt", index), "x\n") }
+        let name = String(repeating: "untracked-with-a-long-name-", count: 3)
+        for index in 0..<3000 { try fixture.write(String(format: "\(name)%05d.txt", index), "x\n") }
         let status = try await git.status(in: fixture.repository)
-        #expect(status.changes.count == 10_000)
+        #expect(status.changes.count == 3000)
         #expect(try await git.operationInProgress(in: fixture.repository, status: status) == nil)
     }
 
@@ -200,7 +208,10 @@ extension HostSuites.HostConformanceTests {
         let fixture = try await repository(with: git)
         let hook = fixture.repository.appending(path: ".git/hooks/pre-commit")
         try Data("#!/bin/sh\nhead -c 1048576 /dev/zero | tr '\\0' x >&2\nexit 1\n".utf8).write(to: hook)
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path(percentEncoded: false))
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: hook.path(percentEncoded: false)
+        )
         try fixture.write("README.md", "changed\n")
         do {
             _ = try await git.commit(message: "Refused", paths: ["README.md"], amend: false, in: fixture.repository)
@@ -210,5 +221,32 @@ extension HostSuites.HostConformanceTests {
             #expect(output.hasPrefix("…"))
             #expect(output.utf8.count <= 64 * 1024)
         }
+    }
+}
+
+extension HostSuites.HostConformanceTests {
+    @Test(arguments: HostKind.seeingTestFiles)
+    func contentsUpToALimitStopReadingThere(kind: HostKind) async throws {
+        let processes = RecordingProcesses()
+        let host = try kind.start(processes: processes)
+        let git = try await git(of: host)
+        let fixture = try await repository(with: git)
+        let text = String(repeating: "0123456789", count: 100_000)
+        try fixture.write("big.txt", text)
+        try await git.add(paths: ["big.txt"], in: fixture.repository)
+        let cut = try await git.fileContents("big.txt", at: .index, in: fixture.repository, readingAtMost: 1001)
+        #expect(cut == Data(text.utf8.prefix(1001)))
+        if host is InProcessHost {
+            // git was stopped once the limit was read: it printed far less than the file, beyond what a pipe holds.
+            #expect(processes.stdoutBytes < text.utf8.count / 2)
+        }
+        let small = try await git.fileContents(
+            "README.md",
+            at: .ref("HEAD"),
+            in: fixture.repository,
+            readingAtMost: 1001
+        )
+        #expect(small == Data("hello\n".utf8))
+        #expect(try await git.fileContents("none", at: .ref("HEAD"), in: fixture.repository, readingAtMost: 10) == nil)
     }
 }

@@ -2,6 +2,7 @@ import AppKit
 import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import QuartzCore
@@ -102,7 +103,9 @@ struct BenchProject {
     let base: URL
     let root: URL
     let homes: SandboxHomes
-    let git: CLIGitClient
+    let git: any GitClient & GitDetails
+    /// The in-process host git goes through, held so its engine stays; `nil` when git runs directly.
+    let thisMac: LocalHost?
     let store: ProjectStore
 
     /// Makes the project in a new temporary folder, or on the repository at `existing`, which stays where it is.
@@ -112,12 +115,14 @@ struct BenchProject {
     ///   - existing: A repository to use instead of a new one.
     ///   - runner: Runs the project's processes.
     ///   - sessions: The agent's sessions; `nil` reads the transcripts in the sandbox's Claude folder.
+    ///   - throughHost: Reaches git through this Mac's in-process host, as the app does, rather than directly.
     /// - Throws: An error of the file system when the folders cannot be made.
     init(
         name: String,
         existing: URL? = nil,
         runner: any ProcessRunner = SystemProcessRunner(),
-        sessions: (any SessionStore)? = nil
+        sessions: (any SessionStore)? = nil,
+        throughHost: Bool = false
     ) throws {
         base = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-bench-\(UUID().uuidString.prefix(8))", directoryHint: .isDirectory)
@@ -125,7 +130,16 @@ struct BenchProject {
         root = existing?.resolvingSymlinksInPath() ?? base.appending(path: name, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: existing == nil ? root : base, withIntermediateDirectories: true)
         homes = SandboxHomes(root: base)
-        git = CLIGitClient(runner: runner)
+        if throughHost {
+            let thisMac = LocalHost.inProcess(processes: runner)
+            // Calls wait for this first handshake.
+            Task { _ = try? await thisMac.client.connect(over: await thisMac.connect()) }
+            git = HostGitClient(client: thisMac.client)
+            self.thisMac = thisMac
+        } else {
+            git = CLIGitClient(runner: runner)
+            thisMac = nil
+        }
         let support = AppSupportFolder(url: base.appending(path: "support", directoryHint: .isDirectory))
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let services = StoreServices(
@@ -144,6 +158,7 @@ struct BenchProject {
             appState: FileAppStateStore(folder: support),
             notifier: SilentNotifier(),
             fileWatcher: watcher,
+            folderWatcher: watcher,
             files: SystemFileProbe(),
             inventory: homes.inventory(git: git),
         )

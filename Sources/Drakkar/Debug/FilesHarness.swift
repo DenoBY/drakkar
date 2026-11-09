@@ -40,7 +40,8 @@ final class FilesHarness {
             url: URL(filePath: environment["DRAKKAR_SUPPORT_DIR"] ?? NSTemporaryDirectory() + "drakkar-files-support")
         )
         let runner = SystemProcessRunner()
-        let thisMac = AppDelegate.makeThisMac()
+        let appState = FileAppStateStore(folder: support)
+        let thisMac = AppDelegate.makeThisMac(storage: ThisMacHost.storage(in: support, appState: appState))
         let git = HostGitClient(client: thisMac.client)
         let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         // The demo root is the repository the window shows: homes there would turn up in its tree and changes.
@@ -60,12 +61,13 @@ final class FilesHarness {
             hookServer: LocalHookServer(),
             sessions: ClaudeSessionStore(home: homes.claude, watcher: watcher),
             settings: FileSettingsStore(folder: support),
-            appState: FileAppStateStore(folder: support),
+            appState: appState,
             notifier: UserNotifier(),
             fileWatcher: watcher,
             folderWatcher: HostFolderWatcher(client: thisMac.client),
             files: SystemFileProbe(),
             inventory: homes.inventory(git: git),
+            preferences: HostProjectPreferences(client: thisMac.client),
         )
         store = AppStore(services: services, thisMac: thisMac)
         let pool = TerminalPool(app: terminalApp, store: store)
@@ -80,7 +82,9 @@ final class FilesHarness {
             hooks: hooks
         )
         provider.install()
-        gitFeature = GitFeature(services: GitScreenServices(details: git, files: HostProjectFiles(client: thisMac.client)))
+        gitFeature = GitFeature(
+            services: GitScreenServices(details: git, files: HostProjectFiles(client: thisMac.client))
+        )
         gitFeature.install(in: hooks)
         coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks)
     }

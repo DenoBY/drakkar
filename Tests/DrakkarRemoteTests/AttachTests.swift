@@ -23,7 +23,8 @@ struct AttachTests {
         folder = try ShortDirectory()
         engine = HostEngine(
             identity: HostEngine.Identity(hostId: HostID(rawValue: "attach"), build: "attach"),
-            platform: PlayedPlatform(terminals: terminals)
+            platform: PlayedPlatform(terminals: terminals),
+            storage: .inMemory
         )
         client = HostClient(
             identity: HostClient.Identity(

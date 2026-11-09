@@ -159,7 +159,7 @@ private final class HarnessBacklogStorage: BacklogStorage {
         return Backlog()
     }
 
-    func keep(_ backlog: Backlog, project: String) {}
+    func keep(_ backlog: Backlog, project: String, previous: Backlog) {}
 
     func flush() async {}
 

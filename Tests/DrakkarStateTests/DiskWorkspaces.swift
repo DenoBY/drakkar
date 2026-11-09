@@ -1,5 +1,6 @@
 import DrakkarHost
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Testing
@@ -41,6 +42,8 @@ final class DiskWorkspaces {
     let client: CLIGitClient
     let claudeHome: ClaudeHome
     let appState = FakeAppState()
+    /// What the host keeps of each project, which outlives a relaunch as the app state does.
+    let preferences = FakePreferences()
     let settings = FakeSettings()
     /// Finds `claude` at `/bin/claude` until a test says it is missing.
     let locator = FakeLocator()
@@ -53,6 +56,8 @@ final class DiskWorkspaces {
     private let claude: ClaudeDoubles
     private let serviceRunner: any ProcessRunner
     private let fileWatcher: any FileWatcher
+    /// Whether the stores reach git through this Mac's in-process host, as the app does, rather than directly.
+    private let gitThroughHost: Bool
     /// What tells the app's port ledger which ports are in use, and the blocks it gives out.
     private let portProbe: any PortProbe
     private let portAllocator: PortBlockAllocator
@@ -106,8 +111,10 @@ final class DiskWorkspaces {
         flows: [Flow]? = nil,
         flowPlugins: (AppSupportFolder) -> any FlowPlugins = { _ in FakeFlowPlugins() },
         flowsOnDisk: Bool = false,
-        hasInbox: Bool = false
+        hasInbox: Bool = false,
+        gitThroughHost: Bool = false
     ) async throws {
+        self.gitThroughHost = gitThroughHost
         let folder = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-e2e-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -136,13 +143,16 @@ final class DiskWorkspaces {
             runner: self.serviceRunner,
             home: base
         )
+        let thisMac: LocalHost = gitThroughHost ? .inProcess(processes: self.serviceRunner) : .inProcess()
         app = AppStore(
             services: Self.services(
                 base: base,
                 runner: self.serviceRunner,
                 claude: claude,
                 settings: settings,
-                appState: appState
+                appState: appState,
+                preferences: preferences,
+                thisMac: gitThroughHost ? thisMac : nil
             )
             .watching(with: fileWatcher)
             .following(self.flows)
@@ -150,7 +160,7 @@ final class DiskWorkspaces {
             .locating(with: locator)
             .stopping(with: leftBehind)
             .automating(with: automations),
-            thisMac: .inProcess()
+            thisMac: thisMac
         )
         let edits = PullRequestEdits()
         pullRequestEdits = edits
@@ -170,14 +180,17 @@ final class DiskWorkspaces {
         try? FileManager.default.removeItem(at: base)
     }
 
+    // swiftlint:disable:next function_parameter_count
     private static func services(
         base: URL,
         runner: any ProcessRunner,
         claude: ClaudeDoubles,
         settings: FakeSettings,
-        appState: FakeAppState
+        appState: FakeAppState,
+        preferences: FakePreferences,
+        thisMac: LocalHost?
     ) -> StoreServices {
-        let client = CLIGitClient(runner: runner)
+        let client: any GitClient = thisMac.map { HostGitClient(client: $0.client) } ?? CLIGitClient(runner: runner)
         let claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
         return StoreServices(
             git: client,
@@ -194,6 +207,7 @@ final class DiskWorkspaces {
             appState: appState,
             notifier: FakeNotifier(),
             fileWatcher: FakeWatcher(),
+            folderWatcher: FakeWatcher(),
             files: DiskFileProbe(),
             environment: [:],
             inventory: GitWorktreeInventory(
@@ -202,6 +216,7 @@ final class DiskWorkspaces {
                 home: base
             ),
             occupancy: SystemWorktreeOccupancy(runner: runner),
+            preferences: preferences,
             flowCommands: runner,
             supportFolder: base.appending(path: "support", directoryHint: .isDirectory)
         )
@@ -252,13 +267,16 @@ final class DiskWorkspaces {
             runner: serviceRunner,
             home: base
         )
+        let thisMac: LocalHost = gitThroughHost ? .inProcess(processes: serviceRunner) : .inProcess()
         app = AppStore(
             services: Self.services(
                 base: base,
                 runner: serviceRunner,
                 claude: claude,
                 settings: settings,
-                appState: appState
+                appState: appState,
+                preferences: preferences,
+                thisMac: gitThroughHost ? thisMac : nil
             )
             .watching(with: fileWatcher)
             .following(flows)
@@ -266,7 +284,7 @@ final class DiskWorkspaces {
             .locating(with: locator)
             .stopping(with: leftBehind)
             .automating(with: automations),
-            thisMac: .inProcess()
+            thisMac: thisMac
         )
         center = Self.reviewCenter(edits: pullRequestEdits)
         app.reviews = center

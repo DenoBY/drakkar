@@ -34,9 +34,29 @@ extension ReviewStore {
                 draftTexts[key, default: [:]][path] = draft.text
             }
         }
+        keptNotes = saved
         forgottenBeforeRestore = []
         notesRestored = true
         if notesChangedBeforeRestore { notesChanged() }
+    }
+
+    /// Reads the notes and drafts again after another client changed them on the host.
+    ///
+    /// A change made here while they are read wins: they are read again after it.
+    func reloadNotes() async {
+        guard notesRestored, let store = services?.notes, let project else { return }
+        let root = PathKey.normalized(project.project.root)
+        while true {
+            let before = keptNotes
+            let read = await store.load(project: root)
+            // Re-check after await: a change made meanwhile went out after the read began.
+            guard keptNotes == before else { continue }
+            notesByCopy = read.mapValues(\.notes).filter { !$0.value.isEmpty }
+            draftPlaces = read.mapValues { $0.drafts.mapValues(\.place) }.filter { !$0.value.isEmpty }
+            draftTexts = read.mapValues { $0.drafts.mapValues(\.text) }.filter { !$0.value.isEmpty }
+            keptNotes = read
+            return
+        }
     }
 
     /// Hands the notes and drafts of every copy over to be kept for the next launch.
@@ -48,6 +68,13 @@ extension ReviewStore {
             return
         }
         guard let store = services?.notes, let project else { return }
+        let copies = currentNotes()
+        store.keep(copies, project: PathKey.normalized(project.project.root), previous: keptNotes)
+        keptNotes = copies
+    }
+
+    /// The notes and drafts of every copy, as they are kept.
+    private func currentNotes() -> [String: CopyReviewNotes] {
         var copies: [String: CopyReviewNotes] = [:]
         for (key, notes) in notesByCopy where !notes.isEmpty {
             copies[key, default: CopyReviewNotes()].notes = notes
@@ -58,7 +85,7 @@ extension ReviewStore {
                 copies[key, default: CopyReviewNotes()].drafts[path] = NoteDraft(place: place, text: text)
             }
         }
-        store.keep(copies, project: PathKey.normalized(project.project.root))
+        return copies
     }
 
     /// Drops the copy's notes from what is kept, the ones still being read too.
