@@ -45,12 +45,3 @@ extension AppStore {
         return nil
     }
 }
-
-extension PaneModel {
-    /// Makes the agent, at the usage limit that just started over, idle.
-    func endLimit() {
-        status = .idle
-        lastActivity = Date()
-        limitEnded = true
-    }
-}

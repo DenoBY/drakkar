@@ -34,7 +34,7 @@ struct BusyChild {
     var worked = false
 
     /// The end of a turn in `agents` not reported yet: the latest, `nil` when there is none.
-    func newTurnEnd(of agents: [PaneModel]) -> TurnEnd? {
+    func newTurnEnd(of agents: [PaneModel]) -> AgentTurnEnd? {
         let ends = agents.compactMap(\.lastTurnEnd).filter { end in
             end.date >= since && reported.map { end.date > $0 } ?? true
         }

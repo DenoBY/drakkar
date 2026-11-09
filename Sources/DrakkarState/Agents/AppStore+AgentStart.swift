@@ -46,10 +46,7 @@ extension AppStore {
     /// Starts the agent of `pane`: a new session when `start` is `nil`, a fork of a session that runs
     /// elsewhere.
     func launchAgent(in pane: PaneModel, start: AgentStart?) {
-        pane.isStarting = true
-        if case .request = start { pane.startsWithPrompt = true } else { pane.startsWithPrompt = false }
-        pane.status = .idle
-        pane.subagents = PaneSubagents()
+        if case .request = start { pane.turn.launch(withPrompt: true) } else { pane.turn.launch(withPrompt: false) }
         if case .resume(let session) = start {
             pane.hasTranscript = true
             // Known before the await below, so a second resume of it started meanwhile sees this one.

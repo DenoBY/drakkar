@@ -1707,51 +1707,17 @@ extension PaneModel {
     /// Updates status, session, title and what the agent asks from one of its events; `limitResetsAt` is when the
     /// usage limit that ends a turn starts over, `nil` when unknown.
     func apply(_ event: AgentEvent, limitResetsAt: Date? = nil) {
-        // An event says what the registry's idle only guessed.
-        idleSettle = nil
-        limitEnded = false
-        // Idle between its session's start and its prompt, a workspace's agent would release the agent that
-        // created the workspace for a moment, and that agent's wait for the report would end with nothing.
-        if !event.startsSession || !startsWithPrompt {
-            isStarting = false
-            startsWithPrompt = false
-        }
         var ask: AgentAsk?
         if case .needsUser(_, let draft) = event.kind {
             ask = draft?.ask(root: PathKey.normalized(directory), home: Self.home)
         }
-        applyStatus(of: event, ask: ask, limitResetsAt: limitResetsAt)
-        // What a subagent runs is not the agent's; its question set its own detail.
+        changeTurn { $0.apply(event, ask: ask, limitResetsAt: limitResetsAt, now: Date()) }
         if event.subagentID != nil { return }
-        applyOwn(event)
-        if let title = event.sessionTitle, !title.isEmpty { sessionTitle = title }
-    }
-
-    /// Takes the session, what the agent runs and how its turn ended from one of its own events.
-    private func applyOwn(_ event: AgentEvent) {
         switch event.kind {
-        case .sessionStarted(let reason, _):
-            sessionID = event.sessionID
-            if reason == .resume || reason == .compact { hasTranscript = true }
-        case .sessionEnded(let reason) where reason.agentGoesOn:
-            leftSession = event.sessionID
-        case .promptSubmitted:
-            hasTranscript = true
-            sessionID = event.sessionID
-        case .working(let activity?), .needsUser(let activity?, _):
-            statusDetail = activity
-        case .turnEnded(let message, _):
-            statusDetail = nil
-            lastTurnEnd = TurnEnd(message: message, failure: nil, date: Date())
-        case .turnFailed(let error, let details, let message, _):
-            statusDetail = error
-            lastTurnEnd = TurnEnd(message: message, failure: details ?? error, date: Date())
-        case .limitReached(let message, _):
-            statusDetail = nil
-            lastTurnEnd = TurnEnd(message: message, failure: nil, date: Date())
-            reachedLimit = true
-        default:
-            break
+        case .sessionStarted(let reason, _) where reason == .resume || reason == .compact: hasTranscript = true
+        case .promptSubmitted: hasTranscript = true
+        default: break
         }
+        if let title = event.sessionTitle, !title.isEmpty { sessionTitle = title }
     }
 }

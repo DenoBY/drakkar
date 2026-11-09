@@ -28,12 +28,6 @@ package struct TerminalGrid: Sendable, Hashable {
     }
 }
 
-/// How the program of a pane ended.
-package struct PaneExit: Sendable, Hashable {
-    package var code: Int32
-    package var date: Date
-}
-
 /// An agent pane whose workspace was deleted, merged first or not: its agent ended, the last screen
 /// stays until the tab is closed or the conversation resumes in another folder.
 package struct PaneRetirement: Sendable, Hashable {
@@ -81,24 +75,8 @@ package final class PaneModel: Identifiable {
     package internal(set) var kind: AgentKind
     /// The folder the pane's program starts in; a retired agent's Resume moves it.
     package internal(set) var directory: URL
-    /// Status from the agent's hooks; shells stay idle.
-    package internal(set) var status: AgentStatus = .idle
-    /// From launch until the agent's first hook event: the row says "starting".
-    ///
-    /// An agent launched with its prompt starts until that prompt is submitted, past its session start.
-    package internal(set) var isStarting = false
-    /// True from a launch with its prompt already sent until the agent's first event after its session start.
-    var startsWithPrompt = false
-    /// Set for a moment after the registry made the agent idle, until its next event: the end of its turn may
-    /// come just after.
-    var idleSettle: UUID?
-    /// The tool the agent waits on or runs, such as `Bash`.
-    package internal(set) var statusDetail: String?
-    /// What the agent asks of the user while it needs them, from the event that asked; `nil` when that
-    /// event did not tell.
-    package internal(set) var ask: AgentAsk?
-    /// The agent's session the pane runs.
-    package internal(set) var sessionID: String?
+    /// The agent's turn as its events and the facts about it tell: its status, session and background work.
+    var turn = AgentTurn()
     /// Title the session got from the user or the agent.
     package internal(set) var sessionTitle: String?
     /// What the agent last reported for the status line: context and limits; `nil` until its first update
@@ -139,8 +117,6 @@ package final class PaneModel: Identifiable {
     @ObservationIgnored var agentStartAttempt: UUID?
     /// Set when the agent's program was not found.
     package internal(set) var agentMissing: AgentMissing?
-    /// Set after the agent process ended; its last screen stays visible.
-    package internal(set) var exit: PaneExit?
     /// When the terminal last refused to start in the pane; `nil` while it runs or has not tried yet.
     package internal(set) var startFailure: Date?
     /// Set once the pane's workspace was deleted: nothing runs or starts in its folder again, only Resume
@@ -161,12 +137,8 @@ package final class PaneModel: Identifiable {
     var isQuietAfterRestore = false
     /// The project's count of focus changes when the pane last got focus; 0 before the first.
     @ObservationIgnored var focusOrder = 0
-    /// When an agent event last set ``status``; the agent's session registry only overrides what is older.
-    @ObservationIgnored var hookStatusDate: Date?
     /// The pid of the pane's agent, once the agent's session registry lists its session.
     @ObservationIgnored var processID: Int32?
-    /// The agent's subagents that run and the one that asks, from their hooks.
-    @ObservationIgnored var subagents = PaneSubagents()
     /// How many of the workspaces the agent created are still being made ready or have a busy agent;
     /// ``AppStore/watchWorkspaceHolds()`` keeps it.
     package internal(set) var holdingWorkspaces = 0
@@ -203,20 +175,69 @@ package final class PaneModel: Identifiable {
     /// True when the agent ended a turn out of the user's sight since they last looked at its tab: a ring from
     /// then marks an answer to read, not only a wait that ended.
     @ObservationIgnored var answeredSinceSeen = false
-    /// Set when the agent's own turn ended at the usage limit, until its status is reported: only that limit is
-    /// notified, not one the workspaces it created brought it.
-    @ObservationIgnored var reachedLimit = false
-    /// Set when the agent went idle because its usage limit started over, until its next event: that idle is no
-    /// Esc, and the work it stopped is not over.
-    @ObservationIgnored var limitEnded = false
-    /// How the agent's last turn ended, from its last ended or failed turn: what a workspace it works
-    /// in reports to the agent that created it.
-    @ObservationIgnored var lastTurnEnd: TurnEnd?
     /// Sessions that carry the pane's id but are not its own, such as background copies its agent forked,
     /// from their start to their end: the copies their subagents work in stay.
     @ObservationIgnored var otherSessions: Set<String> = []
+
+    /// Status from the agent's hooks; shells stay idle.
+    package internal(set) var status: AgentStatus {
+        get { turn.status }
+        set { if turn.status != newValue { turn.status = newValue } }
+    }
+    /// From launch until the agent's first hook event: the row says "starting".
+    package internal(set) var isStarting: Bool {
+        get { turn.isStarting }
+        set { if turn.isStarting != newValue { turn.isStarting = newValue } }
+    }
+    /// True from a launch with its prompt already sent until the agent's first event after its session start.
+    var startsWithPrompt: Bool {
+        get { turn.startsWithPrompt }
+        set { if turn.startsWithPrompt != newValue { turn.startsWithPrompt = newValue } }
+    }
+    /// Set for a moment after the registry made the agent idle, until its next event.
+    var idleSettle: UUID? {
+        get { turn.idleSettle }
+        set { if turn.idleSettle != newValue { turn.idleSettle = newValue } }
+    }
+    /// The tool the agent waits on or runs, such as `Bash`.
+    package internal(set) var statusDetail: String? {
+        get { turn.statusDetail }
+        set { if turn.statusDetail != newValue { turn.statusDetail = newValue } }
+    }
+    /// What the agent asks of the user while it needs them; `nil` when the event that asked did not tell.
+    package internal(set) var ask: AgentAsk? {
+        get { turn.ask }
+        set { if turn.ask != newValue { turn.ask = newValue } }
+    }
+    /// The agent's session the pane runs.
+    package internal(set) var sessionID: String? {
+        get { turn.sessionID }
+        set { if turn.sessionID != newValue { turn.sessionID = newValue } }
+    }
+    /// Set after the agent process ended; its last screen stays visible.
+    package internal(set) var exit: PaneExit? {
+        get { turn.exit }
+        set { if turn.exit != newValue { turn.exit = newValue } }
+    }
+    /// When an agent event last set ``status``.
+    var hookStatusDate: Date? { turn.hookStatusDate }
+    /// The agent's subagents and other background tasks that run, and the subagent that asks.
+    var subagents: AgentBackground {
+        get { turn.background }
+        set { if turn.background != newValue { turn.background = newValue } }
+    }
+    /// Set when the agent's own turn ended at the usage limit, until its status is reported: only that limit is
+    /// notified, not one the workspaces it created brought it.
+    var reachedLimit: Bool {
+        get { turn.reachedLimit }
+        set { if turn.reachedLimit != newValue { turn.reachedLimit = newValue } }
+    }
+    /// Set when the agent went idle because its usage limit started over, until its next event.
+    var limitEnded: Bool { turn.limitEnded }
+    /// How the agent's last turn ended: what a workspace it works in reports to the agent that created it.
+    var lastTurnEnd: AgentTurnEnd? { turn.lastTurnEnd }
     /// The session the agent ended to go on in another one, which its next session start names.
-    @ObservationIgnored var leftSession: String?
+    var leftSession: String? { turn.leftSession }
 
     package init(id: UUID = UUID(), kind: AgentKind, directory: URL) {
         self.id = id
@@ -247,9 +268,7 @@ package final class PaneModel: Identifiable {
         if retirement != nil { return .idle }
         if agentMissing != nil { return .notFound }
         if isRefusedAgent { return .error }
-        // A code of 0 is the usual `/exit`: nothing went wrong, and nothing waits for the user.
-        if exit?.code == 0 { return .idle }
-        return isStarting ? .working : status
+        return turn.ownStatus
     }
 
     /// True unless the terminal refused to start in the pane: such a pane runs nothing until Retry.
@@ -292,10 +311,7 @@ package final class PaneModel: Identifiable {
     /// Another session can carry the pane's id, such as a background copy the agent forked: its events
     /// must not move the pane's status or session. A pane with no session yet takes any.
     func owns(_ event: AgentEvent) -> Bool {
-        guard let sessionID, event.sessionID != sessionID else { return true }
-        guard case .sessionStarted(let reason, _) = event.kind else { return false }
-        // A background copy starts as a fork too, while the pane's session goes on.
-        return reason.agentGoesOn || (reason == .fork && leftSession == sessionID)
+        turn.owns(event)
     }
 
     /// Lets an event of an agent typed in the shell turn the pane into an agent pane until the session
@@ -324,15 +340,9 @@ package final class PaneModel: Identifiable {
     /// The agent's process ended.
     func noteExit(code: Int32) {
         usage = nil
-        exit = PaneExit(code: code, date: Date())
+        turn.noteExit(code: code, now: Date())
         lastActivity = exit?.date
-        isStarting = false
         reportWakeOpen = false
-        // A gone agent has no idle to settle: a pending settle would keep it busy until the grace ends.
-        idleSettle = nil
-        // The dot shows code 0 as idle (``ownDisplayStatus``). The code may be the one of the `login` wrapper,
-        // so a crash that the wrapper reports as 0 looks the same.
-        status = .exited(code: code)
     }
 
     /// The agent typed in the shell is gone: the pane is a plain shell again.
@@ -341,11 +351,7 @@ package final class PaneModel: Identifiable {
         endedShellSession = sessionID
         isInShell = false
         kind = .shell
-        status = .idle
-        subagents = PaneSubagents()
-        statusDetail = nil
-        ask = nil
-        sessionID = nil
+        turn.leaveShell()
         sessionTitle = nil
         usage = nil
         hasTranscript = false
@@ -357,37 +363,11 @@ package final class PaneModel: Identifiable {
         kind.isAgent ? usage?.context?.percent : nil
     }
 
-    /// Takes the status the agent reports for its process where its events say nothing: Esc ends no
-    /// turn, and an answered permission prompt no event until the tool is done.
-    ///
-    /// Only a working agent or one that asks changes, and only to a status that changed after its last
-    /// hook. The entry tells about the agent's own loop, so not while it waits for its background
-    /// subagents, nor while one of those asks: the loop is idle then. A subagent that asks while the
-    /// loop works is answered (busy) or refused with Esc (idle) as the agent's own question is.
-    ///
-    /// - Parameter live: The running process of the pane's session.
+    /// Takes the status the agent reports for its process where its events say nothing
+    /// (``AgentTurn/adopt(_:)``).
     func adopt(_ live: AgentPresence) {
-        guard kind.isAgent, exit == nil, !isStarting, status == .working || status == .needsYou,
-            subagents.asking == nil || subagents.statusUnderAsk == .working, live.sessionID == sessionID,
-            let changed = live.statusUpdatedAt, let hook = hookStatusDate, changed > hook
-        else { return }
-        let reported: AgentStatus? =
-            switch live.status {
-            case .busy: .working
-            case .waiting: .needsYou
-            case .idle: .idle
-            case .unknown: nil
-            }
-        guard let reported, reported != status else { return }
-        if subagents.asking != nil {
-            // Its question is over: the loop is not waiting for the user any more.
-            _ = subagents.endAsk()
-        }
-        status = reported
-        // What it worked on or waited for is over.
-        if reported == .idle { statusDetail = nil }
-        // Asked without a hook, it did not tell what for.
-        ask = nil
+        guard kind.isAgent else { return }
+        turn.adopt(live)
     }
 }
 
@@ -542,13 +522,4 @@ struct UsageLimit: Equatable {
 
     /// The status of an agent at this limit.
     var status: AgentStatus { .limit(resetsAt: resetsAt) }
-}
-
-/// How an agent's turn ended, as its ended or failed turn told.
-struct TurnEnd {
-    /// Its last message, `nil` when the event gave none.
-    var message: String?
-    /// What failed, for a failed turn: its details, else its error class.
-    var failure: String?
-    var date: Date
 }
