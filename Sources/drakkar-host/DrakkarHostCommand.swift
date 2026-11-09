@@ -110,7 +110,9 @@ enum DrakkarHostCommand {
             home: home,
             keyComment: "drakkar-host@" + ProcessInfo.processInfo.hostName,
             runner: platform.processes,
-            variables: proxy
+            variables: proxy,
+            hostEnvironment: ProcessInfo.processInfo.environment,
+            log: platform.log
         )
     }
 

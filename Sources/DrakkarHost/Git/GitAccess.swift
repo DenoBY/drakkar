@@ -18,6 +18,9 @@ package actor GitAccess {
     private let runner: any ProcessRunner
     /// What git and ssh-keygen run with on top of the host's environment, such as the proxy the agents use.
     private let variables: @Sendable () -> [String: String]
+    /// The host's own environment, whose way to ssh git takes.
+    private let hostEnvironment: [String: String]
+    private let log: any HostLog
 
     /// How long a check of a remote may take: a network's or a proxy's, not the user's.
     static let checkLimit: Duration = .seconds(60)
@@ -29,16 +32,22 @@ package actor GitAccess {
     ///   - keyComment: The comment of a key the host makes.
     ///   - runner: Runs git and ssh-keygen.
     ///   - variables: What they run with on top of the host's environment.
+    ///   - hostEnvironment: The host's own environment.
+    ///   - log: Where what git and ssh-keygen said of a failure goes.
     package init(
         home: String,
         keyComment: String,
         runner: any ProcessRunner,
-        variables: @escaping @Sendable () -> [String: String] = { [:] }
+        variables: @escaping @Sendable () -> [String: String] = { [:] },
+        hostEnvironment: [String: String],
+        log: any HostLog
     ) {
         self.home = home
         self.keyComment = keyComment
         self.runner = runner
         self.variables = variables
+        self.hostEnvironment = hostEnvironment
+        self.log = log
     }
 
     /// The host's key, `~/.ssh/id_ed25519`: ssh offers it to every server unasked.
@@ -54,6 +63,9 @@ package actor GitAccess {
     /// Makes the key when the host has none; one already there stays as it is.
     func createKey() async throws(HostError) -> GitAccessKey {
         if let key = try await key() { return key }
+        // A key there that does not open, one with a passphrase: ssh-keygen would ask to overwrite it, and it is the
+        // user's.
+        guard !FileManager.default.fileExists(atPath: keyFile) else { throw .refused(.keyWithPassphrase) }
         let folder = home + "/.ssh"
         do {
             try FileManager.default.createDirectory(
@@ -62,6 +74,7 @@ package actor GitAccess {
                 attributes: [.posixPermissions: 0o700]
             )
         } catch {
+            log.error("The folder \(folder) cannot be made: \(error)")
             throw .internal
         }
         let made = try await run(
@@ -70,7 +83,10 @@ package actor GitAccess {
             limit: Self.localLimit,
             missing: .noSSHKeygen
         )
-        guard made.status == 0, let key = try await key() else { throw .internal }
+        guard made.status == 0, let key = try await key() else {
+            log.error("ssh-keygen did not make the key, \(made.status): \(made.stderrText)")
+            throw .internal
+        }
         return key
     }
 
@@ -81,7 +97,10 @@ package actor GitAccess {
         for (key, value, present) in [("user.name", name, current.name), ("user.email", email, current.email)]
         where present == nil {
             let set = try await run("git", ["config", "--global", key, value], limit: Self.localLimit, missing: .noGit)
-            guard set.status == 0 else { throw .internal }
+            guard set.status == 0 else {
+                log.error("git config --global \(key) failed, \(set.status): \(set.stderrText)")
+                throw .internal
+            }
         }
         return try await identity()
     }
@@ -115,16 +134,16 @@ package actor GitAccess {
     /// `git ls-remote <remote> HEAD`, with no prompt that would wait for an answer nobody gives.
     private func check(_ remote: String) async throws(HostError) -> GitRemoteAccess {
         guard GitRemoteAddress.isRemote(remote) else { throw .refused(.invalidRemote) }
-        var environment = ["GIT_TERMINAL_PROMPT": "0", "SSH_ASKPASS_REQUIRE": "never"]
-        // The user's own way to ssh wins; otherwise one that asks nothing, takes a hosting's key the first time, as a
-        // first push would, and offers the host's key.
+        // Git's words in English, the only ones read: `ls-remote` has no other way to say why.
+        var environment = ["GIT_TERMINAL_PROMPT": "0", "SSH_ASKPASS_REQUIRE": "never", "LC_ALL": "C"]
+        // The user's own way to ssh wins; otherwise one that asks nothing, offers the host's key, and takes a hosting's
+        // key the first time, as the user who answers yes to the first push does.
         let ownSSH = try await run(
             "git",
             ["config", "--get", "core.sshCommand"],
             limit: Self.localLimit,
             missing: .noGit
         )
-        let hostEnvironment = ProcessInfo.processInfo.environment
         if ownSSH.status != 0, hostEnvironment["GIT_SSH_COMMAND"] == nil, hostEnvironment["GIT_SSH"] == nil {
             environment["GIT_SSH_COMMAND"] =
                 "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20"
@@ -150,6 +169,7 @@ package actor GitAccess {
         } catch ProcessError.executableNotFound {
             throw .refused(.noGit)
         } catch {
+            log.error("git ls-remote did not run: \(error)")
             throw .internal
         }
         return GitRemoteAccess.reading(status: result.status, errors: result.stderrText)
@@ -163,6 +183,7 @@ package actor GitAccess {
         } catch ProcessError.executableNotFound {
             throw .refused(missing)
         } catch {
+            log.error("\(program) did not run: \(error)")
             throw .internal
         }
     }

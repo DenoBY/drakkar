@@ -91,6 +91,8 @@ extension HostError.RefusalReason {
     package static let noGit = HostError.RefusalReason(rawValue: "noGit")
     /// A remote that is not an address of a git hosting: empty, an option, or a path on the host's disk.
     package static let invalidRemote = HostError.RefusalReason(rawValue: "invalidRemote")
+    /// The host's `~/.ssh/id_ed25519` is there and does not open without a passphrase: it stays the user's.
+    package static let keyWithPassphrase = HostError.RefusalReason(rawValue: "keyWithPassphrase")
     /// A name or email that is empty or holds a line break.
     package static let invalidIdentity = HostError.RefusalReason(rawValue: "invalidIdentity")
 }

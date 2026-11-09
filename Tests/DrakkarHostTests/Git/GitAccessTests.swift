@@ -17,9 +17,14 @@ struct GitAccessTests {
     init() async throws {
         home = try LocalDisk().makeFolder(named: "git-access-home")
         let home = home.path(percentEncoded: false)
-        let gitAccess = GitAccess(home: home, keyComment: "drakkar-host@test", runner: TestProcesses()) {
-            ["HOME": home, "GIT_CONFIG_GLOBAL": home + "/.gitconfig"]
-        }
+        let gitAccess = GitAccess(
+            home: home,
+            keyComment: "drakkar-host@test",
+            runner: TestProcesses(),
+            variables: { ["HOME": home, "GIT_CONFIG_GLOBAL": home + "/.gitconfig"] },
+            hostEnvironment: [:],
+            log: InProcessHost.systemPlatform.log
+        )
         engine = HostEngine(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
             platform: InProcessHost.systemPlatform,
@@ -57,6 +62,21 @@ struct GitAccessTests {
         try FileManager.default.removeItem(atPath: file + ".pub")
         let derived = try await access.status().key?.publicKey.split(separator: " ").prefix(2)
         #expect(derived == key.publicKey.split(separator: " ").prefix(2))
+    }
+
+    @Test func keyThatTakesAPassphraseStaysTheUsersAndIsNoKeyOfTheHosts() async throws {
+        let folder = home.appending(path: ".ssh", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: "id_ed25519").path(percentEncoded: false)
+        let made = try await TestProcesses().run(
+            ProcessRequest(executable: "ssh-keygen", arguments: ["-q", "-t", "ed25519", "-N", "secret", "-f", file])
+        )
+        #expect(made.status == 0)
+        try FileManager.default.removeItem(atPath: file + ".pub")
+        let before = try Data(contentsOf: URL(filePath: file))
+        #expect(try await access.status().key == nil)
+        await #expect(throws: HostError.refused(.keyWithPassphrase)) { try await access.createKey() }
+        #expect(try Data(contentsOf: URL(filePath: file)) == before)
     }
 
     @Test func identityFillsOnlyWhatTheGlobalConfigLacks() async throws {
