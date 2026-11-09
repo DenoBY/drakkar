@@ -22,7 +22,7 @@ package final class UpdateStore {
     package private(set) var behind = 0
     /// Commits of the branch the upstream lacks.
     package private(set) var ahead = 0
-    /// Files with uncommitted changes; they are stashed for the update and put back.
+    /// Changed tracked files, stashed for the update and put back; untracked ones stay put and do not count.
     package private(set) var uncommitted = 0
     package var mode: UpdateMode
     /// Why the update cannot run, or why it failed.
@@ -66,7 +66,7 @@ package final class UpdateStore {
             upstream = status.existingUpstream
             behind = status.behind
             ahead = status.ahead
-            uncommitted = Set(status.changes.map(\.path)).count
+            uncommitted = status.stashablePaths.count
             if status.branch == nil, let rebased = operation?.branch {
                 // A rebase runs on a detached HEAD; the branch it rebases is the one the window is about.
                 try await readCounts(of: rebased)

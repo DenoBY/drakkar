@@ -109,7 +109,7 @@ package final class PushStore {
     package var updateMode: UpdateMode
     /// Overwrites the remote branch, after an amend of a pushed commit.
     package let force: Bool
-    /// Changed files in the copy, stashed around an update after a rejected push.
+    /// Changed tracked files in the copy, stashed around an update after a rejected push; untracked ones stay.
     package private(set) var uncommittedCount = 0
     /// Why the window cannot push, or why the last try failed.
     package private(set) var error: String?
@@ -228,7 +228,7 @@ package final class PushStore {
                 return
             }
             self.branch = branch
-            uncommittedCount = status.changes.count
+            uncommittedCount = status.stashablePaths.count
             // Without a name every author is shown; failing to read it does not stop Push.
             userName = (try? await details.userName(in: root)) ?? nil
             // A gone upstream has nothing to compare with: the branch goes out as one without.

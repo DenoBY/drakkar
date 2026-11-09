@@ -623,8 +623,7 @@ package struct CLIGitClient: GitClient {
         if try await isMerging(in: repository) { throw GitError.mergeInProgress }
         if try await isRebasing(in: repository) { throw GitError.rebaseInProgress }
         let status = try await status(in: repository)
-        // `--autostash` stashes tracked changes only; untracked files stay where they are.
-        let hasStashable = status.changes.contains { $0.kind != .untracked }
+        let hasStashable = !status.stashablePaths.isEmpty
         let stashBefore = try await stashTop(in: repository)
         let modeFlag = mode == .rebase ? "--rebase" : "--no-rebase"
         // A branch without an upstream names what to bring in: plain `git pull` has nothing to go by.

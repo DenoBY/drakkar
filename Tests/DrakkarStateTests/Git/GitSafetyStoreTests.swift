@@ -430,6 +430,30 @@ struct GitSafetyStoreTests {
         #expect(try await pushed.disk.git("rev-parse", "origin/main", in: pushed.repo) == head)
     }
 
+    @Test("Untracked files alone are no uncommitted changes to stash: Update counts none and moves the branch")
+    func updateWithUntrackedOnly() async throws {
+        let pushed = try await Pushed()
+        try await pushed.theyPush("shared.txt", "theirs\n")
+        try pushed.disk.write("deploy/.env.dev", "local\n", in: pushed.repo)
+        try pushed.disk.write("logs/access.log", "line\n", in: pushed.repo)
+
+        let store = UpdateStore(project: pushed.project, details: pushed.disk.client)
+        await store.load()
+        #expect(store.behind == 1)
+        #expect(store.uncommitted == 0)
+        let report = await store.update()
+        #expect(report?.title == "Updated main: 1 commit, 1 file")
+        #expect(report?.keptStash == nil)
+        #expect(store.error == nil)
+        let head = try await pushed.disk.git("rev-parse", "HEAD", in: pushed.repo)
+        #expect(try await pushed.disk.git("rev-parse", "origin/main", in: pushed.repo) == head)
+        await #expect(throws: GitError.self) {
+            try await pushed.disk.git("rev-parse", "--verify", "--quiet", "refs/stash", in: pushed.repo)
+        }
+        let untracked = try await pushed.disk.git("status", "--porcelain", "-uall", in: pushed.repo)
+        #expect(untracked.split(separator: "\n").count == 2)
+    }
+
     @Test("An update that conflicts is undone and says so")
     func conflictingUpdateIsUndone() async throws {
         let pushed = try await Pushed()
