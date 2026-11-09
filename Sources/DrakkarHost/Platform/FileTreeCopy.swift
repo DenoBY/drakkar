@@ -150,10 +150,11 @@ package enum FileTreeCopy {
         }
 
         private func copyFile(_ source: String, to destination: String, info: stat) -> Int32? {
-            let input = open(source, O_RDONLY)
+            // No link followed: the walk saw a file here; one swapped for a link since is not copied through it.
+            let input = open(source, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
             guard input >= 0 else { return errno }
             defer { close(input) }
-            let output = open(destination, O_WRONLY | O_CREAT | O_EXCL, info.st_mode & 0o7777)
+            let output = open(destination, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, info.st_mode & 0o7777)
             guard output >= 0 else { return errno }
             if let error = contents(input, output) {
                 close(output)
