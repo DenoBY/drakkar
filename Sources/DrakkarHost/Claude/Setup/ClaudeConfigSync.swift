@@ -1,0 +1,151 @@
+import DrakkarModel
+import DrakkarProtocol
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
+#endif
+
+/// Takes the Mac's instructions and settings of Claude Code into the agents' `CLAUDE_CONFIG_DIR` on a server.
+///
+/// It touches only what the client sent: a file of the instructions the server's Claude Code or user made stays,
+/// as does a key of `settings.json` the Mac never carried. One sync at a time.
+package actor ClaudeConfigSync {
+    private let folders: ClaudeSetupFolders
+
+    package init(folders: ClaudeSetupFolders) {
+        self.folders = folders
+    }
+
+    /// The instructions the client sent before, path → SHA-256.
+    package func instructions() -> [String: String] {
+        guard let data = try? StoredFile.read(folders.instructionsList),
+            let list = try? JSONDecoder().decode([String: String].self, from: data)
+        else { return [:] }
+        return list
+    }
+
+    /// Makes the instructions the client's `files`.
+    ///
+    /// - Throws: `ClaudeSetupFailure.diskFailed` when the list of what was sent cannot be kept; a file that could
+    ///   not be written is missing in the result, and sent again.
+    package func syncInstructions(_ files: [ClaudeInstructionFile]) throws(ClaudeSetupFailure) -> ClaudeInstructionsSyncResult {
+        let before = instructions()
+        var after: [String: String] = [:]
+        var result = ClaudeInstructionsSyncResult(written: 0, removed: 0, missing: [], refused: [])
+        for file in files {
+            guard ClaudeInstructions.holds(file.path) else {
+                result.refused.append(file.path)
+                continue
+            }
+            let target = folders.config.appending(path: file.path, directoryHint: .notDirectory)
+            guard let content = file.content else {
+                // Without content: the host keeps its bytes only while they are the ones the client means.
+                if before[file.path] == file.sha256, Self.sha256(of: target) == file.sha256 {
+                    after[file.path] = file.sha256
+                } else {
+                    result.missing.append(file.path)
+                }
+                continue
+            }
+            guard SHA256Digest.hex(of: content) == file.sha256.lowercased(), !Self.linksOut(file.path, in: folders.config)
+            else {
+                result.missing.append(file.path)
+                continue
+            }
+            do {
+                try StoredFile.write(content, to: target, mode: file.executable ? 0o700 : 0o600)
+                after[file.path] = file.sha256
+                result.written += 1
+            } catch {
+                result.missing.append(file.path)
+            }
+        }
+        for path in before.keys where after[path] == nil && !result.missing.contains(path) {
+            let target = folders.config.appending(path: path, directoryHint: .notDirectory)
+            guard !Self.linksOut(path, in: folders.config) else { continue }
+            if (try? StoredFile.remove(target)) != nil { result.removed += 1 }
+            Self.removeEmptyFolders(above: target, upTo: folders.config)
+        }
+        // A file missing now keeps its line: the client sends it again, and the host still knows it was its own.
+        for path in result.missing where before[path] != nil { after[path] = before[path] }
+        do {
+            try StoredFile.write(try StoredFile.encode(after), to: folders.instructionsList)
+        } catch {
+            throw .diskFailed("\(error)")
+        }
+        return result
+    }
+
+    /// Takes what of the Mac's `settings.json` a server takes into the agents' own.
+    ///
+    /// - Parameter mac: The Mac's file, a JSON object.
+    /// - Throws: `ClaudeSetupFailure.diskFailed` when the file cannot be written; `claudeFailed` when the agents'
+    ///   file is not a JSON object, which is left as it is.
+    package func syncSettings(_ mac: JSONValue) throws(ClaudeSetupFailure) -> ClaudeSettingsSyncResult {
+        let carried = ClaudeSettingsTransfer.carried(from: mac.objectValue ?? [:])
+        let server: [String: JSONValue]
+        do {
+            server = try settings()
+        } catch {
+            throw .claudeFailed("The settings.json of the agents does not read as JSON.")
+        }
+        let before = (try? StoredFile.read(folders.carriedSettings))
+            .flatMap { $0 }
+            .flatMap { try? JSONDecoder().decode(Set<String>.self, from: $0) } ?? []
+        let merged = ClaudeSettingsTransfer.merged(server, carrying: carried.settings, carriedBefore: before)
+        do {
+            try StoredFile.write(try StoredFile.encode(JSONValue.object(merged)), to: folders.settings)
+            try StoredFile.write(try StoredFile.encode(Set(carried.settings.keys).sorted()), to: folders.carriedSettings)
+        } catch {
+            throw .diskFailed("\(error)")
+        }
+        return ClaudeSettingsSyncResult(skipped: carried.skipped)
+    }
+
+    /// The agents' `settings.json`, empty when there is none.
+    ///
+    /// - Throws: When it is there and not a JSON object.
+    package nonisolated func settings() throws -> [String: JSONValue] {
+        guard let data = try StoredFile.read(folders.settings) else { return [:] }
+        guard case .object(let object) = try JSONDecoder().decode(JSONValue.self, from: data) else {
+            throw StoredFile.Failure(reason: "not a JSON object")
+        }
+        return object
+    }
+
+    private static func sha256(of file: URL) -> String? {
+        guard let data = try? StoredFile.read(file) else { return nil }
+        return SHA256Digest.hex(of: data)
+    }
+
+    /// Whether a folder on the way to `path` is a link: a write through it would land outside the folder.
+    private static func linksOut(_ path: String, in root: URL) -> Bool {
+        var folder = root
+        for part in path.split(separator: "/").dropLast() {
+            folder = folder.appending(path: String(part), directoryHint: .isDirectory)
+            var status = stat()
+            if lstat(folder.path(percentEncoded: false), &status) == 0, (status.st_mode & S_IFMT) == S_IFLNK {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Removes the folders above `file` left empty, up to `root`.
+    private static func removeEmptyFolders(above file: URL, upTo root: URL) {
+        var folder = file.deletingLastPathComponent()
+        let top = root.path(percentEncoded: false)
+        while folder.path(percentEncoded: false).count > top.count, rmdir(folder.path(percentEncoded: false)) == 0 {
+            folder = folder.deletingLastPathComponent()
+        }
+    }
+}

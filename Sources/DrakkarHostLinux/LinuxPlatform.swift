@@ -36,6 +36,10 @@ package struct LinuxPlatform: HostPlatform {
         ProcessStartTime.of(pid)
     }
 
+    package func runningPrograms() -> Set<String>? {
+        Set(VersionCleanup.runningPrograms())
+    }
+
     /// The platform with the terminals of the daemon's sessions.
     func with(terminals: any HostTerminals) -> LinuxPlatform {
         var platform = self

@@ -115,7 +115,7 @@ enum VersionCleanup {
     }
 
     /// The programs of the processes this user may look at: other users' `exe` links do not read.
-    private static func runningPrograms() -> [String] {
+    static func runningPrograms() -> [String] {
         POSIX.names(in: "/proc").compactMap { name -> String? in
             guard Int32(name) != nil, let program = POSIX.readLink("/proc/\(name)/exe") else { return nil }
             // A program replaced or removed since it started reads with this mark; it is still in its folder.

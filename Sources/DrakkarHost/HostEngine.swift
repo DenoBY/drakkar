@@ -56,6 +56,8 @@ package actor HostEngine {
     ///   - storage: Where it keeps the backlogs, Review's notes and the projects' preferences, and the index of
     ///     the sessions.
     ///   - claude: The folder of Claude Code whose sessions it reads.
+    ///   - claudeSetup: The Claude Code the host installs and signs in for its agents, which `claude.*` serves; `nil`
+    ///     where the agents run the user's own, as on a Mac.
     ///   - daemon: The daemon the engine runs in, `nil` inside the app.
     ///   - configuration: The timings of its connections.
     package init(
@@ -63,6 +65,7 @@ package actor HostEngine {
         platform: any HostPlatform,
         storage: HostStorage,
         claude: ClaudeFolders,
+        claudeSetup: ClaudeSetup? = nil,
         daemon: (any HostDaemonControl)? = nil,
         configuration: FrameConnection.Configuration = FrameConnection.Configuration()
     ) {
@@ -73,7 +76,7 @@ package actor HostEngine {
         self.configuration = configuration
         let git = CLIGitClient(runner: platform.processes, trash: { try platform.trash($0) }, log: platform.log)
         let files = DiskFiles(runner: platform.processes, trash: { try platform.trash($0) })
-        let services: [any CallService] = [
+        var services: [any CallService] = [
             GitService(git: git),
             FilesService(files: files, watcher: platform.watcher, watches: Watches()),
             SearchService(files: files),
@@ -107,6 +110,7 @@ package actor HostEngine {
                 watcher: platform.watcher
             ),
         ]
+        if let claudeSetup { services.append(ClaudeService(setup: claudeSetup, watches: Watches())) }
         self.services = Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })
     }
 

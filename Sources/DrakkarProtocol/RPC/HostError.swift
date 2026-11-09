@@ -35,6 +35,8 @@ package enum HostError: Error, Hashable, Sendable {
     case rollback(BlockRollbackError)
     /// Reading or renaming a session failed on the host, as `SessionStoreError` tells.
     case sessions(SessionStoreError)
+    /// Installing, setting up or signing in the host's Claude Code failed, as `ClaudeSetupFailure` tells.
+    case claude(ClaudeSetupFailure)
 
     /// The kind on the wire.
     package var kind: String {
@@ -54,6 +56,7 @@ package enum HostError: Error, Hashable, Sendable {
         case .files: "files"
         case .rollback: "rollback"
         case .sessions: "sessions"
+        case .claude: "claude"
         }
     }
 
@@ -75,13 +78,14 @@ package enum HostError: Error, Hashable, Sendable {
         case .files: -32012
         case .rollback: -32013
         case .sessions: -32014
+        case .claude: -32015
         }
     }
 }
 
 extension HostError: Codable {
     private enum CodingKeys: String, CodingKey {
-        case kind, reason, git, files, rollback, sessions
+        case kind, reason, git, files, rollback, sessions, claude
     }
 
     package init(from decoder: any Decoder) throws {
@@ -94,6 +98,7 @@ extension HostError: Codable {
         case "files": self = .files(try container.decode(ProjectFilesError.self, forKey: .files))
         case "rollback": self = .rollback(try container.decode(BlockRollbackError.self, forKey: .rollback))
         case "sessions": self = .sessions(try container.decode(SessionStoreError.self, forKey: .sessions))
+        case "claude": self = .claude(try container.decode(ClaudeSetupFailure.self, forKey: .claude))
         default:
             guard let error = Self.withoutFields.first(where: { $0.kind == kind }) else {
                 throw DecodingError.dataCorruptedError(forKey: .kind, in: container, debugDescription: "kind \(kind)")
@@ -117,6 +122,7 @@ extension HostError: Codable {
         case .files(let error): try container.encode(error, forKey: .files)
         case .rollback(let error): try container.encode(error, forKey: .rollback)
         case .sessions(let error): try container.encode(error, forKey: .sessions)
+        case .claude(let failure): try container.encode(failure, forKey: .claude)
         default: break
         }
     }

@@ -72,7 +72,8 @@ enum HostKind: Hashable, Sendable, CustomStringConvertible {
         case .linuxStdio(let name):
             let home = FreshHome(on: try LinuxMachines.require(name))
             let host = FreshLinuxHost(home: home, hostId: HostID(rawValue: UUID().uuidString.lowercased()))
-            let claude = URL(filePath: home.path + "/.claude", directoryHint: .isDirectory)
+            // The agents' Claude Code on a server: the host's own, apart from the user's `~/.claude`.
+            let claude = URL(filePath: home.hostFolder + "/claude/config", directoryHint: .isDirectory)
             do {
                 try await host.keepHostId()
                 try await host.disk.makeFolders(claude)

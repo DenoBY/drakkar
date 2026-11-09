@@ -86,20 +86,35 @@ enum DrakkarHostCommand {
         storage: HostStorage,
         daemon: any HostDaemonControl
     ) -> HostEngine {
-        HostEngine(
+        let setup = claudeSetup(platform: platform)
+        // Claude Code's own updater is off for the agents: the host keeps its versions current itself.
+        Task { await setup.installer.keepCurrent(every: claudeUpdateInterval) }
+        return HostEngine(
             identity: HostEngine.Identity(hostId: hostId, build: hostBuild),
             platform: platform,
             storage: storage,
-            claude: claudeFolders,
+            claude: setup.folders.claudeFolders,
+            claudeSetup: setup,
             daemon: daemon
         )
     }
 
-    /// The server's folder of Claude Code, found as Claude Code finds it.
-    private static var claudeFolders: ClaudeFolders {
+    /// How often the host looks for a newer Claude Code.
+    private static let claudeUpdateInterval: Duration = .seconds(6 * 60 * 60)
+
+    /// The Claude Code the host installs and signs in for its agents, in `~/.drakkar-host/claude`: the agents'
+    /// `CLAUDE_CONFIG_DIR` is its `config/`, apart from the user's own `~/.claude`.
+    private static func claudeSetup(platform: LinuxPlatform) -> ClaudeSetup {
         let environment = ProcessInfo.processInfo.environment
-        let home = (try? HostFolder.ofCurrentUser().home) ?? environment["HOME"] ?? "/"
-        return ClaudeFolders(environment: environment, home: home)
+        let folder = try? HostFolder.ofCurrentUser()
+        let home = folder?.home ?? environment["HOME"] ?? "/"
+        let root = folder?.path ?? home + "/.drakkar-host"
+        let folders = ClaudeSetupFolders(
+            root: URL(filePath: root + "/claude", directoryHint: .isDirectory),
+            secrets: URL(filePath: root + "/secrets", directoryHint: .isDirectory),
+            home: home
+        )
+        return ClaudeSetup(folders: folders, platform: platform, hostEnvironment: environment)
     }
 
     /// The options of `daemon`, `nil` for an unknown one.

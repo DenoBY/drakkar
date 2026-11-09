@@ -40,6 +40,9 @@ package protocol HostPlatform: Sendable {
     ///
     /// - Parameter realPath: A path with every link resolved.
     func folderName(ofRealPath realPath: String) -> String
+    /// The programs the user's processes run, by path, `nil` when the machine does not tell: a program that may
+    /// still run is not removed.
+    func runningPrograms() -> Set<String>?
 }
 
 extension HostPlatform {
@@ -54,6 +57,8 @@ extension HostPlatform {
 
     /// Knows no start of a process.
     package func processStart(of pid: Int32) -> ProcessStart { .unknown }
+    /// Does not tell what runs.
+    package func runningPrograms() -> Set<String>? { nil }
 }
 
 /// When a process started, as the machine tells it.
