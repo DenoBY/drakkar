@@ -16,7 +16,7 @@ import Logging
 
 /// The engine's platform on Linux.
 ///
-/// It does not follow folders (`files.watch`) or keep a trash yet: both are refused.
+/// It does not follow folders (`files.watch`) yet: it is refused.
 package struct LinuxPlatform: HostPlatform {
     package let system: HostSystem
     package let log: any HostLog
@@ -26,9 +26,11 @@ package struct LinuxPlatform: HostPlatform {
     package let watcher: (any FolderWatcher)? = nil
     /// The daemon's sessions; a process that runs none refuses terminals.
     package private(set) var terminals: any HostTerminals = NoTerminals()
+    private let freedesktopTrash = FreedesktopTrash()
 
+    /// Moves the item to the user's trash, as the file managers of Linux do: the home's, or its volume's.
     package func trash(_ item: URL) throws {
-        throw HostError.refused(.notOnThisMachine)
+        try freedesktopTrash.trash(item.path(percentEncoded: false))
     }
 
     package func processStart(of pid: Int32) -> ProcessStart {
