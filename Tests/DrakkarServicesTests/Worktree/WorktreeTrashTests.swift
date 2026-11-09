@@ -437,6 +437,22 @@ struct WorktreeTrashTests {
         #expect(!Self.exists(record.recordFile))
     }
 
+    @Test("Undo of an entry a purge holds leaves it in the trash, and brings it back once the purge let go")
+    func lockedEntryNotRestored() async throws {
+        let fixture = try await Fixture()
+        let workspace = try await fixture.create()
+        let result = await fixture.remove([.remove(workspace.path, force: .none)])
+        let record = try #require(result.trashed.first)
+        let lock = try #require(WorktreeTrash.lock(record))
+        let failures = await fixture.manager.restore(result.trashed)
+        WorktreeTrash.release(lock)
+        #expect(failures.map(\.reason) == ["A purge is erasing it."])
+        #expect(Self.exists(record.trashedFolder) && !Self.exists(workspace.path))
+
+        #expect(await fixture.manager.restore(result.trashed).isEmpty)
+        #expect(Self.exists(workspace.path))
+    }
+
     @Test("A purge of an entry another purge holds does nothing")
     func lockedEntrySkipped() async throws {
         var fixture = try await Fixture()

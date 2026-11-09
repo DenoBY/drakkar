@@ -126,6 +126,8 @@ extension DiskWorkspaceMaker {
 
     // MARK: - Undo and purge
 
+    /// Brings trashed worktrees back, each under its entry's lock: an Undo and a purge, of this client or another,
+    /// never work on one entry at once.
     package func restore(_ trashed: [TrashedWorktree]) async -> [RestoreFailure] {
         var failures: [RestoreFailure] = []
         // Parents first: a copy that lived inside a workspace goes back into its folder. The fewer
@@ -143,7 +145,12 @@ extension DiskWorkspaceMaker {
                 failures.append(RestoreFailure(record: record, reason: "Its workspace stays in the trash."))
                 continue
             }
+            guard let lock = WorktreeTrash.lock(record) else {
+                failures.append(RestoreFailure(record: record, reason: "A purge is erasing it."))
+                continue
+            }
             do throws(WorktreeTrashError) {
+                defer { WorktreeTrash.release(lock) }
                 try trash.takeBack(record, log: platform.log)
             } catch {
                 failures.append(RestoreFailure(record: record, reason: error.message))
