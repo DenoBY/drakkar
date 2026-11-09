@@ -27,6 +27,8 @@ enum WorkspaceScenario {
             "Sources/DrakkarState/Agents/AgentLaunchers.swift",
             "Sources/DrakkarState/App/ProjectPicker.swift",
             "Sources/DrakkarModel/Worktrees/",
+            // A new workspace waits for the host's worktree add to its end.
+            "Sources/DrakkarModel/Process/ChangeToItsEnd.swift",
             "Sources/DrakkarTerminal/",
             "Sources/DrakkarUI/Welcome/",
             "Sources/DrakkarState/App/WelcomeStore.swift",
