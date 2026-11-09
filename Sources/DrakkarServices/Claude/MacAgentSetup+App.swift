@@ -4,7 +4,7 @@ import Foundation
 
 extension MacAgentSetup {
     /// This Mac's: the status line's mode in Drakkar's `settings.json` (Settings › Agents › STATUS LINE), the shim
-    /// in `shim`'s shells.
+    /// in the shells of `shim`.
     ///
     /// - Parameters:
     ///   - shim: The shell integration to write the `claude` shim into; `nil` writes none.

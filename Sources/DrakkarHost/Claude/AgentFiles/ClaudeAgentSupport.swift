@@ -33,7 +33,7 @@ package enum ClaudeAgentSupport {
 
         /// The status line.
         package var statusLine: StatusLine
-        /// Drakkar's tools and the reports of workspaces: the MCP config, `Stop`'s wait for reports,
+        /// Drakkar's tools and the reports of workspaces: the MCP config, the wait of `Stop` for reports,
         /// `worktree.baseRef`, the rule for the tools, and the settings of a clean start.
         package var tools: Bool
         /// The worktree hooks, which read their input with `/usr/bin/plutil`.

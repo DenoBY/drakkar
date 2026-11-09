@@ -14,7 +14,7 @@ enum MacAgentFiles {
         return StatusLineScript.ModeSetting(file: setup.modeFile, key: setup.modeKey)
     }
 
-    /// Writes the files of this Mac's profile into `folder`, the shim into `shim`'s shells.
+    /// Writes the files of this Mac's profile into `folder`, the shim into the shells of `shim`.
     static func write(
         for endpoint: HookEndpoint,
         in folder: AppSupportFolder,

@@ -30,7 +30,8 @@ final class AgentPlacements {
                 do {
                     switch call {
                     case .place(let placement): _ = try await client.call(.agentPlace, placement)
-                    case .forget(let agentID): _ = try await client.call(.agentForget, AgentForgetParams(agentID: agentID))
+                    case .forget(let agentID):
+                        _ = try await client.call(.agentForget, AgentForgetParams(agentID: agentID))
                     }
                 } catch {
                     Self.log.error("The host did not take a pane's placement: \(String(describing: error))")
@@ -81,7 +82,8 @@ extension AppStore {
                 return tab.orderedPanes.map { AgentPlacement(agentID: $0.agentID, workspace: workspace) }
             }
         }
-        agentPlacements.update(inProjects + panesOutsideTabs.map { AgentPlacement(agentID: $0.agentID, workspace: nil) })
+        let outside = panesOutsideTabs.map { AgentPlacement(agentID: $0.agentID, workspace: nil) }
+        agentPlacements.update(inProjects + outside)
     }
 
     /// Where the agent of `pane` works: its tab's workspace, none outside a project.

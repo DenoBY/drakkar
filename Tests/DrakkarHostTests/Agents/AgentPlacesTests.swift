@@ -8,7 +8,11 @@ import Testing
 @Suite("The workspace of each agent pane, as the host's clients placed it")
 struct AgentPlacesTests {
     private static let session = "5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10"
-    private static let workspace = AgentWorkspace(project: "/p", folder: "/p-ws/ws-1", id: "6D3B7C1E-0000-4000-8000-000000000001")
+    private static let workspace = AgentWorkspace(
+        project: "/p",
+        folder: "/p-ws/ws-1",
+        id: "6D3B7C1E-0000-4000-8000-000000000001"
+    )
 
     private static func hook(_ name: String) -> [UInt8] {
         Array(#"{"session_id":"\#(session)","cwd":"/elsewhere","hook_event_name":"\#(name)"}"#.utf8)
@@ -98,9 +102,11 @@ struct AgentPlacesTests {
 
     @Test("A params of an older client, without a placement, still decode")
     func olderParams() throws {
-        let json = Array(
-            #"{"agent":"claude","sessionID":"s","cwd":"/p","command":["c"],"commandLine":"c","environment":{},"#.utf8
-        ) + Array(#""size":{"cols":80,"rows":24}}"#.utf8)
+        let json =
+            Array(
+                #"{"agent":"claude","sessionID":"s","cwd":"/p","command":["c"],"commandLine":"c","environment":{},"#
+                    .utf8
+            ) + Array(#""size":{"cols":80,"rows":24}}"#.utf8)
         let params = try JSONDecoder().decode(AgentStartParams.self, from: Data(json))
         #expect(params.placement == nil)
     }

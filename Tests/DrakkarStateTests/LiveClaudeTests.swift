@@ -250,7 +250,8 @@ struct LiveClaudeTests {
             parent: parent,
             agent: pane.agentID,
             support: support,
-            settingsFile: try ClaudeAgentSupport.write(for: endpoint.address, profile: liveProfile, in: folder.url).settings,
+            settingsFile: try ClaudeAgentSupport.write(for: endpoint.address, profile: liveProfile, in: folder.url)
+                .settings,
             mcpFile: try MCPConfig.write(for: endpoint.address, in: folder.url)
         )
     }
@@ -1312,7 +1313,8 @@ struct LiveClaudeTests {
             parent: model,
             agent: pane.agentID,
             support: support,
-            settingsFile: try ClaudeAgentSupport.write(for: endpoint.address, profile: liveProfile, in: folder.url).settings,
+            settingsFile: try ClaudeAgentSupport.write(for: endpoint.address, profile: liveProfile, in: folder.url)
+                .settings,
             mcpFile: try MCPConfig.write(for: endpoint.address, in: folder.url)
         )
         return (fixture, tab)

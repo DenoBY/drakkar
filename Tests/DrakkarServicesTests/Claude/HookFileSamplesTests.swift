@@ -52,7 +52,8 @@ struct HookFileSamplesTests {
         let statusLine = StatusLineScript.path(in: temp.url)
         func text(_ file: URL) throws -> String { try String(contentsOf: file, encoding: .utf8) }
         func mode(_ file: URL) throws -> Int? {
-            try FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))[.posixPermissions] as? Int
+            try FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))[.posixPermissions]
+                as? Int
         }
         #expect(try text(statusLine) == HookFileSamples.statusLine)
         #expect(try text(scripts.create) == HookFileSamples.worktreeCreate)
