@@ -5,6 +5,8 @@ import DrakkarProtocol
 struct AgentService: CallService {
     let terminals: any HostTerminals
     let places: AgentPlaces
+    /// Told the pane of each `agent.forget`, whose agent no longer keeps the machine awake.
+    let forgotten: AsyncStream<String>.Continuation
 
     var group: String { "agent" }
 
@@ -19,7 +21,9 @@ struct AgentService: CallService {
             places.place(try call.params(AgentPlacement.self))
             return .value(Empty())
         case RPCMethod.agentForget.name:
-            places.forget(try call.params(AgentForgetParams.self).agentID)
+            let agentID = try call.params(AgentForgetParams.self).agentID
+            places.forget(agentID)
+            forgotten.yield(agentID)
             return .value(Empty())
         default:
             throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: call.method)

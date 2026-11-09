@@ -101,6 +101,26 @@ struct AwakeTests {
         #expect(await engine.awakeStatus.agents == 0)
     }
 
+    @Test("An agent whose pane a client forgets, as when the pane closed, no longer holds the Mac")
+    func forgottenPane() async throws {
+        let hold = RecordingSleepHold()
+        let engine = engine(hold)
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: engine.identity.build,
+                client: ClientInfo(kind: .mac, id: "awake", name: "Awake"),
+                requiresExactBuild: true
+            )
+        )
+        _ = try await client.connect(over: await engine.connectInMemory())
+        await hook(engine, "UserPromptSubmit", agent: "pane-1", session: first)
+        #expect(hold.isHeld)
+        _ = try await client.call(.agentForget, AgentForgetParams(agentID: "pane-1"))
+        #expect(await eventually { !hold.isHeld })
+        #expect(await engine.awakeStatus.agents == 0)
+        await client.disconnect()
+    }
+
     @Test("Two agents hold the Mac until the last one ends; one waiting for the user does not")
     func twoAgents() async {
         let hold = RecordingSleepHold()

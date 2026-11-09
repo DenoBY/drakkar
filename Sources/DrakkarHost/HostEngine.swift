@@ -130,6 +130,7 @@ package actor HostEngine {
             log: platform.log
         )
         let (listNews, toldNews) = AsyncStream.makeStream(of: WorkspaceLists.News.self)
+        let (forgottenPanes, forgotten) = AsyncStream.makeStream(of: String.self)
         let lists = WorkspaceLists(
             inventory: inventory,
             git: git,
@@ -169,7 +170,7 @@ package actor HostEngine {
             FilesService(files: files, watcher: platform.watcher, watches: Watches()),
             SearchService(files: files),
             TerminalService(terminals: platform.terminals, attachments: Attachments(), places: places),
-            AgentService(terminals: platform.terminals, places: places),
+            AgentService(terminals: platform.terminals, places: places, forgotten: forgotten),
             ReviewService(
                 rollbacker: BlockRollbacker(git: git, files: files),
                 notes: ReviewNotesService(
@@ -221,6 +222,11 @@ package actor HostEngine {
         Task { [weak self] in
             for await news in listNews {
                 await self?.publish(news)
+            }
+        }
+        Task { [weak self] in
+            for await agentID in forgottenPanes {
+                self?.queueForget(agent: agentID)
             }
         }
     }
@@ -575,6 +581,12 @@ package actor HostEngine {
     /// Queues forgetting the session `session` after every request queued before (``forgetAgentSession(_:)``).
     package nonisolated func queueForget(session: String) {
         _ = hookOrder.enqueue { await self.forgetAgentSession(session) }
+    }
+
+    /// Queues forgetting the agent of the pane `agentID`, which closed, after every request queued before
+    /// (``agentGone(_:)``): it no longer keeps the machine awake.
+    nonisolated func queueForget(agent agentID: String) {
+        _ = hookOrder.enqueue { await self.agentGone(agentID) }
     }
 
     /// Fills the agent's copy `request` names within `deadline`.
