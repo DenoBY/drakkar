@@ -602,9 +602,14 @@ package actor ClaudeSessions: SessionStore {
             let updates = Task {
                 continuation.yield(await self.liveSessions())
                 let home = self.home
+                var waited = false
                 while !Task.isCancelled {
                     if Self.existingFolder(folder) != nil {
-                        for await batch in watcher.changes(under: folder, latency: Self.watchLatency) {
+                        let changes = watcher.changes(under: folder, latency: Self.watchLatency)
+                        // A registry file written between the folder's appearing and its watch is told by no event:
+                        // the registry is read again once the watch is on.
+                        if waited { continuation.yield(await self.liveSessions()) }
+                        for await batch in changes {
                             guard batch.contains(where: { Self.touchesRegistry($0, folder: folder) }) else { continue }
                             continuation.yield(await self.liveSessions())
                         }
@@ -622,7 +627,7 @@ package actor ClaudeSessions: SessionStore {
                         break
                     }
                     guard appeared else { break }
-                    continuation.yield(await self.liveSessions())
+                    waited = true
                 }
                 continuation.finish()
             }
