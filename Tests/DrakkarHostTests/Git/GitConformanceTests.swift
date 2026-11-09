@@ -159,7 +159,7 @@ extension HostSuites.HostConformanceTests {
         }
         let answers = try await [first, second]
         #expect(answers[0] == answers[1])
-        #expect(String(decoding: try await fixture.disk.read(runs), as: UTF8.self) == "run\n")
+        #expect(String(bytes: try await fixture.disk.read(runs), encoding: .utf8) == "run\n")
         #expect(try await git.log(LogQuery(), in: fixture.repository).map(\.subject) == ["Once", "First"])
     }
 

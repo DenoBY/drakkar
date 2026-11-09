@@ -48,28 +48,12 @@ package actor ClaudeConfigSync {
                 result.refused.append(file.path)
                 continue
             }
-            let target = folders.config.appending(path: file.path, directoryHint: .notDirectory)
-            guard let content = file.content else {
-                // Without content: the host keeps its bytes only while they are the ones the client means.
-                if before[file.path] == file.sha256, Self.sha256(of: target) == file.sha256 {
-                    after[file.path] = file.sha256
-                } else {
-                    result.missing.append(file.path)
-                }
-                continue
-            }
-            guard SHA256Digest.hex(of: content) == file.sha256.lowercased(),
-                !Self.linksOut(file.path, in: folders.config)
-            else {
-                result.missing.append(file.path)
-                continue
-            }
-            do {
-                try StoredFile.write(content, to: target, mode: file.executable ? 0o700 : 0o600)
+            switch take(file, listed: before[file.path]) {
+            case .kept: after[file.path] = file.sha256
+            case .written:
                 after[file.path] = file.sha256
                 result.written += 1
-            } catch {
-                result.missing.append(file.path)
+            case .missing: result.missing.append(file.path)
             }
         }
         for path in before.keys where after[path] == nil && !result.missing.contains(path) {
@@ -86,6 +70,31 @@ package actor ClaudeConfigSync {
             throw .diskFailed("\(error)")
         }
         return result
+    }
+
+    /// What became of one file the client sent.
+    private enum Taken { case kept, written, missing }
+
+    /// Writes `file`, or keeps the host's copy when it came without content.
+    ///
+    /// - Parameters:
+    ///   - file: The file, its path one of the instructions'.
+    ///   - listed: The hash the host listed for its path the last time.
+    /// - Returns: What became of it.
+    private func take(_ file: ClaudeInstructionFile, listed: String?) -> Taken {
+        let target = folders.config.appending(path: file.path, directoryHint: .notDirectory)
+        guard let content = file.content else {
+            // Without content: the host keeps its bytes only while they are the ones the client means.
+            return listed == file.sha256 && Self.sha256(of: target) == file.sha256 ? .kept : .missing
+        }
+        guard SHA256Digest.hex(of: content) == file.sha256.lowercased(), !Self.linksOut(file.path, in: folders.config)
+        else { return .missing }
+        do {
+            try StoredFile.write(content, to: target, mode: file.executable ? 0o700 : 0o600)
+            return .written
+        } catch {
+            return .missing
+        }
     }
 
     /// Takes what of the Mac's `settings.json` a server takes into the agents' own.

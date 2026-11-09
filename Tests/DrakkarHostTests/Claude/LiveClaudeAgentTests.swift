@@ -31,7 +31,7 @@ struct LiveClaudeAgentTests {
         try process.run()
         let data = output.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()
-        return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+        return (process.terminationStatus, String(bytes: data, encoding: .utf8) ?? "")
     }
 
     @Test("A turn's hooks are events on agents, its status line usage, and its session lists and reads")

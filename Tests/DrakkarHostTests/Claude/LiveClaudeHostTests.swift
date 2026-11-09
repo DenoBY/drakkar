@@ -80,39 +80,46 @@ struct LiveClaudeHostTests {
         #expect(again.written == 0 && again.missing.isEmpty && again.removed == 0)
         #expect(try await setup.instructions().files.count == files.count)
 
-        if environment["DRAKKAR_LIVE_CLAUDE_INSTALL"] == "1" {
-            var last: ClaudeInstallLine?
-            var progress = 0
-            for await line in setup.install(nil) {
-                if case .downloading = line { progress += 1 }
-                last = line
-            }
-            print("live: install ended with \(String(describing: last)) after \(progress) progress lines")
-            guard case .installed = last else {
-                Issue.record("Not installed: \(String(describing: last))")
-                return
-            }
-        }
+        if environment["DRAKKAR_LIVE_CLAUDE_INSTALL"] == "1", await !install(with: setup) { return }
         let status = try await setup.status()
         print("live: installed \(status.installed)")
         guard !status.installed.isEmpty else { return }
         let auth = try await setup.authStatus()
         print("live: auth \(auth.method) signedIn \(auth.signedIn) expires \(String(describing: auth.expiresAt))")
-        if auth.method == .none {
-            let login = setup.login()
-            var told: [String] = []
-            for await line in login.lines {
-                switch line {
-                case .signInPage(let page): told.append("page \(page.prefix(40))…")
-                case .waitingForCode: told.append("code")
-                case .signedIn, .failed: told.append("\(line)")
-                }
-                if told.count == 2 { break }
-            }
-            print("live: sign-in told \(told)")
-            #expect(told.count == 2 && told.last == "code")
-            try await setup.submit("not-a-code", to: login.id)
-        }
+        if auth.method == .none { try await startSignIn(with: setup) }
         await client.disconnect()
+    }
+
+    /// Installs the newest Claude Code; false, with an issue, when it did not install.
+    private func install(with setup: HostClaudeSetup) async -> Bool {
+        var last: ClaudeInstallLine?
+        var progress = 0
+        for await line in setup.install(nil) {
+            if case .downloading = line { progress += 1 }
+            last = line
+        }
+        print("live: install ended with \(String(describing: last)) after \(progress) progress lines")
+        guard case .installed = last else {
+            Issue.record("Not installed: \(String(describing: last))")
+            return false
+        }
+        return true
+    }
+
+    /// Starts a sign-in by account until it waits for the code, then gives it a wrong one.
+    private func startSignIn(with setup: HostClaudeSetup) async throws {
+        let login = setup.login()
+        var told: [String] = []
+        for await line in login.lines {
+            switch line {
+            case .signInPage(let page): told.append("page \(page.prefix(40))…")
+            case .waitingForCode: told.append("code")
+            case .signedIn, .failed: told.append("\(line)")
+            }
+            if told.count == 2 { break }
+        }
+        print("live: sign-in told \(told)")
+        #expect(told.count == 2 && told.last == "code")
+        try await setup.submit("not-a-code", to: login.id)
     }
 }

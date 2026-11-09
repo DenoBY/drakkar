@@ -47,35 +47,9 @@ package enum ClaudeSettingsTransfer {
             }
             switch (key, value) {
             case ("env", .object(let variables)):
-                var kept: [String: JSONValue] = [:]
-                for name in variables.keys.sorted() {
-                    guard let variable = variables[name] else { continue }
-                    if machineVariables.contains(name) {
-                        skipped.append(ClaudeSettingsSkip(key: "env.\(name)", reason: .signIn))
-                    } else if namesMacPath(variable) {
-                        skipped.append(ClaudeSettingsSkip(key: "env.\(name)", reason: .macPath))
-                    } else {
-                        kept[name] = variable
-                    }
-                }
-                settings[key] = .object(kept)
+                settings[key] = .object(carried(env: variables, skipping: &skipped))
             case ("permissions", .object(let permissions)):
-                var kept: [String: JSONValue] = [:]
-                for name in permissions.keys.sorted() {
-                    guard let entry = permissions[name] else { continue }
-                    if permissionLists.contains(name), case .array(let items) = entry {
-                        let left = items.filter { !namesMacPath($0) }
-                        if left.count < items.count {
-                            skipped.append(ClaudeSettingsSkip(key: "permissions.\(name)", reason: .macPath))
-                        }
-                        kept[name] = .array(left)
-                    } else if namesMacPath(entry) {
-                        skipped.append(ClaudeSettingsSkip(key: "permissions.\(name)", reason: .macPath))
-                    } else {
-                        kept[name] = entry
-                    }
-                }
-                settings[key] = .object(kept)
+                settings[key] = .object(carried(permissions: permissions, skipping: &skipped))
             default:
                 if namesMacPath(value) {
                     skipped.append(ClaudeSettingsSkip(key: key, reason: .macPath))
@@ -85,6 +59,49 @@ package enum ClaudeSettingsTransfer {
             }
         }
         return Carried(settings: settings, skipped: skipped)
+    }
+
+    /// The variables of `env` that go: neither a sign-in's nor naming a path of the Mac.
+    private static func carried(
+        env variables: [String: JSONValue],
+        skipping skipped: inout [ClaudeSettingsSkip]
+    ) -> [String: JSONValue] {
+        var kept: [String: JSONValue] = [:]
+        for name in variables.keys.sorted() {
+            guard let variable = variables[name] else { continue }
+            if machineVariables.contains(name) {
+                skipped.append(ClaudeSettingsSkip(key: "env.\(name)", reason: .signIn))
+            } else if namesMacPath(variable) {
+                skipped.append(ClaudeSettingsSkip(key: "env.\(name)", reason: .macPath))
+            } else {
+                kept[name] = variable
+            }
+        }
+        return kept
+    }
+
+    /// The entries of `permissions` that go: a list without its rules naming a path of the Mac, and any other entry
+    /// that names none.
+    private static func carried(
+        permissions: [String: JSONValue],
+        skipping skipped: inout [ClaudeSettingsSkip]
+    ) -> [String: JSONValue] {
+        var kept: [String: JSONValue] = [:]
+        for name in permissions.keys.sorted() {
+            guard let entry = permissions[name] else { continue }
+            if permissionLists.contains(name), case .array(let items) = entry {
+                let left = items.filter { !namesMacPath($0) }
+                if left.count < items.count {
+                    skipped.append(ClaudeSettingsSkip(key: "permissions.\(name)", reason: .macPath))
+                }
+                kept[name] = .array(left)
+            } else if namesMacPath(entry) {
+                skipped.append(ClaudeSettingsSkip(key: "permissions.\(name)", reason: .macPath))
+            } else {
+                kept[name] = entry
+            }
+        }
+        return kept
     }
 
     /// The server's `settings.json` once the Mac's carried keys are in it.

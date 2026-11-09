@@ -44,18 +44,20 @@ struct ClaudeService: CallService {
         case .authLogin(let id):
             let lines = await setup.auth.login(id)
             return await live(id) { stream in await Self.forward(lines, to: stream) }
-        case .authSubmitCode(let id, let code):
-            try await setup.auth.submit(code, to: id)
+        case .authSubmitCode, .authSetToken, .authLogout, .stop:
+            try await act(request)
             return .value(Empty())
-        case .authSetToken(let kind, let value):
-            try await setup.auth.setToken(kind, value)
-            return .value(Empty())
-        case .authLogout:
-            try await setup.auth.logout()
-            return .value(Empty())
-        case .stop(let id):
-            await watches.stop(id)
-            return .value(Empty())
+        }
+    }
+
+    /// Does what a call that answers nothing asks.
+    private func act(_ request: ClaudeCall) async throws(ClaudeSetupFailure) {
+        switch request {
+        case .authSubmitCode(let id, let code): try await setup.auth.submit(code, to: id)
+        case .authSetToken(let kind, let value): try await setup.auth.setToken(kind, value)
+        case .authLogout: try await setup.auth.logout()
+        case .stop(let id): await watches.stop(id)
+        default: break
         }
     }
 

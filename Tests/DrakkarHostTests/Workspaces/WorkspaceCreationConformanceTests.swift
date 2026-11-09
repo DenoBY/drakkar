@@ -113,6 +113,6 @@ extension HostSuites.HostConformanceTests {
     }
 
     private func text(of file: URL, on disk: any TestDisk) async throws -> String {
-        String(decoding: try await disk.read(file), as: UTF8.self)
+        String(bytes: try await disk.read(file), encoding: .utf8) ?? ""
     }
 }

@@ -175,10 +175,21 @@ package final class InotifyWatcher: FolderWatcher {
 struct InotifyEvent: Sendable, Hashable {
     var watch: Int32
     var mask: UInt32
-    /// The name in the watched folder; empty for the folder itself.
-    var name: String
+    /// The name in the watched folder; empty for the folder itself, `nil` for one that is not UTF-8, which no path
+    /// of a stream can name.
+    var name: String?
 
     func has(_ flag: some BinaryInteger) -> Bool { mask & UInt32(truncatingIfNeeded: flag) != 0 }
+
+    /// What happened to the named file or folder, as a stream tells it.
+    var fileFlags: FileEvent.Flags {
+        var flags: FileEvent.Flags = has(IN_ISDIR) ? .isDirectory : []
+        if has(IN_CREATE) { flags.insert(.created) }
+        if has(IN_DELETE) { flags.insert(.removed) }
+        if has(IN_MOVED_FROM) || has(IN_MOVED_TO) { flags.insert(.renamed) }
+        if has(IN_MODIFY) || has(IN_ATTRIB) || has(IN_CLOSE_WRITE) { flags.insert(.modified) }
+        return flags
+    }
 
     /// The events in what one read of the instance gave.
     static func parse(_ bytes: [UInt8]) -> [InotifyEvent] {
@@ -192,7 +203,7 @@ struct InotifyEvent: Sendable, Hashable {
                 let end = min(start + Int(event.len), raw.count)
                 let name = raw[start..<end].prefix { $0 != 0 }
                 events.append(
-                    InotifyEvent(watch: event.wd, mask: event.mask, name: String(decoding: name, as: UTF8.self))
+                    InotifyEvent(watch: event.wd, mask: event.mask, name: String(bytes: name, encoding: .utf8))
                 )
                 offset = start + Int(event.len)
             }
@@ -372,20 +383,21 @@ struct Watches {
         guard let stream = streams[id] else { return [] }
         if stream.waiting?.watch == event.watch { return establish(id, telling: true) }
         guard let folder = stream.folders[event.watch] else { return [] }
-        if event.name.isEmpty {
+        guard let name = event.name else {
+            // A name a path cannot carry: the folder is read again instead.
+            streams[id]?.tell(folder, .mustRescan)
+            return []
+        }
+        if name.isEmpty {
             // A folder of the tree that goes is told by the folder above it; the root has none in the tree.
             let gone =
                 event.has(IN_DELETE_SELF) || event.has(IN_MOVE_SELF) || event.has(IN_UNMOUNT)
                 || event.has(IN_IGNORED)
             return gone && event.watch == stream.rootWatch ? rootWent(id) : []
         }
-        let path = folder + "/" + event.name
+        let path = folder + "/" + name
         let isFolder = event.has(IN_ISDIR)
-        var flags: FileEvent.Flags = isFolder ? .isDirectory : []
-        if event.has(IN_CREATE) { flags.insert(.created) }
-        if event.has(IN_DELETE) { flags.insert(.removed) }
-        if event.has(IN_MOVED_FROM) || event.has(IN_MOVED_TO) { flags.insert(.renamed) }
-        if event.has(IN_MODIFY) || event.has(IN_ATTRIB) || event.has(IN_CLOSE_WRITE) { flags.insert(.modified) }
+        let flags = event.fileFlags
         guard flags.subtracting(.isDirectory) != [] else { return [] }
         streams[id]?.tell(path, flags)
         guard isFolder else { return [] }

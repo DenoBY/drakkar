@@ -120,6 +120,21 @@ struct InotifyWatcherTests {
         #expect(!seen.isEmpty)
     }
 
+    @Test func fileWhoseNameIsNotUTF8IsARescanOfItsFolder() async throws {
+        let changes = watcher.changes(under: folder, latency: .milliseconds(20))
+        // Linux takes any bytes but `/` and NUL in a name; no path a stream tells can carry these.
+        let name: [UInt8] = Array(path("a").utf8) + [UInt8(ascii: "/"), 0xFF, 0xFE, 0]
+        let descriptor = name.withUnsafeBufferPointer { bytes in
+            bytes.withMemoryRebound(to: CChar.self) { name in
+                name.baseAddress.map { open($0, O_CREAT | O_WRONLY | O_CLOEXEC, 0o644) } ?? -1
+            }
+        }
+        try #require(descriptor >= 0)
+        close(descriptor)
+        let seen = await events(in: changes) { $0.path == path("a") && $0.flags.contains(.mustRescan) }
+        #expect(seen.allSatisfy { $0.path.hasPrefix(folder.path) && !$0.path.contains("\u{FFFD}") })
+    }
+
     @Test func instanceIsLetGoOnceNothingIsWatched() async throws {
         let task = Task {
             for await _ in watcher.changes(under: folder, latency: .milliseconds(20)) {}
@@ -174,10 +189,17 @@ struct InotifyWatcherTests {
         }
         append(watch: 1, mask: UInt32(IN_CREATE), name: "a.txt")
         append(watch: 2, mask: UInt32(IN_DELETE_SELF), name: "")
+        var invalid = inotify_event()
+        invalid.wd = 3
+        invalid.mask = UInt32(IN_CREATE)
+        invalid.len = 16
+        withUnsafeBytes(of: &invalid) { bytes += $0 }
+        bytes += [0xFF, 0xFE] + [UInt8](repeating: 0, count: 14)
         #expect(
             InotifyEvent.parse(bytes) == [
                 InotifyEvent(watch: 1, mask: UInt32(IN_CREATE), name: "a.txt"),
                 InotifyEvent(watch: 2, mask: UInt32(IN_DELETE_SELF), name: ""),
+                InotifyEvent(watch: 3, mask: UInt32(IN_CREATE), name: nil),
             ]
         )
     }

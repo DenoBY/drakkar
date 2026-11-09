@@ -30,15 +30,15 @@ enum ProcessStartTime {
         let fields = bytes[(close + 1)...].split(separator: UInt8(ascii: " "))
         let index = 22 - 3
         guard fields.count > index else { return nil }
-        return UInt64(String(decoding: fields[index], as: UTF8.self))
+        return String(bytes: fields[index], encoding: .ascii).flatMap { UInt64($0) }
     }
 
     /// The `btime` line of a `/proc/stat`: when the system booted, in seconds since 1970.
     static func bootTime(inStat bytes: [UInt8]) -> UInt64? {
         for line in bytes.split(separator: UInt8(ascii: "\n")) {
             let fields = line.split(separator: UInt8(ascii: " "))
-            guard fields.count == 2, String(decoding: fields[0], as: UTF8.self) == "btime" else { continue }
-            return UInt64(String(decoding: fields[1], as: UTF8.self))
+            guard fields.count == 2, fields[0].elementsEqual("btime".utf8) else { continue }
+            return String(bytes: fields[1], encoding: .ascii).flatMap { UInt64($0) }
         }
         return nil
     }

@@ -89,36 +89,50 @@ struct HostAgents {
         guard var reader = readers[kind] else { return nil }
         defer { readers[kind] = reader }
         switch request.route {
-        case .hook:
-            let told: AgentEvent?
-            do {
-                told = try reader.event(fromHook: request.body, agentID: request.agentID, at: now)
-            } catch {
-                return nil
-            }
-            let log = reader.takeLog()
-            guard let event = told else { return Reading(notices: [], answer: .empty, log: log) }
-            var record = record(agentID: event.paneID, sessionID: event.sessionID, at: now)
-            if event.subagentID == nil, let status = event.status { record.status = status }
-            if event.endsSession, event.subagentID == nil {
-                // The agent's next session, after a `/clear` too, starts a record of its own.
-                reader.forget(session: event.sessionID)
-                records[record.key] = nil
-            } else if let dropped = keep(record) {
-                reader.forget(session: dropped.sessionID)
-            }
-            return Reading(notices: [.event(event)], answer: .empty, log: log)
-        case .statusLine:
-            guard let usage = try? reader.usage(fromStatusLine: request.body) else { return nil }
-            let line = StatusLineRenderer.render(usage, segments: StatusLineSegments(), now: now)
-            let answer = HookAnswer(status: 200, body: Array(line.utf8))
-            guard let session = usage.sessionID else { return Reading(notices: [], answer: answer) }
-            var record = record(agentID: request.agentID, sessionID: session, at: now)
-            let changed = record.usage != usage
-            record.usage = usage
-            if let dropped = keep(record) { reader.forget(session: dropped.sessionID) }
-            return Reading(notices: changed ? [.usage(agentID: request.agentID, usage)] : [], answer: answer)
+        case .hook: return readHook(request, with: &reader, at: now)
+        case .statusLine: return readStatusLine(request, with: &reader, at: now)
         }
+    }
+
+    private mutating func readHook(
+        _ request: HookRequest,
+        with reader: inout any AgentHookReader,
+        at now: Date
+    ) -> Reading? {
+        let told: AgentEvent?
+        do {
+            told = try reader.event(fromHook: request.body, agentID: request.agentID, at: now)
+        } catch {
+            return nil
+        }
+        let log = reader.takeLog()
+        guard let event = told else { return Reading(notices: [], answer: .empty, log: log) }
+        var record = record(agentID: event.paneID, sessionID: event.sessionID, at: now)
+        if event.subagentID == nil, let status = event.status { record.status = status }
+        if event.endsSession, event.subagentID == nil {
+            // The agent's next session, after a `/clear` too, starts a record of its own.
+            reader.forget(session: event.sessionID)
+            records[record.key] = nil
+        } else if let dropped = keep(record) {
+            reader.forget(session: dropped.sessionID)
+        }
+        return Reading(notices: [.event(event)], answer: .empty, log: log)
+    }
+
+    private mutating func readStatusLine(
+        _ request: HookRequest,
+        with reader: inout any AgentHookReader,
+        at now: Date
+    ) -> Reading? {
+        guard let usage = try? reader.usage(fromStatusLine: request.body) else { return nil }
+        let line = StatusLineRenderer.render(usage, segments: StatusLineSegments(), now: now)
+        let answer = HookAnswer(status: 200, body: Array(line.utf8))
+        guard let session = usage.sessionID else { return Reading(notices: [], answer: answer) }
+        var record = record(agentID: request.agentID, sessionID: session, at: now)
+        let changed = record.usage != usage
+        record.usage = usage
+        if let dropped = keep(record) { reader.forget(session: dropped.sessionID) }
+        return Reading(notices: changed ? [.usage(agentID: request.agentID, usage)] : [], answer: answer)
     }
 
     /// How many agents the host keeps: one that died without its `SessionEnd` would otherwise stay for ever.

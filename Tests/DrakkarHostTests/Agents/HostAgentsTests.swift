@@ -46,7 +46,7 @@ struct HostAgentsTests {
         let firstRead = agents.read(HookRequest(route: .statusLine, agentID: "pane-1", body: input), at: Date())
         let first = try #require(firstRead)
         #expect(first.notices.count == 1)
-        #expect(String(decoding: first.answer.body, as: UTF8.self).contains("Opus"))
+        #expect(String(bytes: first.answer.body, encoding: .utf8)?.contains("Opus") == true)
         let againRead = agents.read(HookRequest(route: .statusLine, agentID: "pane-1", body: input), at: Date())
         let again = try #require(againRead)
         #expect(again.notices.isEmpty)
