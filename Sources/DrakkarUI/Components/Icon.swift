@@ -11,6 +11,8 @@ package enum Icon: Sendable, CaseIterable {
     case eye, eyeOff, lock, symlink, gear, worktree, unlock, warning, info, noLineBreak, magicWand
     case backlog, label, chevronLeft, bell, scratch, inbox
     case archive, play, stop, question, list, ring
+    /// Machines: a server rack and this Mac.
+    case server, mac
 
     /// SVG path data on the 24×24 grid.
     package var pathData: String {
@@ -115,6 +117,10 @@ package enum Icon: Sendable, CaseIterable {
             "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.2a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.2-2.5 3.9M12 17h.01"
         case .list: "M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"
         case .ring: "M12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12z"
+        case .server:
+            "M5 4h14a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM5 14h14a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2H5"
+                + "a2 2 0 0 1-2-2v-2a2 2 0 0 1 2-2zM7 7h2M7 17h2"
+        case .mac: "M6 5h12a2 2 0 0 1 2 2v9H4V7a2 2 0 0 1 2-2zM2 19h20"
         // Material Icons `auto_fix_high` (Apache 2.0, notice in `Licenses/material-design-icons-Apache-2.0.txt`):
         // a wand and three sparks, filled, without a stroke.
         case .magicWand:

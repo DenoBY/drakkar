@@ -1,0 +1,654 @@
+import AppKit
+import DrakkarCore
+import DrakkarModel
+import SwiftUI
+
+/// Sizes of the server setup: a 780-wide card, the step list 180 wide with 30-point rows, the body at least 440
+/// tall, requirement rows 30 tall, sign-in options `padding: 8px 10px`, git hostings in a 160-point column.
+enum MachineSetupMetrics {
+    static let width = Scale.length(780)
+    static let listWidth = Scale.length(180)
+    static let stepHeight = Scale.length(30)
+    static let bodyMinHeight = Scale.length(440)
+    static let rowHeight = Scale.length(30)
+    static let optionInsets = EdgeInsets(
+        top: Scale.length(8),
+        leading: Scale.length(10),
+        bottom: Scale.length(8),
+        trailing: Scale.length(10)
+    )
+    static let hostingWidth = Scale.length(160)
+    static let pageWidth = Scale.length(100)
+    static let accessWidth = Scale.length(180)
+    static let fieldLabelWidth = Scale.length(48)
+    static let progressHeight: CGFloat = 4
+    static let radio: CGFloat = 14
+    static let radioDot: CGFloat = 6
+}
+
+/// The setup card of a server after it is connected.
+struct MachineSetupView: View {
+    @Bindable var model: MachineSetupModel
+    @Environment(\.settingsFonts) private var fonts
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: DesignTokens.Space.s10) {
+                Text("Set up \(model.machine)").font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
+                Text(model.subtitle).font(fonts.mono).foregroundStyle(Theme.Color.textMuted.color).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, DesignTokens.Space.s16)
+            .frame(height: Metrics.dialogTitleHeight)
+            Theme.Color.borderDivider.color.frame(height: 1)
+            HStack(alignment: .top, spacing: 0) {
+                stepList
+                Theme.Color.borderDivider.color.frame(width: 1)
+                VStack(alignment: .leading, spacing: DesignTokens.Space.s12) { page }
+                    .padding(DesignTokens.Space.s16)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            .frame(minHeight: MachineSetupMetrics.bodyMinHeight, alignment: .top)
+            .fixedSize(horizontal: false, vertical: true)
+            footer
+        }
+        .frame(width: MachineSetupMetrics.width)
+        .background(Theme.Color.surfaceChrome.color)
+    }
+
+    // MARK: - Steps
+
+    private var stepList: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
+            ForEach(SetupStep.listed, id: \.self) { step in
+                let isCurrent = step == model.step
+                Button {
+                    model.open(step)
+                } label: {
+                    HStack(spacing: DesignTokens.Space.s10) {
+                        Group {
+                            if model.isPassed(step) && !isCurrent {
+                                MachineIcon(icon: .check, color: Theme.Color.statusDone, size: 13)
+                            } else if isCurrent {
+                                Circle().fill(Theme.Color.accent.color)
+                                    .frame(width: Metrics.dotMedium, height: Metrics.dotMedium)
+                            } else {
+                                StatusDot(style: .idle, size: Metrics.dotSmall)
+                            }
+                        }
+                        .frame(width: MachineMetrics.icon)
+                        Text(step.title)
+                            .font(fonts.field)
+                            .foregroundStyle((isCurrent ? Theme.Color.textPrimary : Theme.Color.textBody).color)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, DesignTokens.Space.s10)
+                    .frame(height: MachineSetupMetrics.stepHeight)
+                    .background(
+                        RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                            .fill(isCurrent ? Theme.Color.surfaceSelected.color : .clear)
+                    )
+                    .contentShape(Rectangle())
+                }
+                .settingsButtonStyle(enabled: model.canOpen(step))
+                .disabled(!model.canOpen(step))
+            }
+        }
+        .padding(DesignTokens.Space.s10)
+        .frame(width: MachineSetupMetrics.listWidth, alignment: .topLeading)
+    }
+
+    @ViewBuilder private var page: some View {
+        switch model.step {
+        case .requirements: requirements
+        case .install: install
+        case .signIn: signIn
+        case .git: git
+        case .project: project
+        case .done: done
+        }
+    }
+
+    // MARK: - Requirements
+
+    private var requirements: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s12) {
+            VStack(spacing: 0) {
+                ForEach(model.requirements) { requirement in requirementRow(requirement) }
+            }
+            ForEach(model.unmet) { requirement in fixBlock(requirement) }
+            if !model.unmet.isEmpty {
+                HStack(spacing: 0) {
+                    Text("Or run the commands yourself, then ").font(fonts.field)
+                        .foregroundStyle(Theme.Color.textMuted.color)
+                    SettingsLink(title: "Check again", font: fonts.field) { model.checkAgain() }
+                    Text(".").font(fonts.field).foregroundStyle(Theme.Color.textMuted.color)
+                }
+            }
+        }
+    }
+
+    private func requirementRow(_ requirement: ServerRequirement) -> some View {
+        HStack(spacing: DesignTokens.Space.s10) {
+            verdictMark(requirement.verdict)
+            Text(requirement.title).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+            if requirement.verdict == .blocking {
+                Text("blocks setup").font(fonts.monoSmall).foregroundStyle(Theme.Color.statusError.color)
+            }
+            Spacer(minLength: DesignTokens.Space.s8)
+            Text(requirement.detail).font(fonts.monoSmall).foregroundStyle(Theme.Color.textMuted.color).lineLimit(1)
+        }
+        .frame(height: MachineSetupMetrics.rowHeight)
+    }
+
+    private func verdictMark(_ verdict: ServerRequirement.Verdict) -> some View {
+        Group {
+            switch verdict {
+            case .met: MachineIcon(icon: .check, color: Theme.Color.statusDone, size: 13)
+            case .warning:
+                Text("!").font(fonts.field).fontWeight(.bold).foregroundStyle(
+                    Theme.Color.statusWaiting.color
+                )
+            case .blocking: MachineIcon(icon: .close, color: Theme.Color.statusError, size: 13)
+            }
+        }
+        .frame(width: MachineMetrics.icon)
+    }
+
+    @ViewBuilder
+    private func fixBlock(_ requirement: ServerRequirement) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s8) {
+            if let why = requirement.why {
+                MachineText.spans(
+                    [
+                        .init(text: why.lead, color: Theme.Color.textBody, font: fonts.field.weight(.semibold)),
+                        .init(text: " " + why.text, color: Theme.Color.textMuted),
+                    ],
+                    font: fonts.field
+                )
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            if let command = requirement.command { CommandBox(text: command) }
+            fixState(requirement)
+        }
+    }
+
+    @ViewBuilder
+    private func fixState(_ requirement: ServerRequirement) -> some View {
+        switch requirement.fix {
+        case .none:
+            if requirement.verdict != .met {
+                MachineButton(title: "Fix on \(model.machine)…", small: true) { model.askToFix(requirement.kind) }
+            }
+        case .password:
+            VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
+                Text("[sudo] password for \(model.subtitle.split(separator: "@").first.map(String.init) ?? "you"):")
+                    .font(fonts.mono).foregroundStyle(Theme.Color.textBody.color)
+                HStack(spacing: DesignTokens.Space.s8) {
+                    SecureField("", text: $model.sudoPassword)
+                        .textFieldStyle(.plain)
+                        .font(fonts.mono)
+                        .onSubmit { model.runFix(requirement.kind) }
+                        .padding(.horizontal, DesignTokens.Space.s10)
+                        .frame(height: MachineMetrics.smallButtonHeight + 4)
+                        .modifier(SettingsFieldBackground())
+                    MachineButton(title: "Cancel", kind: .plain, small: true) { model.cancelFix(requirement.kind) }
+                    MachineButton(title: "Run", kind: .primary, isEnabled: !model.sudoPassword.isEmpty, small: true) {
+                        model.runFix(requirement.kind)
+                    }
+                }
+                Text("Asked once, for this command. Drakkar passes it to sudo and doesn't keep it.")
+                    .font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+            }
+        case .running:
+            HStack(spacing: DesignTokens.Space.s8) {
+                Spinner()
+                Text("Running it on \(model.machine)…").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+            }
+        case .fixed:
+            HStack(spacing: DesignTokens.Space.s8) {
+                MachineIcon(icon: .check, color: Theme.Color.statusDone, size: 13)
+                Text("Done: \(requirement.title.lowercased()).").font(fonts.field)
+                    .foregroundStyle(Theme.Color.textBody.color)
+            }
+        case .failed(let output):
+            VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
+                Text("Couldn't fix it").font(fonts.field).foregroundStyle(Theme.Color.statusError.color)
+                CommandBox(text: output)
+                MachineButton(title: "Try again…", small: true) { model.askToFix(requirement.kind) }
+            }
+        }
+    }
+
+    // MARK: - Install
+
+    private var install: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s12) {
+            VStack(spacing: 0) {
+                ForEach(model.installItems) { item in installRow(item) }
+            }
+            note(
+                "Everything goes to `\(model.hostFolder)`. Your own claude on the server, if any, stays as it is: "
+                    + "Drakkar's agents use their own copy and config, and Drakkar updates them."
+            )
+            note(
+                "The host needs no internet for this: the binary comes from this Mac. Claude Code downloads from claude.ai."
+            )
+        }
+    }
+
+    private func installRow(_ item: InstallItem) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s4) {
+            HStack(spacing: DesignTokens.Space.s10) {
+                Group {
+                    switch item.progress {
+                    case .done: MachineIcon(icon: .check, color: Theme.Color.statusDone, size: 13)
+                    case .running: Spinner()
+                    case .waiting: StatusDot(style: .idle, size: Metrics.dotSmall)
+                    case .failed: MachineIcon(icon: .close, color: Theme.Color.statusError, size: 13)
+                    }
+                }
+                .frame(width: MachineMetrics.icon)
+                Text(item.title).font(fonts.field).foregroundStyle(
+                    (item.progress == .waiting ? Theme.Color.textMuted : Theme.Color.textBody).color
+                )
+                Spacer(minLength: DesignTokens.Space.s8)
+                Text(progressText(item)).font(fonts.monoSmall).foregroundStyle(Theme.Color.textMuted.color)
+            }
+            .frame(height: MachineSetupMetrics.rowHeight)
+            if case .running(let share) = item.progress {
+                GeometryReader { geometry in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Theme.Color.surfacePressed.color)
+                        Capsule().fill(Theme.Color.statusWorking.color).frame(width: geometry.size.width * share)
+                    }
+                }
+                .frame(height: MachineSetupMetrics.progressHeight)
+                .padding(.leading, MachineMetrics.icon + DesignTokens.Space.s10)
+            }
+            if case .failed(let output) = item.progress {
+                CommandBox(text: output).padding(.leading, MachineMetrics.icon + DesignTokens.Space.s10)
+            }
+        }
+    }
+
+    private func progressText(_ item: InstallItem) -> String {
+        if case .running(let share) = item.progress { return "\(Int((share * 100).rounded()))%" }
+        return item.detail
+    }
+
+    // MARK: - Sign-in
+
+    @ViewBuilder private var signIn: some View {
+        if let signedIn = model.signedIn {
+            HStack(spacing: DesignTokens.Space.s8) {
+                MachineIcon(icon: .check, color: Theme.Color.statusDone, size: 13)
+                Text("Signed in as \(signedIn.account) · \(signedIn.method.title)")
+                    .font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+                Spacer(minLength: 0)
+                if model.choosesSignIn {
+                    SettingsLink(title: "Keep this sign-in", font: fonts.field) { model.keepSignIn() }
+                } else {
+                    SettingsLink(title: "Change", font: fonts.field) { model.changeSignIn() }
+                }
+            }
+            note("Drakkar checked `claude auth status` in its Claude config on \(model.machine).")
+        }
+        if model.choosesSignIn {
+            Text(model.signedIn == nil ? "How Claude agents on \(model.machine) sign in" : "Sign in another way")
+                .font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+            ForEach(ClaudeSignInMethod.allCases, id: \.self) { method in option(method) }
+            secretInput
+        }
+        CheckLine(
+            title: "Sync my Claude instructions to \(model.machine)",
+            note: "CLAUDE.md, skills, agents and commands from this Mac's ~/.claude. Sign-in, history and "
+                + "settings.json stay separate.",
+            isOn: model.syncInstructions
+        ) { model.syncInstructions.toggle() }
+        CheckLine(
+            title: "Sync connections to \(model.machine)",
+            note: "Values are stored as files only your user on \(model.machine) can read. Turn it off any time in "
+                + "Settings › Machines.",
+            isOn: model.syncConnections
+        ) { model.syncConnections.toggle() }
+    }
+
+    private func option(_ method: ClaudeSignInMethod) -> some View {
+        let isOn = model.method == method
+        return HStack(alignment: .top, spacing: DesignTokens.Space.s10) {
+            ZStack {
+                Circle().strokeBorder((isOn ? Theme.Color.accent : Theme.Color.borderControl).color)
+                if isOn {
+                    Circle().fill(Theme.Color.accent.color)
+                        .frame(width: MachineSetupMetrics.radioDot, height: MachineSetupMetrics.radioDot)
+                }
+            }
+            .frame(width: MachineSetupMetrics.radio, height: MachineSetupMetrics.radio)
+            .padding(.top, DesignTokens.Space.s2)
+            VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
+                HStack(spacing: DesignTokens.Space.s8) {
+                    Text(method.title).font(fonts.field).fontWeight(.semibold)
+                        .foregroundStyle((isOn ? Theme.Color.textPrimary : Theme.Color.textBody).color)
+                    if method == .account {
+                        Text("recommended").font(fonts.font(DesignTokens.Text.caption)).foregroundStyle(
+                            Theme.Color.textMuted.color
+                        )
+                    }
+                }
+                Text(method.note).font(fonts.small)
+                    .foregroundStyle((isOn ? Theme.Color.textBody : Theme.Color.textMuted).color)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(MachineSetupMetrics.optionInsets)
+        .background(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm).fill(
+                isOn ? Theme.Color.surfaceSelected.color : .clear
+            )
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                .strokeBorder((isOn ? Theme.Color.accent : Theme.Color.borderControl).color)
+        )
+        .contentShape(Rectangle())
+        .onTapGesture {
+            model.method = method
+            model.signInSecret = ""
+        }
+        .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
+    }
+
+    @ViewBuilder private var secretInput: some View {
+        switch model.method {
+        case .account:
+            if let url = model.signInURL {
+                HStack(spacing: DesignTokens.Space.s12) {
+                    Text(url).font(fonts.monoSmall).foregroundStyle(Theme.Color.textTerminal.color)
+                        .lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    SettingsLink(title: "Open") {
+                        if let link = URL(string: url) { NSWorkspace.shared.open(link) }
+                    }
+                    SettingsLink(title: "Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(url, forType: .string)
+                    }
+                }
+                .padding(MachineMetrics.commandInsets)
+                .background(
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.md).fill(Theme.Color.surfaceTerminal.color)
+                )
+            }
+            secretField(label: "Code", prompt: "Paste the code claude.ai shows", secure: false)
+        case .token:
+            note("Run `claude setup-token` on this Mac, sign in, copy the token.")
+            secretField(label: "Token", prompt: "sk-ant-oat01-…", secure: true)
+        case .apiKey:
+            secretField(label: "Key", prompt: "sk-ant-api03-…", secure: true)
+        }
+    }
+
+    private func secretField(label: String, prompt: String, secure: Bool) -> some View {
+        HStack(spacing: DesignTokens.Space.s10) {
+            Text(label).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+                .frame(width: MachineSetupMetrics.fieldLabelWidth, alignment: .leading)
+            Group {
+                if secure {
+                    SecureField("", text: $model.signInSecret, prompt: Text(prompt))
+                } else {
+                    TextField("", text: $model.signInSecret, prompt: Text(prompt))
+                }
+            }
+            .textFieldStyle(.plain)
+            .font(fonts.mono)
+            .foregroundStyle(Theme.Color.textPrimary.color)
+            .onSubmit { model.confirm() }
+            .padding(.horizontal, DesignTokens.Space.s10)
+            .frame(height: DesignTokens.Size.field)
+            .modifier(SettingsFieldBackground())
+        }
+    }
+
+    // MARK: - Git
+
+    private var git: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s12) {
+            Text("How \(model.machine) reaches origin — once, so its agents push while this Mac sleeps")
+                .font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+            HStack(alignment: .top, spacing: DesignTokens.Space.s10) {
+                HStack(spacing: DesignTokens.Space.s6) {
+                    MachineIcon(icon: .lock)
+                    Text("Key for this server").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+                }
+                .padding(.top, DesignTokens.Space.s6)
+                CommandBox(text: model.serverKey)
+            }
+            note(
+                "Drakkar made it on \(model.machine); one key for every git hosting. Add it to your account there, or "
+                    + "as a deploy key of a repository."
+            )
+            Text("Add it to").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+            VStack(spacing: 0) {
+                ForEach(Array(model.hostings.enumerated()), id: \.element.id) { index, hosting in
+                    if index > 0 { Theme.Color.borderDivider.color.frame(height: 1) }
+                    hostingRow(hosting)
+                }
+            }
+            .overlay(
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.md).strokeBorder(Theme.Color.borderDivider.color)
+            )
+            note(
+                "Hostings from the origins of your projects. Check access runs `git ls-remote` on \(model.machine) "
+                    + "against one of their origins. A hosting without access only blocks putting its projects on "
+                    + "\(model.machine)."
+            )
+            Theme.Color.borderDivider.color.frame(height: 1)
+            Text("Commits on \(model.machine)").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+            HStack(spacing: DesignTokens.Space.s10) {
+                identityField("Name", text: $model.commitName)
+                identityField("Email", text: $model.commitEmail)
+            }
+            note("From this Mac's git config. Set on \(model.machine) only where it's empty (`git config --global`).")
+        }
+    }
+
+    private func hostingRow(_ hosting: GitHosting) -> some View {
+        HStack(spacing: DesignTokens.Space.s10) {
+            Text(hosting.host).font(fonts.mono).foregroundStyle(Theme.Color.textPrimary.color)
+                .frame(width: MachineSetupMetrics.hostingWidth, alignment: .leading)
+            Group {
+                if let page = hosting.keysPage {
+                    SettingsLink(title: "SSH keys ↗", font: fonts.field) {
+                        if let url = URL(string: page) { NSWorkspace.shared.open(url) }
+                    }
+                } else {
+                    Text("self-hosted").font(fonts.field).foregroundStyle(Theme.Color.textMuted.color)
+                }
+            }
+            .frame(width: MachineSetupMetrics.pageWidth, alignment: .leading)
+            accessText(hosting)
+            Spacer(minLength: DesignTokens.Space.s8)
+            switch hosting.access {
+            case .unchecked:
+                MachineButton(title: "Check access", small: true) { model.checkAccess(hosting.host) }
+            case .checking:
+                Spinner()
+            case .fetchAndPush, .denied:
+                SettingsLink(title: "Check again", font: fonts.field) { model.checkAccess(hosting.host) }
+            }
+        }
+        .padding(.horizontal, DesignTokens.Space.s12)
+        .frame(minHeight: Scale.length(40))
+    }
+
+    @ViewBuilder
+    private func accessText(_ hosting: GitHosting) -> some View {
+        switch hosting.access {
+        case .unchecked, .checking:
+            Text(hosting.projects == 1 ? "1 project" : "\(hosting.projects) projects").font(fonts.field)
+                .foregroundStyle(Theme.Color.textMuted.color)
+        case .fetchAndPush:
+            MachineText.spans(
+                [
+                    .init(text: "✓ ", color: Theme.Color.statusDone),
+                    .init(text: "fetch and push", color: Theme.Color.textMuted),
+                ],
+                font: fonts.field
+            )
+        case .denied(let reason):
+            MachineText.spans(
+                [
+                    .init(text: "✕ ", color: Theme.Color.statusWaiting),
+                    .init(text: "no access: \(reason)", color: Theme.Color.textMuted),
+                ],
+                font: fonts.field
+            )
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func identityField(_ label: String, text: Binding<String>) -> some View {
+        HStack(spacing: DesignTokens.Space.s10) {
+            Text(label).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+            TextField("", text: text)
+                .textFieldStyle(.plain)
+                .font(fonts.mono)
+                .foregroundStyle(Theme.Color.textPrimary.color)
+                .padding(.horizontal, DesignTokens.Space.s10)
+                .frame(height: DesignTokens.Size.field)
+                .modifier(SettingsFieldBackground())
+        }
+    }
+
+    // MARK: - Project
+
+    private var project: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s8) {
+            Text("Put a project on \(model.machine)").font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+            ForEach(model.projects) { choice in
+                let isOn = model.pickedProject == choice.name
+                HStack(alignment: .top, spacing: DesignTokens.Space.s10) {
+                    MachineIcon(icon: .folder, color: Theme.Color.textMuted).padding(.top, DesignTokens.Space.s2)
+                    VStack(alignment: .leading, spacing: DesignTokens.Space.s2) {
+                        HStack(spacing: DesignTokens.Space.s8) {
+                            Text(choice.name).font(fonts.field).fontWeight(.semibold)
+                                .foregroundStyle((isOn ? Theme.Color.textPrimary : Theme.Color.textBody).color)
+                            Text(choice.origin).font(fonts.monoSmall).foregroundStyle(Theme.Color.textMuted.color)
+                        }
+                        Text(choice.note).font(fonts.small).foregroundStyle(Theme.Color.textMuted.color)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(MachineSetupMetrics.optionInsets)
+                .background(
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                        .fill(isOn ? Theme.Color.surfaceSelected.color : .clear)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.sm)
+                        .strokeBorder((isOn ? Theme.Color.accent : Theme.Color.borderControl).color)
+                )
+                .contentShape(Rectangle())
+                .onTapGesture { model.pickedProject = choice.name }
+            }
+            note("How it gets there is the next sheet: clone, send from this Mac, or a folder that's there.")
+        }
+    }
+
+    // MARK: - Done
+
+    private var done: some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Space.s6) {
+            HStack(spacing: DesignTokens.Space.s8) {
+                MachineIcon(icon: .check, color: Theme.Color.statusDone)
+                Text("\(model.machine) is ready").font(fonts.title).foregroundStyle(Theme.Color.textPrimary.color)
+            }
+            .padding(.bottom, DesignTokens.Space.s6)
+            ForEach(summary, id: \.text) { line in
+                HStack(spacing: DesignTokens.Space.s10) {
+                    Group {
+                        if line.warns {
+                            Text("!").font(fonts.field).fontWeight(.bold)
+                                .foregroundStyle(Theme.Color.statusWaiting.color)
+                        } else if let icon = line.icon {
+                            MachineIcon(icon: icon)
+                        } else {
+                            Text.agentMark(.claude, font: fonts.nsFont(DesignTokens.Text.body))
+                        }
+                    }
+                    .frame(width: MachineMetrics.icon)
+                    Text(line.text).font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
+                    Spacer(minLength: 0)
+                    if line.warns {
+                        Text("Settings › Machines").font(fonts.monoSmall).foregroundStyle(Theme.Color.textMuted.color)
+                    }
+                }
+                .frame(height: MachineSetupMetrics.rowHeight)
+            }
+            note(
+                "\(model.machine) is in Settings › Machines. New workspace in \(model.placedProject?.name ?? "a project") now offers it."
+            )
+            .padding(.top, DesignTokens.Space.s6)
+        }
+    }
+
+    private struct SummaryLine {
+        var icon: Icon?
+        var text: String
+        var warns = false
+    }
+
+    private var summary: [SummaryLine] {
+        var lines: [SummaryLine] = []
+        let versions = model.installItems.compactMap { item -> String? in
+            item.title.hasPrefix("Upload ") ? String(item.title.dropFirst("Upload ".count)) : nil
+        }
+        if !versions.isEmpty { lines.append(SummaryLine(icon: .server, text: versions.joined(separator: " · "))) }
+        if let signedIn = model.signedIn {
+            lines.append(SummaryLine(icon: nil, text: "\(signedIn.method.title) · \(signedIn.account)"))
+        }
+        let access = model.hostings.compactMap { hosting -> String? in
+            switch hosting.access {
+            case .fetchAndPush: "✓ \(hosting.host)"
+            case .denied: "✕ \(hosting.host)"
+            case .unchecked, .checking: nil
+            }
+        }
+        lines.append(SummaryLine(icon: .lock, text: (["Key for this server"] + access).joined(separator: " · ")))
+        if let placed = model.placedProject {
+            lines.append(SummaryLine(icon: .folder, text: "\(placed.name) · \(placed.path)"))
+        }
+        for requirement in model.requirements where requirement.verdict == .warning {
+            lines.append(SummaryLine(icon: nil, text: requirement.title, warns: true))
+        }
+        return lines
+    }
+
+    // MARK: - Footer
+
+    private var footer: some View {
+        CardFooter(hints: model.hints) {
+            EmptyView()
+        } buttons: {
+            if let skip = model.skipTitle {
+                MachineButton(title: skip, kind: .plain) { model.skip() }
+            }
+            if model.hasBack {
+                MachineButton(title: "Back", kind: .plain) { model.back() }
+            }
+            if model.step == .done {
+                MachineButton(title: "Close", kind: .secondary) { model.close() }
+            }
+            MachineButton(title: model.actionTitle, kind: .primary, isEnabled: model.canConfirm) { model.confirm() }
+                .keyboardShortcut(.defaultAction)
+        }
+    }
+
+    private func note(_ text: String) -> some View {
+        MachineText.rich(text, fonts: fonts)
+            .foregroundStyle(Theme.Color.textMuted.color)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}

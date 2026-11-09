@@ -1,0 +1,175 @@
+import DrakkarUI
+import Testing
+
+@MainActor
+private final class RecordingSetting: MachineSetting {
+    var calls: [String] = []
+
+    func fix(_ requirement: ServerRequirement.Kind, sudoPassword: String) {
+        calls.append("fix \(requirement.rawValue) \(sudoPassword)")
+    }
+    func checkAgain() { calls.append("check") }
+    func install() { calls.append("install") }
+    func signIn(_ method: ClaudeSignInMethod, secret: String) { calls.append("signIn \(method.rawValue) \(secret)") }
+    func checkAccess(_ hosting: String) { calls.append("access \(hosting)") }
+    func addProject(_ name: String) { calls.append("add \(name)") }
+    func newWorkspace() { calls.append("newWorkspace") }
+}
+
+@MainActor
+struct MachineSetupModelTests {
+    fileprivate let setting = RecordingSetting()
+
+    func model(blocking: Bool = false) -> MachineSetupModel {
+        let model = MachineSetupModel(
+            machine: "dev-4",
+            subtitle: "deploy@dev-4 · Ubuntu 24.04 · x86_64",
+            requirements: [
+                ServerRequirement(.system, .met, title: "Linux x86_64"),
+                ServerRequirement(.memory, blocking ? .blocking : .met, title: "Memory"),
+                ServerRequirement(
+                    .linger,
+                    .warning,
+                    title: "Linger is off",
+                    command: "sudo loginctl enable-linger deploy",
+                    fixedTitle: "Linger is on"
+                ),
+            ],
+            setting: setting
+        )
+        model.installItems = [InstallItem("Upload drakkar-host 0.1.0", progress: .done)]
+        model.hostings = [GitHosting(host: "github.com", projects: 2)]
+        model.projects = [SetupProjectChoice(name: "drakkar", origin: "github.com:me/drakkar", note: "")]
+        return model
+    }
+
+    @Test func aBlockingRequirementKeepsInstallOffAndWarningsDoNot() {
+        #expect(!model(blocking: true).canConfirm)
+        let model = model()
+        #expect(model.canConfirm)
+        #expect(model.actionTitle == "Install")
+        #expect(model.unmet.map(\.kind) == [.linger])
+    }
+
+    @Test func installRunsOnceAndContinueWaitsForIt() {
+        let model = model()
+        model.installItems = [InstallItem("Install Claude Code", progress: .running(0.5))]
+        model.confirm()
+        #expect(model.step == .install)
+        #expect(setting.calls == ["install"])
+        #expect(!model.canConfirm)
+        #expect(KeyHintLine.line(model.hints) == "Esc close")
+        model.installItems[0].progress = .done
+        model.confirm()
+        #expect(model.step == .signIn)
+    }
+
+    @Test func fixAsksTheSudoPasswordOnceRunsAndTicksTheLine() {
+        let model = model()
+        model.askToFix(.linger)
+        #expect(model.requirements[2].fix == .password)
+        model.runFix(.linger)
+        #expect(setting.calls.isEmpty)
+        model.sudoPassword = "pw"
+        model.runFix(.linger)
+        #expect(setting.calls == ["fix linger pw"])
+        #expect(model.sudoPassword.isEmpty)
+        #expect(model.requirements[2].fix == .running)
+        model.fixed(.linger)
+        #expect(model.requirements[2].title == "Linger is on")
+        #expect(model.requirements[2].verdict == .met)
+        model.askToFix(.linger)
+        model.fixed(.linger, failure: "not in sudoers")
+        #expect(model.requirements[2].fix == .failed("not in sudoers"))
+    }
+
+    @Test func signInNeedsTheSecretAndMovesOnOnceSignedIn() {
+        let model = model()
+        model.confirm()
+        model.confirm()
+        #expect(model.actionTitle == "Sign in")
+        #expect(!model.canConfirm)
+        model.method = .token
+        model.signInSecret = " sk-ant-oat01-x "
+        model.confirm()
+        #expect(setting.calls.last == "signIn token sk-ant-oat01-x")
+        #expect(model.step == .signIn)
+        model.signedIn(ClaudeSignedIn(account: "me@example.com", method: .token))
+        #expect(model.step == .git)
+    }
+
+    @Test func aSignInFoundIsKeptOrChanged() {
+        let model = model()
+        model.signedIn = ClaudeSignedIn(account: "me@example.com", method: .account)
+        model.confirm()
+        model.confirm()
+        #expect(!model.choosesSignIn)
+        #expect(model.actionTitle == "Continue")
+        model.changeSignIn()
+        #expect(model.choosesSignIn)
+        #expect(model.actionTitle == "Sign in")
+        model.keepSignIn()
+        model.confirm()
+        #expect(model.step == .git)
+    }
+
+    @Test func stepsReachedOpenByAClickAndBackGoesBack() {
+        let model = model()
+        #expect(!model.canOpen(.install))
+        model.signedIn = ClaudeSignedIn(account: "me", method: .account)
+        model.confirm()
+        model.confirm()
+        model.confirm()
+        #expect(model.step == .git)
+        #expect(model.hasBack)
+        #expect(model.isPassed(.requirements))
+        model.open(.requirements)
+        #expect(model.step == .requirements)
+        #expect(model.canOpen(.git))
+        #expect(!model.canOpen(.project))
+        model.open(.git)
+        model.back()
+        #expect(model.step == .signIn)
+    }
+
+    @Test func gitAccessIsCheckedPerHostingAndCanWait() {
+        let model = model()
+        model.signedIn = ClaudeSignedIn(account: "me", method: .account)
+        model.confirm()
+        model.confirm()
+        model.confirm()
+        model.checkAccess("github.com")
+        #expect(model.hostings[0].access == .checking)
+        #expect(setting.calls.last == "access github.com")
+        model.accessChecked("github.com", .denied("Permission denied (publickey)"))
+        #expect(model.skipTitle == "Set up later")
+        model.skip()
+        #expect(model.step == .project)
+    }
+
+    @Test func theFirstProjectGoesOnAndTheSetupIsDone() {
+        let model = model()
+        model.signedIn = ClaudeSignedIn(account: "me", method: .account)
+        for _ in 0..<4 { model.confirm() }
+        #expect(model.step == .project)
+        #expect(!model.canConfirm)
+        model.pickedProject = "drakkar"
+        #expect(model.actionTitle == "Add drakkar…")
+        model.confirm()
+        #expect(setting.calls.last == "add drakkar")
+        model.placed("drakkar", path: "~/projects/drakkar")
+        #expect(model.step == .done)
+        #expect(model.actionTitle == "New workspace on dev-4")
+        #expect(SetupStep.listed.allSatisfy(model.isPassed))
+        model.confirm()
+        #expect(setting.calls.last == "newWorkspace")
+    }
+
+    @Test func skippingTheProjectEndsTheSetup() {
+        let model = model()
+        model.signedIn = ClaudeSignedIn(account: "me", method: .account)
+        for _ in 0..<4 { model.confirm() }
+        model.skip()
+        #expect(model.step == .done)
+    }
+}
