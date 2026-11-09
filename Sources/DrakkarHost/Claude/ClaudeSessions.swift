@@ -701,7 +701,7 @@ package actor ClaudeSessions: SessionStore {
 
     // MARK: - Lookup
 
-    package nonisolated func hasTranscript(ofSession sessionID: String) async -> Bool {
+    package nonisolated func hasTranscript(ofSession sessionID: String) async -> Bool? {
         await Self.hasTranscript(sessionID, in: home.projects)
     }
 

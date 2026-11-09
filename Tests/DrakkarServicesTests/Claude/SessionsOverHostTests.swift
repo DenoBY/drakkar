@@ -34,6 +34,7 @@ struct SessionsOverHostTests {
         let directWatcher = FakeFileWatcher()
         let direct: ClaudeSessions
         let engine: HostEngine
+        let client: HostClient
         let store: HostSessionStore
 
         init() async throws {
@@ -49,7 +50,7 @@ struct SessionsOverHostTests {
                 claude: home
             )
             direct = ClaudeSessions(home: home, watcher: directWatcher, follower: directWatcher)
-            let client = HostClient(
+            client = HostClient(
                 identity: HostClient.Identity(
                     build: "test",
                     client: ClientInfo(kind: .mac, id: "mac", name: "Mac"),
@@ -100,11 +101,18 @@ struct SessionsOverHostTests {
         #expect(try await fixture.store.transcript(at: file) == (try await fixture.direct.transcript(at: file)))
         #expect(await fixture.store.liveSessions() == (await fixture.direct.liveSessions()))
         #expect(await fixture.store.liveSessions().first?.status == .busy)
-        #expect(await fixture.store.hasTranscript(ofSession: "11111111-1111-1111-1111-111111111111"))
-        #expect(!(await fixture.store.hasTranscript(ofSession: "33333333-3333-3333-3333-333333333333")))
+        #expect(await fixture.store.hasTranscript(ofSession: "11111111-1111-1111-1111-111111111111") == true)
+        #expect(await fixture.store.hasTranscript(ofSession: "33333333-3333-3333-3333-333333333333") == false)
         await #expect(throws: SessionStoreError.self) {
             try await fixture.store.transcript(at: fixture.root.appending(path: "missing.jsonl"))
         }
+    }
+
+    @Test("Without a connection whether a session has a transcript is not known, not false")
+    func lookupWithoutConnection() async throws {
+        let fixture = try await Fixture()
+        await fixture.client.disconnect()
+        #expect(await fixture.store.hasTranscript(ofSession: "11111111-1111-1111-1111-111111111111") == nil)
     }
 
     @Test("A rename through the host lands in the transcript as the agent's own rename does")

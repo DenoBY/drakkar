@@ -66,7 +66,9 @@ package protocol SessionStore: Sendable {
 
     /// Tells whether the transcript of a session is anywhere among the agent's sessions, whatever folder
     /// it ran in: a resume finds it in any of them. Reads only.
-    func hasTranscript(ofSession sessionID: String) async -> Bool
+    ///
+    /// - Returns: `nil` when it cannot be told, as when the machine is not connected.
+    func hasTranscript(ofSession sessionID: String) async -> Bool?
 
     /// Writes what the store keeps between launches now, not after its usual pause; called before quitting.
     func saveIndex() async

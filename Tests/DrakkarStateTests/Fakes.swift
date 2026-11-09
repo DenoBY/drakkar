@@ -823,9 +823,12 @@ final class FakeSessions: SessionStore, Sendable {
 
     /// Sessions whose transcript is nowhere; every other one has one.
     let lostTranscripts = Mutex<Set<String>>([])
+    /// True while whether a transcript is there cannot be told, as without a connection.
+    let transcriptsUnknown = Mutex(false)
 
-    func hasTranscript(ofSession sessionID: String) async -> Bool {
-        !lostTranscripts.withLock { $0.contains(sessionID) }
+    func hasTranscript(ofSession sessionID: String) async -> Bool? {
+        guard !transcriptsUnknown.withLock({ $0 }) else { return nil }
+        return !lostTranscripts.withLock { $0.contains(sessionID) }
     }
 }
 

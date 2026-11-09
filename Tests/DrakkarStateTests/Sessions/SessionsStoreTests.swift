@@ -62,7 +62,7 @@ final class ListedSessions: SessionStore, Sendable {
         renames.withLock { $0.append("\(session.id)=\(title)") }
     }
 
-    func hasTranscript(ofSession sessionID: String) async -> Bool {
+    func hasTranscript(ofSession sessionID: String) async -> Bool? {
         summaries.withLock { $0.contains { $0.id == sessionID } }
     }
 }

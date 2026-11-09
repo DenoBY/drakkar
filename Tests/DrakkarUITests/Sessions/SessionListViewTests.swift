@@ -164,7 +164,7 @@ private final class HeldSessions: SessionStore, Sendable {
 
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {}
 
-    func hasTranscript(ofSession sessionID: String) async -> Bool {
+    func hasTranscript(ofSession sessionID: String) async -> Bool? {
         held.contains { $0.id == sessionID }
     }
 }

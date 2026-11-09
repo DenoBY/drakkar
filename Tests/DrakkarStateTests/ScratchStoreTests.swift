@@ -748,6 +748,28 @@ struct ScratchStoreTests {
         #expect(fixture.app.snapshot().scratch?.sessions.map(\.id).contains(session) == true)
     }
 
+    @Test("Resume while the machine cannot tell whether the conversation is there keeps it and says so; Try again resumes it")
+    func resumeWithoutConnection() async throws {
+        let fixture = try await fixture()
+        let pane = try await fixture.openWindow()
+        let session = try #require(pane.sessionID)
+        try fixture.sessionStarted()
+        try fixture.post(Hook.prompt(session))
+        try fixture.post(Hook.stop(session, tasks: "[]"))
+        fixture.scratch.paneExited(pane, code: 0)
+        fixture.harness.sessions.transcriptsUnknown.withLock { $0 = true }
+
+        fixture.scratch.resumeEnded()
+        #expect(await eventually { fixture.scratch.screen == .didNotStart(.notConnected) })
+        #expect(fixture.scratch.pane == nil)
+        #expect(fixture.app.snapshot().scratch?.sessions.map(\.id).contains(session) == true)
+
+        fixture.harness.sessions.transcriptsUnknown.withLock { $0 = false }
+        fixture.scratch.retry()
+        #expect(await eventually { fixture.scratch.pane?.command != nil })
+        #expect(fixture.scratch.pane?.sessionID == session)
+    }
+
     @Test("Resume after the exit of a session that never got a prompt starts a new one")
     func resumeWithoutConversation() async throws {
         let fixture = try await fixture()

@@ -502,7 +502,7 @@ private struct BoardSessions: SessionStore {
     }
 
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {}
-    func hasTranscript(ofSession sessionID: String) async -> Bool { false }
+    func hasTranscript(ofSession sessionID: String) async -> Bool? { false }
 
     /// The sample's paths moved into the harness project, so they show relative to it.
     private static func relocated(_ items: [TranscriptItem], from old: URL, to new: URL) -> [TranscriptItem] {

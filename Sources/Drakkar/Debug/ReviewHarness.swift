@@ -981,7 +981,7 @@ struct HarnessSessions: SessionStore {
     func liveSessions() async -> [AgentPresence] { [] }
     func liveSessionUpdates() -> AsyncStream<[AgentPresence]> { AsyncStream { _ in } }
     func rename(_ session: SessionSummary, to title: String) async throws(SessionStoreError) {}
-    func hasTranscript(ofSession sessionID: String) async -> Bool { false }
+    func hasTranscript(ofSession sessionID: String) async -> Bool? { false }
 }
 
 actor HarnessSettings: SettingsStore {

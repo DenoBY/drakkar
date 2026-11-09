@@ -109,13 +109,13 @@ package struct HostSessionStore: SessionStore {
         if case .failure(let error) = result { throw Self.storeError(error, path: session.transcript, writing: true) }
     }
 
-    package func hasTranscript(ofSession sessionID: String) async -> Bool {
+    package func hasTranscript(ofSession sessionID: String) async -> Bool? {
         let call = SessionsCall.hasTranscript(sessionID: sessionID)
         do throws(HostError) {
             return try await client.call(RPCMethod<SessionsCall, Bool>(call.method, changesState: false), call)
         } catch {
             if error != .cancelled { failed(call.method, error) }
-            return false
+            return nil
         }
     }
 
