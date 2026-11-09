@@ -1,0 +1,419 @@
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarRemote
+import DrakkarUI
+import Foundation
+import os
+
+/// What the setup of a server takes from this Mac.
+package struct MacSide: Sendable {
+    /// This Mac's Claude Code: the server gets the same; `nil` gives it the newest released.
+    package var claudeVersion: ClaudeVersion?
+    /// The user's instructions in `~/.claude`, with their bytes.
+    package var instructions: @Sendable () async throws -> [ClaudeInstructionFile]
+    /// The user's `settings.json` of Claude Code, `nil` without one.
+    package var settings: @Sendable () async throws -> JSONValue?
+    /// The origins of this Mac's projects: their hostings are where the server's key goes.
+    package var origins: [String]
+    /// The projects the setup offers to put on the server first.
+    package var projects: [SetupProjectChoice]
+    /// This Mac's git `user.name` and `user.email`.
+    package var commitName: String
+    package var commitEmail: String
+
+    package init(
+        claudeVersion: ClaudeVersion?,
+        instructions: @escaping @Sendable () async throws -> [ClaudeInstructionFile],
+        settings: @escaping @Sendable () async throws -> JSONValue?,
+        origins: [String] = [],
+        projects: [SetupProjectChoice] = [],
+        commitName: String = "",
+        commitEmail: String = ""
+    ) {
+        self.claudeVersion = claudeVersion
+        self.instructions = instructions
+        self.settings = settings
+        self.origins = origins
+        self.projects = projects
+        self.commitName = commitName
+        self.commitEmail = commitEmail
+    }
+}
+
+/// The setup of a server after Connect a server, over its ssh and its host: the requirements and their fixes, the
+/// install of `drakkar-host` and Claude Code, the Claude sign-in, the instructions and `settings.json` from this
+/// Mac, the server's git key and access.
+///
+/// It holds the card's model weakly: whoever shows the card holds both.
+package final class ServerSetter: MachineSetting {
+    /// The card it tells what happens.
+    package weak var model: MachineSetupModel?
+    /// Runs once the sign-in took: the machine keeps how, and since when for a setup-token.
+    package var onSignedIn: ((ClaudeSignInMethod, Date) -> Void)?
+    /// Runs when the sign-in step is left forward: the machine keeps the user's consents.
+    package var onSyncKept: ((_ instructions: Bool, _ connections: Bool) -> Void)?
+    /// Add <project>… of the first project.
+    package var onAddProject: ((String) -> Void)?
+    /// New workspace on <machine> of Done.
+    package var onNewWorkspace: (() -> Void)?
+
+    private var server: ConnectedServer
+    private let remote: RemoteHostClient
+    private let installer: any HostInstalling & ServerChecking
+    private let build: String
+    private let mac: MacSide
+    private let claude: HostClaudeSetup
+    private let git: HostGitAccess
+    private var installing: Task<Void, Never>?
+    private var login: (id: UUID, task: Task<Void, Never>)?
+    /// How long the host may take to answer after the install: it may install itself too.
+    static let onlineLimit: Duration = .seconds(180)
+    private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
+
+    /// Creates the setup of a server Connect a server reached.
+    ///
+    /// - Parameters:
+    ///   - server: The server, its ssh signed in and its first look.
+    ///   - remote: The machine's client over that ssh, not started yet or started.
+    ///   - installer: Puts this build's host on the server.
+    ///   - build: This build, the host's folder on the server.
+    ///   - mac: What the setup takes from this Mac.
+    package init(
+        server: ConnectedServer,
+        remote: RemoteHostClient,
+        installer: any HostInstalling & ServerChecking,
+        build: String,
+        mac: MacSide
+    ) {
+        self.server = server
+        self.remote = remote
+        self.installer = installer
+        self.build = build
+        self.mac = mac
+        claude = HostClaudeSetup(client: remote.client)
+        git = HostGitAccess(client: remote.client)
+    }
+
+    /// The card's model, its requirements from the first look and what comes from this Mac filled in.
+    package func makeModel() -> MachineSetupModel {
+        let requirements = ServerRequirements(server.check)
+        let model = MachineSetupModel(
+            machine: server.target.name,
+            subtitle: requirements.subtitle(address: server.target.address),
+            requirements: requirements.lines,
+            setting: self
+        )
+        model.hostings = GitHostings.of(mac.origins)
+        model.commitName = mac.commitName
+        model.commitEmail = mac.commitEmail
+        model.projects = mac.projects
+        self.model = model
+        return model
+    }
+
+    // MARK: - Requirements
+
+    package func fix(_ requirement: ServerRequirement.Kind, sudoPassword: String) {
+        guard let command = ServerRequirements(server.check).fix(requirement) else {
+            model?.fixed(requirement, failure: "No command fixes it on this server.")
+            return
+        }
+        let session = server.session
+        Task {
+            do {
+                let run = try await session.run(
+                    command.run,
+                    input: Array((sudoPassword + "\n").utf8),
+                    limit: .seconds(600)
+                )
+                let printed = run.errors.isEmpty ? run.output : run.errors
+                model?.fixed(requirement, failure: run.status == 0 ? nil : Self.lastLines(printed))
+            } catch {
+                model?.fixed(requirement, failure: MachineWords.of(error))
+            }
+        }
+    }
+
+    package func checkAgain() {
+        Task {
+            do {
+                let check = try await installer.check()
+                server.check = check
+                model?.requirements = ServerRequirements(check).lines
+            } catch {
+                Self.log.error("check again failed: \(MachineWords.of(error), privacy: .public)")
+            }
+        }
+    }
+
+    // MARK: - Install
+
+    package func install() {
+        guard installing == nil else { return }
+        installing = Task {
+            await runInstall()
+            installing = nil
+        }
+    }
+
+    private enum Item: Int {
+        case upload, start, claude
+    }
+
+    private func runInstall() async {
+        model?.installItems = [
+            InstallItem("Upload drakkar-host \(build)"),
+            InstallItem(
+                "Start drakkar-host",
+                detail: server.check.systemd ? "systemd user unit" : "in the background"
+            ),
+            InstallItem("Install Claude Code \(mac.claudeVersion.map(String.init(describing:)) ?? "")"),
+        ]
+        set(.upload, .running(0))
+        do {
+            try await installer.install()
+        } catch {
+            set(.upload, .failed(MachineWords.of(error)))
+            return
+        }
+        set(.upload, .done, detail: "sha256 ok")
+        set(.start, .running(0))
+        if let failure = await connect() {
+            set(.start, .failed(failure))
+            return
+        }
+        set(.start, .done)
+        // The download of Claude Code goes through the proxy of this Mac's settings.json, when it has one.
+        do {
+            try await syncSettings()
+        } catch {
+            Self.log.error("settings.json to a server: \(MachineWords.of(error), privacy: .public)")
+        }
+        guard await installClaude() else { return }
+        await lookAtSignIn()
+        await prepareGit()
+    }
+
+    /// Starts the machine's client and waits for its host to answer.
+    ///
+    /// - Returns: Why it did not, `nil` once online.
+    private func connect() async -> String? {
+        await remote.start()
+        if case .needsAttention = await remote.status { await remote.reconnectNow() }
+        let deadline = ContinuousClock.now + Self.onlineLimit
+        while ContinuousClock.now < deadline, !Task.isCancelled {
+            switch await remote.status {
+            case .online: return nil
+            case .needsAttention(let problem): return MachineState.words(of: problem)
+            case .stopped, .connecting, .reconnecting, .offline, .updating:
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        return "drakkar-host did not answer."
+    }
+
+    /// Installs this Mac's Claude Code version on the server, unless it has it.
+    ///
+    /// - Returns: Whether the server has it now.
+    private func installClaude() async -> Bool {
+        set(.claude, .running(0))
+        if let wanted = mac.claudeVersion, let current = try? await claude.status().current, current >= wanted {
+            set(.claude, .done, detail: "already there")
+            return true
+        }
+        for await line in claude.install(mac.claudeVersion) {
+            switch line {
+            case .downloading(let version, let received, let total):
+                model?.installItems[Item.claude.rawValue].title = "Install Claude Code \(version)"
+                set(.claude, .running(total > 0 ? Double(received) / Double(total) : 0))
+            case .installed(let version):
+                model?.installItems[Item.claude.rawValue].title = "Install Claude Code \(version)"
+                set(.claude, .done)
+                return true
+            case .failed(let failure):
+                set(.claude, .failed(failure.words))
+                return false
+            }
+        }
+        set(.claude, .interrupted("connection lost"))
+        return false
+    }
+
+    private func set(_ item: Item, _ progress: InstallItem.Progress, detail: String? = nil) {
+        guard let model, model.installItems.indices.contains(item.rawValue) else { return }
+        model.installItems[item.rawValue].progress = progress
+        if let detail { model.installItems[item.rawValue].detail = detail }
+    }
+
+    // MARK: - Sign-in
+
+    /// Shows the sign-in the server has; without one, asks the account's page ahead.
+    private func lookAtSignIn() async {
+        if let status = try? await claude.authStatus(), status.signedIn {
+            model?.signedIn = Self.signedIn(status)
+        } else if model?.method == .account {
+            startLogin()
+        }
+    }
+
+    package func prepareSignIn(_ method: ClaudeSignInMethod?) {
+        if method == .account { startLogin() } else { stopLogin() }
+    }
+
+    package func signIn(_ method: ClaudeSignInMethod, secret: String) {
+        Task {
+            do {
+                switch method {
+                case .account:
+                    guard let login else {
+                        startLogin()
+                        model?.signInFailed(ClaudeSetupFailure.noSignIn.words)
+                        return
+                    }
+                    // The login's lines tell the end.
+                    try await claude.submit(secret, to: login.id)
+                case .token:
+                    try await claude.setToken(.oauthToken, secret)
+                    await tookSignIn(.token)
+                case .apiKey:
+                    try await claude.setToken(.apiKey, secret)
+                    await tookSignIn(.apiKey)
+                }
+            } catch {
+                model?.signInFailed(MachineWords.of(error))
+            }
+        }
+    }
+
+    private func startLogin() {
+        guard login == nil, model?.signedIn == nil || model?.choosesSignIn == true else { return }
+        let (id, lines) = claude.login()
+        let task = Task {
+            for await line in lines {
+                switch line {
+                case .signInPage(let page): model?.signInURL = page
+                case .waitingForCode: break
+                case .signedIn: await tookSignIn(.account)
+                case .failed(let failure): model?.signInFailed(failure.words)
+                }
+            }
+            if login?.id == id { login = nil }
+        }
+        login = (id, task)
+    }
+
+    private func stopLogin() {
+        login?.task.cancel()
+        login = nil
+        model?.signInURL = nil
+    }
+
+    private func tookSignIn(_ method: ClaudeSignInMethod) async {
+        guard let status = try? await claude.authStatus(), status.signedIn else {
+            model?.signInFailed("Claude Code on \(server.target.name) is still not signed in.")
+            return
+        }
+        onSignedIn?(method, Date())
+        model?.signedIn(Self.signedIn(status))
+    }
+
+    static func signedIn(_ status: ClaudeAuthStatus) -> ClaudeSignedIn {
+        let method = MachineState.method(of: status.method) ?? .account
+        return ClaudeSignedIn(account: status.email ?? method.title, method: method)
+    }
+
+    // MARK: - Sync
+
+    package func keepSync(instructions: Bool, connections: Bool) {
+        onSyncKept?(instructions, connections)
+        guard instructions else { return }
+        Task {
+            do {
+                try await syncInstructions()
+            } catch {
+                Self.log.error("instructions to a server: \(MachineWords.of(error), privacy: .public)")
+            }
+        }
+    }
+
+    /// Makes the server's instructions this Mac's: the bytes go only for what the server lacks.
+    private func syncInstructions() async throws {
+        let files = try await mac.instructions()
+        let have = try await claude.instructions().files
+        var sent = files.map { file in
+            var file = file
+            if have[file.path] == file.sha256 { file.content = nil }
+            return file
+        }
+        let result = try await claude.syncInstructions(sent)
+        guard !result.missing.isEmpty else { return }
+        let missing = Set(result.missing)
+        sent = files.map { file in
+            var file = file
+            if !missing.contains(file.path), have[file.path] == file.sha256 { file.content = nil }
+            return file
+        }
+        _ = try await claude.syncInstructions(sent)
+    }
+
+    /// Gives the server what of this Mac's `settings.json` a server takes: the rest never leaves the Mac.
+    private func syncSettings() async throws {
+        guard let settings = try await mac.settings() else { return }
+        let carried = ClaudeSettingsTransfer.carried(from: settings.objectValue ?? [:])
+        _ = try await claude.syncSettings(.object(carried.settings))
+    }
+
+    // MARK: - Git
+
+    /// Shows the server's key, made when it has none, and the commits' name and email it has.
+    private func prepareGit() async {
+        do {
+            let status = try await git.status()
+            let key = if let key = status.key { key } else { try await git.createKey() }
+            model?.serverKey = key.publicKey
+            if let name = status.identity.name { model?.commitName = name }
+            if let email = status.identity.email { model?.commitEmail = email }
+        } catch {
+            Self.log.error("git access of a server: \(MachineWords.of(error), privacy: .public)")
+        }
+    }
+
+    package func checkAccess(_ hosting: String) {
+        guard let origin = mac.origins.first(where: { GitHostings.host(of: $0) == hosting }) else {
+            model?.accessChecked(hosting, .denied("No project's origin is on \(hosting)."))
+            return
+        }
+        Task {
+            do {
+                let status = try await git.status(checking: origin)
+                model?.accessChecked(hosting, GitHostings.access(status.remote))
+            } catch {
+                model?.accessChecked(hosting, .denied(MachineWords.of(error)))
+            }
+        }
+    }
+
+    package func setIdentity(name: String, email: String) {
+        Task {
+            do {
+                _ = try await git.setIdentity(name: name, email: email)
+            } catch {
+                Self.log.error("commit identity of a server: \(MachineWords.of(error), privacy: .public)")
+            }
+        }
+    }
+
+    // MARK: - Project
+
+    package func addProject(_ name: String) {
+        onAddProject?(name)
+    }
+
+    package func newWorkspace() {
+        onNewWorkspace?()
+    }
+
+    private static func lastLines(_ text: String) -> String {
+        text.split(whereSeparator: \.isNewline).suffix(3).joined(separator: "\n")
+    }
+}

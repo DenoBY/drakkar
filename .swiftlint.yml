@@ -100,6 +100,16 @@ custom_rules:
     regex: "^\\s*import\\s+(DrakkarServices|GhosttyKit|DrakkarHost[A-Za-z]*)\\b"
     message: "ARCH-4/ARCH-5: UI goes through DrakkarState and DrakkarTerminal"
     severity: error
+  ui_remote_imports:
+    included: "Sources/DrakkarUI/.*\\.swift"
+    regex: "^\\s*import\\s+(DrakkarRemote|DrakkarMachineLink)\\b"
+    message: "REM-3: the machine screens know ssh and the servers' hosts only through DrakkarMachineLink, which imports UI"
+    severity: error
+  machine_link_imports:
+    included: "Sources/DrakkarMachineLink/.*\\.swift"
+    regex: "^\\s*import\\s+(DrakkarServices|DrakkarTerminal|GhosttyKit|DrakkarHost[A-Za-z]*)\\b"
+    message: "REM-3: DrakkarMachineLink joins the machine screens to DrakkarRemote and DrakkarProtocol, nothing else"
+    severity: error
   ghostty_outside_terminal:
     excluded: "(Sources/DrakkarTerminal|Sources/DrakkarHostLinux/Terminal|Tests/DrakkarHostLinuxTests/Terminal)/.*"
     regex: "\\bghostty_[a-z_]+\\s*\\("
