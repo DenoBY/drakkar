@@ -252,7 +252,8 @@ extension HostSuites {
             }
         }
 
-        // Not this Mac's: its runner reads a program's output as it comes (`readabilityHandler`), whoever reads it.
+        // Not the in-process host here: it runs the tests' own runner. This Mac's, with the app's runner, is
+        // `ThisMacServerOutputTests`.
         @Test(arguments: HostKind.allCases.filter { $0 != .inProcess })
         func aServerWaitsForItsOutputToBeRead(kind: HostKind) async throws {
             let host = try kind.start()
