@@ -103,10 +103,11 @@ package struct ServerCheck: Sendable, Hashable {
     /// - Parameter build: This Mac's build, whose binary's digest the facts include.
     /// - Returns: The command.
     static func command(build: String) -> RemoteCommand {
-        RemoteCommand(["/bin/sh", "-c", script, "sh", build])
+        RemoteCommand(["/bin/sh", "-c", RemoteCommand.oneLine(script), "sh", build])
     }
 
-    // The user's login shell runs the line, fish too: no backslash, which fish reads inside single quotes.
+    // The user's login shell runs the line, fish and csh too: no backslash, which fish reads inside single quotes,
+    // and a whole statement on each line (`RemoteCommand.oneLine`).
     static let script = """
         b=$1
         root=$HOME/.drakkar-host

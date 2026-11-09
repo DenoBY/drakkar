@@ -27,6 +27,16 @@ package struct RemoteCommand: Sendable, Hashable {
         return RemoteCommand(line: "exec \"$HOME\"/.drakkar-host/bin/\(build)/drakkar-host proxy --stdio")
     }
 
+    /// A POSIX shell script as one line: its lines joined by `; `, each a whole statement.
+    ///
+    /// The script goes in single quotes through the user's login shell, and csh takes no line break inside them.
+    ///
+    /// - Parameter script: The script, a statement or a whole `if`, `case`, `for` or function on each line.
+    /// - Returns: The line.
+    package static func oneLine(_ script: String) -> String {
+        script.split(whereSeparator: \.isNewline).joined(separator: "; ")
+    }
+
     /// `word` in single quotes, each `'` inside written as `'\''`.
     static func quoted(_ word: String) -> String {
         "'" + word.replacing("'", with: "'\\''") + "'"

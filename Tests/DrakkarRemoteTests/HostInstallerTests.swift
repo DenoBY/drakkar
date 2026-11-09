@@ -11,6 +11,7 @@ actor FakeShell: RemoteShell {
     /// What the install command prints; `nil` installs: it prints the done line.
     var installOutput: String?
     private(set) var uploads: [[UInt8]] = []
+    private(set) var runs = 0
 
     init(check: ServerCheck) {
         self.check = check
@@ -21,6 +22,7 @@ actor FakeShell: RemoteShell {
     }
 
     func run(_ command: RemoteCommand, input: [UInt8], limit: Duration?) async throws(SSHFailure) -> RemoteRun {
+        runs += 1
         if command.line.contains(ServerCheck.marker) {
             return RemoteRun(status: 0, output: "banner of .bashrc\n" + Self.printed(check), errors: "")
         }
@@ -152,12 +154,18 @@ struct ServerCheckTests {
     }
 
     /// The scripts go in single quotes through the user's login shell, which may be fish, which reads `\` inside
-    /// them, or csh, which reads `!`.
-    @Test func scriptsHoldNoBackslash() {
+    /// them, or csh, which reads `!` and takes no line break there.
+    @Test func scriptsSurviveAnyLoginShell() {
         for script in [ServerCheck.script, HostInstaller.installScript] {
             #expect(!script.contains("\\") && !script.contains("!"))
         }
-        #expect(ServerCheck.command(build: "0.0.0+a").line.hasPrefix("'/bin/sh' '-c' 'b=$1"))
+        let lines = [
+            ServerCheck.command(build: "0.0.0+a"), HostInstaller.installCommand(build: "0.0.0+a", digest: "ab"),
+        ]
+        #expect(lines.allSatisfy { !$0.line.contains("\n") })
+        #expect(
+            ServerCheck.command(build: "0.0.0+a").line.hasPrefix("'/bin/sh' '-c' 'b=$1; root=$HOME/.drakkar-host; ")
+        )
     }
 }
 
@@ -196,6 +204,14 @@ struct HostInstallerTests {
             try await HostInstaller(shell: shell, binaries: folder.binaries).install()
         }
         #expect(await shell.uploads.isEmpty)
+    }
+
+    @Test func buildThatCannotNameAFolderRunsNothing() async throws {
+        let folder = try BinaryFolder()
+        let shell = FakeShell(check: .ready)
+        let installer = HostInstaller(shell: shell, binaries: HostBinaries(folder: folder.path, build: "1 0/../x"))
+        await #expect(throws: HostInstallFailure.invalidBuild("1 0/../x")) { try await installer.install() }
+        #expect(await shell.runs == 0)
     }
 
     @Test func noBinaryForTheServersCPU() async throws {
