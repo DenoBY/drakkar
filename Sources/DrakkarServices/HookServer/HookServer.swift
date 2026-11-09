@@ -209,8 +209,6 @@ package actor LocalHookServer: HookServer {
     private let version: String
     private let dialects: AgentHookDialects
     private let queue = DispatchQueue(label: "dev.drakkar.hooks")
-    /// Hands the receiver what the connections read, in the order they read it on ``queue``.
-    private let order: HookOrder
     private var listener: NWListener?
     private var endpoint: HookEndpoint?
     private var stopped = false
@@ -238,7 +236,6 @@ package actor LocalHookServer: HookServer {
         dialects: AgentHookDialects = AgentAdapters.hookDialects
     ) {
         self.receiver = receiver
-        order = HookOrder(receiver: receiver)
         self.token = token
         self.version = version
         self.dialects = dialects
@@ -322,7 +319,6 @@ package actor LocalHookServer: HookServer {
         let handler = RequestHandler(
             token: token,
             receiver: receiver,
-            order: order,
             unexpandedMCPHeaders: unexpandedSink,
             contexts: contexts,
             editScopes: editScopes,
@@ -384,7 +380,7 @@ package actor LocalHookServer: HookServer {
     }
 
     package nonisolated func forget(session: String) {
-        order.forget(session: session)
+        receiver.queueForget(session: session)
     }
 
     /// Flow checks and copies being answered now.
@@ -527,9 +523,8 @@ struct RequestHandler: Sendable {
     private static let log = Logger(subsystem: "dev.drakkar", category: "hooks")
 
     let token: String
+    /// Reads the hooks and status lines in the order they were queued.
     let receiver: any HookReceiver
-    /// Hands the receiver the hooks and status lines in the order they were read.
-    let order: HookOrder
     let unexpandedMCPHeaders: AsyncStream<AgentKind>.Continuation
     let contexts: SessionContextSource
     let editScopes: EditScopeSource
@@ -631,9 +626,9 @@ struct RequestHandler: Sendable {
         agent: AgentKind,
         agentID: String?,
         body: Data,
-        read: HookOrder.Pending<AgentHookReading?>
+        read: @Sendable () async -> AgentHookReading?
     ) async -> Data {
-        guard let reading = await read.value(or: AgentHookReading(events: [])) else {
+        guard let reading = await read() else {
             Self.log.error("Unreadable hook event")
             return HTTPStatus.badRequest.response
         }
@@ -975,15 +970,15 @@ private final class HookConnection: Sendable {
         case .hook(let agent, let agentID, let body):
             let handler = self.handler
             // Queued here, on the serial queue, in the order the requests were read.
-            let read = handler.order.hook(body, of: agent, agentID: agentID)
+            let read = handler.receiver.queueHook(body, of: agent, agentID: agentID)
             Task {
                 self.respond(await handler.hookResponse(agent: agent, agentID: agentID, body: body, read: read))
             }
         case .statusLine(let agent, let agentID, let body, let status):
             let source = handler.statusLines
-            let read = handler.order.statusLine(body, of: agent, agentID: agentID)
+            let read = handler.receiver.queueStatusLine(body, of: agent, agentID: agentID)
             Task {
-                await read.value(or: ())
+                await read()
                 self.respond(await source.response(agentID: agentID, status: status))
             }
         case .mcp(let request):

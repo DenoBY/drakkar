@@ -621,7 +621,8 @@ struct HTTPRequestReaderTests {
 
 /// Reads hooks as ``RecordingHookReceiver`` does, but holds each `PostToolUse` a while after saying it entered: a
 /// hook read after it would overtake it if nothing kept the order.
-private final class SlowToolEnds: HookReceiver, Sendable {
+private final class SlowToolEnds: QueuedHookReceiver, Sendable {
+    let order = HookOrder()
     let recording = RecordingHookReceiver()
     let entered = Signal()
     /// True when a session was forgotten after a held hook was read.

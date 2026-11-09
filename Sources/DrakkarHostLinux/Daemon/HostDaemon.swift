@@ -185,7 +185,7 @@ package actor HostDaemon: HostDaemonControl {
     private func settle(after previous: LiveDaemon?, engine: HostEngine) async {
         do {
             hooks = await HookListener.start(keptIn: try folder.machineStateFolder() + "/hooks.json", logger: logger) {
-                await engine.receiveHook($0)
+                engine.queueHook($0)
             }
         } catch {
             logger.error("The hook endpoint cannot be kept: \(error)")

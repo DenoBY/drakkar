@@ -344,13 +344,15 @@ struct SilentNotifier: Notifier {
 
 /// Hooks nobody reads: the benchmarks start no agent.
 private struct UnheardHooks: HookReceiver {
-    func receiveHook(_ body: Data, of agent: AgentKind, agentID: String?) async -> AgentHookReading? {
-        AgentHookReading(events: [])
+    func queueHook(_ body: Data, of agent: AgentKind, agentID: String?) -> @Sendable () async -> AgentHookReading? {
+        { AgentHookReading(events: []) }
     }
 
-    func receiveStatusLine(_ body: Data, of agent: AgentKind, agentID: String?) async {}
+    func queueStatusLine(_ body: Data, of agent: AgentKind, agentID: String?) -> @Sendable () async -> Void {
+        {}
+    }
 
-    func forget(session: String) async {}
+    func queueForget(session: String) {}
 
     func fillAgentCopy(_ post: AgentCopyPost) async -> Bool { false }
 }

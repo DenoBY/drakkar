@@ -84,12 +84,13 @@ package final class HookListener: Sendable {
     /// - Parameters:
     ///   - file: Where the endpoint is kept.
     ///   - logger: The daemon's log.
-    ///   - serve: Answers a request with the token on a route the listener serves.
+    ///   - serve: Queues a request with the token on a route the listener serves, at once as it is read whole, and
+    ///     gives the wait for its answer: the engine reads the hooks in that order (``HookOrder``).
     /// - Returns: The listener, `nil` when no port could be had or the endpoint cannot be kept.
     package static func start(
         keptIn file: String,
         logger: Logger,
-        serve: @escaping @Sendable (HookRequest) async -> HookAnswer
+        serve: @escaping @Sendable (HookRequest) -> HookOrder.Pending<HookAnswer>
     ) async -> HookListener? {
         let kept = HookEndpoint.kept(in: file)
         let token = kept?.token ?? HookEndpoint.makeToken()
@@ -143,7 +144,7 @@ package final class HookListener: Sendable {
     private static func bind(
         port: Int,
         token: String,
-        serve: @escaping @Sendable (HookRequest) async -> HookAnswer
+        serve: @escaping @Sendable (HookRequest) -> HookOrder.Pending<HookAnswer>
     ) async throws -> any Channel {
         let open = OpenConnections()
         let limits = decoderLimits
@@ -195,7 +196,7 @@ private final class HookRequests: ChannelInboundHandler {
     static let agentHeader = HookHeader.agent
 
     private let token: String
-    private let serve: @Sendable (HookRequest) async -> HookAnswer
+    private let serve: @Sendable (HookRequest) -> HookOrder.Pending<HookAnswer>
     /// What the request in progress gets: a status of its own, or the engine's answer to it.
     private var outcome: Outcome?
     private var body: [UInt8] = []
@@ -207,7 +208,7 @@ private final class HookRequests: ChannelInboundHandler {
         case serve(HookRequest.Route, agent: AgentKind, agentID: String?)
     }
 
-    init(token: String, serve: @escaping @Sendable (HookRequest) async -> HookAnswer) {
+    init(token: String, serve: @escaping @Sendable (HookRequest) -> HookOrder.Pending<HookAnswer>) {
         self.token = token
         self.serve = serve
     }
@@ -257,11 +258,12 @@ private final class HookRequests: ChannelInboundHandler {
                 let request = HookRequest(route: route, agent: agent, agentID: agentID, body: body)
                 body = []
                 answering = true
-                let serve = serve
+                // Queued here, before any task starts: a later request read whole after it is read after it.
+                let pending = serve(request)
                 let bound = NIOLoopBound((self, context), eventLoop: context.eventLoop)
                 let loop = context.eventLoop
                 Task {
-                    let answer = await serve(request)
+                    let answer = await pending.value(or: .empty)
                     loop.execute {
                         let (handler, context) = bound.value
                         handler.respond(

@@ -1,6 +1,7 @@
 import DrakkarModel
 import DrakkarProtocol
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarHost
@@ -218,4 +219,52 @@ func copyAnsweredInTime() async {
     #expect(answer == .accepted)
     #expect(clock.now - start < .seconds(1))
     #expect(await HostEngine.answer(within: .seconds(30), else: .accepted) { .notFound } == .notFound)
+}
+
+@Test("Hooks are read in the order they were queued: a large one queued first is not overtaken by a small one")
+func hooksReadInOrder() async throws {
+    let order = HookOrder()
+    let reads = Mutex<[String]>([])
+    let slow = order.enqueue {
+        try? await Task.sleep(for: .milliseconds(200))
+        reads.withLock { $0.append("large") }
+        return 1
+    }
+    let fast = order.enqueue {
+        reads.withLock { $0.append("small") }
+        return 2
+    }
+    #expect(await fast.value(or: 0) == 2)
+    #expect(await slow.value(or: 0) == 1)
+    #expect(reads.withLock { $0 } == ["large", "small"])
+
+    let host = InProcessHost()
+    let output = String(repeating: "x", count: 4 << 20)
+    let toolEnd = Array(
+        #"{"session_id":"\#(session)","cwd":"/p","hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"ls"},"tool_response":{"stdout":"\#(output)"}}"#
+            .utf8
+    )
+    let permission = Array(
+        #"{"session_id":"\#(session)","cwd":"/p","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"ls"}}"#
+            .utf8
+    )
+    let first = host.engine.queueHook(HookRequest(route: .hook, agentID: "pane-1", body: toolEnd))
+    let second = host.engine.queueHook(HookRequest(route: .hook, agentID: "pane-1", body: permission))
+    #expect(await second.value(or: .badRequest) == .empty)
+    #expect(await first.value(or: .badRequest) == .empty)
+    let client = HostClient(
+        identity: HostClient.Identity(
+            build: host.identity.build,
+            client: ClientInfo(kind: .mac, id: "order", name: "Order"),
+            requiresExactBuild: true
+        )
+    )
+    _ = try await client.connect(over: await host.connect())
+    var deliveries = await client.events([.agents]).makeAsyncIterator()
+    guard case .snapshot(_, _, let snapshots) = try await deliveries.next() else {
+        Issue.record("No snapshot")
+        return
+    }
+    #expect(try #require(snapshots.first?.payload).decode([AgentRecord].self).first?.status == .needsYou)
+    await client.disconnect()
 }

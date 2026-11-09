@@ -1,3 +1,4 @@
+import DrakkarHost
 import DrakkarModel
 import Foundation
 import Synchronization
@@ -6,7 +7,8 @@ import Synchronization
 
 /// A receiver that reads the hooks as this Mac's host does, with the model's translator, and keeps their events,
 /// the status lines and the sessions forgotten; it fills the agents' copies as a test says.
-final class RecordingHookReceiver: HookReceiver, Sendable {
+final class RecordingHookReceiver: QueuedHookReceiver, Sendable {
+    let order = HookOrder()
     /// Reads a hook's body into the event it tells, `nil` for one Drakkar does not follow, and what the reply may
     /// hold; `nil` for a body that is not a hook.
     typealias Read = @Sendable (_ body: Data, _ agentID: String?) -> (event: AgentEvent?, reply: AgentHookReply)?

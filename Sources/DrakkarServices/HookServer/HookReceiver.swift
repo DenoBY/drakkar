@@ -5,26 +5,29 @@ import Foundation
 /// them as a server's host reads its agents' and tells their events to the clients that follow its `agents` topic,
 /// and fills the copies.
 package protocol HookReceiver: Sendable {
-    /// Reads a hook of an agent.
+    /// Queues a hook of an agent after every request queued before, at once as the hook server read it whole: the
+    /// hooks are read in that order, and a large hook read first is not overtaken by a small one.
     ///
     /// - Parameters:
     ///   - body: The hook's input as the agent sent it.
     ///   - agent: The agent that sent it.
     ///   - agentID: The pane from ``HookHeader/agent``, `nil` when the request named none.
-    /// - Returns: The events it told, in order, and what the reply may hold; `nil` when the body is not a hook of
-    ///   the agent.
-    func receiveHook(_ body: Data, of agent: AgentKind, agentID: String?) async -> AgentHookReading?
+    /// - Returns: The wait for what reading it gave: the events it told, in order, and what the reply may hold;
+    ///   `nil` when the body is not a hook of the agent.
+    func queueHook(_ body: Data, of agent: AgentKind, agentID: String?) -> @Sendable () async -> AgentHookReading?
 
-    /// Reads a status line's input of an agent.
+    /// Queues a status line's input of an agent after every request queued before.
     ///
     /// - Parameters:
     ///   - body: The input as the agent's status line passed it.
     ///   - agent: The agent that sent it.
     ///   - agentID: The pane from ``HookHeader/agent``, `nil` when the request named none.
-    func receiveStatusLine(_ body: Data, of agent: AgentKind, agentID: String?) async
+    /// - Returns: The wait until it was read.
+    func queueStatusLine(_ body: Data, of agent: AgentKind, agentID: String?) -> @Sendable () async -> Void
 
-    /// Forgets what the hooks told of the session `session`, whose process is gone without telling.
-    func forget(session: String) async
+    /// Queues forgetting what the hooks told of the session `session`, whose process is gone without telling, after
+    /// every request queued before.
+    func queueForget(session: String)
 
     /// Gives an agent's copy its agent's `worktree-create` hook made or reused the synced and copied files of the
     /// workspace it was made from; the hook waits until it returns, and cancellation stops the copy.

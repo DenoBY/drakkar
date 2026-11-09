@@ -46,6 +46,8 @@ package actor HostEngine {
     private var agents = HostAgents()
     /// The workspace of each agent pane, as the clients placed it.
     private nonisolated let places: AgentPlaces
+    /// Reads the agents' hooks in the order their listener queued them.
+    private nonisolated let hookOrder = HookOrder()
     /// Gives the agents' copies the files of their workspaces.
     private nonisolated let agentCopies: AgentCopyFiller
 
@@ -460,20 +462,46 @@ package actor HostEngine {
 
     // MARK: - Agents
 
-    /// Answers a request of an agent on this machine to its host's hook listener: reads a hook or a status line and
-    /// tells the subscribers of `agents` what it changed, or fills an agent's copy (``fillAgentCopy(_:)``).
+    /// Queues a request of an agent on this machine to its host's hook listener, at once as the listener read it
+    /// whole: a hook or a status line is read, and its news told to the subscribers of `agents`, after every request
+    /// queued before it (``HookOrder``); a copy into an agent's copy (``fillAgentCopy(_:)``) waits on none.
     ///
     /// - Parameters:
     ///   - request: The request, its token checked.
     ///   - copyDeadline: How long a copy into an agent's copy may take before the answer is 202 and the copy stops.
     /// - Returns: The answer to the agent: 400 for a body that is not the route's; for a copy 200 once it is
     ///   filled, 404 when the engine did nothing for it, so its hook links the agent's files itself.
+    package nonisolated func queueHook(_ request: HookRequest, copyDeadline: Duration = AgentCopyPost.deadline)
+        -> HookOrder.Pending<HookAnswer>
+    {
+        guard request.route == .copy else { return hookOrder.enqueue { await self.readHook(request).answer } }
+        return .now { await self.copy(request, within: copyDeadline) }
+    }
+
+    /// Queues a request as ``queueHook(_:copyDeadline:)`` does and waits for its answer.
     package func receiveHook(_ request: HookRequest, copyDeadline: Duration = AgentCopyPost.deadline) async
         -> HookAnswer
     {
-        guard request.route == .copy else { return await readHook(request).answer }
+        await queueHook(request, copyDeadline: copyDeadline).value(or: .empty)
+    }
+
+    /// Queues a hook or a status line for a hook server that answers it itself, such as this Mac's: it is read after
+    /// every request queued before it.
+    ///
+    /// - Returns: What reading it gave: its answer, the events it told and what a reply may hold.
+    package nonisolated func queueRead(_ request: HookRequest) -> HookOrder.Pending<HookReceipt> {
+        hookOrder.enqueue { await self.readHook(request) }
+    }
+
+    /// Queues forgetting the session `session` after every request queued before (``forgetAgentSession(_:)``).
+    package nonisolated func queueForget(session: String) {
+        _ = hookOrder.enqueue { await self.forgetAgentSession(session) }
+    }
+
+    /// Fills the agent's copy `request` names within `deadline`.
+    private nonisolated func copy(_ request: HookRequest, within deadline: Duration) async -> HookAnswer {
         guard let post = AgentCopyPost(json: request.body) else { return .badRequest }
-        return await Self.answer(within: copyDeadline, else: .accepted) {
+        return await Self.answer(within: deadline, else: .accepted) {
             await self.fillAgentCopy(post) ? .empty : .notFound
         }
     }

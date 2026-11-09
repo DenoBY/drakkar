@@ -98,6 +98,30 @@ final class EngineHookRelay: HookReceiver, Sendable {
         await engine.withLock({ $0 })?.forgetAgentSession(session)
     }
 
+    func queueHook(_ body: Data, of agent: AgentKind, agentID: String?) -> @Sendable () async -> AgentHookReading? {
+        guard let engine = engine.withLock({ $0 }) else { return { AgentHookReading(events: []) } }
+        let read = engine.queueRead(HookRequest(route: .hook, agent: agent, agentID: agentID, body: [UInt8](body)))
+        let continuation = continuation
+        return {
+            let receipt = await read.value(or: HookReceipt(answer: .empty))
+            guard receipt.answer != .badRequest else { return nil }
+            for event in receipt.events { continuation.yield(event) }
+            return AgentHookReading(events: receipt.events, reply: receipt.reply)
+        }
+    }
+
+    func queueStatusLine(_ body: Data, of agent: AgentKind, agentID: String?) -> @Sendable () async -> Void {
+        guard let engine = engine.withLock({ $0 }) else { return {} }
+        let read = engine.queueRead(
+            HookRequest(route: .statusLine, agent: agent, agentID: agentID, body: [UInt8](body))
+        )
+        return { _ = await read.value(or: HookReceipt(answer: .empty)) }
+    }
+
+    func queueForget(session: String) {
+        engine.withLock({ $0 })?.queueForget(session: session)
+    }
+
     func fillAgentCopy(_ post: AgentCopyPost) async -> Bool {
         await engine.withLock({ $0 })?.fillAgentCopy(post) ?? false
     }

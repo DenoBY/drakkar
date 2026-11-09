@@ -392,3 +392,46 @@ extension FreshHome {
         ).output.trimmingCharacters(in: .newlines)
     }
 }
+
+extension HostSuites.HostDaemonTests {
+    @Test func hooksAreReadInTheOrderTheyCame() async throws {
+        for machine in try LinuxMachines.require() {
+            let home = FreshHome(on: machine)
+            _ = try await home.handshake()
+            guard try await home.run("command -v curl").status == 0 else {
+                await home.remove()
+                continue
+            }
+            let endpoint = try JSONDecoder().decode(
+                Endpoint.self,
+                from: Data(try await home.run("cat \(home.hooksFile)").output.utf8)
+            )
+            let session = "5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10"
+            let post =
+                "curl -s -o /dev/null -H 'X-Drakkar-Token: \(endpoint.token)' -H 'X-Drakkar-Agent: pane-1' "
+                + "--data-binary @- http://127.0.0.1:\(endpoint.port)/hook"
+            // A tool's end with 16 MiB of output, read whole well before the permission comes and long to parse.
+            let toolEnd =
+                #"{ printf '{"session_id":"\#(session)","hook_event_name":"PostToolUse","tool_name":"Bash","#
+                + #""tool_input":{"command":"ls"},"tool_response":{"stdout":"'; head -c 16777216 /dev/zero | tr '\0' x; "#
+                + #"printf '"}}'; }"#
+            let permission =
+                #"printf '%s' '{"session_id":"\#(session)","hook_event_name":"PermissionRequest","tool_name":"Bash","#
+                + #""tool_input":{"command":"ls"}}'"#
+            let sent = try await home.run("\(toolEnd) | \(post) & sleep 1; \(permission) | \(post); wait")
+            #expect(sent.status == 0, "\(machine) \(sent.errors)")
+            let client = home.client()
+            _ = try await client.connect(over: try home.proxy())
+            var deliveries = await client.events([.agents]).makeAsyncIterator()
+            guard case .snapshot(_, _, let snapshots) = try await deliveries.next() else {
+                Issue.record("No snapshot of the agents on \(machine)")
+                continue
+            }
+            let records = try #require(snapshots.first?.payload).decode([AgentRecord].self)
+            #expect(records.map(\.status) == [.needsYou], "\(machine)")
+            await client.disconnect()
+            try await home.shutDown()
+            await home.remove()
+        }
+    }
+}
