@@ -118,12 +118,32 @@ package protocol HostLog: Sendable {
     ///   - message: The failure in the engine's terms, logged in the clear.
     ///   - detail: The program's words, which may name paths and contents: a log keeps them private.
     func error(_ message: String, detail: String)
+
+    /// Writes what the engine did that tells later what happened, such as how many files a carry moved.
+    ///
+    /// - Parameter message: What happened in the engine's terms, with no user data: it is logged in the clear.
+    func info(_ message: String)
+
+    /// Writes what the engine did with what it was done to, such as a folder.
+    ///
+    /// - Parameters:
+    ///   - message: What happened in the engine's terms, logged in the clear.
+    ///   - detail: What it was done to, which may name paths: a log keeps it private.
+    func info(_ message: String, detail: String)
 }
 
 extension HostLog {
     /// Drops `detail`: a log without a private part keeps only the engine's words.
     package func error(_ message: String, detail: String) {
         error(message)
+    }
+
+    /// Keeps nothing: a log may keep only what went wrong.
+    package func info(_ message: String) {}
+
+    /// Drops `detail`, as ``error(_:detail:)`` does.
+    package func info(_ message: String, detail: String) {
+        info(message)
     }
 }
 

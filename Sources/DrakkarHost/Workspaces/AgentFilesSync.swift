@@ -239,6 +239,7 @@ package struct AgentFilesSync: AgentFilesSyncing {
         record.conflicts = []
         record.skipped[AgentFilesDirection.fromBase.rawValue] = nil
         try Self.writeRecord(record, in: store)
+        log.info("Agent files of a copy whose base is gone now go to another folder", detail: folder)
     }
 
     /// Carries the paths earlier carries set aside unread (``AgentFilesRecord/skipped``), each in its own
@@ -756,6 +757,12 @@ package struct AgentFilesSync: AgentFilesSyncing {
             return pass.finish(into: &current)
         }
         record = current
+        if !carry.isEmpty {
+            log.info("Carried \(carry.carried.count) agent files \(direction.rawValue), \(carry.conflicts.count) conflicts")
+        }
+        if let aside = record.skipped[direction.rawValue] {
+            log.info("Set aside \(aside.count) unreadable agent files \(direction.rawValue)")
+        }
         return carry
     }
 
