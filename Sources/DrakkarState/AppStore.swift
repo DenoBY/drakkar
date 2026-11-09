@@ -1529,7 +1529,8 @@ package final class AppStore {
     }
 
     private func restore() async {
-        preferences = await services.preferences?.load() ?? []
+        // The app's state first: on this Mac the preferences are in the same file, and their read would set a
+        // broken file aside before the app hears of it.
         let state: AppState?
         do {
             state = try await services.appState.load()
@@ -1537,6 +1538,7 @@ package final class AppStore {
             Self.log.error("Reading the app state failed: \(String(describing: error), privacy: .private)")
             state = nil
         }
+        preferences = await services.preferences?.load() ?? []
         guard let state else {
             scratch.restore(nil)
             return

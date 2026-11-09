@@ -1,5 +1,6 @@
 import DrakkarModel
 import Foundation
+import os
 
 /// Keeps the state Drakkar restores on the next launch.
 package protocol AppStateStore: Sendable {
@@ -34,6 +35,11 @@ package actor FileAppStateStore: AppStateStore {
     private var keepsFile = false
     /// What the file holds, as last read or written; `nil` before it is read.
     private var known: AppState?
+    /// Why the read the host made for the preferences failed: the next ``load()`` reports it, as the file it
+    /// read may be set aside since.
+    private var failure: PersistenceError?
+
+    private static let log = Logger(subsystem: "dev.drakkar", category: "app")
 
     package init(file: URL) {
         self.file = file
@@ -45,6 +51,14 @@ package actor FileAppStateStore: AppStateStore {
     }
 
     package func load() throws(PersistenceError) -> AppState? {
+        if let failure {
+            self.failure = nil
+            throw failure
+        }
+        return try read()
+    }
+
+    private func read() throws(PersistenceError) -> AppState? {
         let data: Data
         do {
             guard let read = try JSONFile.read(file) else { return nil }
@@ -86,7 +100,7 @@ package actor FileAppStateStore: AppStateStore {
     ///
     /// - Returns: The entries; empty when the file has none or cannot be read.
     package func loadPreferences() -> [ProjectPreferences] {
-        if known == nil { _ = try? load() }
+        readForPreferences()
         return known?.projectPreferences ?? []
     }
 
@@ -95,10 +109,22 @@ package actor FileAppStateStore: AppStateStore {
     ///
     /// - Throws: `PersistenceError.writeFailed`.
     package func savePreferences(_ entries: [ProjectPreferences]) throws(PersistenceError) {
-        if known == nil { _ = try? load() }
+        readForPreferences()
         var state = known ?? AppState()
         state.projectPreferences = entries
         try write(state)
+    }
+
+    /// Reads the file once for the preferences, before the app does: a failure is logged and kept for the
+    /// app's ``load()``.
+    private func readForPreferences() {
+        guard known == nil, failure == nil else { return }
+        do {
+            _ = try read()
+        } catch {
+            Self.log.error("Reading the app state failed: \(String(describing: error), privacy: .private)")
+            failure = error
+        }
     }
 
     private func write(_ state: AppState) throws(PersistenceError) {

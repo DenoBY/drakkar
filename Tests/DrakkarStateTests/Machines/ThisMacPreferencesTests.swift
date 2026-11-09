@@ -82,6 +82,18 @@ struct ThisMacPreferencesTests {
         }
     }
 
+    @Test("A broken state.json the host read for the preferences first is still reported to the app's read")
+    func brokenStateReachesTheApp() async throws {
+        let mac = try await Mac(state: "{ not json")
+        defer { mac.remove() }
+        #expect(await mac.preferences.load()?.isEmpty == true)
+        await #expect(throws: PersistenceError.self) { try await mac.appState.load() }
+        let aside = try FileManager.default.contentsOfDirectory(atPath: mac.folder.path(percentEncoded: false))
+        #expect(aside.contains { $0.hasPrefix("state.broken") })
+        // As after any broken file, the app then starts from nothing.
+        #expect(try await mac.appState.load() == nil)
+    }
+
     @Test("Preferences of the second layout read as the app read them: keys of earlier builds and bad values")
     func secondLayoutReads() async throws {
         let mac = try await Mac(state: StateSamples.version2)
