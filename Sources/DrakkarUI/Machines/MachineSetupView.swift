@@ -603,7 +603,7 @@ struct MachineSetupView: View {
     private var summary: [SummaryLine] {
         var lines: [SummaryLine] = []
         let versions = model.installItems.compactMap { item -> String? in
-            item.title.hasPrefix("Upload ") ? String(item.title.dropFirst("Upload ".count)) : nil
+            ["Upload ", "Install "].first { item.title.hasPrefix($0) }.map { String(item.title.dropFirst($0.count)) }
         }
         if !versions.isEmpty { lines.append(SummaryLine(icon: .server, text: versions.joined(separator: " · "))) }
         if let signedIn = model.signedIn {

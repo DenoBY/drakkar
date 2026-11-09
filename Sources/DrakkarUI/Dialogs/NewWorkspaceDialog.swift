@@ -76,6 +76,8 @@ final class NewWorkspaceDialog {
         dialog.onDefault = { [weak self] in self?.submit() }
         body.onResize = { [weak self] in self?.dialog.bodyDidResize() }
         body.onValidity = { [weak self] canCreate in self?.create.isEnabled = canCreate }
+        // The fields filled above told their validity before anyone listened.
+        create.isEnabled = body.canCreate
         // The callback is read before close(): closing lets the dialog go, and `self` with it.
         body.onOpenWorkspaceSettings = { [weak self] in
             let open = self?.onOpenWorkspaceSettings
@@ -397,9 +399,12 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
                 useFree.show([("Use ", false), (BranchName.compose(type: branchType, name: suggestion), true)])
             }
         }
-        onValidity?(problem == nil && elsewhere.isHidden)
+        onValidity?(canCreate)
         needsLayout = true
     }
+
+    /// Whether Create can run: the branch can be used, and the chosen machine has the base.
+    var canCreate: Bool { branchCheck.problem == nil && elsewhere.isHidden }
 
     /// The chosen machine when it is a server: the form shows its folders, branches and setup.
     private var serverPlace: NewWorkspacePlace? {
