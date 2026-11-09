@@ -40,7 +40,7 @@ package protocol RemoteLink: Sendable {
 ///   would ask for the password again. A master whose network died exits by its keepalive.
 /// - Prompts of the sign-in (host key, password, code) go to `prompts` through askpass; channels
 ///   never prompt.
-package actor SSHConnection: RemoteLink {
+package actor SSHConnection: RemoteLink, RemoteShell {
     private let target: SSHTarget
     private let command: RemoteCommand
     private let options: SSHOptions
@@ -142,6 +142,55 @@ package actor SSHConnection: RemoteLink {
     package func close() async {
         generation += 1
         await stopOwnControl()
+    }
+
+    // MARK: - Commands
+
+    package func run(_ command: RemoteCommand, input: [UInt8], limit: Duration?) async throws(SSHFailure)
+        -> RemoteRun
+    {
+        let controlPath = try await signIn(interactive: false)
+        let process: SSHProcess
+        do {
+            process = try SSHProcess(
+                executable: options.executable,
+                arguments: SSHArguments.channel(target, options, controlPath: controlPath, command: command),
+                environment: Self.environment(),
+                stdio: true
+            )
+        } catch {
+            throw .local(error)
+        }
+        let timedOut = Shared(false)
+        let timer = limit.map { limit in
+            Task {
+                try await Task.sleep(for: limit)
+                timedOut.withLock { $0 = true }
+                process.terminate(grace: .seconds(1))
+            }
+        }
+        defer { timer?.cancel() }
+        let run = await withTaskCancellationHandler {
+            // A command that ends before it read all of its input leaves the rest unwritten: its output tells why.
+            try? await process.write(input)
+            await process.closeInput()
+            var output: [UInt8] = []
+            for await chunk in process.output {
+                output += chunk
+            }
+            return RemoteRun(
+                status: await process.status(),
+                output: String(printed: output),
+                errors: await process.stderrText(waitingUpTo: .seconds(1))
+            )
+        } onCancel: {
+            process.terminate(grace: .seconds(1))
+        }
+        if Task.isCancelled { throw .cancelled }
+        if timedOut.withLock({ $0 }) { throw .timedOut }
+        // 255 is ssh's own error: the commands Drakkar runs never exit with it.
+        if run.status == 255 { throw Self.channelFailure(status: run.status, stderr: run.errors) ?? .failed("") }
+        return run
     }
 
     // MARK: - Control connection
