@@ -480,9 +480,10 @@ package actor HostEngine {
         }
     }
 
-    /// Gives an agent's copy, which the agent's `worktree-create` hook just made or reused, the synced and copied
-    /// files of the workspace it was made from, by the lists of its project on this machine. What is not copied
-    /// goes to the log, and the copy goes on without it.
+    /// Gives an agent's copy the synced and copied files of the workspace it was made from.
+    ///
+    /// The agent's `worktree-create` hook just made or reused the copy; the lists are its project's on this machine.
+    /// What is not copied goes to the log, and the copy goes on without it.
     ///
     /// - Returns: False, nothing done, for a folder that is not such a copy, or synced files that could not be
     ///   linked: the hook then links the agent's own files itself.

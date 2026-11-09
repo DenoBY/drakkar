@@ -384,7 +384,9 @@ struct WorktreeManagerTests {
         #expect(project.repo.read(".claude/settings.local.json", in: path) == "{}\n")
         #expect(!project.repo.exists(".claude/worktrees/agent-a1", in: path))
         #expect(!project.repo.exists("vendor/lib", in: path))
-        let skipped = created.failedCopies.filter { $0.reason == WorkspaceFileCopier.nestedRepositoryReason }.map(\.path)
+        let skipped = created.failedCopies.filter { $0.reason == WorkspaceFileCopier.nestedRepositoryReason }.map(
+            \.path
+        )
         #expect(skipped.sorted() == [".claude/worktrees/agent-a1", "vendor/lib"])
     }
 

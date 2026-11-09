@@ -10,7 +10,7 @@ import Testing
 )
 struct VisibleToGitTests {
     private let tools = LocalWorkspaceFileTools(
-                git: TempRepository.client,
+        git: TempRepository.client,
         settings: WorkspaceSettingsDisk(log: SilentLog(), git: TempRepository.client)
     )
 

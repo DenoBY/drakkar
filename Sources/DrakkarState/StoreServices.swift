@@ -151,7 +151,7 @@ package struct StoreServices: Sendable {
         self.workspaceFiles =
             workspaceFiles
             ?? LocalWorkspaceFileTools(
-                                git: git,
+                git: git,
                 settings: workspaceSettings
             )
         self.asksFirstWorkspaceSetup = asksFirstWorkspaceSetup

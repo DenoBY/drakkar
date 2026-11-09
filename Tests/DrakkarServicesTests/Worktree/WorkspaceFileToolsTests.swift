@@ -8,7 +8,7 @@ import Testing
 @Suite("Workspace file tools", .enabled(if: TempRepository.gitAvailable, "git is not installed"))
 struct WorkspaceFileToolsTests {
     private let tools = LocalWorkspaceFileTools(
-                git: TempRepository.client,
+        git: TempRepository.client,
         settings: WorkspaceSettingsDisk(log: SilentLog(), git: TempRepository.client)
     )
 
@@ -76,7 +76,7 @@ struct WorkspaceFileToolsTests {
     func sizeBudget() async throws {
         let repo = try await Self.project()
         let hurried = LocalWorkspaceFileTools(
-                        git: TempRepository.client,
+            git: TempRepository.client,
             settings: WorkspaceSettingsDisk(log: SilentLog(), git: TempRepository.client, sizeBudget: .zero)
         )
         let missed = await hurried.notCopied(in: repo.url, copy: [])

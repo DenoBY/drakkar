@@ -238,7 +238,7 @@ struct AgentCopyFillerTests {
         }
     }
 
-    @Test("A copy's lists are its project's: the preferences under another path of the project, a line waiting for Allow")
+    @Test("A copy's lists are its project's: preferences under another path of it, a line waiting for Allow")
     func listsOfTheProject() async throws {
         let repo = try await WorkspaceFileToolsTests.project()
         let workspace = try await worktree("ws-1", of: repo)

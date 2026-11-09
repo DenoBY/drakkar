@@ -1092,7 +1092,7 @@ struct Harness {
                 // Real git: the fake one sees no files, and these tools read what git sees on the disk.
                 workspaceFiles: workspaceFiles
                     ?? LocalWorkspaceFileTools(
-                                                git: CLIGitClient(runner: SystemProcessRunner()),
+                        git: CLIGitClient(runner: SystemProcessRunner()),
                         settings: WorkspaceSettingsDisk(
                             log: SilentLog(),
                             git: CLIGitClient(runner: SystemProcessRunner())
