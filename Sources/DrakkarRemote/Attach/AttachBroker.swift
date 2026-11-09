@@ -33,7 +33,7 @@ package actor AttachBroker {
     }
 
     /// The socket the helpers dial.
-    package let socketPath: String
+    package nonisolated let socketPath: String
     /// How long a reattach waits between looks at a machine that is not connected.
     static let reconnectLook: Duration = .milliseconds(250)
     private var panes: [String: Registered] = [:]

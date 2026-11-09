@@ -16,8 +16,22 @@ struct DockerSSHServer: Sendable {
         let environment = ProcessInfo.processInfo.environment
         return (environment["DRAKKAR_PORT_BASE"] ?? environment["PORT"]).flatMap { Int($0) } ?? 41000
     }()
-    /// The workspace's last port, which nothing listens on.
-    static var closedPort: Int { port + 9 }
+    /// A port of the loopback nothing listens on: one the system just handed out and took back. A port of the
+    /// workspace's may be another server's.
+    static var closedPort: Int {
+        let descriptor = socket(AF_INET, SOCK_STREAM, 0)
+        defer { close(descriptor) }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafeMutablePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { bound in
+                bind(descriptor, bound, length) == 0 ? getsockname(descriptor, bound, &length) : -1
+            }
+        }
+        return Int(UInt16(bigEndian: address.sin_port))
+    }
     static let label = "dev.drakkar.remote-tests"
     /// Seconds the container lives at most.
     static let lifetime = 1800
