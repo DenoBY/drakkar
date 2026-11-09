@@ -72,7 +72,14 @@ package struct DirectTerminals: HostTerminals {
     package init() {}
 
     package func open(_ params: TerminalOpenParams) async throws(HostError) -> TerminalLaunch {
-        .direct(DirectLaunch(command: params.command, environment: params.environment, cwd: params.cwd))
+        .direct(
+            DirectLaunch(
+                command: params.command,
+                commandLine: params.commandLine,
+                environment: params.environment,
+                cwd: params.cwd
+            )
+        )
     }
 
     package func attach(_ params: TerminalAttachParams, input: InboundStream) async throws(HostError)

@@ -1,6 +1,8 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
+import os
 
 extension PaneModel {
     /// Forgets what the last process of the pane left behind, as a new one starts.
@@ -175,17 +177,67 @@ extension AppStore {
                 return
             }
             pane.unlaunchedStart = nil
+            // Known before the await below, as the start's own session.
             pane.sessionID = launch.sessionID
             pane.agentMissing = nil
-            pane.command = PaneCommand(
-                command: launch.commandLine,
-                directory: launch.workingDirectory,
-                environment: launch.environment.merging(startPlace.environment) { _, own in own }
-            )
-            pane.generation += 1
+            await openTerminal(of: launch, in: pane, start: start, environment: startPlace.environment)
         }
         scheduleSave()
     }
+
+    /// Has the pane's host start the agent in a terminal, and gives the pane the command its surface runs.
+    ///
+    /// - Parameters:
+    ///   - launch: The agent's program as its launcher made it.
+    ///   - pane: The pane.
+    ///   - start: What it runs, for a Restart when the host cannot start it.
+    ///   - environment: What the pane's place adds to the launcher's variables.
+    private func openTerminal(
+        of launch: AgentLaunch,
+        in pane: PaneModel,
+        start: AgentStart,
+        environment: [String: String]
+    ) async {
+        // A start begun meanwhile, such as a Restart, takes the pane: this one's answer is dropped then.
+        let attempt = UUID()
+        pane.agentStartAttempt = attempt
+        let opened: TerminalLaunch
+        do {
+            opened = try await machines.thisMac.client.call(
+                .agentStart,
+                AgentStartParams(
+                    agent: pane.kind,
+                    sessionID: launch.sessionID,
+                    cwd: launch.workingDirectory.path(percentEncoded: false),
+                    command: [launch.executable.path(percentEncoded: false)] + launch.arguments,
+                    commandLine: launch.commandLine,
+                    environment: launch.environment.merging(environment) { _, own in own },
+                    size: TerminalSize(grid: pane.terminalGrid)
+                )
+            )
+        } catch {
+            Self.agentStartLog.error("The host did not start the agent: \(String(describing: error))")
+            if runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt {
+                cannotLaunchAgent(in: pane, start: start)
+            }
+            return
+        }
+        // Re-check after await: the pane may have been closed, or its agent started again, meanwhile.
+        guard runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else { return }
+        // A server's session needs an attaching surface, which a pane of this Mac does not make yet.
+        guard case .direct(let direct) = opened, let commandLine = direct.commandLine else {
+            cannotLaunchAgent(in: pane, start: start)
+            return
+        }
+        pane.command = PaneCommand(
+            command: commandLine,
+            directory: direct.cwd.map { URL(filePath: $0, directoryHint: .isDirectory) } ?? launch.workingDirectory,
+            environment: direct.environment
+        )
+        pane.generation += 1
+    }
+
+    private static let agentStartLog = Logger(subsystem: "dev.drakkar", category: "agents")
 
     /// Marks the pane whose agent has no way to start: Restart runs `start` once there is one.
     private func cannotLaunchAgent(in pane: PaneModel, start: AgentStart) {
@@ -205,5 +257,13 @@ extension AppStore {
         } else {
             scratchStatusChanged(of: agent.pane, from: before)
         }
+    }
+}
+
+extension TerminalSize {
+    /// The size of a pane's surface, 80×24 before it has one.
+    init(grid: TerminalGrid?) {
+        let clamp = { (cells: Int) in UInt16(clamping: max(cells, 1)) }
+        self.init(cols: grid.map { clamp($0.columns) } ?? 80, rows: grid.map { clamp($0.rows) } ?? 24)
     }
 }

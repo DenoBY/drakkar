@@ -64,6 +64,53 @@ extension HostSuites {
             await #expect(throws: HostError.notFound) { try await client.call(.terminalAttach, attach) }
         }
 
+        /// An agent's start as a client asks for it.
+        static func agent(_ command: [String]) -> AgentStartParams {
+            AgentStartParams(
+                agent: .claude,
+                sessionID: "5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10",
+                cwd: "/tmp",
+                command: command,
+                commandLine: command.map { "'\($0)'" }.joined(separator: " "),
+                environment: ["LANG": "C.UTF-8", "DRAKKAR_AGENT_ID": "pane-1"],
+                size: size
+            )
+        }
+
+        @Test
+        func thisMacHandsTheSurfaceItsAgentsCommandLine() async throws {
+            // Held to the end: the engine in this process goes with its last holder.
+            let host = try HostKind.inProcess.start()
+            let client = try await connectedClient(of: host)
+            let launch = try await client.call(.agentStart, Self.agent(["claude", "--session-id", "x"]))
+            #expect(
+                launch
+                    == .direct(
+                        DirectLaunch(
+                            command: ["claude", "--session-id", "x"],
+                            commandLine: "'claude' '--session-id' 'x'",
+                            environment: ["LANG": "C.UTF-8", "DRAKKAR_AGENT_ID": "pane-1"],
+                            cwd: "/tmp"
+                        )
+                    )
+            )
+        }
+
+        @Test(arguments: HostKind.runningSessions)
+        func aServerRunsAnAgentInASessionOfItsOwn(kind: HostKind) async throws {
+            let host = try kind.start()
+            let client = try await connectedClient(of: host)
+            let start = Self.agent(["sh", "-c", "printf 'agent %s\\n' \"$DRAKKAR_AGENT_ID\"; exec cat"])
+            guard case .session(let id) = try await client.call(.agentStart, start) else {
+                Issue.record("A server's agent.start gave no session.")
+                return
+            }
+            let screen = try await TerminalScreen.attach(id, resume: nil, size: Self.size, on: client)
+            #expect(await eventually { screen.text.contains("agent pane-1") })
+            _ = try await client.call(.terminalClose, TerminalCloseParams(sessionId: id))
+            #expect(await eventually { screen.ended })
+        }
+
         @Test(arguments: HostKind.runningSessions)
         func attachedClientSeesTheProgramAndTypesIntoIt(kind: HostKind) async throws {
             let client = try await connectedClient(of: try kind.start())

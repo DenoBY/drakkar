@@ -29,14 +29,25 @@ package struct TerminalOpenParams: Codable, Hashable, Sendable {
     package var cwd: String?
     /// The program and its arguments, `nil` for the user's login shell.
     package var command: [String]?
+    /// The program as a command line for a shell, which a surface of this Mac runs (``DirectLaunch/commandLine``).
+    ///
+    /// `nil` for the user's login shell. A session runs ``command``.
+    package var commandLine: String?
     /// Variables the program gets on top of the host's own for a terminal.
     package var environment: [String: String]
     /// The size of the surface that shows it.
     package var size: TerminalSize
 
-    package init(cwd: String?, command: [String]?, environment: [String: String], size: TerminalSize) {
+    package init(
+        cwd: String?,
+        command: [String]?,
+        commandLine: String? = nil,
+        environment: [String: String],
+        size: TerminalSize
+    ) {
         self.cwd = cwd
         self.command = command
+        self.commandLine = commandLine
         self.environment = environment
         self.size = size
     }
@@ -54,11 +65,15 @@ package enum TerminalLaunch: Codable, Hashable, Sendable {
 package struct DirectLaunch: Codable, Hashable, Sendable {
     /// The program and its arguments, `nil` for the user's login shell.
     package var command: [String]?
+    /// The program as the surface's shell runs it, every word quoted; `nil` for the user's login shell, or from a
+    /// host that sends only ``command``.
+    package var commandLine: String?
     package var environment: [String: String]
     package var cwd: String?
 
-    package init(command: [String]?, environment: [String: String], cwd: String?) {
+    package init(command: [String]?, commandLine: String? = nil, environment: [String: String], cwd: String?) {
         self.command = command
+        self.commandLine = commandLine
         self.environment = environment
         self.cwd = cwd
     }

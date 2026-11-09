@@ -98,6 +98,7 @@ package actor HostEngine {
             FilesService(files: files, watcher: platform.watcher, watches: Watches()),
             SearchService(files: files),
             TerminalService(terminals: platform.terminals, attachments: Attachments()),
+            AgentService(terminals: platform.terminals),
             ReviewService(
                 rollbacker: BlockRollbacker(git: git, files: files),
                 notes: ReviewNotesService(

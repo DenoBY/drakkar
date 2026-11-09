@@ -135,6 +135,8 @@ package final class PaneModel: Identifiable {
     package internal(set) var command: PaneCommand?
     /// Changes every time a new process must start in the pane, such as after Restart.
     package internal(set) var generation = 0
+    /// The agent start waiting for its host's answer; a later start replaces it, and the earlier answer is dropped.
+    @ObservationIgnored var agentStartAttempt: UUID?
     /// Set when the agent's program was not found.
     package internal(set) var agentMissing: AgentMissing?
     /// Set after the agent process ended; its last screen stays visible.
