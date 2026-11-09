@@ -18,7 +18,7 @@ extension HostSuites.HostConformanceTests {
         var repository: URL { fixture.repository }
     }
 
-    /// Makes a ``RemovalProject`` on `host` with `client`'s git and workspaces.
+    /// Makes a ``RemovalProject`` on `host` with the git and workspaces of `client`.
     private func removalProject(on host: any HostUnderTest, client: HostClient) async throws -> RemovalProject {
         let fixture = try await repository(with: HostGitClient(client: client), on: host)
         let location = fixture.root.appending(path: "location", directoryHint: .isDirectory)

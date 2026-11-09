@@ -68,7 +68,10 @@ struct TrashSampleTests {
         let folder = try folder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let record = TrashSamples.record(root: root(folder))
-        try FileManager.default.createDirectory(at: URL(filePath: record.trashFolder), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: URL(filePath: record.trashFolder),
+            withIntermediateDirectories: true
+        )
         try Data(TrashSamples.recordPut.replacingOccurrences(of: "$ROOT", with: root(folder)).utf8)
             .write(to: record.recordFile)
         #expect(WorktreeTrash.reread(record) == record)

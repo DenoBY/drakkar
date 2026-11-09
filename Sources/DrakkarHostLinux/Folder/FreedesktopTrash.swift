@@ -89,7 +89,10 @@ struct FreedesktopTrash: Sendable {
         var status = stat()
         if lstat(folder, &status) != 0 {
             guard errno == ENOENT, mkdir(folder, 0o700) == 0 || errno == EEXIST else {
-                throw TrashError(item: item, reason: "its volume has no trash: \(folder) cannot be made: \(reason(errno))")
+                throw TrashError(
+                    item: item,
+                    reason: "its volume has no trash: \(folder) cannot be made: \(reason(errno))"
+                )
             }
             guard lstat(folder, &status) == 0 else { throw TrashError(item: item, reason: reason(errno)) }
         }

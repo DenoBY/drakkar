@@ -30,7 +30,9 @@ struct WorkspaceSettingsReadSampleTests {
     static let include = "# comment\n.env\n\n  !.env.example  \r\nnode_modules/\r.drakkar/workspace\n"
     static let includeCopy = [".env", "!.env.example", "node_modules/"]
     /// The fingerprint of the script `echo hi\n`.
-    static let script = [".drakkar/workspace/setup.sh": "ab08508fdf5ca4da5c4995987bc41c56c048aaa5eeb046417ae4049b7d40286e"]
+    static let script = [
+        ".drakkar/workspace/setup.sh": "ab08508fdf5ca4da5c4995987bc41c56c048aaa5eeb046417ae4049b7d40286e"
+    ]
 
     /// What the app read of each sample, without and with `.worktreeinclude`, the project's own lists being
     /// `[".prefs"]` copied and `["p"]` synced.
@@ -77,26 +79,43 @@ struct WorkspaceSettingsReadSampleTests {
     }
 
     static let samples: [(String, String)] = [
-        ("current", #"{"copy":[".env","node_modules/"],"fullSetup":"make full","removedPresets":["CLAUDE.local.md"],"setup":"make setup","sync":["CLAUDE.md",".claude"],"teardown":"make down"}"#),
-        ("withoutSync", #"{"setup":"npm ci","copy":[".env","CLAUDE.local.md",".claude/settings.local.json","node_modules/"]}"#),
-        ("oldNames", #"{"copied":[".env"],"synced":[".claude"],"copy":[".env.local",".drakkar/workspace/"],"sync":["docs/private/",".drakkar"],"extra":{"nested":[1,2.5,true,null,"a/b"],"empty":[],"none":{}},"teardown":"make down","note":"привет \u001f \"q\" \\ / é"}"#),
+        (
+            "current",
+            #"{"copy":[".env","node_modules/"],"fullSetup":"make full","removedPresets":["CLAUDE.local.md"],"setup":"make setup","sync":["CLAUDE.md",".claude"],"teardown":"make down"}"#
+        ),
+        (
+            "withoutSync",
+            #"{"setup":"npm ci","copy":[".env","CLAUDE.local.md",".claude/settings.local.json","node_modules/"]}"#
+        ),
+        (
+            "oldNames",
+            #"{"copied":[".env"],"synced":[".claude"],"copy":[".env.local",".drakkar/workspace/"],"sync":["docs/private/",".drakkar"],"extra":{"nested":[1,2.5,true,null,"a/b"],"empty":[],"none":{}},"teardown":"make down","note":"привет \u001f \"q\" \\ / é"}"#
+        ),
         ("badValues", #"{"setup": 3, "copy": "x", "sync": [".claude"], "teardown": null}"#),
         ("broken", "not json"),
         ("empty", "{}"),
         ("array", "[1,2]"),
     ]
 
-    @Test("Each sample, with and without .worktreeinclude and a script, reads as the app read it", arguments: [false, true])
+    @Test(
+        "Each sample, with and without .worktreeinclude and a script, reads as the app read it",
+        arguments: [false, true]
+    )
     func readsAsTheAppDid(withScript: Bool) throws {
         for (name, text) in Self.samples {
             for include in [false, true] {
                 let folder = try TempFolder()
                 let root = folder.url
                 let file = root.appending(path: WorkspaceConfig.relativePath)
-                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try FileManager.default.createDirectory(
+                    at: file.deletingLastPathComponent(),
+                    withIntermediateDirectories: true
+                )
                 try Data(text.utf8).write(to: file)
                 if include { try Data(Self.include.utf8).write(to: root.appending(path: ".worktreeinclude")) }
-                if withScript { try Data("echo hi\n".utf8).write(to: root.appending(path: ".drakkar/workspace/setup.sh")) }
+                if withScript {
+                    try Data("echo hi\n".utf8).write(to: root.appending(path: ".drakkar/workspace/setup.sh"))
+                }
                 let preferences = ProjectPreferences(root: root, copyPaths: [".prefs"], syncPaths: ["p"])
                 let settings = ProjectWorkspaceSettings.onDisk(project: root, preferences: preferences)
                 var read = Read(
@@ -114,7 +133,9 @@ struct WorkspaceSettingsReadSampleTests {
                     read == Self.expected(name, include: include, scripts: withScript ? Self.script : [:]),
                     "\(name), include \(include)"
                 )
-                #expect(ProjectWorkspaceSettings.isSetUpOnDisk(project: root, preferences: ProjectPreferences(root: root)))
+                #expect(
+                    ProjectWorkspaceSettings.isSetUpOnDisk(project: root, preferences: ProjectPreferences(root: root))
+                )
             }
         }
     }
@@ -122,12 +143,25 @@ struct WorkspaceSettingsReadSampleTests {
     @Test("A project with only .worktreeinclude copies its lines, and with nothing is not set up")
     func includeOnly() throws {
         let folder = try TempFolder()
-        #expect(!ProjectWorkspaceSettings.isSetUpOnDisk(project: folder.url, preferences: ProjectPreferences(root: folder.url)))
+        #expect(
+            !ProjectWorkspaceSettings.isSetUpOnDisk(
+                project: folder.url,
+                preferences: ProjectPreferences(root: folder.url)
+            )
+        )
         try Data(Self.include.utf8).write(to: folder.url.appending(path: ".worktreeinclude"))
-        let settings = ProjectWorkspaceSettings.onDisk(project: folder.url, preferences: ProjectPreferences(root: folder.url))
+        let settings = ProjectWorkspaceSettings.onDisk(
+            project: folder.url,
+            preferences: ProjectPreferences(root: folder.url)
+        )
         #expect(settings.copy == Self.includeCopy && settings.sync.isEmpty && settings.removedPresets.isEmpty)
         #expect(settings.copyFromRepository && settings.copyListFile == ".worktreeinclude")
         #expect(settings.commandSource == .preferences)
-        #expect(ProjectWorkspaceSettings.isSetUpOnDisk(project: folder.url, preferences: ProjectPreferences(root: folder.url)))
+        #expect(
+            ProjectWorkspaceSettings.isSetUpOnDisk(
+                project: folder.url,
+                preferences: ProjectPreferences(root: folder.url)
+            )
+        )
     }
 }

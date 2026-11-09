@@ -128,9 +128,15 @@ extension HostSuites {
                     #expect(try await home.hookStatus(endpoint, token: "wrong") == "403", "\(machine)")
                     let session = "5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10"
                     let hook = #"{"session_id":"\#(session)","hook_event_name":"Stop"}"#
-                    #expect(try await home.post(hook, to: "/hook", endpoint, token: endpoint.token) == "200 ", "\(machine)")
+                    #expect(
+                        try await home.post(hook, to: "/hook", endpoint, token: endpoint.token) == "200 ",
+                        "\(machine)"
+                    )
                     #expect(try await home.post(hook, to: "/hook", endpoint, token: "wrong") == "403 ", "\(machine)")
-                    #expect(try await home.post("{}", to: "/hook", endpoint, token: endpoint.token) == "400 ", "\(machine)")
+                    #expect(
+                        try await home.post("{}", to: "/hook", endpoint, token: endpoint.token) == "400 ",
+                        "\(machine)"
+                    )
                     let line = #"{"session_id":"\#(session)","model":{"display_name":"Opus"}}"#
                     let answered = try await home.post(line, to: "/statusline", endpoint, token: endpoint.token)
                     #expect(answered.hasPrefix("200 ") && answered.contains("Opus"), "\(machine)")

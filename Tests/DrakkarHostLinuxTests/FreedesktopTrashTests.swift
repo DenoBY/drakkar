@@ -46,7 +46,9 @@ struct FreedesktopTrashTests {
         #expect(try String(contentsOf: files.appending(path: "notes.txt"), encoding: .utf8) == "first")
         #expect(try String(contentsOf: files.appending(path: "notes.2.txt"), encoding: .utf8) == "second")
         #expect(
-            FileManager.default.fileExists(atPath: home.appending(path: ".local/share/Trash/info/notes.2.txt.trashinfo").path)
+            FileManager.default.fileExists(
+                atPath: home.appending(path: ".local/share/Trash/info/notes.2.txt.trashinfo").path
+            )
         )
     }
 

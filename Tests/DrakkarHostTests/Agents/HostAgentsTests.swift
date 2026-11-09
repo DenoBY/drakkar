@@ -31,7 +31,10 @@ struct HostAgentsTests {
         #expect(agents.snapshot.map(\.status) == [.working])
         _ = agents.read(HookRequest(route: .hook, agentID: "pane-1", body: hook("Stop")), at: now)
         #expect(agents.snapshot.map(\.status) == [.done])
-        _ = agents.read(HookRequest(route: .hook, agentID: "pane-1", body: hook("SessionEnd", #","reason":"exit""#)), at: now)
+        _ = agents.read(
+            HookRequest(route: .hook, agentID: "pane-1", body: hook("SessionEnd", #","reason":"exit""#)),
+            at: now
+        )
         #expect(agents.snapshot.isEmpty)
         #expect(agents.read(HookRequest(route: .hook, agentID: nil, body: Array("{}".utf8)), at: now) == nil)
     }
@@ -90,7 +93,6 @@ struct HostAgentsTests {
     }
 }
 
-
 @Test("The agents' settings file posts the status hooks to the host and runs its status line, the user's command in it")
 func agentSupport() throws {
     let root = try LocalDisk().makeFolder(named: "drakkar-support")
@@ -102,7 +104,9 @@ func agentSupport() throws {
     let settings = try ClaudeAgentSupport.write(hookURL: "http://127.0.0.1:4100/hook", in: root, user: user)
     let json = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: settings))
     #expect(json.value(atPath: "hooks.Stop")?.arrayValue?.count == 1)
-    #expect(json["hooks"]?["Stop"]?.arrayValue?.first?["hooks"]?.arrayValue?.first?["url"] == "http://127.0.0.1:4100/hook")
+    #expect(
+        json["hooks"]?["Stop"]?.arrayValue?.first?["hooks"]?.arrayValue?.first?["url"] == "http://127.0.0.1:4100/hook"
+    )
     #expect(json["statusLine"]?["command"]?.stringValue?.hasSuffix("/statusline'") == true)
     let script = try String(contentsOf: root.appending(path: "statusline"), encoding: .utf8)
     #expect(script.contains(#"own='echo it'\''s mine'"#))

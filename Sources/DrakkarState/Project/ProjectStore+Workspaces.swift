@@ -434,7 +434,8 @@ extension ProjectStore {
             gitMessage = nil
             explanation =
                 mayHaveRun
-                ? "The result is unknown — check the sidebar before trying again." : "Not connected. Nothing was created."
+                ? "The result is unknown — check the sidebar before trying again."
+                : "Not connected. Nothing was created."
             cause = .other
         case WorktreeError.fileOperationFailed(_, let reason):
             gitMessage = reason

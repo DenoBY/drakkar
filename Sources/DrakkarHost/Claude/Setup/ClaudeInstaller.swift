@@ -52,7 +52,11 @@ package actor ClaudeInstaller {
     ///   - folders: Where the versions go.
     ///   - platform: The machine: its programs, CPU, running processes and log.
     ///   - proxy: The proxy variables the downloads go through, read for each.
-    package init(folders: ClaudeSetupFolders, platform: any HostPlatform, proxy: @escaping @Sendable () -> [String: String]) {
+    package init(
+        folders: ClaudeSetupFolders,
+        platform: any HostPlatform,
+        proxy: @escaping @Sendable () -> [String: String]
+    ) {
         self.folders = folders
         self.platform = platform
         runner = platform.processes
@@ -65,7 +69,8 @@ package actor ClaudeInstaller {
     /// The versions installed for this machine's platform, oldest first.
     package nonisolated func installed() -> [ClaudeVersion] {
         guard let platformName else { return [] }
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: folders.versions.path(percentEncoded: false))) ?? []
+        let names =
+            (try? FileManager.default.contentsOfDirectory(atPath: folders.versions.path(percentEncoded: false))) ?? []
         return names.compactMap(ClaudeVersion.init)
             .filter {
                 FileManager.default.isExecutableFile(
@@ -81,8 +86,9 @@ package actor ClaudeInstaller {
         return folders.binary(of: newest, for: platformName)
     }
 
-    /// Installs `version`, the newest released when `nil`, telling how it goes; a version installed already ends
-    /// it at once. Two calls for one version share one download.
+    /// Installs `version`, the newest released when `nil`, telling how it goes.
+    ///
+    /// A version installed already ends it at once. Two calls for one version share one download.
     package func install(_ version: ClaudeVersion?) -> AsyncStream<ClaudeInstallLine> {
         let id = UUID()
         let (lines, continuation) = AsyncStream.makeStream(of: ClaudeInstallLine.self)
@@ -230,7 +236,10 @@ package actor ClaudeInstaller {
         let url = "\(ClaudeReleaseManifest.base)/\(version)/\(name)/\(release.binary)"
         let progress = Task {
             while !Task.isCancelled {
-                self.report(.downloading(version: version, received: Self.size(of: part), total: release.size), of: version)
+                self.report(
+                    .downloading(version: version, received: Self.size(of: part), total: release.size),
+                    of: version
+                )
                 try? await Task.sleep(for: Self.progressInterval)
             }
         }

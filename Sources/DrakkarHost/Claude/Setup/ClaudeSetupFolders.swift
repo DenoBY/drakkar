@@ -76,6 +76,7 @@ package enum HostClaudeEnvironment {
     ///   - proxy: The proxy variables to pass, ``proxy(settings:host:)``.
     ///   - signIn: The variable of the sign-in by token or key, `nil` for an account's or none.
     ///   - language: `LANG` of the host, `C.UTF-8` when it has none.
+    /// - Returns: The whole environment of the agents' Claude Code.
     package static func variables(
         folders: ClaudeSetupFolders,
         proxy: [String: String],
@@ -100,11 +101,12 @@ package enum HostClaudeEnvironment {
         return variables
     }
 
-    /// The proxy variables: those of `settings`' `env`, the user's from the Mac, else the host's own.
+    /// The proxy variables: those of the `env` of `settings`, the user's from the Mac, else the host's own.
     ///
     /// - Parameters:
     ///   - settings: The agents' `settings.json`.
     ///   - host: The host's environment.
+    /// - Returns: The proxy variables to pass, by name.
     static func proxy(settings: [String: JSONValue], host: [String: String]) -> [String: String] {
         let env = settings["env"]?.objectValue ?? [:]
         var fromSettings: [String: String] = [:]

@@ -85,6 +85,7 @@ struct HostCall: Sendable {
     /// - Parameters:
     ///   - stream: The client's stream the bytes come on.
     ///   - limit: The most bytes the call takes.
+    /// - Returns: The bytes, in the order they came.
     /// - Throws: `HostError.offline` when the connection ends first, `CancellationError` when the call is cancelled,
     ///   `HostError.refused(.tooLarge)` once more than `limit` bytes came.
     func upload(_ stream: UInt32, atMost limit: Int = .max) async throws -> [UInt8] {

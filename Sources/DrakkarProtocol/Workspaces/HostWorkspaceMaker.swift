@@ -276,6 +276,7 @@ extension GroupCreationError {
     /// - Parameters:
     ///   - error: Why the answer did not come.
     ///   - root: The folder of several repositories.
+    /// - Returns: The failure the creation tells.
     package static func host(_ error: HostError, root: URL) -> GroupCreationError {
         GroupCreationError(project: root, error: .host(error))
     }
@@ -286,6 +287,7 @@ extension WorktreeError {
     /// did not read, may have made it.
     ///
     /// - Parameter error: Why the answer did not come.
+    /// - Returns: The failure the change tells.
     package static func host(_ error: HostError) -> WorktreeError {
         .unanswered(mayHaveRun: !error.notReached)
     }

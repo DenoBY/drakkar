@@ -491,7 +491,11 @@ extension ProjectStore {
             }
             try await writeWorkspaceConfig(
                 .replace(
-                    WorkspaceConfigEdit(setup: change(.setup), teardown: change(.teardown), fullSetup: change(.fullSetup)),
+                    WorkspaceConfigEdit(
+                        setup: change(.setup),
+                        teardown: change(.teardown),
+                        fullSetup: change(.fullSetup)
+                    ),
                     expecting: bytes
                 )
             )
@@ -585,7 +589,8 @@ extension ProjectStore {
     }
 
     /// ``allowWorkspaceCommands(shown:edited:)`` once the files were read again.
-    private func allowEdited(shown: WorkspaceCommands, edited: [PendingWorkspaceCommands.Command: String]) async -> Bool {
+    private func allowEdited(shown: WorkspaceCommands, edited: [PendingWorkspaceCommands.Command: String]) async -> Bool
+    {
         let settings = workspaceSettings()
         guard let pending = settings.pending, Self.normalized(pending.commands) == Self.normalized(shown) else {
             return false

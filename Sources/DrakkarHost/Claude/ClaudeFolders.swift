@@ -32,7 +32,10 @@ package struct ClaudeFolders: Sendable, Hashable {
         if let configured, configured.hasPrefix("/") {
             root = URL(filePath: configured, directoryHint: .isDirectory)
         } else {
-            root = URL(filePath: home, directoryHint: .isDirectory).appending(path: ".claude", directoryHint: .isDirectory)
+            root = URL(filePath: home, directoryHint: .isDirectory).appending(
+                path: ".claude",
+                directoryHint: .isDirectory
+            )
         }
     }
 

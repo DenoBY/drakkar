@@ -60,7 +60,9 @@ struct BacklogWorkspaceTests {
         #expect(task.doneAt != nil)
     }
 
-    @Test("A refresh while Drakkar's own merge holds the workspace leaves its task to that merge, which knows its commit")
+    @Test(
+        "A refresh while Drakkar's own merge holds the workspace leaves its task to that merge, which knows its commit"
+    )
     func refreshDuringOwnMerge() async throws {
         let disk = try await DiskWorkspaces()
         let project = await disk.open(disk.repo())

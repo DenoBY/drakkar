@@ -153,7 +153,9 @@ struct InfoExcludeTests {
         let text = try String(contentsOf: exclude, encoding: .utf8)
         #expect(text.components(separatedBy: "/.claude/worktrees/").count == 2)
         #expect(try await repo.git("status", "--porcelain").isEmpty)
-        #expect(!FileManager.default.fileExists(atPath: repo.url.appending(path: ".gitignore").path(percentEncoded: false)))
+        #expect(
+            !FileManager.default.fileExists(atPath: repo.url.appending(path: ".gitignore").path(percentEncoded: false))
+        )
     }
 
     @Test("An info/exclude that cannot be read, or is not text, is left as it was")

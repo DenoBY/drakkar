@@ -21,7 +21,9 @@ struct PollingWatcher: FolderWatcher {
                         events.append(FileEvent(path: path, flags: state.isFolder ? flags.union(.isDirectory) : flags))
                     }
                     for (path, state) in seen where now[path] == nil {
-                        events.append(FileEvent(path: path, flags: state.isFolder ? [.removed, .isDirectory] : .removed))
+                        events.append(
+                            FileEvent(path: path, flags: state.isFolder ? [.removed, .isDirectory] : .removed)
+                        )
                     }
                     seen = now
                     if !events.isEmpty { continuation.yield(events) }

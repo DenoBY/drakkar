@@ -46,10 +46,18 @@ extension HostSuites.HostConformanceTests {
         try await git.add(paths: [".gitignore", "routes/[id].ts", "routes/d.ts"], in: fixture.repository)
         let untracked = try await git.untrackedPaths(matching: [".env", "build"], in: fixture.repository)
         #expect(Set(untracked) == [".env", "build/"])
-        #expect(Set(try await git.ignoredPaths([".env", "routes/d.ts", "build/out.o"], in: fixture.repository)) == [".env", "build/out.o"])
+        #expect(
+            Set(try await git.ignoredPaths([".env", "routes/d.ts", "build/out.o"], in: fixture.repository)) == [
+                ".env", "build/out.o",
+            ]
+        )
         #expect(try await git.ignoredPaths(["routes/d.ts"], in: fixture.repository).isEmpty)
         #expect(try await git.trackedFiles(under: ["routes/[id].ts"], in: fixture.repository) == ["routes/[id].ts"])
-        #expect(Set(try await git.trackedFiles(under: ["routes"], in: fixture.repository)) == ["routes/[id].ts", "routes/d.ts"])
+        #expect(
+            Set(try await git.trackedFiles(under: ["routes"], in: fixture.repository)) == [
+                "routes/[id].ts", "routes/d.ts",
+            ]
+        )
     }
 
     @Test(arguments: HostKind.allCases)

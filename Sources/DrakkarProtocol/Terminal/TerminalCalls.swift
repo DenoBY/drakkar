@@ -206,8 +206,9 @@ package struct TerminalProgram: Codable, Hashable, Sendable {
 /// The params of `terminal.paste.upload`: a file for the session's program, such as a pasted image.
 package struct TerminalPasteParams: Codable, Hashable, Sendable {
     package var sessionId: TerminalSessionID
-    /// The file's name, such as `image.png`. The host keeps letters, digits, `.`, `_`, `-` and `+` and makes the
-    /// rest `_`, so the path pastes as one word.
+    /// The file's name, such as `image.png`.
+    ///
+    /// The host keeps letters, digits, `.`, `_`, `-` and `+` and makes the rest `_`, so the path pastes as one word.
     package var name: String
     /// The client's stream the file's bytes go up on.
     package var upload: UInt32

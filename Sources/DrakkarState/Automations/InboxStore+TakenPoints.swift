@@ -32,6 +32,7 @@ extension InboxStore {
     ///   - app: The app.
     ///   - present: Whether the folder of each project, by its path, is there; one not in it, or that its machine
     ///     could not tell, counts as there.
+    /// - Returns: The point as it follows its workspace now; `nil` frees it.
     private func followed(
         _ taken: InboxPlanPoint.Taken,
         app: AppStore,

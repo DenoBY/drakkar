@@ -165,8 +165,6 @@ extension ProjectStore {
         return true
     }
 
-    /// The folder a retired agent of `tab` resumes in: the one another agent of the tab resumed in, the
-    /// parent workspace its copy merged into while that is listed, else the main checkout.
     /// Why the agent cannot resume in `folder`: it is gone, or its machine cannot tell; `nil` when it is there.
     private func problem(ofResumeFolder folder: URL) async -> String? {
         switch await services.files.isFolder(folder) {

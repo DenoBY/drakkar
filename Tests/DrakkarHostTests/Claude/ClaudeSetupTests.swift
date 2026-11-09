@@ -88,7 +88,10 @@ struct ClaudeConfigSyncTests {
 @Test("The sign-in page is the URL claude auth login prints after visit:, once the line is whole")
 func signInPage() {
     let url = "https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c&state=x"
-    #expect(ClaudeAuth.signInPage(in: "Opening browser to sign in…\nIf the browser didn't open, visit: \(url)\nPaste") == url)
+    #expect(
+        ClaudeAuth.signInPage(in: "Opening browser to sign in…\nIf the browser didn't open, visit: \(url)\nPaste")
+            == url
+    )
     #expect(ClaudeAuth.signInPage(in: "If the browser didn't open, visit: \(url)") == nil)
     #expect(ClaudeAuth.signInPage(in: "visit: http://evil\n") == nil)
 }

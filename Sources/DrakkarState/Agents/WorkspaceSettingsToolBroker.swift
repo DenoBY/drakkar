@@ -557,7 +557,8 @@ final class WorkspaceSettingsToolBroker {
         let others = seen.filter { !visible.contains($0) }
         // A machine that cannot be asked finds nothing, so nothing counts as missing.
         let found =
-            others.isEmpty ? [:] : (try? await app.services.workspaceSettings.copyMatches(others, in: caller.root)) ?? [:]
+            others.isEmpty
+            ? [:] : (try? await app.services.workspaceSettings.copyMatches(others, in: caller.root)) ?? [:]
         let missing = Set(others.filter { found[$0] == .notFound })
         let present = others.filter { !missing.contains($0) }
         let tracked = present.isEmpty ? [] : await files.trackedPaths(present, in: caller.root)

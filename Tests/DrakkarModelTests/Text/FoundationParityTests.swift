@@ -112,7 +112,9 @@ struct FoundationParityTests {
             }
         }
 
-        @Test("One place is what String(format: \"%.1f\") writes, as the token counts were: x.x5 rounds by its binary value")
+        @Test(
+            "One place is what String(format: \"%.1f\") writes, as the token counts were: x.x5 rounds by its binary value"
+        )
         func onePlaceAsFormat() {
             var samples: [Double] = [0.05, 0.25, 3.45, 1e15 + 0.5, 1e23, -0.05, .infinity, -.infinity, .nan, -.nan]
             samples += (0..<10_000).map { Double($0 * 10 + 5) / 100 }
@@ -155,8 +157,10 @@ struct FoundationParityTests {
         formatter.timeZone = TimeZone(identifier: "UTC")
         formatter.dateFormat = "EEE MMM d HH:mm:ss yyyy"
         let samples = [
-            "Fri Oct 16 23:25:00 2026", "Mon Nov  9 04:05:06 2026", "Sat Feb 29 00:00:00 2028", "Thu Jan  1 00:00:00 1970",
-            "Sun Dec 31 23:59:59 2000", "Tue Mar  1 12:00:00 1900", "Fri Feb 30 10:00:00 2026", "Fri Oct 16 24:00:00 2026",
+            "Fri Oct 16 23:25:00 2026", "Mon Nov  9 04:05:06 2026", "Sat Feb 29 00:00:00 2028",
+            "Thu Jan  1 00:00:00 1970",
+            "Sun Dec 31 23:59:59 2000", "Tue Mar  1 12:00:00 1900", "Fri Feb 30 10:00:00 2026",
+            "Fri Oct 16 24:00:00 2026",
             "Fri Oct 16 23:25 2026", "Fri Octo 16 23:25:00 2026", "", "Fri Oct 16 23:25:00",
         ]
         for sample in samples {
@@ -182,7 +186,8 @@ struct FoundationParityTests {
 
     @Test("One place after the point is what String(format: \"%.1f\") writes, for the token counts of a transcript")
     func onePlace() {
-        let counts = Array(stride(from: 1000, through: 300_000, by: 7)) + Array(stride(from: 1_000_000, to: 9_000_000, by: 4999))
+        let counts =
+            Array(stride(from: 1000, through: 300_000, by: 7)) + Array(stride(from: 1_000_000, to: 9_000_000, by: 4999))
         for count in counts {
             for value in [Double(count) / 1000, Double(count) / 1_000_000] {
                 #expect(value.onePlace == String(format: "%.1f", value), "\(value)")

@@ -556,7 +556,9 @@ extension GitClient {
     package func fileContents(_ path: String, at revision: Revision, in repository: URL, readingAtMost limit: Int)
         async throws -> Data?
     {
-        try await fileContents(path, at: revision, in: repository).map { $0.count > limit ? Data($0.prefix(limit)) : $0 }
+        try await fileContents(path, at: revision, in: repository).map {
+            $0.count > limit ? Data($0.prefix(limit)) : $0
+        }
     }
 
     /// Merges `branch` into the branch checked out in `repository`, its uncommitted changes put aside

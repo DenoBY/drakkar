@@ -61,6 +61,7 @@ package struct ClaudeReleaseManifest: Decodable, Hashable, Sendable {
     /// - Parameters:
     ///   - arch: The CPU as Linux names it: `aarch64` or `x86_64`.
     ///   - musl: Whether the machine's C library is musl, as on Alpine.
+    /// - Returns: The name, such as `linux-arm64-musl`, or `nil`.
     package static func linuxPlatform(arch: String, musl: Bool) -> String? {
         let cpu: String
         switch arch {

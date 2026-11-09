@@ -63,6 +63,7 @@ enum HostKind: Hashable, Sendable, CustomStringConvertible {
     /// daemon in a home of its own on a Linux machine, its home removed after `body`.
     ///
     /// - Parameter body: Takes the host and its folder of Claude Code, which is there and empty.
+    /// - Throws: What `body` throws, or why the host could not start.
     func withFreshHost(_ body: (any HostUnderTest, _ claude: URL) async throws -> Void) async throws {
         switch self {
         case .inProcess:
@@ -115,7 +116,9 @@ struct FreshLinuxHost: HostUnderTest {
             + "machine=$(cat /etc/machine-id /var/lib/dbus/machine-id 2>/dev/null | grep -m 1 . || true) && "
             + "printf '%s\\n%s\\n' '\(hostId.rawValue)' \"$machine\" >'\(state)/host-id' && chmod 600 '\(state)/host-id'"
         let result = try await home.run(line)
-        guard result.status == 0 else { throw FixtureError(description: "No host id in \(home.path): \(result.errors)") }
+        guard result.status == 0 else {
+            throw FixtureError(description: "No host id in \(home.path): \(result.errors)")
+        }
     }
 
     func connect() throws -> any HostTransport {
@@ -167,7 +170,11 @@ struct InProcessHost: HostUnderTest {
     /// The platform of ``systemPlatform`` with its programs run by `processes`.
     static func platform(processes: any ProcessRunner) -> any HostPlatform {
         #if canImport(DrakkarHostDarwin)
-            DarwinPlatform(processes: processes, trash: { _ in throw CocoaError(.featureUnsupported) }, shell: "/bin/sh")
+            DarwinPlatform(
+                processes: processes,
+                trash: { _ in throw CocoaError(.featureUnsupported) },
+                shell: "/bin/sh"
+            )
         #else
             RecordingPlatform(processes: processes)
         #endif

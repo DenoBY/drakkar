@@ -50,7 +50,10 @@ package struct HostSessionStore: SessionStore {
     package func transcript(at file: URL) async throws(SessionStoreError) -> [TranscriptItem] {
         let call = SessionsCall.transcript(file: file)
         do throws(HostError) {
-            let opened = try await client.open(RPCMethod<SessionsCall, StreamedAnswer>(call.method, changesState: false), call)
+            let opened = try await client.open(
+                RPCMethod<SessionsCall, StreamedAnswer>(call.method, changesState: false),
+                call
+            )
             return try await StreamedAnswer.read([TranscriptItem].self, from: opened.stream)
         } catch {
             throw Self.storeError(error, path: file)
@@ -79,7 +82,10 @@ package struct HostSessionStore: SessionStore {
                     guard let next = line.applied(to: items) else {
                         let reason = "The transcript could not be followed."
                         return continuation.finish(
-                            throwing: SessionStoreError.readFailed(path: file.path(percentEncoded: false), reason: reason)
+                            throwing: SessionStoreError.readFailed(
+                                path: file.path(percentEncoded: false),
+                                reason: reason
+                            )
                         )
                     }
                     items = next
@@ -111,7 +117,9 @@ package struct HostSessionStore: SessionStore {
         // A change runs to its end, whatever the caller does.
         let result: Result<Empty, HostError> = await Task {
             do throws(HostError) {
-                return .success(try await client.call(RPCMethod<SessionsCall, Empty>(call.method, changesState: true), call))
+                return .success(
+                    try await client.call(RPCMethod<SessionsCall, Empty>(call.method, changesState: true), call)
+                )
             } catch {
                 return .failure(error)
             }
@@ -143,7 +151,10 @@ package struct HostSessionStore: SessionStore {
     /// - Returns: The answer; `nil` when the call failed, which `failed` is told.
     private func read<Value: Decodable>(_ call: SessionsCall, as type: Value.Type) async -> Value? {
         do throws(HostError) {
-            let opened = try await client.open(RPCMethod<SessionsCall, StreamedAnswer>(call.method, changesState: false), call)
+            let opened = try await client.open(
+                RPCMethod<SessionsCall, StreamedAnswer>(call.method, changesState: false),
+                call
+            )
             return try await StreamedAnswer.read(type, from: opened.stream)
         } catch {
             if error != .cancelled { failed(call.method, error) }

@@ -81,7 +81,11 @@ struct WorkspaceSettingsDiskTests {
         )
         #expect(try WorkspaceConfig.decode(cleared) == WorkspaceConfig(setup: "npm ci"))
         let files = await disk.files(of: project, copyListFiles: [])
-        let settings = ProjectWorkspaceSettings.read(files, preferences: ProjectPreferences(root: project), agents: AgentRegistry([]))
+        let settings = ProjectWorkspaceSettings.read(
+            files,
+            preferences: ProjectPreferences(root: project),
+            agents: AgentRegistry([])
+        )
         #expect(settings.fullSetup == nil)
     }
 
@@ -298,7 +302,13 @@ struct WorkspaceSettingsDiskTests {
         try FileManager.default.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: elsewhere)
 
-        let written = try await replace(setup: .set("npm ci"), teardown: .unchanged, copy: .unchanged, in: project, expecting: bytes)
+        let written = try await replace(
+            setup: .set("npm ci"),
+            teardown: .unchanged,
+            copy: .unchanged,
+            in: project,
+            expecting: bytes
+        )
         #expect(try Data(contentsOf: elsewhere) == written)
         #expect(try FileManager.default.destinationOfSymbolicLink(atPath: link.path) == elsewhere.path)
         let permissions = try FileManager.default.attributesOfItem(atPath: elsewhere.path)[.posixPermissions]

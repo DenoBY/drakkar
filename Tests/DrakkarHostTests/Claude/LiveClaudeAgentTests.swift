@@ -43,7 +43,10 @@ struct LiveClaudeAgentTests {
                 requiresExactBuild: false
             )
         )
-        let proxy = ["/usr/local/bin/docker", "exec", "-i", "-u", "dev", "-e", "HOME=\(home)", container, program, "proxy", "--stdio"]
+        let proxy = [
+            "/usr/local/bin/docker", "exec", "-i", "-u", "dev", "-e", "HOME=\(home)", container, program, "proxy",
+            "--stdio",
+        ]
         _ = try await client.connect(over: try ProcessTransport(proxy))
         var deliveries = await client.events([.agents]).makeAsyncIterator()
         _ = try await deliveries.next()
@@ -101,7 +104,9 @@ struct LiveClaudeAgentTests {
         )
         print("live: transcript items \(transcript.count)")
         #expect(!transcript.isEmpty)
-        let listed = await sessions.sessions(in: SessionScope(directories: [URL(filePath: project, directoryHint: .isDirectory)]))
+        let listed = await sessions.sessions(
+            in: SessionScope(directories: [URL(filePath: project, directoryHint: .isDirectory)])
+        )
         print("live: listed by the project's path: \(listed.contains { $0.id == session })")
         await client.disconnect()
     }

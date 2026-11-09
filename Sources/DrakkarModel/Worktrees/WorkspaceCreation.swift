@@ -483,6 +483,7 @@ package protocol WorkspaceMaker: Sendable {
     ///   - copy: The copied lines of the list to check.
     ///   - sync: Its synced lines.
     ///   - removedPresets: The presets it removed.
+    /// - Returns: The refused lines, as the list writes them.
     func refusedRootCopies(of root: URL, projects: [URL], copy: [String], sync: [String], removedPresets: [String])
         async -> [String]
 

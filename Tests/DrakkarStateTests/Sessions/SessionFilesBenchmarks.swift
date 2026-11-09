@@ -45,7 +45,12 @@ struct SessionFilesBenchmarks {
             url: base.appending(path: "support/\(SessionIndexFile.fileName)"),
             build: "bench"
         )
-        let cold = ClaudeSessions(home: ClaudeFolders(root: home.root), watcher: FakeWatcher(), follower: FakeWatcher(), index: indexFile)
+        let cold = ClaudeSessions(
+            home: ClaudeFolders(root: home.root),
+            watcher: FakeWatcher(),
+            follower: FakeWatcher(),
+            index: indexFile
+        )
         var found = 0
         let first = await LoadSample.measure { found = await cold.sessions(in: scope).count }
         #expect(found == index)
@@ -54,7 +59,12 @@ struct SessionFilesBenchmarks {
         let indexBytes = (try? indexFile.url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
         print("BENCH Sessions index written, \(indexBytes / 1024) KB: \(saved.line)")
         // A launch after the index was written: nothing changed since.
-        let indexed = ClaudeSessions(home: ClaudeFolders(root: home.root), watcher: FakeWatcher(), follower: FakeWatcher(), index: indexFile)
+        let indexed = ClaudeSessions(
+            home: ClaudeFolders(root: home.root),
+            watcher: FakeWatcher(),
+            follower: FakeWatcher(),
+            index: indexFile
+        )
         let launch = await LoadSample.measure { found = await indexed.sessions(in: scope).count }
         #expect(found == index)
         print("BENCH Sessions cold start with the index, 2000 transcripts: \(launch.line)")
@@ -69,7 +79,11 @@ struct SessionFilesBenchmarks {
         print("BENCH Sessions read after one big transcript grew, 2000 transcripts: \(append.line)")
 
         // A launch: the project's session count and the Sessions list both ask a store that has read nothing.
-        let twice = ClaudeSessions(home: ClaudeFolders(root: home.root), watcher: FakeWatcher(), follower: FakeWatcher())
+        let twice = ClaudeSessions(
+            home: ClaudeFolders(root: home.root),
+            watcher: FakeWatcher(),
+            follower: FakeWatcher()
+        )
         let both = await LoadSample.measure {
             async let count = twice.sessions(in: scope)
             async let list = twice.sessions(in: scope)
@@ -77,7 +91,14 @@ struct SessionFilesBenchmarks {
         }
         print("BENCH Sessions two cold reads at once, 2000 transcripts: \(both.line)")
 
-        let app = Self.app(root: root, sessions: ClaudeSessions(home: ClaudeFolders(root: home.root), watcher: FakeWatcher(), follower: FakeWatcher()))
+        let app = Self.app(
+            root: root,
+            sessions: ClaudeSessions(
+                home: ClaudeFolders(root: home.root),
+                watcher: FakeWatcher(),
+                follower: FakeWatcher()
+            )
+        )
         await app.start(launchDirectory: nil)
         let project = await app.open(root)
         // The project's own session count reads them first, as on a launch.

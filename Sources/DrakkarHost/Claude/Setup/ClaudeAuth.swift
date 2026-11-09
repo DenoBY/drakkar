@@ -35,6 +35,9 @@ package actor ClaudeAuth {
     /// The sign-in of the Claude Code `installer` puts in `folders`.
     ///
     /// - Parameters:
+    ///   - folders: Where the host keeps Claude Code and its sign-in.
+    ///   - installer: The Claude Code the host installed.
+    ///   - runner: Runs Claude Code's sign-in and status.
     ///   - environment: The variables of the Claude Code the host runs, without the sign-in's
     ///     (``HostClaudeEnvironment/variables(folders:proxy:signIn:language:)``).
     package init(
@@ -84,7 +87,10 @@ package actor ClaudeAuth {
         let expiresAt: Date? =
             switch method {
             case .oauthToken: token.map { $0.setAt.addingTimeInterval(Self.tokenLifetime) }
-            case .account: reply.loginExpiresAt.flatMap { try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0) }
+            case .account:
+                reply.loginExpiresAt.flatMap {
+                    try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse($0)
+                }
             case .apiKey, .none: nil
             }
         return ClaudeAuthStatus(method: method, signedIn: reply.loggedIn, expiresAt: expiresAt, email: reply.email)

@@ -29,7 +29,10 @@ extension AppStore {
         let preferences = preferences(for: root)
         let settings: ProjectWorkspaceSettings
         do {
-            let files = try await services.workspaceSettings.files(of: root, copyListFiles: services.agents.copyListFiles)
+            let files = try await services.workspaceSettings.files(
+                of: root,
+                copyListFiles: services.agents.copyListFiles
+            )
             settings = ProjectWorkspaceSettings.read(files, preferences: preferences, agents: services.agents)
         } catch {
             Self.agentCopyLog.error("No copy list for \(copy, privacy: .private): \(String(describing: error))")

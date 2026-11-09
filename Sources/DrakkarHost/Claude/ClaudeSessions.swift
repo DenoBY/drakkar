@@ -665,6 +665,7 @@ package actor ClaudeSessions: SessionStore {
     /// - Parameters:
     ///   - session: The registry file's session.
     ///   - processStart: When a process started, as the machine tells it.
+    /// - Returns: Whether the file's process is the agent that wrote it and still runs.
     package static func isRunning(_ session: LiveSession, processStart: (Int32) -> ProcessStart) -> Bool {
         guard session.pid > 0, kill(session.pid, 0) == 0 else { return false }
         guard session.processStart != nil || session.startedAt != nil else { return true }
@@ -761,7 +762,12 @@ struct TranscriptFile {
         var taken = 0
         while taken < count {
             let read = bytes.withUnsafeMutableBytes { buffer in
-                pread(file.descriptor, buffer.baseAddress.map { $0 + taken }, count - taken, off_t(offset) + off_t(taken))
+                pread(
+                    file.descriptor,
+                    buffer.baseAddress.map { $0 + taken },
+                    count - taken,
+                    off_t(offset) + off_t(taken)
+                )
             }
             if read < 0 {
                 guard errno == EINTR else { throw Failure(reason: FileFailure.text(errno: errno)) }

@@ -59,7 +59,11 @@ struct WorkspaceSettingsSampleTests {
         let files = await disk.files(of: root, copyListFiles: [".worktreeinclude"])
         #expect(files.config == Data(sample.utf8))
         #expect(files.present == [WorkspaceConfig.relativePath])
-        let read = ProjectWorkspaceSettings.read(files, preferences: ProjectPreferences(root: root), agents: AgentRegistry([]))
+        let read = ProjectWorkspaceSettings.read(
+            files,
+            preferences: ProjectPreferences(root: root),
+            agents: AgentRegistry([])
+        )
         #expect(read.commandSource == .preferences)
     }
 

@@ -33,7 +33,10 @@ extension ProjectStore {
             return false
         }
         do {
-            try await services.workspaceSettings.edit(.drakkarFolder(excluded: sharing == .keptLocal), excludeFile: exclude)
+            try await services.workspaceSettings.edit(
+                .drakkarFolder(excluded: sharing == .keptLocal),
+                excludeFile: exclude
+            )
             updatePreferences { $0.drakkarFolderKeptLocal = sharing == .keptLocal }
             return true
         } catch {

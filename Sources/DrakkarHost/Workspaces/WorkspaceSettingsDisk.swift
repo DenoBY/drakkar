@@ -68,7 +68,9 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
         let isGlob = { (text: Substring) in text.contains { "*?[".contains($0) } }
         guard isGlob(Substring(trimmed)) else {
             var info = stat()
-            guard stat(project.appending(path: trimmed).path(percentEncoded: false), &info) == 0 else { return .notFound }
+            guard stat(project.appending(path: trimmed).path(percentEncoded: false), &info) == 0 else {
+                return .notFound
+            }
             return info.st_mode & S_IFMT == S_IFDIR ? .folder : .file
         }
         let parts = trimmed.split(separator: "/")
@@ -92,7 +94,10 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
         do {
             files.config = try StoredFile.read(config)
         } catch {
-            files.configReadFailure = .readFailed(path: DiskFiles.realPath(config.path(percentEncoded: false)), reason: error.reason)
+            files.configReadFailure = .readFailed(
+                path: DiskFiles.realPath(config.path(percentEncoded: false)),
+                reason: error.reason
+            )
         }
         if let bytes = files.config, (try? WorkspaceConfig.decode(bytes)) == nil {
             // A broken file must not stop New workspace; Drakkar's own settings apply meanwhile.
@@ -100,13 +105,19 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
         }
         for path in [WorkspaceConfig.relativePath] + copyListFiles {
             var info = stat()
-            if stat(project.appending(path: path).path(percentEncoded: false), &info) == 0 { files.present.insert(path) }
+            if stat(project.appending(path: path).path(percentEncoded: false), &info) == 0 {
+                files.present.insert(path)
+            }
         }
-        files.copyList = copyListFiles.lazy.compactMap { file -> WorkspaceSettingsFiles.CopyListFile? in
-            guard let data = FileManager.default.contents(atPath: project.appending(path: file).path(percentEncoded: false))
-            else { return nil }
-            return WorkspaceSettingsFiles.CopyListFile(file: file, text: data.lossyUTF8)
-        }.first
+        files.copyList =
+            copyListFiles.lazy.compactMap { file -> WorkspaceSettingsFiles.CopyListFile? in
+                guard
+                    let data = FileManager.default.contents(
+                        atPath: project.appending(path: file).path(percentEncoded: false)
+                    )
+                else { return nil }
+                return WorkspaceSettingsFiles.CopyListFile(file: file, text: data.lossyUTF8)
+            }.first
         return files
     }
 
@@ -137,7 +148,10 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
         let path = file.path(percentEncoded: false)
         let data: Data
         do {
-            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
             data = try encoded(config)
         } catch {
             throw .writeFailed(path: path, reason: FileFailure.text(of: error))
@@ -183,7 +197,11 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
         .array(lines.map(JSONValue.string))
     }
 
-    private static func apply(_ change: WorkspaceConfigChange<JSONValue>, to key: String, of object: inout [String: JSONValue]) {
+    private static func apply(
+        _ change: WorkspaceConfigChange<JSONValue>,
+        to key: String,
+        of object: inout [String: JSONValue]
+    ) {
         switch change {
         case .unchanged: break
         case .set(let value): object[key] = value

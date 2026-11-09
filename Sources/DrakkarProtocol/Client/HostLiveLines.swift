@@ -46,8 +46,11 @@ enum HostLiveLines {
             var delay = firstRetryDelay
             while watch.beginOpening() {
                 do throws(HostError) {
-                    let stream = try await client.open(RPCMethod<Call, StreamedAnswer>(call.method, changesState: false), call)
-                        .stream
+                    let stream = try await client.open(
+                        RPCMethod<Call, StreamedAnswer>(call.method, changesState: false),
+                        call
+                    )
+                    .stream
                     guard watch.opened() else {
                         await end(stop, on: client)
                         return

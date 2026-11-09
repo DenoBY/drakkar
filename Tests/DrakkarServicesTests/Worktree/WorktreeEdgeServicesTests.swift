@@ -87,7 +87,12 @@ struct WorktreeEdgeServicesTests {
             return
         }
         #expect(steps.first == .dropStaleEntry(gone.worktree.path))
-        let manager = GitWorktreeManager(git: TempRepository.client, workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()), runner: TempRepository.runner, shell: "/bin/sh")
+        let manager = GitWorktreeManager(
+            git: TempRepository.client,
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            runner: TempRepository.runner,
+            shell: "/bin/sh"
+        )
         let result = await manager.remove(
             plan: steps,
             in: fixture.repo.url,
@@ -108,7 +113,12 @@ struct WorktreeEdgeServicesTests {
         try await first.commitAll("a")
         try second.write("a", "a")
         try await second.commitAll("a")
-        let manager = GitWorktreeManager(git: TempRepository.client, workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()), runner: TempRepository.runner, shell: "/bin/sh")
+        let manager = GitWorktreeManager(
+            git: TempRepository.client,
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            runner: TempRepository.runner,
+            shell: "/bin/sh"
+        )
         let one = try await manager.layout(for: first.url, settings: Settings())
         let two = try await manager.layout(for: second.url, settings: Settings())
         #expect(one.repoKey.hasPrefix("repo-") && two.repoKey.hasPrefix("repo-"))

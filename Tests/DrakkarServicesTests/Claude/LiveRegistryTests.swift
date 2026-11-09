@@ -81,7 +81,9 @@ struct LiveRegistryTests {
         let temp = try TempFolder()
         let home = ClaudeHome(root: try temp.folder("claude"))
         let watcher = FakeFileWatcher()
-        let store = ClaudeSessions(home: ClaudeFolders(root: home.root), watcher: watcher, follower: watcher) { _ in true }
+        let store = ClaudeSessions(home: ClaudeFolders(root: home.root), watcher: watcher, follower: watcher) { _ in
+            true
+        }
         var updates = store.liveSessionUpdates().makeAsyncIterator()
         #expect(await updates.next()?.isEmpty == true)
         #expect(await eventually { watcher.watchedRoots.withLock { $0 } == [home.root] })

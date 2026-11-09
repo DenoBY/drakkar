@@ -20,7 +20,11 @@ struct NestedRepositoriesTests {
         try await TempRepository.git(["init", "--quiet", "tools/deep"], in: folder.url)
         let found = HostFileProbe.byName(NestedRepositories.firstLevel(in: folder.url))
         #expect(found.map(\.lastPathComponent) == ["api", "infra", "web"])
-        let probe = HostFileProbe { DiskFiles.kind(of: $0) } nestedRepositories: { NestedRepositories.firstLevel(in: $0) }
+        let probe = HostFileProbe {
+            DiskFiles.kind(of: $0)
+        } nestedRepositories: {
+            NestedRepositories.firstLevel(in: $0)
+        }
         #expect(await probe.nestedRepositories(in: folder.url) == found)
     }
 

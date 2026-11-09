@@ -1414,7 +1414,7 @@ private final class EndlessSetupRunner: ProcessRunner {
     }
 }
 
-/// Scripts of a machine whose answer to a run was cut: the rest is `inner`'s.
+/// Scripts of a machine whose answer to a run was cut: the rest goes to `inner`.
 private struct UnansweredScripts: WorkspaceScripts {
     let inner: any WorkspaceScripts
 

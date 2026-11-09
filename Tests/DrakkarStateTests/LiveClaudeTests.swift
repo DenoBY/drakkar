@@ -1455,7 +1455,10 @@ struct LiveClaudeTests {
     func subagentsMerged() async throws {
         let runner = RecordingRunner(inner: SystemProcessRunner(environment: DiskWorkspaces.environment))
         // The real watcher: nothing but its refreshes tells Drakkar about the copies and the merge.
-        let fixture = try await fixture(serviceRunner: runner, fileWatcher: SystemFileWatcher(folders: FSEventsWatcher()))
+        let fixture = try await fixture(
+            serviceRunner: runner,
+            fileWatcher: SystemFileWatcher(folders: FSEventsWatcher())
+        )
         let (disk, workspace) = (fixture.disk, fixture.parent)
         let tab = try #require(disk.app.place(ofAgent: fixture.agent)?.tab)
         let environment = fixture.project.workspaceEnvironment(of: tab)
@@ -1586,7 +1589,10 @@ struct LiveClaudeTests {
     @Test("13: a Claude Code workflow's isolated agents go through Drakkar's hook and are cleaned up")
     func workflowCopies() async throws {
         let runner = RecordingRunner(inner: SystemProcessRunner(environment: DiskWorkspaces.environment))
-        let fixture = try await fixture(serviceRunner: runner, fileWatcher: SystemFileWatcher(folders: FSEventsWatcher()))
+        let fixture = try await fixture(
+            serviceRunner: runner,
+            fileWatcher: SystemFileWatcher(folders: FSEventsWatcher())
+        )
         let (disk, workspace) = (fixture.disk, fixture.parent)
         let tab = try #require(disk.app.place(ofAgent: fixture.agent)?.tab)
         let environment = fixture.project.workspaceEnvironment(of: tab)

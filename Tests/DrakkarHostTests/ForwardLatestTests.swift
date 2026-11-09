@@ -60,7 +60,9 @@ struct ForwardLatestTests {
         let (values, continuation) = AsyncStream.makeStream(of: Int.self)
         continuation.yield(1)
         let writes = Mutex(0)
-        await SessionsService.forwardLatest(values, state: ()) { _, value in [value] } write: { _ in
+        await SessionsService.forwardLatest(values, state: ()) { _, value in
+            [value]
+        } write: { _ in
             writes.withLock { $0 += 1 }
             return false
         }

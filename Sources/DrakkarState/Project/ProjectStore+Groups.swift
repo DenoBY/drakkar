@@ -103,7 +103,9 @@ extension ProjectStore {
     /// A folder its machine could not tell of is left out.
     private func groupFolders(_ app: AppStore, of stores: [ProjectStore]) async -> [String: Bool] {
         var folders = stores.flatMap { store in
-            (store.inventory?.entries ?? []).compactMap { entry in entry.marker?.groupID == nil ? nil : entry.worktree.path }
+            (store.inventory?.entries ?? []).compactMap { entry in
+                entry.marker?.groupID == nil ? nil : entry.worktree.path
+            }
         }
         if !repository.isGit { folders += app.workspaceGroups(of: project.root).map(\.folder) }
         var present: [String: Bool] = [:]

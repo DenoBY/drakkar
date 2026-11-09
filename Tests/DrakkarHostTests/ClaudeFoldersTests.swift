@@ -11,6 +11,8 @@ struct ClaudeFoldersTests {
     ])
     func folderIsFoundAsClaudeCodeFindsIt(environment: [String: String], root: String) {
         let folders = ClaudeFolders(environment: environment, home: "/home/dev")
-        #expect(folders.root.path(percentEncoded: false).trimmingCharacters(in: ["/"]) == root.trimmingCharacters(in: ["/"]))
+        #expect(
+            folders.root.path(percentEncoded: false).trimmingCharacters(in: ["/"]) == root.trimmingCharacters(in: ["/"])
+        )
     }
 }

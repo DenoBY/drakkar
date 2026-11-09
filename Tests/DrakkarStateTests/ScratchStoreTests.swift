@@ -777,7 +777,9 @@ struct ScratchStoreTests {
         #expect(fixture.app.snapshot().scratch?.sessions.map(\.id).contains(session) == true)
     }
 
-    @Test("Resume while the machine cannot tell whether the conversation is there keeps it and says so; Try again resumes it")
+    @Test(
+        "Resume while the machine cannot tell whether the conversation is there keeps it and says so; Try again resumes it"
+    )
     func resumeWithoutConnection() async throws {
         let fixture = try await fixture()
         let pane = try await fixture.openWindow()

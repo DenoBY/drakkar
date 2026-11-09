@@ -110,6 +110,7 @@ package struct BacklogChanges: Codable, Sendable, Hashable {
     /// Returns the changes with each task's number the host gave in place of the client's own.
     ///
     /// - Parameter numbers: The number each task has on the host, by the number the client gave it.
+    /// - Returns: The changes as the host numbers them.
     package func renumbered(_ numbers: [Int: Int]) -> BacklogChanges {
         guard !numbers.isEmpty else { return self }
         let number = { (old: Int) in numbers[old] ?? old }

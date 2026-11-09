@@ -99,7 +99,9 @@ struct InotifyWatcherTests {
         let gone = await events(in: changes) { $0.path == root.path && $0.flags.contains(.mustRescan) }
         #expect(!gone.isEmpty)
         try write("a/back.txt")
-        let back = await events(in: changes) { $0.path == root.appending(path: "back.txt").path || $0.flags.contains(.mustRescan) }
+        let back = await events(in: changes) {
+            $0.path == root.appending(path: "back.txt").path || $0.flags.contains(.mustRescan)
+        }
         #expect(!back.isEmpty)
     }
 

@@ -357,7 +357,12 @@ struct WorktreeTrashTests {
         #expect(!Self.exists(planted) && fixture.teardownRan() == nil)
         #expect(Self.exists(record.trashedFolder) && Self.exists(record.recordFile))
         // Another Drakkar's data folder knows nothing of it either.
-        let other = GitWorktreeManager(git: TempRepository.client, workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()), runner: TempRepository.runner, shell: "/bin/sh")
+        let other = GitWorktreeManager(
+            git: TempRepository.client,
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            runner: TempRepository.runner,
+            shell: "/bin/sh"
+        )
         #expect(await other.purge(result.trashed, teardown: .run(limit: .seconds(600))).teardowns.isEmpty)
         #expect(fixture.teardownRan() == nil)
     }

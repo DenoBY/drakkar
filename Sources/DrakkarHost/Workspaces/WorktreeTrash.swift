@@ -72,7 +72,9 @@ package struct WorktreeTrash: Sendable {
 
     /// Moves the worktree folder into the trash: the record first, then the mark, then the rename.
     ///
-    /// - Parameter record: Where the folder was and where it goes.
+    /// - Parameters:
+    ///   - record: Where the folder was and where it goes.
+    ///   - log: Where a trash file that could not be dropped after a failure is told.
     /// - Throws: `WorktreeTrashError`; nothing stays behind then, the folder is where it was.
     package func put(_ record: TrashedWorktree, log: any HostLog) throws(WorktreeTrashError) {
         do {

@@ -33,6 +33,7 @@ package struct ClaudeProjects: Sendable {
     /// Folders that still exist, most recently active first.
     ///
     /// - Parameter worktreesRoot: The configured root of workspaces; copies under it are not projects either.
+    /// - Returns: The projects, most recently active first.
     @concurrent
     package func projects(worktreesRoot: URL?) async -> [AgentProject] {
         let names: [String]

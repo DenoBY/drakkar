@@ -6,9 +6,10 @@ import DrakkarModel
     import Foundation
 #endif
 
-/// What a host tells of its agents on the `agents` topic, read from their hooks on the host's own machine: the hooks
-/// never cross the network, their events do. The event's key is the agent: its pane, or its session when the agent
-/// runs outside a pane.
+/// What a host tells of its agents on the `agents` topic, read from their hooks on the host's own machine.
+///
+/// The hooks never cross the network, their events do. The event's key is the agent: its pane, or its session when
+/// the agent runs outside a pane.
 package enum AgentNotice: Codable, Hashable, Sendable {
     /// Something the agent did.
     case event(AgentEvent)

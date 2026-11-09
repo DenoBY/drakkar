@@ -5,12 +5,16 @@ import Testing
 
 @testable import DrakkarHost
 
-/// `claude.*` against a real server's host and Claude Code's real release server, by hand only:
+/// `claude.*` against a real server's host and Claude Code's real release server, by hand only.
+///
 /// `DRAKKAR_LIVE_CLAUDE_HOST` is the command that runs the host's `proxy --stdio` there, words split by spaces
 /// (`docker exec -i -u dev <container> /home/dev/.drakkar-host/bin/<build>/drakkar-host proxy --stdio`).
 /// `DRAKKAR_LIVE_CLAUDE_INSTALL=1` installs the newest Claude Code there too (≈ 340 MB). The Mac's own `~/.claude`
 /// is only read: its settings and instructions go to the server, as a sync would send them.
-@Suite("Claude Code on a live server", .enabled(if: ProcessInfo.processInfo.environment["DRAKKAR_LIVE_CLAUDE_HOST"] != nil))
+@Suite(
+    "Claude Code on a live server",
+    .enabled(if: ProcessInfo.processInfo.environment["DRAKKAR_LIVE_CLAUDE_HOST"] != nil)
+)
 struct LiveClaudeHostTests {
     private let environment = ProcessInfo.processInfo.environment
 
@@ -68,7 +72,11 @@ struct LiveClaudeHostTests {
         let first = try await setup.syncInstructions(files)
         print("live: instructions \(files.count) files, written \(first.written), missing \(first.missing.count)")
         #expect(first.missing.isEmpty && first.refused.isEmpty)
-        let again = try await setup.syncInstructions(files.map { var file = $0; file.content = nil; return file })
+        let again = try await setup.syncInstructions(
+            files.map {
+                var file = $0; file.content = nil; return file
+            }
+        )
         #expect(again.written == 0 && again.missing.isEmpty && again.removed == 0)
         #expect(try await setup.instructions().files.count == files.count)
 

@@ -68,7 +68,6 @@ package struct DiskFiles: ProjectFiles, FileReader {
         return Date(timeIntervalSince1970: Double(time.tv_sec) + Double(time.tv_nsec) / 1_000_000_000)
     }
 
-    /// What `stat` says of the file a path stands for, its links followed; `nil` when there is none.
     /// What is at `url`, links followed, as `FileManager.fileExists(atPath:isDirectory:)` tells it: `nil` when
     /// nothing can be found there.
     package static func kind(of url: URL) -> FileKind? {
@@ -226,7 +225,8 @@ package struct DiskFiles: ProjectFiles, FileReader {
     package func move(_ source: URL, to destination: URL) async throws {
         let manager = FileManager.default
         // A case-only rename on a case-insensitive disk finds the source at the destination.
-        let caseOnly = source.path(percentEncoded: false).lowercased() == destination.path(percentEncoded: false).lowercased()
+        let caseOnly =
+            source.path(percentEncoded: false).lowercased() == destination.path(percentEncoded: false).lowercased()
         guard caseOnly || !manager.fileExists(atPath: destination.path(percentEncoded: false)) else {
             throw ProjectFilesError.alreadyExists(destination.lastPathComponent)
         }

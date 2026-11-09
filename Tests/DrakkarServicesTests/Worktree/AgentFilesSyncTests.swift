@@ -18,7 +18,12 @@ struct AgentFilesSyncTests {
     /// settings and an old Claude Code copy on disk, and the manager that makes its workspaces.
     final class Project {
         let repo: TempRepository
-        let manager = GitWorktreeManager(git: TempRepository.client, workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()), runner: TempRepository.runner, shell: "/bin/sh")
+        let manager = GitWorktreeManager(
+            git: TempRepository.client,
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            runner: TempRepository.runner,
+            shell: "/bin/sh"
+        )
         /// Counts the processes the sync starts.
         let counter = CountingRunner(TempRepository.runner)
         let sync: AgentFilesSync
@@ -786,7 +791,12 @@ struct AgentFilesSyncTests {
         let repo = try await TempRepository()
         try repo.write(".gitignore", "CLAUDE.md\n.claude/\n")
         try await repo.commitAll("init")
-        let manager = GitWorktreeManager(git: TempRepository.client, workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()), runner: TempRepository.runner, shell: "/bin/sh")
+        let manager = GitWorktreeManager(
+            git: TempRepository.client,
+            workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+            runner: TempRepository.runner,
+            shell: "/bin/sh"
+        )
         var settings = Settings()
         settings.worktreesFolder = repo.sibling("root").path(percentEncoded: false)
         let layout = try await manager.layout(for: repo.url, settings: settings)

@@ -59,7 +59,9 @@ extension HostSuites.HostConformanceTests {
         let found = try await files.nestedRepositories(in: folder)
         #expect(found.map(\.lastPathComponent) == ["api"])
         if host.disk is LocalDisk {
-            #expect(found.map(\.lastPathComponent) == NestedRepositories.firstLevel(in: folder).map(\.lastPathComponent))
+            #expect(
+                found.map(\.lastPathComponent) == NestedRepositories.firstLevel(in: folder).map(\.lastPathComponent)
+            )
         }
     }
 

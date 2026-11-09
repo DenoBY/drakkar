@@ -37,7 +37,9 @@ package struct HostClaudeSetup: Sendable {
     }
 
     /// Makes the host's instructions `files`; those the host lacks the bytes of come back in `missing`.
-    package func syncInstructions(_ files: [ClaudeInstructionFile]) async throws(HostError) -> ClaudeInstructionsSyncResult {
+    package func syncInstructions(_ files: [ClaudeInstructionFile]) async throws(HostError)
+        -> ClaudeInstructionsSyncResult
+    {
         try await call(.instructionsSync(files: files), as: ClaudeInstructionsSyncResult.self)
     }
 

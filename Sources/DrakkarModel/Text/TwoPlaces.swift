@@ -62,6 +62,7 @@ extension Double {
     /// below 2⁶⁴, so the rounding is exact in whole numbers.
     ///
     /// - Parameter places: 1 or 2.
+    /// - Returns: The number with `places` digits after the point.
     private func fixed(places: Int) -> String {
         guard isFinite else { return isNaN ? "nan" : self < 0 ? "-inf" : "inf" }
         let sign = self.sign == .minus ? "-" : ""
@@ -70,7 +71,8 @@ extension Double {
         let significand = (isSubnormal ? 0 : UInt64(1) << 52) | significandBitPattern
         let exponent = (isSubnormal ? 1 : Int(exponentBitPattern)) - 1075
         guard exponent < 0 else {
-            return sign + Self.wholeDigits(significand, shiftedBy: exponent) + "." + String(repeating: "0", count: places)
+            return sign + Self.wholeDigits(significand, shiftedBy: exponent) + "."
+                + String(repeating: "0", count: places)
         }
         let scaled = significand * scale
         let shift = -exponent
@@ -111,9 +113,10 @@ extension Double {
             left -= step
         }
         guard let top = limbs.last else { return "0" }
-        return String(top) + limbs.dropLast().reversed().map { limb in
-            let digits = String(limb)
-            return String(repeating: "0", count: 9 - digits.count) + digits
-        }.joined()
+        return String(top)
+            + limbs.dropLast().reversed().map { limb in
+                let digits = String(limb)
+                return String(repeating: "0", count: 9 - digits.count) + digits
+            }.joined()
     }
 }

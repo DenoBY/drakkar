@@ -183,7 +183,10 @@ struct BenchProject {
                 NestedRepositories.firstLevel(in: $0)
             },
             workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
-            agentFiles: AgentFilesSync(platform: DarwinPlatform(processes: runner, shell: "/bin/zsh"), agents: AgentAdapters.registry),
+            agentFiles: AgentFilesSync(
+                platform: DarwinPlatform(processes: runner, shell: "/bin/zsh"),
+                agents: AgentAdapters.registry
+            ),
             inventory: DiskWorktreeInventory(
                 git: git,
                 agents: AgentAdapters.registry,

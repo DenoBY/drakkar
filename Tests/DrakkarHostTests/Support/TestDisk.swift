@@ -102,7 +102,10 @@ struct LocalDisk: TestDisk {
     }
 
     func makeExecutable(_ file: URL) throws {
-        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path(percentEncoded: false))
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o755],
+            ofItemAtPath: file.path(percentEncoded: false)
+        )
     }
 
     func makeLink(at link: URL, to destination: URL) throws {
@@ -137,9 +140,15 @@ struct MachineDisk: TestDisk {
     /// - Throws: `FixtureError` when it fails.
     @discardableResult
     private func check(_ script: String) async throws -> String {
-        let result = try await runToEnd(machine.shell + ["sh -s"], environment: machine.environment, input: Data(script.utf8))
+        let result = try await runToEnd(
+            machine.shell + ["sh -s"],
+            environment: machine.environment,
+            input: Data(script.utf8)
+        )
         guard result.status == 0 else {
-            throw FixtureError(description: "On \(machine): \(script.prefix(200)) exited \(result.status): \(result.errors)")
+            throw FixtureError(
+                description: "On \(machine): \(script.prefix(200)) exited \(result.status): \(result.errors)"
+            )
         }
         return result.output
     }

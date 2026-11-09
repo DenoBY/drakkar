@@ -35,6 +35,7 @@ package enum ClaudeSettingsTransfer {
     /// Sorts the Mac's settings into what goes to a server and what stays.
     ///
     /// - Parameter mac: The top-level object of the Mac's `~/.claude/settings.json`.
+    /// - Returns: The keys that go and the ones skipped, each with why.
     package static func carried(from mac: [String: JSONValue]) -> Carried {
         var settings: [String: JSONValue] = [:]
         var skipped: [ClaudeSettingsSkip] = []
@@ -95,6 +96,7 @@ package enum ClaudeSettingsTransfer {
     ///   - server: The top-level object of the server's file, empty when it has none.
     ///   - carried: What goes from the Mac now.
     ///   - before: The keys carried the last time.
+    /// - Returns: The server's top-level object to write.
     package static func merged(
         _ server: [String: JSONValue],
         carrying carried: [String: JSONValue],

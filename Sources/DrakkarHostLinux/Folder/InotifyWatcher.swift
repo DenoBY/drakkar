@@ -152,7 +152,9 @@ package final class InotifyWatcher: FolderWatcher {
                 // A file of a tree read only to watch it needs nothing of the lock.
                 guard isFolder || walk.telling else { continue }
                 let next: Watches.Walk? = state.withLock { watches in
-                    if walk.telling { watches.tell(path, isFolder ? [.created, .isDirectory] : .created, to: walk.stream) }
+                    if walk.telling {
+                        watches.tell(path, isFolder ? [.created, .isDirectory] : .created, to: walk.stream)
+                    }
                     guard isFolder, watches.watch(path, of: walk.stream) else { return nil }
                     return Watches.Walk(stream: walk.stream, folder: path, telling: walk.telling)
                 }
@@ -372,7 +374,8 @@ struct Watches {
         guard let folder = stream.folders[event.watch] else { return [] }
         if event.name.isEmpty {
             // A folder of the tree that goes is told by the folder above it; the root has none in the tree.
-            let gone = event.has(IN_DELETE_SELF) || event.has(IN_MOVE_SELF) || event.has(IN_UNMOUNT)
+            let gone =
+                event.has(IN_DELETE_SELF) || event.has(IN_MOVE_SELF) || event.has(IN_UNMOUNT)
                 || event.has(IN_IGNORED)
             return gone && event.watch == stream.rootWatch ? rootWent(id) : []
         }
@@ -405,9 +408,10 @@ struct Watches {
         return establish(id, telling: false)
     }
 
-    /// Watches the root of the stream `id` when it is there, with `mustRescan` of it when `telling`; otherwise,
-    /// or when the root cannot be watched, waits for it at the closest folder above it. A stream that can watch
-    /// neither ends.
+    /// Watches the root of the stream `id`, or waits for it at the closest folder above it.
+    ///
+    /// The root is watched when it is there, with `mustRescan` of it when `telling`; otherwise, or when it cannot be
+    /// watched, the closest folder above it is. A stream that can watch neither ends.
     ///
     /// - Returns: The walk of the root, when it is watched.
     private mutating func establish(_ id: Int, telling: Bool) -> [Walk] {

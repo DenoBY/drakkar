@@ -98,7 +98,12 @@ extension DiskFiles {
         limit: Int,
         includingExcluded: Bool
     ) async throws -> [String] {
-        try Self.walkIgnored(entries, in: root.path(percentEncoded: false), limit: limit, includingExcluded: includingExcluded)
+        try Self.walkIgnored(
+            entries,
+            in: root.path(percentEncoded: false),
+            limit: limit,
+            includingExcluded: includingExcluded
+        )
     }
 
     /// Lists the files of the ignored `entries` one level at a time across all of them, so a file near the
@@ -128,8 +133,9 @@ extension DiskFiles {
         return Array(files.prefix(limit))
     }
 
-    /// Appends the regular files of the ignored folder `folder` to `files`, and its folders to `folders`;
-    /// excluded folders only when `includingExcluded`. Links are neither: they are not followed.
+    /// Appends the regular files and folders of the ignored folder `folder` to `files` and `folders`.
+    ///
+    /// Excluded folders are appended only when `includingExcluded`. Links are neither: they are not followed.
     private static func readFolder(
         _ folder: String,
         in base: String,
@@ -182,7 +188,12 @@ extension DiskFiles {
         return listing
     }
 
-    private static func walk(_ base: String, relative: String, leavingOut folders: Set<String>, into listing: inout FileListing) {
+    private static func walk(
+        _ base: String,
+        relative: String,
+        leavingOut folders: Set<String>,
+        into listing: inout FileListing
+    ) {
         guard let stream = opendir(base + relative) else { return }
         defer { closedir(stream) }
         while let entry = readdir(stream) {

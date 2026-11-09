@@ -26,12 +26,15 @@ struct ChangeOutboxTests {
         var count: Int { sleeping.withLock { $0.count } }
 
         var sleep: ChangeOutbox<String, Int>.Sleep {
-            { _ in await withCheckedContinuation { continuation in self.sleeping.withLock { $0.append(continuation) } } }
+            { _ in await withCheckedContinuation { continuation in self.sleeping.withLock { $0.append(continuation) } }
+            }
         }
 
         /// Ends every sleep under way.
         func wake() {
-            for continuation in sleeping.withLock({ taken in defer { taken = [] }; return taken }) {
+            for continuation in sleeping.withLock({ taken in
+                defer { taken = [] }; return taken
+            }) {
                 continuation.resume()
             }
         }

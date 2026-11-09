@@ -110,6 +110,7 @@ final class DiskWorkspaces {
     ///   - flowsOnDisk: Keeps the flows as files in `<base>/support/flows`, starting with the empty
     ///     `Default`, instead of `flows` in memory.
     ///   - hasInbox: Gives the app an Inbox over `<base>/support`.
+    ///   - gitThroughHost: Reaches git through this Mac's in-process host, as the app does, rather than directly.
     /// - Throws: When a folder or a git command fails.
     init(
         repositories: [String] = ["repo"],
@@ -208,7 +209,13 @@ final class DiskWorkspaces {
         let claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
         return StoreServices(
             git: client,
-            worktrees: GitWorktreeManager(git: client, workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()), runner: runner, shell: "/bin/sh", home: base),
+            worktrees: GitWorktreeManager(
+                git: client,
+                workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+                runner: runner,
+                shell: "/bin/sh",
+                home: base
+            ),
             adapters: AgentAdapterSet([
                 ClaudeAdapter(
                     locator: FakeLocator(),

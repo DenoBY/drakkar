@@ -52,8 +52,13 @@ extension HostSuites.HostConformanceTests {
             let store = try await sessions(of: host)
             let folder = Self.projectFolder()
             let file = Self.transcript("11111111-1111-1111-1111-111111111111", of: folder, in: claude)
-            try await host.disk.write(Self.userLine("Hello", cwd: folder) + Self.answerLine("Hi", cwd: folder), to: file)
-            let listed = await store.sessions(in: SessionScope(directories: [URL(filePath: folder, directoryHint: .isDirectory)]))
+            try await host.disk.write(
+                Self.userLine("Hello", cwd: folder) + Self.answerLine("Hi", cwd: folder),
+                to: file
+            )
+            let listed = await store.sessions(
+                in: SessionScope(directories: [URL(filePath: folder, directoryHint: .isDirectory)])
+            )
             #expect(listed.map(\.id) == ["11111111-1111-1111-1111-111111111111"])
             #expect(try await store.transcript(at: file).last == .answer(markdown: "Hi"))
             #expect(await store.hasTranscript(ofSession: "11111111-1111-1111-1111-111111111111") == true)
@@ -81,10 +86,16 @@ extension HostSuites.HostConformanceTests {
         try await kind.withFreshHost { host, claude in
             let store = try await sessions(of: host)
             let folder = Self.projectFolder()
-            var updates = store.sessionUpdates(in: SessionScope(directories: [URL(filePath: folder, directoryHint: .isDirectory)])).makeAsyncIterator()
+            var updates = store.sessionUpdates(
+                in: SessionScope(directories: [URL(filePath: folder, directoryHint: .isDirectory)])
+            ).makeAsyncIterator()
             #expect(await updates.next()?.isEmpty == true)
             // The folders of the transcript do not exist yet: the host follows them as they come.
-            let writer = Self.writing(Self.userLine("Hello", cwd: folder), to: Self.transcript("s", of: folder, in: claude), on: host)
+            let writer = Self.writing(
+                Self.userLine("Hello", cwd: folder),
+                to: Self.transcript("s", of: folder, in: claude),
+                on: host
+            )
             var listed: [SessionSummary]?
             while let next = await updates.next() {
                 listed = next
@@ -128,7 +139,10 @@ extension HostSuites.HostConformanceTests {
             #endif
             // A session that started two days ago: the process with its pid now is a later one.
             let earlier = now - 2 * 24 * 3600 * 1000
-            try await host.disk.write(#"{"pid":\#(pid),"sessionId":"s","status":"busy","startedAt":\#(earlier)}"#, to: registry)
+            try await host.disk.write(
+                #"{"pid":\#(pid),"sessionId":"s","status":"busy","startedAt":\#(earlier)}"#,
+                to: registry
+            )
             #expect(await eventually { await store.liveSessions().isEmpty })
         }
     }

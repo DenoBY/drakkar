@@ -39,7 +39,8 @@ struct ClaudeSettingsTransferTests {
         let skipped = carried.skipped.map { "\($0.key) \($0.reason.rawValue)" }
         #expect(
             skipped == [
-                "apiKeyHelper macProgram", "awsCredentialExport macProgram", "editor macPath", "enabledPlugins macProgram",
+                "apiKeyHelper macProgram", "awsCredentialExport macProgram", "editor macPath",
+                "enabledPlugins macProgram",
                 "env.ANTHROPIC_API_KEY signIn", "env.TOOL macPath", "extraKnownMarketplaces macProgram",
                 "hooks macProgram", "permissions.additionalDirectories macPath", "permissions.allow macPath",
                 "statusLine macProgram",
@@ -50,7 +51,9 @@ struct ClaudeSettingsTransferTests {
         }
     }
 
-    @Test("A sync replaces the keys it carries, drops those it carried before and the Mac no longer has, keeps the rest")
+    @Test(
+        "A sync replaces the keys it carries, drops those it carried before and the Mac no longer has, keeps the rest"
+    )
     func merged() {
         let server: [String: JSONValue] = ["model": "haiku", "theme": "light", "localOnly": true, "env": ["A": "1"]]
         let merged = ClaudeSettingsTransfer.merged(

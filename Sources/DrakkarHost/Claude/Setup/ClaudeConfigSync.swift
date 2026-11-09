@@ -37,7 +37,9 @@ package actor ClaudeConfigSync {
     ///
     /// - Throws: `ClaudeSetupFailure.diskFailed` when the list of what was sent cannot be kept; a file that could
     ///   not be written is missing in the result, and sent again.
-    package func syncInstructions(_ files: [ClaudeInstructionFile]) throws(ClaudeSetupFailure) -> ClaudeInstructionsSyncResult {
+    package func syncInstructions(_ files: [ClaudeInstructionFile]) throws(ClaudeSetupFailure)
+        -> ClaudeInstructionsSyncResult
+    {
         let before = instructions()
         var after: [String: String] = [:]
         var result = ClaudeInstructionsSyncResult(written: 0, removed: 0, missing: [], refused: [])
@@ -56,7 +58,8 @@ package actor ClaudeConfigSync {
                 }
                 continue
             }
-            guard SHA256Digest.hex(of: content) == file.sha256.lowercased(), !Self.linksOut(file.path, in: folders.config)
+            guard SHA256Digest.hex(of: content) == file.sha256.lowercased(),
+                !Self.linksOut(file.path, in: folders.config)
             else {
                 result.missing.append(file.path)
                 continue
@@ -88,6 +91,7 @@ package actor ClaudeConfigSync {
     /// Takes what of the Mac's `settings.json` a server takes into the agents' own.
     ///
     /// - Parameter mac: The Mac's file, a JSON object.
+    /// - Returns: What was taken and what was skipped.
     /// - Throws: `ClaudeSetupFailure.diskFailed` when the file cannot be written; `claudeFailed` when the agents'
     ///   file is not a JSON object, which is left as it is.
     package func syncSettings(_ mac: JSONValue) throws(ClaudeSetupFailure) -> ClaudeSettingsSyncResult {
@@ -98,13 +102,17 @@ package actor ClaudeConfigSync {
         } catch {
             throw .claudeFailed("The settings.json of the agents does not read as JSON.")
         }
-        let before = (try? StoredFile.read(folders.carriedSettings))
+        let before =
+            (try? StoredFile.read(folders.carriedSettings))
             .flatMap { $0 }
             .flatMap { try? JSONDecoder().decode(Set<String>.self, from: $0) } ?? []
         let merged = ClaudeSettingsTransfer.merged(server, carrying: carried.settings, carriedBefore: before)
         do {
             try StoredFile.write(try StoredFile.encode(JSONValue.object(merged)), to: folders.settings)
-            try StoredFile.write(try StoredFile.encode(Set(carried.settings.keys).sorted()), to: folders.carriedSettings)
+            try StoredFile.write(
+                try StoredFile.encode(Set(carried.settings.keys).sorted()),
+                to: folders.carriedSettings
+            )
         } catch {
             throw .diskFailed("\(error)")
         }

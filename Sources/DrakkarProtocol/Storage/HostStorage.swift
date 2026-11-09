@@ -50,7 +50,9 @@ package struct HostBacklogStorage: BacklogStorage {
         await sent.sendUnconfirmed()
         let call = BacklogCall.load(project: project)
         guard var backlog = await sent.load(call, call.method, as: Backlog.self) else { return nil }
-        for case .change(_, let changes) in sent.unconfirmed(of: project) { backlog = changes.applied(to: backlog).backlog }
+        for case .change(_, let changes) in sent.unconfirmed(of: project) {
+            backlog = changes.applied(to: backlog).backlog
+        }
         numbers.loaded(backlog, project: project)
         return backlog
     }
@@ -189,7 +191,11 @@ package struct HostProjectPreferences: ProjectPreferencesStorage {
         self.sent = sent
         outbox = ChangeOutbox(delay: delay) { key, previous, latest in
             guard let change = try? ProjectPreferencesChange(from: previous, to: latest) else {
-                failed(PreferencesCall.change(ProjectPreferencesChange(root: latest.root, values: [:], removed: [])).method, .internal)
+                failed(
+                    PreferencesCall.change(ProjectPreferencesChange(root: latest.root, values: [:], removed: []))
+                        .method,
+                    .internal
+                )
                 return
             }
             guard !change.isEmpty else { return }

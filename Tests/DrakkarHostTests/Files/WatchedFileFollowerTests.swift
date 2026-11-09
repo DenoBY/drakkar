@@ -19,7 +19,9 @@ struct WatchedFileFollowerTests {
         try handle.write(contentsOf: Data(text.utf8))
     }
 
-    @Test("What is there from the offset comes first, then each append; a shorter file starts again; a removed one ends")
+    @Test(
+        "What is there from the offset comes first, then each append; a shorter file starts again; a removed one ends"
+    )
     func followsAppendsTruncationAndRemoval() async throws {
         let folder = try folder()
         defer { try? FileManager.default.removeItem(at: folder) }

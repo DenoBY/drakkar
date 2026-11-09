@@ -22,93 +22,93 @@ enum WorkspaceSettingsSamples {
     /// the copied lines and emptied the synced ones.
     static let saved: [String: String] = [
         "current": #"""
-            {
-              "copy" : [
-                ".env",
-                "vendor/"
-              ],
-              "fullSetup" : "make full",
-              "setup" : "make up && echo 'привет' > /tmp/x",
-              "sync" : [
+        {
+          "copy" : [
+            ".env",
+            "vendor/"
+          ],
+          "fullSetup" : "make full",
+          "setup" : "make up && echo 'привет' > /tmp/x",
+          "sync" : [
 
-              ]
-            }
+          ]
+        }
 
-            """#,
+        """#,
         "withoutSync": #"""
-            {
-              "copy" : [
-                ".env",
-                "vendor/"
-              ],
-              "setup" : "make up && echo 'привет' > /tmp/x",
-              "sync" : [
+        {
+          "copy" : [
+            ".env",
+            "vendor/"
+          ],
+          "setup" : "make up && echo 'привет' > /tmp/x",
+          "sync" : [
 
-              ]
-            }
+          ]
+        }
 
-            """#,
+        """#,
         "oldNames": #"""
-            {
-              "copied" : [
-                ".env"
-              ],
-              "copy" : [
-                ".env",
-                "vendor/"
-              ],
-              "extra" : {
-                "empty" : [
+        {
+          "copied" : [
+            ".env"
+          ],
+          "copy" : [
+            ".env",
+            "vendor/"
+          ],
+          "extra" : {
+            "empty" : [
 
-                ],
-                "nested" : [
-                  1,
-                  2.5,
-                  true,
-                  null,
-                  "a/b"
-                ],
-                "none" : {
+            ],
+            "nested" : [
+              1,
+              2.5,
+              true,
+              null,
+              "a/b"
+            ],
+            "none" : {
 
-                }
-              },
-              "note" : "привет \u001f \"q\" \\ / é",
-              "setup" : "make up && echo 'привет' > /tmp/x",
-              "sync" : [
-
-              ],
-              "synced" : [
-                ".claude"
-              ]
             }
+          },
+          "note" : "привет \u001f \"q\" \\ / é",
+          "setup" : "make up && echo 'привет' > /tmp/x",
+          "sync" : [
 
-            """#,
+          ],
+          "synced" : [
+            ".claude"
+          ]
+        }
+
+        """#,
         "badValues": #"""
-            {
-              "copy" : [
-                ".env",
-                "vendor/"
-              ],
-              "setup" : "make up && echo 'привет' > /tmp/x",
-              "sync" : [
+        {
+          "copy" : [
+            ".env",
+            "vendor/"
+          ],
+          "setup" : "make up && echo 'привет' > /tmp/x",
+          "sync" : [
 
-              ]
-            }
+          ]
+        }
 
-            """#,
+        """#,
         "empty": #"""
-            {
-              "copy" : [
-                ".env",
-                "vendor/"
-              ],
-              "setup" : "make up && echo 'привет' > /tmp/x",
-              "sync" : [
+        {
+          "copy" : [
+            ".env",
+            "vendor/"
+          ],
+          "setup" : "make up && echo 'привет' > /tmp/x",
+          "sync" : [
 
-              ]
-            }
+          ]
+        }
 
-            """#,
+        """#,
     ]
 
     /// A new file of every key, as Save as .drakkar/workspace/workspace.json… wrote it.

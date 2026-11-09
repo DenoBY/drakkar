@@ -214,7 +214,11 @@ extension CLIGitClient {
         do {
             try FileManager.default.moveItem(at: repository.appending(path: file), to: repository.appending(path: name))
         } catch {
-            throw GitError.commandFailed(command: "move", status: -1, message: "\(file): \(FileFailure.text(of: error))")
+            throw GitError.commandFailed(
+                command: "move",
+                status: -1,
+                message: "\(file): \(FileFailure.text(of: error))"
+            )
         }
         try await git(["rm", "--cached", "--quiet"] + Self.pathspec([file]), in: repository)
         try await git(["add"] + Self.pathspec([name]), in: repository)

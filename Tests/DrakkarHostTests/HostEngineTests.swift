@@ -63,7 +63,10 @@ struct HostEngineTests {
         ]
         for call in live {
             await #expect(throws: HostError.refused(.notOnThisMachine)) {
-                _ = try await client.open(RPCMethod<SessionsCall, StreamedAnswer>(call.method, changesState: false), call)
+                _ = try await client.open(
+                    RPCMethod<SessionsCall, StreamedAnswer>(call.method, changesState: false),
+                    call
+                )
             }
         }
         // What reads the disk once still answers.

@@ -32,7 +32,10 @@ package struct HostProjectFinder: AgentProjectFinder {
     package func projects() async -> [AgentProject] {
         let call = SessionsCall.projects(worktreesRoot: await worktreesRoot())
         do throws(HostError) {
-            let opened = try await client.open(RPCMethod<SessionsCall, StreamedAnswer>(call.method, changesState: false), call)
+            let opened = try await client.open(
+                RPCMethod<SessionsCall, StreamedAnswer>(call.method, changesState: false),
+                call
+            )
             return try await StreamedAnswer.read([AgentProject].self, from: opened.stream)
         } catch {
             if error != .cancelled { failed(call.method, error) }

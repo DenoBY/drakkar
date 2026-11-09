@@ -223,7 +223,9 @@ extension DiskWorkspaceMaker: WorkspaceRemover {
         let target = WorktreePaths.key(worktree)
         let id = ids.first { id in
             let gitdir = entries.appending(path: id, directoryHint: .isDirectory)
-            return WorktreeEntries.worktreeDotGit(gitdir: gitdir).map { WorktreePaths.key($0.deletingLastPathComponent()) }
+            return WorktreeEntries.worktreeDotGit(gitdir: gitdir).map {
+                WorktreePaths.key($0.deletingLastPathComponent())
+            }
                 == target
         }
         guard let id else {

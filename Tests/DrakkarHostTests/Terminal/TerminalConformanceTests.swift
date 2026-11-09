@@ -271,9 +271,11 @@ extension HostSuites {
                     "for s in /proc/[0-9]*/status; do grep -q '^State:.Z' \"$s\" 2>/dev/null"
                     + " && grep -q '^Name:.drakkar-host' \"$s\" && echo \"$s\"; done; true"
                 let machine = try LinuxMachines.require(name)
-                #expect(await eventually(looks: 100, every: .milliseconds(100)) {
-                    (try? await machine.run(zombies))?.output.isEmpty == true
-                })
+                #expect(
+                    await eventually(looks: 100, every: .milliseconds(100)) {
+                        (try? await machine.run(zombies))?.output.isEmpty == true
+                    }
+                )
             }
         }
     }

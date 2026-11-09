@@ -65,7 +65,13 @@ private final class DiskRepository {
         app = AppStore(
             services: StoreServices(
                 git: client,
-                worktrees: GitWorktreeManager(git: client, workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()), runner: runner, shell: "/bin/zsh", home: base),
+                worktrees: GitWorktreeManager(
+                    git: client,
+                    workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+                    runner: runner,
+                    shell: "/bin/zsh",
+                    home: base
+                ),
                 adapters: AgentAdapterSet([
                     ClaudeAdapter(
                         locator: FakeLocator(),

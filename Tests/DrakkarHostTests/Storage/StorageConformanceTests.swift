@@ -155,7 +155,10 @@ extension HostSuites.HostConformanceTests {
         try backlog.add(title: "Mine", at: Self.now)
         let added = BacklogChanges(from: Backlog(), to: backlog)
         // The host's copy carries the date to the millisecond.
-        let read = try JSONDecoder().decode(Backlog.self, from: try JSONEncoder().encode(added.applied(to: Backlog()).backlog))
+        let read = try JSONDecoder().decode(
+            Backlog.self,
+            from: try JSONEncoder().encode(added.applied(to: Backlog()).backlog)
+        )
         #expect(added.applied(to: read).backlog.tasks.map(\.title) == ["Mine"])
         #expect(added.applied(to: read).renumbered.isEmpty)
         var other = Backlog()
@@ -170,7 +173,10 @@ extension HostSuites.HostConformanceTests {
             let second = HostReviewNotesStore(client: try await client("second", of: host), delay: .zero)
             let copy = "/projects/sundial/.worktrees/ws-1"
             let mine = LineNote(note: ReviewNote(path: "a.py", line: 1, code: "x", text: "Mine"), onRemovedLine: false)
-            let theirs = LineNote(note: ReviewNote(path: "a.py", line: 1, code: "x", text: "Theirs"), onRemovedLine: false)
+            let theirs = LineNote(
+                note: ReviewNote(path: "a.py", line: 1, code: "x", text: "Theirs"),
+                onRemovedLine: false
+            )
             let draft = NoteDraft(place: NoteDraft.Place(line: 3, onRemovedLine: false), text: "Half")
             async let one: Void = {
                 first.keep([copy: CopyReviewNotes(notes: [mine])], project: Self.project, previous: [:])

@@ -7,6 +7,7 @@
 /// - Parameter change: The change.
 /// - Returns: What the change returned.
 /// - Throws: What the change threw, never `CancellationError` from the caller.
-package func toItsEnd<Result: Sendable>(_ change: @escaping @Sendable () async throws -> Result) async throws -> Result {
+package func toItsEnd<Result: Sendable>(_ change: @escaping @Sendable () async throws -> Result) async throws -> Result
+{
     try await Task { try await change() }.value
 }

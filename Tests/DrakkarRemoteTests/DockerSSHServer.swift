@@ -16,8 +16,9 @@ struct DockerSSHServer: Sendable {
         let environment = ProcessInfo.processInfo.environment
         return (environment["DRAKKAR_PORT_BASE"] ?? environment["PORT"]).flatMap { Int($0) } ?? 41000
     }()
-    /// A port of the loopback nothing listens on: one the system just handed out and took back. A port of the
-    /// workspace's may be another server's.
+    /// A port of the loopback nothing listens on: one the system just handed out and took back.
+    ///
+    /// A port of the workspace's may be another server's.
     static var closedPort: Int {
         let descriptor = socket(AF_INET, SOCK_STREAM, 0)
         defer { close(descriptor) }

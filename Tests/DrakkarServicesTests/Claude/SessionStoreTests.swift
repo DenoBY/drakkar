@@ -35,7 +35,9 @@ private struct Fixture {
     }
 
     func store(alive: Set<Int32> = []) -> ClaudeSessions {
-        ClaudeSessions(home: ClaudeFolders(root: home.root), watcher: watcher, follower: watcher) { alive.contains($0.pid) }
+        ClaudeSessions(home: ClaudeFolders(root: home.root), watcher: watcher, follower: watcher) {
+            alive.contains($0.pid)
+        }
     }
 }
 
@@ -162,7 +164,8 @@ struct SessionStoreTests {
         let real = fixture.home.projects.deletingLastPathComponent()
         let link = real.deletingLastPathComponent().appending(path: "claude-link", directoryHint: .isDirectory)
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
-        let store = ClaudeSessions(home: ClaudeFolders(root: link), watcher: fixture.watcher, follower: fixture.watcher) { _ in false }
+        let store = ClaudeSessions(home: ClaudeFolders(root: link), watcher: fixture.watcher, follower: fixture.watcher)
+        { _ in false }
         let workspaces = fixture.root.appending(path: ".worktrees", directoryHint: .isDirectory)
         let scope = SessionScope(directories: [fixture.worktree], workspacesFolders: [workspaces])
         #expect(await store.sessions(in: scope).map(\.id) == ["live"])
@@ -263,7 +266,12 @@ struct SessionStoreTests {
             try fixture.transcript(id, in: fixture.rootPath, lines: lines)
         }
         let gate = ReadGate(holding: 2)
-        let store = ClaudeSessions(home: ClaudeFolders(root: fixture.home.root), watcher: fixture.watcher, follower: fixture.watcher, willRead: gate.read)
+        let store = ClaudeSessions(
+            home: ClaudeFolders(root: fixture.home.root),
+            watcher: fixture.watcher,
+            follower: fixture.watcher,
+            willRead: gate.read
+        )
         let first = Task { await store.sessions(in: [fixture.root]) }
         #expect(await eventually { await gate.reads.count == 2 })
         try fixture.transcript("c", in: fixture.rootPath, lines: [Lines.user("u1", "Task c", cwd: fixture.rootPath)])
@@ -291,7 +299,12 @@ struct SessionStoreTests {
             lines: [Lines.user("u1", "Start", cwd: fixture.rootPath)]
         )
         let gate = ReadGate(holding: 1)
-        let store = ClaudeSessions(home: ClaudeFolders(root: fixture.home.root), watcher: fixture.watcher, follower: fixture.watcher, willRead: gate.read)
+        let store = ClaudeSessions(
+            home: ClaudeFolders(root: fixture.home.root),
+            watcher: fixture.watcher,
+            follower: fixture.watcher,
+            willRead: gate.read
+        )
         let early = Task { await store.sessions(in: [fixture.root]) }
         #expect(await eventually { await gate.reads.count == 1 })
 
@@ -405,7 +418,11 @@ struct SessionStoreTests {
         #expect(live.map(\.sessionID) == ["alive"])
         #expect(live.first?.status == .busy)
         #expect(
-            await ClaudeSessions(home: ClaudeFolders(root: fixture.root), watcher: fixture.watcher, follower: fixture.watcher).liveSessions()
+            await ClaudeSessions(
+                home: ClaudeFolders(root: fixture.root),
+                watcher: fixture.watcher,
+                follower: fixture.watcher
+            ).liveSessions()
                 .isEmpty
         )
     }

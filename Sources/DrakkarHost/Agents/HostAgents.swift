@@ -135,7 +135,8 @@ struct HostAgents {
     }
 
     private func record(agentID: String?, sessionID: String, at now: Date) -> AgentRecord {
-        var record = records[agentID ?? sessionID]
+        var record =
+            records[agentID ?? sessionID]
             ?? AgentRecord(agentID: agentID, sessionID: sessionID, status: nil, usage: nil, at: now)
         record.sessionID = sessionID
         record.at = now

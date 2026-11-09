@@ -52,8 +52,10 @@ package enum ClaudeAgentSupport {
         return command
     }
 
-    /// The status line: posts its input to the host's `/statusline` and prints the answer, or runs `own` with the
-    /// same input and posts in the background. POSIX `sh` and `curl`, as the hooks; headers on descriptor 3.
+    /// The status line script, in POSIX `sh` and `curl` as the hooks.
+    ///
+    /// It posts its input to the host's `/statusline` and prints the answer, or runs `own` with the same input and
+    /// posts in the background; headers go on descriptor 3.
     static func script(own: String?) -> String {
         let quotedOwn = own.map(ClaudeHookSettings.command) ?? "''"
         return #"""
