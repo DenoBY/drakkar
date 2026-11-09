@@ -150,6 +150,7 @@ extension HostSuites {
                 #expect((report.memoryBytes ?? 0) > 0, "\(machine)")
                 #expect((report.diskFreeBytes ?? 0) > 0, "\(machine)")
                 #expect(report.problems.contains("noGit") == (report.tools["git"] == nil), "\(machine)")
+                #expect(report.problems.contains("noSSH") == (report.tools["ssh"] == nil), "\(machine)")
                 #expect(result.status == (report.problems.isEmpty ? 0 : 1), "\(machine)")
             }
         }

@@ -20,6 +20,10 @@ package struct SystemReport: Encodable, Sendable {
         case tooLittleMemory
         /// No `git` on `PATH`.
         case noGit
+        /// No `ssh` on `PATH`: git cannot reach a repository by ssh. Alpine has none by default.
+        case noSSH
+        /// Less free space in the home than Claude Code, the host and a project take.
+        case notEnoughDisk
         /// systemd runs the system but stops the user's daemon and sessions at logout: lingering is off, and
         /// turning it on needs `sudo loginctl enable-linger <user>`.
         case noLinger
@@ -27,8 +31,10 @@ package struct SystemReport: Encodable, Sendable {
 
     /// The memory Claude Code needs.
     package static let minimumMemoryBytes: UInt64 = 4 * 1024 * 1024 * 1024
+    /// The free space Claude Code, the host and a project need, as the Mac's check before the install asks.
+    package static let minimumDiskBytes: UInt64 = 1024 * 1024 * 1024
     /// The programs looked up on `PATH`.
-    package static let tools = ["bash", "bwrap", "curl", "git", "rg"]
+    package static let tools = ["bash", "bwrap", "curl", "git", "rg", "ssh"]
 
     package var os: String
     package var arch: String
@@ -59,10 +65,13 @@ package struct SystemReport: Encodable, Sendable {
         let systemd = access("/run/systemd/system", F_OK) == 0
         let linger = systemd ? Linger.isEnabled : nil
         let memory = memoryBytes()
+        let disk = freeBytes(folder.home)
         var problems: [Problem] = []
         if !writable { problems.append(.hostFolderUnwritable) }
         if let memory, memory < minimumMemoryBytes { problems.append(.tooLittleMemory) }
         if found["git"] == nil { problems.append(.noGit) }
+        if found["ssh"] == nil { problems.append(.noSSH) }
+        if let disk, disk < minimumDiskBytes { problems.append(.notEnoughDisk) }
         if linger == false { problems.append(.noLinger) }
         return SystemReport(
             os: "linux",
@@ -70,7 +79,7 @@ package struct SystemReport: Encodable, Sendable {
             kernel: uname.release,
             hostFolder: folder.path,
             hostFolderWritable: writable,
-            diskFreeBytes: freeBytes(folder.home),
+            diskFreeBytes: disk,
             memoryBytes: memory,
             systemd: systemd,
             linger: linger,
