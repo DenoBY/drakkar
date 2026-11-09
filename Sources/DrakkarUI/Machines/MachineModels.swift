@@ -116,6 +116,10 @@ package enum MachineAction: Hashable, Sendable {
     case addProject(String)
     case setSyncConnections(String, Bool)
     case setSyncInstructions(String, Bool)
+    /// Retry of a sync of the connections that did not reach the machine.
+    case retrySync(String)
+    /// Fix on <machine>… of a machine whose commands cannot run without a sandbox: the sudo sheet of the setup.
+    case fixSandbox(String)
     case remove(String, RemoveMachineChoice)
 }
 

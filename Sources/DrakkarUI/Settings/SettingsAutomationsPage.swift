@@ -396,6 +396,12 @@ private struct AutomationsPageHead: View {
     }
 
     private var lead: String {
+        // With servers the head says where each one works.
+        if model.automationMachines?.showsWhere == true {
+            return "A prompt and its skills that run on a schedule and leave the result in the Inbox. Each one is a "
+                + "folder on the machine where it runs. On this Mac it runs while Drakkar is closed and needs the Mac "
+                + "on and you logged in; on a server it runs while this Mac is off."
+        }
         let always =
             automations.mode == .always
             ? " Also runs while Drakkar is closed. Needs this Mac on and you logged in." : ""
