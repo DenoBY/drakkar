@@ -4,7 +4,7 @@ import Foundation
 
 /// The services the Git screens use besides the project's `GitClient`.
 ///
-/// The composition root passes the machine's `HostGitClient` and `SystemFileReader`; tests pass fakes.
+/// The composition root passes the machine's `HostGitClient` and `HostProjectFiles`; tests pass fakes.
 package struct GitScreenServices: Sendable {
     /// Messages, config, tracked files, counts over a range, upstreams and remotes.
     package var details: any GitDetails

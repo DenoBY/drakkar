@@ -33,8 +33,8 @@ struct LaunchEnvironment {
     /// Where a file deleted from a skill on Settings › Flows goes: the Finder's Trash, or a scenario's
     /// own folder, so it never lands in the user's.
     var flowTrash: FlowTrash = FileFlowStore.systemTrash
-    /// Where a choice that resolves a conflict (Delete, Keep folder, Accept over an edit) moves what it takes
-    /// off the disk: the Finder's Trash, or a scenario's own folder.
+    /// Where this Mac's host moves what it takes off the disk — a file trashed in Files or Review, what a conflict's
+    /// choice removes (Delete, Keep folder, Accept over an edit): the Finder's Trash, or a scenario's own folder.
     var gitTrash: DarwinPlatform.Trash = DarwinPlatform.finderTrash
     /// Where the values of connections go: the user's Keychain, or a scenario's memory.
     var connectionsKeychain: any KeychainStore = SystemKeychain.connections(interaction: .allowed)
