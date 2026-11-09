@@ -97,7 +97,23 @@ enum DrakkarHostCommand {
             agents: AgentRegistry([ClaudeAgent.profile]),
             claudeSetup: setup,
             gitAccess: gitAccess(platform: platform, proxy: { setup.proxy() }),
+            languageServers: languageServers(),
             daemon: daemon
+        )
+    }
+
+    /// Where the editors' language servers are found on the server: the daemon's `PATH` and the folders a user's
+    /// servers live in; their indexes in `~/.drakkar-host/cache/lsp`.
+    private static func languageServers() -> LanguageServerSetup {
+        let environment = ProcessInfo.processInfo.environment
+        let folder = try? HostFolder.ofCurrentUser()
+        let home = folder?.home ?? environment["HOME"] ?? "/"
+        return LanguageServerSetup(
+            home: home,
+            cacheFolder: (folder?.path ?? home + "/.drakkar-host") + "/cache/lsp",
+            environment: { environment },
+            runtimePaths: LanguageServerSetup.linuxRuntimePaths,
+            processId: getpid()
         )
     }
 

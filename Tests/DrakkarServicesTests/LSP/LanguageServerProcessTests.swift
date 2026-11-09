@@ -19,14 +19,19 @@ private func hasExited(_ pid: Int32) -> Bool {
 
 @Suite(.serialized, .hangGuard)
 struct LanguageServerProcessTests {
+    /// The python3 of the test's `PATH`.
+    private static var python: String? {
+        SystemProcessRunner.resolve("python3", searchPath: ProcessInfo.processInfo.environment["PATH"])?
+            .path(percentEncoded: false)
+    }
+
     private func startStubborn() async throws -> LanguageServerProcess {
-        let locator = LanguageServerLocator.standard()
-        let python = try #require(locator.executable(named: "python3"))
+        let python = try #require(Self.python)
         let process = try LanguageServerProcess(
             executable: python,
             arguments: ignoresTerm,
             directory: NSTemporaryDirectory(),
-            environment: locator.serverEnvironment(),
+            environment: ProcessInfo.processInfo.environment,
             killGrace: .milliseconds(400)
         )
         var output = process.incoming.makeAsyncIterator()
@@ -45,13 +50,12 @@ struct LanguageServerProcessTests {
 
     @Test("Stderr without newlines keeps only the end of its line")
     func stderrLineIsBounded() async throws {
-        let locator = LanguageServerLocator.standard()
-        let python = try #require(locator.executable(named: "python3"))
+        let python = try #require(Self.python)
         let process = try LanguageServerProcess(
             executable: python,
             arguments: ["-c", "import sys; sys.stderr.write('\\u00e9' * 300000 + 'end'); sys.stderr.flush()"],
             directory: NSTemporaryDirectory(),
-            environment: locator.serverEnvironment()
+            environment: ProcessInfo.processInfo.environment
         )
         let tail = await process.stderrTail(waitingUpTo: .seconds(10))
         // Two bytes a character: the kept end starts on one, never inside it.

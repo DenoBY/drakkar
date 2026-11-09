@@ -29,7 +29,9 @@ struct SVGPreviewTests {
                 languageServers: { root in
                     LanguageServerPool(
                         repositoryRoot: root.path(percentEncoded: false),
-                        locator: LanguageServerLocator.standard()
+                        locator: LanguageServerLocator.standard(),
+                        machine: NoLanguageServerMachine(),
+                        files: DiskFiles(runner: SystemProcessRunner())
                     )
                 }
             )

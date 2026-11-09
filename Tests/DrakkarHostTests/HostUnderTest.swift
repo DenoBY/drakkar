@@ -140,7 +140,8 @@ struct InProcessHost: HostUnderTest {
             platform: platform,
             storage: storage,
             claude: claude,
-            agents: agents
+            agents: agents,
+            languageServers: .plain(environment: TestProcesses.environment)
         )
     }
 

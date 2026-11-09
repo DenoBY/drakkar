@@ -15,7 +15,7 @@ struct LanguageServerLocatorFolderTests {
     }
 
     @Test("~ is the launch's home: a server in its ~/.local/bin is found there, by name and by path")
-    func homeIsTheLaunchHome() throws {
+    func homeIsTheLaunchHome() async throws {
         let temp = try TempFolder()
         let home = try temp.folder("home")
         let bin = try temp.folder("home/.local/bin")
@@ -25,15 +25,23 @@ struct LanguageServerLocatorFolderTests {
             [.posixPermissions: 0o755],
             ofItemAtPath: server.path(percentEncoded: false)
         )
-        var locator = LanguageServerLocator.inside(
+        let locator = LanguageServerLocator.inside(
             AppSupportFolder(url: temp.url.appending(path: "support")),
             home: home
         )
-        // Only the home's runtime folders, not the test's PATH, can hold it.
-        locator.environment["PATH"] = "/usr/bin:/bin"
-        let expected = FilePaths.plainPath(of: home) + "/.local/bin/fake-language-server"
         #expect(locator.homeDirectory == FilePaths.plainPath(of: home))
-        #expect(locator.executable(named: "fake-language-server") == expected)
-        #expect(locator.executable(named: "~/.local/bin/fake-language-server") == expected)
+        // Only the home's runtime folders, not the test's PATH, can hold it.
+        let host = ThisMacLanguageServers(
+            home: locator.homeDirectory,
+            cacheFolder: locator.cacheDirectory,
+            environment: ["PATH": "/usr/bin:/bin"]
+        )
+        let (machine, _) = try await host.connect()
+        let expected = FilePaths.plainPath(of: home) + "/.local/bin/fake-language-server"
+        let found = try await machine.find(["fake-language-server", "~/.local/bin/fake-language-server"])
+        #expect(found.programs["fake-language-server"] == expected)
+        #expect(found.programs["~/.local/bin/fake-language-server"] == expected)
+        #expect(found.home == locator.homeDirectory)
+        #expect(found.cacheFolder == locator.cacheDirectory)
     }
 }

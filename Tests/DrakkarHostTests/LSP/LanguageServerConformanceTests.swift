@@ -1,0 +1,224 @@
+import DrakkarHost
+import DrakkarModel
+import DrakkarProtocol
+import Foundation
+import Testing
+
+extension HostSuites {
+    /// What every host's `lsp.*` does: it finds a server's program in its `PATH`, roots a file's project on its
+    /// disk, and runs the server with its stdio both ways on the connection, under the connection's credits; the
+    /// server's end, `lsp.close` and a missing program or folder each say so.
+    @Suite(.hangGuard)
+    struct LanguageServerConformanceTests {
+        /// A language server in POSIX sh: it frames messages as one does, answers `initialize` with its folder and
+        /// `FAKE_VAR`, echoes a `drakkar/echo` request whole, says its last words on stderr and ends on
+        /// `drakkar/die`, and ends on `exit` or the end of its stdin.
+        static let server = #"""
+            #!/bin/sh
+            while :; do
+              length=
+              while IFS= read -r line; do
+                line=$(printf '%s' "$line" | tr -d '\r')
+                [ -z "$line" ] && break
+                case $line in Content-Length:*) length=${line#Content-Length: } ;; esac
+              done
+              [ -n "$length" ] || exit 0
+              body=$(dd bs=1 count="$length" 2>/dev/null)
+              method=$(printf '%s' "$body" | sed -n 's/.*"method":"\([^"]*\)".*/\1/p')
+              id=$(printf '%s' "$body" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+              case $method in
+                initialize) result="{\"capabilities\":{},\"cwd\":\"$(pwd)\",\"env\":\"$FAKE_VAR\"}" ;;
+                drakkar/echo) result=$body ;;
+                drakkar/die) echo "the fake server's last words" >&2; exit 3 ;;
+                exit) exit 0 ;;
+                *) result=null ;;
+              esac
+              [ -n "$id" ] || continue
+              out="{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$result}"
+              printf 'Content-Length: %s\r\n\r\n%s' "${#out}" "$out"
+            done
+            """#
+
+        /// A project with the fake server in it: `bin/fake-server`, `app/fake.project`, `app/src/main.fake`.
+        struct Project {
+            let root: URL
+            var path: String { root.path(percentEncoded: false) }
+            var server: String { path + "/bin/fake-server" }
+
+            init(on disk: any TestDisk) async throws {
+                root = try await disk.makeFolder(named: "lsp-conformance")
+                let server = root.appending(path: "bin/fake-server")
+                try await disk.write([
+                    (server, Data(LanguageServerConformanceTests.server.utf8)),
+                    (root.appending(path: "app/fake.project"), Data()),
+                    (root.appending(path: "app/src/main.fake"), Data("fake\n".utf8)),
+                ])
+                try await disk.makeExecutable(server)
+            }
+        }
+
+        func connected(_ host: any HostUnderTest) async throws -> HostLanguageServers {
+            let client = HostClient(
+                identity: HostClient.Identity(
+                    build: host.identity.build,
+                    client: ClientInfo(kind: .mac, id: "lsp", name: "Language servers"),
+                    requiresExactBuild: true
+                )
+            )
+            try await client.connect(over: try await host.connect())
+            return HostLanguageServers(client: client)
+        }
+
+        @Test(arguments: HostKind.allCases)
+        func findsProgramsAndRootsProjectsOnItsDisk(kind: HostKind) async throws {
+            let host = try kind.start()
+            let project = try await Project(on: host.disk)
+            defer { Task { try? await host.disk.remove(project.root) } }
+            let servers = try await connected(host)
+
+            let missing = "drakkar-no-such-server-\(UUID().uuidString.prefix(8))"
+            let search = try await servers.find(["sh", project.server, missing])
+            #expect(search.programs["sh"]?.hasSuffix("/sh") == true)
+            #expect(search.programs[project.server] == project.server)
+            #expect(search.programs[missing] == nil)
+            #expect(search.home.hasPrefix("/"))
+            #expect(search.cacheFolder.hasPrefix("/"))
+
+            let nested = try await servers.projectRoot(
+                of: project.path + "/app/src/main.fake",
+                repositoryRoot: project.path,
+                markers: ["fake.project"]
+            )
+            #expect(nested == project.path + "/app")
+            let unmarked = try await servers.projectRoot(
+                of: project.path + "/bin/fake-server",
+                repositoryRoot: project.path,
+                markers: ["fake.project"]
+            )
+            #expect(unmarked == project.path)
+        }
+
+        @Test(arguments: HostKind.allCases)
+        func runsAServerWithItsStdioBothWaysUntilItEnds(kind: HostKind) async throws {
+            let host = try kind.start()
+            let project = try await Project(on: host.disk)
+            defer { Task { try? await host.disk.remove(project.root) } }
+            let servers = try await connected(host)
+            let channel = try await servers.start(
+                LanguageServerLaunch(
+                    executable: project.server,
+                    arguments: [],
+                    directory: project.path + "/app",
+                    environment: ["FAKE_VAR": "from the client"]
+                )
+            )
+            var reader = FrameReader(channel.output)
+
+            channel.send(Self.frame(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#))
+            let initialized = try #require(try await reader.next())
+            #expect(initialized.contains(#""id":1"#))
+            #expect(initialized.contains(#"/app","env":"from the client""#))
+
+            // Larger than the smallest window and than a DATA chunk, each way: credits carry it in pieces.
+            let text = String(repeating: "a", count: 100_000)
+            channel.send(Self.frame(#"{"jsonrpc":"2.0","id":2,"method":"drakkar/echo","params":{"text":"\#(text)"}}"#))
+            let echoed = try #require(try await reader.next())
+            #expect(echoed.contains(#""id":2"#))
+            #expect(echoed.contains(text))
+            #expect(await channel.isRunning())
+
+            channel.send(Self.frame(#"{"jsonrpc":"2.0","method":"drakkar/die"}"#))
+            #expect(try await reader.next() == nil)
+            #expect(await !channel.isRunning())
+            #expect(await channel.errorTail(waitingUpTo: .seconds(5)) == "the fake server's last words")
+            await channel.stop()
+        }
+
+        @Test(arguments: HostKind.allCases)
+        func closeStopsARunningServer(kind: HostKind) async throws {
+            let host = try kind.start()
+            let project = try await Project(on: host.disk)
+            defer { Task { try? await host.disk.remove(project.root) } }
+            let servers = try await connected(host)
+            let channel = try await servers.start(
+                LanguageServerLaunch(
+                    executable: project.server,
+                    arguments: [],
+                    directory: project.path,
+                    environment: [:]
+                )
+            )
+            var reader = FrameReader(channel.output)
+            channel.send(Self.frame(#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#))
+            #expect(try await reader.next() != nil)
+
+            await channel.stop()
+            #expect(try await reader.next() == nil)
+            #expect(await !channel.isRunning())
+        }
+
+        @Test(arguments: HostKind.allCases)
+        func aMissingProgramOrFolderIsRefused(kind: HostKind) async throws {
+            let host = try kind.start()
+            let project = try await Project(on: host.disk)
+            defer { Task { try? await host.disk.remove(project.root) } }
+            let servers = try await connected(host)
+            await #expect(throws: LanguageServerStartFailure.notInstalled) {
+                _ = try await servers.start(
+                    LanguageServerLaunch(
+                        executable: project.path + "/bin/no-such-server",
+                        arguments: [],
+                        directory: project.path,
+                        environment: [:]
+                    )
+                )
+            }
+            await #expect(throws: LanguageServerStartFailure.noFolder) {
+                _ = try await servers.start(
+                    LanguageServerLaunch(
+                        executable: project.server,
+                        arguments: [],
+                        directory: project.path + "/no-such-folder",
+                        environment: [:]
+                    )
+                )
+            }
+        }
+
+        /// A message framed as LSP frames it.
+        static func frame(_ json: String) -> Data {
+            Data("Content-Length: \(json.utf8.count)\r\n\r\n\(json)".utf8)
+        }
+    }
+}
+
+/// The messages of a server's stdout, read whole.
+private struct FrameReader {
+    private var output: AsyncStream<Data>.Iterator
+    private var buffer = Data()
+
+    init(_ output: AsyncStream<Data>) {
+        self.output = output.makeAsyncIterator()
+    }
+
+    /// The next message's body, `nil` once the output ends.
+    mutating func next() async throws -> String? {
+        while true {
+            if let message = try take() { return message }
+            guard let more = await output.next() else { return nil }
+            buffer.append(more)
+        }
+    }
+
+    private mutating func take() throws -> String? {
+        guard let headerEnd = buffer.firstRange(of: Data("\r\n\r\n".utf8)) else { return nil }
+        let header = String(bytes: buffer[buffer.startIndex..<headerEnd.lowerBound], encoding: .utf8) ?? ""
+        guard let line = header.split(separator: "\r\n").first(where: { $0.hasPrefix("Content-Length: ") }),
+            let length = Int(line.dropFirst("Content-Length: ".count))
+        else { throw FixtureError(description: "A frame without its length: \(header)") }
+        guard buffer.count - (headerEnd.upperBound - buffer.startIndex) >= length else { return nil }
+        let body = buffer[headerEnd.upperBound..<headerEnd.upperBound + length]
+        buffer = Data(buffer[(headerEnd.upperBound + length)...])
+        return String(bytes: body, encoding: .utf8)
+    }
+}

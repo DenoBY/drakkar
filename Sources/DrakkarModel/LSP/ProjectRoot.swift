@@ -1,5 +1,3 @@
-import Foundation
-
 /// Where a language server for a file is rooted.
 package enum ProjectRoot {
     /// Folders that hold installed dependencies rather than projects of the repository.
@@ -45,9 +43,15 @@ package enum ProjectRoot {
         }
         while true {
             if hasMarker(current) { return current }
-            let parent = (current as NSString).deletingLastPathComponent
+            let parent = Self.parent(of: current)
             if current == stop || parent == current { return repositoryRoot }
             current = parent
         }
+    }
+
+    /// The folder above an absolute path: `/` above `/a` and above itself.
+    package static func parent(of path: String) -> String {
+        guard let slash = path.lastIndex(of: "/") else { return path }
+        return slash == path.startIndex ? "/" : String(path[..<slash])
     }
 }
