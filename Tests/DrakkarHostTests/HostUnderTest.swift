@@ -29,6 +29,14 @@ enum HostKind: String, CaseIterable, Sendable, CustomStringConvertible {
         case .inProcess: InProcessHost()
         }
     }
+
+    /// Starts the host with its programs run by `processes`, where the host runs in this process; a host of its own
+    /// runs its own.
+    func start(processes: any ProcessRunner) -> any HostUnderTest {
+        switch self {
+        case .inProcess: InProcessHost(platform: InProcessHost.platform(processes: processes))
+        }
+    }
 }
 
 /// The engine on this system's platform, reached in memory.
@@ -52,10 +60,15 @@ struct InProcessHost: HostUnderTest {
     /// The platform the app gives the engine on this system, with the tests' programs and a Trash that
     /// takes nothing.
     static var systemPlatform: any HostPlatform {
+        platform(processes: TestProcesses())
+    }
+
+    /// The platform of ``systemPlatform`` with its programs run by `processes`.
+    static func platform(processes: any ProcessRunner) -> any HostPlatform {
         #if canImport(DrakkarHostDarwin)
-            DarwinPlatform(processes: TestProcesses(), trash: { _ in throw CocoaError(.featureUnsupported) })
+            DarwinPlatform(processes: processes, trash: { _ in throw CocoaError(.featureUnsupported) })
         #else
-            RecordingPlatform()
+            RecordingPlatform(processes: processes)
         #endif
     }
 }
@@ -63,9 +76,13 @@ struct InProcessHost: HostUnderTest {
 /// A platform that keeps what the engine logs; its programs run as the tests run them.
 final class RecordingPlatform: HostPlatform {
     let system = HostSystem(os: "linux", arch: "aarch64")
-    let processes: any ProcessRunner = TestProcesses()
+    let processes: any ProcessRunner
     let watcher: any FolderWatcher = PollingWatcher()
     private let lines = Lines()
+
+    init(processes: any ProcessRunner = TestProcesses()) {
+        self.processes = processes
+    }
 
     var log: any HostLog { lines }
 

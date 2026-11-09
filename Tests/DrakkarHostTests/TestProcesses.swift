@@ -82,16 +82,22 @@ struct TestProcesses: ProcessRunner {
                     try? input.fileHandleForWriting.close()
                 }
             }
-            // Each pipe has its own reader: a full one would stall the process.
+            // Each pipe has its own reader: a full one would stall the process. stdout goes on as it comes, so a
+            // caller that stops reading stops the program, as the app's runner does.
             let collected = Collected()
             for (pipe, isOutput) in [(output, true), (errors, false)] {
                 Thread.detachNewThread {
-                    let bytes = pipe.fileHandleForReading.readDataToEndOfFile()
-                    try? pipe.fileHandleForReading.close()
+                    let handle = pipe.fileHandleForReading
+                    var bytes = Data()
+                    while true {
+                        let piece = handle.availableData
+                        if piece.isEmpty { break }
+                        if isOutput { continuation.yield(.stdout(piece)) } else { bytes.append(piece) }
+                    }
+                    try? handle.close()
                     guard collected.add(bytes, isOutput: isOutput) else { return }
                     running.waitUntilExit()
-                    let (stdout, stderr) = collected.both
-                    if !stdout.isEmpty { continuation.yield(.stdout(stdout)) }
+                    let stderr = collected.both.1
                     if !stderr.isEmpty { continuation.yield(.stderr(stderr)) }
                     continuation.yield(.exited(running.terminationStatus))
                     continuation.finish()
