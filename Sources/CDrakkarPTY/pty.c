@@ -130,9 +130,13 @@ int drakkar_pidfd_open(pid_t pid, int *fd) {
 }
 
 int drakkar_copy_file_range(int source, int destination) {
+  int any = 0;
   for (;;) {
     ssize_t copied = copy_file_range(source, NULL, destination, NULL, (size_t)1 << 30, 0);
-    if (copied == 0) return 0;
+    // Nothing on the first call is no proof of an empty file: procfs, sysfs and some FUSE file systems answer 0 to
+    // copy_file_range before Linux 5.19. Reads tell.
+    if (copied == 0) return any ? 0 : EINVAL;
+    if (copied > 0) any = 1;
     if (copied < 0) {
       if (errno == EINTR) continue;
       return errno;

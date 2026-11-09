@@ -65,7 +65,9 @@ int drakkar_pidfd_open(pid_t pid, int *fd);
 /// copy_file_range: the kernel moves the bytes, or shares their blocks where the file system can (Btrfs, XFS).
 ///
 /// @return 0, or an errno: EXDEV, ENOSYS, EINVAL, EOPNOTSUPP and the like mean this kernel or file system cannot
-///   copy the pair this way, and plain reads and writes still can, from the offsets this call left.
+///   copy the pair this way, and plain reads and writes still can, from the offsets this call left. Nothing copied
+///   at all is EINVAL too: an empty file costs reads nothing, and a file system that answers 0 for one that is not
+///   empty gets read.
 int drakkar_copy_file_range(int source, int destination);
 
 #endif
