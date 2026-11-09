@@ -5,6 +5,13 @@ import DrakkarModel
 #else
     import Foundation
 #endif
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
+#endif
 
 extension CLIGitClient {
     private static let linkMode = "120000"
