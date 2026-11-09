@@ -41,11 +41,13 @@ extension ProjectStore {
             }
             // Agents put their own copies in a folder of the checkout; keep those out of git status.
             if let exclude = try? await services.git.gitPath("info/exclude", in: root) {
-                try? await WorkspaceFiles.excludeAgentCopyFolders(of: services.agents, excludeFile: exclude)
+                for folder in services.agents.copyFolders {
+                    try? await services.workspaceSettings.edit(.folder(folder), excludeFile: exclude)
+                }
                 // The repositories inside are projects of their own, not untracked folders of the root's;
                 // their worktrees sit in the root's workspaces the same way.
                 for folder in nested {
-                    try? await WorkspaceFiles.excludeFolder(folder.lastPathComponent, excludeFile: exclude)
+                    try? await services.workspaceSettings.edit(.folder(folder.lastPathComponent), excludeFile: exclude)
                 }
             }
             // A project whose scripts sat in .drakkar/workspace/ before Drakkar kept them out of git, such as one set
@@ -257,7 +259,7 @@ extension ProjectStore {
     private func excludeFromStatus(_ folder: String) async {
         do {
             let exclude = try await services.git.gitPath("info/exclude", in: project.root)
-            try await WorkspaceFiles.excludeFolder(folder, excludeFile: exclude)
+            try await services.workspaceSettings.edit(.folder(folder), excludeFile: exclude)
             excludedLocationFolder = folder
         } catch WorkspaceFilesError.readFailed(let path, _) {
             // A file that is not text stays so: asking again on every refresh would only repeat this.

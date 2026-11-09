@@ -71,8 +71,8 @@ extension GitWorktreeManager {
         do {
             let exclude = try await gitCall { try await git.gitPath("info/exclude", in: root) }
             for project in projects where WorktreeGroupPath.key(project) != rootKey {
-                try await WorkspaceFiles.excludeFolder(
-                    project.standardizedFileURL.lastPathComponent,
+                try await workspaceSettings.edit(
+                    .folder(project.standardizedFileURL.lastPathComponent),
                     excludeFile: exclude
                 )
             }

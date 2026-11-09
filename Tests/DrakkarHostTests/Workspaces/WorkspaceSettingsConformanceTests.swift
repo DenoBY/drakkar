@@ -68,4 +68,40 @@ extension HostConformanceTests {
         try await settings.write(.remove(expecting: try #require(written)), in: root)
         #expect(try await settings.files(of: root, copyListFiles: []).present.isEmpty)
     }
+
+    @Test(arguments: HostKind.allCases)
+    func infoExcludeAndTheScriptsFolderAreReadAndEditedOnTheHost(kind: HostKind) async throws {
+        let host = kind.start()
+        let client = client(of: host)
+        try await client.connect(over: try await host.connect())
+        let settings = HostWorkspaceSettings(client: client)
+        let root = try settingsProject(config: "{}")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let exclude = root.appending(path: "git/info/exclude")
+        try FileManager.default.createDirectory(
+            at: exclude.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+
+        try await settings.edit(.drakkarFolder(excluded: true), excludeFile: exclude)
+        try await settings.edit(.folder(".worktrees"), excludeFile: exclude)
+        #expect(try String(contentsOf: exclude, encoding: .utf8) == "/.drakkar/workspace/\n/.worktrees/\n")
+        #expect(
+            try await settings.excludedDrakkarFolder(excludeFile: exclude)
+                == ExcludedDrakkarFolder(isExcluded: true, byOwnLine: false)
+        )
+        await #expect(throws: WorkspaceFilesError.self) {
+            try await settings.edit(.path("a\nb"), excludeFile: exclude)
+        }
+        #expect(
+            try await settings.copyMatches([".worktreeinclude", "*.md"], in: root) == [
+                ".worktreeinclude": .file, "*.md": .notFound,
+            ]
+        )
+        #expect(
+            try await settings.drakkarFolderFiles(in: root) == [
+                ".drakkar/workspace/setup.sh", ".drakkar/workspace/workspace.json",
+            ]
+        )
+    }
 }

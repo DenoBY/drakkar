@@ -9,7 +9,11 @@ import Testing
     .enabled(if: TempRepository.gitAvailable, "git is not installed")
 )
 struct VisibleToGitTests {
-    private let tools = LocalWorkspaceFileTools(runner: TempRepository.runner, git: TempRepository.client)
+    private let tools = LocalWorkspaceFileTools(
+        runner: TempRepository.runner,
+        git: TempRepository.client,
+        settings: WorkspaceSettingsDisk(log: SilentLog())
+    )
 
     /// A repository that ignores `CLAUDE.md` and commits `AGENTS.md` and `.claude/settings.json`.
     private func project() async throws -> TempRepository {

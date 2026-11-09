@@ -126,7 +126,9 @@ package struct GitWorktreeManager: WorktreeManager {
         }
         // Best effort: an unreadable info/exclude must not stop a workspace from being made.
         if let exclude = try? await gitCall({ try await git.gitPath("info/exclude", in: project) }) {
-            try? await WorkspaceFiles.excludeAgentCopyFolders(of: agents, excludeFile: exclude)
+            for folder in agents.copyFolders {
+                try? await workspaceSettings.edit(.folder(folder), excludeFile: exclude)
+            }
         }
     }
 
@@ -645,7 +647,7 @@ package struct GitWorktreeManager: WorktreeManager {
     private func excludeFromStatus(_ folder: String, in project: URL) async throws {
         let exclude = try await gitCall { try await git.gitPath("info/exclude", in: project) }
         do {
-            try await WorkspaceFiles.excludeFolder(folder, excludeFile: exclude)
+            try await workspaceSettings.edit(.folder(folder), excludeFile: exclude)
         } catch WorkspaceFilesError.readFailed(let path, let reason) {
             throw WorktreeError.fileOperationFailed(path: path, reason: reason)
         } catch WorkspaceFilesError.writeFailed(let path, let reason) {

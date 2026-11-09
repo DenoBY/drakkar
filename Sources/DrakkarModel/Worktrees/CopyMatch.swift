@@ -5,7 +5,7 @@
 #endif
 
 /// What a copy pattern of Workspace settings finds in the main checkout.
-package enum CopyMatch: Sendable, Hashable {
+package enum CopyMatch: Sendable, Hashable, Codable {
     /// Files a glob such as `.env*` matches; zero shows as not found.
     case files(Int)
     /// One file.

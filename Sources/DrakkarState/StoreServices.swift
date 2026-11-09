@@ -152,7 +152,13 @@ package struct StoreServices: Sendable {
         self.serverProbe = serverProbe
         self.agentFiles = agentFiles ?? AgentFilesSync(git: git, agents: agents)
         self.workspaceFiles =
-            workspaceFiles ?? LocalWorkspaceFileTools(runner: SystemProcessRunner(), git: git, agents: agents)
+            workspaceFiles
+                ?? LocalWorkspaceFileTools(
+                    runner: SystemProcessRunner(),
+                    git: git,
+                    settings: workspaceSettings,
+                    agents: agents
+                )
         self.asksFirstWorkspaceSetup = asksFirstWorkspaceSetup
         self.workspaceRuns = workspaceRuns
         self.supportFolder = supportFolder

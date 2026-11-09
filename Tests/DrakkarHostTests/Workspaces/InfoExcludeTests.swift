@@ -3,10 +3,9 @@ import Foundation
 import Testing
 
 @testable import DrakkarHost
-@testable import DrakkarServices
 
-@Suite("Workspace settings files")
-struct WorkspaceFilesTests {
+@Suite("info/exclude")
+struct InfoExcludeTests {
     private func folder() throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-files-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -17,13 +16,13 @@ struct WorkspaceFilesTests {
     @Test("Kept local adds one .drakkar/workspace/ line to info/exclude and Committed takes it out, other lines stay")
     func exclude() async throws {
         let exclude = try folder().appending(path: "info/exclude")
-        #expect(await !WorkspaceFiles.isExcluded(excludeFile: exclude))
-        try await WorkspaceFiles.setExcluded(true, excludeFile: exclude)
-        try await WorkspaceFiles.setExcluded(true, excludeFile: exclude)
+        #expect(!InfoExclude.drakkarFolder(in: exclude).isExcluded)
+        try await InfoExclude.apply(.drakkarFolder(excluded: true), to: exclude)
+        try await InfoExclude.apply(.drakkarFolder(excluded: true), to: exclude)
         #expect(try String(contentsOf: exclude, encoding: .utf8) == "/.drakkar/workspace/\n")
         try Data("# mine\n/.worktrees/\n.drakkar\n".utf8).write(to: exclude)
-        #expect(await WorkspaceFiles.isExcluded(excludeFile: exclude))
-        try await WorkspaceFiles.setExcluded(false, excludeFile: exclude)
+        #expect(InfoExclude.drakkarFolder(in: exclude).isExcluded)
+        try await InfoExclude.apply(.drakkarFolder(excluded: false), to: exclude)
         #expect(try String(contentsOf: exclude, encoding: .utf8) == "# mine\n/.worktrees/\n")
     }
 
@@ -37,12 +36,12 @@ struct WorkspaceFilesTests {
             withIntermediateDirectories: true
         )
         try Data("# mine\n/.drakkar/workspace/\n.drakkar/workspace/\n".utf8).write(to: exclude)
-        #expect(await WorkspaceFiles.hasOwnDrakkarLine(excludeFile: exclude))
-        try await WorkspaceFiles.removeDrakkarLine(excludeFile: exclude)
+        #expect(InfoExclude.drakkarFolder(in: exclude).byOwnLine)
+        try await InfoExclude.apply(.removeDrakkarLine, to: exclude)
         #expect(try String(contentsOf: exclude, encoding: .utf8) == "# mine\n.drakkar/workspace/\n")
 
         try Data("/.drakkar/workspace/\n".utf8).write(to: exclude)
-        #expect(await !WorkspaceFiles.hasOwnDrakkarLine(excludeFile: exclude))
+        #expect(!InfoExclude.drakkarFolder(in: exclude).byOwnLine)
     }
 
     @Test(
@@ -55,7 +54,7 @@ struct WorkspaceFilesTests {
         try await repo.commitAll("init")
         try repo.write(".drakkar/workspace/setup.sh", "setup\n")
         try repo.write(".drakkar/automations/PROMPT.md", "prompt\n")
-        try await WorkspaceFiles.setExcluded(true, excludeFile: repo.url.appending(path: ".git/info/exclude"))
+        try await InfoExclude.apply(.drakkarFolder(excluded: true), to: repo.url.appending(path: ".git/info/exclude"))
         let seen = try await repo.git("ls-files", "--others", "--exclude-standard")
         #expect(seen.split(separator: "\n") == [".drakkar/automations/PROMPT.md"])
     }
@@ -64,10 +63,10 @@ struct WorkspaceFilesTests {
     func wholeFolderLineIsTheUsers() async throws {
         let exclude = try folder().appending(path: "exclude")
         try Data("/.drakkar/\n".utf8).write(to: exclude)
-        #expect(await WorkspaceFiles.isExcluded(excludeFile: exclude))
-        #expect(await WorkspaceFiles.hasOwnDrakkarLine(excludeFile: exclude))
-        try await WorkspaceFiles.setExcluded(true, excludeFile: exclude)
-        try await WorkspaceFiles.removeDrakkarLine(excludeFile: exclude)
+        #expect(InfoExclude.drakkarFolder(in: exclude).isExcluded)
+        #expect(InfoExclude.drakkarFolder(in: exclude).byOwnLine)
+        try await InfoExclude.apply(.drakkarFolder(excluded: true), to: exclude)
+        try await InfoExclude.apply(.removeDrakkarLine, to: exclude)
         #expect(try String(contentsOf: exclude, encoding: .utf8) == "/.drakkar/\n")
     }
 
@@ -83,7 +82,7 @@ struct WorkspaceFilesTests {
         for name in names + ["app/s/x.local.ts", "abbbc"] { try repo.write(name, "x\n") }
         let exclude = repo.url.appending(path: ".git/info/exclude")
         try Data("# mine\n".utf8).write(to: exclude)
-        for name in names + names { try await WorkspaceFiles.excludePath(name, excludeFile: exclude) }
+        for name in names + names { try await InfoExclude.apply(.path(name), to: exclude) }
 
         let written = [
             "# mine", #"/app/\[slug]/x.local.ts"#, #"/a\*b\?c"#, #"/back\\slash"#, ##"/\#hash"##, #"/\!bang"#,
@@ -98,7 +97,7 @@ struct WorkspaceFilesTests {
     func excludePathLineBreak() async throws {
         let exclude = try folder().appending(path: "info/exclude")
         await #expect(throws: WorkspaceFilesError.self) {
-            try await WorkspaceFiles.excludePath("a\nb", excludeFile: exclude)
+            try await InfoExclude.apply(.path("a\nb"), to: exclude)
         }
         #expect(!FileManager.default.fileExists(atPath: exclude.path(percentEncoded: false)))
     }
@@ -110,14 +109,14 @@ struct WorkspaceFilesTests {
         // Git named the file while the repository was there; it was deleted before the edit.
         let exclude = repository.appending(path: ".git/info/exclude")
         await #expect(throws: WorkspaceFilesError.self) {
-            try await WorkspaceFiles.excludeAgentCopyFolders(of: AgentAdapters.registry, excludeFile: exclude)
+            try await InfoExclude.apply(.folder(".claude/worktrees"), to: exclude)
         }
         #expect(!FileManager.default.fileExists(atPath: repository.path(percentEncoded: false)))
 
         // A git directory without `info` gets one.
         let gitDirectory = exclude.deletingLastPathComponent().deletingLastPathComponent()
         try FileManager.default.createDirectory(at: gitDirectory, withIntermediateDirectories: true)
-        try await WorkspaceFiles.excludeAgentCopyFolders(of: AgentAdapters.registry, excludeFile: exclude)
+        try await InfoExclude.apply(.folder(".claude/worktrees"), to: exclude)
         #expect(try String(contentsOf: exclude, encoding: .utf8) == "/.claude/worktrees/\n")
     }
 
@@ -127,11 +126,11 @@ struct WorkspaceFilesTests {
         let folders = (1...30).map { "f\($0)" }
         try await withThrowingTaskGroup(of: Void.self) { group in
             for name in folders {
-                group.addTask { try await WorkspaceFiles.excludeFolder(name, excludeFile: exclude) }
+                group.addTask { try await InfoExclude.apply(.folder(name), to: exclude) }
             }
-            group.addTask { try await WorkspaceFiles.setExcluded(true, excludeFile: exclude) }
+            group.addTask { try await InfoExclude.apply(.drakkarFolder(excluded: true), to: exclude) }
             group.addTask {
-                try await WorkspaceFiles.excludeAgentCopyFolders(of: AgentAdapters.registry, excludeFile: exclude)
+                try await InfoExclude.apply(.folder(".claude/worktrees"), to: exclude)
             }
             try await group.waitForAll()
         }
@@ -139,31 +138,22 @@ struct WorkspaceFilesTests {
         #expect(lines == Set(folders.map { "/\($0)/" } + ["/.drakkar/workspace/", "/.claude/worktrees/"]))
     }
 
-    @Test("The agents' worktree folder is added once to info/exclude and vanishes from git status")
+    @Test(
+        "The agents' worktree folder is added once to info/exclude and vanishes from git status",
+        .enabled(if: TempRepository.gitAvailable, "git is not installed")
+    )
     func excludeAgentCopyFolders() async throws {
-        let repo = try folder()
-        func git(_ arguments: String...) async throws -> String {
-            let process = Process()
-            process.executableURL = URL(filePath: "/usr/bin/git")
-            process.arguments = ["-C", repo.path(percentEncoded: false)] + arguments
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = pipe
-            return String(bytes: try await runToEnd(process), encoding: .utf8) ?? ""
-        }
-        _ = try await git("init", "-q")
-        let copy = repo.appending(path: ".claude/worktrees/agent-1", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true)
-        try Data("x".utf8).write(to: copy.appending(path: "a.txt"))
-        #expect(try await git("status", "--porcelain").contains(".claude"))
+        let repo = try await TempRepository()
+        try repo.write(".claude/worktrees/agent-1/a.txt", "x")
+        #expect(try await repo.git("status", "--porcelain").contains(".claude"))
 
-        let exclude = repo.appending(path: ".git/info/exclude")
-        try await WorkspaceFiles.excludeAgentCopyFolders(of: AgentAdapters.registry, excludeFile: exclude)
-        try await WorkspaceFiles.excludeAgentCopyFolders(of: AgentAdapters.registry, excludeFile: exclude)
+        let exclude = repo.url.appending(path: ".git/info/exclude")
+        try await InfoExclude.apply(.folder(".claude/worktrees"), to: exclude)
+        try await InfoExclude.apply(.folder("/.claude/worktrees/"), to: exclude)
         let text = try String(contentsOf: exclude, encoding: .utf8)
         #expect(text.components(separatedBy: "/.claude/worktrees/").count == 2)
-        #expect(try await git("status", "--porcelain").isEmpty)
-        #expect(!FileManager.default.fileExists(atPath: repo.appending(path: ".gitignore").path(percentEncoded: false)))
+        #expect(try await repo.git("status", "--porcelain").isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: repo.url.appending(path: ".gitignore").path(percentEncoded: false)))
     }
 
     @Test("An info/exclude that cannot be read, or is not text, is left as it was")
@@ -172,7 +162,7 @@ struct WorkspaceFilesTests {
         let binary = Data([0x2F, 0xFF, 0xFE, 0x0A])
         try binary.write(to: exclude)
         await #expect(throws: WorkspaceFilesError.self) {
-            try await WorkspaceFiles.setExcluded(true, excludeFile: exclude)
+            try await InfoExclude.apply(.drakkarFolder(excluded: true), to: exclude)
         }
         #expect(try Data(contentsOf: exclude) == binary)
 
@@ -188,7 +178,7 @@ struct WorkspaceFilesTests {
             )
         }
         await #expect(throws: WorkspaceFilesError.self) {
-            try await WorkspaceFiles.setExcluded(true, excludeFile: exclude)
+            try await InfoExclude.apply(.drakkarFolder(excluded: true), to: exclude)
         }
         try FileManager.default.setAttributes(
             [.posixPermissions: 0o644],
@@ -210,7 +200,7 @@ struct WorkspaceFilesTests {
         try FileManager.default.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
 
-        try await WorkspaceFiles.setExcluded(true, excludeFile: link)
+        try await InfoExclude.apply(.drakkarFolder(excluded: true), to: link)
         let pathOfLink = link.path(percentEncoded: false)
         #expect(
             try FileManager.default.destinationOfSymbolicLink(atPath: pathOfLink) == target.path(percentEncoded: false)
@@ -230,7 +220,7 @@ struct WorkspaceFilesTests {
             manager.createFile(atPath: project.appending(path: name).path(percentEncoded: false), contents: nil)
         }
         try manager.createDirectory(at: project.appending(path: "node_modules"), withIntermediateDirectories: true)
-        let matches = await WorkspaceFiles.preview(
+        let matches = await WorkspaceSettingsDisk(log: SilentLog()).copyMatches(
             [".env*", "node_modules/", "README.md", "CLAUDE.local.md", "!.env.local", "*.log"],
             in: project
         )
@@ -240,5 +230,40 @@ struct WorkspaceFilesTests {
         #expect(matches["CLAUDE.local.md"] == .notFound)
         #expect(matches["!.env.local"] == .unknown)
         #expect(matches["*.log"] == .notFound)
+    }
+
+    /// Each edit of the samples, by its name there.
+    private static let edits: [String: ExcludeEdit] = [
+        "keep": .drakkarFolder(excluded: true),
+        "share": .drakkarFolder(excluded: false),
+        "removeDrakkarLine": .removeDrakkarLine,
+        "folder": .folder(".worktrees"),
+        "slashedFolder": .folder("/wt/"),
+        "path": .path("app/[slug]/x*.local.ts  "),
+        "hashPath": .path("#notes!"),
+        "agentCopies": .folder(".claude/worktrees"),
+        "setAside": .setAsideScripts,
+    ]
+
+    @Test("Each edit of each info/exclude the app edited leaves what the app left, and each reads as the app read it")
+    func samples() async throws {
+        for (name, original) in ExcludeSamples.originals {
+            for (edit, change) in Self.edits {
+                let exclude = try folder().appending(path: "info/exclude")
+                try FileManager.default.createDirectory(
+                    at: exclude.deletingLastPathComponent(),
+                    withIntermediateDirectories: true
+                )
+                if let original { try Data(original.utf8).write(to: exclude) }
+                try await InfoExclude.apply(change, to: exclude)
+                let left = FileManager.default.contents(atPath: exclude.path(percentEncoded: false))
+                let expected = try #require(ExcludeSamples.changed["\(name).\(edit)"])
+                #expect(left.flatMap { String(bytes: $0, encoding: .utf8) } == expected, "\(name).\(edit)")
+            }
+            let exclude = try folder().appending(path: "exclude")
+            if let original { try Data(original.utf8).write(to: exclude) }
+            let read = InfoExclude.drakkarFolder(in: exclude)
+            #expect([read.isExcluded, read.byOwnLine] == ExcludeSamples.reads[name], "\(name)")
+        }
     }
 }

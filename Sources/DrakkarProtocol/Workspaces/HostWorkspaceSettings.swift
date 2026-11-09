@@ -47,4 +47,42 @@ package struct HostWorkspaceSettings: WorkspaceSettingsStore {
             throw error.asThrownOnHost
         }
     }
+
+    package func excludedDrakkarFolder(excludeFile: URL) async throws -> ExcludedDrakkarFolder {
+        try await value(.excludeGet(excludeFile: excludeFile))
+    }
+
+    package func edit(_ edit: ExcludeEdit, excludeFile: URL) async throws {
+        let _: Empty = try await value(.excludeEdit(excludeFile: excludeFile, edit: edit))
+    }
+
+    package func copyMatches(_ patterns: [String], in project: URL) async throws -> [String: CopyMatch] {
+        try await value(.copyMatches(project: project, patterns: patterns))
+    }
+
+    package func drakkarFolderFiles(in project: URL) async throws -> [String] {
+        let call = WorkspaceCall.drakkarFolderFiles(project: project)
+        do throws(HostError) {
+            let opened = try await client.open(
+                RPCMethod<WorkspaceCall, StreamedAnswer>(call.method, changesState: call.changesState),
+                call
+            )
+            return try await StreamedAnswer.read([String].self, from: opened.stream)
+        } catch {
+            throw error.asThrownOnHost
+        }
+    }
+
+    /// Makes a call whose answer is in the RPC response; a change runs to its end on the host, so its outcome is
+    /// waited for too, whatever the caller does.
+    private func value<Result: Codable & Sendable>(_ call: WorkspaceCall) async throws -> Result {
+        let client = client
+        do {
+            let method = RPCMethod<WorkspaceCall, Result>(call.method, changesState: call.changesState)
+            guard call.changesState else { return try await client.call(method, call) }
+            return try await toItsEnd { try await client.call(method, call) }
+        } catch let error as HostError {
+            throw error.asThrownOnHost
+        }
+    }
 }

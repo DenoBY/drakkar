@@ -20,6 +20,21 @@ struct WorkspaceService: CallService {
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "params of another method")
         }
         switch request {
+        case .settingsGet, .settingsSave, .excludeGet, .excludeEdit, .copyMatches, .drakkarFolderFiles:
+            return try await files(request, call: call)
+        case .create(let project, let layout, let options, let preferences):
+            return create(options, in: project, layout: layout, preferences: preferences)
+        case .createGroup(let options):
+            return createGroup(options)
+        default:
+            return try await make(request)
+        }
+    }
+
+    /// Answers a call that reads or changes the files of a project's settings: `workspace.json`, `info/exclude`,
+    /// `.drakkar/workspace/` and what the copy list finds.
+    private func files(_ request: WorkspaceCall, call: HostCall) async throws -> CallReply {
+        switch request {
         case .settingsGet(let project, let copyListFiles):
             return .streamed(await settings.files(of: project, copyListFiles: copyListFiles))
         case .settingsSave(let project, let write):
@@ -31,19 +46,29 @@ struct WorkspaceService: CallService {
             }
             call.changed(.workspaces, key: project.path(percentEncoded: false), naming: true)
             return .value(WorkspaceSettingsSaved(written: written))
-        case .create(let project, let layout, let options, let preferences):
-            return create(options, in: project, layout: layout, preferences: preferences)
-        case .createGroup(let options):
-            return createGroup(options)
+        case .excludeGet(let file):
+            return .value(await settings.excludedDrakkarFolder(excludeFile: file))
+        case .excludeEdit(let file, let edit):
+            do {
+                try await settings.edit(edit, excludeFile: file)
+            } catch {
+                throw HostError.workspaceFiles(error)
+            }
+            return .value(Empty())
+        case .copyMatches(let project, let patterns):
+            return .value(await settings.copyMatches(patterns, in: project))
+        case .drakkarFolderFiles(let project):
+            return .streamed(await settings.drakkarFolderFiles(in: project))
         default:
-            return try await make(request)
+            throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the files")
         }
     }
 
     /// Answers a call that reads or changes what the maker owns, but a creation.
     private func make(_ request: WorkspaceCall) async throws -> CallReply {
         switch request {
-        case .settingsGet, .settingsSave, .create, .createGroup:
+        case .settingsGet, .settingsSave, .excludeGet, .excludeEdit, .copyMatches, .drakkarFolderFiles, .create,
+            .createGroup:
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the maker")
         case .layout(let project, let root, let legacyFolder, let isRepository):
             return .value(

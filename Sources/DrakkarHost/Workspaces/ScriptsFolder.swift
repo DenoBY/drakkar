@@ -16,8 +16,8 @@ import DrakkarModel
 /// A project's `.drakkar/workspace/` on the host's disk: the scripts that setup and teardown call, next to
 /// `workspace.json`.
 enum ScriptsFolder {
-    /// The fingerprint of a file that could not be read; no SHA-256 looks like it.
-    static let unreadable = "unreadable"
+    /// The fingerprint of a file that could not be read.
+    static let unreadable = DrakkarFolder.unreadable
     /// Most files read under `.drakkar/workspace/`: a link to a big folder must not make the host hash a disk.
     static let fileLimit = 1000
 
@@ -30,6 +30,12 @@ enum ScriptsFolder {
         var result = contents(in: project)
         result[WorkspaceConfig.relativePath] = nil
         return result
+    }
+
+    /// The files under `.drakkar/workspace/`, by path from the root, `workspace.json` too, sorted, without Finder's
+    /// `.DS_Store`: it alone neither makes scripts nor hides the folder.
+    static func files(in project: URL) -> [String] {
+        walk(project).files.keys.filter { !$0.hasSuffix("/.DS_Store") }.sorted()
     }
 
     /// What goes when the folder of `workspace` goes: the folder, or `.drakkar` when that is a link, since going

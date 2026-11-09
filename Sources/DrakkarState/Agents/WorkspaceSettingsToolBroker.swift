@@ -554,7 +554,9 @@ final class WorkspaceSettingsToolBroker {
         let seen = single.filter { !ignored.contains($0) }
         let visible = seen.isEmpty ? [] : await files.visibleToGit(seen, in: caller.root)
         let others = seen.filter { !visible.contains($0) }
-        let found = others.isEmpty ? [:] : await WorkspaceFiles.preview(others, in: caller.root)
+        // A machine that cannot be asked finds nothing, so nothing counts as missing.
+        let found =
+            others.isEmpty ? [:] : (try? await app.services.workspaceSettings.copyMatches(others, in: caller.root)) ?? [:]
         let missing = Set(others.filter { found[$0] == .notFound })
         let present = others.filter { !missing.contains($0) }
         let tracked = present.isEmpty ? [] : await files.trackedPaths(present, in: caller.root)

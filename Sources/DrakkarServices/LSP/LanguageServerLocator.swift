@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// File-system lookups for language servers: binaries, project roots, config files, caches.

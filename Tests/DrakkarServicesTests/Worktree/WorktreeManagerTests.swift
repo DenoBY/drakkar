@@ -476,7 +476,7 @@ struct WorktreeManagerTests {
         #expect(held.failedCopies.isEmpty)
 
         let exclude = project.url.appending(path: ".git/info/exclude")
-        try await WorkspaceFiles.excludePath(".env.testing", excludeFile: exclude)
+        try await InfoExclude.apply(.path(".env.testing"), to: exclude)
         let allowed = try await create(WorkspaceOptions(name: "allowed"), in: project)
         #expect(project.repo.read(".env.testing", in: allowed.workspace.path) == "TEST=1\n")
     }
@@ -777,7 +777,7 @@ struct WorktreeManagerTests {
         try project.repo.write(".drakkar/automations/logs/PROMPT.md", "prompt\n")
         #expect(DrakkarFolder.fingerprints(in: project.url) == fingerprints)
         #expect(DrakkarFolder.contents(in: project.url) == contents)
-        #expect(DrakkarFolder.files(in: project.url) == [".drakkar/workspace/setup.sh"])
+        #expect(ScriptsFolder.files(in: project.url) == [".drakkar/workspace/setup.sh"])
     }
 
     @Test("A new workspace gets the main checkout's .drakkar/workspace/ and nothing else of .drakkar/")

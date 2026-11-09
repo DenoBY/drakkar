@@ -107,7 +107,8 @@ extension GitWorktreeManager {
     /// Keeps the folders a teardown moves aside out of git, so an agent's `git add -A` does not commit them.
     private func excludeSetAside(in workspace: URL) async {
         do {
-            try await WorkspaceFiles.excludeSetAsideScripts(
+            try await workspaceSettings.edit(
+                .setAsideScripts,
                 excludeFile: try await git.gitPath("info/exclude", in: workspace)
             )
         } catch {

@@ -1,16 +1,8 @@
 import DrakkarModel
 import Foundation
 
-/// The repository's `.drakkar/workspace/` folder: scripts that setup and teardown call, next to `workspace.json`.
-///
-/// Only this folder goes to workspaces; the rest of `.drakkar/` is neither read nor changed.
-package enum DrakkarFolder {
-    /// The top-level entry that holds the folder, for what compares the entries of a workspace's folder.
-    package static let name = PlainRootCopies.drakkarName
-    /// The folder, relative to the repository root.
-    package static let workspacePath = WorkspaceConfig.folderPath
-    /// The fingerprint of a file that could not be read; no SHA-256 looks like it.
-    static let unreadable = "unreadable"
+/// The repository's `.drakkar/workspace/` on this Mac's disk, for what still reads it here.
+extension DrakkarFolder {
     /// Most files read under `.drakkar/workspace/`: a link to a big folder must not make Drakkar hash a disk.
     static let fileLimit = 1000
 
@@ -23,25 +15,6 @@ package enum DrakkarFolder {
         var result = contents(in: project)
         result[WorkspaceConfig.relativePath] = nil
         return result
-    }
-
-    /// The files under `.drakkar/workspace/`, by path from the root (`.drakkar/workspace/lib.sh`), `workspace.json`
-    /// too, sorted.
-    ///
-    /// Links are followed as ``fingerprints(in:)`` follows them; the list stops at ``fileLimit`` files.
-    /// Finder's `.DS_Store` is no file of the folder's: it alone neither makes scripts nor hides the folder.
-    static func files(in project: URL) -> [String] {
-        walk(project).files.keys.filter { !$0.hasSuffix("/.DS_Store") }.sorted()
-    }
-
-    /// Where a teardown moves a workspace's own `.drakkar/workspace/` before the approved copy takes its place;
-    /// `-2`, `-3`… follow when it is taken.
-    static let keptName = ".drakkar.kept"
-
-    /// Returns true for the folder or a path inside it, relative to the repository root as git prints it, or
-    /// for `.drakkar` itself: a link there is what ``entry(in:)`` replaces with the folder.
-    static func contains(_ path: String) -> Bool {
-        path == name || path == workspacePath || path.hasPrefix(workspacePath + "/")
     }
 
     /// What goes when the folder of `workspace` goes: the folder, or `.drakkar` when that is a link, since going
@@ -62,23 +35,6 @@ package enum DrakkarFolder {
             entries.allSatisfy({ $0 == ".DS_Store" })
         else { return }
         try FileManager.default.removeItem(at: holder)
-    }
-
-    /// Returns true for a folder a teardown moved aside, `.drakkar.kept` or `.drakkar.kept-<n>`, or a path
-    /// inside one, as git prints it.
-    static func isSetAside(_ path: String) -> Bool {
-        guard let first = path.split(separator: "/").first, first.hasPrefix(keptName) else { return false }
-        let rest = first.dropFirst(keptName.count)
-        guard !rest.isEmpty else { return true }
-        let number = rest.dropFirst()
-        return rest.first == "-" && !number.isEmpty && number.allSatisfy { $0.isASCII && $0.isNumber }
-    }
-
-    /// Why commands with these fingerprints must not run, `nil` when every file was read.
-    package static func problem(in fingerprints: [String: String]) -> String? {
-        let unread = fingerprints.filter { $0.value == unreadable }.keys.sorted()
-        guard let first = unread.first else { return nil }
-        return "Drakkar could not read \(first) to check it against what you approved."
     }
 
     /// Makes a workspace's `.drakkar/workspace/` the main checkout's, so the approved scripts are the ones that run.

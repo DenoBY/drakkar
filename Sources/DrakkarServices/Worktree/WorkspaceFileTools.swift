@@ -142,18 +142,22 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
     private let copier: WorkspaceCopier
     private let runner: any ProcessRunner
     private let git: any GitClient
+    /// The files of the projects' workspace settings on their machine: `info/exclude` and `.drakkar/workspace/`.
+    private let settings: any WorkspaceSettingsStore
     /// How long counting the sizes of ``notCopied(in:copy:)`` may take in all.
     private let sizeBudget: Duration
 
     package init(
         runner: any ProcessRunner,
         git: any GitClient,
+        settings: any WorkspaceSettingsStore,
         sizeBudget: Duration = .seconds(2),
         agents: AgentRegistry = AgentAdapters.registry
     ) {
         copier = WorkspaceCopier(git: git, agents: agents)
         self.runner = runner
         self.git = git
+        self.settings = settings
         self.sizeBudget = sizeBudget
     }
 
@@ -214,7 +218,7 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
 
     package func ignoreOnThisMac(_ path: String, in checkout: URL) async throws {
         let exclude = try await git.gitPath("info/exclude", in: checkout)
-        try await WorkspaceFiles.excludePath(path, excludeFile: exclude)
+        try await settings.edit(.path(path), excludeFile: exclude)
     }
 
     package func notCopied(in project: URL, copy: [String]) async -> [NotCopiedEntry] {
@@ -233,9 +237,14 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
         return await Self.measure(missing, in: project, budget: sizeBudget)
     }
 
-    @concurrent
     package func drakkarFolder(in project: URL) async -> DrakkarFolderFiles {
-        let files = DrakkarFolder.files(in: project)
+        let files: [String]
+        do {
+            files = try await settings.drakkarFolderFiles(in: project)
+        } catch {
+            Self.log.error("Cannot list .drakkar/workspace: \(String(describing: error), privacy: .private)")
+            return DrakkarFolderFiles(isTracked: nil)
+        }
         let prefix = DrakkarFolder.workspacePath + "/"
         let scripts = files.filter { $0 != WorkspaceConfig.relativePath }.map { String($0.dropFirst(prefix.count)) }
         var result = DrakkarFolderFiles(

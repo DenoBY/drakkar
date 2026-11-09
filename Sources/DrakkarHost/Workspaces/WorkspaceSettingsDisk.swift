@@ -31,6 +31,45 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
     }
 
     @concurrent
+    package func excludedDrakkarFolder(excludeFile: URL) async -> ExcludedDrakkarFolder {
+        InfoExclude.drakkarFolder(in: excludeFile)
+    }
+
+    package func edit(_ edit: ExcludeEdit, excludeFile: URL) async throws(WorkspaceFilesError) {
+        try await InfoExclude.apply(edit, to: excludeFile)
+    }
+
+    @concurrent
+    package func copyMatches(_ patterns: [String], in project: URL) async -> [String: CopyMatch] {
+        Dictionary(patterns.map { ($0, Self.match($0, in: project)) }) { first, _ in first }
+    }
+
+    @concurrent
+    package func drakkarFolderFiles(in project: URL) async -> [String] {
+        ScriptsFolder.files(in: project)
+    }
+
+    private static let slashes = ScalarSet(charactersIn: "/")
+
+    /// What a copy pattern finds by a look at the folder it names.
+    private static func match(_ pattern: String, in project: URL) -> CopyMatch {
+        let trimmed = pattern.trimming(slashes)
+        guard !pattern.hasPrefix("!"), !trimmed.isEmpty, !trimmed.contains("**") else { return .unknown }
+        let isGlob = { (text: Substring) in text.contains { "*?[".contains($0) } }
+        guard isGlob(Substring(trimmed)) else {
+            var info = stat()
+            guard stat(project.appending(path: trimmed).path(percentEncoded: false), &info) == 0 else { return .notFound }
+            return info.st_mode & S_IFMT == S_IFDIR ? .folder : .file
+        }
+        let parts = trimmed.split(separator: "/")
+        guard let name = parts.last, !parts.dropLast().contains(where: isGlob) else { return .unknown }
+        let folder = project.appending(path: parts.dropLast().joined(separator: "/"), directoryHint: .isDirectory)
+        let entries = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+        let count = entries.count { fnmatch(String(name), $0, 0) == 0 }
+        return count == 0 ? .notFound : .files(count)
+    }
+
+    @concurrent
     package func files(of project: URL, copyListFiles: [String]) async -> WorkspaceSettingsFiles {
         Self.files(of: project, copyListFiles: copyListFiles, log: log)
     }

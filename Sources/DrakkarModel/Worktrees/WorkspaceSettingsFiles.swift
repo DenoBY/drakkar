@@ -129,4 +129,69 @@ package protocol WorkspaceSettingsStore: Sendable {
     /// - Throws: ``WorkspaceFilesError``; when the machine cannot be asked, its error.
     @discardableResult
     func write(_ write: WorkspaceConfigWrite, in project: URL) async throws -> Data?
+
+    /// Reads whether a repository's `info/exclude` keeps `.drakkar/workspace/` out of git ("Kept local").
+    ///
+    /// - Parameter excludeFile: The repository's `info/exclude`, as its git names it; it may not exist.
+    /// - Returns: What the file says; a file that cannot be read says nothing.
+    /// - Throws: When the machine cannot be asked.
+    func excludedDrakkarFolder(excludeFile: URL) async throws -> ExcludedDrakkarFolder
+
+    /// Edits a repository's `info/exclude`, leaving every other line as it was.
+    ///
+    /// Edits run one at a time. A symlinked file is written at its target, with the target's permissions. A file
+    /// that exists but is no UTF-8 text, or that changes between the read and the write, is not touched.
+    ///
+    /// - Parameters:
+    ///   - edit: What to add or remove.
+    ///   - excludeFile: The repository's `info/exclude`, as its git names it; it may not exist.
+    /// - Throws: ``WorkspaceFilesError/readFailed(path:reason:)`` or ``WorkspaceFilesError/writeFailed(path:reason:)``;
+    ///   when the machine cannot be asked, its error.
+    func edit(_ edit: ExcludeEdit, excludeFile: URL) async throws
+
+    /// Looks up what each copy pattern finds in the main checkout, for the counts in the list.
+    ///
+    /// A glob is matched in its own folder only (`.env*` → the root's `.env` files); that is what the list shows,
+    /// while the copy itself lets git match the patterns.
+    ///
+    /// - Throws: When the machine cannot be asked.
+    func copyMatches(_ patterns: [String], in project: URL) async throws -> [String: CopyMatch]
+
+    /// Returns the files under a project's `.drakkar/workspace/`, by path from the root (`.drakkar/workspace/lib.sh`),
+    /// `workspace.json` too, sorted.
+    ///
+    /// Links are followed; the list stops at a thousand files. Finder's `.DS_Store` is no file of the folder's.
+    ///
+    /// - Throws: When the machine cannot be asked.
+    func drakkarFolderFiles(in project: URL) async throws -> [String]
+}
+
+/// An edit of a repository's `info/exclude`.
+package enum ExcludeEdit: Sendable, Hashable, Codable {
+    /// Adds or removes the line that keeps `.drakkar/workspace/` out of git; removing takes every line that names it
+    /// or the whole `.drakkar`.
+    case drakkarFolder(excluded: Bool)
+    /// Removes the exact line Drakkar writes for `.drakkar/workspace/`; the user's own lines stay.
+    case removeDrakkarLine
+    /// Adds `/<folder>/` unless an equivalent line is there: a folder relative to the root, such as `.worktrees`.
+    case folder(String)
+    /// Adds the line that names exactly the file or folder at a path of the root, such as `CLAUDE.local.md`; a path
+    /// with a line break is refused.
+    case path(String)
+    /// Adds the line that keeps the folders a teardown moves `.drakkar/workspace/` aside into out of git.
+    case setAsideScripts
+}
+
+/// What a repository's `info/exclude` says of `.drakkar/workspace/`.
+package struct ExcludedDrakkarFolder: Sendable, Hashable, Codable {
+    /// True when a line keeps the folder out of git.
+    package var isExcluded: Bool
+    /// True when a line of the user's own does: any line naming the folder or the whole `.drakkar` but the exact one
+    /// Drakkar writes.
+    package var byOwnLine: Bool
+
+    package init(isExcluded: Bool, byOwnLine: Bool) {
+        self.isExcluded = isExcluded
+        self.byOwnLine = byOwnLine
+    }
 }

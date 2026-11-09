@@ -13,7 +13,8 @@ extension ProjectStore {
     /// Reads whether `.drakkar/workspace/` is kept out of git.
     package func workspaceFileSharing() async -> WorkspaceFileSharing {
         guard let exclude = await excludeFile() else { return .committed }
-        return await WorkspaceFiles.isExcluded(excludeFile: exclude) ? .keptLocal : .committed
+        let excluded = try? await services.workspaceSettings.excludedDrakkarFolder(excludeFile: exclude)
+        return excluded?.isExcluded == true ? .keptLocal : .committed
     }
 
     /// Keeps `.drakkar/workspace/` out of git, or lets git see it again.
@@ -32,7 +33,7 @@ extension ProjectStore {
             return false
         }
         do {
-            try await WorkspaceFiles.setExcluded(sharing == .keptLocal, excludeFile: exclude)
+            try await services.workspaceSettings.edit(.drakkarFolder(excluded: sharing == .keptLocal), excludeFile: exclude)
             updatePreferences { $0.drakkarFolderKeptLocal = sharing == .keptLocal }
             return true
         } catch {
@@ -68,10 +69,10 @@ extension ProjectStore {
         do {
             switch folder.isTracked {
             case false? where folder.hasFiles:
-                try await WorkspaceFiles.setExcluded(true, excludeFile: exclude)
+                try await services.workspaceSettings.edit(.drakkarFolder(excluded: true), excludeFile: exclude)
             case true?:
                 // Git tracks files there now: the line would hide every new script beside them.
-                try await WorkspaceFiles.removeDrakkarLine(excludeFile: exclude)
+                try await services.workspaceSettings.edit(.removeDrakkarLine, excludeFile: exclude)
             default:
                 break
             }
@@ -89,7 +90,8 @@ extension ProjectStore {
     package func movingFolderSharing() async -> WorkspaceFileSharing {
         if app?.preferences(for: project.root).drakkarFolderKeptLocal == true { return .keptLocal }
         guard let exclude = await excludeFile() else { return .committed }
-        return await WorkspaceFiles.hasOwnDrakkarLine(excludeFile: exclude) ? .keptLocal : .committed
+        let excluded = try? await services.workspaceSettings.excludedDrakkarFolder(excludeFile: exclude)
+        return excluded?.byOwnLine == true ? .keptLocal : .committed
     }
 
     /// Save as .drakkar/workspace/workspace.json…: writes Drakkar's setup, full setup, teardown and copy list to
@@ -314,7 +316,8 @@ extension ProjectStore {
         let visible = plain ? [] : await services.workspaceFiles.visibleToGit(asked, in: root)
         let copyVisible =
             plain || copied.isEmpty ? [:] : await services.workspaceFiles.visibleCopyPaths(copied, in: root) ?? [:]
-        let found = await WorkspaceFiles.preview(presets, in: root)
+        // A machine that cannot be asked finds nothing: the presets show no count.
+        let found = (try? await services.workspaceSettings.copyMatches(presets, in: root)) ?? [:]
         // Read after the awaits: the marks are those of the settings now.
         let settings = workspaceSettings()
         return CopyListFacts(
@@ -459,7 +462,8 @@ extension ProjectStore {
 
     /// What each copy pattern finds in the main checkout, for the list of Workspace settings.
     package func copyMatches(_ patterns: [String]) async -> [String: CopyMatch] {
-        await WorkspaceFiles.preview(patterns, in: project.root)
+        // A machine that cannot be asked finds nothing: the list shows no counts.
+        (try? await services.workspaceSettings.copyMatches(patterns, in: project.root)) ?? [:]
     }
 
     /// Opens a new tab of the default agent in the main checkout that starts with `prompt` already sent.

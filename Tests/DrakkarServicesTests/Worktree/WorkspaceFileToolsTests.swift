@@ -7,7 +7,11 @@ import Testing
 
 @Suite("Workspace file tools", .enabled(if: TempRepository.gitAvailable, "git is not installed"))
 struct WorkspaceFileToolsTests {
-    private let tools = LocalWorkspaceFileTools(runner: TempRepository.runner, git: TempRepository.client)
+    private let tools = LocalWorkspaceFileTools(
+        runner: TempRepository.runner,
+        git: TempRepository.client,
+        settings: WorkspaceSettingsDisk(log: SilentLog())
+    )
 
     /// A repository that ignores the usual heavy folders, with `Vendor/` (150 bytes and a link out),
     /// `node_modules/`, `.env` and an unignored `.venv/` on disk.
@@ -111,6 +115,7 @@ struct WorkspaceFileToolsTests {
         let hurried = LocalWorkspaceFileTools(
             runner: TempRepository.runner,
             git: TempRepository.client,
+            settings: WorkspaceSettingsDisk(log: SilentLog()),
             sizeBudget: .zero
         )
         let missed = await hurried.notCopied(in: repo.url, copy: [])
@@ -389,7 +394,11 @@ struct WorkspaceFileToolsTests {
         try repo.write(".claude/settings.local.json", "{}\n")
         let copy = try await worktree("agent-1", of: repo)
         try await markCopy(copy, parent: repo.url, of: repo)
-        let tools = LocalWorkspaceFileTools(runner: NoShellRunner(TempRepository.runner), git: TempRepository.client)
+        let tools = LocalWorkspaceFileTools(
+            runner: NoShellRunner(TempRepository.runner),
+            git: TempRepository.client,
+            settings: WorkspaceSettingsDisk(log: SilentLog())
+        )
 
         for reused in [false, true] {
             await #expect(throws: WorktreeError.syncedFilesNotLinked(copy)) {

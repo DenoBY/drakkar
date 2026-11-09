@@ -15,6 +15,14 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     /// Writes a project's `.drakkar/workspace/workspace.json` while it holds what the write expects; the answer is
     /// the bytes written.
     case settingsSave(project: URL, write: WorkspaceConfigWrite)
+    /// What a repository's `info/exclude` says of `.drakkar/workspace/` (``ExcludedDrakkarFolder``).
+    case excludeGet(excludeFile: URL)
+    /// Edits a repository's `info/exclude`.
+    case excludeEdit(excludeFile: URL, edit: ExcludeEdit)
+    /// What each copy pattern finds in a project's main checkout, by pattern.
+    case copyMatches(project: URL, patterns: [String])
+    /// The files under a project's `.drakkar/workspace/`; the answer is on a stream.
+    case drakkarFolderFiles(project: URL)
     /// Where a project's workspaces live (``WorktreeLayout``); the host counts the project's blocks of ports from
     /// then on.
     case layout(project: URL, root: URL?, legacyFolder: String, isRepository: Bool)
@@ -45,6 +53,10 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
         switch self {
         case .settingsGet: "workspace.settings.get"
         case .settingsSave: "workspace.settings.save"
+        case .excludeGet: "workspace.exclude.get"
+        case .excludeEdit: "workspace.exclude.edit"
+        case .copyMatches: "workspace.copyMatches"
+        case .drakkarFolderFiles: "workspace.drakkarFolder.files"
         case .layout: "workspace.layout"
         case .nextFreeName: "workspace.nextFreeName"
         case .nextFreeGroupName: "workspace.nextFreeGroupName"
@@ -61,10 +73,11 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     /// Whether the call changes the disk: it carries a `requestKey`, and the host runs it once.
     package var changesState: Bool {
         switch self {
-        case .settingsSave, .create, .createGroup, .addGroupProject, .assignPorts, .changeMarker, .provideRootFiles,
+        case .settingsSave, .excludeEdit, .create, .createGroup, .addGroupProject, .assignPorts, .changeMarker, .provideRootFiles,
             .linkRootFiles:
             true
-        case .settingsGet, .layout, .nextFreeName, .nextFreeGroupName: false
+        case .settingsGet, .excludeGet, .copyMatches, .drakkarFolderFiles, .layout, .nextFreeName, .nextFreeGroupName:
+            false
         }
     }
 }
