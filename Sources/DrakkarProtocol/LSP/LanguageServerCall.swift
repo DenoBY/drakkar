@@ -18,7 +18,7 @@ package enum LanguageServerCall: Codable, Hashable, Sendable {
     /// stdout; the client's `end` closes its stdin. The server is the connection's: it stops when the connection
     /// ends.
     case open(id: UUID, launch: LanguageServerLaunch, input: UInt32)
-    /// Stops the server `id`: SIGTERM, then SIGKILL after a grace. A server that ended already is forgotten.
+    /// Stops the server `id`: SIGTERM, then SIGKILL after a grace. What a server that ended wrote stays for `stderr`.
     case close(id: UUID)
     /// The last lines the server `id` wrote to stderr, waiting at most `waitMilliseconds` for it to close:
     /// ``LanguageServerErrors``.

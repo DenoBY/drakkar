@@ -212,15 +212,17 @@ actor LanguageServerRuns {
         }
     }
 
-    /// Stops a server; one that ended is forgotten, one that has not started will not.
+    /// Stops a server; one that has not started will not.
+    ///
+    /// One that ended stays among the last ``endedKept``: the client may still ask what it wrote, its stop and that
+    /// question racing.
     func stop(_ id: UUID) {
         guard let run = runs[id] else {
             stopEarly(id)
             return
         }
         if run.ended {
-            runs[id] = nil
-            ended.removeAll { $0 == id }
+            return
         } else if let work = run.work {
             work.cancel()
         } else {
