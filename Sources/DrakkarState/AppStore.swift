@@ -951,11 +951,18 @@ package final class AppStore {
         followSubagentCopies(event)
         watchServerShells(of: pane)
         watchTaskDeadlines(of: pane)
-        if wasInShell != pane.isInShell { scheduleSave() }
+        followShell(of: pane, wasInShell: wasInShell)
         statusChanged(of: agent, from: before)
         if pane.status == .waiting(agents: 0), statusBefore != pane.status { awaitWake(of: pane) }
         if pane.status.isLimit, statusBefore != pane.status { scheduleLimitReset(of: pane) }
         if event.startsSession, pane.startsWithPrompt { awaitPrompt(of: pane) }
+    }
+
+    /// Saves a pane whose agent typed in its shell came or went, and tells this Mac's host of one that went.
+    private func followShell(of pane: PaneModel, wasInShell: Bool) {
+        guard wasInShell != pane.isInShell else { return }
+        if wasInShell { tellTurn(.shellLeft, of: pane) }
+        scheduleSave()
     }
 
     /// Follows a session the pane does not take, such as a background copy its agent forked, only as far as

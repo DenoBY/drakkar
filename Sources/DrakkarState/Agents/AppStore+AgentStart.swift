@@ -162,6 +162,7 @@ extension AppStore {
             let before = pane.displayStatus
             pane.unlaunchedStart = start
             pane.agentMissing = AgentMissing(configuredPath: configuredPath, lookup: adapter.locator.lookupDescription)
+            tellTurn(.programMissing, of: pane)
             pane.command = nil
             statusChanged(of: agent, from: before)
         case .found(let executable):
@@ -268,6 +269,7 @@ extension AppStore {
         pane.agentMissing = nil
         pane.isStarting = false
         pane.status = .error
+        tellTurn(.launchFailed, of: pane)
         inbox.noteAgentStatusChanged()
     }
 

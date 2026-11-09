@@ -558,7 +558,7 @@ extension ProjectStore {
         review?.dropDeferredDelete(of: pane.agentID)
         app?.endSubagentSessions(of: [pane])
         let before = pane.displayStatus
-        pane.noteExit(code: code)
+        if let app { app.agentExited(pane, code: code) } else { pane.noteExit(code: code) }
         if let tab = tab(of: pane) { app?.statusChanged(of: pane, in: tab, of: self, from: before) }
         app?.scheduleSave()
     }
@@ -599,6 +599,7 @@ extension ProjectStore {
         guard pane.isInShell, pane.retirement == nil else { return }
         app?.endSubagentSessions(of: [pane])
         pane.leaveShell()
+        app?.tellTurn(.shellLeft, of: pane)
         app?.scheduleSave()
     }
 

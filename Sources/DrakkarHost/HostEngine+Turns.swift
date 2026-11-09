@@ -46,6 +46,11 @@ struct AgentTurnWaits {
 // The turns of the machine's agents: the engine applies their events and the facts its own waits and checks find, and
 // tells those facts on the `agents` topic, so a client's turn of each agent takes the same facts in the same order.
 extension HostEngine {
+    /// The turn of the agent in the pane `agentID` as the engine follows it, `nil` for a pane it knows no turn of.
+    package func turn(ofAgent agentID: String) -> AgentTurn? {
+        turns[agentID]?.turn
+    }
+
     /// Applies an agent's event to its pane's turn and starts the waits it calls for.
     func followTurn(of event: AgentEvent) {
         guard let agentID = event.paneID, let change = turns.read(event, now: Date()) else { return }

@@ -58,6 +58,7 @@ extension ProjectStore {
         for pane in agents {
             review?.dropDeferredDelete(of: pane.agentID, tells: false)
             pane.retirement = retirement
+            app?.tellTurn(.retired, of: pane)
             pane.usage = nil
             app?.reviews?.endAgent?(self, pane)
         }

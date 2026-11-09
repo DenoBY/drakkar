@@ -13,6 +13,7 @@ final class AgentPlacements {
     private enum Call {
         case place(AgentPlacement)
         case forget(String)
+        case turn(AgentTurnParams)
     }
 
     /// The panes the host was told of, by agent id, with their workspaces.
@@ -32,6 +33,7 @@ final class AgentPlacements {
                     case .place(let placement): _ = try await client.call(.agentPlace, placement)
                     case .forget(let agentID):
                         _ = try await client.call(.agentForget, AgentForgetParams(agentID: agentID))
+                    case .turn(let told): _ = try await client.call(.agentTurn, told)
                     }
                 } catch {
                     Self.log.error("The host did not take a pane's placement: \(String(describing: error))")
@@ -61,6 +63,12 @@ final class AgentPlacements {
         told = current
     }
 
+    /// Tells the host a fact about the turn of the agent in the pane `agentID` that only the window knows, such as
+    /// the exit of its process, in order with the panes' placements.
+    func tell(_ fact: AgentTurnFact, of agentID: String) {
+        calls.yield(.turn(AgentTurnParams(agentID: agentID, fact: fact)))
+    }
+
     /// Notes a placement an agent's start carried to the host.
     func started(_ placement: AgentPlacement) {
         told[placement.agentID] = .some(placement.workspace)
@@ -84,6 +92,18 @@ extension AppStore {
         }
         let outside = panesOutsideTabs.map { AgentPlacement(agentID: $0.agentID, workspace: nil) }
         agentPlacements.update(inProjects + outside)
+    }
+
+    /// Tells this Mac's host a fact about the turn of the agent in `pane` that only the window knows; the pane's own
+    /// turn has it already, or shows it another way, as a retirement.
+    func tellTurn(_ fact: AgentTurnFact, of pane: PaneModel) {
+        agentPlacements.tell(fact, of: pane.agentID)
+    }
+
+    /// The process of the agent in `pane` ended with `code`: its turn takes the exit, and the host is told.
+    func agentExited(_ pane: PaneModel, code: Int32) {
+        pane.noteExit(code: code)
+        tellTurn(.exited(code: code), of: pane)
     }
 
     /// Where the agent of `pane` works: its tab's workspace, none outside a project.

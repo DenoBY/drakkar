@@ -453,7 +453,7 @@ package final class ScratchStore {
         let didNotStart = pane.isStarting
         app?.endSubagentSessions(of: [pane])
         let before = pane.displayStatus
-        pane.noteExit(code: code)
+        if let app { app.agentExited(pane, code: code) } else { pane.noteExit(code: code) }
         if didNotStart { startFailure = .exited(code: code) }
         // An `/exit` after the start is the user's own doing: no notice and no dot.
         if didNotStart || code != 0 { app?.scratchStatusChanged(of: pane, from: before) }

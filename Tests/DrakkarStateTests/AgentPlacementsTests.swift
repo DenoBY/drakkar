@@ -26,6 +26,25 @@ struct AgentPlacementsTests {
         #expect(await eventually { engine.workspace(ofAgent: pane.agentID) == nil })
     }
 
+    @Test("The host follows the turn of a pane's agent from its start, and takes its exit and its retirement")
+    func toldTurn() async throws {
+        let harness = Harness(repository: FakeRepository(workspaces: ["ws-1"]))
+        let project = await harness.open()
+        let engine = try #require(harness.hooks.engine.withLock { $0 })
+        let tab = project.newClaudeTab(session: "77777777-7777-4777-8777-777777777777")
+        let pane = try #require(tab.orderedPanes.first)
+        #expect(await eventually { await engine.turn(ofAgent: pane.agentID)?.isStarting == true })
+        #expect(await eventually { pane.command != nil })
+        project.paneExited(pane, code: 3)
+        #expect(await eventually { await engine.turn(ofAgent: pane.agentID)?.ownStatus == .exited(code: 3) })
+        let child = project.workspaces[0]
+        project.open(child)
+        let other = try #require(project.tab(for: child)?.orderedPanes.first { $0.kind.isAgent })
+        #expect(await eventually { await engine.turn(ofAgent: other.agentID)?.isStarting == true })
+        project.retireTabs(at: [PathKey.normalized(child.path)], mergedInto: nil, batch: UUID())
+        #expect(await eventually { await engine.turn(ofAgent: other.agentID)?.isRetired == true })
+    }
+
     @Test("Scratch's agent is placed in no workspace")
     func scratch() async throws {
         let harness = Harness()

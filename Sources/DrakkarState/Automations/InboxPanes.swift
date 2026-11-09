@@ -238,7 +238,7 @@ package final class InboxPanes: InboxSessions {
         guard let id = item(of: pane), pane.command != nil, pane.exit == nil, let app else { return }
         let didNotStart = pane.isStarting
         app.endSubagentSessions(of: [pane])
-        pane.noteExit(code: code)
+        app.agentExited(pane, code: code)
         let title = app.inbox.item(id)?.title
         remove(pane, ofItem: id)
         let message =
