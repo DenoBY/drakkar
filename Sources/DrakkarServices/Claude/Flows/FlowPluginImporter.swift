@@ -185,13 +185,16 @@ package actor FlowPluginImporter: FlowPluginImports {
         let staging = try newStage()
         do {
             // Its size is read from the tree before a file is written, so a huge tree is never checked out.
-            try await git.cloneWithoutCheckout(url, into: staging)
+            // Changes run to their end before the staging folder is removed: a host's clone goes on when the
+            // import is cancelled.
+            let git = git
+            try await toItsEnd { try await git.cloneWithoutCheckout(url, into: staging) }
             let limit = GitTreeSize(files: limits.gitFiles, bytes: limits.gitBytes)
             let size = try await git.treeSize(in: staging, stoppingPast: limit)
             guard !size.exceeds(limit) else {
                 throw FlowPluginError.tooBig(files: limits.gitFiles, megabytes: limits.gitBytes >> 20)
             }
-            try await git.checkoutHead(in: staging)
+            try await toItsEnd { try await git.checkoutHead(in: staging) }
         } catch let error as FlowPluginError {
             try? FileManager.default.removeItem(at: staging)
             throw error

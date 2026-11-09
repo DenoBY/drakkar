@@ -182,8 +182,13 @@ package struct GitWorktreeManager: WorktreeManager {
     ///
     /// - Throws: `WorktreeError`; when only the marker failed, the worktree is taken back first.
     func addWorktree(at path: URL, project: URL, marker: DrakkarWorktreeMarker) async throws {
+        let git = git
+        // To its end before a failure takes the worktree back: a host's `worktree add` goes on when the caller
+        // is cancelled.
         try await gitCall {
-            try await git.addWorktree(at: path, newBranch: marker.branch, base: marker.base, in: project)
+            try await toItsEnd {
+                try await git.addWorktree(at: path, newBranch: marker.branch, base: marker.base, in: project)
+            }
         }
         try await writeMarker(marker, at: path, project: project)
     }
