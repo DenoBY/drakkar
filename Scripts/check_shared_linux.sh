@@ -19,7 +19,13 @@ fi
 
 # The versions Package.resolved pins, and imports only of declared dependencies, as on macOS.
 set -- --force-resolved-versions --explicit-target-dependency-import-check error
-swift test "$@"
+# The host's sessions link libghostty-vt: its glibc build for the tests (Scripts/build_ghostty_vt.sh <arch> gnu).
+vt=${DRAKKAR_GHOSTTY_VT:-.build/ghostty-vt/$(uname -m)-gnu}
+if [ ! -f "$vt/lib/libghostty-vt.a" ]; then
+    echo "No libghostty-vt in $vt: Scripts/build_ghostty_vt.sh $(uname -m) gnu makes it." >&2
+    exit 1
+fi
+swift test "$@" -Xcc -I"$vt/include" -Xlinker -L"$vt/lib"
 
 scratch=.build/static
 swift build "$@" -c release --swift-sdk "$(uname -m)-swift-linux-musl" --scratch-path "$scratch" \
