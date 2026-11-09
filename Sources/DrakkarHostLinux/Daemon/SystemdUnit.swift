@@ -40,10 +40,10 @@ enum SystemdUnit {
         name.hasPrefix("drakkar-host@") && name.hasSuffix(".service") && name != templateName
     }
 
-    /// `build` as an instance name: a build's characters are letters, digits and `. _ + -`, and of them only `+`
-    /// is not allowed in a unit name; `%I` turns `\x2b` back into `+`.
+    /// `build` as an instance name: a build's characters are letters, digits and `. _ + -`; a unit name cannot hold
+    /// `+`, and `%I` reads `-` as `/`. `%I` turns `\x2b` and `\x2d` back into them.
     static func escaped(_ build: String) -> String {
-        build.replacing("+", with: "\\x2b")
+        build.replacing("-", with: "\\x2d").replacing("+", with: "\\x2b")
     }
 
     /// A path inside a double-quoted argument of `ExecStart`: systemd reads `%` as a specifier and `$` as a
