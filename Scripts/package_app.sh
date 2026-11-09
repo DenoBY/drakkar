@@ -16,6 +16,12 @@ VERSION=${VERSION:-0.0.0}
 # servers match it exactly. Taken before anything builds.
 BUILD=$(VERSION=$VERSION sh Scripts/build_name.sh)
 HOST_BINARIES=${DRAKKAR_HOST_BINARIES:-}
+# The check below finds the build in drakkar-host by its bytes, and Swift keeps a string of up to 15 bytes inside
+# the code rather than as bytes of its own.
+if [ "$HOST_BINARIES" != none ] && [ ${#BUILD} -lt 16 ]; then
+    echo "The build $BUILD is too short to be found in drakkar-host: a VERSION of x.y.z makes a longer one." >&2
+    exit 64
+fi
 # Agent and test builds pass their own id: macOS asks for notifications once per id.
 BUNDLE_ID=${BUNDLE_ID:-dev.drakkar}
 # Another bundle id needs another path: replacing the bundle a running Drakkar came from with a
