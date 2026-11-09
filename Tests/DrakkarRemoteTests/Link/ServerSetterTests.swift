@@ -161,7 +161,9 @@ struct ServerSetterTests {
         model.runFix(.linger)
         #expect(await eventually { model.requirements.first { $0.kind == .linger }?.fix == .fixed })
         let run = try #require(await session.runs.last)
-        #expect(run.command == RemoteCommand(["sudo", "-S", "-p", "", "loginctl", "enable-linger", "deploy"]))
+        // The user the server named is only shown: `$SUDO_USER` runs.
+        #expect(run.command == FixCommand.linger(shownAs: "deploy").run)
+        #expect(!run.command.line.contains("deploy") && run.command.line.contains("$SUDO_USER"))
         #expect(run.input == Array("pw\n".utf8))
 
         await session.setCommandStatus(1)

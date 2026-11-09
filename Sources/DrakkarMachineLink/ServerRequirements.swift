@@ -3,19 +3,27 @@ import DrakkarUI
 import Foundation
 
 /// The command that fixes what a server lacks: the words run with sudo, as the setup shows them and runs them.
+///
+/// Only Mac-side words go into the command: the user the server named is shown, and `$SUDO_USER` there runs.
 package struct FixCommand: Hashable, Sendable {
-    /// The command after `sudo`, such as `apk add git`.
+    /// The command after `sudo` as the setup shows it, such as `apk add git`.
     package var words: [String]
+    /// The command after `sudo` as it runs, when it differs from what is shown.
+    package var runs: [String]
 
-    package init(_ words: [String]) {
+    package init(_ words: [String], runs: [String]? = nil) {
         self.words = words
+        self.runs = runs ?? words
     }
 
     /// The line the setup shows: `sudo apk add git`.
     package var shown: String { "sudo " + words.joined(separator: " ") }
 
-    /// The command that runs it, the sudo password read once from stdin and no prompt printed.
-    package var run: RemoteCommand { RemoteCommand(["sudo", "-S", "-p", ""] + words) }
+    /// The command that runs it: sudo reads the password once from stdin, and the command itself gets no stdin, so
+    /// the password never reaches it when sudo asks for none.
+    package var run: RemoteCommand {
+        RemoteCommand(["/bin/sh", "-c", "sudo -S -p '' -v && exec sudo -n \"$@\" </dev/null", "sh"] + runs)
+    }
 
     /// Installs `packages` with the system's package manager: apk on musl (Alpine), apt on glibc; `nil` when the
     /// C library is unknown.
@@ -27,9 +35,13 @@ package struct FixCommand: Hashable, Sendable {
         }
     }
 
-    /// Keeps the user's systemd, and with it the host and its agents, after logout.
-    package static func linger(_ user: String) -> FixCommand {
-        FixCommand(["loginctl", "enable-linger", user])
+    /// Keeps the user's systemd, and with it the host and its agents, after logout: the user signed in, shown by the
+    /// name the server gave.
+    package static func linger(shownAs user: String) -> FixCommand {
+        FixCommand(
+            ["loginctl", "enable-linger", user],
+            runs: ["/bin/sh", "-c", "exec loginctl enable-linger \"$SUDO_USER\""]
+        )
     }
 }
 
@@ -58,7 +70,7 @@ package struct ServerRequirements: Sendable {
         case .ssh: return FixCommand.install(["openssh-client"], on: library)
         case .git: return FixCommand.install(["git"], on: library)
         case .sandbox: return FixCommand.install(["bubblewrap"], on: library)
-        case .linger: return check.user.isEmpty ? nil : FixCommand.linger(check.user)
+        case .linger: return FixCommand.linger(shownAs: check.user.isEmpty ? "$USER" : check.user)
         case .system, .disk, .memory, .home, .hostFolder: return nil
         }
     }

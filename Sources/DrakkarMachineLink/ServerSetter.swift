@@ -141,7 +141,7 @@ package final class ServerSetter: MachineSetting {
                 server.check = check
                 model?.requirements = ServerRequirements(check).lines
             } catch {
-                Self.log.error("check again failed: \(MachineWords.of(error), privacy: .public)")
+                Self.log.error("check again failed: \(MachineWords.of(error), privacy: .private)")
             }
         }
     }
@@ -187,7 +187,7 @@ package final class ServerSetter: MachineSetting {
         do {
             try await syncSettings()
         } catch {
-            Self.log.error("settings.json to a server: \(MachineWords.of(error), privacy: .public)")
+            Self.log.error("settings.json to a server: \(MachineWords.of(error), privacy: .private)")
         }
         guard await installClaude() else { return }
         await lookAtSignIn()
@@ -288,16 +288,16 @@ package final class ServerSetter: MachineSetting {
     private func startLogin() {
         guard login == nil, model?.signedIn == nil || model?.choosesSignIn == true else { return }
         let (id, lines) = claude.login()
-        let task = Task {
+        let task = Task { [weak self] in
             for await line in lines {
                 switch line {
-                case .signInPage(let page): model?.signInURL = page
+                case .signInPage(let page): self?.model?.signInURL = page
                 case .waitingForCode: break
-                case .signedIn: await tookSignIn(.account)
-                case .failed(let failure): model?.signInFailed(failure.words)
+                case .signedIn: await self?.tookSignIn(.account)
+                case .failed(let failure): self?.model?.signInFailed(failure.words)
                 }
             }
-            if login?.id == id { login = nil }
+            if self?.login?.id == id { self?.login = nil }
         }
         login = (id, task)
     }
@@ -331,7 +331,7 @@ package final class ServerSetter: MachineSetting {
             do {
                 try await syncInstructions()
             } catch {
-                Self.log.error("instructions to a server: \(MachineWords.of(error), privacy: .public)")
+                Self.log.error("instructions to a server: \(MachineWords.of(error), privacy: .private)")
             }
         }
     }
@@ -374,7 +374,7 @@ package final class ServerSetter: MachineSetting {
             if let name = status.identity.name { model?.commitName = name }
             if let email = status.identity.email { model?.commitEmail = email }
         } catch {
-            Self.log.error("git access of a server: \(MachineWords.of(error), privacy: .public)")
+            Self.log.error("git access of a server: \(MachineWords.of(error), privacy: .private)")
         }
     }
 
@@ -398,7 +398,7 @@ package final class ServerSetter: MachineSetting {
             do {
                 _ = try await git.setIdentity(name: name, email: email)
             } catch {
-                Self.log.error("commit identity of a server: \(MachineWords.of(error), privacy: .public)")
+                Self.log.error("commit identity of a server: \(MachineWords.of(error), privacy: .private)")
             }
         }
     }
@@ -411,6 +411,11 @@ package final class ServerSetter: MachineSetting {
 
     package func newWorkspace() {
         onNewWorkspace?()
+    }
+
+    package func close() {
+        // `claude auth login` on the server waits for its code with no end of its own.
+        stopLogin()
     }
 
     private static func lastLines(_ text: String) -> String {

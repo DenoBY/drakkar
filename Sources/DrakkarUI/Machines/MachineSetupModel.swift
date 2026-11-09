@@ -229,6 +229,8 @@ package protocol MachineSetting: AnyObject {
     func addProject(_ name: String)
     /// Opens New workspace on the server.
     func newWorkspace()
+    /// The card closes: what waits for the user, such as a sign-in, stops; an install goes on.
+    func close()
 }
 
 /// The setup of a server after Connect a server: requirements, install, Claude sign-in, git access, the first
@@ -548,6 +550,7 @@ package final class MachineSetupModel {
 
     /// Esc and Close: the card closes; an install still running finishes in the background.
     package func close() {
+        setting?.close()
         onClose?()
     }
 }

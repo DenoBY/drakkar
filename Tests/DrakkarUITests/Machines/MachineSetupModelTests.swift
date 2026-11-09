@@ -17,6 +17,7 @@ private final class RecordingSetting: MachineSetting {
     func setIdentity(name: String, email: String) { calls.append("identity \(name) \(email)") }
     func addProject(_ name: String) { calls.append("add \(name)") }
     func newWorkspace() { calls.append("newWorkspace") }
+    func close() { calls.append("close") }
 }
 
 @MainActor
@@ -109,6 +110,8 @@ struct MachineSetupModelTests {
         model.commitEmail = "me@example.com"
         model.confirm()
         #expect(setting.calls.last == "identity Me me@example.com")
+        model.close()
+        #expect(setting.calls.last == "close")
     }
 
     @Test func aSignInFoundIsKeptOrChanged() {

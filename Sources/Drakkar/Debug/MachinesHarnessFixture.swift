@@ -353,4 +353,5 @@ final class SampleSetting: MachineSetting {
     func setIdentity(name: String, email: String) {}
     func addProject(_ name: String) {}
     func newWorkspace() {}
+    func close() {}
 }

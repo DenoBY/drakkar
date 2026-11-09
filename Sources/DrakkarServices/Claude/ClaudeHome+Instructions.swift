@@ -45,10 +45,15 @@ extension ClaudeHome {
 
     /// Claude Code's user settings, `nil` without the file.
     ///
-    /// - Throws: When the file is there and does not read as JSON.
+    /// - Throws: When the file is there and does not read, or not as JSON: its proxy may be what a server needs.
     @concurrent
     package func settings() async throws -> JSONValue? {
-        guard let data = try? Data(contentsOf: settingsFile) else { return nil }
+        let data: Data
+        do {
+            data = try Data(contentsOf: settingsFile)
+        } catch CocoaError.fileReadNoSuchFile {
+            return nil
+        }
         return try JSONDecoder().decode(JSONValue.self, from: data)
     }
 }

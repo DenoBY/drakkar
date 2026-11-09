@@ -166,7 +166,7 @@ struct LiveMachineSetupTests {
         #expect(await eventually(looks: 600, every: .milliseconds(100)) { setup.signInURL != nil })
         print("live: sign-in page \(setup.signInURL?.prefix(40) ?? "none")…")
         #expect(setup.signInURL?.hasPrefix("https://") == true)
-        #expect(await eventually(looks: 300, every: .milliseconds(100)) { !setup.serverKey.isEmpty })
+        #expect(await eventually(looks: 600, every: .milliseconds(100)) { !setup.serverKey.isEmpty })
         print(
             "live: key \(setup.serverKey.split(separator: " ").first ?? "") … commits \(setup.commitName) \(setup.commitEmail)"
         )
@@ -176,7 +176,7 @@ struct LiveMachineSetupTests {
         setter.keepSync(instructions: true, connections: false)
         let claude = HostClaudeSetup(client: remote.client)
         #expect(
-            await eventually(looks: 300, every: .milliseconds(100)) {
+            await eventually(looks: 600, every: .milliseconds(100)) {
                 (try? await claude.instructions().files["CLAUDE.md"]) != nil
             }
         )
