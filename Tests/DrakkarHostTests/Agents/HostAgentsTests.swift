@@ -203,3 +203,19 @@ func agentSupport() throws {
     let script = try String(contentsOf: root.appending(path: "statusline"), encoding: .utf8)
     #expect(script.contains(#"own='echo it'\''s mine'"#))
 }
+
+@Test("A copy past its deadline is answered 202 in time, not once the cancelled copy winds down")
+func copyAnsweredInTime() async {
+    let clock = ContinuousClock()
+    let start = clock.now
+    let answer = await HostEngine.answer(within: .milliseconds(50), else: .accepted) {
+        // A copy that takes its time to stop.
+        try? await Task.sleep(for: .seconds(30))
+        let slow = clock.now
+        while clock.now - slow < .seconds(2) {}
+        return .empty
+    }
+    #expect(answer == .accepted)
+    #expect(clock.now - start < .seconds(1))
+    #expect(await HostEngine.answer(within: .seconds(30), else: .accepted) { .notFound } == .notFound)
+}

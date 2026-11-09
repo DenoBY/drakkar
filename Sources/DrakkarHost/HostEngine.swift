@@ -473,16 +473,30 @@ package actor HostEngine {
     {
         guard request.route == .copy else { return await readHook(request).answer }
         guard let post = AgentCopyPost(json: request.body) else { return .badRequest }
-        return await withTaskGroup(of: HookAnswer?.self) { group in
-            group.addTask { await self.fillAgentCopy(post) ? .empty : .notFound }
-            group.addTask {
-                try? await Task.sleep(for: copyDeadline)
-                return Task.isCancelled ? nil : .accepted
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first ?? .accepted
+        return await Self.answer(within: copyDeadline, else: .accepted) {
+            await self.fillAgentCopy(post) ? .empty : .notFound
         }
+    }
+
+    /// The answer `work` gives, or `late` once `deadline` passed first: then `work` is cancelled, and the answer
+    /// goes without waiting for it to wind down, as a copy stopping mid-file may take a while.
+    static func answer(
+        within deadline: Duration,
+        else late: HookAnswer,
+        _ work: @escaping @Sendable () async -> HookAnswer
+    ) async -> HookAnswer {
+        let (answers, answer) = AsyncStream.makeStream(of: HookAnswer.self)
+        let worker = Task { answer.yield(await work()) }
+        let timer = Task {
+            guard (try? await Task.sleep(for: deadline)) != nil else { return }
+            answer.yield(late)
+        }
+        var first = answers.makeAsyncIterator()
+        let given = await first.next() ?? late
+        worker.cancel()
+        timer.cancel()
+        answer.finish()
+        return given
     }
 
     /// Gives an agent's copy the synced and copied files of the workspace it was made from.
