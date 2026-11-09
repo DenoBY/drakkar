@@ -128,6 +128,25 @@ struct TrashEndToEndTests {
         #expect(disk.exists(path.appending(path: "work.txt")))
     }
 
+    @Test("Delete of a workspace whose machine cannot be asked what runs in it is refused, the folder kept")
+    func deleteUncheckedIsRefused() async throws {
+        let disk = try await DiskWorkspaces()
+        let project = await disk.open(disk.repo())
+        let workspace = try await disk.newWorkspace(in: project, type: "feature", name: "unchecked")
+        let review = disk.center.store(for: project)
+
+        disk.occupancy.unreached.withLock { $0 = true }
+        await review.beginDelete(workspace)
+        guard case .failure(let title, let detail) = review.notice else {
+            Issue.record("expected a refusal, got \(String(describing: review.notice))")
+            return
+        }
+        #expect(title == "\(workspace.name) not deleted")
+        #expect(detail == "Not connected — couldn't check what runs in it.")
+        #expect(disk.exists(workspace.path))
+        #expect(records(disk).isEmpty)
+    }
+
     @Test("An Undo that did not reach the machine moves nothing and stays offered: the next Undo brings it back")
     func undoNotReachedStaysOffered() async throws {
         let disk = try await DiskWorkspaces()

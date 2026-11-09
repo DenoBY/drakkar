@@ -274,7 +274,7 @@ extension ProjectStore {
                 return "locked by \(agent.name)"
             case .foreignLock(let text):
                 return text.isEmpty ? "locked" : "locked: \(text)"
-            case .process, .drakkarTab, .agentLock(_, alive: false), .setup, .leftBehind:
+            case .process, .drakkarTab, .agentLock(_, alive: false), .setup, .leftBehind, .unchecked:
                 continue
             }
         }

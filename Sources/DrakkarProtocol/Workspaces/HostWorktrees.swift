@@ -40,7 +40,9 @@ package struct HostWorktrees: WorktreeInventory, WorktreeOccupancy, LeftBehindPr
     }
 
     package func busyReasons(of worktrees: [ClassifiedWorktree], own: DrakkarProcesses) async -> [URL: [BusyReason]] {
-        let busy: [BusyWorktree] = (try? await maker.value(.busy(worktrees: worktrees, own: own))) ?? []
+        guard let busy: [BusyWorktree] = try? await maker.value(.busy(worktrees: worktrees, own: own)) else {
+            return Dictionary(worktrees.map { ($0.worktree.path, [BusyReason.unchecked]) }) { first, _ in first }
+        }
         var reasons = Dictionary(worktrees.map { ($0.worktree.path, [BusyReason]()) }) { first, _ in first }
         for entry in busy { reasons[entry.worktree] = entry.reasons }
         return reasons

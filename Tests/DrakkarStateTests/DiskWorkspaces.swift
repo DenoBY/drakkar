@@ -77,6 +77,8 @@ final class DiskWorkspaces {
     private(set) var removals: RemovalSpy
     /// The app's finder of what agents left running, which lets a test step in after each stop.
     let leftBehind = LeftBehindSpy()
+    /// The app's check of what keeps worktrees busy, which a test can make one whose machine is not reached.
+    let occupancy = OccupancySpy()
     private nonisolated(unsafe) var processes: [Int32] = []
 
     /// Flows in memory and the plugins made of them.
@@ -170,6 +172,7 @@ final class DiskWorkspaces {
             .worktrees(removals)
             .locating(with: locator)
             .stopping(with: leftBehind)
+            .occupying(with: occupancy)
             .automating(with: automations),
             thisMac: thisMac
         )
@@ -295,6 +298,7 @@ final class DiskWorkspaces {
             .worktrees(removals)
             .locating(with: locator)
             .stopping(with: leftBehind)
+            .occupying(with: occupancy)
             .automating(with: automations),
             thisMac: thisMac
         )
@@ -652,6 +656,14 @@ extension StoreServices {
         services.adapters = AgentAdapterSet([
             ClaudeAdapter(locator: locator, writeHookFiles: { _ in HookFiles(settings: URL(filePath: "/hooks.json")) })
         ])
+        return services
+    }
+
+    /// The services with `occupancy` asked first.
+    fileprivate func occupying(with occupancy: OccupancySpy) -> StoreServices {
+        var services = self
+        occupancy.inner.withLock { $0 = services.occupancy }
+        services.occupancy = occupancy
         return services
     }
 

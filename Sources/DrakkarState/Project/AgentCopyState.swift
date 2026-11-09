@@ -108,7 +108,7 @@ nonisolated package enum AgentCopyState: Sendable, Hashable {
         let reasons = busy ?? []
         let isWorking = reasons.contains { reason in
             switch reason {
-            case .process, .leftBehind, .drakkarTab, .agentLock(_, alive: true), .setup: true
+            case .process, .leftBehind, .drakkarTab, .agentLock(_, alive: true), .setup, .unchecked: true
             case .agentLock(_, alive: false), .foreignLock: false
             }
         }

@@ -32,8 +32,8 @@ package protocol WorktreeOccupancy: Sendable {
     /// - Parameters:
     ///   - worktrees: The worktrees to check, with their locks.
     ///   - own: Which of Drakkar's processes count.
-    /// - Returns: The reasons keyed by `worktree.path` as given; every worktree has an entry, empty when idle or
-    ///   when the machine cannot be asked: what would remove one is refused there all the same.
+    /// - Returns: The reasons keyed by `worktree.path` as given; every worktree has an entry, empty when idle,
+    ///   ``BusyReason/unchecked`` alone when the machine cannot be asked.
     func busyReasons(of worktrees: [ClassifiedWorktree], own: DrakkarProcesses) async -> [URL: [BusyReason]]
 
     /// Returns which of `pids` still run.

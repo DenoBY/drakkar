@@ -600,6 +600,7 @@ final class DeleteDialog {
         case .setup(_, isFull: true): "full setup · running"
         case .setup(let command, isFull: false): command.isEmpty ? "setup · running" : "setup \(command) · running"
         case .leftBehind(let pid, let name): "\(name) · stopped first (pid \(pid))"
+        case .unchecked: "not connected · not checked"
         }
     }
 

@@ -664,6 +664,11 @@ extension ProjectStore {
             guard !Task.isCancelled, agentWorktrees.values.joined().contains(where: { $0 === copy }) else {
                 return nil
             }
+            guard !busy.contains(.unchecked) else {
+                // Its machine was not asked: the next pass checks it again.
+                copy.removalCheckedAt = nil
+                return nil
+            }
             guard busy.isEmpty else {
                 // The process watch checks it again once those processes are gone.
                 copy.update(busy: Array(busy))

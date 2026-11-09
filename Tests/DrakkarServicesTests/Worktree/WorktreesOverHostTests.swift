@@ -95,7 +95,7 @@ struct WorktreesOverHostTests {
         #expect(await host.marked(among: [own], carrying: "DRAKKAR_NO_SUCH_VARIABLE", oneOf: ["1"]).isEmpty)
     }
 
-    @Test("A host that cannot be asked lists and forgets nothing, tells no reasons and counts every process running")
+    @Test("A host that cannot be asked lists and forgets nothing, checks no worktree, counts every process running")
     func unansweredHost() async throws {
         let host = HostWorktrees(client: Self.client())
         let main = ClassifiedWorktree(
@@ -109,7 +109,7 @@ struct WorktreesOverHostTests {
         await #expect(throws: (any Error).self) {
             try await host.forgetEntry(gitdir: URL(filePath: "/repo/.git/worktrees/x/"))
         }
-        #expect(await host.busyReasons(of: [main]) == [main.worktree.path: []])
+        #expect(await host.busyReasons(of: [main]) == [main.worktree.path: [.unchecked]])
         #expect(await host.runningProcesses(among: [1, 2]) == [1, 2])
         #expect(await host.stop([1, 2], carrying: "DRAKKAR_TOKEN", oneOf: ["t"]) == [1, 2])
         #expect(await host.marked(among: [1, 2], carrying: "DRAKKAR_TOKEN", oneOf: ["t"]).isEmpty)

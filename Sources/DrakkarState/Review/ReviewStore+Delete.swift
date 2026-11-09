@@ -231,6 +231,7 @@ struct RemovalSnapshot {
         case .setup(let command, isFull: false):
             command.isEmpty ? "Setup runs in \(name)." : "Setup \(command) runs in \(name)."
         case .leftBehind(let pid, let program): "\(program) (pid \(pid)) runs in \(name)."
+        case .unchecked: "Not connected — couldn't check what runs in \(name)."
         }
     }
 }
@@ -238,6 +239,8 @@ struct RemovalSnapshot {
 /// Why Delete could not read what it removes.
 enum RemovalReadError: Error {
     case notListed
+    /// Its machine could not be asked what runs in a worktree the removal takes.
+    case unchecked
     case plan(WorktreeRemovalPlanError)
 }
 
@@ -327,6 +330,7 @@ struct RemovalContext {
         }
         let entries = paths.compactMap { path in inventory.entries.first { $0.worktree.path == path } }
         let busy = await markingLeftBehind(await services.occupancy.busyReasons(of: entries))
+        guard !busy.values.joined().contains(.unchecked) else { throw RemovalReadError.unchecked }
         var members: [RemovedWorktree] = []
         for entry in entries {
             let isTarget = entry.worktree.path == target.worktree.path
@@ -988,6 +992,8 @@ extension ReviewStore {
         switch error {
         case RemovalReadError.notListed:
             "git no longer lists it. Forget it from the sidebar instead."
+        case RemovalReadError.unchecked:
+            "Not connected — couldn't check what runs in it."
         case RemovalReadError.plan(let reason):
             RemovalSnapshot.reason(reason)
         default:

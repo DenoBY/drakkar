@@ -21,13 +21,15 @@ package enum BusyReason: Sendable, Hashable, Codable {
     /// A process an agent of this Drakkar left running there once the shell that started it ended, by
     /// the command it was started as; Delete stops it first.
     case leftBehind(pid: Int32, name: String)
+    /// What runs in it is not known: its machine could not be asked. Nothing that removes it goes on.
+    case unchecked
 
     /// True when removing the worktree needs the user's say-so; a dead agent lock and what an agent
     /// left behind do not.
     package var needsConfirmation: Bool {
         switch self {
         case .agentLock(_, alive: false), .leftBehind: false
-        case .process, .drakkarTab, .agentLock(_, alive: true), .foreignLock, .setup: true
+        case .process, .drakkarTab, .agentLock(_, alive: true), .foreignLock, .setup, .unchecked: true
         }
     }
 

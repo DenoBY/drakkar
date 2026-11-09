@@ -161,6 +161,24 @@ struct SubagentCopiesTests {
         #expect(try await !branchExists(fixture, "drakkar/agent-a69a147c9ee25803e"))
     }
 
+    @Test("A clean copy whose machine cannot be asked what runs in it stays, and goes once the machine answers")
+    func uncheckedCopyStays() async throws {
+        let fixture = try await fixture()
+        send(fixture, .subagentStart, subagent: "a2")
+        let path = try await makeCopy(fixture, name: "agent-a2")
+        await fixture.project.refreshGit()
+        fixture.disk.occupancy.unreached.withLock { $0 = true }
+        send(fixture, .subagentStop, subagent: "a2")
+        #expect(await settled(fixture))
+        #expect(fixture.disk.exists(URL(filePath: path)))
+        let model = try #require(copy(fixture, at: path))
+        #expect(model.removalCheckedAt == nil)
+
+        fixture.disk.occupancy.unreached.withLock { $0 = false }
+        await fixture.project.refreshGit()
+        #expect(await eventually { !fixture.disk.exists(URL(filePath: path)) })
+    }
+
     @Test("A copy with uncommitted changes stays after its subagent stops")
     func dirtyCopyStays() async throws {
         let fixture = try await fixture()

@@ -632,7 +632,7 @@ extension ProjectStore {
     private static func isStoppedByQuit(_ reason: BusyReason) -> Bool {
         switch reason {
         case .process, .leftBehind, .agentLock(_, alive: true): true
-        case .agentLock(_, alive: false), .foreignLock, .drakkarTab, .setup: false
+        case .agentLock(_, alive: false), .foreignLock, .drakkarTab, .setup, .unchecked: false
         }
     }
 
