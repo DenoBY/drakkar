@@ -360,6 +360,36 @@ struct SSHIntegrationTests {
         await link.close()
     }
 
+    @Test func closeOvertakesASignInWaitingItsTurn() async throws {
+        // The first sign-in waits on its password prompt until the close; the second waits its turn meanwhile.
+        let closed = Shared(false)
+        let prompts = prompts
+        let link = SSHConnection(
+            target: try SSHTarget(host: DockerSSHServer.passwordHost),
+            command: DockerSSHServer.command,
+            options: server.options,
+            directory: folder.directory,
+            askpass: askpass,
+            prompts: { prompt in
+                prompts.append(prompt)
+                while !closed.withLock({ $0 }) {
+                    try? await Task.sleep(for: .milliseconds(20))
+                }
+                return .cancel
+            }
+        )
+        let first = Task { try await link.signIn(interactive: true) }
+        #expect(await eventually { prompts.all.count == 1 })
+        let second = Task { try await link.signIn(interactive: true) }
+        try await Task.sleep(for: .milliseconds(200))
+        await link.close()
+        closed.withLock { $0 = true }
+        await #expect(throws: SSHFailure.cancelled) { try await first.value }
+        await #expect(throws: SSHFailure.cancelled) { try await second.value }
+        // The waiting sign-in started no master of its own: the password was asked once.
+        #expect(prompts.all.count == 1)
+    }
+
     @Test func droppedControlConnectionIsStartedAgain() async throws {
         let link = try connection(DockerSSHServer.keyHost)
         let remote = RemoteHostClient(client: Self.client(), link: link, systemEvents: TestSystemEvents())

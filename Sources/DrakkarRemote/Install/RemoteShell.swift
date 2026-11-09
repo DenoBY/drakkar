@@ -5,7 +5,8 @@ package protocol RemoteShell: Sendable {
     /// - Parameters:
     ///   - command: The command line, built on the Mac.
     ///   - input: The bytes its stdin gets, then the end of stdin.
-    ///   - limit: How long it may take; `nil` for as long as it takes, such as an upload over a slow link.
+    ///   - limit: How long it may take once signed in; `nil` for as long as it takes, such as an upload over a slow
+    ///     link. A sign-in the user is answering is not bounded by it.
     /// - Returns: How it ended and what it printed.
     /// - Throws: `SSHFailure` when the machine cannot be reached; `.timedOut` past `limit`; `.cancelled` when the
     ///   task is cancelled. Either stops the command.

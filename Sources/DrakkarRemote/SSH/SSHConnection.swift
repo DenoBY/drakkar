@@ -226,9 +226,12 @@ package actor SSHConnection: RemoteLink, RemoteShell {
     /// - Throws: `SSHFailure` when the sign-in fails or the task is cancelled.
     @discardableResult
     package func signIn(interactive: Bool = true) async throws(SSHFailure) -> String {
+        let started = generation
         guard await takeSignInTurn() else { throw .cancelled }
         defer { passSignInTurn() }
-        return try await signInInTurn(interactive: interactive)
+        // Re-check after await: a close() while it waited wins.
+        guard generation == started else { throw .cancelled }
+        return try await signInInTurn(interactive: interactive, started: started)
     }
 
     /// Waits until no other sign-in runs.
@@ -261,7 +264,7 @@ package actor SSHConnection: RemoteLink, RemoteShell {
         signInQueue.remove(at: index).turn.resume(returning: false)
     }
 
-    private func signInInTurn(interactive: Bool) async throws(SSHFailure) -> String {
+    private func signInInTurn(interactive: Bool, started: Int) async throws(SSHFailure) -> String {
         if let controlPath, await controlProcess(controlPath) != nil { return controlPath }
         await stopOwnControl()
         controlPath = nil
@@ -269,6 +272,8 @@ package actor SSHConnection: RemoteLink, RemoteShell {
         if let userPath = resolved.controlPath, Self.isTrustedSocket(userPath),
             let pid = await controlProcess(userPath), passedOver != PassedOver(path: userPath, pid: pid)
         {
+            // Re-check after await: a close() during the look wins.
+            guard generation == started else { throw .cancelled }
             usesUsersControl = true
             controlPath = userPath
             return userPath
@@ -290,7 +295,12 @@ package actor SSHConnection: RemoteLink, RemoteShell {
             }
         }
         unlink(ownPath)
-        let control = try await startControl(at: ownPath, resolved: resolved, interactive: interactive)
+        let control = try await startControl(
+            at: ownPath,
+            resolved: resolved,
+            interactive: interactive,
+            started: started
+        )
         ownControl = control
         ownWatcher = Self.watcher(of: ownPath, ssh: options.executable)
         controlPath = ownPath
@@ -302,9 +312,9 @@ package actor SSHConnection: RemoteLink, RemoteShell {
     private func startControl(
         at path: String,
         resolved: ResolvedSSHConfig,
-        interactive: Bool
+        interactive: Bool,
+        started: Int
     ) async throws(SSHFailure) -> SSHProcess {
-        let started = generation
         let refusedQuietly = Shared(false)
         let quiet: AskpassHandler = { @Sendable _ in
             refusedQuietly.withLock { $0 = true }
