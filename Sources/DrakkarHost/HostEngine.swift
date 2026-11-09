@@ -101,7 +101,8 @@ package actor HostEngine {
                     isRunning: { ClaudeSessions.isRunning($0, processStart: platform.processStart(of:)) }
                 ),
                 projects: ClaudeProjects(home: claude),
-                watches: Watches()
+                watches: Watches(),
+                watcher: platform.watcher
             ),
         ]
         self.services = Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })

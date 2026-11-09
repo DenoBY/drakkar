@@ -71,7 +71,7 @@ struct FilesService: CallService {
             try await files.trash(item)
             return .value(Empty())
         case .watch(let root, let latency, let id):
-            guard let watcher else { throw HostError.refused(.notOnThisMachine) }
+            guard let watcher, watcher.canWatch else { throw HostError.refused(.notOnThisMachine) }
             // Known before the answer goes: an unwatch that comes before the stream starts still stops it.
             await watches.expect(id)
             let changes = watcher.changes(under: root, latency: .milliseconds(latency))

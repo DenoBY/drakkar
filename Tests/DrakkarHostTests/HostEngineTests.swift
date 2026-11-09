@@ -41,6 +41,37 @@ struct HostEngineTests {
         await client.disconnect()
     }
 
+    @Test func machineThatCannotWatchRefusesTheWatchAndTheLiveSessionsRatherThanTellingNothing() async throws {
+        let host = InProcessHost(platform: UnwatchingPlatform())
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: host.identity.build,
+                client: ClientInfo(kind: .mac, id: "mac", name: "Mac"),
+                requiresExactBuild: true
+            )
+        )
+        try await client.connect(over: await host.connect())
+        let folder = URL(filePath: "/tmp", directoryHint: .isDirectory)
+        let watch = FilesCall.watch(root: folder, latencyMilliseconds: 50, id: UUID())
+        await #expect(throws: HostError.refused(.notOnThisMachine)) {
+            _ = try await client.open(RPCMethod<FilesCall, StreamedAnswer>(watch.method, changesState: false), watch)
+        }
+        let live: [SessionsCall] = [
+            .watch(scope: SessionScope(directories: [folder]), id: UUID()),
+            .follow(file: folder.appending(path: "s.jsonl"), id: UUID()),
+            .watchLive(id: UUID()),
+        ]
+        for call in live {
+            await #expect(throws: HostError.refused(.notOnThisMachine)) {
+                _ = try await client.open(RPCMethod<SessionsCall, StreamedAnswer>(call.method, changesState: false), call)
+            }
+        }
+        // What reads the disk once still answers.
+        let listed = SessionsCall.list(scope: SessionScope(directories: [folder]))
+        _ = try await client.open(RPCMethod<SessionsCall, StreamedAnswer>(listed.method, changesState: false), listed)
+        await client.disconnect()
+    }
+
     @Test func clientThatAnswersIsDisconnectedAndLogged() async throws {
         let platform = RecordingPlatform()
         let host = InProcessHost(platform: platform)
@@ -76,5 +107,17 @@ struct WatchesTests {
         await watches.stop(second)
         #expect(next.isCancelled)
         #expect(first.isCancelled)
+    }
+}
+
+/// A machine whose watcher cannot watch now, as Linux past the user's limit of inotify instances.
+private struct UnwatchingPlatform: HostPlatform {
+    let system = HostSystem(os: "linux", arch: "aarch64")
+    let log: any HostLog = SilentLog()
+    let processes: any ProcessRunner = TestProcesses()
+    let watcher: (any FolderWatcher)? = NoFolderWatcher()
+
+    func trash(_ item: URL) throws {
+        throw CocoaError(.featureUnsupported)
     }
 }

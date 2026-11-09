@@ -15,8 +15,8 @@ package protocol HostPlatform: Sendable {
     var log: any HostLog { get }
     /// Starts the programs the engine runs: git and the like.
     var processes: any ProcessRunner { get }
-    /// Follows folders for `files.watch`: FSEvents on macOS; `nil` where the machine has none yet, which refuses
-    /// the watch.
+    /// Follows folders for `files.watch` and the live streams of `sessions.*`: FSEvents on macOS, inotify on
+    /// Linux; `nil` where the machine has none, which refuses them, as one that cannot watch now does.
     var watcher: (any FolderWatcher)? { get }
     /// The machine's terminals: on a Mac the surface runs the program itself, a server runs sessions.
     var terminals: any HostTerminals { get }
@@ -73,6 +73,8 @@ package struct NoFolderWatcher: FolderWatcher {
     package func changes(under root: URL, latency: Duration) -> AsyncStream<[FileEvent]> {
         AsyncStream { _ in }
     }
+
+    package var canWatch: Bool { false }
 }
 
 /// The operating system and CPU of a host, as the handshake names them.
