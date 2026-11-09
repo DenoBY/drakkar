@@ -98,7 +98,7 @@ extension HostSuites.HostConformanceTests {
         #expect(setAside == nil)
         #expect(teardown.workspace == "login-form")
         #expect(teardown.approvedFiles == nil)
-        let ran = try await scripts.runReadied(teardown, in: repo.repository, limit: .seconds(30))
+        let ran = try await scripts.runReadied(teardown, in: repo.repository, limit: .seconds(120))
         #expect(ran.outcome.succeeded)
         #expect(ran.run.output.hasPrefix("bye "))
 

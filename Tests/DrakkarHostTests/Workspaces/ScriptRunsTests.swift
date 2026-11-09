@@ -4,7 +4,7 @@ import Testing
 
 @testable import DrakkarHost
 
-@Suite("Runs of setup and teardown")
+@Suite("Runs of setup and teardown", .hangGuard)
 struct ScriptRunsTests {
     @Test("A stop reaches the run it names, and one that came before its run stops it as it starts")
     func stops() async throws {

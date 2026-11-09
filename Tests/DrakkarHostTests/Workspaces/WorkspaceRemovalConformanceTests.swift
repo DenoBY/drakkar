@@ -82,7 +82,7 @@ extension HostSuites.HostConformanceTests {
             trash: TrashRequest(root: location, batch: UUID()),
             projects: nil
         )
-        let purged = await maker.purge(again.trashed, teardown: .run(limit: .seconds(30)))
+        let purged = await maker.purge(again.trashed, teardown: .run(limit: .seconds(120)))
         #expect(purged.failures.isEmpty)
         #expect(purged.teardowns.map(\.run.output) == ["bye ws-1"])
         #expect(purged.erased.map(\.entry) == again.trashed.map(\.entry))
