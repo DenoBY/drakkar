@@ -5,6 +5,13 @@ import DrakkarModel
 #else
     import Foundation
 #endif
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
+#endif
 
 /// `GitClient` that runs the `git` command line through a `ProcessRunner`: the host's git, which its
 /// clients reach through `git.*` calls.
@@ -167,12 +174,26 @@ package struct CLIGitClient: GitClient {
         guard paths.count > Self.pathsOnCommandLine else {
             return try await git(arguments + Self.pathspec(paths), in: repository, input: input)
         }
-        let file = FileManager.default.temporaryDirectory.appending(
+        let folder = FileManager.default.temporaryDirectory.appending(
             path: "drakkar-pathspec-\(UUID().uuidString)",
-            directoryHint: .notDirectory
+            directoryHint: .isDirectory
         )
-        try Data(paths.map { Self.literal($0) + "\0" }.joined().utf8).write(to: file)
-        defer { try? FileManager.default.removeItem(at: file) }
+        let file = folder.appending(path: "paths", directoryHint: .notDirectory)
+        // The paths name the user's files: a folder of its own, 0700, and the file 0600, made by this call alone.
+        do {
+            guard mkdir(folder.path(percentEncoded: false), 0o700) == 0 else { throw Descriptor.lastError }
+            let descriptor = open(file.path(percentEncoded: false), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
+            guard descriptor >= 0 else { throw Descriptor.lastError }
+            try Descriptor(descriptor).writeAll(Data(paths.map { Self.literal($0) + "\0" }.joined().utf8))
+        } catch {
+            try? FileManager.default.removeItem(at: folder)
+            throw GitError.commandFailed(
+                command: arguments.first ?? "git",
+                status: -1,
+                message: FileFailure.text(of: error)
+            )
+        }
+        defer { try? FileManager.default.removeItem(at: folder) }
         return try await git(
             arguments + ["--pathspec-from-file=\(file.path(percentEncoded: false))", "--pathspec-file-nul"],
             in: repository,

@@ -30,6 +30,15 @@ extension HostConformanceTests {
         #expect(event.topic == .git)
         #expect(event.kind == "git.add")
         #expect(event.key == fixture.repository.path(percentEncoded: false))
+        // A change git refused may still have moved the repository: it is told too.
+        await #expect(throws: GitError.self) {
+            try await git.checkout("no-such-branch", track: false, in: fixture.repository)
+        }
+        guard case .event(let refused) = try await deliveries.next() else {
+            Issue.record("No event of the refused change")
+            return
+        }
+        #expect(refused.kind == "git.checkout")
     }
 
     @Test(arguments: HostKind.allCases)
