@@ -102,13 +102,18 @@ extension HostSuites {
                 let replace = try await home.run("'\(new)' daemon --replace --detach")
                 #expect(replace.status == 0, "\(machine) \(replace.errors)")
                 var after: InitializeResult?
-                _ = await eventually {
+                let tookOver = await eventually {
                     after = try? await home.handshake(program: new)
                     return after.map { $0.runId != before.runId } ?? false
                 }
+                #expect(tookOver, "\(machine)")
                 #expect(after?.hostId == before.hostId, "\(machine)")
                 #expect(try await home.processes(of: new, running: "daemon").count == 1, "\(machine)")
-                #expect(try await home.processes(of: old, running: "daemon").isEmpty, "\(machine)")
+                // The old daemon ends once the new one hangs up on it, a moment after the handover.
+                #expect(
+                    await eventually { (try? await home.processes(of: old, running: "daemon"))?.isEmpty == true },
+                    "\(machine)"
+                )
                 #expect(try await home.isRunning(session), "\(machine)")
                 // The new daemon met the session: it will not stop while it runs.
                 await #expect(throws: HostError.busy(.sessionsRunning)) { try await home.shutDown() }

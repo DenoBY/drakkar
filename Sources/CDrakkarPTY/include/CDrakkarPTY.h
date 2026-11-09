@@ -55,4 +55,10 @@ int drakkar_pty_open(unsigned short cols, unsigned short rows, int *controller, 
 /// @return 0, or an errno.
 int drakkar_pty_resize(int controller, unsigned short cols, unsigned short rows);
 
+/// Opens a descriptor of the process `pid`, close-on-exec, which polls readable once the process ended: the end of
+/// a process that is not the caller's child, met as an event.
+///
+/// @return 0, or an errno: ESRCH when there is no such process, ENOSYS before Linux 5.3.
+int drakkar_pidfd_open(pid_t pid, int *fd);
+
 #endif

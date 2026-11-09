@@ -100,11 +100,7 @@ struct LiveDaemon: Sendable {
 
     /// Waits until the process `pid` is gone, up to `limit`.
     static func ended(_ pid: Int32, within limit: Duration) async {
-        let clock = ContinuousClock()
-        let deadline = clock.now + limit
-        while clock.now < deadline, POSIX.isRunning(pid) {
-            try? await Task.sleep(for: .milliseconds(20))
-        }
+        await ProcessEnd.wait(for: pid, upTo: limit)
     }
 
     /// Hangs up.

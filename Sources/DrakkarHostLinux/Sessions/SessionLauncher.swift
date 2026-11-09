@@ -20,9 +20,11 @@ package enum SessionLauncher {
     ///   - command: The session's id, folder, size and program; its `detach` is not passed on.
     ///   - environment: The program's environment, `NAME=value`; `nil` for this process's.
     ///   - logger: Where the way it starts, and why, is told.
+    /// - Returns: The session's process, this one's child.
     /// - Throws: `SystemError` when no process could be started.
+    @discardableResult
     package static func start(_ command: SessionCommand, environment: [String]? = nil, logger: Logger)
-        async throws(SystemError)
+        async throws(SystemError) -> pid_t
     {
         guard let own = Spawn.ownProgram else {
             throw SystemError("readlink", path: "/proc/self/exe", reason: "does not read")
@@ -45,6 +47,7 @@ package enum SessionLauncher {
         // The session is the starter's child to its end (systemd-run --scope becomes it): unreaped, it would stay
         // a zombie of the daemon's.
         Task { _ = await Spawn.exit(of: started) }
+        return started
     }
 
     /// `drakkar-host session <id> --detach … -- <program…>`: starts the session as the daemon does, and returns.

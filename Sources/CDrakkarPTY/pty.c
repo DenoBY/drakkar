@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/syscall.h>
 #include <termios.h>
 #include <unistd.h>
 
@@ -113,4 +114,17 @@ int drakkar_pty_open(unsigned short cols, unsigned short rows, int *controller, 
 int drakkar_pty_resize(int controller, unsigned short cols, unsigned short rows) {
   struct winsize window = {.ws_row = rows, .ws_col = cols};
   return ioctl(controller, TIOCSWINSZ, &window) == 0 ? 0 : errno;
+}
+
+int drakkar_pidfd_open(pid_t pid, int *fd) {
+#ifdef SYS_pidfd_open
+  long opened = syscall(SYS_pidfd_open, pid, 0);
+  if (opened < 0) return errno;
+  *fd = (int)opened;
+  return 0;
+#else
+  (void)pid;
+  (void)fd;
+  return ENOSYS;
+#endif
 }

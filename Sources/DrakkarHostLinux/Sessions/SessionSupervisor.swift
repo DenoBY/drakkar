@@ -21,6 +21,8 @@ actor SessionSupervisor {
     nonisolated let files: String?
     private let logger: Logger
     private var sessions: [SessionID: Session] = [:]
+    /// The sessions whose sockets took the connection and did not answer the handshake in time: they run, slow or hung.
+    private var unanswered: Set<SessionID> = []
     private var ended: @Sendable () async -> Void = {}
 
     /// How long a session may take to answer the handshake.
@@ -37,8 +39,8 @@ actor SessionSupervisor {
         self.logger = logger
     }
 
-    /// Whether a session runs, as far as the daemon met it.
-    var isEmpty: Bool { sessions.isEmpty }
+    /// Whether no session runs, as far as the daemon knows: one that did not answer in time runs too.
+    var isEmpty: Bool { sessions.isEmpty && unanswered.isEmpty }
 
     /// Calls `action` after each session ends.
     func onEnd(_ action: @escaping @Sendable () async -> Void) {
@@ -48,11 +50,16 @@ actor SessionSupervisor {
     /// Meets the sessions whose sockets the daemon has not met yet, and removes the sockets nobody listens on: a
     /// session the machine's restart ended leaves its socket behind.
     func refresh() async {
-        for name in POSIX.names(in: folder) where name.hasSuffix(".sock") {
+        let sockets = POSIX.names(in: folder).filter { $0.hasSuffix(".sock") }
+        // A session that ended took its socket along.
+        unanswered.formIntersection(sockets.compactMap { SessionID(String($0.dropLast(".sock".count))) })
+        for name in sockets {
             guard let id = SessionID(String(name.dropLast(".sock".count))), sessions[id] == nil else { continue }
             let path = folder + "/" + name
             let identity = FileIdentity(of: path)
-            switch await Self.meet(path) {
+            let meeting = await Self.meet(path)
+            unanswered.remove(id)
+            switch meeting {
             case .met(let hello, let link):
                 // Re-check after await: another refresh may have met the session meanwhile.
                 guard sessions[id] == nil else {
@@ -68,6 +75,7 @@ actor SessionSupervisor {
             case .absent:
                 removeSocket(path, ifStill: identity)
             case .unanswered:
+                unanswered.insert(id)
                 logger.error("Session \(id) does not answer on its socket.")
             }
         }
@@ -78,17 +86,11 @@ actor SessionSupervisor {
         guard let session = sessions.removeValue(forKey: id) else { return }
         logger.info("Session \(id) ended.")
         removeFiles(of: id)
-        // The session closes its connection a moment before its process ends, and until then its version runs.
-        let clock = ContinuousClock()
-        let deadline = clock.now + Self.exitWait
-        while POSIX.isRunning(session.hello.pid), clock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(20))
-        }
+        // The session closes its connection a moment before its process ends, and until then its version runs; it
+        // is leaving, so the wait has no limit.
+        await ProcessEnd.wait(for: session.hello.pid)
         await ended()
     }
-
-    /// How long the daemon waits for an ended session's process to go before it looks at what still runs.
-    static let exitWait: Duration = .seconds(5)
 
     /// Removes the files of the sessions whose sockets are gone: they ended while no daemon ran.
     private func removeFilesOfEndedSessions() {

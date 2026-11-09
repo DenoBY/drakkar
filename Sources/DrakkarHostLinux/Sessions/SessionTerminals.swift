@@ -20,9 +20,6 @@ struct SessionTerminals: HostTerminals {
     let sessions: SessionSupervisor
     let logger: Logger
 
-    /// How long `terminal.open` waits for the session it started to answer on its socket.
-    static let startWait: Duration = .seconds(10)
-
     func open(_ params: TerminalOpenParams) async throws(HostError) -> TerminalLaunch {
         guard let id = SessionID(UUID().uuidString.lowercased()) else { throw .internal }
         let program = params.command ?? [TerminalEnvironment.loginShell, "-l"]
@@ -30,20 +27,24 @@ struct SessionTerminals: HostTerminals {
         guard params.cwd?.hasPrefix("/") ?? true else { throw .refused(.relativeFolder) }
         let command = SessionCommand(id: id, cwd: params.cwd ?? folder.home, size: params.size, program: program)
         let environment = TerminalEnvironment.make(adding: params.environment, folder: folder)
+        let process: pid_t
         do {
-            try await SessionLauncher.start(command, environment: environment, logger: logger)
+            process = try await SessionLauncher.start(command, environment: environment, logger: logger)
         } catch {
             logger.error("Session \(id) cannot be started: \(error)")
             throw .internal
         }
-        let deadline = ContinuousClock.now + Self.startWait
+        // Until the session answers on its socket or its process ends, not by the clock: a machine under load
+        // starts it late.
         while await sessions.link(id) == nil {
-            guard ContinuousClock.now < deadline else {
-                logger.error("Session \(id) did not answer on its socket.")
+            let running = POSIX.isRunning(process)
+            await sessions.refresh()
+            guard await sessions.link(id) == nil else { break }
+            guard running else {
+                logger.error("Session \(id) ended before it answered on its socket.")
                 throw .internal
             }
             try? await Task.sleep(for: .milliseconds(20))
-            await sessions.refresh()
         }
         return .session(TerminalSessionID(rawValue: id.rawValue))
     }
