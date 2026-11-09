@@ -217,7 +217,7 @@ struct InfoExcludeTests {
         let project = try folder()
         let manager = FileManager.default
         for name in [".env", ".env.local", "README.md"] {
-            manager.createFile(atPath: project.appending(path: name).path(percentEncoded: false), contents: nil)
+            _ = manager.createFile(atPath: project.appending(path: name).path(percentEncoded: false), contents: nil)
         }
         try manager.createDirectory(at: project.appending(path: "node_modules"), withIntermediateDirectories: true)
         let matches = await WorkspaceSettingsDisk(log: SilentLog()).copyMatches(
