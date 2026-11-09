@@ -66,7 +66,7 @@ final class GitHarness {
                     ClaudeAdapter(
                         locator: LoginShellClaudeLocator(runner: runner),
                         writeHookFiles: { endpoint in
-                            HookFiles(settings: try HookSettings.write(for: endpoint, in: folder))
+                            HookFiles(settings: try ThisMacHost.writeAgentFiles(for: endpoint, in: folder, shim: nil).settings)
                         },
                         statusLineCommand: homes.ownStatusLine
                     )

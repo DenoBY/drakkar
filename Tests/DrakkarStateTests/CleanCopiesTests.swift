@@ -1,3 +1,4 @@
+import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -141,7 +142,7 @@ struct CleanCopiesTests {
         send(.userPromptSubmit)
         send(.subagentStart, subagent: "a7")
         let scripts = try WorktreeHooks.write(
-            in: AppSupportFolder(url: disk.base.appending(path: "support", directoryHint: .isDirectory))
+            in: disk.base.appending(path: "support", directoryHint: .isDirectory)
         )
         let input = try JSONSerialization.data(withJSONObject: [
             "session_id": Self.session, "cwd": repo.path(percentEncoded: false),

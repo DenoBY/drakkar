@@ -1,5 +1,10 @@
 import DrakkarModel
-import Foundation
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// The command hooks that make Claude Code's worktrees (subagents with `isolation: "worktree"`,
 /// `claude -w`, EnterWorktree) Drakkar's agent copies.
@@ -46,11 +51,11 @@ package enum WorktreeHooks {
     /// Seconds `worktree-create` waits for Drakkar to copy the copy list: a little longer than the server
     /// lets it, so the hook reads the server's 202 at its deadline instead of a dropped connection, which
     /// it would take for no Drakkar.
-    static let copyTimeout = HookServerTiming().copyDeadline.components.seconds + 5
+    static let copyTimeout = AgentCopyPost.deadline.components.seconds + 5
 
     /// The scripts inside `folder`.
-    package static func paths(in folder: AppSupportFolder) -> Paths {
-        let hooks = folder.url.appending(path: folderName, directoryHint: .isDirectory)
+    package static func paths(in folder: URL) -> Paths {
+        let hooks = folder.appending(path: folderName, directoryHint: .isDirectory)
         return Paths(
             create: hooks.appending(path: "worktree-create", directoryHint: .notDirectory),
             remove: hooks.appending(path: "worktree-remove", directoryHint: .notDirectory)
@@ -60,17 +65,17 @@ package enum WorktreeHooks {
     /// Writes both scripts into `folder`, replacing those of an earlier launch.
     ///
     /// - Returns: Their paths.
-    /// - Throws: `PersistenceError.writeFailed`.
-    package static func write(in folder: AppSupportFolder) throws(PersistenceError) -> Paths {
+    /// - Throws: ``AgentFileFailure`` when a script cannot be written.
+    package static func write(in folder: URL) throws(AgentFileFailure) -> Paths {
         let paths = paths(in: folder)
-        try ShellIntegration.write(createScript, to: paths.create, permissions: 0o700)
-        try ShellIntegration.write(removeScript, to: paths.remove, permissions: 0o700)
+        try AgentFileFailure.write(Data(createScript.utf8), to: paths.create, mode: 0o700)
+        try AgentFileFailure.write(Data(removeScript.utf8), to: paths.remove, mode: 0o700)
         return paths
     }
 
     /// The hook's command line: the script's path quoted for the shell Claude Code runs it with.
     static func command(_ script: URL) -> String {
-        "'" + script.path(percentEncoded: false).replacingOccurrences(of: "'", with: #"'\''"#) + "'"
+        ClaudeHookSettings.command(script.path(percentEncoded: false))
     }
 
     /// `WorktreeCreate`: reads `name`, `cwd` and `session_id` and prints the new copy's path.
@@ -264,7 +269,7 @@ package enum WorktreeHooks {
           printf '{"copy":%s,"reused":%s}' "$(json "$path")" "$reused" \
             | curl -s -f --connect-timeout 1 -m \#(copyTimeout) -X POST \
               -H 'Content-Type: application/json' -K /dev/fd/3 --data-binary @- \
-              "${\#(DrakkarEnvironment.hookURL)%/*}\#(Route.copy.rawValue)" >/dev/null 2>&1 3<<DRAKKAR_HEADERS
+              "${\#(DrakkarEnvironment.hookURL)%/*}\#(HookRequest.Route.copy.rawValue)" >/dev/null 2>&1 3<<DRAKKAR_HEADERS
         header = "\#(HookHeader.token): ${\#(DrakkarEnvironment.token)-}"
         header = "\#(HookHeader.agent): $pane"
         DRAKKAR_HEADERS
@@ -748,7 +753,7 @@ package enum WorktreeHooks {
 
     /// The agent's own files the script links without Drakkar, quoted for the shell.
     private static var presets: String {
-        ClaudeAgent.files.roots.map { "'" + $0.replacingOccurrences(of: "'", with: #"'\''"#) + "'" }
+        ClaudeAgent.files.roots.map(ClaudeHookSettings.command)
             .joined(separator: " ")
     }
 

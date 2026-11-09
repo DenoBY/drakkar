@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarServices
@@ -249,8 +250,8 @@ struct LiveClaudeTests {
             parent: parent,
             agent: pane.agentID,
             support: support,
-            settingsFile: try HookSettings.write(for: endpoint, in: folder),
-            mcpFile: try MCPConfig.write(for: endpoint, in: folder)
+            settingsFile: try ClaudeAgentSupport.write(for: endpoint.address, profile: liveProfile, in: folder.url).settings,
+            mcpFile: try MCPConfig.write(for: endpoint.address, in: folder.url)
         )
     }
 
@@ -549,10 +550,11 @@ struct LiveClaudeTests {
         let fixture = try await fixture()
         let integration = ShellIntegration(folder: AppSupportFolder(url: fixture.support))
         try integration.installShellFiles()
-        try ClaudeShim(integration: integration).write(
-            endpoint: fixture.endpoint,
+        try ClaudeShim(file: integration.shim(of: ClaudeAdapter.shellCommand)).write(
+            address: fixture.endpoint.address,
             settingsFile: fixture.settingsFile,
-            mcpConfigFile: fixture.mcpFile
+            mcpConfigFile: fixture.mcpFile,
+            fallbacks: LoginShellClaudeLocator.knownPaths(home: FileManager.default.homeDirectoryForCurrentUser)
         )
         let shim = fixture.support.appending(path: "bin/claude").path(percentEncoded: false)
         #expect(FileManager.default.isExecutableFile(atPath: shim))
@@ -1310,8 +1312,8 @@ struct LiveClaudeTests {
             parent: model,
             agent: pane.agentID,
             support: support,
-            settingsFile: try HookSettings.write(for: endpoint, in: folder),
-            mcpFile: try MCPConfig.write(for: endpoint, in: folder)
+            settingsFile: try ClaudeAgentSupport.write(for: endpoint.address, profile: liveProfile, in: folder.url).settings,
+            mcpFile: try MCPConfig.write(for: endpoint.address, in: folder.url)
         )
         return (fixture, tab)
     }
@@ -1385,7 +1387,7 @@ struct LiveClaudeTests {
 
     /// Makes the WorktreeRemove script log each input before it acts; returns the log.
     private func logRemoveScript(of fixture: Fixture) throws -> URL {
-        let removeScript = WorktreeHooks.paths(in: AppSupportFolder(url: fixture.support)).remove
+        let removeScript = WorktreeHooks.paths(in: fixture.support).remove
         let scriptLog = fixture.disk.base.appending(path: "worktree-remove.log")
         let script = try String(contentsOf: removeScript, encoding: .utf8)
         try script.replacingOccurrences(
@@ -1816,3 +1818,9 @@ enum LiveClaude {
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 }
+
+/// This Mac's agent files as the composition root writes them, without the shim.
+private let liveProfile = ClaudeAgentSupport.Profile.mac(
+    mode: StatusLineScript.ModeSetting(file: FileSettingsStore.fileName, key: Settings.statusLineKey(of: .claude)),
+    shim: nil
+)

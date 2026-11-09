@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// A command an agent's adapter puts in Drakkar's shells, such as `claude`, so that a run typed there
@@ -47,15 +48,15 @@ package struct ShellIntegration: Sendable, Hashable {
     // MARK: - Pane environment
 
     /// Id of the pane a shell runs in; a shim passes it on to the agent it runs.
-    package static let paneID = "DRAKKAR_PANE_ID"
+    package static let paneID = ShellVariables.paneID
     /// Folder of the shim, for the shell functions.
     package static let binVariable = "DRAKKAR_BIN"
     /// The folders the agent reads beside its own, one per line; a shim passes each on to the agent.
-    package static let addDirsVariable = "DRAKKAR_ADD_DIRS"
+    package static let addDirsVariable = ShellVariables.addDirs
     /// The project's folder of flow plugins; a shim passes it on to the agent while it exists.
-    package static let flowPluginsVariable = "DRAKKAR_FLOW_PLUGINS"
+    package static let flowPluginsVariable = ShellVariables.flowPlugins
     /// Shim paths a run already went through, so two Drakkars' shims never call each other forever.
-    static let visitedShims = "DRAKKAR_SHIMS"
+    static let visitedShims = ShellVariables.visitedShims
     /// Ghostty's zsh integration restores `ZDOTDIR` from this variable.
     static let ghosttyZdotdir = "GHOSTTY_ZSH_ZDOTDIR"
 

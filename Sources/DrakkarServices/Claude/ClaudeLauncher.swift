@@ -11,23 +11,23 @@ import Foundation
 /// skills and roles.
 ///
 /// A clean start (``AgentLaunchProfile/clean(permissionMode:)``) passes no plugins: `--settings` names the
-/// file that only reports status (``HookSettings/cleanJSON(for:statusLine:)``), `--permission-mode` the mode of the
+/// file that only reports status (`HookSettings.cleanJSON(for:statusLine:)` of the host), `--permission-mode` the mode of the
 /// start, and `--mcp-config` the same server, which by the pane offers it no workspaces. A session of an automation
 /// (``AgentLaunchProfile/automationSession(tools:files:model:)``)
 /// takes that same file and what its run had instead, and starts without what reads as a secret in the
 /// environment: every server it starts would inherit it.
 package struct ClaudeLauncher: AgentLauncher {
     /// Hosts that must not go through a proxy: the hook server listens on loopback.
-    static let loopbackHosts = ["127.0.0.1", "localhost"]
+    static let loopbackHosts = ClaudeCommandLine.loopbackHosts
     private static let noProxyNames = ["NO_PROXY", "no_proxy"]
     /// The option that gives `claude` access to one more folder.
-    static let addDirOption = "--add-dir"
+    static let addDirOption = ClaudeCommandLine.addDirOption
 
     /// The option that adds MCP servers from a file; the user's own servers stay.
-    static let mcpConfigOption = "--mcp-config"
+    static let mcpConfigOption = ClaudeCommandLine.mcpConfigOption
 
     /// The option that loads plugins for one session; a folder of plugins loads each child.
-    static let pluginDirOption = "--plugin-dir"
+    static let pluginDirOption = ClaudeCommandLine.pluginDirOption
 
     /// The option that sets the permission mode of one session.
     static let permissionModeOption = "--permission-mode"
@@ -149,7 +149,7 @@ package struct ClaudeLauncher: AgentLauncher {
         if case .automationSession = place.profile { isSessionOfAutomation = true }
         // The folder a session of an automation reads is not one whose instructions it follows.
         if !additionalDirectories.isEmpty, !isSessionOfAutomation {
-            environment[ClaudeEnvironment.additionalDirectoriesClaudeMD] = "1"
+            environment[ClaudeCommandLine.additionalDirectoriesClaudeMD] = "1"
         }
         // The prompt goes last, after `--`: Claude Code starts interactive and sends it.
         let arguments =
@@ -176,7 +176,7 @@ package struct ClaudeLauncher: AgentLauncher {
             // On the command line: the clean settings file also serves sessions of automations, where a connection
             // may go by the name of Drakkar's server.
             let tools = mcpConfigFile.map {
-                [Self.mcpConfigOption, $0.path(percentEncoded: false), Self.allowedToolsOption, MCPConfig.permission]
+                [Self.mcpConfigOption, $0.path(percentEncoded: false), Self.allowedToolsOption, ClaudeCommandLine.toolsPermission]
             }
             return [Self.permissionModeOption, Self.argument(for: mode)] + (tools ?? [])
         case .automationSession(let tools, let files, let model):

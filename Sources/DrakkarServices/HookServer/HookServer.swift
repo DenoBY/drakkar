@@ -869,7 +869,7 @@ package struct HookServerTiming: Sendable, Hashable {
     package var relistenDelays: [Duration]
 
     /// Seconds a wait for workspace reports takes at most by default; the agent's hook waits a little longer.
-    package static let reportWaitSeconds = 86_400
+    package static let reportWaitSeconds = HookAddress.reportWaitSeconds
 
     package init(
         requestTimeout: Duration = .seconds(10),

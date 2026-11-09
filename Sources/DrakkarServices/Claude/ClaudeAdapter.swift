@@ -3,6 +3,15 @@ import Foundation
 
 /// Runs Claude Code: finds `claude`, writes its hook files and starts it with them.
 package struct ClaudeAdapter: AgentAdapter {
+    /// `claude` in shells, run through the shim of the host's `ClaudeShim`.
+    ///
+    /// A Drakkar started from a `claude` pane inherits that pane's id, and one started from a Claude Code
+    /// session its marker: the shim would take every run for a nested one and skip the hooks.
+    package static let shellCommand = ShellCommand(
+        name: "claude",
+        emptiedVariables: [DrakkarEnvironment.agentID, ClaudeCommandLine.insideClaude]
+    )
+
     package let kind = AgentKind.claude
     package let locator: any AgentLocator
     package let flowDialect: any FlowDialect = ClaudeFlowDialect()

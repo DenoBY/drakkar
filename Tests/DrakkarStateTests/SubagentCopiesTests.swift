@@ -1,3 +1,4 @@
+import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -28,7 +29,7 @@ struct SubagentCopiesTests {
         let tab = project.addTab(in: project.main.path, kind: .shell, start: nil)
         let pane = try #require(tab.orderedPanes.first)
         let scripts = try WorktreeHooks.write(
-            in: AppSupportFolder(url: disk.base.appending(path: "support", directoryHint: .isDirectory))
+            in: disk.base.appending(path: "support", directoryHint: .isDirectory)
         )
         let fixture = Fixture(disk: disk, project: project, tab: tab, agent: pane.agentID, scripts: scripts)
         // The session starts: the pane now runs it.
@@ -1488,7 +1489,7 @@ struct SubagentCopiesTests {
     func otherDrakkarsCopyStays() async throws {
         let fixture = try await fixture()
         let other = try WorktreeHooks.write(
-            in: AppSupportFolder(url: fixture.disk.base.appending(path: "other-support", directoryHint: .isDirectory))
+            in: fixture.disk.base.appending(path: "other-support", directoryHint: .isDirectory)
         )
         let foreign = Fixture(
             disk: fixture.disk,
@@ -1560,7 +1561,7 @@ struct SubagentCopiesTests {
     func reusedCopyFollowsNewSession() async throws {
         let fixture = try await fixture()
         let other = try WorktreeHooks.write(
-            in: AppSupportFolder(url: fixture.disk.base.appending(path: "other-support", directoryHint: .isDirectory))
+            in: fixture.disk.base.appending(path: "other-support", directoryHint: .isDirectory)
         )
         let foreign = Fixture(
             disk: fixture.disk,

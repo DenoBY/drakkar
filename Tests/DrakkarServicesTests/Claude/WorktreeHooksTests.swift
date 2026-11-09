@@ -26,7 +26,7 @@ struct WorktreeHooksTests {
         init() async throws {
             temp = try TempFolder()
             repo = try temp.folder("my repo")
-            scripts = try WorktreeHooks.write(in: AppSupportFolder(url: try temp.folder("support dir")))
+            scripts = try WorktreeHooks.write(in: try temp.folder("support dir"))
             var environment = TestEnvironment.inherited
             environment["GIT_CONFIG_GLOBAL"] = "/dev/null"
             environment["GIT_CONFIG_NOSYSTEM"] = "1"

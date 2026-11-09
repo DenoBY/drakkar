@@ -65,7 +65,7 @@ struct AgentCopyFilesTests {
     /// Runs the real `worktree-create` hook as the claude of pane `agentID` in the fixture's tab does.
     private func runCreateHook(_ fixture: Fixture, agentID: String, name: String) async throws -> URL {
         let scripts = try WorktreeHooks.write(
-            in: AppSupportFolder(url: fixture.disk.base.appending(path: "support", directoryHint: .isDirectory))
+            in: fixture.disk.base.appending(path: "support", directoryHint: .isDirectory)
         )
         let input = try JSONSerialization.data(withJSONObject: [
             "session_id": "3a651bcb-7015-4a40-884c-756d61ef59d2",

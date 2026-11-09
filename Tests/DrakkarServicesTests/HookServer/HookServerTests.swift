@@ -3,6 +3,7 @@ import Foundation
 import Synchronization
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 private let testSession = "1b6e0005-4c2d-4e8f-9a1b-2c3d4e5f6a7b"

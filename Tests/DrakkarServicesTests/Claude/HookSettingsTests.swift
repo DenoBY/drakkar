@@ -2,6 +2,7 @@ import DrakkarModel
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 @Suite("Hook settings")
@@ -11,7 +12,7 @@ struct HookSettingsTests {
     }
 
     private func settings() throws -> [String: Any] {
-        let object = try JSONSerialization.jsonObject(with: HookSettings.json(for: try endpoint()))
+        let object = try JSONSerialization.jsonObject(with: HookSettings.json(for: try endpoint().address))
         return try #require(object as? [String: Any])
     }
 
@@ -29,7 +30,7 @@ struct HookSettingsTests {
     @Test("The settings of a clean start report status and nothing else")
     func cleanSettings() throws {
         let script = URL(filePath: "/support/hooks/statusline")
-        let data = HookSettings.cleanJSON(for: try endpoint(), statusLine: script)
+        let data = HookSettings.cleanJSON(for: try endpoint().address, statusLine: script)
         let file = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         let hooks = try #require(file["hooks"] as? [String: Any])
         #expect(Set(hooks.keys) == Set(HookSettings.httpEvents + ["SessionStart", "SubagentStart"]))
@@ -73,7 +74,7 @@ struct HookSettingsTests {
     @Test("statusLine runs Drakkar's proxy, its path quoted for the shell")
     func statusLineProxy() throws {
         let script = URL(filePath: "/Users/me/Library/Application Support/Drakkar/hooks/statusline")
-        let data = HookSettings.json(for: try endpoint(), statusLine: script)
+        let data = HookSettings.json(for: try endpoint().address, statusLine: script)
         let file = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         let statusLine = try #require(file["statusLine"] as? [String: String])
         #expect(
@@ -114,7 +115,7 @@ struct HookSettingsTests {
 
     @Test("The token itself never goes into the file; it comes from the environment")
     func noSecretInFile() throws {
-        let text = String(bytes: HookSettings.json(for: try endpoint()), encoding: .utf8) ?? ""
+        let text = String(bytes: HookSettings.json(for: try endpoint().address), encoding: .utf8) ?? ""
         #expect(!text.contains("secret"))
     }
 
@@ -192,13 +193,13 @@ struct HookSettingsTests {
     func writesFile() throws {
         let folder = try TempFolder()
         let support = AppSupportFolder(url: folder.url)
-        let file = try HookSettings.write(for: try endpoint(), in: support)
+        let file = try MacAgentFiles.write(for: try endpoint(), in: support, shim: nil).settings
         #expect(file.lastPathComponent == "claude-hooks.json")
-        let scripts = WorktreeHooks.paths(in: support)
-        let statusLine = StatusLineScript.path(in: support)
+        let scripts = WorktreeHooks.paths(in: support.url)
+        let statusLine = StatusLineScript.path(in: support.url)
         #expect(
             try Data(contentsOf: file)
-                == HookSettings.json(for: try endpoint(), worktreeHooks: scripts, statusLine: statusLine)
+                == HookSettings.json(for: try endpoint().address, worktreeHooks: scripts, statusLine: statusLine)
         )
         let attributes = try FileManager.default.attributesOfItem(atPath: statusLine.path(percentEncoded: false))
         #expect(attributes[.posixPermissions] as? Int == 0o700)
@@ -212,7 +213,7 @@ struct HookSettingsTests {
             create: URL(filePath: "/Users/me/Library/Application Support/Drakkar/hooks/worktree-create"),
             remove: URL(filePath: "/Users/me/Library/Application Support/Drakkar/hooks/worktree-remove")
         )
-        let data = HookSettings.json(for: try endpoint(), worktreeHooks: scripts)
+        let data = HookSettings.json(for: try endpoint().address, worktreeHooks: scripts)
         let file = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         let hooks = try #require(file["hooks"] as? [String: Any])
         for (event, script) in [("WorktreeCreate", "worktree-create"), ("WorktreeRemove", "worktree-remove")] {

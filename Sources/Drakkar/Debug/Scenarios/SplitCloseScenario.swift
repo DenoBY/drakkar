@@ -18,8 +18,8 @@ enum SplitCloseScenario {
             "Sources/DrakkarUI/Components/Dialog.swift",
             "Sources/DrakkarUI/Components/PopupMenu.swift",
             "Sources/DrakkarServices/Process/ShellIntegration.swift",
-            "Sources/DrakkarServices/Claude/ClaudeShim.swift",
-            "Sources/DrakkarServices/Claude/HookFiles.swift",
+            "Sources/DrakkarHost/Claude/AgentFiles/ClaudeShim.swift",
+            "Sources/Drakkar/ThisMacHost.swift",
         ).adding(Scenarios.tabs),
         summary:
             "Split a claude tab with a shell; claude typed there is the stand-in; with sleep 300 running ⌘W asks "

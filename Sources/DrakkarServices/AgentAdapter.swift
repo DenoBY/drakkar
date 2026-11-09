@@ -321,17 +321,3 @@ package struct AgentLaunchPlace: Sendable, Hashable {
         self.profile = profile
     }
 }
-
-/// Quoting for POSIX shells.
-enum ShellQuote {
-    /// `word` as one shell word: unchanged when it is safe, single-quoted otherwise.
-    static func word(_ word: String) -> String {
-        let safe = CharacterSet(
-            charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./=:@%+,"
-        )
-        if !word.isEmpty, word.unicodeScalars.allSatisfy(safe.contains) {
-            return word
-        }
-        return "'" + word.replacingOccurrences(of: "'", with: #"'\''"#) + "'"
-    }
-}

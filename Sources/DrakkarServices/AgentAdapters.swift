@@ -12,7 +12,7 @@ package enum AgentAdapters {
     package static let sessionVariables = [ClaudeAgent.sessionVariables]
 
     /// The commands each agent puts in Drakkar's shells, whose runs report to their pane.
-    package static let shellCommands = [ClaudeShim.command]
+    package static let shellCommands = [ClaudeAdapter.shellCommand]
 
     /// How the hook server reads each agent's hooks.
     package static let hookDialects = AgentHookDialects([.claude: ClaudeHookDialect()])

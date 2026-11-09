@@ -584,7 +584,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ClaudeAdapter(
                 locator: environment.claudeLocator(runner: runner),
                 writeHookFiles: { endpoint in
-                    try HookFiles.write(
+                    try ThisMacHost.writeAgentFiles(
                         for: endpoint,
                         in: folder,
                         shim: integration,

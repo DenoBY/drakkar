@@ -2,6 +2,7 @@ import DrakkarModel
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 /// The hook files, the shim and the status line of this Mac's agents keep their format byte for byte
@@ -19,25 +20,50 @@ struct HookFileSamplesTests {
             remove: hooks.appending(path: "worktree-remove")
         )
         let statusLine = hooks.appending(path: "statusline")
-        let settings = HookSettings.json(for: endpoint, worktreeHooks: paths, statusLine: statusLine)
+        let settings = HookSettings.json(for: endpoint.address, worktreeHooks: paths, statusLine: statusLine)
         #expect(String(bytes: settings, encoding: .utf8) == HookFileSamples.settings)
-        let clean = HookSettings.cleanJSON(for: endpoint, statusLine: statusLine)
+        let clean = HookSettings.cleanJSON(for: endpoint.address, statusLine: statusLine)
         #expect(String(bytes: clean, encoding: .utf8) == HookFileSamples.cleanSettings)
-        #expect(String(bytes: MCPConfig.json(for: endpoint), encoding: .utf8) == HookFileSamples.mcpConfig)
+        #expect(String(bytes: MCPConfig.json(for: endpoint.address), encoding: .utf8) == HookFileSamples.mcpConfig)
     }
 
     @Test("The status line, the worktree hooks and the shim are the samples'")
     func scripts() {
-        #expect(StatusLineScript.script(answerWithin: 2) == HookFileSamples.statusLine)
+        #expect(StatusLineScript.script(mode: MacAgentFiles.mode, answerWithin: 2) == HookFileSamples.statusLine)
         #expect(WorktreeHooks.createScript == HookFileSamples.worktreeCreate)
         #expect(WorktreeHooks.removeScript == HookFileSamples.worktreeRemove)
-        let shim = ClaudeShim(integration: ShellIntegration(folder: AppSupportFolder(url: support)))
+        let integration = ShellIntegration(folder: AppSupportFolder(url: support))
+        let shim = ClaudeShim(file: integration.shim(of: ClaudeAdapter.shellCommand))
         let script = shim.script(
-            endpoint: endpoint,
+            address: endpoint.address,
             settingsFile: support.appending(path: "claude-hooks.json"),
             mcpConfigFile: support.appending(path: "claude-mcp.json"),
             fallbacks: ["/Users/someone/.local/bin/claude", "/opt/homebrew/bin/claude"]
         )
         #expect(script == HookFileSamples.shim)
+    }
+
+    @Test("This Mac's profile writes the samples' scripts and MCP config, owner-only, and settings naming them")
+    func written() throws {
+        let temp = try TempFolder()
+        let folder = AppSupportFolder(url: temp.url)
+        let files = try MacAgentFiles.write(for: endpoint, in: folder, shim: ShellIntegration(folder: folder))
+        let scripts = WorktreeHooks.paths(in: temp.url)
+        let statusLine = StatusLineScript.path(in: temp.url)
+        func text(_ file: URL) throws -> String { try String(contentsOf: file, encoding: .utf8) }
+        func mode(_ file: URL) throws -> Int? {
+            try FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))[.posixPermissions] as? Int
+        }
+        #expect(try text(statusLine) == HookFileSamples.statusLine)
+        #expect(try text(scripts.create) == HookFileSamples.worktreeCreate)
+        #expect(try text(scripts.remove) == HookFileSamples.worktreeRemove)
+        let mcpConfig = try #require(files.mcpConfig)
+        #expect(try text(mcpConfig) == HookFileSamples.mcpConfig)
+        for script in [statusLine, scripts.create, scripts.remove] { #expect(try mode(script) == 0o700) }
+        #expect(try mode(mcpConfig) == 0o600)
+        let settings = HookSettings.json(for: endpoint.address, worktreeHooks: scripts, statusLine: statusLine)
+        #expect(try Data(contentsOf: files.settings) == settings)
+        let clean = try #require(files.cleanSettings)
+        #expect(try Data(contentsOf: clean) == HookSettings.cleanJSON(for: endpoint.address, statusLine: statusLine))
     }
 }

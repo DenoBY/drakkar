@@ -1,3 +1,4 @@
+import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -33,7 +34,7 @@ struct CopyOwnerTests {
         let first = project.addTab(in: project.main.path, kind: .shell, start: nil)
         let second = project.addTab(in: project.main.path, kind: .shell, start: nil)
         let scripts = try WorktreeHooks.write(
-            in: AppSupportFolder(url: disk.base.appending(path: "support", directoryHint: .isDirectory))
+            in: disk.base.appending(path: "support", directoryHint: .isDirectory)
         )
         let fixture = Fixture(disk: disk, project: project, first: first, second: second, scripts: scripts)
         try start(Self.firstSession, in: first, fixture)

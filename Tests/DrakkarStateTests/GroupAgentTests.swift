@@ -1,3 +1,4 @@
+import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -58,7 +59,7 @@ struct GroupAgentTests {
     /// Runs the `worktree-create` script as the workspace's agent does, in its folder, and returns the copy.
     func makeCopy(_ fixture: Fixture, name: String) async throws -> URL {
         let scripts = try WorktreeHooks.write(
-            in: AppSupportFolder(url: fixture.disk.base.appending(path: "support", directoryHint: .isDirectory))
+            in: fixture.disk.base.appending(path: "support", directoryHint: .isDirectory)
         )
         let input = try JSONSerialization.data(withJSONObject: [
             "session_id": Self.session, "cwd": fixture.group.folder.path(percentEncoded: false),

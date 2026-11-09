@@ -44,7 +44,7 @@ struct AgentCopyExclusionTests {
         name: String
     ) async throws -> URL {
         let scripts = try WorktreeHooks.write(
-            in: AppSupportFolder(url: disk.base.appending(path: "support", directoryHint: .isDirectory))
+            in: disk.base.appending(path: "support", directoryHint: .isDirectory)
         )
         let input = try JSONSerialization.data(withJSONObject: [
             "session_id": "3a651bcb-7015-4a40-884c-756d61ef59d2", "cwd": cwd.path(percentEncoded: false),

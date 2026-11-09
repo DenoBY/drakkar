@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarHost
 import DrakkarModel
 import Foundation
 import Synchronization

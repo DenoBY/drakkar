@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// Where the agents send hook events, and the token that proves a request came from Drakkar.
@@ -9,6 +10,11 @@ package struct HookEndpoint: Sendable, Hashable {
     package init(url: URL, token: String) {
         self.url = url
         self.token = token
+    }
+
+    /// The address the agents' files name: the hooks, the MCP server and the token.
+    package var address: HookAddress {
+        HookAddress(hookURL: url.absoluteString, mcpURL: mcpURL.absoluteString, token: token)
     }
 
     /// `http://127.0.0.1:<port>/mcp`, Drakkar's MCP server on the same listener.

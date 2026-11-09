@@ -34,7 +34,7 @@ enum MultiRepoWorkspaceScenario {
             "Sources/DrakkarState/App/TrashKeeper.swift",
             "Sources/DrakkarState/Project/ProjectStore+Groups.swift",
             "Sources/DrakkarState/Project/GroupWorkspaceForm.swift",
-            "Sources/DrakkarServices/Claude/WorktreeHooks.swift",
+            "Sources/DrakkarHost/Claude/AgentFiles/WorktreeHooks.swift",
             "Sources/DrakkarServices/Worktree/GitWorktreeManager+Groups.swift",
             "Sources/DrakkarHost/Workspaces/DiskWorkspaceMaker+Groups.swift",
             "Sources/DrakkarHost/Workspaces/DiskWorkspaceMaker+Rollback.swift",

@@ -39,7 +39,7 @@ enum ScratchScenario {
             "Sources/DrakkarUI/Notices/NoticePresenter.swift",
             "Sources/DrakkarState/Agents/AppStore+AgentStart.swift",
             "Sources/DrakkarServices/Claude/ClaudeLauncher.swift",
-            "Sources/DrakkarServices/Claude/HookSettings.swift",
+            "Sources/DrakkarHost/Claude/AgentFiles/HookSettings.swift",
             "Sources/Drakkar/Debug/Scenarios/ScratchScenario+Sessions.swift",
             "Sources/Drakkar/Debug/Scenarios/ScratchScenario+Windows.swift",
             "Sources/Drakkar/Debug/Scenarios/ScratchScenario+Failures.swift",

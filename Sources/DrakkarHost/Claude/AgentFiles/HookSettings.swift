@@ -1,6 +1,10 @@
 import DrakkarModel
-import Foundation
-import os
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// The settings file passed to `claude --settings` that reports agent status to Drakkar.
 ///
@@ -16,9 +20,9 @@ import os
 /// status: no reports of workspaces, no copies of subagents, no `worktree` and no rule for tools, so the user's own
 /// settings decide those; the launcher allows Drakkar's tools on the command line.
 package enum HookSettings {
-    /// Name of the file in the Application Support folder.
+    /// Name of the file in the folder of the agents' files.
     package static let fileName = "claude-hooks.json"
-    /// Name of the file of a clean start in the Application Support folder.
+    /// Name of the file of a clean start in the folder of the agents' files.
     package static let cleanFileName = "claude-hooks-clean.json"
 
     /// Events sent over HTTP (``ClaudeHookSettings/httpEvents``).
@@ -29,9 +33,9 @@ package enum HookSettings {
 
     /// Seconds the `Stop` hook waits in the background for reports of the workspaces the agent created;
     /// by then Drakkar answers with none, and the reports wait for the next `Stop`.
-    static let reportWaitSeconds = HookServerTiming.reportWaitSeconds
+    static let reportWaitSeconds = HookAddress.reportWaitSeconds
 
-    /// The settings JSON for `endpoint`: the status hooks of ``ClaudeHookSettings`` and the rest.
+    /// The settings JSON for `address`: the status hooks of ``ClaudeHookSettings`` and the rest.
     ///
     /// `WorktreeCreate` and `WorktreeRemove` run `WorktreeHooks` scripts: they work without Drakkar
     /// and its hook server, and a failed create would fail the subagent. `Stop` also runs
@@ -39,18 +43,18 @@ package enum HookSettings {
     /// status 2 wakes the agent with what it wrote to stderr.
     ///
     /// - Parameters:
-    ///   - endpoint: The hook server.
+    ///   - address: The hook server.
     ///   - worktreeHooks: The scripts `WorktreeHooks.write(in:)` wrote; `nil` leaves Claude Code's
     ///     own worktrees.
-    ///   - statusLine: The script `StatusLineScript.write(in:)` wrote; `nil` leaves the user's own line.
+    ///   - statusLine: The script `StatusLineScript.write(in:mode:)` wrote; `nil` leaves the user's own line.
     /// - Returns: The JSON of the settings file.
     package static func json(
-        for endpoint: HookEndpoint,
+        for address: HookAddress,
         worktreeHooks: WorktreeHooks.Paths? = nil,
         statusLine: URL? = nil
     ) -> Data {
-        var hooks = ClaudeHookSettings.statusHooks(hookURL: endpoint.url.absoluteString)
-        let http = Handler.http(url: endpoint.url.absoluteString, timeout: timeoutSeconds)
+        var hooks = ClaudeHookSettings.statusHooks(hookURL: address.hookURL)
+        let http = Handler.http(url: address.hookURL, timeout: timeoutSeconds)
         hooks["Stop"] = [Matcher(hooks: [http, .rewaking(reportsCommand, timeout: reportWaitSeconds + 60)])]
         if let worktreeHooks {
             let create = Handler.command(
@@ -74,15 +78,15 @@ package enum HookSettings {
         .json
     }
 
-    /// The settings JSON of a clean start for `endpoint`: only the hooks that report its status.
+    /// The settings JSON of a clean start for `address`: only the hooks that report its status.
     ///
     /// - Parameters:
-    ///   - endpoint: The hook server.
-    ///   - statusLine: The script `StatusLineScript.write(in:)` wrote; `nil` leaves the user's own line.
+    ///   - address: The hook server.
+    ///   - statusLine: The script `StatusLineScript.write(in:mode:)` wrote; `nil` leaves the user's own line.
     /// - Returns: The JSON of the settings file.
-    package static func cleanJSON(for endpoint: HookEndpoint, statusLine: URL? = nil) -> Data {
+    package static func cleanJSON(for address: HookAddress, statusLine: URL? = nil) -> Data {
         File(
-            hooks: ClaudeHookSettings.statusHooks(hookURL: endpoint.url.absoluteString),
+            hooks: ClaudeHookSettings.statusHooks(hookURL: address.hookURL),
             statusLine: statusLine.map { StatusLine(command: StatusLineScript.command($0)) }
         )
         .json
@@ -112,63 +116,51 @@ package enum HookSettings {
         "exit 2",
     ].joined(separator: "\n")
 
-    /// Writes the settings for `endpoint`, the worktree hook scripts and the status line proxy into
-    /// `folder`, replacing the files of an earlier launch.
+    /// Writes the settings for `address` into `folder`, naming the scripts that were written, replacing the file
+    /// of an earlier launch.
     ///
-    /// When a script cannot be written the settings go without it: Claude Code makes its worktrees
-    /// itself, and the user's own status line stays.
-    ///
+    /// - Parameters:
+    ///   - address: The hook server.
+    ///   - folder: The folder of the agents' files.
+    ///   - worktreeHooks: The worktree hook scripts; `nil` leaves Claude Code's own worktrees.
+    ///   - statusLine: The status line proxy; `nil` leaves the user's own line.
     /// - Returns: The path to pass to `claude --settings`.
-    /// - Throws: `PersistenceError.writeFailed`.
-    package static func write(for endpoint: HookEndpoint, in folder: AppSupportFolder) throws(PersistenceError) -> URL {
-        let scripts: WorktreeHooks.Paths?
-        do {
-            scripts = try WorktreeHooks.write(in: folder)
-        } catch {
-            scripts = nil
-            log.error("Worktree hooks not written: \(String(describing: error), privacy: .private)")
-        }
-        let statusLine = statusLineScript(in: folder)
-        let file = folder.file(fileName)
-        try JSONFile.write(json(for: endpoint, worktreeHooks: scripts, statusLine: statusLine), to: file)
+    /// - Throws: ``AgentFileFailure`` when the file cannot be written.
+    package static func write(
+        for address: HookAddress,
+        in folder: URL,
+        worktreeHooks: WorktreeHooks.Paths? = nil,
+        statusLine: URL? = nil
+    ) throws(AgentFileFailure) -> URL {
+        let file = folder.appending(path: fileName, directoryHint: .notDirectory)
+        try AgentFileFailure.write(
+            json(for: address, worktreeHooks: worktreeHooks, statusLine: statusLine),
+            to: file,
+            mode: 0o644
+        )
         return file
     }
 
-    /// Writes the settings of a clean start for `endpoint` into `folder`, replacing the file of an earlier
-    /// launch; when the status line proxy cannot be written the user's own line stays.
+    /// Writes the settings of a clean start for `address` into `folder`, replacing the file of an earlier launch.
     ///
+    /// - Parameters:
+    ///   - address: The hook server.
+    ///   - folder: The folder of the agents' files.
+    ///   - statusLine: The status line proxy; `nil` leaves the user's own line.
     /// - Returns: The path to pass to `claude --settings`.
-    /// - Throws: `PersistenceError.writeFailed`.
+    /// - Throws: ``AgentFileFailure`` when the file cannot be written.
     package static func writeClean(
-        for endpoint: HookEndpoint,
-        in folder: AppSupportFolder
-    ) throws(PersistenceError) -> URL {
-        let statusLine = statusLineScript(in: folder)
-        let file = folder.file(cleanFileName)
-        try JSONFile.write(cleanJSON(for: endpoint, statusLine: statusLine), to: file)
+        for address: HookAddress,
+        in folder: URL,
+        statusLine: URL? = nil
+    ) throws(AgentFileFailure) -> URL {
+        let file = folder.appending(path: cleanFileName, directoryHint: .notDirectory)
+        try AgentFileFailure.write(cleanJSON(for: address, statusLine: statusLine), to: file, mode: 0o644)
         return file
     }
-
-    /// Writes the status line proxy; `nil` when it cannot be written, and the user's own line, if any, stays.
-    private static func statusLineScript(in folder: AppSupportFolder) -> URL? {
-        do {
-            return try StatusLineScript.write(in: folder)
-        } catch {
-            log.error("Status line script not written: \(String(describing: error), privacy: .private)")
-            return nil
-        }
-    }
-
-    private static let log = Logger(subsystem: "dev.drakkar", category: "claude")
 
     private typealias File = ClaudeHookSettings.File
     private typealias StatusLine = ClaudeHookSettings.StatusLine
     private typealias Matcher = ClaudeHookSettings.Matcher
     private typealias Handler = ClaudeHookSettings.Handler
-}
-
-/// Claude Code's own environment variables Drakkar sets for `claude` in a pane, besides ``DrakkarEnvironment``.
-enum ClaudeEnvironment {
-    /// Makes `claude` read the `CLAUDE.md` of the folders added with `--add-dir`, which it skips by default.
-    static let additionalDirectoriesClaudeMD = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"
 }

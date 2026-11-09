@@ -1,64 +1,56 @@
 import DrakkarModel
-import Foundation
 
-/// The `claude` of Drakkar's shells: a shim in the shim folder of ``ShellIntegration`` that runs the
-/// user's `claude` with Drakkar's hooks and the pane's id, so a `claude` typed in a shell reports to its
-/// pane.
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// The `claude` of Drakkar's shells: a shim in the shim folder of the shell integration that runs the user's
+/// `claude` with Drakkar's hooks and the pane's id, so a `claude` typed in a shell reports to its pane.
 package struct ClaudeShim: Sendable, Hashable {
-    /// `claude` in shells.
-    ///
-    /// A Drakkar started from a `claude` pane inherits that pane's id, and one started from a Claude Code
-    /// session its marker: the shim would take every run for a nested one and skip the hooks.
-    package static let command = ShellCommand(
-        name: "claude",
-        emptiedVariables: [DrakkarEnvironment.agentID, insideClaude]
-    )
     /// Set by Claude Code for the commands it runs, such as its Bash tool's shells.
-    static let insideClaude = "CLAUDECODE"
-
-    package var integration: ShellIntegration
-
-    package init(integration: ShellIntegration) {
-        self.integration = integration
-    }
+    static let insideClaude = ClaudeCommandLine.insideClaude
 
     /// Path of the shim.
-    package var file: URL {
-        integration.shim(of: Self.command)
+    package var file: URL
+
+    package init(file: URL) {
+        self.file = file
     }
 
     /// Writes the shim for the running hook server.
     ///
     /// - Parameters:
-    ///   - endpoint: The hook server; its token goes into the script, never into the shell's environment.
-    ///   - settingsFile: The file `HookSettings.write(for:in:)` wrote.
+    ///   - address: The hook server; its token goes into the script, never into the shell's environment.
+    ///   - settingsFile: The file `HookSettings.write(for:in:worktreeHooks:statusLine:)` wrote.
     ///   - mcpConfigFile: The file `MCPConfig.write(for:in:)` wrote; `nil` adds no MCP server.
-    ///   - home: Home folder, for the install folders tried when `claude` is not on `PATH`.
+    ///   - fallbacks: The install folders' `claude` tried when `claude` is not on `PATH`.
     ///   - claude: The program the shim runs whatever `PATH` holds, such as a scenario's stand-in;
     ///     `nil` looks for the user's `claude`.
-    /// - Throws: `PersistenceError.writeFailed`.
+    /// - Throws: ``AgentFileFailure`` when the shim cannot be written.
     package func write(
-        endpoint: HookEndpoint,
+        address: HookAddress,
         settingsFile: URL,
         mcpConfigFile: URL? = nil,
-        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        fallbacks: [String],
         claude: URL? = nil
-    ) throws(PersistenceError) {
+    ) throws(AgentFileFailure) {
         let script = script(
-            endpoint: endpoint,
+            address: address,
             settingsFile: settingsFile,
             mcpConfigFile: mcpConfigFile,
-            fallbacks: LoginShellClaudeLocator.knownPaths(home: home),
+            fallbacks: fallbacks,
             claude: claude
         )
         // Owner-only from the start: the script holds the token.
-        try ShellIntegration.write(script, to: file, permissions: 0o700)
+        try AgentFileFailure.write(Data(script.utf8), to: file, mode: 0o700)
     }
 
     /// The shim: finds the user's `claude` and runs it with the hook settings and the pane's id.
     ///
     /// The real `claude` is the first one on `PATH` that is not a Drakkar shim, as the shell would
-    /// have found it, then the install folders `LoginShellClaudeLocator` knows. Hooks are added only
+    /// have found it, then the install folders it is given. Hooks are added only
     /// to runs that can be a session in this pane: not to `-p`/`--print`, not to `--bg`/`--background` (the
     /// session runs on in Claude Code's background service, not in the pane), not when the user passes
     /// `--settings` (several are not merged), not outside a Drakkar pane, and not inside a `claude`
@@ -70,8 +62,8 @@ package struct ClaudeShim: Sendable, Hashable {
     /// `--mcp-config` of the user's, and so do the project's flow plugins (`--plugin-dir`, which may be
     /// given more than once) while their folder exists. A shim given its `claude` runs that one and
     /// looks for no other.
-    func script(
-        endpoint: HookEndpoint,
+    package func script(
+        address: HookAddress,
         settingsFile: URL,
         mcpConfigFile: URL? = nil,
         fallbacks: [String],
@@ -81,13 +73,13 @@ package struct ClaudeShim: Sendable, Hashable {
         // Before `--settings`, which ends the values of `--mcp-config`.
         let mcpConfig =
             mcpConfigFile.map {
-                "\(ClaudeLauncher.mcpConfigOption) \(quote($0.path(percentEncoded: false))) "
+                "\(ClaudeCommandLine.mcpConfigOption) \(quote($0.path(percentEncoded: false))) "
             } ?? ""
-        let loopback = ClaudeLauncher.loopbackHosts.joined(separator: ",")
-        let addDir = ClaudeLauncher.addDirOption
+        let loopback = ClaudeCommandLine.loopbackHosts.joined(separator: ",")
+        let addDir = ClaudeCommandLine.addDirOption
         let lookup =
             claude.map { "real=\(quote($0.path(percentEncoded: false)))" } ?? Self.pathLookup(fallbacks: fallbacks)
-        let shell = ShellIntegration.self
+        let shell = ShellVariables.self
         return """
             #!/bin/sh
             # Written by Drakkar on every launch; do not edit. Runs your claude with Drakkar's hooks
@@ -108,7 +100,7 @@ package struct ClaudeShim: Sendable, Hashable {
             if [ -z "${\(shell.paneID)-}" ] || [ -n "${\(DrakkarEnvironment.agentID)-}" ]; then
               exec "$real" "$@"
             fi
-            add_dirs=${\(shell.addDirsVariable)-}
+            add_dirs=${\(shell.addDirs)-}
             for arg in "$@"; do
               case $arg in
                 --) break ;;
@@ -117,19 +109,19 @@ package struct ClaudeShim: Sendable, Hashable {
               esac
             done
             export \(DrakkarEnvironment.agentID)="$\(shell.paneID)"
-            export \(DrakkarEnvironment.token)=\(quote(endpoint.token))
-            export \(DrakkarEnvironment.hookURL)=\(quote(endpoint.url.absoluteString))
+            export \(DrakkarEnvironment.token)=\(quote(address.token))
+            export \(DrakkarEnvironment.hookURL)=\(quote(address.hookURL))
             # Claude Code sends http hooks through HTTPS_PROXY unless loopback is excepted.
             no_proxy_hosts=${NO_PROXY:-${no_proxy-}}
             no_proxy_hosts=${no_proxy_hosts:+$no_proxy_hosts,}\(loopback)
             export NO_PROXY="$no_proxy_hosts" no_proxy="$no_proxy_hosts"
             set -- \(mcpConfig)--settings \(quote(settingsFile.path(percentEncoded: false))) "$@"
-            flow_plugins=${\(shell.flowPluginsVariable)-}
+            flow_plugins=${\(shell.flowPlugins)-}
             if [ -n "$flow_plugins" ] && [ -d "$flow_plugins" ]; then
-              set -- \(ClaudeLauncher.pluginDirOption) "$flow_plugins" "$@"
+              set -- \(ClaudeCommandLine.pluginDirOption) "$flow_plugins" "$@"
             fi
             if [ -n "$add_dirs" ]; then
-              export \(ClaudeEnvironment.additionalDirectoriesClaudeMD)=1
+              export \(ClaudeCommandLine.additionalDirectoriesClaudeMD)=1
               kept=$#
               set -f
               IFS='\n'

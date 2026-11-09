@@ -1,7 +1,9 @@
+import DrakkarCore
 import DrakkarHost
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
+import Foundation
 import os
 
 /// What the composition root gives this Mac's host and its clients: where the host keeps its projects' data, and
@@ -19,6 +21,54 @@ enum ThisMacHost {
     static func storage(in folder: AppSupportFolder, appState: FileAppStateStore) -> HostStorage {
         HostStorage(folder: folder.url, preferences: AppStatePreferences(store: appState))
     }
+
+    /// Writes the files this Mac's agents start with, as the host writes a server's: its profile has every file,
+    /// the status line's mode read from Drakkar's settings and the `claude` shim of `shim`'s shells.
+    ///
+    /// What could not be written besides the settings is logged and left out: agents then start without the tools,
+    /// shells without status.
+    ///
+    /// - Parameters:
+    ///   - endpoint: The hook server's address and token.
+    ///   - folder: The app's data folder.
+    ///   - shim: The shell integration to write the `claude` shim into; `nil` writes none.
+    ///   - home: The home folder whose install folders the shim tries when `claude` is not on `PATH`.
+    ///   - claude: The program the shim runs in place of the user's `claude`; `nil` looks for theirs.
+    /// - Returns: The files written.
+    /// - Throws: ``AgentFileFailure`` when the hook settings could not be written.
+    nonisolated static func writeAgentFiles(
+        for endpoint: HookEndpoint,
+        in folder: AppSupportFolder,
+        shim: ShellIntegration?,
+        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        claude: URL? = nil
+    ) throws -> HookFiles {
+        let profile = ClaudeAgentSupport.Profile.mac(
+            mode: statusLineMode,
+            shim: shim.map {
+                ClaudeAgentSupport.Shim(
+                    file: $0.shim(of: ClaudeAdapter.shellCommand),
+                    fallbacks: LoginShellClaudeLocator.knownPaths(home: home),
+                    claude: claude
+                )
+            }
+        )
+        let written = try ClaudeAgentSupport.write(for: endpoint.address, profile: profile, in: folder.url)
+        for failure in written.leftOut {
+            agentLog.error(
+                "Not written: \(failure.path, privacy: .private): \(failure.reason, privacy: .public)"
+            )
+        }
+        return HookFiles(settings: written.settings, mcpConfig: written.mcpConfig, cleanSettings: written.cleanSettings)
+    }
+
+    /// Where this Mac's status line reads its mode: Settings › Agents › STATUS LINE in Drakkar's `settings.json`.
+    nonisolated static let statusLineMode = StatusLineScript.ModeSetting(
+        file: FileSettingsStore.fileName,
+        key: Settings.statusLineKey(of: .claude)
+    )
+
+    private nonisolated static let agentLog = Logger(subsystem: "dev.drakkar", category: "claude")
 
     /// Logs a call to the host that failed and that its client answers without, such as with an empty result.
     nonisolated static let failed: CallFailure = { method, error in
