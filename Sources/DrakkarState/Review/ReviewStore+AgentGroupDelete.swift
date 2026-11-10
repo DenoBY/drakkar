@@ -151,66 +151,33 @@ extension ReviewStore {
         return .success(facts)
     }
 
-    /// Leaves the caller's own workspace of several repositories to go once its turn ends.
+    /// Leaves the caller's own workspace of several repositories, which it merged, to this Mac's host: the host checks
+    /// the Delete as an agent's now and again once the turn is over, then deletes it.
     ///
     /// - Parameters:
     ///   - workspace: The caller's own workspace.
     ///   - caller: The agent whose turn's end deletes it.
-    ///   - merged: True when the agent merged it first, false for a Delete by itself.
-    func deferGroupDelete(_ workspace: WorkspaceModel, caller: String, merged: Bool) {
-        let tabs = project.map { Set($0.tabs(for: workspace).map(\.id)) } ?? []
-        deferredDeletes[caller] = DeferredDelete(workspace: workspace, facts: nil, tabs: tabs, merged: merged)
-    }
-
-    /// Deletes the workspace of several repositories its agent merged and asked to go once that agent's turn ended:
-    /// the agent's Delete checks every project again, and what the user started since keeps it, with a notice of why.
-    ///
-    /// - Parameters:
-    ///   - waiting: The Delete deferred to that turn's end.
-    ///   - paneID: The pane whose turn ended (Stop).
-    func runDeferredGroupDelete(_ waiting: DeferredDelete, paneID: String) async {
-        guard let project else { return }
-        let workspace = waiting.workspace
-        let key = PathKey.normalized(workspace.path)
-        guard !isRunning, project.finishingByUser.insert(key).inserted else {
-            keep(workspace, "It is being merged or removed right now.", merged: waiting.merged)
-            return
+    /// - Returns: Whether the host keeps it; why it stays otherwise, which the merge's notice tells.
+    func deferGroupInHost(_ workspace: WorkspaceModel, caller: String) async -> DeferAsk {
+        guard let project, let group = project.workspaceGroup(of: workspace) else {
+            return .refused("\(workspace.name) is not a workspace of several repositories.")
         }
-        try? await Task.sleep(for: Self.turnSettle)
-        // The Delete claims the workspace itself.
-        project.finishingByUser.remove(key)
-        // Re-check after the wait: the workspace may have gone, the agent may work again.
-        guard isCurrent(workspace) else { return }
-        if let reason = keepsAfterTurn(waiting, paneID: paneID) {
-            keep(workspace, reason, merged: waiting.merged)
-            return
+        if let running = Self.groupCommandRefusal(of: workspace, group: group, in: project) { return .refused(running) }
+        let ask = await deleteGroupInHost(workspace, group: group, caller: caller, confirmed: nil)
+        let asked = AgentGroupDelete(outcome: .refused(""), workspace: workspace.name)
+        let report = take(ask, of: workspace, group: group, caller: caller, report: asked)
+        switch report.outcome {
+        case .deletesAfterTurn:
+            deferredInHost[caller]?.merged = true
+            return .deferred(keptBranch: report.keptBranch)
+        case .refused(let reason):
+            return .refused(reason)
+        case .unknown:
+            return .refused(HostErrorText.sentence(.outcomeUnknown))
+        case .deleted, .partly:
+            // Only the caller's own workspace is asked for, which goes at the end of its turn.
+            return .refused(Self.changedMeanwhile)
         }
-        guard !isRunning else {
-            keep(workspace, "It is being merged or removed right now.", merged: waiting.merged)
-            return
-        }
-        let facts: GroupDeleteFacts
-        switch await checkedGroupDelete(of: workspace) {
-        case .success(let read):
-            facts = read
-        case .failure(let refusal):
-            keep(workspace, refusal.reason, merged: waiting.merged)
-            return
-        }
-        notice = nil
-        // The Delete's notice is rewritten once it ends: only the last take is shown.
-        await holdingNotices {
-            await runGroupDelete(facts, choice: facts.defaultChoice)
-            // The strip under the agent's last answer says it went: a plain success has no notice, and none
-            // offers Undo.
-            if case .deleted(let title, let detail, let teardownFailed, let output, _)? = notice {
-                notice =
-                    !teardownFailed && detail.isEmpty
-                    ? nil
-                    : .deleted(title: title, detail: detail, teardownFailed: teardownFailed, output: output, undo: nil)
-            }
-        }
-        if target != nil { reload() }
     }
 
     /// Why a setup, full setup, teardown, creation or removal running in the workspace keeps it; `nil` when

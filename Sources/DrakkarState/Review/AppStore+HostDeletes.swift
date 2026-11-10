@@ -16,6 +16,12 @@ struct DeferredInHost {
     /// The record of the workspace of several repositories the Delete takes, which Undo brings back; `nil` for any
     /// other workspace.
     var group: WorkspaceGroup?
+    /// True for a Delete the agent asked for with its merge (`merge_workspace` with `delete`): the notice of a
+    /// workspace that stays says it was merged.
+    var merged = false
+    /// Where that merge went, which the strips of the agents whose tabs retire name; `nil` for a Delete by itself and
+    /// one of a workspace of several repositories.
+    var mergedInto: MergeTarget?
 }
 
 /// A Delete this Mac's host runs now, as an agent asked for one of a workspace other than its own or as the user
@@ -32,6 +38,9 @@ struct DeletingInHost {
     var dialog: Int?
     /// What that dialog showed: the setups it listed stop once the host's checks passed.
     var shown: DeleteFacts?
+    /// Where the merge the Delete follows went, which the strips of the agents whose tabs retire name; `nil` for a
+    /// Delete by itself.
+    var mergedInto: MergeTarget?
     /// What the window did once the host asked, `nil` before it did.
     var retired: Retired?
     /// How it ended, once the host told every client before its answer came: an answer lost after it is no unknown.
@@ -124,7 +133,8 @@ extension AppStore {
         if kept == nil, let project = projectOrMember(at: retiring.project) {
             let keys = Set(retiring.folders.map(PathKey.normalized))
             // Being removed now: a Merge, Delete or setup of it waits for the outcome (``take(_:)``).
-            if retiring.delete == nil, project.review?.deferredInHost[retiring.caller] != nil {
+            let asked = retiring.delete == nil ? project.review?.deferredInHost[retiring.caller] : nil
+            if asked != nil {
                 project.finishingByUser.insert(PathKey.normalized(retiring.workspace))
                 project.removingWorktrees.formUnion(keys)
                 project.review?.deferredInHost[retiring.caller]?.retired = (retiring.batch, retiring.folders)
@@ -134,7 +144,7 @@ extension AppStore {
                 project.review?.retiredForOthers[other] = (retiring.batch, retiring.folders)
             }
             if retiring.group == nil {
-                retire(keys, batch: retiring.batch, in: project)
+                retire(keys, batch: retiring.batch, in: project, mergedInto: asked?.mergedInto)
             } else {
                 retireGroup(keys, batch: retiring.batch)
             }
@@ -183,7 +193,7 @@ extension AppStore {
                 folders: retiring.folders,
                 marked: marked
             )
-            retire(keys, batch: retiring.batch, in: project)
+            retire(keys, batch: retiring.batch, in: project, mergedInto: own?.mergedInto)
         }
         await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, kept: kept))
     }
@@ -262,18 +272,19 @@ extension AppStore {
         if retiring.folders.contains(where: { project.runsCommand(at: $0) }) {
             return "Its setup is running. Try again once it ends."
         }
-        // No dialog agreed to stop one: read right before the tabs retire, as a prompt typed since the checks would
-        // start a turn there.
-        if own.dialog == nil, ReviewStore.hasWorkingAgent(in: project.tabs, at: keys) {
+        // No dialog agreed to stop one, nor did the user merge it in the Merge dialog: read right before the tabs
+        // retire, as a prompt typed since the checks would start a turn there.
+        if own.dialog == nil, !own.byUser, ReviewStore.hasWorkingAgent(in: project.tabs, at: keys) {
             return "An agent in it is working."
         }
         return nil
     }
 
-    /// Retires the tabs of the folders at the normalized paths `keys` before they go, under the trash batch `batch`.
-    func retire(_ keys: Set<String>, batch: UUID, in project: ProjectStore) {
+    /// Retires the tabs of the folders at the normalized paths `keys` before they go, under the trash batch `batch`;
+    /// `mergedInto` is where a merge before the Delete went, which the strips name.
+    func retire(_ keys: Set<String>, batch: UUID, in project: ProjectStore, mergedInto: MergeTarget? = nil) {
         // Agents must not keep running in folders that are about to disappear; their last screens stay.
-        project.retireTabs(at: keys, mergedInto: nil, batch: batch)
+        project.retireTabs(at: keys, mergedInto: mergedInto, batch: batch)
         if let review = project.review {
             for copy in project.copies where keys.contains(PathKey.normalized(copy.path)) {
                 if review.target === copy { review.pick(project.main) }
@@ -294,13 +305,8 @@ extension AppStore {
         }
         // Another client's Delete now is none of the window's deferred ones, whatever pane asked.
         let asked = retiring.delete == nil ? review.deferredInHost[retiring.caller] : nil
-        let waiting = DeferredDelete(
-            workspace: workspace,
-            facts: nil,
-            tabs: asked?.tabs ?? Set(project.tabs(for: workspace).map(\.id)),
-            merged: false
-        )
-        if let reason = review.keepsAfterTurn(waiting, paneID: retiring.caller) { return reason }
+        let tabs = asked?.tabs ?? Set(project.tabs(for: workspace).map(\.id))
+        if let reason = review.keepsAfterTurn(workspace, tabs: tabs, paneID: retiring.caller) { return reason }
         if let copy = Self.tabbedCopy(inside: workspace.path, folders: retiring.folders, in: project) {
             return Self.copyInTab(copy)
         }
@@ -326,13 +332,8 @@ extension AppStore {
             return "It is being merged or removed right now."
         }
         let asked = retiring.delete == nil ? review.deferredInHost[retiring.caller] : nil
-        let waiting = DeferredDelete(
-            workspace: workspace,
-            facts: nil,
-            tabs: asked?.tabs ?? Set(project.tabs(for: workspace).map(\.id)),
-            merged: false
-        )
-        if let reason = review.keepsAfterTurn(waiting, paneID: retiring.caller) { return reason }
+        let tabs = asked?.tabs ?? Set(project.tabs(for: workspace).map(\.id))
+        if let reason = review.keepsAfterTurn(workspace, tabs: tabs, paneID: retiring.caller) { return reason }
         if project.isBeingCreated(workspace) { return "\(workspace.name) is still being created." }
         // The Add would keep the record of a workspace gone.
         if retiring.group.map(project.isAddingProject(to:)) == true {
@@ -450,7 +451,7 @@ extension AppStore {
             if let retired { await restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
             // It went meanwhile, or its tab with it: nothing to tell; nor of another client's Delete, which tells it.
             guard workspace != nil, ended.delete == nil else { return }
-            review.showKept(ended.name, refusal)
+            review.showKept(ended.name, refusal, merged: asked?.merged ?? false)
         case .removed(let result, let batch):
             trash.keepElsewhere(result.trashed, batch: batch)
             project.noteRemoval(result)
@@ -467,7 +468,8 @@ extension AppStore {
             }
             if gone {
                 let undo = trash.keeps(batch) ? batch : nil
-                project.noteWorkspaceDeleted(at: PathKey.normalized(ended.workspace), batch: undo, wasMerged: false)
+                let wasMerged = asked?.merged == true || workspace?.isMerged == true
+                project.noteWorkspaceDeleted(at: PathKey.normalized(ended.workspace), batch: undo, wasMerged: wasMerged)
             }
             await project.refreshGit()
             // A folder that stayed keeps its agents, stopped.

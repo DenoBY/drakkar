@@ -366,7 +366,7 @@ struct WorkspaceDeleter: Sendable {
 
     /// Why the workspace stays before anything is read of its removal: its agent files in conflict, unsent review
     /// notes, an agent other than `besides` at work there, uncommitted files.
-    private func keeps(
+    func keeps(
         _ request: WorkspaceDeleteRequest,
         to destination: Destination,
         besides: String?,
@@ -408,7 +408,7 @@ struct WorkspaceDeleter: Sendable {
     ///     client's tab folders too.
     ///   - confirmingOwnWork: Plans with the workspace's own work agreed to, as a Delete after a merge does.
     /// - Returns: What it read with the steps to run, or why it does not run.
-    private func removal(
+    func removal(
         of request: WorkspaceDeleteRequest,
         to destination: Destination,
         mergedTip: String?,
@@ -472,7 +472,7 @@ struct WorkspaceDeleter: Sendable {
 
     /// The normalized paths of the folders tabs are open in at the ask: where the engine placed panes, and where the
     /// client that asked has tabs, as one opened just before the ask may not be placed yet.
-    private func tabFolders(of request: WorkspaceDeleteRequest, agents: Agents) async -> Set<String> {
+    func tabFolders(of request: WorkspaceDeleteRequest, agents: Agents) async -> Set<String> {
         await agents.tabFolders().union(request.told.tabFolders ?? [])
     }
 

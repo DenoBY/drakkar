@@ -29,22 +29,24 @@ package struct HostWorkspaceDeletes: Sendable {
         return try await client.call(method, call)
     }
 
-    /// Asks the host to delete a workspace now, as an agent asks for one other than its own, or as the user `confirmed`
-    /// it in the Delete dialog; `id` names the Delete in the host's ask before the folders go, `undo` is how long this
-    /// client offers Undo.
+    /// Asks the host to delete a workspace now, as an agent asks for one other than its own, as the user `confirmed`
+    /// it in the Delete dialog, or after the merge this client ran (`merged`); `id` names the Delete in the host's ask
+    /// before the folders go, `undo` is how long this client offers Undo.
     ///
     /// - Throws: `HostError` when the host cannot be asked or did not say how it went.
     package func deleteNow(
         _ request: WorkspaceDeleteRequest,
         id: UUID,
         undo: Duration,
-        confirmed: DeleteConfirmation? = nil
+        confirmed: DeleteConfirmation? = nil,
+        merged: AfterMerge? = nil
     ) async throws(HostError) -> DeleteDone {
         let params = WorkspaceDeleteParams(
             request: request,
             id: id,
             undoSeconds: Self.seconds(of: undo),
-            confirmed: confirmed
+            confirmed: confirmed,
+            merged: merged
         )
         let call = WorkspaceCall.delete(params: params)
         let method = RPCMethod<WorkspaceCall, DeleteDone>(call.method, changesState: call.changesState)

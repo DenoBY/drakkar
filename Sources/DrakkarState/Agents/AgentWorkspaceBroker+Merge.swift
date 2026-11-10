@@ -194,6 +194,10 @@ extension AgentWorkspaceBroker {
         lines += notCarriedAdvice(merge)
         if merge.deleted {
             lines.append("Deleted \(name) with its branch.")
+        } else if merge.deleteUnknown {
+            lines.append(
+                "Whether \(name) was deleted is unknown: Drakkar's host did not say. Check it with list_workspaces."
+            )
         } else if let kept = merge.kept, !merge.deletesAfterTurn {
             lines.append("\(name) was kept, not deleted: \(kept)")
         }

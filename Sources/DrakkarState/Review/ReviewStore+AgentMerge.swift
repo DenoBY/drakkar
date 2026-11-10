@@ -11,9 +11,6 @@ enum MergeAsker {
     /// `caller` is the id of its pane (`X-Drakkar-Agent`): its own working is the call itself.
     /// `deletesAfterTurn` when it merges its own workspace with delete, which goes once its turn ends.
     case agent(caller: String, deletesAfterTurn: Bool = false)
-    /// The Delete an agent asked for with its own workspace's merge, once its turn in `pane` ended: that
-    /// agent counts as working again should it be.
-    case turnEnded(pane: String)
 
     /// The pane of the agent the deletion is for, whose tab stays when its own workspace goes; `nil` for
     /// the dialog.
@@ -21,7 +18,6 @@ enum MergeAsker {
         switch self {
         case .dialog: nil
         case .agent(let caller, _): caller
-        case .turnEnded(let pane): pane
         }
     }
 }
@@ -45,19 +41,8 @@ struct MergedWorkspace {
     var agentFiles = 0
     /// The stash commit the target's uncommitted changes stay in when they could not come back.
     var stash: String?
-}
-
-/// A Delete waiting for the end of the turn of the agent that merged or deleted its own workspace.
-struct DeferredDelete {
-    /// The workspace that goes.
-    var workspace: WorkspaceModel
-    /// What its Delete after a merge goes by; `nil` for a workspace of several repositories, whose Delete
-    /// reads every project again.
-    var facts: MergeFacts?
-    /// The workspace's tabs at the merge: one opened since is the user's new work, which stays.
-    var tabs: Set<UUID>
-    /// False for a Delete by itself (`delete_workspace`), not after a merge.
-    var merged = true
+    /// True when this Mac's host did not say how the Delete asked for after the merge went.
+    var deleteUnknown = false
 }
 
 /// Whether a Delete after a merge removed the workspace.
@@ -65,6 +50,8 @@ enum DeleteAfterMerge {
     case deleted
     /// Kept, for the reason given; `nil` when the workspace went meanwhile.
     case kept(String?)
+    /// This Mac's host did not say how the Delete went: it may have run, and the end it tells later shows how.
+    case unknown
 }
 
 extension ConflictFile {
@@ -117,6 +104,8 @@ struct AgentMerge {
     var deletesByItself = false
     /// Why the workspace stayed although Delete was asked for.
     var kept: String?
+    /// True when this Mac's host did not say how the Delete asked for went: it may have run.
+    var deleteUnknown = false
     /// The stash commit the target's uncommitted changes stay in.
     var stash: String?
 }
@@ -290,10 +279,13 @@ extension ReviewStore {
                 report: report
             )
         let wentIn = report.outcome == .alreadyMerged || report.outcome.isMerged
-        if own, wentIn, report.notCarried.isEmpty {
-            let tabs = project.map { Set($0.tabs(for: workspace).map(\.id)) } ?? []
-            deferredDeletes[caller] = DeferredDelete(workspace: workspace, facts: agreed, tabs: tabs)
-            report.deletesAfterTurn = true
+        // Re-check after await: the workspace may have gone meanwhile.
+        if own, wentIn, report.notCarried.isEmpty, isCurrent(workspace) {
+            // This Mac's host checks it now and again once the turn is over, then deletes it.
+            switch await deferInHost(workspace, caller: caller, mergedInto: facts.into, name: workspace.name) {
+            case .deferred: report.deletesAfterTurn = true
+            case .refused(let reason): report.kept = reason
+            }
         }
         // An agent's workspace goes once merged and idle (``ProjectStore/scheduleMergeChecks(after:)``).
         report.deletesByItself =
@@ -320,6 +312,7 @@ extension ReviewStore {
             report.carried = merged.agentFiles
             report.deleted = merged.deleted
             report.kept = merged.kept
+            report.deleteUnknown = merged.deleteUnknown
             report.stash = merged.stash
             if !merged.deleted { await markOpenConflicts(of: facts.workspace, into: &report) }
         }
@@ -417,6 +410,7 @@ extension ReviewStore {
         switch await deleteMerged(facts, caller: caller) {
         case .deleted: report.deleted = true
         case .kept(let reason): report.kept = reason
+        case .unknown: report.deleteUnknown = true
         }
         return report
     }
@@ -426,41 +420,15 @@ extension ReviewStore {
     /// - Parameters:
     ///   - facts: The merge's facts.
     ///   - caller: The calling agent's pane; the deletion stops when another agent there works.
-    ///   - afterTurn: The deletion its own agent asked for, at the end of its turn: the strip under the
-    ///     agent's last answer says it, so a plain success has no notice and none offers Undo.
-    ///   - waiting: The Delete deferred to that turn's end, when it was not asked for with a merge.
     /// - Returns: Whether the workspace went.
-    private func deleteMerged(
-        _ facts: MergeFacts,
-        caller: String,
-        afterTurn: Bool = false,
-        waiting: DeferredDelete? = nil
-    ) async -> DeleteAfterMerge {
+    private func deleteMerged(_ facts: MergeFacts, caller: String) async -> DeleteAfterMerge {
         let workspace = facts.workspace
         notice = nil
-        let asker: MergeAsker = afterTurn ? .turnEnded(pane: caller) : .agent(caller: caller)
         // The Delete's notice is rewritten once it ends: only the last take is shown.
         let result = await holdingNotices {
-            let result = await deleteAfterMerge(
-                .mergeCommit,
-                facts: facts,
-                asker: asker,
-                merged: waiting?.merged ?? true
-            )
+            let result = await deleteAfterMerge(.mergeCommit, facts: facts, asker: .agent(caller: caller))
             if case .deleted = result {
-                if afterTurn, case .deleted(let title, let detail, let teardownFailed, let output, _)? = notice {
-                    let plain = !teardownFailed && detail.isEmpty
-                    notice =
-                        plain
-                        ? nil
-                        : .deleted(
-                            title: title,
-                            detail: detail,
-                            teardownFailed: teardownFailed,
-                            output: output,
-                            undo: nil
-                        )
-                } else if notice == nil, !afterTurn {
+                if notice == nil {
                     notice = .deleted(
                         title: "\(workspace.name) deleted",
                         detail: "",
@@ -477,56 +445,20 @@ extension ReviewStore {
         return result
     }
 
-    /// Deletes the workspace its agent merged with `delete` once that agent's turn ended, after the same
-    /// checks as a Delete after a merge: what changed since keeps it, with a notice of why.
+    /// Why a workspace waiting for its agent's turn to end stays: what the user started since the ask, when its tabs
+    /// were `asked`.
     ///
-    /// A Stop that does not end the turn (a blocking Stop hook, a queued prompt) is followed by work
-    /// within this long: the agent must stay idle for it before its workspace goes.
-    static let turnSettle = Duration.seconds(1)
-
-    /// Deletes the workspace its agent merged with `delete` once that agent's turn ended, after the same
-    /// checks as a Delete after a merge: what changed since keeps it, with a notice of why.
-    ///
-    /// Besides them, the user's own new work keeps it: a tab opened in it since the merge, a program in
-    /// front of a shell of its other tabs, a Review dialog about it, or the agent working again.
-    ///
-    /// - Parameter paneID: The pane whose turn ended (Stop).
-    func runDeferredDelete(afterTurnOf paneID: String) async {
-        guard let waiting = deferredDeletes.removeValue(forKey: paneID), let project else { return }
-        let workspace = waiting.workspace
-        guard isCurrent(workspace) else { return }
-        guard let facts = waiting.facts else {
-            await runDeferredGroupDelete(waiting, paneID: paneID)
-            return
-        }
-        let key = PathKey.normalized(workspace.path)
-        guard !isRunning, project.finishingByUser.insert(key).inserted else {
-            _ = keep(workspace, "It is being merged or removed right now.", merged: waiting.merged)
-            return
-        }
-        isRunning = true
-        defer {
-            isRunning = false
-            project.finishingByUser.remove(key)
-        }
-        try? await Task.sleep(for: Self.turnSettle)
-        // Re-check after the wait: the workspace may have gone, the agent may work again.
-        guard isCurrent(workspace) else { return }
-        if let reason = keepsAfterTurn(waiting, paneID: paneID) {
-            _ = keep(workspace, reason, merged: waiting.merged)
-            return
-        }
-        _ = await deleteMerged(facts, caller: paneID, afterTurn: true, waiting: waiting)
-    }
-
-    /// Why a workspace waiting for its agent's turn to end stays: what the user started since the merge.
-    func keepsAfterTurn(_ waiting: DeferredDelete, paneID: String) -> String? {
+    /// - Parameters:
+    ///   - workspace: The workspace that goes.
+    ///   - asked: Its tabs at the ask: one opened since is the user's new work.
+    ///   - paneID: The pane whose turn ended (Stop).
+    /// - Returns: One sentence; `nil` when the workspace may go.
+    func keepsAfterTurn(_ workspace: WorkspaceModel, tabs asked: Set<UUID>, paneID: String) -> String? {
         guard let project else { return nil }
-        let workspace = waiting.workspace
         if let open = openDialogName(of: workspace) { return "It is open in Review's \(open) dialog." }
         if hasWorkingAgent(in: workspace, besides: nil) { return "An agent in it is working." }
         let tabs = project.tabs(for: workspace)
-        if tabs.contains(where: { !waiting.tabs.contains($0.id) }) { return "A tab was opened in it after the merge." }
+        if tabs.contains(where: { !asked.contains($0.id) }) { return "A tab was opened in it after the merge." }
         let others = tabs.filter { tab in !tab.orderedPanes.contains { $0.agentID == paneID } }
         let foregrounds = center?.foregrounds?(others) ?? [:]
         let programs = others.compactMap { project.runningPrograms(in: $0, foregrounds: foregrounds) }
@@ -535,24 +467,19 @@ extension ReviewStore {
         return names.isEmpty ? "A program runs in it." : "A program runs in it: " + names.joined(separator: ", ") + "."
     }
 
-    /// Forgets the deletion waiting for the turn of `paneID` to end: the turn ended otherwise (a new
-    /// prompt after Esc, the session or the pane ended, Restart, or in error because a workspace the agent
-    /// created failed), and a later Stop is another turn's.
+    /// Forgets the deletion this Mac's host keeps for the turn of `paneID` to end once its pane closed: the host drops
+    /// it without a word.
     ///
-    /// The workspace stays merged; a notice says so unless its tab went too.
+    /// The process ended or started again (`tells`), the host drops it and tells how it ended: what the window knew at
+    /// the ask stays for that end, which says the workspace stays.
     ///
     /// - Parameters:
     ///   - paneID: The agent's pane.
-    ///   - tells: Shows "Merged; ws kept" with why.
+    ///   - tells: True when the host tells the end, false when the pane closed.
     func dropDeferredDelete(of paneID: String, tells: Bool = true) {
-        // The host drops its own Delete of the pane's workspace too; one whose tabs retired for it waits for its end.
-        if deferredInHost[paneID]?.retired == nil { deferredInHost[paneID] = nil }
-        guard let waiting = deferredDeletes.removeValue(forKey: paneID), tells, isCurrent(waiting.workspace)
-        else { return }
-        notice = .failure(
-            title: Self.keptTitle(waiting.workspace.name, merged: waiting.merged),
-            detail: RemovalSnapshot.turnEndedUnfinished(agent: .defaultAgent)
-        )
+        // One whose tabs retired for it waits for its end.
+        guard !tells, deferredInHost[paneID]?.retired == nil else { return }
+        deferredInHost[paneID] = nil
     }
 
     /// Lists the agent files a carry into the target left open, and gives those both sides changed in

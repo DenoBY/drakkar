@@ -34,7 +34,7 @@ extension ReviewStore {
     /// refuses instead, as does a working agent, a setup that runs, uncommitted changes, commits not in
     /// the branch it merges into, or agent files not carried. What agents of this Drakkar left running
     /// there is stopped as any Delete does. The caller's own workspace goes once its turn ends
-    /// (``runDeferredDelete(afterTurnOf:)``).
+    /// (``deferInHost(_:caller:mergedInto:name:)``).
     ///
     /// - Parameters:
     ///   - workspace: The workspace to delete.
@@ -325,39 +325,72 @@ extension ReviewStore {
     /// Delete as one after a merge and again once the turn is over (``AppStore/listenForHostDeletes()``).
     private func deferInHost(_ workspace: WorkspaceModel, caller: String, report: AgentDelete) async -> AgentDelete {
         var report = report
-        guard let project, let app = project.app else { return refuse(&report, "\(workspace.name) is gone.") }
-        // As a Delete after a merge: agent files carried first, then what the agent has no say over.
-        if let reason = await keepsBeforeDelete(workspace, asker: .agent(caller: caller)) {
-            return refuse(&report, reason)
+        switch await deferInHost(workspace, caller: caller, mergedInto: nil, name: report.workspace) {
+        case .deferred(let keptBranch):
+            report.keptBranch = keptBranch
+            report.outcome = .deletesAfterTurn
+        case .refused(let reason):
+            report.outcome = .refused(reason)
         }
+        return report
+    }
+
+    /// What became of an agent's Delete of its own workspace asked of this Mac's host for the end of its turn.
+    enum DeferAsk {
+        /// The host keeps it: the branch that stays, `nil` when it goes.
+        case deferred(keptBranch: String?)
+        /// It does not run, for this reason; the notice says why.
+        case refused(String)
+    }
+
+    /// Leaves the caller's own workspace to this Mac's host, which deletes it once the caller's turn ends: deleting it
+    /// now would end the call.
+    ///
+    /// - Parameters:
+    ///   - workspace: The caller's own workspace.
+    ///   - caller: The agent whose turn's end deletes it.
+    ///   - mergedInto: Where the agent's merge went, for a Delete asked for with it; `nil` for a Delete by itself.
+    ///   - name: The workspace's name in the notice of why it stays.
+    /// - Returns: Whether the host keeps it.
+    func deferInHost(_ workspace: WorkspaceModel, caller: String, mergedInto: MergeTarget?, name: String) async
+        -> DeferAsk
+    {
+        let merged = mergedInto != nil
+        let refuse = { (reason: String) -> DeferAsk in
+            self.notice = .failure(title: Self.keptTitle(name, merged: merged), detail: reason)
+            return .refused(reason)
+        }
+        guard let project, let app = project.app else { return refuse("\(workspace.name) is gone.") }
+        // As a Delete after a merge: agent files carried first, then what the agent has no say over.
+        if let reason = await keepsBeforeDelete(workspace, asker: .agent(caller: caller)) { return refuse(reason) }
         let request: WorkspaceDeleteRequest
         do {
             request = try await deleteRequest(of: workspace, caller: caller)
         } catch {
-            return refuse(&report, ProjectStore.message(of: error))
+            return refuse(ProjectStore.message(of: error))
         }
         // Re-check after await: the workspace may have been deleted meanwhile.
-        guard isCurrent(workspace) else { return refuse(&report, "\(workspace.name) is gone.") }
+        guard isCurrent(workspace) else { return refuse("\(workspace.name) is gone.") }
         let answer: DeleteAnswer
         do {
             answer = try await app.hostDeletes.delete(request)
         } catch {
-            return refuse(&report, ProjectStore.message(of: error))
+            return refuse(ProjectStore.message(of: error))
         }
         switch answer {
         case .deferred(let keptBranch):
-            report.keptBranch = keptBranch
-            report.outcome = .deletesAfterTurn
             deferredInHost[caller] = DeferredInHost(
                 workspace: workspace,
                 tabs: Set(project.tabs(for: workspace).map(\.id)),
-                target: mergeTarget(of: workspace).branch
+                target: mergedInto?.branch ?? mergeTarget(of: workspace).branch,
+                merged: merged,
+                mergedInto: mergedInto
             )
+            return .deferred(keptBranch: keptBranch)
         case .refused(let refusal):
-            showKept(report.workspace, refusal)
-            report.outcome = .refused(refusal.reason)
+            showKept(name, refusal, merged: merged)
+            return .refused(refusal.reason)
         }
-        return report
     }
 
     /// What this Mac's host needs of an agent's Delete of its own workspace that only the window knows.
@@ -396,14 +429,23 @@ extension ReviewStore {
         )
     }
 
-    /// Shows why an agent's Delete keeps `name`: with Open in Review when synced files keep it.
-    func showKept(_ name: String, _ refusal: DeleteRefusal) {
-        let title = Self.keptTitle(name, merged: false)
+    /// Shows why an agent's Delete keeps `name`: with Open in Review when synced files keep it; `merged` for a Delete
+    /// asked for with a merge, whose notice says it was merged.
+    func showKept(_ name: String, _ refusal: DeleteRefusal, merged: Bool = false) {
+        let title = Self.keptTitle(name, merged: merged)
         if let files = refusal.agentFiles {
-            notice = .keptAgentFiles(title: title, detail: refusal.reason, workspace: files.worktree, file: files.file)
+            let folder = listedPath(of: files.worktree)
+            notice = .keptAgentFiles(title: title, detail: refusal.reason, workspace: folder, file: files.file)
         } else {
             notice = .failure(title: title, detail: refusal.reason)
         }
+    }
+
+    /// The path the lists know the worktree at `folder` by, as the host may spell it otherwise (`/private/var/…`);
+    /// `folder` itself when no copy of the project is there.
+    func listedPath(of folder: URL) -> URL {
+        let key = PathKey.normalized(folder)
+        return project?.copies.first { PathKey.normalized($0.path) == key }?.path ?? folder
     }
 
     /// Refuses the Delete with a notice of why.

@@ -26,25 +26,10 @@ extension AppStore {
     /// background work, the end of that work while it did not.
     ///
     /// - Returns: How the turn ended; ``TurnOutcome/goesOn`` when the agent is not done.
+    @discardableResult
     func endTurn(of pane: PaneModel) -> TurnOutcome {
         guard pane.displayStatus == .done else { return .goesOn }
         return pane.changeTurn { $0.endTurn(now: now()) }
-    }
-
-    /// Runs the Delete the agent in `pane` deferred to the end of its turn when `step` says the turn is over, or drops
-    /// it when the turn ended otherwise, such as in error because a workspace it created failed: the agent's task is
-    /// not finished, and the workspace it merged stays for the user.
-    ///
-    /// The drop happens at once, with the error it follows: no one sees the agent in error with its deletion still
-    /// waiting.
-    func follow(_ step: DeferredDeleteStep, ofDeferredDeleteOf pane: PaneModel, in project: ProjectStore) {
-        guard let review = project.review, review.deferredDeletes[pane.agentID] != nil else { return }
-        let agentID = pane.agentID
-        switch step {
-        case .waits: break
-        case .runs: Task { await review.runDeferredDelete(afterTurnOf: agentID) }
-        case .drops: review.dropDeferredDelete(of: agentID)
-        }
     }
 
     /// Moves the workspaces the agent in `pane` created, and the backlog tasks it works on, onto its new session.

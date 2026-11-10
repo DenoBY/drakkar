@@ -328,15 +328,16 @@ extension ReviewStore {
         try await context.snapshot(of: path, mergedTip: mergedTip)
     }
 
-    /// Takes the tabs of every worktree of the removal, runs the steps and tells what happened.
+    /// Takes the tabs of every worktree of the removal of an agent's copy or an external worktree, runs the steps and
+    /// tells what happened.
     ///
     /// The folders go to the trash under `batch`, where Undo finds them until the purge. A branch `choice`
     /// deletes with `-D` only because its tip was verified merged goes at the purge only while its merge
     /// target still holds it.
     ///
     /// Every agent of those tabs stays with its last screen, its process ended
-    /// (``ProjectStore/retireTabs(at:mergedInto:batch:)``); the strip names `mergedInto` after a merge. When a folder
-    /// stays, its agents are stopped agents there again.
+    /// (``ProjectStore/retireTabs(at:mergedInto:batch:)``). When a folder stays, its agents are stopped agents there
+    /// again.
     ///
     /// - Parameters:
     ///   - steps: The removal plan.
@@ -344,8 +345,6 @@ extension ReviewStore {
     ///   - snapshot: What the removal read.
     ///   - choice: What the user confirmed and what happens to the branch.
     ///   - batch: The trash batch Undo brings back.
-    ///   - mergedInto: Where the branch was merged before; `nil` for a Delete without a merge.
-    ///   - caller: The agent that asked for the removal; the removal then stops when an agent there works.
     /// - Returns: True when the target is gone.
     @discardableResult
     func executeRemoval(
@@ -353,9 +352,7 @@ extension ReviewStore {
         of workspace: WorkspaceModel,
         snapshot: RemovalSnapshot,
         choice: RemovalChoice,
-        batch: UUID = UUID(),
-        mergedInto: MergeTarget? = nil,
-        askedBy caller: String? = nil
+        batch: UUID = UUID()
     ) async -> Bool {
         guard let project, isCurrent(workspace) else { return false }
         // A merged workspace's agent files go to its base before the folder does; an unmerged one's go with
@@ -378,19 +375,10 @@ extension ReviewStore {
         // while git lists the workspace's marker.
         let base = mergeTarget(of: workspace).branch
         let verifiedIn = snapshot.forcesVerifiedTip(choice) ? base : nil
-        let wasMerged = workspace.isMerged || mergedInto != nil
+        let wasMerged = workspace.isMerged
         let keys = Set(snapshot.members.map { PathKey.normalized($0.path) })
-        // An agent's Delete has no dialog that agreed to stop one: read right before the tabs retire and
-        // their agents end, as a prompt typed since the checks would start a turn there.
-        if caller != nil, Self.hasWorkingAgent(in: project.tabs, at: keys) {
-            notice = .failure(
-                title: Self.keptTitle(workspace.name, merged: mergedInto != nil),
-                detail: "An agent in it is working."
-            )
-            return false
-        }
         // Agents must not keep running in folders that are about to disappear; their last screens stay.
-        project.retireTabs(at: keys, mergedInto: mergedInto, batch: batch)
+        project.retireTabs(at: keys, mergedInto: nil, batch: batch)
         for copy in project.copies where keys.contains(PathKey.normalized(copy.path)) {
             if target === copy { pick(project.main) }
             forget(copyAt: copy.path)
