@@ -58,15 +58,19 @@ extension WorkspaceDeleter {
             recordedBase: recordedBase,
             localBranches: localBranches
         )
-        let target = MergeTarget.of(facts) { base in
-            entries.first { $0.kind != .main && $0.worktree.path != own.worktree.path && $0.worktree.branch == base }
-                .map { holder in
-                    holder.kind.isWorkspace
-                        ? holder.worktree.path.lastPathComponent : holder.worktree.path.path(percentEncoded: false)
-                }
+        // As the window's: the branch each other copy works on, a rebase stopped there included.
+        var held: [(branch: String, place: String)] = []
+        for entry in entries where entry.kind != .main && entry.worktree.path != own.worktree.path {
+            guard let branch = try await workingBranch(of: entry.worktree) else { continue }
+            let path = entry.worktree.path
+            held.append((branch, entry.kind.isWorkspace ? path.lastPathComponent : path.path(percentEncoded: false)))
         }
+        let target = MergeTarget.of(facts) { base in held.first { $0.branch == base }?.place }
         guard !own.worktree.isPrunable else { return Destination(target: target, agentFilesBase: nil) }
-        let gone = parentFacts == nil ? await goneParent(of: own, listed: parent != nil, request: request) : nil
+        var gone: URL?
+        if parentFacts == nil, !Self.listsParent(of: own, in: entries) {
+            gone = await goneParent(of: own, request: request)
+        }
         return Destination(target: target, agentFilesBase: target.agentFilesBase(replacing: gone))
     }
 
@@ -103,17 +107,31 @@ extension WorkspaceDeleter {
         return parent
     }
 
+    /// True while a workspace is listed where the marker of `entry` says its parent is, with the parent's marker id
+    /// when the child's marker keeps it, as the window counts it: a loop of markers or a missing folder is no gone
+    /// parent.
+    private static func listsParent(of entry: ClassifiedWorktree, in entries: [ClassifiedWorktree]) -> Bool {
+        guard let parent = entry.marker?.parent.map({ PathKey.normalized(URL(filePath: $0)) }) else { return false }
+        let parentID = entry.marker?.parentID
+        return entries.contains { listed in
+            listed.kind.isWorkspace && PathKey.normalized(listed.worktree.path) == parent
+                && (parentID == nil || listed.marker?.id == parentID)
+        }
+    }
+
     /// The folder of the parent workspace `entry` was made from once that parent is gone for good, so its files go
-    /// where it merges now; `nil` for one made from the main checkout, one whose parent is listed, and one whose parent
-    /// is in the trash, from which an Undo may bring it back.
-    private func goneParent(of entry: ClassifiedWorktree, listed: Bool, request: WorkspaceDeleteRequest) async -> URL? {
-        guard !listed, let parent = entry.marker?.parent else { return nil }
+    /// where it merges now; `nil` for one made from the main checkout and one whose parent an Undo may still bring
+    /// back: in the trash, its teardown not failed, within the Undo window (the window's `TrashKeeper.offersUndo`).
+    private func goneParent(of entry: ClassifiedWorktree, request: WorkspaceDeleteRequest) async -> URL? {
+        guard let parent = entry.marker?.parent else { return nil }
         let folder = URL(filePath: parent, directoryHint: .isDirectory)
         let key = PathKey.normalized(folder)
         let trashed = await remover.trashedWorktrees(root: request.layout.root, projects: [request.project])
-        guard !trashed.contains(where: { PathKey.normalized(URL(filePath: $0.originalPath)) == key }) else {
-            return nil
+        let undo = TimeInterval(EngineTrash.undoWindow.components.seconds)
+        let offersUndo = trashed.contains { record in
+            PathKey.normalized(URL(filePath: record.originalPath)) == key && record.failedTeardown == nil
+                && Date().timeIntervalSince(record.deletedAt) < undo
         }
-        return folder
+        return offersUndo ? nil : folder
     }
 }

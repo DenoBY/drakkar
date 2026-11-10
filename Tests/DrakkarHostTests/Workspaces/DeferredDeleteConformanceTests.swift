@@ -223,7 +223,8 @@ extension HostSuites.HostConformanceTests {
                 return
             }
             #expect(ended.carried?.carry.carried == [AgentFileChange(path: Self.skill, kind: .modified)])
-            #expect(ended.carried?.baseName == "main")
+            #expect(ended.carried.map { PathKey.normalized($0.base) } == PathKey.normalized(fixture.repository))
+            #expect(ended.target == "main")
             #expect(
                 try await host.disk.read(fixture.repository.appending(path: Self.skill)) == Data("one\ntwo\n".utf8)
             )

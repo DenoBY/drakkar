@@ -194,7 +194,7 @@ struct DeleteWorkspaceToolTests {
                 outcome: .kept(DeleteRefusal(reason: "An agent in it is working.")),
                 carried: CarriedAgentFiles(
                     carry: AgentFilesCarry(direction: .toBase, carried: [change]),
-                    baseName: fixture.project.mainName
+                    base: fixture.repo
                 )
             )
         )

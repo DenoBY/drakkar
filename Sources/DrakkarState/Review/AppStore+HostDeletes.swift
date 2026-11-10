@@ -124,7 +124,7 @@ extension AppStore {
         let workspace = project.workspace(at: ended.workspace)
         // Carried before the folder went or the workspace stayed, as the window's own Delete carried with its notice.
         if let carried = ended.carried {
-            project.showCarry(carried.carry, of: ended.workspace, name: ended.name, baseName: carried.baseName)
+            project.showCarry(carried.carry, of: ended.workspace, name: ended.name, base: carried.base)
         }
         switch ended.outcome {
         case .kept(let refusal):
@@ -136,7 +136,8 @@ extension AppStore {
         case .removed(let result, let batch):
             trash.keepElsewhere(result.trashed, batch: batch)
             project.noteRemoval(result)
-            let target = asked?.target ?? project.main.branch ?? "HEAD"
+            // The branch the host measured the work against at the end, as the branch that stays was kept for it.
+            let target = ended.target ?? asked?.target ?? project.main.branch ?? "HEAD"
             review.notice = nil
             let gone = review.report(result, name: ended.name, target: target, undo: nil)
             if gone, case .deleted(let title, let detail, let teardownFailed, let output, _)? = review.notice {

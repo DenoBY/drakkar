@@ -129,21 +129,31 @@ struct WorkspaceDeleter: Sendable {
     ///   - retire: Asks the clients to retire the tabs of the folders before they go; returns why one keeps the
     ///     workspace by what only it knows, `nil` once they retired.
     /// - Returns: What the removal did, or why the workspace stays, with what it carried of the workspace's agent files
-    ///   whether it ran or not.
+    ///   whether it ran or not and the branch it measured the work against.
     func run(
         _ deferred: DeferredDelete,
         agents: Agents,
         retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> String?
-    ) async -> (outcome: DeleteEnded.Outcome, carried: CarriedAgentFiles?) {
+    ) async -> Ran {
         var carried: CarriedAgentFiles?
-        let outcome = await runChecked(deferred, agents: agents, carried: &carried, retire: retire)
-        return (outcome, carried)
+        var target: String?
+        let outcome = await runChecked(deferred, agents: agents, carried: &carried, target: &target, retire: retire)
+        return Ran(outcome: outcome, carried: carried, target: target)
+    }
+
+    /// What a Delete at the end of a turn did.
+    struct Ran: Sendable {
+        var outcome: DeleteEnded.Outcome
+        var carried: CarriedAgentFiles?
+        /// The branch the work was measured against, as the engine read it at the turn's end; `nil` before it did.
+        var target: String?
     }
 
     private func runChecked(
         _ deferred: DeferredDelete,
         agents: Agents,
         carried: inout CarriedAgentFiles?,
+        target measuredAgainst: inout String?,
         retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> String?
     ) async -> DeleteEnded.Outcome {
         let request = deferred.request
@@ -157,6 +167,7 @@ struct WorkspaceDeleter: Sendable {
             return keep(Self.removalMessage(error))
         }
         let target = destination.target
+        measuredAgainst = target.branch
         // The agent's turn is over: it counts like any other agent there, should it work again.
         if let reason = await keeps(request, to: destination, besides: nil, agents: agents, carried: &carried) {
             return keep(reason)
@@ -441,7 +452,7 @@ struct WorkspaceDeleter: Sendable {
         case .carried(let carry):
             carried = CarriedAgentFiles(
                 carry: carried.map { $0.carry.followed(by: carry) } ?? carry,
-                baseName: told.agentFilesBaseName ?? destination.target.name
+                base: base.folder
             )
             return carry.conflicts
         case .notSynced, .unreadRecord, .failed: return []

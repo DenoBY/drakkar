@@ -123,7 +123,7 @@ extension HostEngine {
             // Re-check after await: a dialog may have opened about it while the clients answered.
             return await self.dialog(at: key).map { "It is open in Review's \($0) dialog." }
         }
-        tellEnd(of: deferred, ran.outcome, carried: ran.carried)
+        tellEnd(of: deferred, ran.outcome, carried: ran.carried, target: ran.target)
     }
 
     /// Asks the clients that follow the topic `workspaces` to retire the tabs of `folders` before they go, and waits
@@ -179,7 +179,7 @@ extension HostEngine {
     /// Sweeps what an earlier run of a server's daemon left in the trash of the project laid out.
     ///
     /// What goes is what ``EngineTrash/sweep(root:projects:now:)`` finds past its Undo: no window keeps the trash on a
-    /// server. This Mac's window sweeps its own until its Deletes run here.
+    /// server. This Mac's window sweeps its own trash (`TrashKeeper`).
     nonisolated func sweepTrash(of project: URL, layout: WorktreeLayout) {
         guard daemon != nil else { return }
         let trash = deleter.trash
@@ -212,7 +212,8 @@ extension HostEngine {
     private func tellEnd(
         of deferred: DeferredDelete,
         _ outcome: DeleteEnded.Outcome,
-        carried: CarriedAgentFiles? = nil
+        carried: CarriedAgentFiles? = nil,
+        target: String? = nil
     ) {
         let request = deferred.request
         var folders: [URL] = []
@@ -231,7 +232,8 @@ extension HostEngine {
             caller: request.caller,
             folders: folders,
             outcome: outcome,
-            carried: carried
+            carried: carried,
+            target: target
         )
         publish(DeleteNews.ended(ended), about: request.workspace)
     }

@@ -320,7 +320,13 @@ extension ProjectStore {
     }
 
     private func baseName(of base: AgentFilesBase) -> String {
-        guard let workspace = workspace(at: base.folder) else { return base.folder.lastPathComponent }
+        baseName(ofFolder: base.folder)
+    }
+
+    /// The name notices give the folder agent files go back to: the main checkout's, a workspace's own, else the
+    /// folder's.
+    private func baseName(ofFolder folder: URL) -> String {
+        guard let workspace = workspace(at: folder) else { return folder.lastPathComponent }
         return workspace.isMain ? mainName : workspace.name
     }
 
@@ -393,15 +399,15 @@ extension ProjectStore {
     ///   - carry: What the carry did.
     ///   - folder: The workspace, which may be gone by now.
     ///   - name: Its name in notices.
-    ///   - baseName: The name of the checkout its files went to.
-    func showCarry(_ carry: AgentFilesCarry, of folder: URL, name: String, baseName: String) {
+    ///   - base: The folder its files went to, named as the window names it.
+    func showCarry(_ carry: AgentFilesCarry, of folder: URL, name: String, base: URL) {
         let copy = workspace(at: folder)
         copy?.agentFileConflicts = carry.conflicts
         guard !carry.isEmpty else { return }
         agentFilesCarry = AgentFilesCarryNotice(
             copy: copy?.path ?? folder,
             copyName: name,
-            baseName: baseName,
+            baseName: baseName(ofFolder: base),
             carry: carry,
             byUser: false
         )
