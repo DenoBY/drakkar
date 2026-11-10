@@ -66,7 +66,7 @@ struct AgentTurns {
     /// - Returns: The turn before and after, and what a count of the workspaces the agent created changed of its hold
     ///   (``AgentTurn/taking(_:now:)``); `nil` when the fact changed nothing.
     mutating func take(_ fact: AgentTurnFact, of agentID: String, kind: AgentKind? = nil, now: Date)
-        -> (before: AgentTurn, after: AgentTurn, hold: ChildHoldsChange)?
+        -> (before: AgentTurn, after: AgentTurn, hold: ChildHoldsChange)?  // swiftlint:disable:this large_tuple
     {
         let isLaunch = if case .launched = fact { true } else { false }
         guard var entry = entries[agentID] ?? (isLaunch ? Entry(kind: kind ?? .defaultAgent) : nil) else { return nil }

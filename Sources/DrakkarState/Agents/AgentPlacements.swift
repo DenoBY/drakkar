@@ -71,21 +71,25 @@ final class AgentPlacements {
                     continue
                 }
                 do {
-                    switch call {
-                    case .place(let placement): _ = try await client.call(.agentPlace, placement)
-                    case .forget(let agentID):
-                        _ = try await client.call(.agentForget, AgentForgetParams(agentID: agentID))
-                    case .turn(let told): _ = try await client.call(.agentTurn, told)
-                    case .childSetup(let told): _ = try await client.call(.agentChildSetup, told)
-                    case .flowRules(let told): _ = try await client.call(.agentFlowRules, told)
-                    case .dialogs(let told): try await HostWorkspaceDeletes(client: client).tell(dialogs: told)
-                    case .start: break
-                    }
+                    try await Self.send(call, to: client)
                 } catch {
                     Self.log.error("The host did not take what a pane told: \(String(describing: error))")
                     self?.untell(call)
                 }
             }
+        }
+    }
+
+    /// Tells the host what `call` says; a start goes its own way, with its answer.
+    private static func send(_ call: Call, to client: HostClient) async throws {
+        switch call {
+        case .place(let placement): _ = try await client.call(.agentPlace, placement)
+        case .forget(let agentID): _ = try await client.call(.agentForget, AgentForgetParams(agentID: agentID))
+        case .turn(let told): _ = try await client.call(.agentTurn, told)
+        case .childSetup(let told): _ = try await client.call(.agentChildSetup, told)
+        case .flowRules(let told): _ = try await client.call(.agentFlowRules, told)
+        case .dialogs(let told): try await HostWorkspaceDeletes(client: client).tell(dialogs: told)
+        case .start: break
         }
     }
 

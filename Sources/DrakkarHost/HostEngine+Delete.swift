@@ -176,6 +176,16 @@ extension HostEngine {
         }
     }
 
+    /// Sweeps what an earlier run of a server's daemon left in the trash of the project laid out.
+    ///
+    /// What goes is what ``EngineTrash/sweep(root:projects:now:)`` finds past its Undo: no window keeps the trash on a
+    /// server. This Mac's window sweeps its own until its Deletes run here.
+    nonisolated func sweepTrash(of project: URL, layout: WorktreeLayout) {
+        guard daemon != nil else { return }
+        let trash = deleter.trash
+        Task { await trash.sweep(root: layout.root, projects: [project]) }
+    }
+
     /// Takes what a purge of the engine's trash did: the last teardown of each project, and the clients are told.
     func trashPurged(_ purge: TrashPurge) async {
         for done in purge.result.teardowns {

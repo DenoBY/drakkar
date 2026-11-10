@@ -130,7 +130,7 @@ package struct RemovalSnapshot: Sendable, Hashable, Codable {
     ///   - unmerged: Commits allowed to be missing from the target.
     ///   - target: The branch the workspace goes into.
     /// - Returns: One sentence on what changed.
-    package static func change(
+    package static func change(  // swiftlint:disable:this function_parameter_count
         tip: String?,
         uncommitted: [String],
         nowUncommitted: [String],

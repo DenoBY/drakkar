@@ -49,16 +49,8 @@ struct WorkspaceService: CallService {
         case .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .holdsCopiedDrakkarFolder,
             .removeCopiedDrakkarFolder:
             return try await script(request)
-        case .remove, .restore, .purge, .trashed:
-            return try await removal(request)
-        case .deleteAfterTurn(let asked):
-            return .value(try await deletes.engine().delete(asked))
-        case .deleteRetired(let params):
-            try await deletes.engine().retired(params, by: call.origin)
-            return .value(Empty())
-        case .dialogs(let params):
-            try await deletes.engine().tell(params.dialogs, by: call.origin)
-            return .value(Empty())
+        case .remove, .restore, .purge, .trashed, .deleteAfterTurn, .deleteRetired, .dialogs:
+            return try await delete(request, call: call)
         case .provideRootFiles, .linkRootFiles, .refusedRootCopies, .unlinkRootFiles, .rootLinks, .groupFolderEntries,
             .unchangedRootCopies, .removeOwnRootCopies, .removeGroupFolderIfEmpty, .groupCopyProjects,
             .removeGroupCopyFolderIfOnlyLinks:
@@ -72,6 +64,22 @@ struct WorkspaceService: CallService {
             return try await worktrees(request, call: call)
         default:
             return try await make(request)
+        }
+    }
+
+    /// Answers a call of a removal or its trash, or of the Deletes the engine runs at its agents' ends of turns.
+    private func delete(_ request: WorkspaceCall, call: HostCall) async throws -> CallReply {
+        switch request {
+        case .deleteAfterTurn(let asked):
+            return .value(try await deletes.engine().delete(asked))
+        case .deleteRetired(let params):
+            try await deletes.engine().retired(params, by: call.origin)
+            return .value(Empty())
+        case .dialogs(let params):
+            try await deletes.engine().tell(params.dialogs, by: call.origin)
+            return .value(Empty())
+        default:
+            return try await removal(request)
         }
     }
 
@@ -405,6 +413,7 @@ struct WorkspaceService: CallService {
             }
             if isRepository {
                 await lists.laidOut(project, as: layout)
+                (try? deletes.engine())?.sweepTrash(of: project, layout: layout)
             } else {
                 scopes.laidOut(folder: project, as: layout)
             }

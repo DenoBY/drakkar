@@ -35,7 +35,8 @@ package actor HostEngine {
     /// The run of this engine: it keeps no `requestKey` results from an earlier one.
     private let runId: UUID
     private let platform: any HostPlatform
-    private let daemon: (any HostDaemonControl)?
+    /// The daemon the engine runs in, `nil` inside the app.
+    let daemon: (any HostDaemonControl)?
     private let configuration: FrameConnection.Configuration
     private var clients: [ObjectIdentifier: Client] = [:]
     private let services: [String: any CallService]
