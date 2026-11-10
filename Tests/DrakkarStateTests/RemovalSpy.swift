@@ -18,6 +18,8 @@ final class RemovalSpy: WorktreeManager, WorkspaceRemover {
     let nextRestoreUnreached = Mutex(false)
     /// Called once after the next read of the trash, before it returns.
     let afterTrashRead = Mutex<(@Sendable () async -> Void)?>(nil)
+    /// The plans removed, in order, the app's and the host's alike.
+    let plans = Mutex<[[RemovalStep]]>([])
 
     init(_ inner: GitWorktreeManager, remover: any WorkspaceRemover) {
         self.remover = remover
@@ -82,6 +84,7 @@ final class RemovalSpy: WorktreeManager, WorkspaceRemover {
         projects: [String]?
     ) async -> RemovalResult {
         if let hook = beforeRemove.withLock({ $0 }) { await hook(project) }
+        plans.withLock { $0.append(steps) }
         return await inner.remove(plan: steps, in: project, preferences: preferences, trash: trash, projects: projects)
     }
 

@@ -469,6 +469,99 @@ struct DeleteWorkspaceToolTests {
         #expect(fixture.disk.app.trash.holds(undo.batch))
     }
 
+    @Test("A window cut off before it answers the host's ask keeps the workspace: an answer that did not come is no")
+    func cutBeforeTheAnswer() async throws {
+        let cut = CallCut()
+        let fixture = try await fixture(cut: cut)
+        let path = fixture.workspace.path
+        fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "ws", agentID: fixture.ownAgent))
+        // The connection drops as the window would say its tabs may close: the host never hears it.
+        cut.arm(before: "workspace.deleteAfterTurn.retired")
+        let call = Task { await deleteByName(fixture) }
+        #expect(await eventually { cut.didCut })
+        await fixture.disk.app.machines.thisMac.client.abandonPending()
+        let result = await call.value
+        #expect(
+            result.text
+                == "Whether \(fixture.name) was deleted is unknown: Drakkar's host did not say. Check it with "
+                + "list_workspaces."
+        )
+        cut.heal()
+        // The host kept it for the client that left unanswered, and tells so once the window is back: its agents come
+        // back and the notice says why.
+        #expect(await eventually { fixture.review.unknownInHost.isEmpty })
+        #expect(fixture.disk.exists(path))
+        #expect(fixture.project.tabs.contains { $0.workspacePath == path && $0.retirement == nil })
+        #expect(
+            fixture.review.notice
+                == .failure(
+                    title: ReviewStore.keptTitle(fixture.workspace.name, merged: false),
+                    detail: "Drakkar did not answer whether its tabs there may close. Delete it from Review."
+                )
+        )
+    }
+
+    @Test("A Delete call cancelled before it reached the host deleted nothing: it says so, and no end is awaited")
+    func cancelledBeforeTheHost() async throws {
+        let cut = CallCut()
+        let fixture = try await fixture(cut: cut)
+        // The connection is down before the Delete is asked for: its call waits for the next one.
+        cut.arm(after: "workspace.dialogs")
+        let told = Task { try? await fixture.disk.app.hostDeletes.tell(dialogs: [:]) }
+        #expect(await eventually { cut.didCut })
+        // The next connection stalls in its handshake: the app is connecting, and the Delete's call waits for it.
+        cut.stall()
+        #expect(await eventually { cut.stalledSends > 0 })
+        let call = Task { await deleteByName(fixture) }
+        #expect(await eventually { !fixture.review.askedInHost.isEmpty })
+        call.cancel()
+        let result = await call.value
+        #expect(result.isError)
+        #expect(result.text == "Not deleted: \(HostErrorText.sentence(.cancelled))")
+        #expect(fixture.review.askedInHost.isEmpty)
+        #expect(fixture.review.unknownInHost.isEmpty)
+        #expect(fixture.disk.exists(fixture.workspace.path))
+        cut.heal()
+        await told.value
+    }
+
+    @Test("Another client's Delete at the end of its agent's turn that keeps it gives back the agents that retired")
+    func anotherClientsDeferredDeleteKept() async throws {
+        let fixture = try await fixture()
+        let path = fixture.workspace.path
+        fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "ws", agentID: fixture.ownAgent))
+        let tab = try #require(fixture.project.tabs(for: fixture.workspace).first)
+        // A pane the window never placed: another client's agent left its Delete to the end of its turn.
+        await fixture.disk.app.answer(
+            DeleteRetiring(
+                id: UUID(),
+                project: fixture.repo,
+                workspace: path,
+                caller: "elsewhere",
+                folders: [path],
+                batch: UUID()
+            )
+        )
+        #expect(tab.retirement != nil)
+        let reason = "Where it merges changed meanwhile."
+        await fixture.disk.app.take(
+            DeleteEnded(
+                project: fixture.repo,
+                workspace: path,
+                name: fixture.workspace.name,
+                caller: "elsewhere",
+                folders: [],
+                outcome: .kept(DeleteRefusal(reason: reason))
+            )
+        )
+        #expect(tab.retirement == nil)
+        #expect(fixture.review.retiredForOthers.isEmpty)
+        #expect(
+            fixture.review.notice
+                == .failure(title: ReviewStore.keptTitle(fixture.workspace.name, merged: false), detail: reason)
+        )
+    }
+
     @Test("Another client's Delete of it now retires the window's tabs there, and its end is shown as the host's")
     func anotherClientsDelete() async throws {
         let fixture = try await fixture()
@@ -497,7 +590,7 @@ struct DeleteWorkspaceToolTests {
         let id = UUID()
         let batch = UUID()
         fixture.project.retireTabs(at: [PathKey.normalized(path)], mergedInto: nil, batch: batch)
-        fixture.review.retiredForOthers[id] = (batch, [path])
+        fixture.review.retiredForOthers[.now(id)] = (batch, [path])
         #expect(tab.retirement != nil)
         await fixture.disk.app.take(
             DeleteEnded(

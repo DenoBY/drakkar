@@ -29,16 +29,35 @@ package struct HostWorkspaceDeletes: Sendable {
         return try await client.call(method, call)
     }
 
-    /// Asks the host to delete a workspace now, as an agent asks for one other than its own; `id` names the Delete in
-    /// the host's ask before the folders go, `undo` is how long this client offers Undo.
+    /// Asks the host to delete a workspace now, as an agent asks for one other than its own, or as the user `confirmed`
+    /// it in the Delete dialog; `id` names the Delete in the host's ask before the folders go, `undo` is how long this
+    /// client offers Undo.
     ///
     /// - Throws: `HostError` when the host cannot be asked or did not say how it went.
-    package func deleteNow(_ request: WorkspaceDeleteRequest, id: UUID, undo: Duration) async throws(HostError)
-        -> DeleteDone
-    {
-        let params = WorkspaceDeleteParams(request: request, id: id, undoSeconds: Self.seconds(of: undo))
+    package func deleteNow(
+        _ request: WorkspaceDeleteRequest,
+        id: UUID,
+        undo: Duration,
+        confirmed: DeleteConfirmation? = nil
+    ) async throws(HostError) -> DeleteDone {
+        let params = WorkspaceDeleteParams(
+            request: request,
+            id: id,
+            undoSeconds: Self.seconds(of: undo),
+            confirmed: confirmed
+        )
         let call = WorkspaceCall.delete(params: params)
         let method = RPCMethod<WorkspaceCall, DeleteDone>(call.method, changesState: call.changesState)
+        return try await client.call(method, call)
+    }
+
+    /// Asks the host what the user's Delete dialog of a workspace shows; the read carries the workspace's merged synced
+    /// agent files to their base, as the removal would.
+    ///
+    /// - Throws: `HostError` when the host cannot be asked or did not say what it read.
+    package func facts(_ request: WorkspaceDeleteRequest) async throws(HostError) -> DeleteFactsAnswer {
+        let call = WorkspaceCall.deleteFacts(request: request)
+        let method = RPCMethod<WorkspaceCall, DeleteFactsAnswer>(call.method, changesState: call.changesState)
         return try await client.call(method, call)
     }
 

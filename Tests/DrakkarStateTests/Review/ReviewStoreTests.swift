@@ -342,35 +342,6 @@ struct ReviewStoreTests {
         #expect(!workspace.isMerged)
     }
 
-    @Test("Delete keeps the workspace's claude with its last screen, removes it with its branch and reviews main")
-    func delete() async throws {
-        let setup = try #require(await reviewed())
-        let harness = setup.harness
-        let project = setup.project
-        let review = setup.review
-        let workspace = setup.workspace
-        project.open(workspace)
-        review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "", text: "Note")
-        await review.beginDelete(workspace)
-        guard case .delete(let facts) = review.dialog else {
-            Issue.record("expected the delete dialog")
-            return
-        }
-        #expect(facts.folder == ".worktrees/fix")
-        #expect(facts.branch == "worktree-fix")
-        #expect(facts.unsentNotes == 1)
-        #expect(facts.agent == .claude)
-        await review.runDeleteWithOwnWork()
-        let removed = harness.git.state.withLock { $0.removed }
-        #expect(removed.map(\.branch) == [.ifMerged])
-        #expect(project.workspaces.isEmpty)
-        #expect(project.tabs(for: workspace).isEmpty)
-        let tab = try #require(project.tabs.first { $0.workspacePath == workspace.path })
-        #expect(tab.retirement?.title == "\(workspace.name) deleted")
-        #expect(tab.agentPane?.statusWord == "deleted")
-        #expect(review.target === project.main)
-    }
-
     @Test("Push sends the branch under its own name and sets the upstream")
     func push() async throws {
         let setup = try #require(await reviewed())
@@ -524,16 +495,6 @@ struct ReviewStoreTests {
         }
         #expect(title == "Merged; fix kept")
         #expect(detail.contains("late.py"))
-    }
-
-    @Test("Delete does nothing when the workspace changed after the dialog listed what is lost")
-    func deleteChangedWorkspace() async throws {
-        let setup = try #require(await reviewed())
-        await setup.review.beginDelete(setup.workspace)
-        setup.harness.git.state.withLock { $0.untracked = ["later.py"] }
-        await setup.review.runDeleteWithOwnWork()
-        #expect(setup.harness.git.state.withLock { $0.removed.isEmpty })
-        #expect(setup.project.workspaces.count == 1)
     }
 
     @Test("Notes are not sent to an exited claude and stay")

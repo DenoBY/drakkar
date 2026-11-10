@@ -121,7 +121,7 @@ extension ReviewStore {
         do {
             done = try await app.hostDeletes.deleteNow(request, id: id, undo: app.trash.undo)
         } catch {
-            return await failedInHost(id, error, report: report)
+            return answer(await failedInHost(id, error, name: report.workspace), report: report)
         }
         let retired = answered(id)
         report.keptBranch = done.keptBranch
@@ -151,7 +151,7 @@ extension ReviewStore {
     /// Ends the Delete `id` once the host answered: its folders are no longer marked as being removed for it.
     ///
     /// - Returns: What the window retired for it, `nil` when the host did not ask before the folders went.
-    private func answered(_ id: UUID) -> DeletingInHost.Retired? {
+    func answered(_ id: UUID) -> DeletingInHost.Retired? {
         let asked = deletingInHost.removeValue(forKey: id)
         // Its end came already: nothing of it is told any more.
         if asked?.ended != nil { askedInHost.remove(id) }
@@ -159,35 +159,59 @@ extension ReviewStore {
         return asked?.retired
     }
 
+    /// The agent's answer of a Delete this Mac's host did not answer.
+    private func answer(_ lost: LostDelete, report: AgentDelete) -> AgentDelete {
+        var report = report
+        switch lost {
+        case .ended(let reason): report.outcome = reason.map { .refused($0) } ?? .deleted
+        case .unknown: report.outcome = .unknown
+        case .notReached(let reason): return refuse(&report, reason)
+        }
+        return report
+    }
+
+    /// What became of a Delete this Mac's host did not answer.
+    enum LostDelete {
+        /// The host told every client how it ended before the answer was lost, and the window showed it: why the
+        /// workspace stays, `nil` once it is gone.
+        case ended(String?)
+        /// It may have run: the notice says so, and the end the host tells later shows how it went.
+        case unknown
+        /// The call never reached the host, for this reason: nothing was deleted.
+        case notReached(String)
+    }
+
     /// Ends the Delete `id` the host did not answer: an ask that comes later finds it over and keeps the workspace.
     ///
-    /// A call that never reached the host deleted nothing: the tabs that retired for it come back. One whose outcome
-    /// is unknown may have run: its tabs stay retired and the answer says it is unknown, not that nothing went; the
-    /// end the host tells later shows how it went (``takeLate(_:of:)``).
-    private func failedInHost(_ id: UUID, _ error: HostError, report: AgentDelete) async -> AgentDelete {
-        var report = report
+    /// A call that never reached the host (cancelled or failed before it went out) deleted nothing and has no end to
+    /// come: the tabs that retired for it come back and its id is forgotten. One whose outcome is unknown may have run:
+    /// its tabs stay retired and the notice says it may be deleted, not that nothing went; the end the host tells
+    /// later shows how it went (``takeLate(_:of:)``).
+    ///
+    /// - Parameters:
+    ///   - id: The Delete.
+    ///   - error: Why the call failed.
+    ///   - name: The workspace's name in the notice.
+    /// - Returns: What became of the Delete.
+    func failedInHost(_ id: UUID, _ error: HostError, name: String) async -> LostDelete {
         let asked = deletingInHost.removeValue(forKey: id)
         let retired = asked?.retired
         if let retired { project?.removingWorktrees.subtract(retired.marked) }
         switch error {
-        case .outcomeUnknown, .cancelled:
+        case .outcomeUnknown:
             if let asked, let ended = asked.ended {
                 // The host told every client how it ended before the answer was lost: that is the answer.
                 askedInHost.remove(id)
-                report.outcome = await takeLate(ended, of: asked).map { .refused($0) } ?? .deleted
-                return report
+                return .ended(await takeLate(ended, of: asked))
             }
             unknownInHost[id] = asked
             await project?.refreshGit()
-            notice = .failure(
-                title: "\(report.workspace) may be deleted",
-                detail: HostErrorText.sentence(.outcomeUnknown)
-            )
-            report.outcome = .unknown
-            return report
+            notice = .failure(title: "\(name) may be deleted", detail: HostErrorText.sentence(.outcomeUnknown))
+            return .unknown
         default:
+            askedInHost.remove(id)
             if let retired { await project?.app?.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
-            return refuse(&report, ProjectStore.message(of: error))
+            return .notReached(ProjectStore.message(of: error))
         }
     }
 
@@ -233,7 +257,7 @@ extension ReviewStore {
     }
 
     /// What this Mac's host removed for a Delete the window asked it to run now.
-    private struct HostRemoval {
+    struct HostRemoval {
         var result: RemovalResult
         var batch: UUID
         /// Every folder the Delete was to remove.
@@ -250,14 +274,12 @@ extension ReviewStore {
     ///   - workspace: The workspace deleted.
     ///   - retired: True when the window retired the tabs as the host asked before the folders went.
     /// - Returns: Why the removal stopped, `nil` once the workspace is gone.
-    private func take(_ removed: HostRemoval, of workspace: WorkspaceModel, retired: Bool) async -> String? {
+    func take(_ removed: HostRemoval, of workspace: WorkspaceModel, retired: Bool) async -> String? {
         guard let project, let app = project.app else { return Self.changedMeanwhile }
         let batch = removed.batch
         let result = removed.result
         // The host asked no one before the folders went: a window that follows no news retires the tabs now.
-        if !retired {
-            project.retireTabs(at: Set(removed.folders.map(PathKey.normalized)), mergedInto: nil, batch: batch)
-        }
+        if !retired { app.retire(Set(removed.folders.map(PathKey.normalized)), batch: batch, in: project) }
         app.trash.keepElsewhere(result.trashed, batch: batch, undo: app.trash.undo)
         project.noteRemoval(result)
         await project.refreshGit()

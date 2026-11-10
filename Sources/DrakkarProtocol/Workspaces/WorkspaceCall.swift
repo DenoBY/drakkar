@@ -81,9 +81,12 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     /// An agent's Delete of its own workspace, which runs once the agent's turn is over; the answer is a
     /// ``DeleteAnswer``.
     case deleteAfterTurn(request: WorkspaceDeleteRequest)
-    /// A Delete that runs now, as an agent asks for one of a workspace other than its own; the answer is a
-    /// ``DeleteDone``.
+    /// A Delete that runs now, as an agent asks for one of a workspace other than its own, or as the user confirmed it in
+    /// the Delete dialog (``WorkspaceDeleteParams/confirmed``); the answer is a ``DeleteDone``.
     case delete(params: WorkspaceDeleteParams)
+    /// What the user's Delete dialog of a workspace shows, read by the host; the answer is a ``DeleteFactsAnswer``. A
+    /// change: the read carries the merged synced agent files to their base, as the removal would.
+    case deleteFacts(request: WorkspaceDeleteRequest)
     /// What the client did when the host asked before a Delete it runs (``DeleteRetiring``); the answer is `Empty`.
     case deleteRetired(params: DeleteRetiredParams)
     /// The workspaces the client's Review dialogs are open about, in place of those it told before; the answer is
@@ -203,6 +206,7 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
         case .remove: "workspace.remove"
         case .deleteAfterTurn: "workspace.deleteAfterTurn"
         case .delete: "workspace.delete"
+        case .deleteFacts: "workspace.delete.facts"
         case .deleteRetired: "workspace.deleteAfterTurn.retired"
         case .dialogs: "workspace.dialogs"
         case .restore: "workspace.trash.restore"
@@ -249,7 +253,8 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
             .provideRootFiles,
             .linkRootFiles, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .removeCopiedDrakkarFolder,
             .runsChange, .groupsChange,
-            .remove, .deleteAfterTurn, .delete, .restore, .purge, .keepTrashed, .unlinkRootFiles, .removeOwnRootCopies,
+            .remove, .deleteAfterTurn, .delete, .deleteFacts, .restore, .purge, .keepTrashed, .unlinkRootFiles,
+            .removeOwnRootCopies,
             .removeGroupFolderIfEmpty,
             .removeGroupCopyFolderIfOnlyLinks, .agentFilesCheck, .agentFilesCarry, .agentFilesResolve, .agentFilesJoin,
             .agentFilesResolveForMerge, .forgetEntry, .stopProcesses:

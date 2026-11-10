@@ -624,6 +624,9 @@ package struct DeleteFacts {
     /// The agent-file edits the removal loses, the worktrees inside first, which "Delete this work too"
     /// must agree to; empty when it loses none (a merged worktree's are carried first).
     package var lostAgentFiles: [LostAgentFiles] = []
+    /// The key of what this Mac's host read for the dialog, which a Delete the user confirms carries; `nil` for facts
+    /// the window read itself (an agent's copy, an external worktree).
+    var hostKey: String?
 
     /// The agent-file edits of the worktrees in the workspace's own repository: those a removal of its
     /// ``snapshot`` alone loses.
@@ -655,19 +658,7 @@ package struct DeleteFacts {
     /// Returns the agent-file edits these facts lose that `old`, the facts the dialog showed, did not,
     /// `nil` when there are none: the user has not agreed to lose them.
     func agentFilesChange(since old: DeleteFacts) -> String? {
-        for lost in lostAgentFiles {
-            let key = PathKey.normalized(lost.worktree)
-            let before = old.lostAgentFiles.first { PathKey.normalized($0.worktree) == key }
-            guard let count = lost.edits.count else {
-                if before?.edits == .unreadable { continue }
-                return "Synced files of \(lost.name) could not be read."
-            }
-            let shown = Set(before?.paths ?? [])
-            let added = lost.paths.filter { !shown.contains($0) }
-            if !added.isEmpty { return "New synced-file edits in \(lost.name): " + added.joined(separator: ", ") }
-            if count > before?.edits.count ?? 0 { return "\(lost.name) has new synced-file edits." }
-        }
-        return nil
+        LostAgentFiles.change(lostAgentFiles, since: old.lostAgentFiles)
     }
 
     /// Returns `choice` agreeing to lose the workspace's own uncommitted files when the worktrees inside

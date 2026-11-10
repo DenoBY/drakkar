@@ -3,16 +3,23 @@ import DrakkarProtocol
 import Foundation
 import Synchronization
 
-/// Cuts the app's connection to its host right after a call the test names went out, whole, and keeps every later
-/// connection down until ``heal()``: a drop at the moment a test chooses, whatever the run's load, as
-/// `CuttableTransport` does by the bytes sent.
+/// Cuts the app's connection to its host right after a call the test names went out, whole, or right before it would,
+/// and keeps every later connection down until ``heal()``: a drop at the moment a test chooses, whatever the run's
+/// load, as `CuttableTransport` does by the bytes sent.
 nonisolated final class CallCut: Sendable {
     private struct State {
         /// The method whose call cuts the connection once it went out.
         var method: String?
+        /// The method whose call cuts the connection in its place: the host never reads it.
+        var before: String?
         var didCut = false
         /// True while every connection closes at its first send.
         var down = false
+        /// True while every send waits for ``heal()``: a connection stays in its handshake.
+        var stalled = false
+        /// The sends that waited so.
+        var stalledSends = 0
+        var healed: [CheckedContinuation<Void, Never>] = []
     }
 
     private let state = Mutex(State())
@@ -27,12 +34,45 @@ nonisolated final class CallCut: Sendable {
         state.withLock { $0.method = method }
     }
 
+    /// Cuts the connection when the next call of the method named `method` would go out, in its place.
+    func arm(before method: String) {
+        state.withLock { $0.before = method }
+    }
+
     /// Whether the connection was cut.
     var didCut: Bool { state.withLock { $0.didCut } }
 
+    /// Holds every send until ``heal()`` from now on, in place of closing the connection: the app stays connecting,
+    /// and a call waits for the connection without going out.
+    func stall() {
+        state.withLock { $0.stalled = true }
+    }
+
+    /// How many sends waited for ``heal()``.
+    var stalledSends: Int { state.withLock { $0.stalledSends } }
+
     /// Lets the app connect again.
     func heal() {
-        state.withLock { $0.down = false }
+        let waiting = state.withLock { state in
+            state.down = false
+            state.stalled = false
+            defer { state.healed = [] }
+            return state.healed
+        }
+        for continuation in waiting { continuation.resume() }
+    }
+
+    /// Returns once sends may go: at once unless the cut stalls them.
+    fileprivate func waitWhileStalled() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let stalled = state.withLock { state in
+                guard state.stalled else { return false }
+                state.stalledSends += 1
+                state.healed.append(continuation)
+                return true
+            }
+            if !stalled { continuation.resume() }
+        }
     }
 
     /// Whether a send goes through: no while the connection is down.
@@ -40,6 +80,30 @@ nonisolated final class CallCut: Sendable {
 
     /// Takes the frames that went out; true when one was the call to cut after, which puts the connection down.
     fileprivate func cuts(after bytes: [UInt8]) -> Bool {
+        let methods = Self.methods(in: bytes)
+        return state.withLock { state in
+            guard let armed = state.method, methods.contains(armed) else { return false }
+            state.method = nil
+            state.didCut = true
+            state.down = true
+            return true
+        }
+    }
+
+    /// Takes the frames about to go out; true when one is the call to cut before, which puts the connection down.
+    fileprivate func cuts(before bytes: [UInt8]) -> Bool {
+        let methods = Self.methods(in: bytes)
+        return state.withLock { state in
+            guard let armed = state.before, methods.contains(armed) else { return false }
+            state.before = nil
+            state.didCut = true
+            state.down = true
+            return true
+        }
+    }
+
+    /// The methods of the calls among the frames of `bytes`.
+    private static func methods(in bytes: [UInt8]) -> [String] {
         var decoder = FrameDecoder()
         decoder.append(bytes)
         var methods: [String] = []
@@ -50,13 +114,7 @@ nonisolated final class CallCut: Sendable {
             else { continue }
             methods.append(method)
         }
-        return state.withLock { state in
-            guard let armed = state.method, methods.contains(armed) else { return false }
-            state.method = nil
-            state.didCut = true
-            state.down = true
-            return true
-        }
+        return methods
     }
 
     private struct Request: Decodable {
@@ -72,7 +130,8 @@ private struct Cut: HostTransport {
     var incoming: AsyncStream<[UInt8]> { base.incoming }
 
     func send(_ bytes: [UInt8]) async throws(TransportClosed) {
-        guard !cut.isDown else {
+        await cut.waitWhileStalled()
+        guard !cut.isDown, !cut.cuts(before: bytes) else {
             await base.close()
             throw TransportClosed()
         }
