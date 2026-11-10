@@ -28,7 +28,12 @@ struct MoveSnapshot: Sendable {
     /// ignores, and the files of `copyLines` git ignores.
     ///
     /// - Throws: `MoveRefusal` for a workspace that cannot move as it is, `GitError` when git fails.
-    static func read(_ workspace: URL, copyLines: [String], git: CLIGitClient) async throws -> MoveSnapshot {
+    static func read(
+        _ workspace: URL,
+        copyLines: [String],
+        git: CLIGitClient,
+        sha256: SHA256Source
+    ) async throws -> MoveSnapshot {
         let (head, branch) = try await commit(of: workspace, git: git)
         let entries = try await statusEntries(of: workspace, git: git)
         if let conflict = entries.first(where: { $0.hasPrefix("u ") }) {
@@ -55,7 +60,7 @@ struct MoveSnapshot: Sendable {
         let copies = try await copyFiles(of: copyLines, in: workspace, leaving: Set(carried), git: git)
         left += copies.left
         for path in carried + copies.files {
-            if let entry = try fileEntry(workspace.appending(path: path)) { files[path] = entry }
+            if let entry = try fileEntry(workspace.appending(path: path), sha256: sha256) { files[path] = entry }
         }
         return MoveSnapshot(
             fingerprint: MoveFingerprint(
@@ -70,13 +75,17 @@ struct MoveSnapshot: Sendable {
 
     /// Reads the copy at `workspace` on the machine the workspace moves to: its commit, what git tells of the
     /// paths it tracks, and the files at `paths`.
-    static func read(_ workspace: URL, paths: some Sequence<String>, git: CLIGitClient) async throws -> MoveFingerprint
-    {
+    static func read(
+        _ workspace: URL,
+        paths: some Sequence<String>,
+        git: CLIGitClient,
+        sha256: SHA256Source
+    ) async throws -> MoveFingerprint {
         let (head, branch) = try await commit(of: workspace, git: git)
         let entries = try await statusEntries(of: workspace, git: git)
         var files: [String: String] = [:]
         for path in paths {
-            if let entry = try? fileEntry(workspace.appending(path: path)) { files[path] = entry }
+            if let entry = try? fileEntry(workspace.appending(path: path), sha256: sha256) { files[path] = entry }
         }
         return MoveFingerprint(
             head: head,
@@ -150,28 +159,27 @@ struct MoveSnapshot: Sendable {
         }
     }
 
-    /// What ``MoveFingerprint`` keeps of the file or link at `url`; `nil` for anything else, or nothing there.
-    static func fileEntry(_ url: URL) throws -> String? {
+    /// What ``MoveFingerprint`` keeps of the file or link at `url`, hashed by `sha256`, the machine's fastest; `nil`
+    /// for anything else, or nothing there.
+    static func fileEntry(_ url: URL, sha256: SHA256Source) throws -> String? {
         let path = url.path(percentEncoded: false)
         var info = stat()
         guard lstat(path, &info) == 0 else { return nil }
         switch info.st_mode & S_IFMT {
         case S_IFLNK:
             guard let target = DiskFiles.linkDestination(path) else { return nil }
-            return MoveFingerprint.entry(
-                executable: false,
-                link: true,
-                sha256: SHA256Digest.hex(of: Data(target.utf8))
-            )
+            var hasher = sha256()
+            Array(target.utf8).withUnsafeBytes { hasher.update($0) }
+            return MoveFingerprint.entry(executable: false, link: true, sha256: hasher.finalizeHex())
         case S_IFREG:
             let descriptor = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
             guard descriptor >= 0 else { throw Descriptor.lastError }
             let file = Descriptor(descriptor)
-            var hasher = SHA256Digest.Hasher()
+            var hasher = sha256()
             while true {
                 let piece = try file.piece(upTo: 1 << 20)
                 if piece.isEmpty { break }
-                hasher.update(piece)
+                piece.withUnsafeBytes { hasher.update($0) }
             }
             return MoveFingerprint.entry(
                 executable: info.st_mode & S_IXUSR != 0,

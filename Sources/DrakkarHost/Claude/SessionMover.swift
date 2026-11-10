@@ -72,7 +72,7 @@ struct SessionMover: Sendable {
             var files: [String: String] = [:]
             var taken: [String: String] = [:]
             for (path, file) in found {
-                guard let entry = try MoveSnapshot.fileEntry(file) else { continue }
+                guard let entry = try MoveSnapshot.fileEntry(file, sha256: platform.sha256) else { continue }
                 files[path] = entry
                 taken[file.path(percentEncoded: false)] = entry
             }
@@ -83,11 +83,11 @@ struct SessionMover: Sendable {
                 return SessionsExport(sessions: [], files: [:], package: nil)
             }
             let record = Record(role: .source, files: taken, sessions: ids.sorted())
-            if self.record(of: move) == record, let package = try? MovePackage.of(pack) {
+            if self.record(of: move) == record, let package = try? MovePackage.of(pack, sha256: platform.sha256) {
                 return SessionsExport(sessions: record.sessions, files: files, package: package)
             }
             try folders.make(move)
-            let writer = try MovePackWriter(at: pack)
+            let writer = try MovePackWriter(at: pack, sha256: platform.sha256)
             for path in found.keys.sorted() {
                 guard let file = found[path], files[path] != nil else { continue }
                 var info = stat()
@@ -184,7 +184,9 @@ struct SessionMover: Sendable {
                 record.files[file.path(percentEncoded: false)] = files[path] ?? ""
                 try write(record, of: move)
                 try Self.lay(entry, of: reader, into: writer)
-                guard try MoveSnapshot.fileEntry(file) == files[path] else { throw MoveRefusal.mismatch([path]) }
+                guard try MoveSnapshot.fileEntry(file, sha256: platform.sha256) == files[path] else {
+                    throw MoveRefusal.mismatch([path])
+                }
             }
             for session in sessions {
                 record.transcripts[session] = folder.appending(path: "\(session).jsonl", directoryHint: .notDirectory)
@@ -229,7 +231,7 @@ struct SessionMover: Sendable {
             guard var record = record(of: move), record.role == .source else { return }
             var changed = record.files.filter { path, entry in
                 WorkspaceMover.exists(URL(filePath: path))
-                    && (try? MoveSnapshot.fileEntry(URL(filePath: path))) != entry
+                    && (try? MoveSnapshot.fileEntry(URL(filePath: path), sha256: platform.sha256)) != entry
             }
             .map(\.key)
             // A file a session wrote after the pack is not on the other machine.

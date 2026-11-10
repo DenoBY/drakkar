@@ -56,7 +56,12 @@ struct WorkspaceMover: Sendable {
             for (file, name) in Self.operations where Self.exists(gitDir.appending(path: file)) {
                 throw MoveRefusal.operationInProgress(name)
             }
-            let snapshot = try await MoveSnapshot.read(workspace, copyLines: copyLines, git: git)
+            let snapshot = try await MoveSnapshot.read(
+                workspace,
+                copyLines: copyLines,
+                git: git,
+                sha256: platform.sha256
+            )
             let roots = try await git.git(["rev-list", "--max-parents=0", "HEAD"], in: workspace).stdoutText
             let source = MoveSource(
                 workspace: workspace,
@@ -94,13 +99,15 @@ struct WorkspaceMover: Sendable {
             let fingerprint = journal.source.fingerprint
             let scratch = try folders.scratch(of: id)
             defer { try? FileManager.default.removeItem(at: scratch) }
-            let writer = try MovePackWriter(at: folders.part(.workspace, of: id))
+            let writer = try MovePackWriter(at: folders.part(.workspace, of: id), sha256: platform.sha256)
             if let bundle = try await bundle(of: fingerprint.branch, in: workspace, without: known, into: scratch) {
                 try writer.add(.bundle, file: bundle)
             }
             let index = scratch.appending(path: "index.patch")
             try await git.git(Self.indexDiff + ["--output=\(index.path(percentEncoded: false))"], in: workspace)
-            if (try? MovePackage.of(index))?.size ?? 0 > 0 { try writer.add(.index, file: index) }
+            if (try? MovePackage.of(index, sha256: platform.sha256))?.size ?? 0 > 0 {
+                try writer.add(.index, file: index)
+            }
             for path in fingerprint.files.keys.sorted() {
                 try add(path, in: workspace, to: writer)
             }
@@ -217,7 +224,12 @@ struct WorkspaceMover: Sendable {
     }
 
     private func unchanged(_ journal: MoveJournal) async throws {
-        let now = try await MoveSnapshot.read(journal.workspace, copyLines: journal.copyLines, git: git)
+        let now = try await MoveSnapshot.read(
+            journal.workspace,
+            copyLines: journal.copyLines,
+            git: git,
+            sha256: platform.sha256
+        )
         let changed = journal.source.fingerprint.differences(from: now.fingerprint)
         guard changed.isEmpty else { throw MoveRefusal.changed(changed) }
     }

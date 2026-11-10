@@ -128,7 +128,7 @@ extension WorkspaceMover {
         guard let size = try await take(incoming, into: file, telling: stream), size == package.size else {
             return .received(folders.received(part, of: id))
         }
-        guard (try? MovePackage.of(file)) == package else {
+        guard (try? MovePackage.of(file, sha256: platform.sha256)) == package else {
             try? FileManager.default.removeItem(at: file)
             throw MoveRefusal.damaged
         }
@@ -304,7 +304,12 @@ extension WorkspaceMover {
             guard journal.step < .verified else { return }
             guard let draft = journal.draft else { throw MoveRefusal.outOfOrder }
             let expected = journal.source.fingerprint
-            let found = try await MoveSnapshot.read(draft, paths: expected.files.keys, git: git)
+            let found = try await MoveSnapshot.read(
+                draft,
+                paths: expected.files.keys,
+                git: git,
+                sha256: platform.sha256
+            )
             let differ = expected.differences(from: found)
             guard differ.isEmpty else { throw MoveRefusal.mismatch(differ) }
             journal.step = .verified

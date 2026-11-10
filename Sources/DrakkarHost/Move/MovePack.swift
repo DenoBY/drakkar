@@ -43,11 +43,12 @@ struct MovePackEntry: Codable, Hashable, Sendable {
 /// Writes a move's pack, hashing it on the way.
 final class MovePackWriter {
     private let file: Descriptor
-    private var hasher = SHA256Digest.Hasher()
+    private var hasher: any SHA256Hashing
     private var size: UInt64 = 0
 
-    /// Starts the pack at `url`, replacing what was there.
-    init(at url: URL) throws {
+    /// Starts the pack at `url`, replacing what was there, hashed by `sha256`.
+    init(at url: URL, sha256: SHA256Source) throws {
+        hasher = sha256()
         let descriptor = open(url.path(percentEncoded: false), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0o600)
         guard descriptor >= 0 else { throw Descriptor.lastError }
         file = Descriptor(descriptor)
@@ -96,7 +97,7 @@ final class MovePackWriter {
 
     private func write(_ data: Data) throws {
         try file.writeAll(data)
-        hasher.update(data)
+        data.withUnsafeBytes { hasher.update($0) }
         size += UInt64(data.count)
     }
 }
@@ -173,17 +174,17 @@ final class MovePackReader {
 }
 
 extension MovePackage {
-    /// The size and hash of the file at `url`, read now.
-    static func of(_ url: URL) throws -> MovePackage {
+    /// The size and hash, by `sha256`, of the file at `url`, read now.
+    static func of(_ url: URL, sha256: SHA256Source) throws -> MovePackage {
         let descriptor = open(url.path(percentEncoded: false), O_RDONLY | O_CLOEXEC)
         guard descriptor >= 0 else { throw Descriptor.lastError }
         let file = Descriptor(descriptor)
-        var hasher = SHA256Digest.Hasher()
+        var hasher = sha256()
         var size: UInt64 = 0
         while true {
             let piece = try file.piece(upTo: 1 << 20)
             if piece.isEmpty { break }
-            hasher.update(piece)
+            piece.withUnsafeBytes { hasher.update($0) }
             size += UInt64(piece.count)
         }
         return MovePackage(size: size, sha256: hasher.finalizeHex())
