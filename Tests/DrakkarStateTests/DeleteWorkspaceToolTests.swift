@@ -331,15 +331,14 @@ struct DeleteWorkspaceToolTests {
         fixture.workspace.markMerged(tip: squashed)
         try fixture.disk.write("late.txt", "late\n", in: fixture.workspace.path)
         try await fixture.disk.commitAll("late", in: fixture.workspace.path)
-        let review = fixture.review
-        let report = await review.deferOwn(
-            fixture.workspace,
-            caller: fixture.ownAgent,
-            squashed: true,
-            report: AgentDelete(outcome: .deletesAfterTurn, workspace: fixture.name)
+        let result = await delete(fixture, [:], by: fixture.ownAgent)
+        expectRefused(
+            result,
+            fixture,
+            "\(fixture.workspace.name) has 2 commits not merged into main. Ask the user to delete it from Review, "
+                + "confirming the loss."
         )
-        #expect(report.outcome == .refused("The branch got new commits."))
-        #expect(review.deferredDeletes.isEmpty)
+        #expect(fixture.review.deferredInHost.isEmpty)
     }
 
     @Test("The answer names what agents left running that Delete stopped, and what runs on")

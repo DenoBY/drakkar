@@ -1,26 +1,6 @@
 import DrakkarModel
 import Foundation
 
-/// The agent-file edits a copy has not carried to its base, as the last read found them: git holds none
-/// of them, so only the copy does.
-nonisolated package enum AgentFileEdits: Sendable, Hashable {
-    /// The edited files by path, the shallow first; empty when there are none or the copy's agent files
-    /// are not synced.
-    case files([String])
-    /// The files or their snapshot could not be read: edits may be there.
-    case unreadable
-
-    package static let none = Self.files([])
-
-    /// True when they keep the copy: edits, or files that could not be read and may hold some.
-    package var keepsCopy: Bool { self != .none }
-
-    /// How many files were edited; `nil` when they could not be read.
-    package var count: Int? {
-        if case .files(let paths) = self { paths.count } else { nil }
-    }
-}
-
 /// What an agent's copy holds that its parent does not.
 nonisolated package struct CopyWork: Sendable, Hashable {
     /// Files with uncommitted changes; `nil` until read.

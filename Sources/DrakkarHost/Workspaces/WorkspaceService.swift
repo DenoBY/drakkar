@@ -28,6 +28,8 @@ struct WorkspaceService: CallService {
     let processes: MachineProcesses
     /// How far the work of the workspaces agents created is, for their projects' lists.
     let work: WorkspaceWorkSource
+    /// The engine, which keeps the Deletes agents defer to the end of their turns.
+    let deletes: WorkspaceDeleteSource
     /// The setup and teardown going on, for a stop.
     let runs = ScriptRuns()
 
@@ -49,6 +51,14 @@ struct WorkspaceService: CallService {
             return try await script(request)
         case .remove, .restore, .purge, .trashed:
             return try await removal(request)
+        case .deleteAfterTurn(let asked):
+            return .value(try await deletes.engine().delete(asked))
+        case .deleteRetired(let params):
+            try await deletes.engine().retired(params, by: call.origin)
+            return .value(Empty())
+        case .dialogs(let params):
+            try await deletes.engine().tell(params.dialogs, by: call.origin)
+            return .value(Empty())
         case .provideRootFiles, .linkRootFiles, .refusedRootCopies, .unlinkRootFiles, .rootLinks, .groupFolderEntries,
             .unchangedRootCopies, .removeOwnRootCopies, .removeGroupFolderIfEmpty, .groupCopyProjects,
             .removeGroupCopyFolderIfOnlyLinks:
@@ -376,7 +386,7 @@ struct WorkspaceService: CallService {
         case .settingsGet, .settingsSave, .excludeGet, .excludeEdit, .copyMatches, .drakkarFolderFiles, .notCopied,
             .visibleToGit, .create, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript,
             .holdsCopiedDrakkarFolder, .removeCopiedDrakkarFolder, .runsLoad, .runsChange, .groupsLoad, .groupsChange,
-            .remove, .restore, .purge,
+            .remove, .deleteAfterTurn, .deleteRetired, .dialogs, .restore, .purge,
             .trashed, .unlinkRootFiles,
             .rootLinks, .provideRootFiles, .linkRootFiles, .refusedRootCopies, .groupFolderEntries,
             .unchangedRootCopies, .removeOwnRootCopies, .removeGroupFolderIfEmpty,
@@ -539,6 +549,25 @@ final class WorkspaceWorkSource: Sendable {
     func status(of project: URL) async -> [WorkspaceWorkStatus]? {
         guard let read = read.withLock({ $0 }) else { return nil }
         return await read(project)
+    }
+}
+
+/// The engine as `workspace.deleteAfterTurn` and the calls that follow it reach it: it keeps the Deletes, what clients told of
+/// their dialogs and their answers.
+final class WorkspaceDeleteSource: Sendable {
+    private let reach = Mutex<(@Sendable () -> HostEngine?)?>(nil)
+
+    /// Reaches the engine through `reach` from now on.
+    func follow(_ reach: @escaping @Sendable () -> HostEngine?) {
+        self.reach.withLock { $0 = reach }
+    }
+
+    /// The engine.
+    ///
+    /// - Throws: `HostError.offline` before the engine follows or once it is gone.
+    func engine() throws(HostError) -> HostEngine {
+        guard let engine = reach.withLock({ $0 })?() else { throw HostError.offline }
+        return engine
     }
 }
 

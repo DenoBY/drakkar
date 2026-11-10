@@ -500,6 +500,12 @@ extension ProjectStore {
             projects: projects
         )
         removingWorktrees.subtract(added)
+        noteRemoval(result)
+        return result
+    }
+
+    /// Keeps what the teardowns of a removal ran in the run log, and notes that worktrees went.
+    func noteRemoval(_ result: RemovalResult) {
         let removed = Set(
             result.steps.compactMap { done -> String? in
                 if case .remove(let worktree, _, _) = done.step, !done.failed { return PathKey.normalized(worktree) }
@@ -521,7 +527,6 @@ extension ProjectStore {
             }
         }
         noteWorkspaceRemoved()
-        return result
     }
 
     /// The first line of a setup, for `setting up · uv sync`; empty without one.

@@ -345,6 +345,7 @@ package final class AppStore {
         listenForSettings()
         listenForNotifications()
         listenForStorageChanges()
+        listenForHostDeletes()
         // The projects open, and read their lists, once the host's word on them is followed.
         for await _ in listenForWorkspaceLists() {}
         await restore()

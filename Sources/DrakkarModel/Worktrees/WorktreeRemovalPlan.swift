@@ -67,7 +67,7 @@ package struct RemovalFacts: Sendable, Hashable {
 }
 
 /// What to do with the branch of the worktree being removed.
-package enum BranchChoice: Sendable, Hashable {
+package enum BranchChoice: Sendable, Hashable, Codable {
     case keep
     /// Delete with `git branch -d` when merged, keep otherwise.
     case ifMerged
@@ -76,7 +76,7 @@ package enum BranchChoice: Sendable, Hashable {
 }
 
 /// What the user agreed to in the Delete dialog.
-package struct RemovalChoice: Sendable, Hashable {
+package struct RemovalChoice: Sendable, Hashable, Codable {
     package var confirmedLosingWork: Bool
     package var confirmedBusy: Bool
     package var deleteBranch: BranchChoice
@@ -98,9 +98,9 @@ package struct RemovalChoice: Sendable, Hashable {
 }
 
 /// What removing a worktree and its nested copies would cost, for the confirmation dialog.
-package struct RemovalSummary: Sendable, Hashable {
+package struct RemovalSummary: Sendable, Hashable, Codable {
     /// One worktree of the removal.
-    package struct Entry: Sendable, Hashable {
+    package struct Entry: Sendable, Hashable, Codable {
         package var worktree: URL
         package var kind: WorktreeKind
         package var isTarget: Bool
@@ -158,7 +158,7 @@ package enum RemovalStep: Sendable, Hashable, Codable {
 }
 
 /// Why a removal cannot be planned.
-package enum WorktreeRemovalPlanError: Error, Equatable {
+package enum WorktreeRemovalPlanError: Error, Hashable, Codable {
     /// The target is not among the worktrees.
     case unknownTarget(URL)
     /// The main checkout cannot be removed.

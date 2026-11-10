@@ -265,19 +265,7 @@ extension ProjectStore {
     ///   - agentFiles: The service that reads its agent files and snapshot.
     /// - Returns: The edits as ``uncarriedAgentFiles(of:)`` reads them.
     static func uncarriedAgentFiles(at folder: URL, in agentFiles: any AgentFilesSyncing) async -> AgentFileEdits {
-        do {
-            let paths = try await agentFiles.copyChanges(of: folder)?.map(\.path) ?? []
-            return .files(paths.sorted(by: Self.shallowFirst))
-        } catch {
-            // Edits may be there unread: keeping the copy loses nothing, removing it might.
-            return .unreadable
-        }
-    }
-
-    /// `CLAUDE.md` before `.claude/skills/build/SKILL.md`: the files at the root first, then by path.
-    private static func shallowFirst(_ first: String, _ second: String) -> Bool {
-        let depths = (first.split(separator: "/").count, second.split(separator: "/").count)
-        return depths.0 != depths.1 ? depths.0 < depths.1 : first < second
+        await AgentFileEdits.uncarried(at: folder, in: agentFiles)
     }
 
     /// The snapshot's, the copy's and the base's version of one agent file of `copy`.

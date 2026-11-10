@@ -481,19 +481,3 @@ extension Array where Element == DiffStat {
     /// Lines removed in all files; binary files count as zero.
     var deletionsTotal: Int { reduce(0) { $0 + ($1.deletions ?? 0) } }
 }
-
-/// Path comparison that ignores a trailing slash and symlinks such as `/var` → `/private/var`.
-nonisolated enum PathKey {
-    /// The folders macOS links into `/private`.
-    private static let privateLinks = ["/private/var/", "/private/tmp/", "/private/etc/"]
-
-    static func normalized(_ url: URL) -> String {
-        var path = url.resolvingSymlinksInPath().standardizedFileURL.path(percentEncoded: false)
-        // Foundation drops `/private` only from paths that exist; a missing workspace keeps git's
-        // `/private/var/…` while its model, read when it existed, says `/var/…`.
-        if privateLinks.contains(where: { path.hasPrefix($0) }) {
-            path.removeFirst("/private".count)
-        }
-        return path.hasSuffix("/") && path.count > 1 ? String(path.dropLast()) : path
-    }
-}

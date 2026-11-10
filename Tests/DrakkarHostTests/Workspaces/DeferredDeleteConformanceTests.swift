@@ -1,0 +1,269 @@
+import DrakkarHost
+import DrakkarModel
+import DrakkarProtocol
+import Foundation
+import Testing
+
+/// An agent's Delete of its own workspace (`workspace.deleteAfterTurn`): every host keeps it for the end of the agent's turn and
+/// runs it from the hooks alone, a server with no client too; a client that follows the workspaces retires its tabs
+/// first.
+extension HostSuites.HostConformanceTests {
+    /// A project with one workspace whose agent `own` works there, placed and launched by `client`, which asked to
+    /// delete it: the host keeps the Delete for the end of the agent's turn.
+    private func ownDeleteAsked(on host: any HostUnderTest, with client: HostClient) async throws
+        -> (workspace: URL, fixture: GitFixture, layout: WorktreeLayout)
+    {
+        try await client.connect(over: try await host.connect())
+        let fixture = try await repository(with: HostGitClient(client: client), on: host)
+        let maker = HostWorkspaceMaker(client: client)
+        let layout = try await maker.layout(
+            for: fixture.repository,
+            root: fixture.root.appending(path: "workspaces", directoryHint: .isDirectory),
+            legacyFolder: ".worktrees",
+            isRepository: true
+        )
+        let preferences = ProjectPreferences(root: fixture.repository)
+        let made = try await maker.create(
+            WorkspaceOptions(base: "main"),
+            in: fixture.repository,
+            layout: layout,
+            preferences: preferences,
+            events: { _ in }
+        )
+        let workspace = made.workspace.path
+        let project = fixture.repository.path(percentEncoded: false)
+        _ = try await client.call(
+            .agentPlace,
+            AgentPlacement(
+                agentID: "own",
+                workspace: AgentWorkspace(project: project, folder: workspace.path(percentEncoded: false))
+            )
+        )
+        _ = try await client.call(
+            .agentTurn,
+            AgentTurnParams(agentID: "own", fact: .launched(withPrompt: false, session: Self.firstSession))
+        )
+        try await postHook(
+            "UserPromptSubmit",
+            agent: "own",
+            session: Self.firstSession,
+            #","prompt":"Wrap up""#,
+            to: host
+        )
+        let told = DeleteTold(
+            name: workspace.lastPathComponent,
+            toolName: workspace.lastPathComponent,
+            target: "main",
+            targetIsMainCheckout: true,
+            mergedTip: nil,
+            agentFilesBase: nil,
+            agentFilesBaseName: nil,
+            preferences: preferences,
+            branchChoice: .ifMerged
+        )
+        let answer = try await HostWorkspaceDeletes(client: client).delete(
+            WorkspaceDeleteRequest(
+                project: fixture.repository,
+                layout: layout,
+                workspace: workspace,
+                caller: "own",
+                told: told
+            )
+        )
+        #expect(answer == .deferred(keptBranch: nil))
+        return (workspace, fixture, layout)
+    }
+
+    /// Follows the topic `workspaces` through `client` from the moment the host has the subscription on.
+    private func following(through client: HostClient) async throws
+        -> AsyncThrowingStream<EventDelivery, any Error>.AsyncIterator
+    {
+        var deliveries = await client.events([.workspaces]).makeAsyncIterator()
+        // The subscription starts with the topic's snapshot: the host tells it every event from then on.
+        guard case .snapshot? = try await deliveries.next() else {
+            Issue.record("expected the snapshot of the topic first")
+            return deliveries
+        }
+        return deliveries
+    }
+
+    /// The next word of a Delete among `deliveries`, the topic's other events skipped; `nil` once they end.
+    private static func nextDelete(_ deliveries: inout AsyncThrowingStream<EventDelivery, any Error>.AsyncIterator)
+        async throws -> DeleteNews?
+    {
+        while let delivery = try await deliveries.next() {
+            guard case .event(let event) = delivery,
+                [DeleteNews.retiringKind, DeleteNews.endedKind].contains(event.kind)
+            else { continue }
+            return try JSONDecoder().decode(DeleteNews.self, from: JSONEncoder().encode(event.payload))
+        }
+        return nil
+    }
+
+    @Test(arguments: HostKind.allCases)
+    func ownWorkspaceGoesToTheTrashOnceItsAgentsTurnIsOverWithNoClient(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            let client = client(of: host)
+            let (workspace, fixture, layout) = try await ownDeleteAsked(on: host, with: client)
+            await client.disconnect()
+            #expect(try await host.disk.size(of: workspace.appending(path: "README.md")) != nil)
+            try await postHook(
+                "Stop",
+                agent: "own",
+                session: Self.firstSession,
+                #","last_assistant_message":"Done.""#,
+                to: host
+            )
+            let readme = workspace.appending(path: "README.md")
+            #expect(await eventually { (try? await host.disk.size(of: readme)) == .some(nil) })
+            let again = self.client(of: host)
+            try await again.connect(over: try await host.connect())
+            let trashed = await HostWorkspaceMaker(client: again).trashedWorktrees(
+                root: layout.root,
+                projects: [fixture.repository]
+            )
+            #expect(trashed.contains { $0.originalPath == workspace.path(percentEncoded: false) }, "\(trashed)")
+            await again.disconnect()
+        }
+    }
+
+    @Test(arguments: HostKind.allCases)
+    func aClientThatFollowsTheWorkspacesRetiresTheirTabsFirst(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            let client = client(of: host)
+            let (workspace, fixture, _) = try await ownDeleteAsked(on: host, with: client)
+            let deletes = HostWorkspaceDeletes(client: client)
+            var news = try await following(through: client)
+            try await postHook(
+                "Stop",
+                agent: "own",
+                session: Self.firstSession,
+                #","last_assistant_message":"Done.""#,
+                to: host
+            )
+            let asked = try await Self.nextDelete(&news)
+            guard case .retiring(let retiring)? = asked else {
+                Issue.record("expected the ask before the folders go, got \(String(describing: asked))")
+                return
+            }
+            #expect(retiring.folders.map(PathKey.normalized) == [PathKey.normalized(workspace)])
+            // The folder is still there while the client retires its tabs.
+            #expect(try await host.disk.size(of: workspace.appending(path: "README.md")) != nil)
+            await deletes.retired(DeleteRetiredParams(id: retiring.id, kept: nil))
+            guard case .ended(let ended)? = try await Self.nextDelete(&news),
+                case .removed(let result, _) = ended.outcome
+            else {
+                Issue.record("expected the removal")
+                return
+            }
+            #expect(!result.trashed.isEmpty)
+            #expect(try await host.disk.size(of: workspace.appending(path: "README.md")) == nil)
+            await client.disconnect()
+            // The repository goes with its fixture.
+            withExtendedLifetime(fixture) {}
+        }
+    }
+
+    @Test(arguments: HostKind.allCases)
+    func whatOnlyTheClientKnowsKeepsTheWorkspace(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            let client = client(of: host)
+            let (workspace, fixture, _) = try await ownDeleteAsked(on: host, with: client)
+            let deletes = HostWorkspaceDeletes(client: client)
+            var news = try await following(through: client)
+            try await postHook(
+                "Stop",
+                agent: "own",
+                session: Self.firstSession,
+                #","last_assistant_message":"Done.""#,
+                to: host
+            )
+            let asked = try await Self.nextDelete(&news)
+            guard case .retiring(let retiring)? = asked else {
+                Issue.record("expected the ask before the folders go, got \(String(describing: asked))")
+                return
+            }
+            await deletes.retired(DeleteRetiredParams(id: retiring.id, kept: "A tab was opened in it after the merge."))
+            guard case .ended(let ended)? = try await Self.nextDelete(&news) else {
+                Issue.record("expected the end")
+                return
+            }
+            #expect(ended.outcome == .kept(DeleteRefusal(reason: "A tab was opened in it after the merge.")))
+            #expect(try await host.disk.size(of: workspace.appending(path: "README.md")) != nil)
+            await client.disconnect()
+            // The repository goes with its fixture.
+            withExtendedLifetime(fixture) {}
+        }
+    }
+
+    @Test(arguments: HostKind.allCases)
+    func theUsersPromptDropsTheDeleteAndACommitSinceKeepsIt(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            let client = client(of: host)
+            let (workspace, fixture, _) = try await ownDeleteAsked(on: host, with: client)
+            let deletes = HostWorkspaceDeletes(client: client)
+            var news = try await following(through: client)
+            // The user's prompt ends the turn otherwise: the Delete waits no more.
+            try await postHook(
+                "UserPromptSubmit",
+                agent: "own",
+                session: Self.firstSession,
+                #","prompt":"Wait""#,
+                to: host
+            )
+            guard case .ended(let dropped)? = try await Self.nextDelete(&news) else {
+                Issue.record("expected the drop")
+                return
+            }
+            #expect(
+                dropped.outcome == .kept(DeleteRefusal(reason: RemovalSnapshot.turnEndedUnfinished(agent: .claude)))
+            )
+            // Asked again, a commit made before the turn's end keeps it.
+            let again = try await deletes.delete(
+                WorkspaceDeleteRequest(
+                    project: fixture.repository,
+                    layout: try await HostWorkspaceMaker(client: client).layout(
+                        for: fixture.repository,
+                        root: fixture.root.appending(path: "workspaces", directoryHint: .isDirectory),
+                        legacyFolder: ".worktrees",
+                        isRepository: true
+                    ),
+                    workspace: workspace,
+                    caller: "own",
+                    told: DeleteTold(
+                        name: workspace.lastPathComponent,
+                        toolName: workspace.lastPathComponent,
+                        target: "main",
+                        targetIsMainCheckout: true,
+                        mergedTip: nil,
+                        agentFilesBase: nil,
+                        agentFilesBaseName: nil,
+                        preferences: ProjectPreferences(root: fixture.repository),
+                        branchChoice: .ifMerged
+                    )
+                )
+            )
+            #expect(again == .deferred(keptBranch: nil))
+            try await host.disk.write([(file: workspace.appending(path: "late.txt"), data: Data("late\n".utf8))])
+            _ = try await host.disk.run(["git", "add", "late.txt"], in: workspace)
+            _ = try await host.disk.run(
+                ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "late"],
+                in: workspace
+            )
+            try await postHook(
+                "Stop",
+                agent: "own",
+                session: Self.firstSession,
+                #","last_assistant_message":"Done.""#,
+                to: host
+            )
+            guard case .ended(let kept)? = try await Self.nextDelete(&news) else {
+                Issue.record("expected the end")
+                return
+            }
+            #expect(kept.outcome == .kept(DeleteRefusal(reason: "1 commit is not in main.")))
+            #expect(try await host.disk.size(of: workspace.appending(path: "README.md")) != nil)
+            await client.disconnect()
+        }
+    }
+}

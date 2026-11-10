@@ -3,247 +3,6 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 
-/// What Delete read about the worktrees it removes; it is read again before anything goes.
-struct RemovalSnapshot {
-    /// Every worktree of the repository as git listed it.
-    var worktrees: [ClassifiedWorktree]
-    /// The worktree the user deletes, as git spells its path.
-    var target: URL
-    /// The target and every worktree removed with it, deepest first, the target last.
-    var members: [RemovedWorktree]
-    /// The project's teardown command when the target is a workspace.
-    var teardown: String?
-    /// True when the target sits at the tip a squash merge, or a merge into its parent workspace or a base
-    /// the main checkout is not on, took, with nothing outside it, while the main checkout's branch lacks its
-    /// commits (`branch -d` would refuse it).
-    ///
-    /// Its branch may then go with `branch -D` where Settings say "when merged". Only the target is
-    /// verified so.
-    var squashedAtTip = false
-    /// Commits the target's `-D` loses.
-    ///
-    /// Those of its branch and of the branches of the agents' copies inside, which go with it, on no other
-    /// branch and not on origin; counted at once, as a copy's branch holds the target's commits it was made
-    /// from.
-    var lostWithBranch = 0
-
-    var hasTeardown: Bool { teardown != nil }
-
-    /// The processes agents of this Drakkar left running in the worktrees, which the removal stops first.
-    var leftBehind: [(pid: Int32, name: String)] {
-        members.flatMap(\.busy).compactMap { reason in
-            guard case .leftBehind(let pid, let name) = reason else { return nil }
-            return (pid, name)
-        }
-    }
-
-    var targetMember: RemovedWorktree? {
-        members.first { isTarget($0) }
-    }
-
-    func isTarget(_ member: RemovedWorktree) -> Bool {
-        PathKey.normalized(member.path) == PathKey.normalized(target)
-    }
-
-    /// `choice` as this removal applies it: "when merged" becomes `-D` at a verified squashed tip,
-    /// since `git branch -d` refuses a squashed branch; the user's `-D` of the target takes the branches
-    /// of the agents' copies inside with it, which nothing shows once their folders are gone.
-    func effective(_ choice: RemovalChoice) -> RemovalChoice {
-        var applied = choice
-        if choice.deleteBranch == .force { applied.copyBranches = .force }
-        if forcesVerifiedTip(choice) { applied.deleteBranch = .force }
-        return applied
-    }
-
-    /// True when `choice` deletes the target's branch with `-D` only because its tip was verified merged,
-    /// not because the user agreed to lose its commits.
-    func forcesVerifiedTip(_ choice: RemovalChoice) -> Bool {
-        squashedAtTip && choice.deleteBranch == .ifMerged
-    }
-
-    /// Plans the removal with `choice`.
-    func plan(_ choice: RemovalChoice) -> Result<WorktreeRemovalPlan, WorktreeRemovalPlanError> {
-        let choice = effective(choice)
-        var facts: [URL: RemovalFacts] = [:]
-        for member in members {
-            facts[member.path] = RemovalFacts(
-                uncommittedFiles: member.uncommitted.count,
-                uncommittedPaths: Set(member.uncommitted),
-                uniqueCommits: member.uniqueCommits,
-                busy: member.busy,
-                mergedIntoBase: member.mergedIntoBase
-            )
-        }
-        do {
-            return .success(
-                try WorktreeRemovalPlan.make(
-                    target: target,
-                    worktrees: worktrees,
-                    facts: facts,
-                    hasTeardown: hasTeardown,
-                    choice: choice
-                )
-            )
-        } catch {
-            return .failure(error)
-        }
-    }
-
-    /// Returns what the removal needs before it can run with `choice`.
-    func outcome(_ choice: RemovalChoice) -> DeleteOutcome {
-        switch plan(choice) {
-        case .success(.steps): .ready
-        case .success(.needsConfirmation(let summary)): .needsConfirmation(summary)
-        case .failure(let error): .blocked(Self.reason(error))
-        }
-    }
-
-    /// Returns the paths of the worktrees a removal of `target` takes, deepest first, the target last.
-    ///
-    /// The plan decides which worktrees go with the target; it is asked with stand-in facts until it
-    /// stops naming worktrees it has none for.
-    static func members(of target: URL, in worktrees: [ClassifiedWorktree]) throws(WorktreeRemovalPlanError) -> [URL] {
-        let everything = RemovalChoice(confirmedLosingWork: true, confirmedBusy: true, deleteBranch: .keep)
-        var facts: [URL: RemovalFacts] = [:]
-        for _ in 0...worktrees.count {
-            do throws(WorktreeRemovalPlanError) {
-                let plan = try WorktreeRemovalPlan.make(
-                    target: target,
-                    worktrees: worktrees,
-                    facts: facts,
-                    hasTeardown: false,
-                    choice: everything
-                )
-                guard case .steps(let steps) = plan else { return [] }
-                return steps.compactMap { step in
-                    switch step {
-                    case .remove(let url, _, _), .dropStaleEntry(let url): url
-                    case .teardown, .unlock, .deleteBranch, .keepBranch: nil
-                    }
-                }
-            } catch .missingFacts(let url) {
-                facts[url] = RemovalFacts()
-            }
-        }
-        throw .missingFacts(target)
-    }
-
-    /// Returns what got riskier since `old` was shown with `choice`, `nil` when nothing did.
-    ///
-    /// New uncommitted files, new commits that would go, a worktree that is busy now: each is work the
-    /// user has not agreed to lose.
-    func change(since old: RemovalSnapshot, choice: RemovalChoice) -> String? {
-        let before = Dictionary(
-            old.members.map { (PathKey.normalized($0.path), $0) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        for member in members {
-            let previous = before[PathKey.normalized(member.path)]
-            let added = Set(member.uncommitted).subtracting(previous?.uncommitted ?? [])
-            if !added.isEmpty {
-                return "New uncommitted files in \(member.name): " + added.sorted().joined(separator: ", ")
-            }
-            let losesCommits = member.branch == nil || forcesBranch(of: member, effective(choice))
-            if losesCommits, member.uniqueCommits > 0,
-                member.head != previous?.head || member.uniqueCommits > previous?.uniqueCommits ?? 0
-            {
-                return "\(member.name) got new commits."
-            }
-            let busyBefore = previous?.busy ?? []
-            if member.busy.contains(where: { reason in
-                reason.needsConfirmation && !busyBefore.contains { Self.sameHolder($0, reason) }
-            }) {
-                return "\(member.name) is in use now."
-            }
-        }
-        return nil
-    }
-
-    /// True when `choice`, as applied, deletes the branch of `member` with `-D`.
-    private func forcesBranch(of member: RemovedWorktree, _ choice: RemovalChoice) -> Bool {
-        if isTarget(member) { return choice.deleteBranch == .force }
-        if case .agent = member.kind { return choice.copyBranches == .force }
-        return false
-    }
-
-    /// True when both reasons are the same holder: a process by its pid, since the name read from its
-    /// arguments may change between two reads.
-    private static func sameHolder(_ one: BusyReason, _ other: BusyReason) -> Bool {
-        if case .process(let pid, _) = one, case .process(let otherPID, _) = other { return pid == otherPID }
-        return one == other
-    }
-
-    static func reason(_ error: WorktreeRemovalPlanError) -> String {
-        switch error {
-        case .unknownTarget: "git no longer lists the worktree."
-        case .mainCheckout: "The main checkout cannot be deleted."
-        case .missingFacts: "A worktree inside it could not be read."
-        }
-    }
-
-    /// Returns why a removal planned with `choice` cannot run where no dialog asks the user: for each
-    /// worktree in the way what holds it or the work it would lose, or why it cannot be planned.
-    static func refusal(
-        of plan: Result<WorktreeRemovalPlan, WorktreeRemovalPlanError>,
-        choice: RemovalChoice
-    ) -> String {
-        switch plan {
-        case .success(.steps): somethingToConfirm
-        case .success(.needsConfirmation(let summary)):
-            refusal(summary, choice: choice) + " Delete it from Review to confirm."
-        case .failure(let error): reason(error)
-        }
-    }
-
-    private static let somethingToConfirm = "Something in it needs confirming."
-
-    /// The worktrees in the way, the target's own work left out: the caller agreed to lose it
-    /// (``DeleteFacts/confirmingOwnWork(_:)``).
-    private static func refusal(_ summary: RemovalSummary, choice: RemovalChoice) -> String {
-        var sentences: [String] = []
-        for entry in summary.entries {
-            let name = entry.worktree.lastPathComponent
-            if !choice.confirmedBusy, let busy = entry.busy.first(where: \.needsConfirmation) {
-                sentences.append(inUse(name, by: busy))
-                continue
-            }
-            guard !choice.confirmedLosingWork, !entry.isTarget else { continue }
-            var work: [String] = []
-            if entry.uncommittedFiles > 0 {
-                work.append(ReviewNaming.plural(entry.uncommittedFiles, "uncommitted file", "uncommitted files"))
-            }
-            if entry.lostCommits > 0 {
-                work.append(ReviewNaming.plural(entry.lostCommits, "commit", "commits") + " on no other branch")
-            }
-            if !work.isEmpty { sentences.append("\(name) has " + work.joined(separator: " and ") + ".") }
-        }
-        return sentences.isEmpty ? somethingToConfirm : sentences.joined(separator: " ")
-    }
-
-    private static func inUse(_ name: String, by reason: BusyReason) -> String {
-        switch reason {
-        case .process(let pid, let program):
-            "\(program.isEmpty ? "A program" : program) (pid \(pid)) runs in \(name)."
-        case .drakkarTab: "\(name) is open in a tab."
-        case .agentLock: "An agent is working in \(name)."
-        case .foreignLock(let why): "\(name) is locked: \(why.hasSuffix(".") ? String(why.dropLast()) : why)."
-        case .setup(_, isFull: true): "Full setup runs in \(name)."
-        case .setup(let command, isFull: false):
-            command.isEmpty ? "Setup runs in \(name)." : "Setup \(command) runs in \(name)."
-        case .leftBehind(let pid, let program): "\(program) (pid \(pid)) runs in \(name)."
-        case .unchecked: "Not connected — couldn't check what runs in \(name)."
-        }
-    }
-}
-
-/// Why Delete could not read what it removes.
-enum RemovalReadError: Error {
-    case notListed
-    /// Its machine could not be asked what runs in a worktree the removal takes.
-    case unchecked
-    case plan(WorktreeRemovalPlanError)
-}
-
 /// The repository a removal reads, open in Drakkar or not: a project of a workspace of several repositories
 /// may be one no store reads.
 struct RemovalContext {
@@ -304,155 +63,36 @@ struct RemovalContext {
     /// Reads the worktrees a removal of the worktree at `path` takes from a fresh worktree list of the
     /// repository, open in Drakkar or not.
     func snapshot(of path: URL, mergedTip: String?) async throws -> RemovalSnapshot {
-        let context = self
-        let services = context.services
-        let root = context.root
+        let services = services
+        let root = root
         let layout: WorktreeLayout
-        if let known = context.layout {
+        if let known = self.layout {
             layout = known
         } else {
-            layout = try await services.worktrees.layout(for: root, settings: context.settings)
+            layout = try await services.worktrees.layout(for: root, settings: settings)
         }
-        let inventory = try await services.inventory.inventory(
-            of: root,
-            legacyFolder: layout.legacyFolder,
-            drakkarRoot: layout.root
-        )
-        let key = PathKey.normalized(path)
-        guard let target = inventory.entries.first(where: { PathKey.normalized($0.worktree.path) == key }) else {
-            throw RemovalReadError.notListed
-        }
-        let paths: [URL]
-        do {
-            paths = try RemovalSnapshot.members(of: target.worktree.path, in: inventory.entries)
-        } catch {
-            throw RemovalReadError.plan(error)
-        }
-        let entries = paths.compactMap { path in inventory.entries.first { $0.worktree.path == path } }
-        let busy = await markingLeftBehind(await services.occupancy.busyReasons(of: entries))
-        guard !busy.values.joined().contains(.unchecked) else { throw RemovalReadError.unchecked }
-        var members: [RemovedWorktree] = []
-        for entry in entries {
-            let isTarget = entry.worktree.path == target.worktree.path
-            // The processes of Drakkar's own tabs are not in `busy`; every process left is someone else's.
-            var reasons = busy[entry.worktree.path] ?? []
-            // Delete closes the target's own tabs first; a tab in a copy inside it is another agent's work.
-            if !isTarget, context.tabPaths.contains(PathKey.normalized(entry.worktree.path)) {
-                reasons.append(.drakkarTab)
-            }
-            let entryKey = PathKey.normalized(entry.worktree.path)
-            if let command = context.runningSetups[entryKey] {
-                reasons.append(.setup(command: command, isFull: context.runningFullSetups.contains(entryKey)))
-            }
-            members.append(
-                try await removedWorktree(
-                    entry,
-                    busy: reasons,
-                    inventory: inventory,
-                    mergedTip: isTarget ? mergedTip : nil,
-                    context: context
-                )
-            )
-        }
-        let isWorkspace = target.kind == .workspace || target.kind == .legacyWorkspace
-        var snapshot = RemovalSnapshot(
-            worktrees: inventory.entries,
-            target: target.worktree.path,
-            members: members,
-            teardown: isWorkspace ? try await context.teardown() : nil
-        )
-        if let branch = snapshot.targetMember?.branch {
-            let copyBranches = members.compactMap { member -> String? in
-                guard case .agent = member.kind else { return nil }
-                return member.branch
-            }
-            snapshot.lostWithBranch = try await services.git.uniqueCommits(branches: [branch] + copyBranches, in: root)
-        }
-        return snapshot
-    }
-
-    /// `busy` with each process outside Drakkar's tabs that carries one of ``agentTokens`` marked left
-    /// behind: an agent's background command whose shell ended, which Delete stops without asking.
-    private func markingLeftBehind(_ busy: [URL: [BusyReason]]) async -> [URL: [BusyReason]] {
-        let pids = Set(
-            busy.values.joined().compactMap { reason -> Int32? in
-                guard case .process(let pid, _) = reason else { return nil }
-                return pid
-            }
-        )
-        guard !pids.isEmpty, !agentTokens.isEmpty else { return busy }
-        let marked = await services.leftBehind.marked(
-            among: pids,
-            carrying: DrakkarEnvironment.token,
-            oneOf: agentTokens
-        )
-        return busy.mapValues { reasons in
-            reasons.map { reason in
-                guard case .process(let pid, let name) = reason, marked.contains(pid) else { return reason }
-                return .leftBehind(pid: pid, name: name)
-            }
-        }
-    }
-
-    /// Reads the work and the branch of one worktree of a removal.
-    private func removedWorktree(
-        _ entry: ClassifiedWorktree,
-        busy: [BusyReason],
-        inventory: Inventory,
-        mergedTip: String?,
-        context: RemovalContext
-    ) async throws -> RemovedWorktree {
-        let git = context.services.git
-        let root = context.root
-        let base = context.base
-        let path = entry.worktree.path
-        let key = PathKey.normalized(path)
-        var uncommitted: [String] = []
-        var head = entry.worktree.head
-        if !entry.worktree.isPrunable {
-            let nested = inventory.nestedByCopy.first { PathKey.normalized($0.key) == key }?.value ?? []
-            let status = try await git.status(in: path).excluding(nested: nested)
-            // Links Drakkar made to the files of a folder of several repositories are no one's work.
-            let changed = status.changes.map(\.path)
-            let links = await context.services.worktrees.rootLinks(among: changed, in: path, root: root)
-            uncommitted = changed.filter { !links.contains($0) }
-            head = status.head ?? head
-        }
-        let branch = entry.worktree.isDetached ? nil : entry.worktree.branch
-        var unique = 0
-        var merged = false
-        if let branch {
-            unique = try await git.uniqueCommits(branches: [branch], in: root)
-            merged = try await git.commitCount("\(base)..\(branch)", in: root) == 0
-        } else if let head {
-            // A detached HEAD has no branch to keep its commits; those outside main go with the folder.
-            unique = try await git.commitCount("\(base)..\(head)", in: root)
-        }
-        if let mergedTip, head == mergedTip {
-            unique = 0
-            merged = true
-        }
-        return RemovedWorktree(
-            path: path,
-            kind: entry.kind,
-            branch: branch,
-            lock: entry.lock,
-            isMissing: entry.worktree.isPrunable,
-            busy: busy,
-            uncommitted: uncommitted,
-            uniqueCommits: unique,
-            mergedIntoBase: merged,
-            head: head
-        )
-    }
-
-    /// The project's teardown command, which may come from a file in the repository; `nil` when there is none.
-    ///
-    /// - Throws: When the machine cannot tell: a removal that runs no teardown the project has must not go on.
-    private func teardown() async throws -> String? {
+        let preferences = preferences
+        let worktrees = services.worktrees
+        let workspaceSettings = services.workspaceSettings
         let agents = services.agents
-        let files = try await services.workspaceSettings.files(of: root, copyListFiles: agents.copyListFiles)
-        return ProjectWorkspaceSettings.read(files, preferences: preferences, agents: agents).teardown
+        var reader = RemovalReader(
+            root: root,
+            inventory: services.inventory,
+            occupancy: services.occupancy,
+            leftBehind: services.leftBehind,
+            git: services.git,
+            rootLinks: { paths, folder, root in await worktrees.rootLinks(among: paths, in: folder, root: root) },
+            teardown: {
+                let files = try await workspaceSettings.files(of: root, copyListFiles: agents.copyListFiles)
+                return ProjectWorkspaceSettings.read(files, preferences: preferences, agents: agents).teardown
+            },
+            base: base
+        )
+        reader.tabPaths = tabPaths
+        reader.runningSetups = runningSetups
+        reader.runningFullSetups = runningFullSetups
+        reader.agentTokens = agentTokens
+        return try await reader.snapshot(of: path, layout: layout, mergedTip: mergedTip)
     }
 }
 
@@ -802,7 +442,7 @@ extension ReviewStore {
     /// The title of the notice when a Delete an agent asked for keeps the workspace: after its merge, or
     /// a Delete by itself.
     static func keptTitle(_ name: String, merged: Bool) -> String {
-        merged ? "Merged; \(name) kept" : "\(name) not deleted"
+        RemovalSnapshot.keptTitle(name, merged: merged)
     }
 
     /// True when an agent pane of the tabs in the folders `keys` works or waits.

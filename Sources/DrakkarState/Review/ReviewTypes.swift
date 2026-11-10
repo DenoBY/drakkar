@@ -593,36 +593,6 @@ package struct ConflictFacts {
     package var notMerged: [String] = []
 }
 
-/// The agent-file edits a Delete loses with one worktree, not carried to its base: git holds none of
-/// them, so they go with its folder.
-package struct LostAgentFiles: Hashable {
-    /// The worktree that holds them.
-    package var worktree: URL
-    /// Its name, as the rows name it: `agent-7c02`, `ws-4`.
-    package var name: String
-    /// True for the worktree the user deletes, which the row does not name.
-    package var isTarget: Bool
-    /// The edits, never none.
-    package var edits: AgentFileEdits
-    /// The name of the checkout they were not carried to: `main`, `ws-4`.
-    package var base: String
-
-    /// The row's words for these edits, before their paths.
-    ///
-    /// `2 synced files not carried to main`, `2 synced files in agent-7c02 not carried to ws-4`,
-    /// `Synced files could not be read`, `Synced files in agent-7c02 could not be read`.
-    package var summary: String {
-        let place = isTarget ? "" : " in \(name)"
-        guard let count = edits.count else { return "Synced files\(place) could not be read" }
-        return ReviewNaming.plural(count, "synced file", "synced files") + "\(place) not carried to \(base)"
-    }
-
-    /// The edited files' paths; empty when they could not be read.
-    package var paths: [String] {
-        if case .files(let paths) = edits { paths } else { [] }
-    }
-}
-
 /// What the Delete workspace dialog shows.
 package struct DeleteFacts {
     package var workspace: WorkspaceModel
@@ -703,12 +673,7 @@ package struct DeleteFacts {
     /// Returns `choice` agreeing to lose the workspace's own uncommitted files when the worktrees inside
     /// it lose nothing: the Merge dialog and the first Delete dialog list those files and nothing else.
     func confirmingOwnWork(_ choice: RemovalChoice) -> RemovalChoice {
-        guard case .needsConfirmation(let summary) = outcome(for: choice) else { return choice }
-        var confirmed = choice
-        confirmed.confirmedLosingWork = summary.entries.allSatisfy { entry in
-            entry.isTarget || (entry.uncommittedFiles == 0 && entry.lostCommits == 0)
-        }
-        return confirmed
+        snapshot.confirmingOwnWork(choice)
     }
 }
 
@@ -747,42 +712,6 @@ package struct ProjectRemoval {
     package func outcome(for choice: RemovalChoice) -> DeleteOutcome {
         snapshot.outcome(choice)
     }
-}
-
-/// One worktree a Delete removes, with what removing it costs.
-package nonisolated struct RemovedWorktree: Sendable, Hashable {
-    package var path: URL
-    package var kind: WorktreeKind
-    package var branch: String?
-    /// The lock git keeps on it; Delete clears it with `git worktree unlock`.
-    package var lock: WorktreeLock?
-    /// True when its folder is already gone: only git's entry is dropped.
-    package var isMissing: Bool
-    /// What keeps it busy; the workspace's own tabs are left out, they close with it.
-    package var busy: [BusyReason]
-    /// Uncommitted files, untracked ones included, nested worktrees left out.
-    package var uncommitted: [String]
-    /// Commits on no other branch and not on origin; for a detached HEAD, the commits not in the main branch.
-    package var uniqueCommits: Int
-    /// True when its branch is in the main branch, so `git branch -d` deletes it.
-    package var mergedIntoBase: Bool
-    /// Tip of its branch, or its HEAD when detached.
-    package var head: String?
-
-    /// Folder name, such as `agent-7c02`.
-    package var name: String { path.lastPathComponent }
-    /// True when something other than an agent's dead lock holds it.
-    package var isBusy: Bool { busy.contains(where: \.needsConfirmation) }
-}
-
-/// What a Delete needs before it runs.
-package nonisolated enum DeleteOutcome: Sendable, Hashable {
-    /// Nothing is lost and nothing is busy: Delete runs as is.
-    case ready
-    /// Work would be lost or a worktree is busy; the summary lists each and the user confirms.
-    case needsConfirmation(RemovalSummary)
-    /// The removal cannot be planned; the text says why.
-    case blocked(String)
 }
 
 /// What the Rollback Changes dialog shows.

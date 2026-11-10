@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import Foundation
 
 /// The rows of the Files tree, its folds, the eye button and the ignored files Open file and Expand all read.

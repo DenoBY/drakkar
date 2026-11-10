@@ -36,7 +36,15 @@ package final class ReviewStore {
     package private(set) var targetFacts: CopyFacts?
     /// Pull requests of workspace branches, by workspace path.
     package internal(set) var pullRequests: [String: ReviewPullRequest] = [:]
-    package internal(set) var dialog: ReviewDialog?
+    package internal(set) var dialog: ReviewDialog? {
+        // This Mac's host keeps a workspace a dialog is open about from a Delete it runs at an agent's end of turn.
+        didSet {
+            let before = oldValue.flatMap { Self.subject(of: $0) }
+            if openDialog?.workspace !== before?.workspace || openDialog?.name != before?.name {
+                project?.app?.tellDialogs()
+            }
+        }
+    }
     /// Changes every time another dialog is shown, so the UI knows to replace it.
     package internal(set) var dialogGeneration = 0
     /// Whether `gh` can make pull requests; checked when the Create PR dialog opens.
@@ -119,6 +127,9 @@ package final class ReviewStore {
     /// Workspaces merged by their own agent with `delete`, by the id of that agent's pane: they go once
     /// its turn ends (``runDeferredDelete(afterTurnOf:)``).
     @ObservationIgnored var deferredDeletes: [String: DeferredDelete] = [:]
+    /// Workspaces their own agent deleted with `delete_workspace`, which this Mac's host deletes once that agent's
+    /// turn ends, by the id of the agent's pane: what the window knew at the ask.
+    @ObservationIgnored var deferredInHost: [String: DeferredInHost] = [:]
     /// The Conflicts dialog of each workspace as it was last shown, by ``key(_:)``: Close keeps what was
     /// resolved, and Resolve… opens it again; the synced files' choices live only here.
     @ObservationIgnored var conflictSessions: [String: ConflictsFacts] = [:]

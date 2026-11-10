@@ -63,15 +63,17 @@ struct AgentTurns {
     /// Applies `fact` to the turn of the pane `agentID` at `now`; a launch, of `kind` when known, starts a turn the
     /// host did not know.
     ///
-    /// - Returns: The turn before and after; `nil` when the fact changed nothing.
+    /// - Returns: The turn before and after, and what a count of the workspaces the agent created changed of its hold
+    ///   (``AgentTurn/taking(_:now:)``); `nil` when the fact changed nothing.
     mutating func take(_ fact: AgentTurnFact, of agentID: String, kind: AgentKind? = nil, now: Date)
-        -> (before: AgentTurn, after: AgentTurn)?
+        -> (before: AgentTurn, after: AgentTurn, hold: ChildHoldsChange)?
     {
         let isLaunch = if case .launched = fact { true } else { false }
         guard var entry = entries[agentID] ?? (isLaunch ? Entry(kind: kind ?? .defaultAgent) : nil) else { return nil }
         if let kind { entry.kind = kind }
         let before = entry.turn
-        guard entry.turn.take(fact, now: now) else { return nil }
+        let taken = entry.turn.taking(fact, now: now)
+        guard taken.changed else { return nil }
         switch fact {
         case .launched:
             entry.launches += 1
@@ -84,19 +86,19 @@ struct AgentTurns {
             break
         }
         keep(agentID, entry)
-        return (before, entry.turn)
+        return (before, entry.turn, taken.hold)
     }
 
     /// Ends the turn of the pane `agentID` at `now` when it is done just now (``AgentTurn/endTurn(now:)``): in error
     /// when a workspace that held it in this turn failed, at the usage limit one ran into; the window ends its own the
     /// same after the same event or fact.
     ///
-    /// - Returns: The turn after, `nil` for a pane it knows no turn of.
-    mutating func endTurn(of agentID: String, now: Date) -> AgentTurn? {
+    /// - Returns: The turn after and how it ended, `nil` for a pane it knows no turn of.
+    mutating func endTurn(of agentID: String, now: Date) -> (turn: AgentTurn, outcome: TurnOutcome)? {
         guard var entry = entries[agentID] else { return nil }
-        entry.turn.endTurn(now: now)
+        let outcome = entry.turn.endTurn(now: now)
         entries[agentID] = entry
-        return entry.turn
+        return (entry.turn, outcome)
     }
 
     /// Changes what the host keeps of the turn of the pane `agentID` that no subscriber follows, such as the checks

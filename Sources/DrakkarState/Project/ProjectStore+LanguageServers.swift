@@ -1,3 +1,4 @@
+import DrakkarModel
 import Foundation
 
 /// Whether a project's language servers may run.
