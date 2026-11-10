@@ -106,6 +106,8 @@ package actor HostEngine {
     ///   - turnTimings: How long it waits, and how often it checks, for the turns of its agents.
     ///   - liveSessions: What the agents' session registry tells of their processes, each time it changes; `nil` for
     ///     the registry in `claude`.
+    ///   - listInventory: Reads the projects' lists of workspaces in place of the disk, such as a client's fake
+    ///     repository in a test, whose projects ``layOut(_:as:)`` gives; `nil` reads the disk.
     package init(
         identity: Identity,
         platform: any HostPlatform,
@@ -123,7 +125,8 @@ package actor HostEngine {
         awakeReleaseDelay: Duration = HostEngine.awakeReleaseDelay,
         configuration: FrameConnection.Configuration = FrameConnection.Configuration(),
         turnTimings: AgentTurnTimings = AgentTurnTimings(),
-        liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil
+        liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil,
+        listInventory: (any WorktreeInventory)? = nil
     ) {
         self.identity = identity
         notices = NoticeBook(folder: keepsNotices ? storage.folder : nil, log: platform.log)
@@ -163,7 +166,7 @@ package actor HostEngine {
         let (listNews, toldNews) = AsyncStream.makeStream(of: WorkspaceLists.News.self)
         let (forgottenPanes, forgotten) = AsyncStream.makeStream(of: String.self)
         let lists = WorkspaceLists(
-            inventory: inventory,
+            inventory: listInventory ?? inventory,
             git: git,
             watcher: platform.watcher,
             agents: agents,

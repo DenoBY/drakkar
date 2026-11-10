@@ -20,6 +20,7 @@ extension LocalHost {
     ///   - turnTimings: How long the host waits, and how often it checks, for the turns of its agents.
     ///   - serverProbe: Tells which background shells of an agent serve in place of this Mac's check.
     ///   - liveSessions: The agents' session registry in place of the one of a Claude Code folder with no sessions.
+    ///   - listInventory: Reads the projects' lists of workspaces in place of the disk, such as a fake repository's.
     /// - Returns: The host, for an ``AppStore`` or a ``MachineStore``.
     static func inProcess(
         processes: any ProcessRunner = SystemProcessRunner(),
@@ -29,7 +30,8 @@ extension LocalHost {
         terminals: (any HostTerminals)? = nil,
         turnTimings: AgentTurnTimings = AgentTurnTimings(),
         serverProbe: (any ServerProbe)? = nil,
-        liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil
+        liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil,
+        listInventory: (any WorktreeInventory)? = nil
     ) -> LocalHost {
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test")
         let darwin = DarwinPlatform(processes: processes, trash: trash)
@@ -52,7 +54,8 @@ extension LocalHost {
             ),
             agents: AgentAdapters.registry,
             turnTimings: turnTimings,
-            liveSessions: liveSessions
+            liveSessions: liveSessions,
+            listInventory: listInventory
         )
         hooks?.engine.withLock { $0 = engine }
         return LocalHost(

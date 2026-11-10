@@ -96,6 +96,59 @@ struct WorkspaceWorkToldTests {
         )
     }
 
+    @Test("This Mac's host counts the workspace that holds an agent as the window does, from the fake repository")
+    func hostCountsAsTheWindow() async throws {
+        let harness = Harness()
+        let project = await harness.open()
+        let creator = try #require(project.newTab(.claude).agentPane)
+        #expect(await eventually { creator.command != nil })
+        harness.store.handle(
+            ClaudeHookEvent(name: .sessionStart, sessionID: creator.hookSession, agentID: creator.agentID)
+        )
+        harness.store.handle(
+            ClaudeHookEvent(
+                name: .userPromptSubmit,
+                sessionID: creator.hookSession,
+                agentID: creator.agentID,
+                source: "user"
+            )
+        )
+        let earlier = Set(project.workspaces.map(\.path))
+        let result = await AgentWorkspaceBroker(app: harness.store).call(
+            tool: DrakkarMCPTools.createWorkspaces,
+            arguments: ["tasks": [["task": "Build the form", "name": "form", "type": "feature"]]],
+            agentID: creator.agentID
+        )
+        #expect(!result.isError, "\(result.text)")
+        let workspace = try #require(project.workspaces.first { !earlier.contains($0.path) })
+        let child = try #require(project.tabs(for: workspace).first?.agentPane)
+        #expect(await eventually { child.command != nil })
+        harness.store.handle(
+            ClaudeHookEvent(
+                name: .userPromptSubmit,
+                sessionID: child.hookSession,
+                agentID: child.agentID,
+                source: "user"
+            )
+        )
+        harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: creator.hookSession, agentID: creator.agentID))
+        let engine = try #require(harness.hooks.engine.withLock { $0 })
+        #expect(await eventually { creator.holdingWorkspaces == 1 })
+        #expect(await eventually { await engine.turn(ofAgent: creator.agentID)?.hold.workspaces == 1 })
+        #expect(await engine.turn(ofAgent: creator.agentID)?.hold.names == creator.holdingNames)
+        harness.store.handle(
+            ClaudeHookEvent(
+                name: .stop,
+                sessionID: child.hookSession,
+                agentID: child.agentID,
+                lastAssistantMessage: "Built."
+            )
+        )
+        #expect(await eventually { creator.holdingWorkspaces == 0 })
+        #expect(await eventually { await engine.turn(ofAgent: creator.agentID)?.hold.workspaces == 0 })
+        #expect(await engine.turn(ofAgent: creator.agentID)?.displayStatus == creator.displayStatus)
+    }
+
     @Test("The Always rules of an open project's flow are told for its agents' sessions")
     func flowRules() async throws {
         let log = HostCallLog()

@@ -145,11 +145,14 @@ actor WorkspaceLists {
         projects[Self.key(project)]?.layout
     }
 
-    /// The list of `project`: the last one while it is followed, else read now, without following it; `nil` for a
-    /// project never laid out or whose list cannot be read.
+    /// The list of `project`: the last one while its folders are watched, else read now, without following it; `nil`
+    /// for a project never laid out or whose list cannot be read.
+    ///
+    /// A list nobody watches, as on a machine that cannot or for a repository whose common dir git could not tell, is
+    /// read again: no change would ever reach the last one.
     func current(of project: URL) async -> Inventory? {
         guard let known = projects[Self.key(project)] else { return nil }
-        if let listed = known.listed { return listed }
+        if let listed = known.listed, !known.watches.isEmpty { return listed }
         return try? await inventory.inventory(
             of: known.url,
             legacyFolder: known.layout.legacyFolder,

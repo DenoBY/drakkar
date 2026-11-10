@@ -661,6 +661,50 @@ final class FakeInventory: WorktreeInventory, Sendable {
     }
 }
 
+/// The fake repository's inventory as this Mac's host lists it: each workspace a creation made carries the marker it
+/// would have on the disk, with who made it and the agent that asked, which the host counts what holds its agents by.
+final class MarkedInventory: WorktreeInventory, Sendable {
+    let base: FakeInventory
+
+    init(_ base: FakeInventory) {
+        self.base = base
+    }
+
+    func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
+        var listed = try await base.inventory(of: repository, legacyFolder: legacyFolder, drakkarRoot: drakkarRoot)
+        let made = base.worktrees.createdOptions.withLock { $0 }
+        let requesters = base.worktrees.requesters.withLock { $0 }
+        for index in listed.entries.indices where [.workspace, .legacyWorkspace].contains(listed.entries[index].kind) {
+            let worktree = listed.entries[index].worktree
+            let name = worktree.path.lastPathComponent
+            guard let options = made.last(where: { ($0.name ?? "ws-1") == name }) else { continue }
+            let requester = requesters.first { $0.key.standardizedFileURL == worktree.path.standardizedFileURL }?.value
+            listed.entries[index].marker = DrakkarWorktreeMarker(
+                id: UUID(),
+                projectRoot: repository.path(percentEncoded: false),
+                name: name,
+                branch: worktree.branch ?? name,
+                base: options.base,
+                task: options.task,
+                createdBy: options.createdBy,
+                sessionID: requester?.sessionID ?? options.sessionID,
+                paneID: requester?.paneID ?? options.paneID
+            )
+        }
+        return listed
+    }
+
+    func workspaces(of project: URL, layout: WorktreeLayout) async throws -> Inventory {
+        try await inventory(of: project, legacyFolder: layout.legacyFolder, drakkarRoot: layout.root)
+    }
+
+    func unfollow(_ project: URL) async {}
+
+    func forgetEntry(gitdir: URL) async throws {
+        try await base.forgetEntry(gitdir: gitdir)
+    }
+}
+
 /// Holds the next call of a fake, after it has read its answer, until the test releases it.
 final class FakeHold: Sendable {
     private enum State {
@@ -1077,22 +1121,24 @@ struct Harness {
         turns.now = { clock.date }
         turns.instant = { probeClock.now }
         let registry = registry
-        let host = LocalHost.inProcess(
-            hooks: hooks,
-            terminals: terminals,
-            turnTimings: turns,
-            serverProbe: probe ?? serverProbe,
-            liveSessions: { registry.updates() }
-        )
-        thisMac =
-            transport.map { wrap in
-                LocalHost(hostId: host.hostId, build: host.build) { wrap(await host.connect()) }
-            } ?? host
         self.root = root ?? URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
         files.add(self.root, .folder)
         git = FakeGit(root: self.root, repository: repository)
         worktrees = FakeWorktrees(git: git)
         inventory = FakeInventory(worktrees: worktrees, entries: entries)
+        let host = LocalHost.inProcess(
+            hooks: hooks,
+            terminals: terminals,
+            turnTimings: turns,
+            serverProbe: probe ?? serverProbe,
+            liveSessions: { registry.updates() },
+            // The host's lists are the fake repository's too, with the markers its creations wrote.
+            listInventory: MarkedInventory(inventory)
+        )
+        thisMac =
+            transport.map { wrap in
+                LocalHost(hostId: host.hostId, build: host.build) { wrap(await host.connect()) }
+            } ?? host
         let files = files
         store = AppStore(
             services: StoreServices(
@@ -1146,8 +1192,10 @@ struct Harness {
         store.automations.tickEvery = nil
     }
 
-    /// Starts the store and opens the project folder.
+    /// Starts the store and opens the project folder, which this Mac's host lists from the fake repository.
     func open() async -> ProjectStore {
+        let layout = try? await worktrees.layout(for: root, settings: Settings())
+        if let layout, let engine = hooks.engine.withLock({ $0 }) { await engine.layOut(root, as: layout) }
         await store.start(launchDirectory: nil)
         return await store.open(root)
     }

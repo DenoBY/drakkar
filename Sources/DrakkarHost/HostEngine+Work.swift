@@ -219,6 +219,12 @@ extension HostEngine {
         return children
     }
 
+    /// Keeps where the workspaces of `project` live, as a client's `workspace.layout` does, for an engine made with a
+    /// `listInventory` of its own, whose repositories its git cannot read.
+    package func layOut(_ project: URL, as layout: WorktreeLayout) async {
+        await lists.laidOut(project, as: layout)
+    }
+
     /// Follows the lists of `projects` and lets go of those no agent is placed in any more: a followed list is read
     /// again only when the project's worktrees change.
     private func follow(_ projects: [String: URL]) async {
