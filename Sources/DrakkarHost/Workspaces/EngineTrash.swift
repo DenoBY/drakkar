@@ -17,18 +17,18 @@ actor EngineTrash {
     /// How long a teardown at the purge may run before it is stopped and kept as failed.
     static let teardownLimit = Duration.seconds(600)
 
-    private let maker: DiskWorkspaceMaker
+    private let remover: any WorkspaceRemover
     private let undo: Duration
     /// Gets each purge: what it did and the Deletes whose Undo is over.
     private let told: @Sendable (TrashPurge) async -> Void
     private var batches: [UUID: Task<Void, Never>] = [:]
 
     init(
-        maker: DiskWorkspaceMaker,
+        remover: any WorkspaceRemover,
         undo: Duration = EngineTrash.undoWindow,
         told: @escaping @Sendable (TrashPurge) async -> Void
     ) {
-        self.maker = maker
+        self.remover = remover
         self.undo = undo
         self.told = told
     }
@@ -50,7 +50,7 @@ actor EngineTrash {
     }
 
     private func purge(_ records: [TrashedWorktree], batch: UUID) async {
-        let result = await maker.purge(records, teardown: .run(limit: Self.teardownLimit))
+        let result = await remover.purge(records, teardown: .run(limit: Self.teardownLimit))
         batches[batch] = nil
         await told(TrashPurge(batches: [batch], result: result))
     }

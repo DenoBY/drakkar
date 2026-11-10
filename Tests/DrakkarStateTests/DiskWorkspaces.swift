@@ -194,9 +194,16 @@ final class DiskWorkspaces {
                 hooks: played,
                 turnTimings: turns,
                 liveSessions: registry,
-                watchesFolders: hostWatchesFolders
+                watchesFolders: hostWatchesFolders,
+                deleteParts: Self.deleteParts(removals, occupancy, leftBehind)
             )
-            : .inProcess(hooks: played, turnTimings: turns, liveSessions: registry, watchesFolders: hostWatchesFolders)
+            : .inProcess(
+                hooks: played,
+                turnTimings: turns,
+                liveSessions: registry,
+                watchesFolders: hostWatchesFolders,
+                deleteParts: Self.deleteParts(removals, occupancy, leftBehind)
+            )
         let thisMac =
             transport.map { wrap in
                 LocalHost(hostId: host.hostId, build: host.build) { wrap(await host.connect()) }
@@ -298,17 +305,33 @@ final class DiskWorkspaces {
         runner: any ProcessRunner,
         home: URL
     ) -> RemovalSpy {
-        RemovalSpy(
+        let disk = DiskWorkspaceMaker(
+            platform: DarwinPlatform(processes: runner, shell: "/bin/sh"),
+            agents: AgentAdapters.registry,
+            ports: ports,
+            trash: WorktreeTrash(move: mover)
+        )
+        return RemovalSpy(
             GitWorktreeManager(
                 git: CLIGitClient(runner: runner),
                 workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
-                runner: runner,
-                shell: "/bin/sh",
-                home: home,
-                trash: WorktreeTrash(move: mover),
-                ports: ports
-            )
+                maker: disk,
+                scripts: disk,
+                remover: disk,
+                home: home
+            ),
+            remover: disk
         )
+    }
+
+    /// What this Mac's host's own Deletes run on: the app's spies, so they remove, purge and stop processes as the
+    /// app's own removals do.
+    private static func deleteParts(
+        _ removals: RemovalSpy,
+        _ occupancy: OccupancySpy,
+        _ leftBehind: LeftBehindSpy
+    ) -> DeleteParts {
+        DeleteParts(remover: removals, occupancy: occupancy, leftBehind: leftBehind)
     }
 
     private static func reviewCenter(edits: PullRequestEdits) -> ReviewCenter {
@@ -343,8 +366,19 @@ final class DiskWorkspaces {
         }
         let thisMac: LocalHost =
             gitThroughHost
-            ? .inProcess(processes: serviceRunner, hooks: played, turnTimings: turns, liveSessions: registry)
-            : .inProcess(hooks: played, turnTimings: turns, liveSessions: registry)
+            ? .inProcess(
+                processes: serviceRunner,
+                hooks: played,
+                turnTimings: turns,
+                liveSessions: registry,
+                deleteParts: Self.deleteParts(removals, occupancy, leftBehind)
+            )
+            : .inProcess(
+                hooks: played,
+                turnTimings: turns,
+                liveSessions: registry,
+                deleteParts: Self.deleteParts(removals, occupancy, leftBehind)
+            )
         app = AppStore(
             services: Self.services(
                 base: base,

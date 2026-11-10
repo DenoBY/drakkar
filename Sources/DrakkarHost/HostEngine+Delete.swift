@@ -7,6 +7,27 @@ import DrakkarProtocol
     import Foundation
 #endif
 
+/// What an engine's own Deletes run on in place of its parts, `nil` for its own: a test's spies over the same disk, so
+/// a Delete the engine runs removes, purges and stops processes as the test's other removals do.
+package struct DeleteParts: Sendable {
+    /// Removes the workspaces and purges the trash in place of the engine's maker.
+    package var remover: (any WorkspaceRemover)?
+    /// Tells what keeps the worktrees busy in place of the machine's processes.
+    package var occupancy: (any WorktreeOccupancy)?
+    /// Finds and stops what agents left running in place of the machine's processes.
+    package var leftBehind: (any LeftBehindProcesses)?
+
+    package init(
+        remover: (any WorkspaceRemover)? = nil,
+        occupancy: (any WorktreeOccupancy)? = nil,
+        leftBehind: (any LeftBehindProcesses)? = nil
+    ) {
+        self.remover = remover
+        self.occupancy = occupancy
+        self.leftBehind = leftBehind
+    }
+}
+
 /// What the engine keeps of the Deletes its agents defer to the end of their turns.
 struct EngineDeletes {
     /// The Delete each agent deferred, by its pane.
@@ -97,12 +118,12 @@ extension HostEngine {
             return
         }
         let request = deferred.request
-        let outcome = await deleter.run(deferred, agents: deleteAgents) { folders, batch in
+        let ran = await deleter.run(deferred, agents: deleteAgents) { folders, batch in
             if let kept = await self.askToRetire(request, folders: folders, batch: batch) { return kept }
             // Re-check after await: a dialog may have opened about it while the clients answered.
             return await self.dialog(at: key).map { "It is open in Review's \($0) dialog." }
         }
-        tellEnd(of: deferred, outcome)
+        tellEnd(of: deferred, ran.outcome, carried: ran.carried)
     }
 
     /// Asks the clients that follow the topic `workspaces` to retire the tabs of `folders` before they go, and waits
@@ -177,8 +198,8 @@ extension HostEngine {
         ask.answered.resume(returning: ask.kept ?? (ask.waiting.isEmpty ? nil : unanswered))
     }
 
-    /// Tells the clients how a deferred Delete ended.
-    private func tellEnd(of deferred: DeferredDelete, _ outcome: DeleteEnded.Outcome) {
+    /// Tells the clients how a deferred Delete ended, and what it carried of the workspace's agent files.
+    private func tellEnd(of deferred: DeferredDelete, _ outcome: DeleteEnded.Outcome, carried: AgentFilesCarry? = nil) {
         let request = deferred.request
         var folders: [URL] = []
         if case .removed(let result, _) = outcome {
@@ -195,7 +216,10 @@ extension HostEngine {
             name: request.told.name,
             caller: request.caller,
             folders: folders,
-            outcome: outcome
+            outcome: outcome,
+            carried: carried.map {
+                CarriedAgentFiles(carry: $0, baseName: request.told.agentFilesBaseName ?? request.told.target)
+            }
         )
         publish(DeleteNews.ended(ended), about: request.workspace)
     }

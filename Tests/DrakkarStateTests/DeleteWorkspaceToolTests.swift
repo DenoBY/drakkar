@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Testing
@@ -29,11 +30,19 @@ struct DeleteWorkspaceToolTests {
         var review: ReviewStore { disk.center.store(for: project) }
     }
 
+    /// A synced agent file the main checkout keeps out of git.
+    private static let skill = ".claude/skills/build/SKILL.md"
+
     /// A repository opened with one workspace; `commit` gives it a commit of its own, `merged` merges that
-    /// into main from a terminal.
-    private func fixture(commit: Bool = false, merged: Bool = false) async throws -> Fixture {
+    /// into main from a terminal; `agentFiles` keeps ``skill`` out of git, so the workspace syncs it.
+    private func fixture(commit: Bool = false, merged: Bool = false, agentFiles: Bool = false) async throws -> Fixture {
         let disk = try await DiskWorkspaces()
         let repo = disk.repo()
+        if agentFiles {
+            try disk.write(".gitignore", ".claude/\n", in: repo)
+            try await disk.commitAll("ignore", in: repo)
+            try disk.write(Self.skill, "one\n", in: repo)
+        }
         await disk.app.start(launchDirectory: nil)
         // The launcher holds the token agents carry.
         _ = await disk.app.launcher?.value
@@ -140,6 +149,65 @@ struct DeleteWorkspaceToolTests {
         #expect(pane.retirement?.title == "\(fixture.workspace.name) deleted")
         #expect(pane.statusWord == "deleted")
         #expect(fixture.review.notice == nil)
+    }
+
+    @Test("Its own workspace merged during the turn carries its synced files as it goes, with their notice")
+    func ownCarriesAfterTurn() async throws {
+        let fixture = try await fixture(agentFiles: true)
+        let (disk, project, workspace) = (fixture.disk, fixture.project, fixture.workspace)
+        let app = disk.app
+        app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: fixture.ownAgent))
+        let result = await delete(fixture, [:], by: fixture.ownAgent)
+        #expect(!result.isError, "\(result.text)")
+        #expect(project.agentFilesCarry == nil)
+        // The agent edits the skill and commits its work, which goes into main from a terminal before the turn ends.
+        try disk.write(Self.skill, "one\ntwo\n", in: workspace.path)
+        try disk.write("work.txt", "work\n", in: workspace.path)
+        try await disk.commitAll("work", in: workspace.path)
+        let branch = try #require(workspace.branch)
+        try await disk.git("merge", "--no-ff", "--quiet", "-m", "Merge work", branch, in: disk.repo())
+
+        app.handle(ClaudeHookEvent(name: .stop, sessionID: "ws", agentID: fixture.ownAgent))
+        #expect(await eventually { !disk.exists(workspace.path) })
+        #expect(await eventually { project.agentFilesCarry != nil })
+        let notice = try #require(project.agentFilesCarry)
+        #expect(notice.carry.carried == [AgentFileChange(path: Self.skill, kind: .modified)])
+        #expect(notice.copyName == workspace.name)
+        #expect(notice.baseName == project.mainName)
+        #expect(!notice.byUser)
+        #expect(
+            (try? String(contentsOf: disk.repo().appending(path: Self.skill), encoding: .utf8)) == "one\ntwo\n"
+        )
+    }
+
+    @Test("What the host's Delete carried of its synced files is announced as the window's own carry, kept or gone")
+    func hostCarryAnnounced() async throws {
+        let fixture = try await fixture(agentFiles: true)
+        let change = AgentFileChange(path: Self.skill, kind: .modified)
+        await fixture.disk.app.take(
+            DeleteEnded(
+                project: fixture.repo,
+                workspace: fixture.workspace.path,
+                name: fixture.workspace.name,
+                caller: fixture.ownAgent,
+                folders: [],
+                outcome: .kept(DeleteRefusal(reason: "An agent in it is working.")),
+                carried: CarriedAgentFiles(
+                    carry: AgentFilesCarry(direction: .toBase, carried: [change]),
+                    baseName: fixture.project.mainName
+                )
+            )
+        )
+        let notice = try #require(fixture.project.agentFilesCarry)
+        #expect(notice.copy == fixture.workspace.path)
+        #expect(notice.copyName == fixture.workspace.name)
+        #expect(notice.baseName == fixture.project.mainName)
+        #expect(notice.carry.carried == [change])
+        #expect(!notice.byUser && notice.isWorkspace)
+        #expect(
+            fixture.review.notice
+                == .failure(title: "\(fixture.name) not deleted", detail: "An agent in it is working.")
+        )
     }
 
     @Test("Its own workspace that got a commit before the turn ended stays, with a notice naming no merge")

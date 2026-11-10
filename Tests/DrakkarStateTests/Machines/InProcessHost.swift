@@ -23,6 +23,7 @@ extension LocalHost {
     ///   - listInventory: Reads the projects' lists of workspaces in place of the disk, such as a fake repository's.
     ///   - watchesFolders: Whether the engine watches folders, the projects' lists of workspaces among them, with
     ///     FSEvents; without, it reads a list again on each look, and tells the app of no change it did not look for.
+    ///   - deleteParts: What the engine's own Deletes remove with and check processes with, such as the app's spies.
     /// - Returns: The host, for an ``AppStore`` or a ``MachineStore``.
     static func inProcess(
         processes: any ProcessRunner = SystemProcessRunner(),
@@ -34,7 +35,8 @@ extension LocalHost {
         serverProbe: (any ServerProbe)? = nil,
         liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil,
         listInventory: (any WorktreeInventory)? = nil,
-        watchesFolders: Bool = true
+        watchesFolders: Bool = true,
+        deleteParts: DeleteParts = DeleteParts()
     ) -> LocalHost {
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test")
         let darwin = DarwinPlatform(processes: processes, trash: trash)
@@ -59,7 +61,8 @@ extension LocalHost {
             agents: AgentAdapters.registry,
             turnTimings: turnTimings,
             liveSessions: liveSessions,
-            listInventory: listInventory
+            listInventory: listInventory,
+            deleteParts: deleteParts
         )
         hooks?.engine.withLock { $0 = engine }
         return LocalHost(

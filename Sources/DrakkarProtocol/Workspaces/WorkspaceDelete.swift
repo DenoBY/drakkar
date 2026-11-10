@@ -191,14 +191,38 @@ package struct DeleteEnded: Codable, Hashable, Sendable {
     /// Every folder the Delete was to remove: those that stay get their retired agents back.
     package var folders: [URL]
     package var outcome: Outcome
+    /// What the Delete carried of the workspace's synced agent files to their base, which the client announces as a
+    /// carry of its own; `nil` when it carried none.
+    package var carried: CarriedAgentFiles?
 
-    package init(project: URL, workspace: URL, name: String, caller: String, folders: [URL], outcome: Outcome) {
+    package init(
+        project: URL,
+        workspace: URL,
+        name: String,
+        caller: String,
+        folders: [URL],
+        outcome: Outcome,
+        carried: CarriedAgentFiles? = nil
+    ) {
         self.project = project
         self.workspace = workspace
         self.name = name
         self.caller = caller
         self.folders = folders
         self.outcome = outcome
+        self.carried = carried
+    }
+}
+
+/// What a host's Delete carried of a workspace's synced agent files to their base.
+package struct CarriedAgentFiles: Codable, Hashable, Sendable {
+    package var carry: AgentFilesCarry
+    /// The base's name in notices, as the client told it (``DeleteTold/agentFilesBaseName``).
+    package var baseName: String
+
+    package init(carry: AgentFilesCarry, baseName: String) {
+        self.carry = carry
+        self.baseName = baseName
     }
 }
 

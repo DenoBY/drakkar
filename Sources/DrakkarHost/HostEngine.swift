@@ -114,6 +114,8 @@ package actor HostEngine {
     ///     the registry in `claude`.
     ///   - listInventory: Reads the projects' lists of workspaces in place of the disk, such as a client's fake
     ///     repository in a test, whose projects ``layOut(_:as:)`` gives; `nil` reads the disk.
+    ///   - deleteParts: What the engine's own Deletes remove with and check processes with, in place of its own, such
+    ///     as a test's spies over the same disk.
     package init(
         identity: Identity,
         platform: any HostPlatform,
@@ -132,7 +134,8 @@ package actor HostEngine {
         configuration: FrameConnection.Configuration = FrameConnection.Configuration(),
         turnTimings: AgentTurnTimings = AgentTurnTimings(),
         liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil,
-        listInventory: (any WorktreeInventory)? = nil
+        listInventory: (any WorktreeInventory)? = nil,
+        deleteParts: DeleteParts = DeleteParts()
     ) {
         self.identity = identity
         notices = NoticeBook(folder: keepsNotices ? storage.folder : nil, log: platform.log)
@@ -221,15 +224,17 @@ package actor HostEngine {
         let workspaceSettings = WorkspaceSettingsDisk(log: platform.log, git: git)
         let agentFiles = AgentFilesSync(platform: platform, agents: agents)
         let processes = MachineProcesses(table: platform.processTable, probes: probes)
+        let remover = deleteParts.remover ?? maker
         deleter = WorkspaceDeleter(
             git: git,
             inventory: inventory,
-            processes: processes,
-            maker: maker,
+            occupancy: deleteParts.occupancy ?? processes,
+            leftBehind: deleteParts.leftBehind ?? processes,
+            remover: remover,
             agentFiles: agentFiles,
             settings: workspaceSettings,
             agents: agents,
-            trash: EngineTrash(maker: maker) { purge in await (try? deleteSource.engine())?.trashPurged(purge) }
+            trash: EngineTrash(remover: remover) { purge in await (try? deleteSource.engine())?.trashPurged(purge) }
         )
         var services: [any CallService] = [
             GitService(git: git),

@@ -27,8 +27,9 @@ struct DeferredDelete: Sendable {
 struct WorkspaceDeleter: Sendable {
     let git: CLIGitClient
     let inventory: DiskWorktreeInventory
-    let processes: MachineProcesses
-    let maker: DiskWorkspaceMaker
+    let occupancy: any WorktreeOccupancy
+    let leftBehind: any LeftBehindProcesses
+    let remover: any WorkspaceRemover
     let agentFiles: AgentFilesSync
     let settings: WorkspaceSettingsDisk
     let agents: AgentRegistry
@@ -67,7 +68,9 @@ struct WorkspaceDeleter: Sendable {
     {
         let workspace = request.workspace
         let told = request.told
-        if let reason = await keeps(request, besides: request.caller, agents: agents) {
+        // The client carried them with its notice right before it asked.
+        var carried: AgentFilesCarry?
+        if let reason = await keeps(request, besides: request.caller, agents: agents, carried: &carried) {
             return .failure(DeleteRefusal(reason: reason))
         }
         let status: StatusSnapshot
@@ -114,17 +117,29 @@ struct WorkspaceDeleter: Sendable {
     ///   - agents: What the engine knows of the agents there.
     ///   - retire: Asks the clients to retire the tabs of the folders before they go; returns why one keeps the
     ///     workspace by what only it knows, `nil` once they retired.
-    /// - Returns: What the removal did, or why the workspace stays.
+    /// - Returns: What the removal did, or why the workspace stays, with what it carried of the workspace's agent files
+    ///   whether it ran or not.
     func run(
         _ deferred: DeferredDelete,
         agents: Agents,
+        retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> String?
+    ) async -> (outcome: DeleteEnded.Outcome, carried: AgentFilesCarry?) {
+        var carried: AgentFilesCarry?
+        let outcome = await runChecked(deferred, agents: agents, carried: &carried, retire: retire)
+        return (outcome, carried)
+    }
+
+    private func runChecked(
+        _ deferred: DeferredDelete,
+        agents: Agents,
+        carried: inout AgentFilesCarry?,
         retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> String?
     ) async -> DeleteEnded.Outcome {
         let request = deferred.request
         let told = request.told
         let keep = { (reason: String) in DeleteEnded.Outcome.kept(DeleteRefusal(reason: reason)) }
         // The agent's turn is over: it counts like any other agent there, should it work again.
-        if let reason = await keeps(request, besides: nil, agents: agents) { return keep(reason) }
+        if let reason = await keeps(request, besides: nil, agents: agents, carried: &carried) { return keep(reason) }
         let squash = deferred.squashed
         var mergedTip = squash ? deferred.tip : nil
         do {
@@ -156,7 +171,7 @@ struct WorkspaceDeleter: Sendable {
         case .success(let found): checked = found
         case .failure(let refusal): return .kept(refusal)
         }
-        return await execute(checked, of: deferred, agents: agents, retire: retire)
+        return await execute(checked, of: deferred, agents: agents, carried: &carried, retire: retire)
     }
 
     /// Runs the steps of a checked Delete: what agents left running there stops, the clients retire the tabs, the
@@ -165,6 +180,7 @@ struct WorkspaceDeleter: Sendable {
         _ checked: Checked,
         of deferred: DeferredDelete,
         agents: Agents,
+        carried: inout AgentFilesCarry?,
         retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> String?
     ) async -> DeleteEnded.Outcome {
         let request = deferred.request
@@ -181,16 +197,16 @@ struct WorkspaceDeleter: Sendable {
         if let kept = await retire(folders, batch) { return .kept(DeleteRefusal(reason: kept)) }
         // What a client keeps the workspace for was asked first: nothing is carried or stopped for a workspace that
         // stays. A merged workspace's agent files go to its base before the folder does.
-        _ = await syncAgentFiles(of: request.workspace, told: told)
+        _ = await syncAgentFiles(of: request.workspace, told: told, carried: &carried)
         // What agents left running there would run on in the trash.
         let left = Set(snapshot.leftBehind.map(\.pid))
         if !left.isEmpty, !told.agentTokens.isEmpty {
-            _ = await processes.stop(left, carrying: DrakkarEnvironment.token, oneOf: Set(told.agentTokens))
+            _ = await leftBehind.stop(left, carrying: DrakkarEnvironment.token, oneOf: Set(told.agentTokens))
         }
         let verifiedIn = snapshot.forcesVerifiedTip(checked.choice) ? told.target : nil
         var trash = TrashRequest(root: request.layout.root, batch: batch, mergedInto: verifiedIn)
         trash.workspaceName = told.toolName
-        let result = await maker.remove(
+        let result = await remover.remove(
             plan: checked.steps,
             in: request.project,
             preferences: told.preferences,
@@ -205,9 +221,14 @@ struct WorkspaceDeleter: Sendable {
 
     /// Why the workspace stays before anything is read of its removal: its agent files in conflict, unsent review
     /// notes, an agent other than `besides` at work there, uncommitted files.
-    private func keeps(_ request: WorkspaceDeleteRequest, besides: String?, agents: Agents) async -> String? {
+    private func keeps(
+        _ request: WorkspaceDeleteRequest,
+        besides: String?,
+        agents: Agents,
+        carried: inout AgentFilesCarry?
+    ) async -> String? {
         let told = request.told
-        let conflicts = await syncAgentFiles(of: request.workspace, told: told)
+        let conflicts = await syncAgentFiles(of: request.workspace, told: told, carried: &carried)
         if !conflicts.isEmpty {
             // SYNCED FILES in its Review shows the conflict and settles it.
             return "synced file conflict: \(conflicts.map(\.path).joined(separator: ", ")). Settle it in Review."
@@ -294,14 +315,14 @@ struct WorkspaceDeleter: Sendable {
         let told = request.told
         let settings = settings
         let agents = agents
-        let maker = maker
+        let remover = remover
         var reader = RemovalReader(
             root: request.project,
             inventory: inventory,
-            occupancy: processes,
-            leftBehind: processes,
+            occupancy: occupancy,
+            leftBehind: leftBehind,
             git: git,
-            rootLinks: { paths, folder, root in await maker.rootLinks(among: paths, in: folder, root: root) },
+            rootLinks: { paths, folder, root in await remover.rootLinks(among: paths, in: folder, root: root) },
             teardown: {
                 let files = await settings.files(of: request.project, copyListFiles: agents.copyListFiles)
                 return ProjectWorkspaceSettings.read(files, preferences: told.preferences, agents: agents).teardown
@@ -358,13 +379,17 @@ struct WorkspaceDeleter: Sendable {
         return lost
     }
 
-    /// Checks the workspace's agent files and carries them when its branch was merged; returns the conflicts left
-    /// open, none when its files are not synced or the check failed.
-    private func syncAgentFiles(of workspace: URL, told: DeleteTold) async -> [AgentFileConflict] {
+    /// Checks the workspace's agent files and carries them when its branch was merged, adding what it carried to
+    /// `carried`; returns the conflicts left open, none when its files are not synced or the check failed.
+    private func syncAgentFiles(of workspace: URL, told: DeleteTold, carried: inout AgentFilesCarry?) async
+        -> [AgentFileConflict]
+    {
         guard let base = told.agentFilesBase else { return [] }
         switch await agentFiles.check(workspace, base: base, mergedTip: told.mergedTip) {
         case .elsewhere(let conflicts), .unchanged(let conflicts): return conflicts
-        case .carried(let carry): return carry.conflicts
+        case .carried(let carry):
+            carried = carried.map { $0.followed(by: carry) } ?? carry
+            return carry.conflicts
         case .notSynced, .unreadRecord, .failed: return []
         }
     }

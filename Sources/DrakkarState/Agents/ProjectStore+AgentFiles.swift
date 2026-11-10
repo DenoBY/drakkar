@@ -387,6 +387,27 @@ extension ProjectStore {
         }
     }
 
+    /// Shows a carry of the agent files of the workspace at `folder` that this Mac's host made while it removed it, as
+    /// a carry the window makes after a merge is shown.
+    ///
+    /// - Parameters:
+    ///   - carry: What the carry did.
+    ///   - folder: The workspace, which may be gone by now.
+    ///   - name: Its name in notices.
+    ///   - baseName: The name of the checkout its files went to.
+    func showCarry(_ carry: AgentFilesCarry, of folder: URL, name: String, baseName: String) {
+        let copy = workspace(at: folder)
+        copy?.agentFileConflicts = carry.conflicts
+        guard !carry.isEmpty else { return }
+        agentFilesCarry = AgentFilesCarryNotice(
+            copy: copy?.path ?? folder,
+            copyName: name,
+            baseName: baseName,
+            carry: carry,
+            byUser: false
+        )
+    }
+
     private func show(_ carry: AgentFilesCarry, of copy: WorkspaceModel, base: AgentFilesBase, byUser: Bool) {
         copy.agentFileConflicts = carry.conflicts
         guard byUser || !carry.isEmpty else { return }

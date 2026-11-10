@@ -10,11 +10,21 @@ import Testing
 extension HostSuites.HostConformanceTests {
     /// A project with one workspace whose agent `own` works there, placed and launched by `client`, which asked to
     /// delete it: the host keeps the Delete for the end of the agent's turn.
-    private func ownDeleteAsked(on host: any HostUnderTest, with client: HostClient) async throws
-        -> (workspace: URL, fixture: GitFixture, layout: WorktreeLayout)
-    {
+    ///
+    /// With `agentFiles`, the main checkout keeps `.claude/` out of git with ``skill`` in it, which the workspace syncs
+    /// back to main.
+    private func ownDeleteAsked(
+        on host: any HostUnderTest,
+        with client: HostClient,
+        agentFiles: Bool = false
+    ) async throws -> (workspace: URL, fixture: GitFixture) {
         try await client.connect(over: try await host.connect())
         let fixture = try await repository(with: HostGitClient(client: client), on: host)
+        if agentFiles {
+            try await fixture.write([(".gitignore", ".claude/\n"), (Self.skill, "one\n")])
+            try await fixture.git("add", ".gitignore")
+            try await fixture.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "ignore")
+        }
         let maker = HostWorkspaceMaker(client: client)
         let layout = try await maker.layout(
             for: fixture.repository,
@@ -56,8 +66,10 @@ extension HostSuites.HostConformanceTests {
             target: "main",
             targetIsMainCheckout: true,
             mergedTip: nil,
-            agentFilesBase: nil,
-            agentFilesBaseName: nil,
+            // As a client tells it: by its real path, as git lists the main checkout.
+            agentFilesBase: agentFiles
+                ? AgentFilesBase(folder: fixture.repository.resolvingSymlinksInPath(), ref: "main") : nil,
+            agentFilesBaseName: agentFiles ? "main" : nil,
             preferences: preferences,
             branchChoice: .ifMerged
         )
@@ -71,7 +83,7 @@ extension HostSuites.HostConformanceTests {
             )
         )
         #expect(answer == .deferred(keptBranch: nil))
-        return (workspace, fixture, layout)
+        return (workspace, fixture)
     }
 
     /// Follows the topic `workspaces` through `client` from the moment the host has the subscription on.
@@ -104,7 +116,7 @@ extension HostSuites.HostConformanceTests {
     func ownWorkspaceGoesToTheTrashOnceItsAgentsTurnIsOverWithNoClient(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
             let client = client(of: host)
-            let (workspace, fixture, layout) = try await ownDeleteAsked(on: host, with: client)
+            let (workspace, fixture) = try await ownDeleteAsked(on: host, with: client)
             await client.disconnect()
             #expect(try await host.disk.size(of: workspace.appending(path: "README.md")) != nil)
             try await postHook(
@@ -119,7 +131,7 @@ extension HostSuites.HostConformanceTests {
             let again = self.client(of: host)
             try await again.connect(over: try await host.connect())
             let trashed = await HostWorkspaceMaker(client: again).trashedWorktrees(
-                root: layout.root,
+                root: fixture.root.appending(path: "workspaces", directoryHint: .isDirectory),
                 projects: [fixture.repository]
             )
             #expect(trashed.contains { $0.originalPath == workspace.path(percentEncoded: false) }, "\(trashed)")
@@ -131,7 +143,7 @@ extension HostSuites.HostConformanceTests {
     func aClientThatFollowsTheWorkspacesRetiresTheirTabsFirst(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
             let client = client(of: host)
-            let (workspace, fixture, _) = try await ownDeleteAsked(on: host, with: client)
+            let (workspace, fixture) = try await ownDeleteAsked(on: host, with: client)
             let deletes = HostWorkspaceDeletes(client: client)
             var news = try await following(through: client)
             try await postHook(
@@ -164,11 +176,71 @@ extension HostSuites.HostConformanceTests {
         }
     }
 
+    /// A synced agent file of the main checkout.
+    private static let skill = ".claude/skills/build/SKILL.md"
+
+    /// Runs `body` with a fresh host whose workspaces sync Claude's agent files, as a server's host and the app's do.
+    private func withSyncingHost(_ kind: HostKind, _ body: (any HostUnderTest) async throws -> Void) async throws {
+        guard kind == .inProcess else { return try await kind.withFreshHost { host, _ in try await body(host) } }
+        try await body(InProcessHost(agents: AgentRegistry([ClaudeAgent.profile])))
+    }
+
+    @Test(arguments: HostKind.allCases)
+    func theAgentFilesItCarriesAsItGoesAreTold(kind: HostKind) async throws {
+        try await withSyncingHost(kind) { host in
+            let client = client(of: host)
+            let (workspace, fixture) = try await ownDeleteAsked(on: host, with: client, agentFiles: true)
+            let deletes = HostWorkspaceDeletes(client: client)
+            var news = try await following(through: client)
+            // The agent edits the skill and commits its work, which goes into main before the turn ends.
+            try await host.disk.write([
+                (file: workspace.appending(path: Self.skill), data: Data("one\ntwo\n".utf8)),
+                (file: workspace.appending(path: "work.txt"), data: Data("work\n".utf8)),
+            ])
+            _ = try await host.disk.run(["git", "add", "work.txt"], in: workspace)
+            _ = try await host.disk.run(
+                ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "work"],
+                in: workspace
+            )
+            let branch = try await host.disk.run(["git", "branch", "--show-current"], in: workspace).output
+                .trimming(.whitespacesAndNewlines)
+            let identity = ["-c", "user.name=t", "-c", "user.email=t@t"]
+            _ = try await host.disk.run(
+                ["git"] + identity + ["merge", "--no-ff", "-qm", "Merge work", branch],
+                in: fixture.repository
+            )
+            try await postHook(
+                "Stop",
+                agent: "own",
+                session: Self.firstSession,
+                #","last_assistant_message":"Done.""#,
+                to: host
+            )
+            guard case .retiring(let retiring)? = try await Self.nextDelete(&news) else {
+                Issue.record("expected the ask before the folders go")
+                return
+            }
+            await deletes.retired(DeleteRetiredParams(id: retiring.id, kept: nil))
+            guard case .ended(let ended)? = try await Self.nextDelete(&news),
+                case .removed = ended.outcome
+            else {
+                Issue.record("expected the removal")
+                return
+            }
+            #expect(ended.carried?.carry.carried == [AgentFileChange(path: Self.skill, kind: .modified)])
+            #expect(ended.carried?.baseName == "main")
+            #expect(
+                try await host.disk.read(fixture.repository.appending(path: Self.skill)) == Data("one\ntwo\n".utf8)
+            )
+            await client.disconnect()
+        }
+    }
+
     @Test(arguments: HostKind.allCases)
     func whatOnlyTheClientKnowsKeepsTheWorkspace(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
             let client = client(of: host)
-            let (workspace, fixture, _) = try await ownDeleteAsked(on: host, with: client)
+            let (workspace, fixture) = try await ownDeleteAsked(on: host, with: client)
             let deletes = HostWorkspaceDeletes(client: client)
             var news = try await following(through: client)
             try await postHook(
@@ -200,7 +272,7 @@ extension HostSuites.HostConformanceTests {
     func theUsersPromptDropsTheDeleteAndACommitSinceKeepsIt(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
             let client = client(of: host)
-            let (workspace, fixture, _) = try await ownDeleteAsked(on: host, with: client)
+            let (workspace, fixture) = try await ownDeleteAsked(on: host, with: client)
             let deletes = HostWorkspaceDeletes(client: client)
             var news = try await following(through: client)
             // The user's prompt ends the turn otherwise: the Delete waits no more.

@@ -114,7 +114,7 @@ extension AppStore {
 
     /// Shows how a Delete the host ran at the end of an agent's turn ended, as the window's own did: a plain success
     /// says nothing, the strip under the agent's last answer says it.
-    private func take(_ ended: DeleteEnded) async {
+    func take(_ ended: DeleteEnded) async {
         guard let project = projectOrMember(at: ended.project), let review = project.review else { return }
         let asked = review.deferredInHost.removeValue(forKey: ended.caller)
         if let retired = asked?.retired {
@@ -122,6 +122,10 @@ extension AppStore {
             project.removingWorktrees.subtract(retired.folders.map(PathKey.normalized))
         }
         let workspace = project.workspace(at: ended.workspace)
+        // Carried before the folder went or the workspace stayed, as the window's own Delete carried with its notice.
+        if let carried = ended.carried {
+            project.showCarry(carried.carry, of: ended.workspace, name: ended.name, baseName: carried.baseName)
+        }
         switch ended.outcome {
         case .kept(let refusal):
             // Kept after its tabs retired: its agents are stopped agents there again.

@@ -286,6 +286,16 @@ package struct AgentFilesCarry: Sendable, Hashable, Codable {
 
     /// True when the carry wrote nothing and left nothing new open.
     package var isEmpty: Bool { carried.isEmpty && conflicts.isEmpty }
+
+    /// This carry and `next`, made after it, as one: what both wrote, and the files `next` left open.
+    package func followed(by next: AgentFilesCarry) -> AgentFilesCarry {
+        AgentFilesCarry(
+            direction: next.direction,
+            carried: carried + next.carried,
+            merged: merged + next.merged,
+            conflicts: next.conflicts
+        )
+    }
 }
 
 /// An agent file or folder one side could not read; a carry leaves it alone on every side.
