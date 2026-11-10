@@ -24,6 +24,7 @@ extension LocalHost {
     ///   - watchesFolders: Whether the engine watches folders, the projects' lists of workspaces among them, with
     ///     FSEvents; without, it reads a list again on each look, and tells the app of no change it did not look for.
     ///   - deleteParts: What the engine's own Deletes remove with and check processes with, such as the app's spies.
+    ///   - flowCommands: Runs the commands of the flows' checks in place of `processes`.
     /// - Returns: The host, for an ``AppStore`` or a ``MachineStore``.
     static func inProcess(
         processes: any ProcessRunner = SystemProcessRunner(),
@@ -36,7 +37,8 @@ extension LocalHost {
         liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil,
         listInventory: (any WorktreeInventory)? = nil,
         watchesFolders: Bool = true,
-        deleteParts: DeleteParts = DeleteParts()
+        deleteParts: DeleteParts = DeleteParts(),
+        flowCommands: (any ProcessRunner)? = nil
     ) -> LocalHost {
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test")
         let darwin = DarwinPlatform(processes: processes, trash: trash)
@@ -59,6 +61,7 @@ extension LocalHost {
                 root: FileManager.default.temporaryDirectory.appending(path: "no-claude-\(UUID().uuidString)")
             ),
             agents: AgentAdapters.registry,
+            flowCommands: flowCommands,
             turnTimings: turnTimings,
             liveSessions: liveSessions,
             listInventory: listInventory,
@@ -173,6 +176,20 @@ final class EngineHookRelay: HookReceiver, Sendable {
             return nil
         }
         return WorkspaceReportAnswer(text: answer.text, settle: answer.settle)
+    }
+
+    /// Runs the check of the flow line a hook posted to `/flow`, as the app's hook server has the engine do.
+    func flowCheck(_ request: FlowCheckRequest) async -> Data? {
+        guard let engine = engine.withLock({ $0 }) else { return nil }
+        return await engine.flowCheckReply(
+            HookRequest(
+                route: .flow,
+                agent: request.agent,
+                agentID: request.agentID,
+                body: [UInt8](request.body),
+                flow: FlowCheckCall(line: request.line, check: request.check, limit: nil)
+            )
+        )
     }
 
     /// Hands the engine what a test played straight into its store in place of an agent's hooks: its turns follow it

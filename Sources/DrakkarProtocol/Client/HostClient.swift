@@ -82,6 +82,8 @@ package actor HostClient {
     private let stateContinuation: AsyncStream<State>.Continuation
     /// Uploads that wait for the handshake of a client still connecting.
     private var handshakeWaiters: [CheckedContinuation<Void, Never>] = []
+    /// The callers of ``connections()``, told of each handshake with a host of the client's build.
+    private var connectionFollowers: [UUID: AsyncStream<Void>.Continuation] = [:]
 
     /// Who the client is to its host: the events of a change it made name it.
     package nonisolated var clientInfo: ClientInfo { identity.client }
@@ -119,6 +121,7 @@ package actor HostClient {
         expiry?.cancel()
         stateContinuation.finish()
         for subscription in subscriptions.values { subscription.continuation.finish() }
+        for follower in connectionFollowers.values { follower.finish() }
     }
 
     // MARK: - Connection
@@ -701,6 +704,28 @@ package actor HostClient {
             handshakeWaiters = []
             for waiter in waiters { waiter.resume() }
         }
+        if case .connected(_, .compatible) = state {
+            for follower in connectionFollowers.values { follower.yield() }
+        }
+    }
+
+    /// Yields now when the client is connected to a host of its build, and after each handshake with one from then on.
+    ///
+    /// For a caller that brings the host up to date whenever it is back, such as with the Mac's flows; ending the
+    /// sequence stops it. Any number of callers may follow.
+    package func connections() -> AsyncStream<Void> {
+        let id = UUID()
+        let (stream, continuation) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        connectionFollowers[id] = continuation
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.stopFollowingConnections(id) }
+        }
+        if case .connected(_, .compatible) = state { continuation.yield() }
+        return stream
+    }
+
+    private func stopFollowingConnections(_ id: UUID) {
+        connectionFollowers[id] = nil
     }
 
     // MARK: - Events

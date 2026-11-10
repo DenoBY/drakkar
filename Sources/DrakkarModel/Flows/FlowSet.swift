@@ -8,7 +8,7 @@
 ///
 /// A line joins a set with `set: <id>` in its header; a "when the role finishes" line has no `set`
 /// of its own and is in the set of its role.
-package struct FlowSet: Sendable, Hashable, Identifiable {
+package struct FlowSet: Sendable, Hashable, Identifiable, Codable {
     /// A ``FlowSlug`` lines name the set by; renaming the set keeps it.
     package var id: String
     package var name: String

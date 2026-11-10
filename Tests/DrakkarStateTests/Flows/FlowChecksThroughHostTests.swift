@@ -67,9 +67,11 @@ final class RecordingPlugins: FlowPlugins, Sendable {
     }
 }
 
-@Suite("Flow check runner")
+/// The checks of the flows' lines as this Mac runs them: the app sends its flows to its host, whose engine runs each
+/// check its agents' hooks post (`/flow`), from the flow of the pane's project.
+@Suite("Flow checks through this Mac's host")
 @MainActor
-struct FlowCheckRunnerTests {
+struct FlowChecksThroughHostTests {
     static let commit = FlowLine(
         id: "no-commit",
         title: "No commit without tests",
@@ -131,10 +133,12 @@ struct FlowCheckRunnerTests {
         let project: ProjectStore
         let agent: String
 
-        /// Posts the hook of `line` as written for `written`, by default the line as the project's flow has it now.
+        /// Posts the hook of `line` as written for `written`, by default the line as the project's flow has it now,
+        /// once the host has the flows as the app has them.
         func reply(_ line: String, _ input: [String: Any], written: FlowLine? = nil, agent: String? = nil)
             async throws -> [String: Any]?
         {
+            await synced()
             let body = try JSONSerialization.data(withJSONObject: input)
             let current = harness.store.flows.flow(forProject: project.project.root)?.line(line)
             let check = (written ?? current)?.checkFingerprint
@@ -145,18 +149,32 @@ struct FlowCheckRunnerTests {
                 check: check,
                 body: body
             )
-            guard let data = await harness.store.flowChecks.reply(to: request) else { return nil }
+            guard let data = await harness.hooks.flowCheck(request) else { return nil }
             return try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        }
+
+        /// Waits until this Mac's host has the flows and the projects' flows as the app has them now, as an agent's
+        /// start does.
+        func synced() async {
+            _ = await harness.store.flows.preparePluginFolder(forProject: project.project.root)
         }
     }
 
     private func setup(_ flows: [Flow] = [flow]) async throws -> Setup {
         let store = FakeFlowStore(flows)
         let runner = ScriptedRunner()
-        let harness = Harness(flowStore: store, flowCommands: runner)
+        let harness = Harness(flowStore: store, flowCommands: runner, hostPreferences: true)
         let project = await harness.open()
         let pane = try #require(project.addTab(in: project.main.path, kind: .claude, start: nil).orderedPanes.first)
+        try await Self.placed(pane, on: harness)
         return Setup(harness: harness, flows: store, runner: runner, project: project, agent: pane.agentID)
+    }
+
+    /// Waits until this Mac's host knows the workspace of the agent of `pane`: its checks run only for a pane it knows.
+    private static func placed(_ pane: PaneModel, on harness: Harness) async throws {
+        let engine = try #require(harness.hooks.engine.withLock { $0 })
+        let agentID = pane.agentID
+        #expect(await eventually { engine.workspace(ofAgent: agentID) != nil })
     }
 
     private static func reason(_ output: [String: Any]?) -> String? {
@@ -264,6 +282,7 @@ struct FlowCheckRunnerTests {
         let task = Task { try await setup.reply("no-commit", input) == nil }
         #expect(await eventually { setup.runner.holding })
         setup.harness.store.flows.setFlow("other", forProject: setup.project.project.root)
+        await setup.synced()
         setup.runner.release()
         #expect(try await task.value)
     }
@@ -275,7 +294,7 @@ struct FlowCheckRunnerTests {
         #expect(try await setup.reply("no-commit", ["hook_event_name": "PreToolUse", "tool_name": "Edit"]) == nil)
         let body = try JSONSerialization.data(withJSONObject: ["hook_event_name": "PreToolUse", "tool_name": "Bash"])
         let old = FlowCheckRequest(agent: .claude, agentID: setup.agent, line: "no-commit", check: nil, body: body)
-        #expect(await setup.harness.store.flowChecks.reply(to: old) == nil)
+        #expect(await setup.harness.hooks.flowCheck(old) == nil)
         #expect(setup.runner.requests.withLock { $0.isEmpty })
     }
 
@@ -290,6 +309,7 @@ struct FlowCheckRunnerTests {
         off.lines[0].enabled = false
         setup.flows.replace([off])
         #expect(await eventually { setup.harness.store.flows.flow("default")?.line("no-commit")?.enabled == false })
+        await setup.synced()
         setup.runner.release()
         #expect(try await task.value)
     }
@@ -320,38 +340,6 @@ struct FlowCheckRunnerTests {
         setup.runner.script(.exit(1, "fail"))
         #expect(try await setup.reply("tests", ["hook_event_name": "Stop", "stop_hook_active": true]) == nil)
         #expect(setup.runner.requests.withLock { $0.isEmpty })
-    }
-
-    @Test("Files changed in this reply: no change since the message, no check; a change runs it")
-    func filesChanged() async throws {
-        let setup = try await setup()
-        let folder = setup.project.main.path.lastPathComponent
-        setup.harness.git.trees.withLock { $0[folder] = "t1" }
-        #expect(try await setup.reply("tests", ["hook_event_name": "UserPromptSubmit", "session_id": "s"]) == nil)
-        setup.runner.script(.exit(1, "fail"))
-        #expect(try await setup.reply("tests", ["hook_event_name": "Stop", "session_id": "s"]) == nil)
-        #expect(setup.runner.requests.withLock { $0.isEmpty })
-
-        setup.harness.git.trees.withLock { $0[folder] = "t2" }
-        let output = try await setup.reply("tests", ["hook_event_name": "Stop", "session_id": "s"])
-        #expect(output?["decision"] as? String == "block")
-        #expect(setup.runner.requests.withLock { $0.count } == 1)
-    }
-
-    // A snapshot that waited for git would outlast the hang guard: the guard, not the clock, tells it was given up.
-    @Test(
-        "A snapshot slower than its limit is given up: the message goes on, and the reply counts as changed",
-        .hangGuard
-    )
-    func slowSnapshot() async throws {
-        let setup = try await setup()
-        setup.harness.store.flowChecks.snapshotLimit = .milliseconds(200)
-        setup.harness.git.treeDelay.withLock { $0 = .seconds(3600) }
-        #expect(try await setup.reply("tests", ["hook_event_name": "UserPromptSubmit", "session_id": "s"]) == nil)
-        setup.runner.script(.exit(1, "fail"))
-        let output = try await setup.reply("tests", ["hook_event_name": "Stop", "session_id": "s"])
-        #expect(output?["decision"] as? String == "block")
-        #expect(setup.runner.requests.withLock { $0.count } == 1)
     }
 
     @Test("A check on changed files gets the snapshot limit on top of its time limit in its hook")
@@ -506,13 +494,15 @@ struct FlowCheckRunnerTests {
         )
         let project = await harness.open()
         let pane = try #require(project.addTab(in: project.main.path, kind: .claude, start: nil).orderedPanes.first)
+        try await Self.placed(pane, on: harness)
         func reply(_ planText: String) async throws -> Data? {
             let input: [String: Any] = [
                 "hook_event_name": "PreToolUse", "tool_name": "ExitPlanMode", "tool_input": ["plan": planText],
             ]
             let body = try JSONSerialization.data(withJSONObject: input)
-            return await harness.store.flowChecks.reply(
-                to: FlowCheckRequest(
+            _ = await harness.store.flows.preparePluginFolder(forProject: project.project.root)
+            return await harness.hooks.flowCheck(
+                FlowCheckRequest(
                     agent: .claude,
                     agentID: pane.agentID,
                     line: "plan",

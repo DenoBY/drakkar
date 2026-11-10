@@ -644,7 +644,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 receiver: hooks,
                 version: version,
                 dialects: adapters.hookDialects,
-                workspaceReports: { await hooks.waitForReports(ofAgent: $0) }
+                workspaceReports: { await hooks.waitForReports(ofAgent: $0) },
+                flowChecks: { await hooks.flowCheck($0) }
             ),
             // Its sessions too: the host reads Claude Code's files and keeps their index.
             sessions: HostSessionStore(client: client, failed: ThisMacHost.failed),
@@ -750,7 +751,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             home: home,
             languageServers: languageServers,
             // The Mac shows its notices as they come: a journal kept on disk would be read by no one.
-            keepsNotices: false
+            keepsNotices: false,
+            // The app sends its flows each launch, and takes its agents' changes of them at once.
+            keepsFlows: false
         )
         let host = LocalHost(
             hostId: identity.hostId,

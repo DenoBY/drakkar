@@ -20,8 +20,6 @@ struct ToldWork: Sendable {
         case setup(workspace: String, ChildSetupState?)
         /// A pane was placed in another workspace.
         case placed
-        /// The Always rules of a project's flow for a session of an agent starting there, `nil` for none.
-        case rules(project: String, agent: AgentKind, String?)
     }
 
     var change: Change
@@ -60,10 +58,6 @@ struct AgentService: CallService {
         case RPCMethod.agentChildSetup.name:
             let params = try call.params(AgentChildSetupParams.self)
             await queue(.setup(workspace: params.workspace, params.setup))
-            return .value(Empty())
-        case RPCMethod.agentFlowRules.name:
-            let params = try call.params(AgentFlowRulesParams.self)
-            await queue(.rules(project: params.project, agent: params.agent, params.rules))
             return .value(Empty())
         case RPCMethod.agentForget.name:
             let agentID = try call.params(AgentForgetParams.self).agentID

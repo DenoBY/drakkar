@@ -4,8 +4,8 @@ import DrakkarServices
 import Foundation
 
 /// This Mac's host as the hook server's receiver: the engine reads the agents' hooks and status lines in the order
-/// the server queued them, as a server's daemon has it read its own, tells their events on its `agents` topic, and
-/// fills the agents' copies.
+/// the server queued them, as a server's daemon has it read its own, tells their events on its `agents` topic, fills
+/// the agents' copies and runs the checks of their flows.
 struct EngineHooks: HookReceiver {
     let engine: HostEngine
 
@@ -35,6 +35,20 @@ struct EngineHooks: HookReceiver {
 
     func fillAgentCopy(_ post: AgentCopyPost) async -> Bool {
         await engine.fillAgentCopy(post)
+    }
+
+    /// Runs the check of the flow line a hook posted to `/flow`; the hook server keeps the line's deadline and
+    /// cancels it then.
+    func flowCheck(_ request: FlowCheckRequest) async -> Data? {
+        await engine.flowCheckReply(
+            HookRequest(
+                route: .flow,
+                agent: request.agent,
+                agentID: request.agentID,
+                body: [UInt8](request.body),
+                flow: FlowCheckCall(line: request.line, check: request.check, limit: nil)
+            )
+        )
     }
 
     /// Waits for the reports of the workspaces the agent in the pane `agentID` created, for its end of turn

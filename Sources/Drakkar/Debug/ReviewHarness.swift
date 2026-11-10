@@ -980,7 +980,6 @@ struct HarnessHookServer: HookServer {
     func stop() async {}
     func provideMCPTools(_ handler: any MCPToolHandler) async {}
     func provideStatusLine(_ provider: @escaping StatusLineProvider) async {}
-    func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async {}
 }
 
 struct HarnessSessions: SessionStore {

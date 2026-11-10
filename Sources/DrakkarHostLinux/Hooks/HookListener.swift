@@ -53,13 +53,14 @@ package struct HookEndpoint: Codable, Hashable, Sendable {
 
 /// The daemon's listener for the agents' hooks, HTTP/1 on 127.0.0.1.
 ///
-/// `POST /hook`, `POST /statusline`, `POST /copy` and `POST /reports` (an end of turn's wait for the reports of the
-/// workspaces its agent created) with the token go to the engine (`HostEngine.receiveHook`); a request without the
-/// token gets 403, any other route 404 (MCP and `/flow` are not served on a server yet). Any local process can
-/// connect, so a connection is closed after ``idleTimeout`` without a byte while its request is read, at most
-/// ``connectionLimit`` are open at once besides ``reportWaitLimit`` waits for reports (more get 503), headers are
-/// limited to ``headerLimit`` bytes and a body to ``bodyLimit``. An answer that counts only once written, such as
-/// reports, is settled by its write; a wait for reports whose connection closes first ends.
+/// `POST /hook`, `POST /statusline`, `POST /copy`, `POST /reports` (an end of turn's wait for the reports of the
+/// workspaces its agent created) and `POST /flow?line=…` (a flow line's check, answered within the line's budget)
+/// with the token go to the engine (`HostEngine.receiveHook`); a request without the token gets 403, any other route
+/// 404 (MCP is not served on a server yet). Any local process can connect, so a connection is closed after
+/// ``idleTimeout`` without a byte while its request is read, at most ``connectionLimit`` are open at once besides
+/// ``reportWaitLimit`` waits for reports (more get 503), headers are limited to ``headerLimit`` bytes and a body to
+/// ``bodyLimit``. An answer that counts only once written, such as reports, is settled by its write; a wait for
+/// reports or a flow check whose connection closes first ends.
 package final class HookListener: Sendable {
     /// How long a connection may stay silent.
     static let idleTimeout = TimeAmount.seconds(10)
@@ -207,7 +208,7 @@ private final class HookRequests: ChannelInboundHandler {
     private let reportWaits: OpenConnections
     /// True while this connection holds one of them.
     private var holdsReportWait = false
-    /// The wait for the engine's answer to a request for reports, which a closed connection cancels.
+    /// The wait for the engine's answer to a request for reports or a flow check, which a closed connection cancels.
     private var answerTask: Task<Void, Never>?
     /// What the request in progress gets: a status of its own, or the engine's answer to it.
     private var outcome: Outcome?
@@ -217,7 +218,7 @@ private final class HookRequests: ChannelInboundHandler {
 
     private enum Outcome {
         case status(HTTPResponseStatus)
-        case serve(HookRequest.Route, agent: AgentKind, agentID: String?)
+        case serve(HookRequest.Route, agent: AgentKind, agentID: String?, flow: FlowCheckCall?)
     }
 
     init(
@@ -269,8 +270,8 @@ private final class HookRequests: ChannelInboundHandler {
             switch outcome {
             case .status(let status):
                 respond(context: context, status: status, body: [])
-            case .serve(let route, let agent, let agentID):
-                let request = HookRequest(route: route, agent: agent, agentID: agentID, body: body)
+            case .serve(let route, let agent, let agentID, let flow):
+                let request = HookRequest(route: route, agent: agent, agentID: agentID, body: body, flow: flow)
                 body = []
                 answer(request, context: context)
             }
@@ -291,7 +292,8 @@ private final class HookRequests: ChannelInboundHandler {
         let agentID = head.headers.first(name: Self.agentHeader).flatMap { $0.isEmpty ? nil : $0 }
         // Written as is by the hooks: a header of no known agent is the default agent's, as on the Mac.
         let agent = head.headers.first(name: HookHeader.agentKind).flatMap(AgentKind.init(rawValue:))
-        return .serve(route, agent: agent ?? .defaultAgent, agentID: agentID)
+        let flow = route == .flow ? FlowCheckCall(uri: head.uri) : nil
+        return .serve(route, agent: agent ?? .defaultAgent, agentID: agentID, flow: flow)
     }
 
     /// Hands `request`, read whole, to the engine and writes its answer once it comes, settling it by the write.
@@ -318,7 +320,7 @@ private final class HookRequests: ChannelInboundHandler {
                 )
             }
         }
-        if request.route == .reports { answerTask = task }
+        if request.route == .reports || request.route == .flow { answerTask = task }
     }
 
     private func respond(

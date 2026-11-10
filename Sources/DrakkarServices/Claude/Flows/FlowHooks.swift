@@ -74,7 +74,7 @@ package enum FlowHooks {
         case .messageCommand:
             return [("UserPromptSubmit", ["hooks": own()])]
         case .toolCheck(let check):
-            return toolFilters(check.tools).map { filter in
+            return ClaudeToolFilters.filters(check.tools).map { filter in
                 var hooks = own()
                 if let rule = filter.rule { hooks[0]["if"] = rule }
                 var group: [String: Any] = ["hooks": hooks]
@@ -93,7 +93,7 @@ package enum FlowHooks {
     }
 
     private static func event(of timing: FlowToolCheck.Timing) -> String {
-        ClaudeFlowDialect.event(of: timing.moment).rawName
+        ClaudeFlowChecks.event(of: timing.moment).rawName
     }
 
     /// An other hook's matcher group as written; `nil` when its handler is not a JSON object.
@@ -122,88 +122,5 @@ package enum FlowHooks {
             "allowedEnvVars": [DrakkarEnvironment.token, DrakkarEnvironment.agentID],
             "timeout": limit.components.seconds + timeoutMargin,
         ]
-    }
-
-    // MARK: - Tools
-
-    /// Whether a call of `tool` is one the hooks of `tools` fire for, by tool name only: the pattern of
-    /// `Tool: pattern` is Claude Code's to match.
-    ///
-    /// A name with characters other than letters, digits and `_` is a regular expression, as in a
-    /// `matcher`; `*` is every tool.
-    package static func matches(tool: String?, tools: String) -> Bool {
-        toolFilters(tools).contains { filter in
-            guard let matcher = filter.matcher else { return true }
-            guard let tool else { return false }
-            return matcher.split(separator: "|").map(String.init).contains { name in
-                if name == "*" { return true }
-                if name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "_" }) { return name == tool }
-                return tool.range(of: name, options: .regularExpression) != nil
-            }
-        }
-    }
-
-    /// One hook's filter on tool calls: `matcher` on the tool name, `if` with one permission rule.
-    struct ToolFilter: Hashable {
-        var matcher: String?
-        var rule: String?
-    }
-
-    /// Turns the tools of an around-tools check into hook filters.
-    ///
-    /// Items are separated by commas. A plain name (`Edit`, `mcp__drakkar__list_workspaces`; `|` also
-    /// separates names) joins the one `matcher` of all plain names. `Tool: pattern` or
-    /// `Tool(pattern)` gets its own filter. For Bash a `*` glued to the end of the pattern gets a space
-    /// before it (`git commit*` → `git commit *`), as Claude Code's rule syntax wants a word boundary.
-    ///
-    /// - Returns: The filters; one without a matcher (every tool) for empty `tools`.
-    static func toolFilters(_ tools: String) -> [ToolFilter] {
-        var names: [String] = []
-        var patterned: [ToolFilter] = []
-        for item in tools.split(separator: ",") {
-            let text = item.trimmingCharacters(in: .whitespaces)
-            if let (tool, pattern) = splitPattern(text) {
-                patterned.append(ToolFilter(matcher: tool, rule: "\(tool)(\(normalized(pattern, for: tool)))"))
-            } else {
-                names += text.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }.filter {
-                    !$0.isEmpty
-                }
-            }
-        }
-        var filters: [ToolFilter] = []
-        if !names.isEmpty {
-            var seen: Set<String> = []
-            filters.append(ToolFilter(matcher: names.filter { seen.insert($0).inserted }.joined(separator: "|")))
-        }
-        filters += patterned
-        return filters.isEmpty ? [ToolFilter()] : filters
-    }
-
-    /// `Tool: pattern` or `Tool(pattern)` split in two; `nil` for a plain name.
-    ///
-    /// `Tool(pattern)` is tried first when its `(` comes before any `:`, so Claude Code's own prefix
-    /// form `Bash(git commit:*)` keeps the colon in its pattern.
-    package static func splitPattern(_ text: String) -> (String, String)? {
-        let colon = text.firstIndex(of: ":")
-        if text.hasSuffix(")"), let open = text.firstIndex(of: "("), colon.map({ open < $0 }) ?? true {
-            let tool = text[..<open].trimmingCharacters(in: .whitespaces)
-            let pattern = text[text.index(after: open)..<text.index(before: text.endIndex)]
-            guard !tool.isEmpty, !pattern.isEmpty else { return nil }
-            return (tool, String(pattern))
-        }
-        if let colon {
-            let tool = text[..<colon].trimmingCharacters(in: .whitespaces)
-            let pattern = text[text.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            guard !tool.isEmpty, !pattern.isEmpty, !tool.contains(" ") else { return nil }
-            return (tool, pattern)
-        }
-        return nil
-    }
-
-    private static func normalized(_ pattern: String, for tool: String) -> String {
-        guard tool == "Bash", pattern.count > 1, pattern.hasSuffix("*") else { return pattern }
-        let before = pattern.dropLast()
-        guard let last = before.last, !last.isWhitespace, last != ":" else { return pattern }
-        return before + " *"
     }
 }

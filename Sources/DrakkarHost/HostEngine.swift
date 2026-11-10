@@ -34,7 +34,7 @@ package actor HostEngine {
     package nonisolated let identity: Identity
     /// The run of this engine: it keeps no `requestKey` results from an earlier one.
     private let runId: UUID
-    private let platform: any HostPlatform
+    let platform: any HostPlatform
     /// The daemon the engine runs in, `nil` inside the app.
     let daemon: (any HostDaemonControl)?
     private let configuration: FrameConnection.Configuration
@@ -47,6 +47,12 @@ package actor HostEngine {
     private var agents = HostAgents()
     /// The workspace of each agent pane, as the clients placed it.
     nonisolated let places: AgentPlaces
+    /// The projects' preferences: which flow each follows among them.
+    let preferences: PreferencesStore
+    /// The copy of the Mac's flows and the changes the agents asked for (``FlowsKeeper``).
+    var flows: FlowsKeeper
+    /// Runs the checks of the flows' lines (`/flow`).
+    nonisolated let flowChecks: FlowChecks
     /// Reads the agents' hooks in the order their listener queued them.
     nonisolated let hookOrder = HookOrder()
     /// Gives the agents' copies the files of their workspaces.
@@ -109,6 +115,10 @@ package actor HostEngine {
     ///   - daemon: The daemon the engine runs in, `nil` inside the app.
     ///   - keepsNotices: Whether the journal of notices goes to the data folder: not for this Mac's host, whose
     ///     notices no client reads after a restart yet.
+    ///   - keepsFlows: Whether the copy of the Mac's flows and the agents' proposals go to the data folder: not for
+    ///     this Mac's host, whose flows the app sends each launch and whose proposals it takes at once.
+    ///   - flowCommands: Runs the commands of the flows' checks in place of the platform's programs, such as a test's
+    ///     script; `nil` runs them as the platform runs any program.
     ///   - keepAwake: The user's setting: keep the machine awake while its agents and automations work.
     ///   - awakeReleaseDelay: How long nothing has to work before the machine may sleep again.
     ///   - configuration: The timings of its connections.
@@ -132,6 +142,8 @@ package actor HostEngine {
         connections: ConnectionStore? = nil,
         daemon: (any HostDaemonControl)? = nil,
         keepsNotices: Bool = true,
+        keepsFlows: Bool = true,
+        flowCommands: (any ProcessRunner)? = nil,
         keepAwake: Bool = false,
         awakeReleaseDelay: Duration = HostEngine.awakeReleaseDelay,
         configuration: FrameConnection.Configuration = FrameConnection.Configuration(),
@@ -163,6 +175,14 @@ package actor HostEngine {
                 log: platform.log
             ),
             folderName: platform.folderName(ofRealPath:)
+        )
+        self.preferences = preferences
+        flows = FlowsKeeper(folder: keepsFlows ? storage.folder : nil, log: platform.log)
+        flowChecks = FlowChecks(
+            tree: { try await git.worktreeTree(in: $0) },
+            commands: flowCommands ?? platform.processes,
+            log: platform.log,
+            snapshotLimit: FlowLine.snapshotLimit
         )
         let places = AgentPlaces()
         self.places = places
@@ -528,6 +548,7 @@ package actor HostEngine {
         case "events": answerEvents(id, method, incoming.message, from: key)
         case "notices": answerNotices(id, method, incoming.message, on: client.connection)
         case "power": answerPower(id, method, incoming.message, on: client.connection)
+        case "flows": answerFlows(id, method, incoming.message, on: client.connection)
         default: run(id, method, incoming, of: client, from: key)
         }
     }
@@ -712,13 +733,15 @@ package actor HostEngine {
 
     /// Queues a request of an agent on this machine to its host's hook listener, at once as the listener read it
     /// whole: a hook or a status line is read, and its news told to the subscribers of `agents`, after every request
-    /// queued before it (``HookOrder``); a copy into an agent's copy (``fillAgentCopy(_:)``) waits on none.
+    /// queued before it (``HookOrder``); a copy into an agent's copy (``fillAgentCopy(_:)``), a wait for reports and the
+    /// check of a flow line (``flowCheckAnswer(_:)``) wait on none.
     ///
     /// - Parameters:
     ///   - request: The request, its token checked.
     ///   - copyDeadline: How long a copy into an agent's copy may take before the answer is 202 and the copy stops.
     /// - Returns: The answer to the agent: 400 for a body that is not the route's; for a copy 200 once it is
-    ///   filled, 404 when the engine did nothing for it, so its hook links the agent's files itself.
+    ///   filled, 404 when the engine did nothing for it, so its hook links the agent's files itself; for a flow check
+    ///   the agent's JSON output, empty once the line's budget passed.
     package nonisolated func queueHook(_ request: HookRequest, copyDeadline: Duration = AgentCopyPost.deadline)
         -> HookOrder.Pending<HookAnswer>
     {
@@ -727,6 +750,8 @@ package actor HostEngine {
             return .now { await self.copy(request, within: copyDeadline) }
         case .reports:
             return .now { await self.reportsAnswer(to: request) }
+        case .flow:
+            return .now { await self.flowCheckAnswer(request) }
         case .hook, .statusLine:
             let read = queueRead(request)
             return .now { await read.value(or: HookReceipt(answer: .empty)).answer }
@@ -945,6 +970,7 @@ package actor HostEngine {
         case .agents: agentsSnapshot()
         case .notices: (try? JSONValue(encoding: notices.page(after: nil))) ?? .null
         case .machine: .object([AwakeStatus.eventKey: (try? JSONValue(encoding: awake.status)) ?? .null])
+        case .flows: flowsSnapshot()
         default: .null
         }
     }
