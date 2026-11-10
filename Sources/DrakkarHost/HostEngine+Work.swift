@@ -336,9 +336,12 @@ extension HostEngine {
         for (folder, creation) in creations.sorted(by: { $0.key < $1.key }) where !kept.contains(folder) {
             // Made, or being made, before a client put it among the groups: it holds its agent from the answer that
             // told it so.
-            guard creation.createdBy == .agent, !creation.isOver || awaitsStart(folder, creation, agents) else {
+            guard creation.createdBy == .agent else {
+                // One the user made holds nobody, and is forgotten once over.
+                editScopes.forgetCreation(folder)
                 continue
             }
+            guard !creation.isOver || awaitsStart(folder, creation, agents) else { continue }
             let copy = EditScopeFacts.Copy(
                 path: creation.folder,
                 kind: .workspace,

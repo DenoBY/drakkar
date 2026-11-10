@@ -28,14 +28,6 @@ struct AgentTurns {
         var isAgentPane: Bool { launches > 0 || turn.sessionID != nil }
     }
 
-    /// What a fact changed of a pane's turn (``take(_:of:kind:now:)``).
-    struct Taken {
-        var before: AgentTurn
-        var after: AgentTurn
-        /// What a count of the workspaces the agent created changed of its hold (``AgentTurn/taking(_:now:)``).
-        var hold: ChildHoldsChange
-    }
-
     private(set) var entries: [String: Entry] = [:]
     /// The last status line that reported limits, any agent's: the limits are the account's.
     private var lastLimits: AgentUsage?
@@ -71,14 +63,15 @@ struct AgentTurns {
     /// Applies `fact` to the turn of the pane `agentID` at `now`; a launch, of `kind` when known, starts a turn the
     /// host did not know.
     ///
-    /// - Returns: What it changed; `nil` when the fact changed nothing.
-    mutating func take(_ fact: AgentTurnFact, of agentID: String, kind: AgentKind? = nil, now: Date) -> Taken? {
+    /// - Returns: The turn before and after; `nil` when the fact changed nothing.
+    mutating func take(_ fact: AgentTurnFact, of agentID: String, kind: AgentKind? = nil, now: Date)
+        -> (before: AgentTurn, after: AgentTurn)?
+    {
         let isLaunch = if case .launched = fact { true } else { false }
         guard var entry = entries[agentID] ?? (isLaunch ? Entry(kind: kind ?? .defaultAgent) : nil) else { return nil }
         if let kind { entry.kind = kind }
         let before = entry.turn
-        let taken = entry.turn.taking(fact, now: now)
-        guard taken.changed else { return nil }
+        guard entry.turn.take(fact, now: now) else { return nil }
         switch fact {
         case .launched:
             entry.launches += 1
@@ -91,7 +84,7 @@ struct AgentTurns {
             break
         }
         keep(agentID, entry)
-        return Taken(before: before, after: entry.turn, hold: taken.hold)
+        return (before, entry.turn)
     }
 
     /// Ends the turn of the pane `agentID` at `now` when it is done just now (``AgentTurn/endTurn(now:)``): in error
