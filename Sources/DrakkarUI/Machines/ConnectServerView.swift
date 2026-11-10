@@ -317,7 +317,19 @@ struct ConnectServerView: View {
             Text("Permission denied (publickey): \(name) doesn't know a key of this Mac.")
                 .font(fonts.field).foregroundStyle(Theme.Color.statusError.color)
             secretField(label: "\(model.target?.address ?? "")'s password:")
+            if let failure = model.keyFailure {
+                VStack(alignment: .leading, spacing: MachineMetrics.commandGap) {
+                    Text("Couldn't add the key").font(fonts.field).foregroundStyle(Theme.Color.statusError.color)
+                    CommandBox(text: failure)
+                }
+            }
             note("Asked once, to add the key. Drakkar passes it to ssh and doesn't keep it.")
+        case .missing:
+            Text("Permission denied (publickey): \(name) doesn't know a key of this Mac.")
+                .font(fonts.field).foregroundStyle(Theme.Color.statusError.color)
+            note("This Mac has no `\(model.publicKey)` to add. Make one in Terminal, then Retry:")
+            CommandBox(text: model.keygenCommand)
+            SettingsLink(title: "Use another key file…", font: fonts.field) { model.useAnotherKey() }
         case .added:
             HStack(spacing: DesignTokens.Space.s8) {
                 MachineIcon(icon: .check, color: Theme.Color.statusDone)

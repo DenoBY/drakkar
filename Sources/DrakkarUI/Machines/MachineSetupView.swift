@@ -301,6 +301,12 @@ struct MachineSetupView: View {
                 .font(fonts.field).foregroundStyle(Theme.Color.textBody.color)
             ForEach(ClaudeSignInMethod.allCases, id: \.self) { method in option(method) }
             secretInput
+            if let failure = model.signInFailure {
+                VStack(alignment: .leading, spacing: MachineMetrics.commandGap) {
+                    Text("Couldn't sign in").font(fonts.field).foregroundStyle(Theme.Color.statusError.color)
+                    CommandBox(text: failure)
+                }
+            }
         }
         CheckLine(
             title: "Sync my Claude instructions to \(model.machine)",

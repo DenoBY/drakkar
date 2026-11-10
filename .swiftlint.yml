@@ -101,9 +101,9 @@ custom_rules:
     message: "ARCH-4/ARCH-5: UI goes through DrakkarState and DrakkarTerminal"
     severity: error
   ui_remote_imports:
-    included: "Sources/DrakkarUI/.*\\.swift"
+    included: "Sources/(DrakkarUI|DrakkarState)/.*\\.swift"
     regex: "^\\s*import\\s+(DrakkarRemote|DrakkarMachineLink)\\b"
-    message: "REM-3: the machine screens know ssh and the servers' hosts only through DrakkarMachineLink, which imports UI"
+    message: "REM-3: UI and State reach ssh and the servers' hosts only through DrakkarMachineLink, which imports them"
     severity: error
   machine_link_imports:
     included: "Sources/DrakkarMachineLink/.*\\.swift"

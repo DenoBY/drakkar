@@ -199,7 +199,13 @@ enum MachinesHarnessFixture {
             ServerRequirement(.system, .met, title: "Linux x86_64", detail: "Ubuntu 24.04"),
             ServerRequirement(.disk, .met, title: "Disk space in ~", detail: "41 GB free"),
             blocking
-                ? ServerRequirement(.memory, .blocking, title: "Memory: 2 GB — Claude Code needs 4 GB", detail: "2 GB")
+                ? ServerRequirement(
+                    .memory,
+                    .warning,
+                    title: "Memory: 2 GB — Claude Code needs 4 GB",
+                    detail: "2 GB",
+                    why: ("Memory.", "Claude Code may stop on a server with less.")
+                )
                 : ServerRequirement(.memory, .met, title: "Memory", detail: "8 GB"),
             ServerRequirement(.tools, .met, title: "git, bash, curl", detail: "git 2.43"),
             ServerRequirement(
@@ -221,11 +227,23 @@ enum MachinesHarnessFixture {
                 why: (
                     "bubblewrap", "sandboxes automations that run commands. Without it they don't start; agents work."
                 ),
-                command: "sudo apt install bubblewrap",
+                command: "sudo apt-get update && sudo apt-get install -y bubblewrap",
                 fixedTitle: "bubblewrap is there"
             ),
         ]
-        if blocking { requirements.removeAll { $0.kind == .sandbox } }
+        if blocking {
+            requirements.removeAll { $0.kind == .sandbox }
+            requirements.append(
+                ServerRequirement(
+                    .installTools,
+                    .blocking,
+                    title: "gzip and sha256sum are missing",
+                    detail: "the install runs them",
+                    command: "sudo apt-get update && sudo apt-get install -y gzip coreutils",
+                    fixedTitle: "gzip and sha256sum are there"
+                )
+            )
+        }
         return requirements
     }
 
@@ -337,6 +355,7 @@ final class SampleConnector: ServerConnecting {
     func answer(_ secret: String) {}
     func addKey(password: String) {}
     func useAnotherKey() {}
+    func checkPublicKey() {}
     func cancel() {}
 }
 

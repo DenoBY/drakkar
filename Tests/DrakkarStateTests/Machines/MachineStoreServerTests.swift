@@ -1,0 +1,125 @@
+import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// The servers of the machine list: kept on disk, each with its link, stopped with the app.
+@MainActor
+@Suite(.hangGuard)
+struct MachineStoreServerTests {
+    /// A machine list in memory that counts its saves.
+    actor MemoryList: MachineListStore {
+        var list: MachineList
+        private(set) var saves = 0
+
+        init(_ list: MachineList) {
+            self.list = list
+        }
+
+        func load() -> MachineList { list }
+
+        func save(_ list: MachineList) {
+            self.list = list
+            saves += 1
+        }
+    }
+
+    /// A link that counts what it was asked.
+    actor CountingLink: ServerLink {
+        nonisolated let client = HostClient(
+            identity: HostClient.Identity(
+                build: "1",
+                client: ClientInfo(kind: .mac, id: "mac", name: "Mac"),
+                requiresExactBuild: true
+            )
+        )
+        private(set) var starts = 0
+        private(set) var stops = 0
+        private(set) var reconnects = 0
+
+        func start() { starts += 1 }
+        func reconnectNow() { reconnects += 1 }
+        func stop() { stops += 1 }
+    }
+
+    final class Made {
+        var links: [String: CountingLink] = [:]
+        var clients: [String] = []
+    }
+
+    func store(_ list: MemoryList, made: Made) -> MachineStore {
+        let machines = MachineStore(thisMac: .inProcess())
+        machines.keepServers(in: list) { saved, client in
+            let link = CountingLink()
+            made.links[saved.name] = link
+            made.clients.append(client)
+            return link
+        }
+        return machines
+    }
+
+    @Test func savedServersGetTheirLinksStartedAndStopped() async throws {
+        let list = MemoryList(MachineList(client: "mac-1", servers: [SavedServer(name: "dev-1", address: "me@dev-1")]))
+        let made = Made()
+        let machines = store(list, made: made)
+        machines.start()
+        await machines.serversLoaded()
+        #expect(machines.servers.map(\.name) == ["dev-1"])
+        #expect(machines.clientId == "mac-1")
+        #expect(made.clients == ["mac-1"])
+        let link = try #require(made.links["dev-1"])
+        #expect(await eventually { await link.starts == 1 })
+        await machines.stop()
+        #expect(await link.stops == 1)
+    }
+
+    @Test func aNewListKeepsAClientIdFromTheStart() async throws {
+        let list = MemoryList(MachineList(client: "fresh"))
+        let machines = store(list, made: Made())
+        machines.start()
+        await machines.serversLoaded()
+        await machines.stop()
+        #expect(await list.saves >= 1)
+        #expect(await list.list.client == "fresh")
+    }
+
+    @Test func addUpdateAndRemoveAreSavedInOrder() async throws {
+        let list = MemoryList(MachineList(client: "mac-1"))
+        let machines = store(list, made: Made())
+        machines.start()
+        await machines.serversLoaded()
+        let link = CountingLink()
+        machines.add(SavedServer(name: "dev-4", address: "deploy@dev-4"), link: link)
+        #expect(machines.link(of: "dev-4") as? CountingLink === link)
+        machines.update("dev-4") {
+            $0.hostId = "server-1"
+            $0.name = "renamed"
+        }
+        #expect(machines.server(named: "dev-4")?.hostId == "server-1")
+        #expect(machines.freeName(like: "dev-4") == "dev-4-2")
+        #expect(machines.freeName(like: "This Mac") == "This Mac-2")
+        #expect(machines.freeName(like: "dev-5") == "dev-5")
+        await machines.remove("dev-4")
+        #expect(machines.servers.isEmpty)
+        #expect(await link.stops == 1)
+        // Added at launch: a removed server does not stop twice.
+        await machines.stop()
+        #expect(await link.stops == 1)
+        #expect(await list.list.servers.isEmpty)
+    }
+
+    @Test func aChangeOfAServerIsOnDiskOnceSaved() async throws {
+        let list = MemoryList(MachineList(client: "mac-1"))
+        let machines = store(list, made: Made())
+        machines.start()
+        await machines.serversLoaded()
+        machines.add(SavedServer(name: "dev-4", address: "deploy@dev-4"), link: CountingLink())
+        machines.update("dev-4") { $0.setupFinished = true }
+        await machines.stop()
+        #expect(await list.list.servers.first?.setupFinished == true)
+    }
+}

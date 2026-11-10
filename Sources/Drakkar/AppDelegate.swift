@@ -42,6 +42,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let sounds = NotificationSoundPlayer()
     /// Commit, branch actions, the Git log and commit diffs; made with the stores, on this Mac's git.
     private var git: GitFeature?
+    /// The servers of the machine list, their screens and their ssh.
+    private var servers: ServerWiring?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Before libghostty spawns anything: terminals inherit this process environment.
@@ -213,6 +215,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             home: environment.home
         )
         let coordinator = WindowCoordinator(store: store, pool: pool, hooks: hooks, projectList: welcome)
+        let servers = ServerWiring.make(
+            store: store,
+            build: build,
+            environment: environment,
+            git: thisMacGit
+        ) { card in
+            guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { return }
+            card.show(in: window)
+        }
+        self.servers = servers
+        // Servers show only where the launch asks for them, until agents run on them.
+        let machines = environment.showsServers ? servers?.machines : nil
+        hooks.machines = machines?.marks
+        hooks.machineBell = machines?.bell
         let thisMacServers = HostLanguageServers(client: thisMac.client)
         installFiles(locator: locator, files: thisMacFiles, machine: thisMacServers)
         hooks.installInTerminal = { [weak coordinator] project, command in
@@ -256,8 +272,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             welcome: welcome,
             version: Self.version,
             openFolder: { [weak coordinator] in coordinator?.openFolder() },
-            openSettings: { [weak screens] in screens?.openSettings(page: nil) }
+            openSettings: { [weak screens] in screens?.openSettings(page: nil) },
+            machines: machines?.model
         )
+        screens.settingsModel.machines = machines?.model
         coordinator.welcome?.onWorkspaceSettings = { [weak welcome, weak coordinator] root in
             Task {
                 guard let project = await welcome?.projectForSettings(root) else { return }
@@ -275,6 +293,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Folders named at launch replace the working directory's repository.
         let launchDirectory = requestedFolders.isEmpty ? Self.currentDirectory : nil
         Task {
+            // Before any server connects: the masters an earlier run left signed in go first.
+            await servers?.closeLeftBehind()
             // The terminals restored with the windows must start with the user's cursor and fonts,
             // and the shell features they launch with stay with them; `start()` applies them at once.
             await store.start(launchDirectory: launchDirectory, settingsLoaded: { screens.start() })

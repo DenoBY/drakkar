@@ -27,7 +27,8 @@ struct ServerConnectorTests {
 
     func connector(
         check: ServerCheck = .ready,
-        signIns: [FakeSession.SignIn] = []
+        signIns: [FakeSession.SignIn] = [],
+        publicKey: @escaping () throws -> String = { "ssh-ed25519 AAAAmac me@mac\n" }
     ) -> (ServerConnector, ConnectServerModel) {
         let made = made
         let connector = ServerConnector(
@@ -43,7 +44,7 @@ struct ServerConnectorTests {
                 return session
             },
             makeChecker: { session in FakeChecker(session: session) },
-            publicKey: { "ssh-ed25519 AAAAmac me@mac\n" },
+            publicKey: publicKey,
             pickKeyFile: { "/Users/me/.ssh/dev4" }
         )
         let model = ConnectServerModel(
@@ -95,6 +96,47 @@ struct ServerConnectorTests {
         #expect(await eventually { connector.connected != nil })
         // One session for the server: the one signed in with the password goes on.
         #expect(made.sessions.count == 1)
+    }
+
+    @Test func aWrongPasswordForTheKeySaysWhyAndAsksAgain() async throws {
+        let (connector, model) = connector(
+            signIns: [
+                .init(failure: .authenticationFailed),
+                .init(asks: [Self.passwordQuestion, Self.passwordQuestion]),
+            ]
+        )
+        model.pick(model.hosts[0])
+        #expect(await eventually { model.stage == .noKey(.offered(showsCommands: false)) })
+        model.confirm()
+        model.secret = "wrong"
+        model.confirm()
+        #expect(await eventually { model.keyFailure != nil })
+        #expect(model.stage == .noKey(.password))
+        #expect(model.keyFailure == "Permission denied: deploy@dev-4 did not take the password.")
+        let session = try #require(made.sessions.first)
+        #expect(await session.answers == [.text("wrong"), .cancel])
+        #expect(await session.runs.isEmpty)
+        withExtendedLifetime(connector) {}
+    }
+
+    @Test func noPublicKeyShowsHowToMakeOneAndRetries() async throws {
+        final class Key: @unchecked Sendable {
+            // Read and written on the main actor only.
+            var line: String?
+        }
+        let key = Key()
+        let (connector, model) = connector(signIns: [.init(failure: .authenticationFailed)]) {
+            guard let line = key.line else { throw CocoaError(.fileReadNoSuchFile) }
+            return line
+        }
+        model.pick(model.hosts[0])
+        #expect(await eventually { model.stage == .noKey(.missing) })
+        model.confirm()
+        #expect(model.stage == .noKey(.missing))
+        key.line = "ssh-ed25519 AAAAnew me@mac"
+        model.confirm()
+        #expect(model.stage == .noKey(.offered(showsCommands: false)))
+        withExtendedLifetime(connector) {}
     }
 
     @Test func anotherKeyFileIsKeptForTheMachineAndUsed() async throws {

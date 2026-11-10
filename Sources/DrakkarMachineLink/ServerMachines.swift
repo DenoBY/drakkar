@@ -1,0 +1,382 @@
+import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarRemote
+import DrakkarState
+import DrakkarUI
+import Foundation
+import os
+
+/// What the machine list takes from the app: how it reaches servers and what it shows on this Mac.
+package struct ServerKit {
+    /// This build: the one the servers' hosts run.
+    package var build: String
+    /// The name of this Mac on the servers' hosts.
+    package var macName = "This Mac"
+    /// Makes the ssh of a server, its questions going to the handler.
+    package var makeSession: ServerSessionMaker
+    /// Makes the first look at a server and the install of this build's host, over its ssh.
+    package var makeInstaller: (any RemoteShell) -> any HostInstalling & ServerChecking
+    /// The Mac's wakes and network changes, which reconnect at once.
+    package var systemEvents: any SystemEventSource
+    /// Timings of reconnecting.
+    package var connection = RemoteHostClient.Configuration()
+    /// The hosts of the user's ssh config, for Connect a server.
+    package var sshHosts: () async -> [SSHConfigHosts.Host]
+    /// Reads this Mac's public key, the line Add this Mac's key puts on a server.
+    package var publicKey: () throws -> String
+    /// The public key's file as the card names it.
+    package var publicKeyPath = "~/.ssh/id_ed25519.pub"
+    /// Asks the user for a key file; `nil` when they cancel.
+    package var pickKeyFile: () async -> String?
+    /// What a setup takes from this Mac.
+    package var mac: () async -> MacSide
+    /// Shows a card of the machine screens over the window the user works in.
+    package var show: (MachineCard) -> Void
+    /// Posts the one notification of what the servers did while this Mac was away.
+    package var notify: (AwaySummary) -> Void
+    /// How long the summaries of servers that come back together wait for each other.
+    package var awayGathering: Duration = .seconds(3)
+
+    package init(
+        build: String,
+        makeSession: @escaping ServerSessionMaker,
+        makeInstaller: @escaping (any RemoteShell) -> any HostInstalling & ServerChecking,
+        systemEvents: any SystemEventSource,
+        sshHosts: @escaping () async -> [SSHConfigHosts.Host],
+        publicKey: @escaping () throws -> String,
+        pickKeyFile: @escaping () async -> String?,
+        mac: @escaping () async -> MacSide,
+        show: @escaping (MachineCard) -> Void,
+        notify: @escaping (AwaySummary) -> Void
+    ) {
+        self.build = build
+        self.makeSession = makeSession
+        self.makeInstaller = makeInstaller
+        self.systemEvents = systemEvents
+        self.sshHosts = sshHosts
+        self.publicKey = publicKey
+        self.pickKeyFile = pickKeyFile
+        self.mac = mac
+        self.show = show
+        self.notify = notify
+    }
+}
+
+/// The servers of the machine list as the window shows them: their links kept connected through ``MachineStore``,
+/// their statuses on Welcome, Settings › Machines, the labels and the bell, and Connect a server and the setup.
+///
+/// It is the one reader of each server's `RemoteHostClient.statusChanges`: State cannot name the status, so it
+/// tells ``MachineStore`` what the machine keeps of it (its `hostId`, when it was last seen, the notices seen).
+package final class ServerMachines {
+    package let model: MachinesModel
+    package let marks: MachineMarks
+    package let bell: MachineBell
+    let store: MachineStore
+    let kit: ServerKit
+    var remotes: [String: RemoteHostClient] = [:]
+    var sessions: [String: any ServerSession] = [:]
+    private var watches: [String: Task<Void, Never>] = [:]
+    private var statuses: [String: RemoteHostClient.Status] = [:]
+    private var concerns: [String: MachineConcerns] = [:]
+    private var facts: [String: MachineDetail] = [:]
+    private var away: [Away] = []
+    private var gathering: Task<Void, Never>?
+    /// Connect a server while its card is up.
+    var connecting: ConnectCard?
+    /// The setup while its card is up.
+    var setup: SetupCard?
+
+    /// What a server did while this Mac was away.
+    private struct Away {
+        var machine: String
+        var summary: NoticeSummary
+        var since: Date
+    }
+
+    /// Connect a server's card: its model and the connector hold each other weakly, this holds both.
+    struct ConnectCard {
+        var connector: ServerConnector
+        var card: ConnectServerModel
+        var shown: MachineCard
+    }
+
+    /// The setup's card: its model and the setter hold each other weakly, this holds both.
+    struct SetupCard {
+        var name: String
+        var setter: ServerSetter
+        var model: MachineSetupModel
+        var shown: MachineCard
+    }
+    static let log = Logger(subsystem: "dev.drakkar", category: "machines")
+
+    /// Creates the machine list over `store`; nothing connects until the store starts.
+    ///
+    /// The caller gives the store its list with ``link(for:client:)`` as the way to a saved server.
+    ///
+    /// - Parameters:
+    ///   - store: The machines: it keeps the servers and their links.
+    ///   - thisMac: This Mac as the list shows it.
+    ///   - kit: How it reaches servers and what it shows on this Mac.
+    package init(store: MachineStore, thisMac: MachineSummary, kit: ServerKit) {
+        self.store = store
+        self.kit = kit
+        model = MachinesModel(thisMac: thisMac)
+        marks = MachineMarks(machines: model)
+        bell = MachineBell(machines: model)
+        model.perform = { [weak self] action in self?.perform(action) }
+        Task { [weak self, store] in
+            await store.serversLoaded()
+            self?.refresh()
+        }
+    }
+
+    // MARK: - Links
+
+    /// The link of a saved server as the app starts: its ssh asks nothing, since no card is up to answer.
+    ///
+    /// - Parameters:
+    ///   - saved: The server.
+    ///   - client: The id this Mac goes by on its host.
+    /// - Returns: Its link, followed from now on; one that never connects when its address makes no ssh target.
+    package func link(for saved: SavedServer, client: String) -> any ServerLink {
+        let target = ConnectTarget(
+            name: saved.name,
+            address: saved.address,
+            port: saved.port,
+            configHost: saved.configHost
+        )
+        let session: any ServerSession
+        do throws(SSHTargetError) {
+            session = try kit.makeSession(target, saved.keyFile) { _ in .cancel }
+        } catch {
+            Self.log.error("A saved server makes no ssh target: \(String(describing: error), privacy: .private)")
+            return UnreachableServer(name: saved.name)
+        }
+        return remote(for: saved, session: session, client: client)
+    }
+
+    /// The client of a server over `session`, followed from now on.
+    func remote(for saved: SavedServer, session: any ServerSession, client: String) -> RemoteHostClient {
+        let identity = HostClient.Identity(
+            build: kit.build,
+            client: ClientInfo(kind: .mac, id: client, name: kit.macName),
+            requiresExactBuild: true
+        )
+        let remote = RemoteHostClient(
+            client: HostClient(identity: identity),
+            expectedHost: saved.hostId.map(HostID.init(rawValue:)),
+            link: session,
+            installer: kit.makeInstaller(session),
+            systemEvents: kit.systemEvents,
+            configuration: kit.connection
+        )
+        remotes[saved.name] = remote
+        sessions[saved.name] = session
+        follow(saved.name, remote)
+        return remote
+    }
+
+    private func follow(_ name: String, _ remote: RemoteHostClient) {
+        watches[name]?.cancel()
+        let changes = remote.statusChanges
+        watches[name] = Task { [weak self] in
+            for await status in changes {
+                await self?.changed(name, to: status, remote: remote)
+            }
+        }
+    }
+
+    /// Forgets the server named `name`: its link stops, nothing on the server is touched.
+    func forget(_ name: String) async {
+        if setup?.name == name { closeSetup(startingLink: false) }
+        watches.removeValue(forKey: name)?.cancel()
+        remotes[name] = nil
+        sessions[name] = nil
+        statuses[name] = nil
+        concerns[name] = nil
+        facts[name] = nil
+        await store.remove(name)
+        refresh()
+    }
+
+    /// A link that never connects, for a server whose list is gone.
+    package static func noLink(named name: String) -> any ServerLink {
+        UnreachableServer(name: name)
+    }
+
+    // MARK: - Statuses
+
+    private func changed(_ name: String, to status: RemoteHostClient.Status, remote: RemoteHostClient) async {
+        // Re-check after await: the server may have been removed.
+        guard remotes[name] === remote else { return }
+        let before = statuses[name]
+        statuses[name] = status
+        if case .online(let result) = status {
+            await cameOnline(name, result, remote: remote, wasOnline: before.map(Self.isOnline) ?? false)
+        } else if let before, Self.isOnline(before) {
+            store.update(name) { $0.lastSeen = Date() }
+        }
+        refresh()
+    }
+
+    private static func isOnline(_ status: RemoteHostClient.Status) -> Bool {
+        if case .online = status { return true }
+        return false
+    }
+
+    /// What the host tells once it answers: its id the first time, its Claude sign-in, its troubles, and what
+    /// happened since this Mac last saw it.
+    private func cameOnline(_ name: String, _ result: InitializeResult, remote: RemoteHostClient, wasOnline: Bool)
+        async
+    {
+        guard !wasOnline, let saved = store.server(named: name) else { return }
+        store.update(name) { server in
+            if server.hostId == nil { server.hostId = result.hostId.rawValue }
+            server.lastSeen = Date()
+        }
+        var detail = facts[name] ?? MachineDetail()
+        detail.architecture = result.arch
+        detail.hostVersion = result.build
+        facts[name] = detail
+        let claude = try? await HostClaudeSetup(client: remote.client).authStatus()
+        let notices = HostNoticeList(client: remote.client)
+        let standing = try? await notices.standing(after: nil)
+        let seen = saved.noticeJournal.map { NoticePosition(journal: $0, seq: saved.noticeSeq ?? 0) }
+        let missed = seen == nil ? nil : try? await notices.standing(after: seen)
+        // Re-check after await: the server may have been removed or gone again.
+        guard remotes[name] === remote, store.server(named: name) != nil else { return }
+        concerns[name] = MachineConcerns(
+            troubles: MachineConcerns.troubles(of: standing?.notices ?? []),
+            claude: claude
+        )
+        if let position = (missed ?? standing)?.position {
+            store.update(name) { server in
+                server.noticeJournal = position.journal
+                server.noticeSeq = position.seq
+            }
+        }
+        if let missed, !missed.complete, missed.summary.events > 0 {
+            cameBack(name, missed.summary, since: saved.lastSeen ?? Date())
+        }
+    }
+
+    /// Gathers the summaries of the servers that come back together into one row of the bell and one notification.
+    private func cameBack(_ name: String, _ summary: NoticeSummary, since: Date) {
+        away.removeAll { $0.machine == name }
+        away.append(Away(machine: name, summary: summary, since: since))
+        guard gathering == nil else { return }
+        gathering = Task { [weak self, delay = kit.awayGathering] in
+            try? await Task.sleep(for: delay)
+            self?.tellAway()
+        }
+    }
+
+    private func tellAway() {
+        gathering = nil
+        let summaries = away
+        away = []
+        let since = summaries.map(\.since).min() ?? Date()
+        guard let summary = AwaySummary(summaries.map { ($0.machine, $0.summary) }, since: since) else { return }
+        bell.cameBack(summary)
+        kit.notify(summary)
+    }
+
+    /// Takes the server's Claude sign-in as its host read it.
+    func updateClaude(_ name: String, _ claude: ClaudeAuthStatus?) {
+        var known = concerns[name] ?? MachineConcerns()
+        known.claude = claude
+        concerns[name] = known
+        refresh()
+    }
+
+    /// Puts the servers of the store on the screens, each with its health.
+    func refresh() {
+        let saved = store.servers
+        model.servers = saved.map { server in
+            MachineSummary(name: server.name, address: server.address, health: health(of: server))
+        }
+        var details = model.details.filter { $0.key == model.thisMac.name }
+        for server in saved {
+            var detail = facts[server.name] ?? MachineDetail()
+            detail.port = server.port
+            detail.fromSSHConfig = server.configHost != nil
+            detail.lastError = statuses[server.name].flatMap(MachineState.lastError(of:))
+            detail.sync = SyncFacts(connections: server.syncConnections, instructions: server.syncInstructions)
+            if let method = server.signInMethod.flatMap(ClaudeSignInMethod.init(rawValue:)) {
+                detail.signIn = SignInFacts(method: method, account: concerns[server.name]?.claude?.email)
+            }
+            details[server.name] = detail
+        }
+        model.details = details
+        for case (.workspace(let path), let machine) in marks.places {
+            guard let server = saved.first(where: { $0.name == machine }) else { continue }
+            marks.links[path] = MachineState.link(
+                of: statuses[server.name] ?? .stopped,
+                concerns: concerns(of: server),
+                lastSeen: server.lastSeen
+            )
+        }
+    }
+
+    private func health(of server: SavedServer) -> MachineHealth {
+        MachineState.health(
+            of: statuses[server.name] ?? .stopped,
+            concerns: concerns(of: server),
+            lastSeen: server.lastSeen
+        )
+    }
+
+    private func concerns(of server: SavedServer) -> MachineConcerns {
+        var concerns = concerns[server.name] ?? MachineConcerns()
+        concerns.tokenSince = server.tokenSince
+        concerns.setupFinished = server.setupFinished
+        return concerns
+    }
+
+    // MARK: - What the user asks
+
+    func perform(_ action: MachineAction) {
+        switch action {
+        case .connectServer:
+            connectServer()
+        case .reconnect(let name):
+            guard let link = store.link(of: name) else { return }
+            Task { await link.reconnectNow() }
+        case .continueSetup(let name), .signIn(let name):
+            continueSetup(name)
+        case .setSyncConnections(let name, let on):
+            store.update(name) { $0.syncConnections = on }
+            refresh()
+        case .setSyncInstructions(let name, let on):
+            store.update(name) { $0.syncInstructions = on }
+            refresh()
+        case .remove(let name, _):
+            Task { await forget(name) }
+        case .restartHost, .logs, .showKey, .checkGitAccess, .changeCommitIdentity, .addProject, .retrySync,
+            .fixSandbox:
+            Self.log.notice("Machine action not wired yet: \(String(describing: action), privacy: .public)")
+        }
+    }
+}
+
+/// The link of a saved server ssh cannot reach as written: it never connects.
+struct UnreachableServer: ServerLink {
+    let client: HostClient
+
+    init(name: String) {
+        client = HostClient(
+            identity: HostClient.Identity(
+                build: "",
+                client: ClientInfo(kind: .mac, id: name, name: name),
+                requiresExactBuild: true
+            )
+        )
+    }
+
+    func start() async {}
+    func reconnectNow() async {}
+    func stop() async {}
+}
+
+extension RemoteHostClient: ServerLink {}

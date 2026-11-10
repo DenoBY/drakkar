@@ -62,6 +62,8 @@ package protocol ServerConnecting: AnyObject {
     func addKey(password: String)
     /// Lets the user pick a key file Drakkar keeps for this machine.
     func useAnotherKey()
+    /// Reads this Mac's public key again after the user made one: Retry of a missing key.
+    func checkPublicKey()
     /// Stops what runs: Esc and Cancel.
     func cancel()
 }
@@ -108,6 +110,8 @@ package final class ConnectServerModel {
         /// Asking the server's password once.
         case password
         case added
+        /// This Mac has no public key to add: the user makes one with `ssh-keygen`.
+        case missing
     }
 
     package var query = ""
@@ -120,6 +124,8 @@ package final class ConnectServerModel {
     package private(set) var target: ConnectTarget?
     /// The answer typed to ssh's question or the password asked for the key: sent once, then cleared.
     package var secret = ""
+    /// Why the key was not added with the password typed, in ssh's words; `nil` while none failed.
+    package private(set) var keyFailure: String?
     /// This Mac's public key, which Add this Mac's key puts on the server.
     package var publicKey: String
     /// The `~/.ssh/config` file, as the list's heading shows it.
@@ -209,6 +215,7 @@ package final class ConnectServerModel {
         case .noKey(.offered): "Add this Mac's key…"
         case .noKey(.password): "Add key"
         case .noKey(.added): "Connect"
+        case .noKey(.missing): "Retry"
         }
     }
 
@@ -230,6 +237,7 @@ package final class ConnectServerModel {
         case .hostKey: [KeyHint("↵", "trust"), KeyHint("Esc", "cancel")]
         case .question: [KeyHint("↵", "send"), KeyHint("Esc", "cancel")]
         case .unreachable: [KeyHint("↵", "try again"), KeyHint("Esc", "cancel")]
+        case .noKey(.missing): [KeyHint("↵", "retry"), KeyHint("Esc", "cancel")]
         case .noKey: [KeyHint("↵", "add key"), KeyHint("Esc", "cancel")]
         case .notLinux: [KeyHint("Esc", "close")]
         }
@@ -252,18 +260,33 @@ package final class ConnectServerModel {
             secret = ""
             stage = .connecting(.ssh)
             connector.answer(answer)
-        case .unreachable, .noKey(.added):
+        case .unreachable:
             guard let target else { return }
             stage = .connecting(.ssh)
             connector.connect(to: target)
-        case .noKey(.offered):
-            stage = .noKey(.password)
-        case .noKey(.password):
-            let password = secret
-            secret = ""
-            connector.addKey(password: password)
+        case .noKey(let key):
+            confirm(key, connector)
         case .connecting, .notLinux:
             break
+        }
+    }
+
+    /// The default action while this Mac's key is missing on the server.
+    private func confirm(_ key: KeyStage, _ connector: any ServerConnecting) {
+        switch key {
+        case .offered:
+            stage = .noKey(.password)
+        case .password:
+            let password = secret
+            secret = ""
+            keyFailure = nil
+            connector.addKey(password: password)
+        case .missing:
+            connector.checkPublicKey()
+        case .added:
+            guard let target else { return }
+            stage = .connecting(.ssh)
+            connector.connect(to: target)
         }
     }
 
@@ -327,7 +350,25 @@ package final class ConnectServerModel {
 
     /// This Mac's key is on the server now.
     package func keyAdded() {
+        keyFailure = nil
         stage = .noKey(.added)
+    }
+
+    /// The password typed did not add the key: it asks again, with ssh's reason.
+    package func keyNotAdded(_ reason: String) {
+        secret = ""
+        keyFailure = reason
+        stage = .noKey(.password)
+    }
+
+    /// The server knows no key of this Mac, and this Mac has none at ``publicKey`` to add.
+    package func lacksPublicKey() {
+        stage = .noKey(.missing)
+    }
+
+    /// The command that makes the key Add this Mac's key puts on the server.
+    package var keygenCommand: String {
+        "ssh-keygen -t ed25519 -f \(publicKey.hasSuffix(".pub") ? String(publicKey.dropLast(4)) : publicKey)"
     }
 
     /// ssh got no answer from the server.
