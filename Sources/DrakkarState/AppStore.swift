@@ -907,30 +907,15 @@ package final class AppStore {
     /// `event`.
     private func followTurn(_ event: AgentEvent, of pane: PaneModel) {
         if event.endsSession || event.isUserPrompt {
-            // Another turn: what failed or ran into the usage limit in the last one is not its news.
-            pane.childFailedInTurn = false
-            pane.childLimitInTurn = nil
-            if event.isUserPrompt { pane.userPromptedAt = Date() }
             pane.answersUserWhileHeld = event.isUserPrompt && pane.holdingWorkspaces > 0
         }
-        // Its turn goes on or another starts: the next end of turn waits again.
         if event.isPrompt {
             if !event.isUserPrompt, pane.awaitedReportWake != nil { pane.wokenByReports = true }
             if event.isUserPrompt { pane.wokenByReports = false }
+            // Its turn goes on or another starts: the next end of turn waits again.
             endReportWait(of: pane.id)
-            // Woken with the reports it was sent, or given another prompt.
-            pane.awaitedReportWake = nil
         }
-        guard pane.exit == nil else { return }
-        pane.reportWakeLapsed = false
-        switch event.kind {
-        // Its end of turn asks for the reports next, unless they are on their way already.
-        case .turnEnded: pane.reportWakeOpen = pane.awaitedReportWake == nil
-        // `/clear` ends the session but not the wait for the reports.
-        case .promptSubmitted, .turnFailed, .limitReached, .sessionEnded:
-            pane.reportWakeOpen = reportWaits[pane.id] != nil
-        default: break
-        }
+        pane.changeTurn { $0.followHold(event, now: Date()) }
     }
 
     /// Deletes a workspace its own agent merged with `delete` once that agent's turn is over.

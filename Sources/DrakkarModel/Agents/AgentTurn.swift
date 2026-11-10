@@ -65,6 +65,18 @@ package enum AgentTurnFact: Sendable, Hashable, Codable {
     case serversFound(Set<String>)
     /// The usage limit the agent was at started over.
     case limitEnded
+    /// One count of the workspaces the agent created (``AgentTurn/takeChildren(_:now:)``).
+    case children(ChildHolds)
+    /// The agent's end of turn waits for reports of the workspaces it created.
+    case reportWaitOpened
+    /// The agent's wait for reports ended with nothing.
+    case reportWaitEnded
+    /// The agent's end of turn has no workspace it created left to wait for.
+    case reportWakeClosed
+    /// The answer `id` sent the agent's end of turn reports of its workspaces.
+    case reportsSent(UUID)
+    /// The wake the answer `id` sent did not come: the agent never got it, or did not wake within its grace.
+    case reportWakeLapsed(UUID)
 }
 
 /// The status of one agent's turn as the facts about it tell: its events, the background work they list, the
@@ -101,6 +113,8 @@ package struct AgentTurn: Sendable, Hashable {
     package var background = AgentBackground()
     /// How the agent's last turn ended, from its last ended or failed turn.
     package var lastTurnEnd: AgentTurnEnd?
+    /// What the workspaces the agent created hold of its turn, and the wake their reports bring it.
+    package var hold = AgentHold()
     /// Set when the agent's own turn ended at the usage limit, until its status is reported.
     package var reachedLimit = false
     /// Set when the agent went idle because its usage limit started over, until its next event: that idle is no
@@ -145,6 +159,8 @@ package struct AgentTurn: Sendable, Hashable {
             isRetired = true
         case .shellLeft:
             leaveShell()
+        case .children, .reportWaitOpened, .reportWaitEnded, .reportWakeClosed, .reportsSent, .reportWakeLapsed:
+            takeHold(fact, now: now)
         default:
             takeFound(fact, now: now)
         }
@@ -152,6 +168,18 @@ package struct AgentTurn: Sendable, Hashable {
     }
 
     /// Takes what a wait or a check found; one that a later event outran changes nothing.
+    private mutating func takeHold(_ fact: AgentTurnFact, now: Date) {
+        switch fact {
+        case .children(let children): _ = takeChildren(children, now: now)
+        case .reportWaitOpened: openReportWait()
+        case .reportWaitEnded: endReportWait()
+        case .reportWakeClosed: closeReportWake()
+        case .reportsSent(let id): sendReports(id)
+        case .reportWakeLapsed(let id): lapseReportWake(id)
+        default: break
+        }
+    }
+
     private mutating func takeFound(_ fact: AgentTurnFact, now: Date) {
         switch fact {
         case .promptLapsed where startsWithPrompt:
@@ -390,6 +418,7 @@ package struct AgentTurn: Sendable, Hashable {
     package mutating func noteExit(code: Int32, now: Date) {
         exit = PaneExit(code: code, date: now)
         isStarting = false
+        hold.wakeOpen = false
         // A gone agent has no idle to settle: a pending settle would keep it busy until the grace ends.
         idleSettle = nil
         // ``ownStatus`` shows code 0 as idle. The code may be the one of the `login` wrapper, so a crash that the

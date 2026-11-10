@@ -90,6 +90,10 @@ package final class PaneModel: Identifiable {
     private var shownAsk: AgentAsk?
     private var shownSessionID: String?
     private var shownExit: PaneExit?
+    private var shownHoldCount = 0
+    private var shownHoldNames: [String] = []
+    private var shownAwaitedWake: UUID?
+    private var shownWakeOpen = false
     /// Title the session got from the user or the agent.
     package internal(set) var sessionTitle: String?
     /// What the agent last reported for the status line: context and limits; `nil` until its first update
@@ -154,31 +158,25 @@ package final class PaneModel: Identifiable {
     @ObservationIgnored var processID: Int32?
     /// How many of the workspaces the agent created are still being made ready or have a busy agent;
     /// ``AppStore/watchWorkspaceHolds()`` keeps it.
-    package internal(set) var holdingWorkspaces = 0
+    package internal(set) var holdingWorkspaces: Int {
+        get { shownHoldCount }
+        set { if turn.hold.workspaces != newValue { turn.hold.workspaces = newValue } }
+    }
     /// The workspaces that held the agent since ``holdingWorkspaces`` was last zero, by their keys in
     /// ``WorkspaceHolds``: only their failure makes its release an error.
-    @ObservationIgnored var heldInWait: Set<String> = []
-    /// Set when a workspace that held the agent after its end of turn failed while the agent still waited for its own
-    /// background work: the end of its turn is an error then (``AppStore/endTurn(of:)``).
-    @ObservationIgnored var childFailedInTurn = false
-    /// Set when a workspace that held the agent in this turn ran into the usage limit, the latest of them: the end
-    /// of its turn is at that limit then, unless one failed (``AppStore/endTurn(of:)``).
-    @ObservationIgnored var childLimitInTurn: UsageLimit?
+    var heldInWait: Set<String> { turn.hold.heldInWait }
     /// When the user last prompted the agent; `nil` before the first prompt.
-    @ObservationIgnored var userPromptedAt: Date?
+    var userPromptedAt: Date? { turn.hold.userPromptedAt }
     /// The names of the workspaces that hold the agent now, as Drakkar's tools give them; the close dialog
     /// names them.
-    package internal(set) var holdingNames: [String] = []
+    package var holdingNames: [String] { shownHoldNames }
     /// The answer that sent the agent's end of turn reports of its workspaces, while the agent is not woken
     /// with them yet: their release keeps it waiting meanwhile instead of done (``AppStore/watchWorkspaceHolds()``).
-    package internal(set) var awaitedReportWake: UUID?
+    package var awaitedReportWake: UUID? { shownAwaitedWake }
     /// True while the agent's end of turn waits for reports of the workspaces it created, or is about to after
     /// it: only then can their reports wake it, and only then, or while ``awaitedReportWake``, do they
     /// hold it.
-    package internal(set) var reportWakeOpen = false
-    /// Set when the wake ``awaitedReportWake`` waited for did not come, until the release it held back or the
-    /// agent's next event: it waits until then, and that release ends its turn.
-    @ObservationIgnored var reportWakeLapsed = false
+    package var reportWakeOpen: Bool { shownWakeOpen }
     /// Set when the user prompts the agent while workspaces it created hold it, until that turn ends: its
     /// answer is news though they still hold it, unlike the turns their reports wake it for.
     @ObservationIgnored var answersUserWhileHeld = false
@@ -262,6 +260,15 @@ package final class PaneModel: Identifiable {
         if shownAsk != turn.ask { shownAsk = turn.ask }
         if shownSessionID != turn.sessionID { shownSessionID = turn.sessionID }
         if shownExit != turn.exit { shownExit = turn.exit }
+        mirrorHold()
+    }
+
+    /// Copies the parts of ``AgentTurn/hold`` views show that changed into their own observed properties.
+    private func mirrorHold() {
+        if shownHoldCount != turn.hold.workspaces { shownHoldCount = turn.hold.workspaces }
+        if shownHoldNames != turn.hold.names { shownHoldNames = turn.hold.names }
+        if shownAwaitedWake != turn.hold.awaitedWake { shownAwaitedWake = turn.hold.awaitedWake }
+        if shownWakeOpen != turn.hold.wakeOpen { shownWakeOpen = turn.hold.wakeOpen }
     }
 
     package init(id: UUID = UUID(), kind: AgentKind, directory: URL) {
@@ -279,12 +286,15 @@ package final class PaneModel: Identifiable {
     /// Workspaces hold only an agent their reports can wake: one stopped mid-turn or relaunched since its last
     /// end of turn gets them at the end of its next turn instead.
     package var displayStatus: AgentStatus {
-        ownDisplayStatus.holding(workspaces: wakesForReports ? holdingWorkspaces : 0)
+        // Read through the observed parts, so a view or a count that reads it follows them.
+        _ = (holdingWorkspaces, reportWakeOpen, awaitedReportWake)
+        return ownDisplayStatus.holding(workspaces: turn.hold.wakesForReports ? turn.hold.workspaces : 0)
     }
 
     /// True when reports of the workspaces the agent created can wake it, or are on their way to.
     var wakesForReports: Bool {
-        reportWakeOpen || awaitedReportWake != nil || reportWakeLapsed
+        _ = (reportWakeOpen, awaitedReportWake)
+        return turn.hold.wakesForReports
     }
 
     /// ``displayStatus`` before the workspaces the agent created hold it.
@@ -369,7 +379,6 @@ package final class PaneModel: Identifiable {
         usage = nil
         turn.noteExit(code: code, now: Date())
         lastActivity = exit?.date
-        reportWakeOpen = false
     }
 
     /// The agent typed in the shell is gone: the pane is a plain shell again.
@@ -487,50 +496,8 @@ nonisolated extension AgentStatus {
         isBusy && !waitsOnlyForWorkspaces
     }
 
-    /// The status of an agent that reports this one while `count` workspaces it created still work: an
-    /// agent whose turn is over waits for them.
-    func holding(workspaces count: Int) -> AgentStatus {
-        guard count > 0 else { return self }
-        switch self {
-        case .done: return .waiting(agents: 0, workspaces: count)
-        case .waiting(let agents, let tasks, _): return .waiting(agents: agents, tasks: tasks, workspaces: count)
-        default: return self
-        }
-    }
-
     /// True for the red states: error, exited, not found.
     package var isFailure: Bool {
         rollupRank == AgentStatus.error.rollupRank
     }
-}
-
-/// A usage limit of the user's subscription that an agent ran into.
-struct UsageLimit: Equatable {
-    /// When it starts over; `nil` when unknown.
-    var resetsAt: Date?
-
-    /// The limit of `pane`, `nil` unless its agent is at one.
-    init?(of pane: PaneModel) {
-        guard case .limit(let resetsAt) = pane.ownDisplayStatus else { return nil }
-        self.resetsAt = resetsAt
-    }
-
-    init(resetsAt: Date?) {
-        self.resetsAt = resetsAt
-    }
-
-    /// The limit that lasts longer of this one and `other`: a limit with a time over one without.
-    func later(than other: UsageLimit?) -> UsageLimit {
-        guard let other, let theirs = other.resetsAt else { return self }
-        guard let ours = resetsAt else { return other }
-        return ours >= theirs ? self : other
-    }
-
-    /// The limit that lasts longest of `limits`; `nil` for none.
-    static func latest(_ limits: [UsageLimit]) -> UsageLimit? {
-        limits.reduce(nil) { $1.later(than: $0) }
-    }
-
-    /// The status of an agent at this limit.
-    var status: AgentStatus { .limit(resetsAt: resetsAt) }
 }

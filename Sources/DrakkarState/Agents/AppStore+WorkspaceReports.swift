@@ -156,7 +156,7 @@ extension AppStore {
         guard end != nil || failed || busy.reported != nil else { return nil }
         let text = [end?.message, end?.failure.map { "Error: \($0)" }].compactMap(\.self).joined(separator: "\n\n")
         // The usage limit is no failure: continued once it starts over, the work goes on.
-        if !failed, let limit = UsageLimit.latest(child.agents.compactMap { UsageLimit(of: $0) }) {
+        if !failed, let limit = UsageLimit.latest(child.agents.compactMap { UsageLimit(of: $0.ownDisplayStatus) }) {
             return WorkspaceReport(workspace: child.name, outcome: .limit, text: text, resetsAt: limit.resetsAt)
         }
         return WorkspaceReport(workspace: child.name, outcome: failed ? .error : .done, text: text)
@@ -179,7 +179,7 @@ extension AppStore {
         if let answer = answerReports(for: pane) { return answer }
         // A workspace the user continues later holds the agent again: its report still wakes it.
         guard WorkspaceHolds.read(in: projects).agents[pane.id] != nil else {
-            pane.reportWakeOpen = false
+            pane.changeTurn { $0.closeReportWake() }
             return nil
         }
         let paneID = pane.id
@@ -187,7 +187,7 @@ extension AppStore {
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 reportWaits[paneID] = ReportWait(id: id, continuation: continuation)
-                pane.reportWakeOpen = true
+                pane.changeTurn { $0.openReportWait() }
             }
         } onCancel: {
             Task { @MainActor [weak self] in self?.endReportWait(of: paneID, id: id) }
@@ -203,12 +203,9 @@ extension AppStore {
     func endReportWait(of paneID: UUID, id: UUID? = nil) {
         guard let wait = reportWaits[paneID], id == nil || wait.id == id else { return }
         reportWaits[paneID] = nil
-        if let pane = openAgents.first(where: { $0.id == paneID }) {
-            // Its workspaces still hold it, as when the hook's time is up: it waits until they let it go, and
-            // that release ends its turn.
-            if pane.holdingWorkspaces > 0 { pane.reportWakeLapsed = true }
-            pane.reportWakeOpen = false
-        }
+        // Its workspaces still hold it, as when the hook's time is up: it waits until they let it go, and that
+        // release ends its turn.
+        openAgents.first { $0.id == paneID }?.changeTurn { $0.endReportWait() }
         wait.continuation.resume(returning: nil)
     }
 
@@ -275,9 +272,7 @@ extension AppStore {
         guard let text = WorkspaceReport.message(keys.compactMap { workspaceReports[$0]?.report }) else { return nil }
         let id = UUID()
         for key in keys { workspaceReports[key]?.delivery = .sending(id: id) }
-        pane.awaitedReportWake = id
-        // The answer ends the wait: the wake, or the next end of turn, opens another.
-        pane.reportWakeOpen = false
+        pane.changeTurn { $0.sendReports(id) }
         let paneID = pane.id
         return WorkspaceReportAnswer(text: text) { [weak self] sent in
             Task { @MainActor in self?.settleReports(id, sent: sent, of: paneID) }
@@ -307,9 +302,7 @@ extension AppStore {
 
     /// Stops waiting for the wake `id` of the agent in the pane `paneID`, unless a later answer replaced it.
     private func endAwaitedWake(_ id: UUID, of paneID: UUID) {
-        guard let pane = openAgents.first(where: { $0.id == paneID }), pane.awaitedReportWake == id else { return }
-        pane.reportWakeLapsed = true
-        pane.awaitedReportWake = nil
+        openAgents.first { $0.id == paneID }?.changeTurn { $0.lapseReportWake(id) }
     }
 
     /// The last report of `workspace` in `project`, `nil` before its work first ended or paused; shown to `caller`,
