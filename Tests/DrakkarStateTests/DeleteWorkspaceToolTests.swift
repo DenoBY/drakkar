@@ -34,9 +34,17 @@ struct DeleteWorkspaceToolTests {
     private static let skill = ".claude/skills/build/SKILL.md"
 
     /// A repository opened with one workspace; `commit` gives it a commit of its own, `merged` merges that
-    /// into main from a terminal; `agentFiles` keeps ``skill`` out of git, so the workspace syncs it.
-    private func fixture(commit: Bool = false, merged: Bool = false, agentFiles: Bool = false) async throws -> Fixture {
-        let disk = try await DiskWorkspaces()
+    /// into main from a terminal; `agentFiles` keeps ``skill`` out of git, so the workspace syncs it; `cut` stands
+    /// between the app and this Mac's host.
+    private func fixture(
+        commit: Bool = false,
+        merged: Bool = false,
+        agentFiles: Bool = false,
+        cut: CallCut? = nil
+    ) async throws -> Fixture {
+        var transport: (@Sendable (any HostTransport) -> any HostTransport)?
+        if let cut { transport = { cut.wrap($0) } }
+        let disk = try await DiskWorkspaces(transport: transport)
         let repo = disk.repo()
         if agentFiles {
             try disk.write(".gitignore", ".claude/\n", in: repo)
@@ -390,6 +398,93 @@ struct DeleteWorkspaceToolTests {
                 + "(pid \(pids[0]))."
         )
         #expect(fixture.disk.exists(fixture.workspace.path))
+    }
+
+    @Test("A tab opened in a copy inside it after the host read the Delete keeps it: the window knows its tabs first")
+    func copyTabbedMeanwhileRefused() async throws {
+        let fixture = try await fixture()
+        let branch = try #require(fixture.workspace.branch)
+        let copy = try await fixture.disk.addClaudeCopy("agent-a1", base: branch, in: fixture.workspace.path)
+        await fixture.project.refreshGit()
+        let pids = try await fixture.disk.startLeftBehind(in: fixture.workspace.path, ["ugrep"], token: Self.token)
+        // The user opens a tab in the copy once the host read what the Delete takes, before it asks the window.
+        let project = fixture.project
+        fixture.disk.leftBehind.afterStop.withLock { hook in
+            hook = { @MainActor in _ = project.addTab(in: copy, kind: .shell, start: nil) }
+        }
+        let result = await deleteByName(fixture)
+        #expect(result.isError)
+        #expect(
+            result.text
+                == "Not deleted: agent-a1 is open in a tab. Delete it from Review to confirm. What agents left running "
+                + "there was stopped first: ugrep (pid \(pids[0]))."
+        )
+        #expect(fixture.disk.exists(copy))
+        #expect(fixture.project.tabs.contains { $0.workspacePath == copy && $0.retirement == nil })
+    }
+
+    @Test("A Delete the host never answered keeps its tabs retired and says it is unknown, not that nothing went")
+    func unknownOutcome() async throws {
+        let cut = CallCut()
+        let fixture = try await fixture(cut: cut)
+        let path = fixture.workspace.path
+        // A claude typed in the workspace's shell, idle: its tab retires rather than closes.
+        fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "ws", agentID: fixture.ownAgent))
+        // The connection drops once the window agreed to retire the tabs, before the host's answer comes.
+        cut.arm(after: "workspace.deleteAfterTurn.retired")
+        let call = Task { await deleteByName(fixture) }
+        #expect(await eventually { cut.didCut })
+        // The window's client gives up on the calls the connection took with it, as a server's does once it is gone.
+        await fixture.disk.app.machines.thisMac.client.abandonPending()
+        let result = await call.value
+        #expect(result.isError)
+        #expect(
+            result.text
+                == "Whether \(fixture.name) was deleted is unknown: Drakkar's host did not say. Check it with "
+                + "list_workspaces."
+        )
+        #expect(
+            fixture.review.notice
+                == .failure(title: "\(fixture.name) may be deleted", detail: HostErrorText.sentence(.outcomeUnknown))
+        )
+        // It may be gone: its agents stay retired, and nothing marks it as being removed any more.
+        #expect(fixture.project.tabs.contains { $0.workspacePath == path && $0.retirement != nil })
+        #expect(!fixture.project.tabs.contains { $0.workspacePath == path && $0.retirement == nil })
+        #expect(fixture.review.deletingInHost.isEmpty)
+        #expect(!fixture.project.removingWorktrees.contains(PathKey.normalized(path)))
+        cut.heal()
+        // The host did run it, and tells how it ended once the window is back: the notice says it went, with Undo.
+        #expect(await eventually { !fixture.disk.exists(path) })
+        #expect(
+            await eventually {
+                if case .deleted? = fixture.review.notice { true } else { false }
+            }
+        )
+        #expect(fixture.review.unknownInHost.isEmpty)
+        guard case .deleted(let title, _, false, _, let undo?)? = fixture.review.notice else {
+            Issue.record("expected the deleted notice with Undo, got \(String(describing: fixture.review.notice))")
+            return
+        }
+        #expect(title == "\(fixture.workspace.name) deleted")
+        #expect(fixture.disk.app.trash.holds(undo.batch))
+    }
+
+    @Test("Another client's Delete of it now retires the window's tabs there, and its end is shown as the host's")
+    func anotherClientsDelete() async throws {
+        let fixture = try await fixture()
+        let path = fixture.workspace.path
+        fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "ws", agentID: fixture.ownAgent))
+        // An id the window never gave: another client asked the host for it.
+        let request = try await fixture.review.deleteRequest(of: fixture.workspace, caller: "elsewhere")
+        let done = try await fixture.disk.app.hostDeletes.deleteNow(request, id: UUID(), undo: .seconds(60))
+        guard case .removed = done.outcome else {
+            Issue.record("expected the removal, got \(done.outcome)")
+            return
+        }
+        #expect(!fixture.disk.exists(path))
+        let tab = try #require(fixture.project.tabs.first { $0.workspacePath == path })
+        #expect(tab.retirement?.title == "\(fixture.workspace.name) deleted")
+        #expect(await eventually { fixture.project.workspace(at: path) == nil })
     }
 
     @Test("At a squashed tip its own workspace is not left to the turn's end once the branch got a commit")

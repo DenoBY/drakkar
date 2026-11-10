@@ -60,6 +60,54 @@ extension HostSuites.HostConformanceTests {
         return nil
     }
 
+    /// The next end of a Delete among `deliveries`, the topic's other events skipped.
+    private static func nextEnded(_ deliveries: inout AsyncThrowingStream<EventDelivery, any Error>.AsyncIterator)
+        async throws -> DeleteEnded?
+    {
+        while let delivery = try await deliveries.next() {
+            guard case .event(let event) = delivery, event.kind == DeleteNews.endedKind else { continue }
+            let news = try JSONDecoder().decode(DeleteNews.self, from: JSONEncoder().encode(event.payload))
+            if case .ended(let ended) = news { return ended }
+        }
+        return nil
+    }
+
+    @Test(arguments: HostKind.allCases)
+    func everyClientThatFollowsTheWorkspacesLearnsHowItEnded(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            let asker = client(of: host)
+            let (request, fixture) = try await workspaceToDelete(on: host, with: asker)
+            let other = client(of: host)
+            try await other.connect(over: try await host.connect())
+            var news = await other.events([.workspaces]).makeAsyncIterator()
+            guard case .snapshot? = try await news.next() else {
+                Issue.record("expected the snapshot of the topic first")
+                return
+            }
+            let id = UUID()
+            async let asked = HostWorkspaceDeletes(client: asker).deleteNow(request, id: id, undo: .seconds(60))
+            // The other client follows the workspaces: the host asks it before the folders go too.
+            let retiring = try #require(try await Self.nextRetiring(&news))
+            await HostWorkspaceDeletes(client: other).retired(DeleteRetiredParams(id: retiring.id, kept: nil))
+            let ended = try #require(try await Self.nextEnded(&news))
+            let done = try await asked
+            #expect(ended.delete == id)
+            #expect(ended.target == "main")
+            #expect(PathKey.normalized(ended.workspace) == PathKey.normalized(request.workspace))
+            // The same removal as the answer, its dates aside: an event's payload keeps them to the second.
+            guard case .removed(let result, let batch) = ended.outcome, case .removed(_, let answered) = done.outcome
+            else {
+                Issue.record("expected the removal, got \(ended.outcome) and \(done.outcome)")
+                return
+            }
+            #expect(batch == answered)
+            #expect(result.trashed.map(\.originalPath) == [request.workspace.path(percentEncoded: false)])
+            await other.disconnect()
+            await asker.disconnect()
+            withExtendedLifetime(fixture) {}
+        }
+    }
+
     @Test(arguments: HostKind.allCases)
     func aWorkspaceGoesToTheTrashNowWithNoClientThatFollows(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
@@ -160,6 +208,24 @@ extension HostSuites.HostConformanceTests {
                 + "Review, confirming the loss."
             #expect(unmerged.outcome == .kept(DeleteRefusal(reason: reason)))
             #expect(try await host.disk.size(of: workspace.appending(path: "README.md")) != nil)
+            await client.disconnect()
+            withExtendedLifetime(fixture) {}
+        }
+    }
+
+    @Test(arguments: HostKind.allCases)
+    func aCopyInsideThatTheClientHasATabInKeepsTheWorkspaceThoughNoPaneIsPlacedThere(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            let client = client(of: host)
+            var (request, fixture) = try await workspaceToDelete(on: host, with: client)
+            let copy = request.workspace.appending(path: ".claude/worktrees/agent-a1", directoryHint: .isDirectory)
+            _ = try await fixture.git("worktree", "add", "-q", "-b", "worktree-agent-a1", copy.path(percentEncoded: false), "main")
+            // The client's tab there, which it opened before the host was told of its pane.
+            request.told.tabFolders = [PathKey.normalized(copy)]
+            let done = try await HostWorkspaceDeletes(client: client).deleteNow(request, id: UUID(), undo: .seconds(60))
+            let reason = "agent-a1 is open in a tab. Delete it from Review to confirm."
+            #expect(done.outcome == .kept(DeleteRefusal(reason: reason)))
+            #expect(try await host.disk.size(of: copy.appending(path: "README.md")) != nil)
             await client.disconnect()
             withExtendedLifetime(fixture) {}
         }

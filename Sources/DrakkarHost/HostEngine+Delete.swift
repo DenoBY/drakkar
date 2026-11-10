@@ -89,6 +89,7 @@ extension HostEngine {
 
     /// Deletes a workspace now, as an agent asks for one other than its own: the checks of a Delete an agent asks
     /// for, then the removal; the client that asked retires its tabs as its own Delete's (``DeleteRetiring/delete``).
+    /// Once it ran, every client is told how it ended (``DeleteEnded/delete``).
     func deleteNow(_ params: WorkspaceDeleteParams) async -> DeleteDone {
         let request = params.request
         let name = request.told.name
@@ -108,13 +109,16 @@ extension HostEngine {
         }
         defer { deletes.removing.remove(key) }
         let undo = params.undoSeconds.map(EngineTrash.clientUndo(seconds:))
-        return await deleter.deleteNow(request, agents: deleteAgents, undo: undo) { folders, batch in
+        let done = await deleter.deleteNow(request, agents: deleteAgents, undo: undo) { folders, batch in
             if let kept = await self.askToRetire(request, folders: folders, batch: batch, delete: params.id) {
                 return kept
             }
             // Re-check after await: a dialog may have opened about it while the clients answered.
             return await self.dialog(at: key).map { "It is open in Review's \($0) dialog." }
         }
+        // The other clients learn of it too, and the one that asked once its answer is lost with its connection.
+        tellEnd(of: request, done.outcome, carried: done.carried, target: done.target, delete: params.id)
+        return done
     }
 
     /// Runs the Delete the agent of `agentID` deferred when `step` says its turn is over, or drops it when the turn
@@ -252,7 +256,24 @@ extension HostEngine {
         carried: CarriedAgentFiles? = nil,
         target: String? = nil
     ) {
-        let request = deferred.request
+        tellEnd(of: deferred.request, outcome, carried: carried, target: target, delete: nil)
+    }
+
+    /// Tells the clients how the Delete `request` asked for ended, and what it carried of the workspace's agent files.
+    ///
+    /// - Parameters:
+    ///   - request: The Delete.
+    ///   - outcome: What the removal did, or why the workspace stays.
+    ///   - carried: What it carried of the workspace's agent files.
+    ///   - target: The branch the work was measured against.
+    ///   - delete: The id a client gave the Delete it asked to run now; `nil` for one at the end of a turn.
+    private func tellEnd(
+        of request: WorkspaceDeleteRequest,
+        _ outcome: DeleteEnded.Outcome,
+        carried: CarriedAgentFiles?,
+        target: String?,
+        delete: UUID?
+    ) {
         var folders: [URL] = []
         if case .removed(let result, _) = outcome {
             folders = (result.steps.map(\.step) + result.skipped).compactMap { step in
@@ -270,7 +291,8 @@ extension HostEngine {
             folders: folders,
             outcome: outcome,
             carried: carried,
-            target: target
+            target: target,
+            delete: delete
         )
         publish(DeleteNews.ended(ended), about: request.workspace)
     }

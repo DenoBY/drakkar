@@ -117,7 +117,7 @@ struct WorkspaceDeleter: Sendable {
         // Every commit up to its tip is in the parent's branch or the base: nothing is lost with the branch there.
         let mergedTip = squashed || !target.isMainCheckout ? head : told.mergedTip
         let checked: Checked
-        let tabs = await agents.tabFolders()
+        let tabs = await tabFolders(of: request, agents: agents)
         switch await removal(of: request, to: destination, mergedTip: mergedTip, agreed: [], tabs: tabs) {
         case .success(let found): checked = found
         case .failure(let refusal): return .failure(refusal)
@@ -255,6 +255,8 @@ struct WorkspaceDeleter: Sendable {
             return keep(Self.message(of: error))
         }
         let checked: Checked
+        // Only where panes are now: the client's tabs at the ask may have closed since, and it answers for its own
+        // before the folders go.
         let tabs = await agents.tabFolders()
         switch await removal(
             of: request,
@@ -452,6 +454,12 @@ struct WorkspaceDeleter: Sendable {
                 destination: destination
             )
         )
+    }
+
+    /// The normalized paths of the folders tabs are open in at the ask: where the engine placed panes, and where the
+    /// client that asked has tabs, as one opened just before the ask may not be placed yet.
+    private func tabFolders(of request: WorkspaceDeleteRequest, agents: Agents) async -> Set<String> {
+        await agents.tabFolders().union(request.told.tabFolders ?? [])
     }
 
     /// Reads the worktrees the Delete of the workspace `request` names takes.

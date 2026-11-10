@@ -21,6 +21,8 @@ struct DeletingInHost {
     var workspace: WorkspaceModel
     /// What the window did once the host asked, `nil` before it did.
     var retired: Retired?
+    /// How it ended, once the host told every client before its answer came: an answer lost after it is no unknown.
+    var ended: DeleteEnded?
 
     /// The folders whose tabs retired for the Delete under its trash batch.
     struct Retired {
@@ -31,9 +33,10 @@ struct DeletingInHost {
     }
 }
 
-// This Mac's host runs the Delete an agent asked for of its own workspace once the agent's turn is over
-// (``ReviewStore/deleteForAgent(_:caller:)``). Before the folders go it asks the window, which retires their tabs or
-// keeps the workspace for what only it knows; then it tells how the Delete ended, and the window shows it.
+// This Mac's host runs the Delete an agent asked for of its own workspace once the agent's turn is over, and one of
+// another workspace now (``ReviewStore/deleteForAgent(_:caller:)``). Before the folders go it asks the window, which
+// retires their tabs or keeps the workspace for what only it knows; then it tells how the Delete ended, and the window
+// shows it. The end of a Delete the window asked to run now shows through its answer, unless that answer was lost.
 extension AppStore {
     /// This Mac's host as its Deletes are asked for and followed.
     var hostDeletes: HostWorkspaceDeletes {
@@ -72,23 +75,22 @@ extension AppStore {
     /// Answers the host before the folders of a Delete go: retires their tabs, or keeps the workspace for what only
     /// the window knows.
     private func answer(_ retiring: DeleteRetiring) async {
-        if let id = retiring.delete {
+        if let id = retiring.delete, let review = review(thatAsked: id) {
             // The window's own Delete, wherever its Review is: one that is over keeps the workspace, as its answer
             // went or failed and nothing stands for its tabs any more.
-            guard let review = allStores.lazy.compactMap(\.review).first(where: { $0.deletingInHost[id] != nil }),
-                let project = review.project
-            else {
+            guard review.deletingInHost[id] != nil, let project = review.project else {
                 await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, kept: Self.deleteOver))
                 return
             }
             await answerOwn(retiring, id: id, in: project, review: review)
             return
         }
+        // At the end of an agent's turn, or another client's Delete: the window keeps what only it knows.
         let kept = keeps(retiring)
         if kept == nil, let project = projectOrMember(at: retiring.project) {
             let keys = Set(retiring.folders.map(PathKey.normalized))
             // Being removed now: a Merge, Delete or setup of it waits for the outcome (``take(_:)``).
-            if project.review?.deferredInHost[retiring.caller] != nil {
+            if retiring.delete == nil, project.review?.deferredInHost[retiring.caller] != nil {
                 project.finishingByUser.insert(PathKey.normalized(retiring.workspace))
                 project.removingWorktrees.formUnion(keys)
                 project.review?.deferredInHost[retiring.caller]?.retired = (retiring.batch, retiring.folders)
@@ -102,8 +104,13 @@ extension AppStore {
     /// over for it: it no longer waits for that Delete's answer.
     static let deleteOver = "The Delete that asked is over."
 
+    /// The Review that asked this Mac's host to run the Delete `id` now, `nil` when none did: another client asked.
+    private func review(thatAsked id: UUID) -> ReviewStore? {
+        allStores.lazy.compactMap(\.review).first { $0.askedInHost.contains(id) }
+    }
+
     /// Answers the host before the folders of a Delete the window asked it to run now go: retires their tabs unless
-    /// the workspace left the list, a setup started there or an agent there works.
+    /// the workspace left the list, a copy inside it is open in a tab, a setup started there or an agent there works.
     private func answerOwn(_ retiring: DeleteRetiring, id: UUID, in project: ProjectStore, review: ReviewStore) async {
         let keys = Set(retiring.folders.map(PathKey.normalized))
         var kept: String?
@@ -112,6 +119,9 @@ extension AppStore {
         if let own = review.deletingInHost[id], !review.isCurrent(own.workspace) {
             // It went from the list meanwhile: nothing is removed under the window's feet.
             kept = ReviewStore.changedMeanwhile
+        } else if let copy = Self.tabbedCopy(inside: retiring.workspace, folders: retiring.folders, in: project) {
+            // The host reads the tabs from where it placed the panes: one opened in a copy since may be missing there.
+            kept = Self.copyInTab(copy)
         } else if retiring.folders.contains(where: { project.runsCommand(at: $0) }) {
             // Nor may a setup have started there (an agent's run_workspace_setup).
             kept = "Its setup is running. Try again once it ends."
@@ -156,7 +166,8 @@ extension AppStore {
         if review.isRunning || project.finishingByUser.contains(key) {
             return "It is being merged or removed right now."
         }
-        let asked = review.deferredInHost[retiring.caller]
+        // Another client's Delete now is none of the window's deferred ones, whatever pane asked.
+        let asked = retiring.delete == nil ? review.deferredInHost[retiring.caller] : nil
         let waiting = DeferredDelete(
             workspace: workspace,
             facts: nil,
@@ -164,12 +175,8 @@ extension AppStore {
             merged: false
         )
         if let reason = review.keepsAfterTurn(waiting, paneID: retiring.caller) { return reason }
-        // A tab in a copy inside it is another agent's work, which only the Delete dialog agrees to close.
-        let tabbed = Set(project.tabs.map { PathKey.normalized($0.workspacePath) })
-        if let copy = retiring.folders.first(where: {
-            PathKey.normalized($0) != key && tabbed.contains(PathKey.normalized($0))
-        }) {
-            return "\(copy.lastPathComponent) is open in a tab. Delete it from Review to confirm."
+        if let copy = Self.tabbedCopy(inside: workspace.path, folders: retiring.folders, in: project) {
+            return Self.copyInTab(copy)
         }
         let notes = review.notes(of: workspace).count
         if notes > 0 {
@@ -181,11 +188,44 @@ extension AppStore {
         return nil
     }
 
-    /// Shows how a Delete the host ran at the end of an agent's turn ended, as the window's own did: a plain success
-    /// says nothing, the strip under the agent's last answer says it.
+    /// The folder name of a copy inside the workspace at `workspace` that a tab of `project` is open in: one of the
+    /// Delete's `folders`, or one nested in the workspace that the Delete did not list, as one made since, while its
+    /// tab is not retired (a copy deleted before keeps its retired tab); `nil` when none is.
+    ///
+    /// A tab in a copy inside is another agent's work, which only the Delete dialog agrees to close.
+    private static func tabbedCopy(inside workspace: URL, folders: [URL], in project: ProjectStore) -> String? {
+        let key = PathKey.normalized(workspace)
+        let listed = Set(folders.map(PathKey.normalized)).subtracting([key])
+        let tabbed = project.tabs.first { tab in
+            let folder = PathKey.normalized(tab.workspacePath)
+            return listed.contains(folder) || (tab.retirement == nil && folder.hasPrefix(key + "/"))
+        }
+        return tabbed?.workspacePath.lastPathComponent
+    }
+
+    /// Why a Delete keeps a workspace with the copy `name` inside it open in a tab.
+    private static func copyInTab(_ name: String) -> String {
+        "\(name) is open in a tab. Delete it from Review to confirm."
+    }
+
+    /// Shows how a Delete the host ran ended, as the window's own did: a plain success says nothing, the strip under
+    /// the agent's last answer says it.
+    ///
+    /// The end of a Delete the window asked to run now shows through its answer: only one whose answer was lost shows
+    /// here.
     func take(_ ended: DeleteEnded) async {
+        if let id = ended.delete, let review = review(thatAsked: id) {
+            if let late = review.unknownInHost.removeValue(forKey: id) {
+                await review.takeLate(ended, of: late)
+            } else {
+                // Its answer is on the way, or lost after this: kept for the latter.
+                review.deletingInHost[id]?.ended = ended
+            }
+            return
+        }
         guard let project = projectOrMember(at: ended.project), let review = project.review else { return }
-        let asked = review.deferredInHost.removeValue(forKey: ended.caller)
+        // Another client's Delete now is none of the window's deferred ones, whatever pane asked.
+        let asked = ended.delete == nil ? review.deferredInHost.removeValue(forKey: ended.caller) : nil
         if let retired = asked?.retired {
             project.finishingByUser.remove(PathKey.normalized(ended.workspace))
             project.removingWorktrees.subtract(retired.folders.map(PathKey.normalized))

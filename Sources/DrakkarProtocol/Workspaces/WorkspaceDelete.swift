@@ -57,6 +57,9 @@ package struct DeleteTold: Codable, Hashable, Sendable {
     package var runningFullSetups: [String]
     /// The review notes on the workspace that were not sent yet.
     package var unsentNotes: Int
+    /// Normalized paths of the folders the client's tabs are open in: a tab in a copy inside the workspace is another
+    /// agent's work, and the host's places may not have it yet. `nil` from a client that does not tell them.
+    package var tabFolders: [String]?
 
     package init(
         name: String,
@@ -68,7 +71,8 @@ package struct DeleteTold: Codable, Hashable, Sendable {
         agentTokens: [String] = [],
         runningSetups: [String: String] = [:],
         runningFullSetups: [String] = [],
-        unsentNotes: Int = 0
+        unsentNotes: Int = 0,
+        tabFolders: [String]? = nil
     ) {
         self.name = name
         self.toolName = toolName
@@ -80,6 +84,7 @@ package struct DeleteTold: Codable, Hashable, Sendable {
         self.runningSetups = runningSetups
         self.runningFullSetups = runningFullSetups
         self.unsentNotes = unsentNotes
+        self.tabFolders = tabFolders
     }
 }
 
@@ -181,10 +186,11 @@ package struct KeptAgentFiles: Codable, Hashable, Sendable {
     }
 }
 
-/// What a client tells of a Delete the host runs at the end of an agent's turn, on the topic `workspaces`.
+/// What the host tells of a Delete it runs, at the end of an agent's turn or now, on the topic `workspaces`.
 ///
 /// The host asks before the workspace's folder goes (`retiring`): the client retires the tabs there, or tells what of
-/// its own keeps the workspace, with `workspace.deleteAfterTurn.retired`. Then it tells how the Delete ended (`ended`).
+/// its own keeps the workspace, with `workspace.deleteAfterTurn.retired`. Then it tells every client how the Delete
+/// ended (`ended`), the one that asked for it with `workspace.delete` too.
 package enum DeleteNews: Codable, Hashable, Sendable {
     /// The folders are about to go: their tabs retire now, unless what only the client knows keeps the workspace.
     case retiring(DeleteRetiring)
@@ -238,7 +244,7 @@ package struct DeleteRetiring: Codable, Hashable, Sendable {
     }
 }
 
-/// How a Delete the host ran at the end of an agent's turn ended.
+/// How a Delete the host ran ended: at the end of an agent's turn, or now as a client asked.
 package struct DeleteEnded: Codable, Hashable, Sendable {
     /// Whether the removal ran.
     package enum Outcome: Codable, Hashable, Sendable {
@@ -264,6 +270,9 @@ package struct DeleteEnded: Codable, Hashable, Sendable {
     /// The branch the host measured the workspace's work against at the turn's end, which a notice of a branch that
     /// stays names; `nil` when the Delete ended before the host read it.
     package var target: String?
+    /// The Delete a client asked for with `workspace.delete` (``WorkspaceDeleteParams/id``), which that client learns
+    /// from its answer; `nil` for one at the end of an agent's turn.
+    package var delete: UUID?
 
     package init(
         project: URL,
@@ -273,7 +282,8 @@ package struct DeleteEnded: Codable, Hashable, Sendable {
         folders: [URL],
         outcome: Outcome,
         carried: CarriedAgentFiles? = nil,
-        target: String? = nil
+        target: String? = nil,
+        delete: UUID? = nil
     ) {
         self.project = project
         self.workspace = workspace
@@ -283,6 +293,7 @@ package struct DeleteEnded: Codable, Hashable, Sendable {
         self.outcome = outcome
         self.carried = carried
         self.target = target
+        self.delete = delete
     }
 }
 

@@ -113,6 +113,7 @@ extension ReviewStore {
         // Read before anything goes: the target is the parent's branch while the parent is listed.
         let into = mergeTarget(of: workspace).branch
         let id = UUID()
+        askedInHost.insert(id)
         deletingInHost[id] = DeletingInHost(workspace: workspace)
         // Its notice is read as the reason it stopped: an older one must not pass for it.
         notice = nil
@@ -151,13 +152,21 @@ extension ReviewStore {
     /// Ends the Delete `id` the host did not answer: an ask that comes later finds it over and keeps the workspace.
     ///
     /// A call that never reached the host deleted nothing: the tabs that retired for it come back. One whose outcome
-    /// is unknown may have run: its tabs stay retired and the answer says it is unknown, not that nothing went.
+    /// is unknown may have run: its tabs stay retired and the answer says it is unknown, not that nothing went; the
+    /// end the host tells later shows how it went (``takeLate(_:of:)``).
     private func failedInHost(_ id: UUID, _ error: HostError, report: AgentDelete) async -> AgentDelete {
         var report = report
-        let retired = deletingInHost.removeValue(forKey: id)?.retired
+        let asked = deletingInHost.removeValue(forKey: id)
+        let retired = asked?.retired
         if let retired { project?.removingWorktrees.subtract(retired.marked) }
         switch error {
         case .outcomeUnknown, .cancelled:
+            if let asked, let ended = asked.ended {
+                // The host told every client how it ended before the answer was lost: that is the answer.
+                report.outcome = await takeLate(ended, of: asked).map { .refused($0) } ?? .deleted
+                return report
+            }
+            unknownInHost[id] = asked
             await project?.refreshGit()
             notice = .failure(
                 title: "\(report.workspace) may be deleted",
@@ -168,6 +177,36 @@ extension ReviewStore {
         default:
             if let retired { await project?.app?.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
             return refuse(&report, ProjectStore.message(of: error))
+        }
+    }
+
+    /// Shows how a Delete whose answer was lost went, once the host tells its end: in place of the notice that it may
+    /// be deleted, as its answer would have.
+    ///
+    /// - Parameters:
+    ///   - ended: The end the host told.
+    ///   - late: What the window did for that Delete.
+    /// - Returns: Why the workspace stays, `nil` once it is gone.
+    @discardableResult
+    func takeLate(_ ended: DeleteEnded, of late: DeletingInHost) async -> String? {
+        guard let project, let app = project.app else { return Self.changedMeanwhile }
+        let workspace = late.workspace
+        if let carried = ended.carried {
+            project.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
+        }
+        switch ended.outcome {
+        case .kept(let refusal):
+            // Nothing went: the agents that retired for it are stopped agents there again.
+            if let retired = late.retired { await app.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
+            if isCurrent(workspace) { showKept(workspace.name, refusal) }
+            return refusal.reason
+        case .removed(let result, let batch):
+            let target = ended.target ?? mergeTarget(of: workspace).branch
+            let folders = late.retired?.folders ?? ended.folders
+            let removed = HostRemoval(result: result, batch: batch, folders: folders, target: target)
+            let reason = await take(removed, of: workspace, retired: late.retired != nil)
+            if self.target != nil { reload() }
+            return reason
         }
     }
 
@@ -283,7 +322,7 @@ extension ReviewStore {
     }
 
     /// What this Mac's host needs of an agent's Delete of its own workspace that only the window knows.
-    private func deleteRequest(of workspace: WorkspaceModel, caller: String) async throws -> WorkspaceDeleteRequest {
+    func deleteRequest(of workspace: WorkspaceModel, caller: String) async throws -> WorkspaceDeleteRequest {
         guard let project, let app = project.app else { throw CancellationError() }
         let root = project.project.root
         let layout: WorktreeLayout
@@ -306,7 +345,8 @@ extension ReviewStore {
             agentTokens: app.agentTokens.sorted(),
             runningSetups: context.runningSetups,
             runningFullSetups: context.runningFullSetups.sorted(),
-            unsentNotes: notes(of: workspace).count
+            unsentNotes: notes(of: workspace).count,
+            tabFolders: Set(project.tabs.map { PathKey.normalized($0.workspacePath) }).sorted()
         )
         return WorkspaceDeleteRequest(
             project: root,

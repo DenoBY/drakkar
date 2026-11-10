@@ -133,6 +133,12 @@ package final class ReviewStore {
     /// The Deletes an agent asked for that this Mac's host runs now, by the id the host's ask before their folders go
     /// carries.
     @ObservationIgnored var deletingInHost: [UUID: DeletingInHost] = [:]
+    /// The ids of every Delete this review asked this Mac's host to run now, over or not: an ask or an end with another
+    /// id is another client's Delete.
+    @ObservationIgnored var askedInHost: Set<UUID> = []
+    /// The Deletes asked of this Mac's host whose answer was lost, by their id: the end the host tells shows how they
+    /// went.
+    @ObservationIgnored var unknownInHost: [UUID: DeletingInHost] = [:]
     /// The Conflicts dialog of each workspace as it was last shown, by ``key(_:)``: Close keeps what was
     /// resolved, and Resolve… opens it again; the synced files' choices live only here.
     @ObservationIgnored var conflictSessions: [String: ConflictsFacts] = [:]
