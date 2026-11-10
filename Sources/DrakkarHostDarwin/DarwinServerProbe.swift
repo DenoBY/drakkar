@@ -1,20 +1,9 @@
 import Darwin
 import DrakkarModel
-import Foundation
 
-/// ``ServerProbe`` from the kernel (`proc_listchildpids`, `KERN_PROCARGS2`, `proc_pidfdinfo`,
-/// `proc_pid_rusage`): nothing is launched, no file read.
-///
-/// A command runs in a topmost process under the agent's whose arguments hold its words in order. The
-/// agent starts it in a shell whose `-c` script quotes it (Claude Code runs
-/// `zsh -c "… eval '<command>' < /dev/null …"`), so arguments and command are compared without quotes
-/// and backslashes, word by word. A process goes to one command: the longest commands take theirs first,
-/// and of the processes that hold a command, the one with the fewest other words takes it, so `npm test`
-/// does not take the shell of `npm test && npm run dev`.
-///
-/// A server listens on the port it was told (`npm run dev` on 5173, `php artisan serve` on 8000); tests and
-/// builds that serve for a while bind port 0, and the system gives them one of its temporary ports. So only
-/// a listening socket outside that range (`net.inet.ip.portrange.first`…`last`) makes a server.
+/// ``ServerProbe`` from the kernel (`proc_listchildpids`, `KERN_PROCARGS2`, `proc_pidfdinfo`, `proc_pid_rusage`):
+/// nothing is launched, no file read. Which processes run a command and what makes a server is
+/// ``ProcessTreeProbe``'s; the system's temporary ports are `net.inet.ip.portrange.first`…`last`.
 package struct DarwinServerProbe: ServerProbe {
     private let commandLines: any ProcessCommandLines
 
@@ -25,31 +14,11 @@ package struct DarwinServerProbe: ServerProbe {
     @concurrent
     package func activity(of commands: [String: String], under pid: Int32) async -> [String: ShellActivity] {
         guard pid > 0, !commands.isEmpty else { return [:] }
-        var tree = ProcessTree(commandLines: commandLines, temporaryPorts: Self.temporaryPorts())
-        var claimed: Set<Int32> = []
-        var found: [String: ShellActivity] = [:]
-        let wanted = commands.map { (id: $0.key, words: Self.words($0.value)) }.filter { !$0.words.isEmpty }
-        // Longest first; by id among equals, so two tasks of one command take its processes the same way
-        // every time.
-        for (id, words) in wanted.sorted(by: { ($0.words.count, $1.id) > ($1.words.count, $0.id) }) {
-            let runners = tree.runners(of: words, under: pid, skipping: claimed)
-            guard let runner = runners.min(by: { tree.arguments(of: $0).count < tree.arguments(of: $1).count })
-            else { continue }
-            claimed.insert(runner)
-            found[id] = ShellActivity(
-                listens: tree.listens(under: runner),
-                processorTime: tree.processorTime(under: runner)
-            )
-        }
-        return found
-    }
-
-    /// `text` as the words compared, with a space before and after each: no quotes or backslashes, one
-    /// space between words, composed characters.
-    static func words(_ text: String) -> String {
-        let bare = text.precomposedStringWithCanonicalMapping.filter { !"'\"\\".contains($0) }
-        let words = bare.split(whereSeparator: \.isWhitespace)
-        return words.isEmpty ? "" : " " + words.joined(separator: " ") + " "
+        var tree = ProcessTreeProbe(
+            processes: KernelProcesses(commandLines: commandLines),
+            temporaryPorts: Self.temporaryPorts()
+        )
+        return tree.activity(of: commands, under: pid)
     }
 
     /// The ports the system gives a socket bound to port 0; macOS's default when they cannot be read.
@@ -66,88 +35,11 @@ package struct DarwinServerProbe: ServerProbe {
     }
 }
 
-/// The processes under one process, read from the kernel as they are asked for.
-private struct ProcessTree {
+/// The processes as libproc tells them.
+private struct KernelProcesses: ProbedProcesses {
     let commandLines: any ProcessCommandLines
-    /// Ports of sockets that serve for a while, not a server's.
-    let temporaryPorts: ClosedRange<Int>
-    private var children: [Int32: [Int32]] = [:]
-    private var words: [Int32: String] = [:]
-    private var listening: [Int32: Bool] = [:]
 
-    init(commandLines: any ProcessCommandLines, temporaryPorts: ClosedRange<Int>) {
-        self.commandLines = commandLines
-        self.temporaryPorts = temporaryPorts
-    }
-
-    /// The topmost processes under `root` whose arguments hold `command`, both as
-    /// ``DarwinServerProbe/words(_:)``; `claimed`, processes other commands took, and what runs under them
-    /// are left out.
-    mutating func runners(of command: String, under root: Int32, skipping claimed: Set<Int32>) -> [Int32] {
-        var found: [Int32] = []
-        var queue = children(of: root)
-        var seen = Set(queue)
-        while !queue.isEmpty {
-            let pid = queue.removeFirst()
-            if claimed.contains(pid) { continue }
-            if arguments(of: pid).contains(command) {
-                found.append(pid)
-                continue
-            }
-            for child in children(of: pid) where seen.insert(child).inserted { queue.append(child) }
-        }
-        return found
-    }
-
-    /// True when `root` or a process under it listens on a TCP port outside ``temporaryPorts``.
-    mutating func listens(under root: Int32) -> Bool {
-        var queue = [root]
-        var seen: Set<Int32> = [root]
-        while !queue.isEmpty {
-            let pid = queue.removeFirst()
-            if listens(pid) { return true }
-            for child in children(of: pid) where seen.insert(child).inserted { queue.append(child) }
-        }
-        return false
-    }
-
-    /// The processor time `root` and the processes under it have used, with that of the processes they
-    /// waited for: it only grows while they run.
-    mutating func processorTime(under root: Int32) -> Duration {
-        var queue = [root]
-        var seen: Set<Int32> = [root]
-        var total = Duration.zero
-        while !queue.isEmpty {
-            let pid = queue.removeFirst()
-            total += Self.processorTime(of: pid)
-            for child in children(of: pid) where seen.insert(child).inserted { queue.append(child) }
-        }
-        return total
-    }
-
-    private mutating func children(of pid: Int32) -> [Int32] {
-        if let known = children[pid] { return known }
-        let read = Self.readChildren(of: pid)
-        children[pid] = read
-        return read
-    }
-
-    /// The arguments of `pid` as ``DarwinServerProbe/words(_:)``; empty when they cannot be read.
-    mutating func arguments(of pid: Int32) -> String {
-        if let known = words[pid] { return known }
-        let read = commandLines.arguments(of: pid).map { DarwinServerProbe.words($0.joined(separator: " ")) } ?? ""
-        words[pid] = read
-        return read
-    }
-
-    private mutating func listens(_ pid: Int32) -> Bool {
-        if let known = listening[pid] { return known }
-        let read = Self.listeningPorts(of: pid).contains { !temporaryPorts.contains($0) }
-        listening[pid] = read
-        return read
-    }
-
-    private static func readChildren(of pid: Int32) -> [Int32] {
+    func children(of pid: Int32) -> [Int32] {
         var capacity = 32
         while true {
             var buffer = [pid_t](repeating: 0, count: capacity)
@@ -161,8 +53,15 @@ private struct ProcessTree {
         }
     }
 
-    /// The processor time of `pid` and of the children it waited for; zero when it cannot be read.
-    private static func processorTime(of pid: Int32) -> Duration {
+    func arguments(of pid: Int32) -> [String]? {
+        commandLines.arguments(of: pid)
+    }
+
+    func environmentValue(_ name: String, of pid: Int32) -> EnvironmentLookup {
+        commandLines.environmentValue(name, of: pid)
+    }
+
+    func processorTime(of pid: Int32) -> Duration {
         var usage = rusage_info_v2()
         let read = withUnsafeMutablePointer(to: &usage) { pointer in
             pointer.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
@@ -171,7 +70,7 @@ private struct ProcessTree {
         }
         guard read == 0 else { return .zero }
         let ticks = usage.ri_user_time + usage.ri_system_time + usage.ri_child_user_time + usage.ri_child_system_time
-        let nanoseconds = ticks.multipliedFullWidth(by: UInt64(timebase.numer)).low / UInt64(timebase.denom)
+        let nanoseconds = ticks.multipliedFullWidth(by: UInt64(Self.timebase.numer)).low / UInt64(Self.timebase.denom)
         return .nanoseconds(Int64(clamping: nanoseconds))
     }
 
@@ -182,8 +81,7 @@ private struct ProcessTree {
         return info.denom == 0 ? mach_timebase_info_data_t(numer: 1, denom: 1) : info
     }()
 
-    /// The local ports of the TCP sockets of `pid` in the LISTEN state.
-    private static func listeningPorts(of pid: Int32) -> [Int] {
+    func listeningPorts(of pid: Int32) -> [Int] {
         let size = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, nil, 0)
         guard size > 0 else { return [] }
         let stride = MemoryLayout<proc_fdinfo>.stride

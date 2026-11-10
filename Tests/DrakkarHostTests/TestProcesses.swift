@@ -97,6 +97,21 @@ struct TestProcesses: ProcessRunner {
             continuation.onTermination = { _ in
                 if running.isRunning { running.terminate() }
             }
+            // The run ends once both pipes are read and the program exited, whichever comes last. Not by
+            // `waitUntilExit()`: on Linux it spins its thread's empty run loop until the exit is noticed, a processor
+            // each, and a run of many programs at once starved the tests that wait for theirs.
+            let collected = Collected()
+            let report: @Sendable () -> Void = {
+                guard let (stderr, status) = collected.ended else { return }
+                request.streamedInput?.end()
+                if !stderr.isEmpty { continuation.yield(.stderr(stderr)) }
+                continuation.yield(.exited(status))
+                continuation.finish()
+            }
+            process.terminationHandler = { ended in
+                collected.exited(ended.terminationStatus)
+                report()
+            }
             do {
                 try process.run()
             } catch {
@@ -109,7 +124,6 @@ struct TestProcesses: ProcessRunner {
             if let input { feed(request, to: input.fileHandleForWriting) }
             // Each pipe has its own reader: a full one would stall the process. stdout goes on as it comes, so a
             // caller that stops reading stops the program, as the app's runner does.
-            let collected = Collected()
             for (pipe, isOutput) in [(output, true), (errors, false)] {
                 Thread.detachNewThread {
                     let handle = pipe.fileHandleForReading
@@ -120,13 +134,8 @@ struct TestProcesses: ProcessRunner {
                         if isOutput { continuation.yield(.stdout(piece)) } else { bytes.append(piece) }
                     }
                     try? handle.close()
-                    guard collected.add(bytes, isOutput: isOutput) else { return }
-                    running.waitUntilExit()
-                    request.streamedInput?.end()
-                    let stderr = collected.both.1
-                    if !stderr.isEmpty { continuation.yield(.stderr(stderr)) }
-                    continuation.yield(.exited(running.terminationStatus))
-                    continuation.finish()
+                    collected.add(bytes, isOutput: isOutput)
+                    report()
                 }
             }
         }
@@ -230,19 +239,38 @@ private actor ProcessGate {
     }
 }
 
-/// The output of both pipes, gathered by their readers.
+/// The output of both pipes, gathered by their readers, and how the program exited.
 private final class Collected: Sendable {
-    private let pipes = Mutex<(stdout: Data?, stderr: Data?)>((nil, nil))
+    private struct State {
+        var stdout: Data?
+        var stderr: Data?
+        var status: Int32?
+        var reported = false
+    }
 
-    /// Keeps one pipe's bytes; true for the reader that finishes last, which reports the run.
-    func add(_ bytes: Data, isOutput: Bool) -> Bool {
-        pipes.withLock { pipes in
-            if isOutput { pipes.stdout = bytes } else { pipes.stderr = bytes }
-            return pipes.stdout != nil && pipes.stderr != nil
+    private let state = Mutex(State())
+
+    /// Keeps one pipe's bytes.
+    func add(_ bytes: Data, isOutput: Bool) {
+        state.withLock { state in
+            if isOutput { state.stdout = bytes } else { state.stderr = bytes }
         }
     }
 
-    var both: (Data, Data) {
-        pipes.withLock { ($0.stdout ?? Data(), $0.stderr ?? Data()) }
+    /// Keeps the program's exit status.
+    func exited(_ status: Int32) {
+        state.withLock { $0.status = status }
+    }
+
+    /// stderr and the exit status once both pipes are read and the program exited, to the one caller that reports
+    /// the run; `nil` before, and to every later caller.
+    var ended: (stderr: Data, status: Int32)? {
+        state.withLock { state in
+            guard !state.reported, state.stdout != nil, let stderr = state.stderr, let status = state.status else {
+                return nil
+            }
+            state.reported = true
+            return (stderr, status)
+        }
     }
 }

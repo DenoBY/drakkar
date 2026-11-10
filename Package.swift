@@ -88,7 +88,10 @@ let hostPackages: [Package.Dependency] = [
         .product(name: "NIOCore", package: "swift-nio", condition: .when(platforms: [.linux])),
     ]
 #else
-    let hostTestDependencies: [Target.Dependency] = ["DrakkarModel", "DrakkarProtocol", "DrakkarHost", "drakkar-host"]
+    // DrakkarHostLinux for the parts of the Linux platform the tests' platform takes, as the server probe.
+    let hostTestDependencies: [Target.Dependency] = [
+        "DrakkarModel", "DrakkarProtocol", "DrakkarHost", "DrakkarHostLinux", "drakkar-host",
+    ]
 #endif
 
 // What the app shares with a Linux host, the model, the host protocol and the host's engine: FoundationEssentials,

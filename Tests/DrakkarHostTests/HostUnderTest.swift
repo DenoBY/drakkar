@@ -6,6 +6,8 @@ import Synchronization
 
 #if canImport(DrakkarHostDarwin)
     import DrakkarHostDarwin
+#elseif canImport(DrakkarHostLinux)
+    import DrakkarHostLinux
 #endif
 
 /// A host the conformance suite runs against: each test opens its own connections to it.
@@ -206,6 +208,11 @@ final class RecordingPlatform: HostPlatform {
     }
 
     var log: any HostLog { lines }
+
+    #if canImport(DrakkarHostLinux)
+        /// The server probe of a Linux host, which reads this machine's `/proc`.
+        var serverProbe: (any ServerProbe)? { LinuxServerProbe() }
+    #endif
 
     /// The errors logged so far.
     var errors: [String] { lines.errors.withLock { $0 } }

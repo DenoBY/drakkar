@@ -125,10 +125,15 @@ struct ServerProbeTests {
 
         let probe = DarwinServerProbe()
         let first = await probe.activity(of: commands, under: getpid())
-        try await Task.sleep(for: .milliseconds(500))
+        // python takes a while to start under load: wait for its work, not for a time.
+        #expect(
+            await eventually {
+                let now = await probe.activity(of: commands, under: getpid())
+                let worked = (now["busy"]?.processorTime ?? .zero) - (first["busy"]?.processorTime ?? .zero)
+                return worked >= .milliseconds(100)
+            }
+        )
         let second = await probe.activity(of: commands, under: getpid())
-        let worked = try #require(second["busy"]).processorTime - (first["busy"]?.processorTime ?? .zero)
-        #expect(worked >= .milliseconds(100))
         #expect(try #require(second["quiet"]).processorTime < .milliseconds(100))
         #expect(second.values.allSatisfy { !$0.listens })
     }
@@ -138,17 +143,5 @@ struct ServerProbeTests {
         let range = DarwinServerProbe.temporaryPorts()
         #expect(range.lowerBound > 1024)
         #expect(range.upperBound <= 65535)
-    }
-
-    @Test("Words compare without quotes and backslashes, whole words only")
-    func words() {
-        let wrapper =
-            #"source /Users/me/.claude/shell-snapshots/snapshot-zsh.sh 2>/dev/null || true && eval 'sleep 120; echo '"'"'it'"'"''"'"'s done'"'"'' < /dev/null && pwd -P >| /tmp/claude-4726-cwd"#
-        let arguments = DarwinServerProbe.words(wrapper)
-        #expect(arguments.contains(DarwinServerProbe.words("sleep 120; echo 'it''s done'")))
-        #expect(arguments.contains(DarwinServerProbe.words("sleep  120;\necho its done")))
-        #expect(!arguments.contains(DarwinServerProbe.words("leep 120")))
-        #expect(!arguments.contains(DarwinServerProbe.words("sleep 12")))
-        #expect(DarwinServerProbe.words(" \n ").isEmpty)
     }
 }
