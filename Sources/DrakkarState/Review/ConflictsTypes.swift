@@ -340,10 +340,12 @@ package struct ConflictsFacts {
     }
 }
 
-/// The synced files' choices a merge from Conflicts writes once every check before git passed.
+/// The synced files' choices a merge from Conflicts asks this Mac's host to write once every check before git passed.
 struct SyncedChoices {
-    /// The files they resolve: the check for synced conflicts leaves them to the write.
-    var paths: Set<String>
-    /// Writes them; false stops the merge, a notice saying why.
-    var write: () async -> Bool
+    /// What each file becomes: the check for synced conflicts leaves them to the write.
+    var resolutions: [AgentFileResolution]
+    /// Takes the files whose copy or base changed since their choice: the host wrote none.
+    var changed: ([String]) async -> Void
+    /// Takes that the host wrote every choice.
+    var written: () async -> Void
 }

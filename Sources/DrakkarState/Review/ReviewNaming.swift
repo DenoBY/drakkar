@@ -61,10 +61,7 @@ package nonisolated enum ReviewNaming {
 
     /// Message of a squash commit: the session title (or the only commit's subject) and the commits.
     package static func squashMessage(title: String?, commits: [Commit], branch: String) -> String {
-        let subjects = commits.reversed().map(\.subject)
-        let heading = title ?? (subjects.count == 1 ? subjects[0] : "Squash \(branch)")
-        guard subjects.count > 1 || title != nil else { return heading }
-        return heading + "\n\n" + subjects.map { "- \($0)" }.joined(separator: "\n")
+        ChildMergeMessage.squash(title: title, commits: commits, branch: branch)
     }
 
     /// Description of a new pull request: the commits as a list, oldest first.
@@ -74,7 +71,7 @@ package nonisolated enum ReviewNaming {
 
     /// Counts conflict regions (`<<<<<<<` lines) in a file git wrote with conflict markers.
     package static func conflictCount(in text: String) -> Int {
-        text.components(separatedBy: "\n").count(where: { $0.hasPrefix("<<<<<<<") })
+        ChildMergeMessage.conflictCount(in: text)
     }
 
     /// The tooltip of a deleted file in a changed-files list: `Deleted · 12 lines`; a binary file has

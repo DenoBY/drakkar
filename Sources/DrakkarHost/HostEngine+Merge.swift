@@ -1,0 +1,83 @@
+import DrakkarModel
+import DrakkarProtocol
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+// The Merge of a workspace of one repository: the engine reads it, checks it, asks git and carries the synced files,
+// then runs the Delete after it as its own Delete after a merge, from the facts it read itself. A client shows the
+// dialog, its notices and its dialogs' answers.
+extension HostEngine {
+    /// What the engine's Merge reads and checks with.
+    var merger: WorkspaceMerger { WorkspaceMerger(deleter: deleter) }
+
+    /// Reads what the Merge dialog of a workspace shows.
+    func mergeFacts(_ request: MergeRequest) async -> MergeFactsAnswer {
+        do {
+            guard let read = try await merger.read(request) else { return .noBranch }
+            return .facts(read.facts)
+        } catch {
+            return .failed(WorkspaceMerger.failure(error))
+        }
+    }
+
+    /// Merges a workspace as the user confirmed it in the Merge dialog of the client `origin`, or as an agent asks.
+    ///
+    /// An agent's (`merge_workspace`) goes only while no client's dialog is about the workspace and no other agent
+    /// works there. Neither runs while a Merge or Delete of the same folders does.
+    ///
+    /// A Delete after the merge runs once the merge let the workspace go, by the checks of a Delete after a merge
+    /// (``deleteAfterMerge(_:_:origin:)``), with what the merge read: the client's word is not taken for it.
+    func merge(_ params: MergeParams, origin: String) async -> MergeDone {
+        let request = params.request
+        let key = PathKey.normalized(request.workspace)
+        let refused = { (reason: String) in MergeDone(outcome: .stopped(MergeStop(reason: reason))) }
+        if !request.byUser {
+            if let open = dialog(at: key) { return refused("\(request.told.name) is open in Review's \(open) dialog.") }
+            let busy = busyStatuses(in: [key], besides: request.caller)
+            if !busy.isEmpty { return refused(AgentStatus.busyRefusal(of: request.told.name, statuses: busy)) }
+        }
+        guard claimRemoval(of: key) else {
+            return refused("It is being merged or removed right now. Try again when that is done.")
+        }
+        let ran = await merger.run(params, agents: mergeAgents)
+        deletes.removing.remove(key)
+        guard let after = ran.deleteAfter else { return ran.done }
+        var done = ran.done
+        var delete = request.delete
+        // The tip the merge took is merged: its synced files go to the target with the folder.
+        delete.told.mergedTip = ran.mergedTip
+        let deleteParams = WorkspaceDeleteParams(
+            request: delete,
+            id: params.delete,
+            undoSeconds: params.undoSeconds,
+            merged: after
+        )
+        let deleted = await deleteAfterMerge(deleteParams, after, origin: origin)
+        let kept = if case .kept = deleted.outcome { true } else { false }
+        switch done.outcome {
+        case .merged(var went):
+            went.deleted = deleted
+            if kept, !request.byUser, let read = try? await merger.read(request) {
+                went.markers = await merger.markOpenConflicts(of: request.workspace, read: read)
+            }
+            done.outcome = .merged(went)
+        case .alreadyMerged(var went):
+            went.deleted = deleted
+            done.outcome = .alreadyMerged(went)
+        default:
+            break
+        }
+        return done
+    }
+
+    /// What the engine's Merge reads of the agents.
+    var mergeAgents: WorkspaceMerger.Agents {
+        WorkspaceMerger.Agents(
+            busy: { [weak self] folders, besides in await self?.busyStatuses(in: folders, besides: besides) ?? [] }
+        )
+    }
+}

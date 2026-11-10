@@ -20,8 +20,13 @@ extension WorkspaceDeleter {
     /// over the worktrees and markers of its repository: the parent workspace it was made from while that is listed
     /// and there, else the base its marker records.
     ///
+    /// - Parameters:
+    ///   - request: The workspace.
+    ///   - names: The names the client gives the folders, by normalized path, for the folder the target is checked
+    ///     out in; one it does not name goes by its folder's name, or its path for a worktree that is no workspace.
+    /// - Returns: Where its work goes.
     /// - Throws: ``RemovalReadError/notListed`` when git does not list the workspace; git's error.
-    func destination(of request: WorkspaceDeleteRequest) async throws -> Destination {
+    func destination(of request: WorkspaceDeleteRequest, names: [String: String] = [:]) async throws -> Destination {
         let entries = try await inventory.inventory(
             of: request.project,
             legacyFolder: request.layout.legacyFolder,
@@ -63,7 +68,8 @@ extension WorkspaceDeleter {
         for entry in entries where entry.kind != .main && entry.worktree.path != own.worktree.path {
             guard let branch = try await workingBranch(of: entry.worktree) else { continue }
             let path = entry.worktree.path
-            held.append((branch, entry.kind.isWorkspace ? path.lastPathComponent : path.path(percentEncoded: false)))
+            let own = entry.kind.isWorkspace ? path.lastPathComponent : path.path(percentEncoded: false)
+            held.append((branch, names[PathKey.normalized(path)] ?? own))
         }
         let target = MergeTarget.of(facts) { base in held.first { $0.branch == base }?.place }
         guard !own.worktree.isPrunable else { return Destination(target: target, agentFilesBase: nil) }
@@ -85,7 +91,7 @@ extension WorkspaceDeleter {
 
     /// The workspace the marker of `entry` names as its parent while it is listed: by its path, and by its marker's id
     /// when the child's marker keeps it; `nil` when it is not, or the parents run in a loop.
-    private static func listedParent(of entry: ClassifiedWorktree, in entries: [ClassifiedWorktree])
+    static func listedParent(of entry: ClassifiedWorktree, in entries: [ClassifiedWorktree])
         -> ClassifiedWorktree?
     {
         let workspaces = entries.filter(\.kind.isWorkspace)

@@ -71,15 +71,15 @@ struct AgentFileDiffTests {
             copy: Data("one\nmine\nthree\nfour\nfive\n".utf8),
             base: Data("one\ntheirs\nthree\nfour\nfive\n".utf8)
         )
-        #expect(ProjectStore.overlaps(both) == 1)
+        #expect(both.overlaps == 1)
         let apart = AgentFileVersions(
             snapshot: agreed,
             copy: Data("one\nmine\nthree\nfour\nfive\n".utf8),
             base: Data("one\ntwo\nthree\nfour\ntheirs\n".utf8)
         )
-        #expect(ProjectStore.overlaps(apart) == nil)
+        #expect(apart.overlaps == nil)
         let gone = AgentFileVersions(snapshot: agreed, copy: nil, base: Data("changed\n".utf8))
-        #expect(ProjectStore.overlaps(gone) == 1)
+        #expect(gone.overlaps == 1)
     }
 
     @Test("The strip and the notice say why a file was not carried, and only lines join into the copy")

@@ -203,43 +203,6 @@ extension ProjectStore {
         return joinable
     }
 
-    /// The agent files Drakkar wrote conflict markers into in `copy` that still hold a whole conflict
-    /// with the join's labels, which a carry into the base leaves open.
-    func agentFilesWithMarkers(of copy: WorkspaceModel) async -> [String] {
-        guard let base = agentFilesBase(of: copy), let record = await services.agentFiles.record(of: copy.path)
-        else { return [] }
-        // The labels `AgentFilesSyncing.joinIntoCopy` writes, which the carry looks for too.
-        let (ours, theirs) = (copy.path.lastPathComponent, base.folder.lastPathComponent)
-        var marked: [String] = []
-        for path in record.marked {
-            guard let data = await agentFileVersions(of: path, in: copy)?.copy,
-                ConflictMarkers.wholeConflict(in: data, ours: ours, theirs: theirs)
-            else { continue }
-            marked.append(path)
-        }
-        return marked
-    }
-
-    /// Writes what the user chose for the agent files a merge of `copy` stops on, right before that merge:
-    /// each into the copy, with the base's version as the agreed one, so the carry after it takes the copy's.
-    ///
-    /// - Returns: The paths whose copy or base changed since the choice, with nothing written; none when
-    ///   every choice was written.
-    /// - Throws: `AgentFilesError`; `.notSynced` when the copy has no base.
-    func resolveAgentFilesForMerge(_ resolutions: [AgentFileResolution], of copy: WorkspaceModel)
-        async throws(AgentFilesError) -> [String]
-    {
-        guard !resolutions.isEmpty else { return [] }
-        guard let base = agentFilesBase(of: copy) else { throw .notSynced }
-        let changed = try await services.agentFiles.resolveForMerge(resolutions, copy: copy.path, base: base)
-        let written = Set(resolutions.map(\.path))
-        // Re-check after await: the copy may have been removed meanwhile.
-        if changed.isEmpty, copies.contains(where: { $0 === copy }) {
-            copy.agentFileConflicts.removeAll { written.contains($0.path) }
-        }
-        return changed
-    }
-
     /// The copy's and its base's agent-file changes since they last agreed, and the files a side could
     /// not read, for Review.
     package func agentFilesSummary(of copy: WorkspaceModel) async -> AgentFilesReading {
@@ -343,7 +306,7 @@ extension ProjectStore {
         var files: [ConflictFile] = []
         for change in summary.copyChanges where baseChanged.contains(change.path) {
             guard let versions = await agentFileVersions(of: change.path, in: copy) else { continue }
-            guard let count = Self.overlaps(versions) else { continue }
+            guard let count = versions.overlaps else { continue }
             files.append(ConflictFile(path: change.path, conflicts: count, isAgentFile: true))
         }
         let listed = Set(files.map(\.path))
@@ -351,23 +314,6 @@ extension ProjectStore {
             files.append(ConflictFile(path: conflict.path, conflicts: nil, isAgentFile: true))
         }
         return files
-    }
-
-    /// The places both sides changed differently, `nil` when their changes join cleanly; a side that is
-    /// not text, or gone, overlaps as a whole.
-    static func overlaps(_ versions: AgentFileVersions) -> Int? {
-        guard versions.copy != versions.base else { return nil }
-        guard let copy = versions.copy, let base = versions.base,
-            let mine = try? ReviewStore.text(of: copy), let theirs = try? ReviewStore.text(of: base),
-            let agreed = try? versions.snapshot.map(ReviewStore.text(of:)) ?? ""
-        else { return 1 }
-        let merge = ThreeWayMerge(
-            base: ReviewStore.lines(of: agreed),
-            mine: ReviewStore.lines(of: mine),
-            theirs: ReviewStore.lines(of: theirs)
-        )
-        let both = merge.differences.count(where: { $0.origin == .both })
-        return both > 0 ? both : nil
     }
 
     private func runAgentFiles(
@@ -400,16 +346,17 @@ extension ProjectStore {
     ///   - folder: The workspace, which may be gone by now.
     ///   - name: Its name in notices.
     ///   - base: The folder its files went to, named as the window names it.
-    func showCarry(_ carry: AgentFilesCarry, of folder: URL, name: String, base: URL) {
+    ///   - byUser: True for a carry asked for, whose notice shows even when nothing went.
+    func showCarry(_ carry: AgentFilesCarry, of folder: URL, name: String, base: URL, byUser: Bool = false) {
         let copy = workspace(at: folder)
         copy?.agentFileConflicts = carry.conflicts
-        guard !carry.isEmpty else { return }
+        guard byUser || !carry.isEmpty else { return }
         agentFilesCarry = AgentFilesCarryNotice(
             copy: copy?.path ?? folder,
             copyName: name,
             baseName: baseName(ofFolder: base),
             carry: carry,
-            byUser: false
+            byUser: byUser
         )
     }
 
@@ -427,13 +374,6 @@ extension ProjectStore {
     }
 
     static func explanation(of error: AgentFilesError) -> String {
-        switch error {
-        case .notSynced: "It has no synced files of its own: it was made before they were copied."
-        case .elsewhere(let base): "They belong to \(base), which is not where it merges now."
-        case .tooManyFiles: "There are too many synced files to compare."
-        case .busy: "Another Drakkar is carrying synced files in this repository. Try again."
-        case .noConflict: "The conflict was settled already."
-        case .failed(let reason): reason
-        }
+        error.explanation
     }
 }

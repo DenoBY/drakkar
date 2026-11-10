@@ -393,42 +393,47 @@ extension ReviewStore {
         }
     }
 
-    /// Writes the synced files' choices into the workspace right before the merge, and keeps Conflicts
-    /// without them: a merge that fails after this finds them written, not still to write.
-    ///
-    /// - Returns: True when every choice was written; false with a notice, the files that changed open again.
-    private func writeSynced(_ facts: inout ConflictsFacts, generation: Int) async -> Bool {
-        guard let project else { return false }
+    /// The synced files' choices of Conflicts, which this Mac's host writes into the workspace right before the
+    /// merge, once every check passed.
+    private func syncedChoices(of facts: ConflictsFacts, generation: Int) -> SyncedChoices {
         let resolutions = facts.synced.compactMap { entry -> AgentFileResolution? in
             guard let choice = facts.syncedChoices[entry.path], let versions = facts.syncedVersions[entry.path] else {
                 return nil
             }
             return AgentFileResolution(path: entry.path, contents: choice, copy: versions.copy, base: versions.base)
         }
-        let changed: [String]
-        do {
-            changed = try await project.resolveAgentFilesForMerge(resolutions, of: facts.workspace)
-        } catch {
-            notice = .failure(title: "Nothing merged", detail: ProjectStore.explanation(of: error))
-            return false
-        }
-        guard changed.isEmpty else {
-            for path in changed {
-                facts.syncedChoices[path] = nil
-                facts.resolved[path] = nil
-            }
-            facts = (try? await conflictsFacts(facts.stage, from: facts)) ?? facts
-            present(facts, generation: generation)
-            notice = .failure(
-                title: "Nothing merged",
-                detail: changed.joined(separator: ", ") + " changed since you chose. Resolve "
-                    + (changed.count == 1 ? "it" : "them") + " again."
-            )
-            return false
-        }
+        let paths = resolutions.map(\.path)
+        return SyncedChoices(
+            resolutions: resolutions,
+            changed: { [weak self] in await self?.syncedChanged($0, facts: facts, generation: generation) },
+            written: { [weak self] in self?.syncedWritten(paths, facts: facts, generation: generation) }
+        )
+    }
+
+    /// Keeps Conflicts without the choices the host wrote: a merge that fails after this finds them written, not still
+    /// to write.
+    private func syncedWritten(_ paths: [String], facts: ConflictsFacts, generation: Int) {
+        let written = Set(paths)
+        facts.workspace.agentFileConflicts.removeAll { written.contains($0.path) }
+        var facts = facts
         facts.syncedChoices = [:]
         present(facts, generation: generation)
-        return true
+    }
+
+    /// Opens the files whose copy or base changed since their choice again, with a notice: the host wrote none.
+    private func syncedChanged(_ changed: [String], facts: ConflictsFacts, generation: Int) async {
+        var facts = facts
+        for path in changed {
+            facts.syncedChoices[path] = nil
+            facts.resolved[path] = nil
+        }
+        facts = (try? await conflictsFacts(facts.stage, from: facts)) ?? facts
+        present(facts, generation: generation)
+        notice = .failure(
+            title: "Nothing merged",
+            detail: changed.joined(separator: ", ") + " changed since you chose. Resolve "
+                + (changed.count == 1 ? "it" : "them") + " again."
+        )
     }
 
     /// Merges the workspace into its target once Conflicts left nothing to resolve, as Merge does.
@@ -461,18 +466,12 @@ extension ReviewStore {
             notice = .failure(title: "Nothing merged", detail: refusal.reason)
             return
         }
-        var synced: SyncedChoices?
-        if !facts.syncedChoices.isEmpty {
-            synced = SyncedChoices(paths: Set(facts.syncedChoices.keys)) { [weak self] in
-                var written = facts
-                return await self?.writeSynced(&written, generation: generation) ?? false
-            }
-        }
+        let synced = facts.syncedChoices.isEmpty ? nil : syncedChoices(of: facts, generation: generation)
         let end = await self.merge(
             merge,
             way: facts.way,
             deleteAfter: facts.deleteAfter,
-            asker: .dialog(generation: generation),
+            generation: generation,
             synced: synced
         )
         switch end {

@@ -182,7 +182,7 @@ extension HostEngine {
     /// by the checks of a Delete after an agent's merge, the user's without the checks the Merge dialog showed.
     ///
     /// Once it ran, every client is told how it ended (``DeleteEnded/delete``).
-    private func deleteAfterMerge(_ params: WorkspaceDeleteParams, _ merged: AfterMerge, origin: String) async
+    func deleteAfterMerge(_ params: WorkspaceDeleteParams, _ merged: AfterMerge, origin: String) async
         -> DeleteDone
     {
         let request = params.request

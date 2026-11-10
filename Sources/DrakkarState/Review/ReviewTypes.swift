@@ -1,5 +1,6 @@
 import DrakkarCore
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
@@ -515,13 +516,6 @@ package nonisolated enum GitHubState: Sendable, Hashable {
     case failed(String)
 }
 
-/// How Merge into main puts the branch in.
-package nonisolated enum MergeWay: Sendable, Hashable, CaseIterable {
-    case mergeCommit
-    case squash
-    case rebase
-}
-
 /// What the Merge dialog shows about a workspace.
 package struct MergeFacts {
     package var workspace: WorkspaceModel
@@ -552,15 +546,33 @@ package struct MergeFacts {
     package var uncommittedInWorkspace: [String]
     /// Tip of the workspace branch when the dialog opened; a squash deletes the branch only at this tip.
     package var tip: String?
+    /// The key of what this Mac's host read (``MergeDialogFacts/key``), which the merge the user confirms carries.
+    var key: String
 }
 
-/// A file the merge stops on.
-package nonisolated struct ConflictFile: Sendable, Hashable {
-    package var path: String
-    /// Conflicting places in the file, `nil` when unknown.
-    package var conflicts: Int?
-    /// True for an agent file (`CLAUDE.md`, `.claude/…`), which git does not merge: Drakkar carries it.
-    package var isAgentFile = false
+extension MergeFacts {
+    /// The facts this Mac's host read of `workspace`, with what only the window knows.
+    init(read: MergeDialogFacts, of workspace: WorkspaceModel, unsentNotes: Int) {
+        self.init(
+            workspace: workspace,
+            branch: read.branch,
+            target: read.into.branch,
+            into: read.into,
+            commits: read.commits,
+            fileCount: read.fileCount,
+            additions: read.additions,
+            deletions: read.deletions,
+            uncommittedInTarget: read.uncommittedInTarget,
+            refusal: read.refusal,
+            message: read.message,
+            squashMessage: read.squashMessage,
+            task: read.task,
+            unsentNotes: unsentNotes,
+            uncommittedInWorkspace: read.uncommittedInWorkspace,
+            tip: read.tip,
+            key: read.key
+        )
+    }
 }
 
 /// What the "Can't merge cleanly" dialog shows.

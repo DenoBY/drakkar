@@ -1,5 +1,3 @@
-import Foundation
-
 /// The editor buffer against the agent's file on disk, both grown from the text last loaded.
 ///
 /// Like `diff3`: lines equal in all three texts anchor the comparison; between anchors each

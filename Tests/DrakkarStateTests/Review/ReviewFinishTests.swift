@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Testing
@@ -33,14 +34,37 @@ struct ReviewFinishTests {
 
     @Test("Merge with a Delete that did not go through says where the stash keeps the changes")
     func mergeKeptWorkspaceTellsStash() async throws {
-        let opened = try await open(
-            Self.withChild {
-                $0.mergeOutcome = .merged(head: "merged", uncommitted: .keptInStash(commit: "abcdef123456"))
-            }
+        let opened = try await open(Self.withChild())
+        let facts = MergeFacts(
+            workspace: opened.workspace,
+            branch: "worktree-fix",
+            target: "main",
+            into: opened.review.mergeTarget(of: opened.workspace),
+            commits: [],
+            fileCount: 0,
+            additions: 0,
+            deletions: 0,
+            uncommittedInTarget: 0,
+            message: "",
+            unsentNotes: 0,
+            uncommittedInWorkspace: [],
+            key: ""
         )
-        await opened.review.beginMerge(opened.workspace)
-        await opened.review.runMerge(.mergeCommit, deleteAfter: true)
-        // This Mac's host finds no folder of the fake repository: the Delete stays, with its reason.
+        // What this Mac's host answers for a merge that left main's changes in the stash, whose Delete kept the
+        // workspace: git's own check turns a clashing stash into a conflict on real repositories.
+        let went = MergeWent(
+            tip: "head-fix",
+            commit: "merged",
+            stash: "abcdef123456",
+            deleted: DeleteDone(outcome: .kept(DeleteRefusal(reason: "New uncommitted files: new.py")))
+        )
+        _ = await opened.review.finishMerged(
+            facts,
+            went,
+            deleteAfter: true,
+            delete: UUID(),
+            asker: .dialog(generation: opened.review.dialogGeneration)
+        )
         guard case .failure(let title, let detail) = opened.review.notice else {
             Issue.record("expected the notice that the workspace stays")
             return

@@ -94,6 +94,27 @@ package struct HostWorkspaceDeletes: Sendable {
         return try await client.call(method, call)
     }
 
+    /// Asks the host what the Merge dialog of a workspace of one repository shows.
+    ///
+    /// - Throws: `HostError` when the host cannot be asked or did not say what it read.
+    package func mergeFacts(_ request: MergeRequest) async throws(HostError) -> MergeFactsAnswer {
+        let call = WorkspaceCall.mergeFacts(request: request)
+        let method = RPCMethod<WorkspaceCall, MergeFactsAnswer>(call.method, changesState: call.changesState)
+        return try await client.call(method, call)
+    }
+
+    /// Asks the host to merge a workspace of one repository, as the user confirmed it in the Merge dialog or as an
+    /// agent asks for it, with the Delete after it when asked; `undo` is how long this client offers Undo for it.
+    ///
+    /// - Throws: `HostError` when the host cannot be asked or did not say how it went.
+    package func merge(_ params: MergeParams, undo: Duration) async throws(HostError) -> MergeDone {
+        var params = params
+        params.undoSeconds = Self.seconds(of: undo)
+        let call = WorkspaceCall.merge(params: params)
+        let method = RPCMethod<WorkspaceCall, MergeDone>(call.method, changesState: call.changesState)
+        return try await client.call(method, call)
+    }
+
     /// Tells the host what this client did when it asked before a Delete's folders go; an answer that does not reach
     /// the host keeps the workspace there, as no answer does.
     package func retired(_ params: DeleteRetiredParams) async {

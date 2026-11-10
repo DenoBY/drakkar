@@ -2,60 +2,6 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 
-/// Why Merge does not run.
-package nonisolated enum MergeRefusal: Sendable, Hashable {
-    /// The parent workspace holds uncommitted changes. Its agent may be working there, so they are not
-    /// put aside as the main checkout's are.
-    case parentHasUncommittedChanges
-    /// The branch adds a symbolic link at an agent root, such as `.claude`, that the target does not
-    /// have: git would put it in place of the target's own ignored files there, which would be lost.
-    case addsAgentFileLink(path: String, target: String)
-    /// A merge or rebase stopped halfway in the parent workspace `parent`: git would merge into it unfinished.
-    case parentStopped(parent: String, isMerge: Bool)
-    /// The branch the workspace was made from is checked out in `place`, another workspace or folder: moving
-    /// it would leave that folder's files behind, and merging there would go under its agent.
-    case checkedOutElsewhere(branch: String, place: String)
-    /// An agent works in the main checkout, named `name`, and the merge would put its files into the stash for
-    /// `stash`: gone from the folder meanwhile, they would not come back over what it writes there.
-    case targetAgentWorking(name: String, stash: MergeStashReason)
-
-    /// The reason shown in the Merge dialog and its notice.
-    package var reason: String {
-        switch self {
-        case .parentHasUncommittedChanges: "Parent has uncommitted changes — commit first"
-        case .addsAgentFileLink(let path, let target):
-            "The branch adds \(path) as a link — merging it would replace \(target)'s own \(path) and lose "
-                + "its files. Remove the link from the branch first"
-        case .parentStopped(let parent, let isMerge):
-            "\(parent) is in the middle of a \(isMerge ? "merge" : "rebase") — finish or abort it first"
-        case .checkedOutElsewhere(let branch, let place): "\(branch) is checked out in \(place)"
-        case .targetAgentWorking(let name, .changes(let paths)):
-            "\(name)'s agent is working on \(Self.listed(paths)), which this merge changes — try again "
-                + "when it stops"
-        case .targetAgentWorking(let name, .staged(let paths)):
-            "\(name)'s agent is working, and the merge would put \(name)'s staged changes "
-                + "(\(Self.listed(paths))) aside under it — try again when it stops"
-        }
-    }
-
-    /// Up to three paths, then how many more.
-    private static func listed(_ paths: [String]) -> String {
-        let shown = paths.prefix(3).joined(separator: ", ")
-        return paths.count > 3 ? "\(shown) and \(paths.count - 3) more" : shown
-    }
-
-    /// The short reason on the right of the Merge row of Review's menu.
-    package var note: String {
-        switch self {
-        case .parentHasUncommittedChanges: "Commit parent first"
-        case .addsAgentFileLink: "Remove the link first"
-        case .parentStopped(_, let isMerge): isMerge ? "Parent is merging" : "Parent is rebasing"
-        case .checkedOutElsewhere(_, let place): "Checked out in \(place)"
-        case .targetAgentWorking: "Agent is working"
-        }
-    }
-}
-
 extension ProjectStore {
     /// The marker Drakkar left in a worktree's gitdir, as the last worktree list read it.
     package func workspaceMarker(of copy: WorkspaceModel) -> DrakkarWorktreeMarker? {
@@ -98,6 +44,12 @@ extension ProjectStore {
     private func place(of copy: WorkspaceModel) -> String {
         guard copy.isWorkspace else { return copy.path.path(percentEncoded: false) }
         return owner?.groupWorkspace(withMemberAt: copy.path)?.name ?? copy.name
+    }
+
+    /// What a refusal of a Merge calls each copy of the project, by normalized path, as ``mergeTarget(of:)`` names the
+    /// one its target is checked out in: this Mac's host names them so.
+    func mergePlaceNames() -> [String: String] {
+        Dictionary(copies.map { (PathKey.normalized($0.path), place(of: $0)) }) { first, _ in first }
     }
 
     /// Reads the local branches again while a workspace's base is checked out nowhere, as far as the lists

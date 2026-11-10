@@ -148,74 +148,6 @@ struct ReviewStoreTests {
         #expect(title == "claude is not running")
     }
 
-    @Test("Merge shows the commits, merges the branch and marks the workspace merged")
-    func merge() async throws {
-        var repository = ReviewRepository()
-        repository.diffs = [modifiedDiff("a.py")]
-        repository.commits = [commit("2", "second"), commit("1", "first")]
-        let setup = try #require(await reviewed(repository))
-        let harness = setup.harness
-        let project = setup.project
-        let review = setup.review
-        let workspace = setup.workspace
-        await review.beginMerge(workspace)
-        guard case .merge(let facts) = review.dialog else {
-            Issue.record("expected the merge dialog")
-            return
-        }
-        #expect(facts.branch == "worktree-fix")
-        #expect(facts.target == "main")
-        #expect(facts.commits.count == 2)
-        #expect(facts.fileCount == 1)
-        await review.runMerge(.rebase, deleteAfter: false)
-        #expect(review.dialogGeneration > 0 && { if case .none = review.dialog { true } else { false } }())
-        #expect(workspace.isMerged)
-        #expect(project.note(for: workspace).hasSuffix("merged") || project.tab(for: workspace) == nil)
-        let merges = harness.git.state.withLock { $0.merges }
-        #expect(merges.map(\.branch) == ["worktree-fix"])
-        guard case .rebase(let folder) = merges.first?.strategy else {
-            Issue.record("expected a rebase in the workspace folder")
-            return
-        }
-        #expect(folder == workspace.path)
-        #expect(
-            review.notice
-                == .merged(name: "fix", target: "main", commits: 2, files: 1, workspaceDeleted: false, stash: nil)
-        )
-    }
-
-    // Regression: Merge took the branch as it was at the click, with commits the dialog never listed.
-    @Test("Merge takes the tip the dialog listed; a commit or another main branch since merges nothing")
-    func mergeTakesShownTip() async throws {
-        var repository = ReviewRepository()
-        repository.diffs = [modifiedDiff("a.py")]
-        repository.commits = [commit("1", "first")]
-        let setup = try #require(await reviewed(repository))
-        let review = setup.review
-        let git = setup.harness.git
-        await review.beginMerge(setup.workspace)
-        await review.runMerge(.squash, deleteAfter: false)
-        #expect(git.state.withLock { $0.merges.map(\.branch) } == ["head-fix"])
-
-        await review.beginMerge(setup.workspace)
-        git.state.withLock { $0.heads["fix"] = "agent-commit" }
-        await review.runMerge(.mergeCommit, deleteAfter: false)
-        #expect(git.state.withLock { $0.merges.count } == 1)
-        #expect(review.dialog == nil)
-        #expect(review.notice.flatMap(Self.title) == "Nothing merged")
-
-        git.state.withLock { $0.heads["fix"] = nil }
-        await review.beginMerge(setup.workspace)
-        git.state.withLock { $0.branches["project"] = "release" }
-        await review.runMerge(.mergeCommit, deleteAfter: false)
-        #expect(git.state.withLock { $0.merges.count } == 1)
-        #expect(review.notice.flatMap(Self.title) == "Nothing merged")
-    }
-
-    private static func title(_ notice: ReviewNotice) -> String? {
-        if case .failure(let title, _) = notice { title } else { nil }
-    }
-
     // Regression: Review read a copy again only when its line counts moved, so a new file or a commit went unseen.
     @Test("Every git read of a copy moves its revision, which Review reads the changes again on")
     func gitRevisionMoves() async throws {
@@ -303,43 +235,6 @@ struct ReviewStoreTests {
         setup.project.forgetEarlierWorkspace(at: again.path)
         #expect(review.notes(of: again).isEmpty)
         #expect(review.comparisons[ReviewStore.key(again)] == nil)
-    }
-
-    @Test("A merge that would conflict changes nothing and opens the conflict dialog with counts")
-    func conflict() async throws {
-        var repository = ReviewRepository()
-        repository.mergeOutcome = .conflicted(paths: ["a.py"], withUncommittedChanges: false)
-        let setup = try #require(await reviewed(repository))
-        let harness = setup.harness
-        let project = setup.project
-        let review = setup.review
-        let workspace = setup.workspace
-        // The review holds its project weakly; the harness keeps the app alive.
-        defer { withExtendedLifetime((harness, project)) {} }
-        await review.beginMerge(workspace)
-        await review.runMerge(.mergeCommit, deleteAfter: false)
-        guard case .conflict(let facts) = review.dialog else {
-            Issue.record("expected the conflict dialog")
-            return
-        }
-        #expect(facts.files == [ConflictFile(path: "a.py", conflicts: 1)])
-        #expect(!facts.withUncommittedChanges)
-        #expect(!workspace.isMerged)
-    }
-
-    @Test("The merged state goes away once the branch moves on")
-    func mergedUntilMoved() async throws {
-        let setup = try #require(await reviewed())
-        let harness = setup.harness
-        let project = setup.project
-        let review = setup.review
-        let workspace = setup.workspace
-        await review.beginMerge(workspace)
-        await review.runMerge(.mergeCommit, deleteAfter: false)
-        #expect(workspace.isMerged)
-        harness.git.state.withLock { $0.heads["fix"] = "new-commit" }
-        await project.refreshGit()
-        #expect(!workspace.isMerged)
     }
 
     @Test("Push sends the branch under its own name and sets the upstream")

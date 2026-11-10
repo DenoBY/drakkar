@@ -95,6 +95,12 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     case groupDelete(params: GroupDeleteParams)
     /// What the client did when the host asked before a Delete it runs (``DeleteRetiring``); the answer is `Empty`.
     case deleteRetired(params: DeleteRetiredParams)
+    /// What the Merge dialog of a workspace of one repository shows, read by the host; the answer is a
+    /// ``MergeFactsAnswer``.
+    case mergeFacts(request: MergeRequest)
+    /// A Merge of a workspace of one repository, as the user confirmed it in the Merge dialog or as an agent asks for
+    /// it, with the Delete after it; the answer is a ``MergeDone``.
+    case merge(params: MergeParams)
     /// The workspaces the client's Review dialogs are open about, in place of those it told before; the answer is
     /// `Empty`.
     case dialogs(params: WorkspaceDialogsParams)
@@ -216,6 +222,8 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
         case .groupDeleteFacts: "workspace.groupDelete.facts"
         case .groupDelete: "workspace.groupDelete"
         case .deleteRetired: "workspace.deleteAfterTurn.retired"
+        case .mergeFacts: "workspace.merge.facts"
+        case .merge: "workspace.merge"
         case .dialogs: "workspace.dialogs"
         case .restore: "workspace.trash.restore"
         case .purge: "workspace.trash.purge"
@@ -261,7 +269,7 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
             .provideRootFiles,
             .linkRootFiles, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .removeCopiedDrakkarFolder,
             .runsChange, .groupsChange,
-            .remove, .deleteAfterTurn, .delete, .deleteFacts, .groupDelete, .restore, .purge, .keepTrashed,
+            .remove, .deleteAfterTurn, .delete, .deleteFacts, .groupDelete, .merge, .restore, .purge, .keepTrashed,
             .unlinkRootFiles,
             .removeOwnRootCopies,
             .removeGroupFolderIfEmpty,
@@ -274,7 +282,7 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
             .unchangedRootCopies,
             .groupCopyProjects, .agentFilesRecord, .agentFilesSummary, .agentFilesCopyChanges, .agentFilesVersions,
             .refusedRootCopies, .inventory, .list, .unfollow, .busy, .runningProcesses, .markedProcesses,
-            .deleteRetired, .dialogs, .sweepTrash, .groupDeleteFacts:
+            .deleteRetired, .dialogs, .sweepTrash, .groupDeleteFacts, .mergeFacts:
             false
         }
     }
