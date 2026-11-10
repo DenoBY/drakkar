@@ -117,11 +117,9 @@ extension HostSuites.HostConformanceTests {
             try await leaving.connect(over: try await host.connect())
             var left = await leaving.events([.workspaces]).makeAsyncIterator()
             var news = await asker.events([.workspaces]).makeAsyncIterator()
-            for _ in 0..<2 {
-                guard case .snapshot? = try await (left.next(), news.next()).0 else {
-                    Issue.record("expected the snapshot of the topic first")
-                    return
-                }
+            guard case .snapshot? = try await left.next(), case .snapshot? = try await news.next() else {
+                Issue.record("expected the snapshot of the topic first")
+                return
             }
             async let asked = HostWorkspaceDeletes(client: asker).deleteNow(request, id: UUID(), undo: .seconds(60))
             let retiring = try #require(try await Self.nextRetiring(&news))
