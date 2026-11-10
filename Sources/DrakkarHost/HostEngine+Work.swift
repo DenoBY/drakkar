@@ -178,9 +178,19 @@ extension HostEngine {
         var children: [WorkspaceWork.Child] = []
         for (root, project) in projects.sorted(by: { $0.key < $1.key }) {
             let creations = made.filter { EditScopeFacts.key($0.value.project) == root }
-            children += await gatherChildren(of: project, root: root, creations: creations, agents: byFolder)
+            children += await gatherChildren(
+                of: project,
+                root: root,
+                creations: creations.filter { !$0.value.isGroup },
+                agents: byFolder
+            )
             let own = groups.filter { $0.createdBy == .agent && EditScopeFacts.key($0.root) == root }
-            children += await gatherChildren(of: own, root: root, agents: byFolder)
+            children += await gatherChildren(
+                of: own,
+                root: root,
+                creations: creations.filter(\.value.isGroup),
+                agents: byFolder
+            )
         }
         // No agent counts on the ended creations of other projects.
         for (folder, creation) in made where projects[EditScopeFacts.key(creation.project)] == nil {
@@ -283,16 +293,19 @@ extension HostEngine {
         return awaiting
     }
 
-    /// The workspaces of several repositories in `groups`, which agents created in the folder whose key is `root`, with
-    /// the agents placed in each folder by its key: the agent that asked for one is in its projects' markers.
+    /// The workspaces of several repositories in `groups`, which agents created in the folder whose key is `root`, and
+    /// those `creations`, the engine's creations there, made before a client put them among the groups, with the agents
+    /// placed in each folder by its key: the agent that asked for one is in its projects' markers, or its creation.
     private func gatherChildren(
         of groups: [WorkspaceGroup],
         root: String,
+        creations: [String: EditScopes.Creation],
         agents: [String: [String]]
     ) async -> [WorkspaceWork.Child] {
-        guard !groups.isEmpty else { return [] }
+        guard !groups.isEmpty || !creations.isEmpty else { return [] }
         let names = await editScopes.names(of: URL(filePath: root, directoryHint: .isDirectory))
         var children: [WorkspaceWork.Child] = []
+        var kept: Set<String> = []
         for group in groups {
             var marker: DrakkarWorktreeMarker?
             for member in group.members where marker == nil {
@@ -301,7 +314,8 @@ extension HostEngine {
                 marker = entries.first { EditScopeFacts.key($0.worktree.path) == worktree }?.marker
             }
             let folder = EditScopeFacts.key(group.folder)
-            let setup = workWaits.setups[folder]
+            kept.insert(folder)
+            let setup = toldSetup(of: folder, since: creations[folder]).setup
             var failure: String?
             if case .failed(let output) = setup { failure = output }
             let creating =
@@ -311,15 +325,62 @@ extension HostEngine {
                     key: "\(root)/\(group.folder.lastPathComponent)",
                     folder: folder,
                     name: EditScopeFacts.toolName(of: group, names: names),
-                    pane: marker?.paneID,
-                    session: marker?.sessionID,
-                    isPreparing: setup == .preparing || creating,
+                    pane: marker?.paneID ?? creations[folder]?.pane,
+                    session: marker?.sessionID ?? creations[folder]?.session,
+                    isPreparing: setup == .preparing || creating || awaitsStart(folder, creations[folder], agents),
                     setupFailure: failure,
                     agents: (agents[folder] ?? []).sorted()
                 )
             )
         }
+        for (folder, creation) in creations.sorted(by: { $0.key < $1.key }) where !kept.contains(folder) {
+            // Made, or being made, before a client put it among the groups: it holds its agent from the answer that
+            // told it so.
+            guard creation.createdBy == .agent, !creation.isOver || awaitsStart(folder, creation, agents) else {
+                continue
+            }
+            let copy = EditScopeFacts.Copy(
+                path: creation.folder,
+                kind: .workspace,
+                branch: nil,
+                folderName: creation.folder.lastPathComponent,
+                groupID: nil
+            )
+            children.append(
+                WorkspaceWork.Child(
+                    key: "\(root)/\(creation.folder.lastPathComponent)",
+                    folder: folder,
+                    name: EditScopeFacts.toolName(of: copy, names: names),
+                    pane: creation.pane,
+                    session: creation.session,
+                    isPreparing: true,
+                    setupFailure: nil,
+                    agents: (agents[folder] ?? []).sorted()
+                )
+            )
+        }
         return children
+    }
+
+    /// Whether the workspace of several repositories at the folder `folder` that `creation` made awaits its agent.
+    ///
+    /// It does while no client told its setup and no agent is placed in it by `agents`, and the agent that asked for
+    /// it is open: a group gone idle at once would report its agent stopped. Once it no longer awaits, its creation is
+    /// forgotten.
+    private func awaitsStart(
+        _ folder: String,
+        _ creation: EditScopes.Creation?,
+        _ agents: [String: [String]]
+    ) -> Bool {
+        guard let creation, creation.isOver else { return false }
+        let asker = WorkspaceWork.holder(pane: creation.pane, session: creation.session, among: openTurns)
+        if creation.createdBy == .agent, asker != nil, !toldSetup(of: folder, since: creation).told,
+            (agents[folder] ?? []).isEmpty
+        {
+            return true
+        }
+        editScopes.forgetCreation(folder)
+        return false
     }
 
     /// Keeps where the workspaces of `project` live, as a client's `workspace.layout` does, for an engine made with a

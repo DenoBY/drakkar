@@ -288,6 +288,93 @@ extension HostSuites.HostConformanceTests {
         await family.client.disconnect()
     }
 
+    @Test func workspaceOfSeveralRepositoriesMadeWaitsForItsAgentsStartBeforeItReports() async throws {
+        let host = InProcessHost()
+        let client = client(of: host)
+        try await client.connect(over: await host.connect())
+        let fixture = try await GitFixture(on: host.disk)
+        // A folder without git holding the repositories `api` and `web`, each with one commit.
+        let root = fixture.root.appending(path: "folder", directoryHint: .isDirectory)
+        let location = fixture.root.appending(path: "workspaces", directoryHint: .isDirectory)
+        let maker = HostWorkspaceMaker(client: client)
+        var projects: [GroupProjectOptions] = []
+        for name in ["api", "web"] {
+            let project = root.appending(path: name, directoryHint: .isDirectory)
+            try await host.disk.makeFolders(project)
+            _ = try await host.disk.run(["git", "init", "--quiet", "--initial-branch=main"], in: project)
+            _ = try await host.disk.run(["git", "commit", "--quiet", "--allow-empty", "-m", "init"], in: project)
+            let layout = try await maker.layout(
+                for: project,
+                root: location,
+                legacyFolder: ".worktrees",
+                isRepository: true
+            )
+            let preferences = ProjectPreferences(root: project)
+            projects.append(
+                GroupProjectOptions(project: project, layout: layout, base: "main", preferences: preferences)
+            )
+        }
+        var options = GroupWorkspaceOptions(
+            root: root,
+            layout: try await maker.layout(for: root, root: location, legacyFolder: ".worktrees", isRepository: false),
+            rootPreferences: ProjectPreferences(root: root),
+            projects: projects,
+            allProjects: projects.map(\.project)
+        )
+        options.createdBy = .agent
+        options.paneID = "creator"
+        options.sessionID = Self.firstSession
+        let path = root.path(percentEncoded: false)
+        _ = try await client.call(
+            .agentPlace,
+            AgentPlacement(agentID: "creator", workspace: AgentWorkspace(project: path, folder: path))
+        )
+        _ = try await client.call(
+            .agentTurn,
+            AgentTurnParams(agentID: "creator", fact: .launched(withPrompt: false, session: Self.firstSession))
+        )
+        func hook(_ name: String, _ extra: String) async {
+            _ = await host.engine.receiveHook(
+                TestHooks.request(name, agent: "creator", session: Self.firstSession, extra)
+            )
+            await host.engine.waitForQueued()
+        }
+        func status() async -> AgentStatus? {
+            await host.engine.turn(ofAgent: "creator")?.displayStatus
+        }
+        await hook("UserPromptSubmit", #","prompt":"Split it""#)
+        let made = try await maker.createGroup(options, events: { _ in })
+        // Made, before the client put it among the host's groups: it is made ready.
+        await hook("Stop", #","last_assistant_message":"Made""#)
+        #expect(await status() == .waiting(agents: 0, workspaces: 1))
+        // Put there, its agent not started yet and no setup told: still made ready, not stopped.
+        let members = zip(projects, made.members).map { project, member in
+            WorkspaceGroup.Member(project: project.project, worktree: member.workspace.path, base: "main")
+        }
+        let groups = HostWorkspaceGroups(client: client)
+        groups.keep(
+            WorkspaceGroup(
+                name: made.name,
+                branch: made.branch,
+                root: root,
+                folder: made.folder,
+                members: members,
+                createdBy: .agent
+            )
+        )
+        await groups.flush()
+        await host.engine.scheduleCount()
+        await host.engine.waitForQueued()
+        #expect(await status() == .waiting(agents: 0, workspaces: 1))
+        #expect(await host.engine.work.reports.isEmpty)
+        // The client tells it ready, its agent's start gone out: with no agent there, it was stopped.
+        let folder = made.folder.path(percentEncoded: false)
+        _ = try await client.call(.agentChildSetup, AgentChildSetupParams(workspace: folder, setup: nil))
+        #expect(await eventually { await status() == .done })
+        #expect(await host.engine.work.reports.values.map(\.report.text) == [WorkspaceWork.stoppedNote])
+        await client.disconnect()
+    }
+
     /// The done notices standing of the agent `agentID`.
     private func doneNotices(of agentID: String, on host: InProcessHost) async -> [HostNotice] {
         await notices(of: agentID, on: host).filter { $0.kind == .done }

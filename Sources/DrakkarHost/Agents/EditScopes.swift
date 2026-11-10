@@ -38,6 +38,9 @@ final class EditScopes: Sendable {
         /// The pane id and the session of the agent that asked for it.
         var pane: String?
         var session: String?
+        /// True for a workspace of several repositories, whose folder `project` is: no project's list has it, the
+        /// host's groups do once a client puts it there.
+        var isGroup = false
         /// True once its creation ended, made or not: the project's list has it, or never will.
         var isOver = false
         /// When it started making the workspace.

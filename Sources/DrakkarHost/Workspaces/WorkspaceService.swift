@@ -478,7 +478,17 @@ struct WorkspaceService: CallService {
                 let prepared = try await maker.createGroup(options) { event in
                     switch event {
                     case .added(let folder):
-                        made.add(folder)
+                        // A child of the agent that asked from the answer that tells it so, as a workspace of one
+                        // repository: the host's groups have it only once a client puts it there.
+                        let creation = EditScopes.Creation(
+                            project: options.root,
+                            folder: folder,
+                            createdBy: options.createdBy,
+                            pane: options.paneID,
+                            session: options.sessionID,
+                            isGroup: true
+                        )
+                        made.add(folder, as: creation)
                         job.keep(.event(event))
                     case .copied: job.progress(.event(event))
                     }
@@ -486,7 +496,8 @@ struct WorkspaceService: CallService {
                 made.end()
                 job.end(with: .done(prepared))
             } catch {
-                made.end()
+                // No client puts a group that was not made: nothing would let go of its creation.
+                made.end(forgetting: true)
                 job.end(with: .failed(error))
             }
         }
@@ -545,12 +556,15 @@ private final class MadeFolders: Sendable {
         scopes.creating(folder, as: creation)
     }
 
-    /// Ends the creation: none of its folders is being created any more.
-    func end() {
+    /// Ends the creation: none of its folders is being created any more; `forgetting` forgets what they are too.
+    func end(forgetting: Bool = false) {
         let made = folders.withLock { folders in
             defer { folders = [] }
             return folders
         }
-        for folder in made { scopes.created(folder) }
+        for folder in made {
+            scopes.created(folder)
+            if forgetting { scopes.forgetCreation(EditScopeFacts.key(folder)) }
+        }
     }
 }
