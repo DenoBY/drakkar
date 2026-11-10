@@ -423,6 +423,11 @@ extension ReviewStore {
     ///   its own notice.
     func showMergeCarry(_ carried: CarriedAgentFiles, of workspace: WorkspaceModel, byUser: Bool = false) -> Int {
         guard let project else { return 0 }
+        // A carry went to the base the host read: the files are synced there, as a check that carried says.
+        if project.copies.contains(where: { $0 === workspace }) {
+            workspace.syncsAgentFiles = true
+            workspace.agentFilesElsewhere = false
+        }
         project.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base, byUser: byUser)
         guard !byUser, let shown = project.agentFilesCarry, shown.copy == workspace.path,
             shown.carry.direction == .toBase, shown.carry.conflicts.isEmpty
