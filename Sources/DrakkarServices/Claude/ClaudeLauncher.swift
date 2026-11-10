@@ -176,7 +176,10 @@ package struct ClaudeLauncher: AgentLauncher {
             // On the command line: the clean settings file also serves sessions of automations, where a connection
             // may go by the name of Drakkar's server.
             let tools = mcpConfigFile.map {
-                [Self.mcpConfigOption, $0.path(percentEncoded: false), Self.allowedToolsOption, ClaudeCommandLine.toolsPermission]
+                [
+                    Self.mcpConfigOption, $0.path(percentEncoded: false), Self.allowedToolsOption,
+                    ClaudeCommandLine.toolsPermission,
+                ]
             }
             return [Self.permissionModeOption, Self.argument(for: mode)] + (tools ?? [])
         case .automationSession(let tools, let files, let model):
