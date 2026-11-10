@@ -34,7 +34,9 @@ package enum ShellVariables {
 /// Quoting for POSIX shells.
 package enum ShellQuote {
     /// The characters a word may hold unquoted.
-    private static let safe = Set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./=:@%+,".unicodeScalars)
+    private static let safe = Set(
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./=:@%+,".unicodeScalars
+    )
 
     /// `word` as one shell word: unchanged when it is safe, single-quoted otherwise.
     package static func word(_ word: String) -> String {
