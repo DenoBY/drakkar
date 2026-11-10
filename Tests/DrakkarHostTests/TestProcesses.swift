@@ -20,9 +20,13 @@ struct TestProcesses: ProcessRunner {
         return environment
     }()
 
-    /// Programs running at once: a parallel run of hundreds of git tests would use up the descriptors of the
-    /// process, and `Process` would fail to start with `EBADF`.
-    private static let gate = ProcessGate(permits: 16)
+    /// Programs running at once.
+    ///
+    /// A parallel run of hundreds of git tests would use up the descriptors of the process, and `Process` would fail
+    /// to start with `EBADF`. A program holds a few, so 64 stay far below the limit; fewer would make a test that runs
+    /// many programs one after another, as a move's does, wait its turn behind the whole run for each of them, past
+    /// its hang guard in a run of several targets.
+    private static let gate = ProcessGate(permits: 64)
 
     func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
         let (events, continuation) = AsyncThrowingStream.makeStream(of: ProcessEvent.self, throwing: (any Error).self)

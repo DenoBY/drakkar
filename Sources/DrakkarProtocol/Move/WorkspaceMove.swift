@@ -415,9 +415,7 @@ package struct WorkspaceMove: Sendable {
                 for try await chunk in bytes {
                     if stop() { break }
                     if !chunk.bytes.isEmpty {
-                        do {
-                            try await upload.write(chunk.bytes, at: at - offset)
-                        } catch {
+                        guard await Self.put(chunk.bytes, at: at - offset, on: upload) else {
                             outcome = .targetAway
                             break
                         }
@@ -436,15 +434,28 @@ package struct WorkspaceMove: Sendable {
         } catch {
             outcome = Self.isAway(error) ? .sourceAway : .sent
         }
-        if outcome != .targetAway {
-            // Ends the upload where it got to: the target keeps it and answers how much it has.
-            do {
-                try await upload.write([], at: at - offset, flags: .end)
-            } catch {
-                outcome = .targetAway
-            }
+        // Ends the upload where it got to: the target keeps it and answers how much it has.
+        if outcome != .targetAway, await !Self.put([], at: at - offset, flags: .end, on: upload) {
+            outcome = .targetAway
         }
         return outcome
+    }
+
+    /// Writes a chunk of the upload; false once the target is away.
+    ///
+    /// A write the move's cancellation stopped queued its chunk all the same, so the upload goes on to its end: the
+    /// target would otherwise wait for the rest, with the move's other steps held behind it.
+    private static func put(_ bytes: [UInt8], at offset: UInt64, flags: DataFlags = [], on upload: OutboundStream)
+        async -> Bool
+    {
+        do {
+            try await upload.write(bytes, at: offset, flags: flags)
+            return true
+        } catch is CancellationError {
+            return true
+        } catch {
+            return false
+        }
     }
 
     /// The last line of a `move.import` answer, `nil` when its stream broke off.

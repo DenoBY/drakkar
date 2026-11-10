@@ -315,6 +315,26 @@ struct WorkspaceMoveTests {
     }
 
     @Test
+    func moveCancelledAsItsUploadOpensIsTakenBack() async throws {
+        try await withTwoHosts { mac, server in
+            let moving = try await MoveWorkspace.make(on: mac, bigBytes: 1000)
+            let before = try await MovedState.read(moving.workspace, on: mac)
+            let place = try await moving.place(on: server)
+            let move = WorkspaceMove(source: mac.client, target: server.client, sourceClaude: nil, targetClaude: nil)
+            // Cancelled before the target's upload opens: the target must not wait for its bytes with the move's
+            // other steps, the taking back among them, held behind it.
+            let run = Task {
+                try await move.run(Self.plan(moving, to: place)) { progress in
+                    if case .packing = progress { withUnsafeCurrentTask { $0?.cancel() } }
+                }
+            }
+            await #expect(throws: MoveFailure.self) { try await run.value }
+            #expect(try await MovedState.read(moving.workspace, on: mac) == before)
+            #expect(try await HostWorkspaceMove(client: server.client).list().isEmpty)
+        }
+    }
+
+    @Test
     func nameTakenOnTheTargetMovesNothing() async throws {
         try await withTwoHosts { mac, server in
             let moving = try await MoveWorkspace.make(on: mac)
