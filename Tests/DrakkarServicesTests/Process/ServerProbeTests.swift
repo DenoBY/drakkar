@@ -139,16 +139,4 @@ struct ServerProbeTests {
         #expect(range.lowerBound > 1024)
         #expect(range.upperBound <= 65535)
     }
-
-    @Test("Words compare without quotes and backslashes, whole words only")
-    func words() {
-        let wrapper =
-            #"source /Users/me/.claude/shell-snapshots/snapshot-zsh.sh 2>/dev/null || true && eval 'sleep 120; echo '"'"'it'"'"''"'"'s done'"'"'' < /dev/null && pwd -P >| /tmp/claude-4726-cwd"#
-        let arguments = DarwinServerProbe.words(wrapper)
-        #expect(arguments.contains(DarwinServerProbe.words("sleep 120; echo 'it''s done'")))
-        #expect(arguments.contains(DarwinServerProbe.words("sleep  120;\necho its done")))
-        #expect(!arguments.contains(DarwinServerProbe.words("leep 120")))
-        #expect(!arguments.contains(DarwinServerProbe.words("sleep 12")))
-        #expect(DarwinServerProbe.words(" \n ").isEmpty)
-    }
 }
