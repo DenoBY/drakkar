@@ -64,6 +64,16 @@ struct ConnectServerModelTests {
         #expect(model.stage == .connecting(.ssh))
     }
 
+    @Test func aHostOfTheConfigConnectsOnTheConfigsPort() {
+        let model = model(hosts: [SSHHostChoice(name: "dev-4", address: "deploy@dev-4.example.net", port: 2200)])
+        model.port = "2222"
+        #expect(model.pickedTarget?.port == 2200)
+        model.port = "x"
+        #expect(model.canConfirm)
+        model.confirm()
+        #expect(connector.calls == ["connect deploy@dev-4.example.net:2200"])
+    }
+
     @Test func eachStageNamesItsActionAndKeys() {
         let model = model()
         #expect(model.actionTitle == "Connect")

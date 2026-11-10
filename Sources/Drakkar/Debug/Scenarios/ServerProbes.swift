@@ -14,6 +14,8 @@ struct ScenarioServer {
     let folder: URL
     /// The config's `Host`: the name Connect a server offers, and the machine's.
     let name: String
+    /// The config's `Port`: the one of the container's sshd, never 22.
+    let port: Int
     private let config: URL
 
     /// The server of this run, from `DRAKKAR_SSH_CONFIG`.
@@ -33,8 +35,20 @@ struct ScenarioServer {
         guard let name = SSHConfigHosts.names(in: text).first else {
             throw ScenarioCheckFailure(expected: "a Host in \(path)", actual: "none")
         }
+        guard let port = port(in: text) else {
+            throw ScenarioCheckFailure(expected: "a Port in \(path)", actual: "none")
+        }
         let config = URL(filePath: path)
-        return ScenarioServer(folder: config.deletingLastPathComponent(), name: name, config: config)
+        return ScenarioServer(folder: config.deletingLastPathComponent(), name: name, port: port, config: config)
+    }
+
+    /// The `Port` of the config `Scripts/scenario_server.sh` writes: one `Port <number>` line.
+    private static func port(in config: String) -> Int? {
+        for line in config.split(whereSeparator: \.isNewline) {
+            let words = line.split(separator: " ")
+            if words.count == 2, words[0] == "Port" { return Int(words[1]) }
+        }
+        return nil
     }
 
     /// Runs `command` on the server as its user, through its login shell.

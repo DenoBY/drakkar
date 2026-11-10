@@ -58,6 +58,15 @@ package struct PrivateDirectory: Sendable, Hashable {
     package func file(_ name: String) -> String {
         path + "/" + name
     }
+
+    /// Removes the folder when nothing is left in it: the app calls it as it quits, once its masters and askpass are
+    /// gone; a master that did not exit keeps its socket, and the folder, for the next launch to close.
+    ///
+    /// - Returns: Whether the folder is gone.
+    @discardableResult
+    package func removeIfEmpty() -> Bool {
+        rmdir(path) == 0
+    }
 }
 
 /// The name of a machine's control socket: short and stable for the same way to the machine.

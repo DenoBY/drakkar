@@ -387,6 +387,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             updates?.stop()
             await servers?.stop()
             await store?.shutdown()
+            await servers?.leave()
             if let quitFinished {
                 quitFinished()
                 return

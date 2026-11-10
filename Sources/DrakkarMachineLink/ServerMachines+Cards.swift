@@ -23,6 +23,7 @@ extension ServerMachines {
                 SSHHostChoice(
                     name: host.name,
                     address: host.address,
+                    port: host.port,
                     jump: host.jump,
                     isAdded: added.contains(host.name)
                 )

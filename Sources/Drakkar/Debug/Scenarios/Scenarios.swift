@@ -282,6 +282,9 @@ enum Scenarios {
     /// The value of `DRAKKAR_SCENARIO` that reads changed files from stdin, one a line, and prints their
     /// ``ScenarioPlan`` instead of running a scenario.
     static let changedRequest = "--changed"
+    /// The value of `DRAKKAR_SCENARIO` that prints the private ssh folder the launches on `DRAKKAR_SCENARIO_ROOT`
+    /// make, so the script removes the run's own folder and no other.
+    static let sshFolderRequest = "--ssh-folder"
 
     /// The scenario named `name`.
     ///
@@ -307,8 +310,8 @@ enum Scenarios {
         .joined(separator: "\n")
     }
 
-    /// Prints ``listing`` or the plan for the changed files on stdin when the environment asks for one
-    /// (`DRAKKAR_SCENARIO=--list` or `--changed`) rather than for a run.
+    /// Prints ``listing``, the plan for the changed files on stdin or the run's private ssh folder when the environment
+    /// asks for one (`DRAKKAR_SCENARIO=--list`, `--changed` or `--ssh-folder`) rather than for a run.
     ///
     /// The plan needs the repository root as the current folder: a covered path that is not there fails
     /// it, since a renamed file would silently stop running its scenarios; a changed file that is not there
@@ -318,6 +321,7 @@ enum Scenarios {
     static func answerRequest(environment: [String: String] = ProcessInfo.processInfo.environment) -> Int32? {
         guard environment["DRAKKAR_HARNESS"] == ScenarioRun.harness else { return nil }
         let request = environment["DRAKKAR_SCENARIO"]
+        if request == sshFolderRequest { return printSSHFolder(root: environment["DRAKKAR_SCENARIO_ROOT"]) }
         guard request == listRequest || request == changedRequest else { return nil }
         let problems = catalog.problems + (request == changedRequest ? missingPaths : [])
         guard problems.isEmpty else {
@@ -334,6 +338,16 @@ enum Scenarios {
         let gone = Set(changed.filter { !FileManager.default.fileExists(atPath: $0) })
         let plan = ScenarioPlan(changed: changed, scenarios: scenarios, shared: shared, gone: gone)
         ScenarioOutput.line(plan.lines.joined(separator: "\n"))
+        return 0
+    }
+
+    /// Prints the private ssh folder of the launches on the scenario root `root`.
+    private static func printSSHFolder(root path: String?) -> Int32 {
+        guard let path, let root = URL(absolutePath: path, isDirectory: true) else {
+            FileHandle.standardError.write(Data("DRAKKAR_SCENARIO_ROOT is not an absolute path\n".utf8))
+            return 1
+        }
+        ScenarioOutput.line(ServerWiring.privateFolder(of: LaunchEnvironment.scenarioFolder(root: root)))
         return 0
     }
 

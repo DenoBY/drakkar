@@ -38,6 +38,8 @@ package final class AskpassServer: Sendable {
         """
 
     private let directory: PrivateDirectory
+    /// The helper this server wrote, by device and inode: only it goes with the server.
+    private let helper: FileIdentity
     private let source: any DispatchSourceRead
     private let io = DispatchQueue(label: "dev.drakkar.askpass", attributes: .concurrent)
     private let registrations = Shared<[String: Registration]>([:])
@@ -52,7 +54,7 @@ package final class AskpassServer: Sendable {
     /// - Returns: The server.
     /// - Throws: `SSHError.askpassUnavailable` when the helper or the socket cannot be set up.
     package static func start(in directory: PrivateDirectory) throws(SSHError) -> AskpassServer {
-        try writeHelper(to: directory.file(helperName))
+        let helper = try writeHelper(to: directory.file(helperName))
         let path = directory.file(socketName)
         var address = sockaddr_un()
         let bytes = Array(path.utf8)
@@ -82,7 +84,7 @@ package final class AskpassServer: Sendable {
             queue: DispatchQueue(label: "dev.drakkar.askpass.accept")
         )
         let closed = Shared(Closing())
-        let server = AskpassServer(directory: directory, source: source, closed: closed)
+        let server = AskpassServer(directory: directory, helper: helper, source: source, closed: closed)
         source.setEventHandler { [weak server] in
             while true {
                 let connection = accept(descriptor, nil, nil)
@@ -98,8 +100,7 @@ package final class AskpassServer: Sendable {
         source.setCancelHandler {
             close(descriptor)
             // Only this server's socket: a file put there since is someone else's.
-            var now = stat()
-            if lstat(path, &now) == 0, now.st_dev == device, now.st_ino == inode { unlink(path) }
+            FileIdentity(device: device, inode: inode).unlink(path)
             let waiters = closed.withLock { closing in
                 closing.done = true
                 defer { closing.waiters = [] }
@@ -113,8 +114,14 @@ package final class AskpassServer: Sendable {
         return server
     }
 
-    private init(directory: PrivateDirectory, source: any DispatchSourceRead, closed: Shared<Closing>) {
+    private init(
+        directory: PrivateDirectory,
+        helper: FileIdentity,
+        source: any DispatchSourceRead,
+        closed: Shared<Closing>
+    ) {
         self.directory = directory
+        self.helper = helper
         self.source = source
         self.closed = closed
     }
@@ -123,7 +130,7 @@ package final class AskpassServer: Sendable {
         source.cancel()
     }
 
-    /// Stops listening and returns once the socket is closed; prompts still on screen are cancelled.
+    /// Stops listening and returns once the socket and the helper are gone; prompts still on screen are cancelled.
     package func stop() async {
         source.cancel()
         let ended = registrations.withLock { registrations in
@@ -140,6 +147,7 @@ package final class AskpassServer: Sendable {
             }
             if done { continuation.resume() }
         }
+        helper.unlink(directory.file(Self.helperName))
     }
 
     /// Registers the prompts of one ssh launch.
@@ -218,21 +226,36 @@ package final class AskpassServer: Sendable {
         return true
     }
 
-    private static func writeHelper(to path: String) throws(SSHError) {
+    private static func writeHelper(to path: String) throws(SSHError) -> FileIdentity {
         let temporary = path + ".new"
         unlink(temporary)
         let descriptor = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o700)
         guard descriptor >= 0 else { throw .askpassUnavailable(lastError()) }
         let written = write(Array(helperScript.utf8), to: descriptor)
+        var info = stat()
+        let identified = fstat(descriptor, &info) == 0
         close(descriptor)
-        guard written, rename(temporary, path) == 0 else {
+        guard written, identified, rename(temporary, path) == 0 else {
             unlink(temporary)
             throw .askpassUnavailable(lastError())
         }
+        return FileIdentity(device: info.st_dev, inode: info.st_ino)
     }
 
     private static func lastError() -> String {
         String(cString: strerror(errno))
+    }
+}
+
+/// A file as the device and inode it had when this process made it: a file put at its path since is someone else's.
+struct FileIdentity: Sendable, Hashable {
+    let device: dev_t
+    let inode: ino_t
+
+    /// Removes the file at `path` when it is still this one.
+    func unlink(_ path: String) {
+        var now = stat()
+        if lstat(path, &now) == 0, now.st_dev == device, now.st_ino == inode { Darwin.unlink(path) }
     }
 }
 

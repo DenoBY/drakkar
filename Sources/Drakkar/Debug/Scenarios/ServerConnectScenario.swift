@@ -268,12 +268,14 @@ enum ServerConnectScenario {
             let row = try s.ui.accessibleButton(server.name, in: settings)
             try ScenarioCheckFailure.requireEqual(row.value, "setup not finished", "\(server.name)'s status")
             _ = try s.ui.accessibleButton("This Mac", in: settings)
+            // The port is the ssh config's, not ssh's default.
             try s.check(
                 s.ui.accessibleElements(in: settings).contains {
-                    $0.name.hasPrefix("setup not finished · ") && $0.name.contains("drakkar@127.0.0.1")
+                    $0.name.hasPrefix("setup not finished · ") && $0.name.contains("drakkar@127.0.0.1:\(server.port) ")
                 },
-                "the headline of \(server.name): its status and address",
-                got: "none"
+                "the headline of \(server.name): its status, address and the config's port \(server.port)",
+                got: s.ui.accessibleElements(in: settings).first { $0.name.hasPrefix("setup not finished · ") }?.name
+                    ?? "none"
             )
         }
         return settings
