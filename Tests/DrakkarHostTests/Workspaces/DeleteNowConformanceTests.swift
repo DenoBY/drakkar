@@ -137,6 +137,63 @@ extension HostSuites.HostConformanceTests {
     }
 
     @Test(arguments: HostKind.allCases)
+    func theUsersDeleteRunsOnlyWhileNoRiskierThanItsDialogShowed(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            let client = client(of: host)
+            var (request, fixture) = try await workspaceToDelete(on: host, with: client)
+            // The user asks, through no agent.
+            request.caller = ""
+            let workspace = request.workspace
+            let readme = workspace.appending(path: "README.md")
+            let deletes = HostWorkspaceDeletes(client: client)
+            guard case .facts(let shown) = try await deletes.facts(request) else {
+                Issue.record("expected the dialog's facts")
+                return
+            }
+            #expect(shown.target == "main")
+            #expect(shown.unmergedCommits == 0)
+            #expect(shown.snapshot.targetMember.map { PathKey.normalized($0.path) } == PathKey.normalized(workspace))
+            #expect(shown.defaultChoice == RemovalChoice(deleteBranch: .ifMerged))
+            // A file written once the dialog read it: nothing goes, and the dialog shows what the host reads now.
+            try await host.disk.write([(file: workspace.appending(path: "draft.txt"), data: Data("draft\n".utf8))])
+            let confirmed = DeleteConfirmation(
+                key: shown.key,
+                snapshot: shown.snapshot,
+                lostAgentFiles: shown.lostAgentFiles,
+                choice: shown.defaultChoice
+            )
+            let changed = try await deletes.deleteNow(request, id: UUID(), undo: .seconds(60), confirmed: confirmed)
+            let approval = try #require(changed.approval)
+            #expect(approval.change == "New uncommitted files in \(workspace.lastPathComponent): draft.txt")
+            #expect(approval.facts.snapshot.targetMember?.uncommitted == ["draft.txt"])
+            #expect(try await host.disk.size(of: readme) != nil)
+            // What the client says it showed is not what the host read for that key: nothing goes, nothing is asked.
+            var forged = confirmed
+            forged.snapshot = approval.facts.snapshot
+            let refused = try await deletes.deleteNow(request, id: UUID(), undo: .seconds(60), confirmed: forged)
+            #expect(refused.approval == nil)
+            #expect(refused.outcome == .kept(DeleteRefusal(reason: "It changed while the Delete started. Try again.")))
+            // Agreed to losing the file it shows now: it goes.
+            let fresh = approval.facts
+            let agreed = DeleteConfirmation(
+                key: fresh.key,
+                snapshot: fresh.snapshot,
+                lostAgentFiles: fresh.lostAgentFiles,
+                choice: fresh.snapshot.confirmingOwnWork(fresh.defaultChoice)
+            )
+            let done = try await deletes.deleteNow(request, id: UUID(), undo: .seconds(60), confirmed: agreed)
+            guard case .removed(let result, _) = done.outcome else {
+                Issue.record("expected the removal, got \(done.outcome)")
+                return
+            }
+            #expect(result.trashed.map(\.originalPath) == [workspace.path(percentEncoded: false)])
+            #expect(try await host.disk.size(of: readme) == nil)
+            await client.disconnect()
+            withExtendedLifetime(fixture) {}
+        }
+    }
+
+    @Test(arguments: HostKind.allCases)
     func aWorkspaceGoesToTheTrashNowWithNoClientThatFollows(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
             let client = client(of: host)

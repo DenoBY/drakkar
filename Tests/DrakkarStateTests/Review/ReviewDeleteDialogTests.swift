@@ -234,4 +234,63 @@ struct ReviewDeleteDialogTests {
         #expect(plans(opened).isEmpty)
         #expect(opened.project.workspaces.count == 1)
     }
+
+    // MARK: - Through this Mac's host
+
+    @Test("A workspace's Delete dialog is read by this Mac's host and its Delete runs there, with Undo")
+    func dialogThroughTheHost() async throws {
+        let opened = try await open()
+        let path = opened.workspace.path
+        await opened.review.beginDelete(opened.workspace)
+        let facts = try opened.review.deleteDialog()
+        #expect(facts.hostKey != nil)
+        #expect(facts.target == "main")
+        await opened.review.runDelete(choice: facts.defaultChoice)
+        #expect(!opened.disk.exists(path))
+        #expect(opened.review.dialog == nil)
+        guard case .deleted(let title, _, false, _, let undo?)? = opened.review.notice else {
+            Issue.record("expected the deleted notice with Undo, got \(String(describing: opened.review.notice))")
+            return
+        }
+        #expect(title == "\(opened.workspace.name) deleted")
+        // The host keeps the trash: Undo brings the folder back through it.
+        #expect(opened.disk.app.trash.holds(undo.batch))
+        await opened.review.undoDelete(undo)
+        #expect(opened.disk.exists(path))
+    }
+
+    @Test("An agent at work there does not keep the Delete the user confirmed: the dialog showed it")
+    func workingAgentGoesWithTheDialogsDelete() async throws {
+        let opened = try await open()
+        let pane = try #require(opened.project.tabs(for: opened.workspace).first?.orderedPanes.first)
+        opened.disk.app.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: "ws", agentID: pane.agentID))
+        await opened.review.beginDelete(opened.workspace)
+        let facts = try opened.review.deleteDialog()
+        #expect(facts.agentBusy)
+        await opened.review.runDelete(choice: facts.defaultChoice)
+        #expect(!opened.disk.exists(opened.workspace.path))
+        let tab = try #require(opened.project.tabs.first { $0.workspacePath == opened.workspace.path })
+        #expect(tab.retirement?.title == "\(opened.workspace.name) deleted")
+    }
+
+    @Test("A Delete whose dialog closed before the host asks before the folders go keeps the workspace, silently")
+    func dialogClosedBeforeTheAsk() async throws {
+        let opened = try await open()
+        await opened.disk.app.start(launchDirectory: nil)
+        // The launcher holds the token agents carry.
+        _ = await opened.disk.app.launcher?.value
+        let token = try #require(opened.disk.app.agentTokens.first)
+        // What an agent left running there stops right before the host asks the window: the user closes the dialog
+        // then.
+        _ = try await opened.disk.startLeftBehind(in: opened.workspace.path, ["ugrep"], token: token)
+        let review = opened.review
+        opened.disk.leftBehind.afterStop.withLock { hook in
+            hook = { @MainActor in review.closeDialog() }
+        }
+        await review.beginDelete(opened.workspace)
+        await review.runDelete(choice: try review.deleteDialog().defaultChoice)
+        #expect(opened.disk.exists(opened.workspace.path))
+        #expect(review.notice == nil)
+        #expect(opened.project.tabs(for: opened.workspace).allSatisfy { $0.retirement == nil })
+    }
 }

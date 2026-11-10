@@ -102,10 +102,12 @@ extension ReviewStore {
     /// Opens the Delete dialog for a workspace, an agent's copy or an external worktree.
     ///
     /// It reads the worktrees removed with it, what keeps each busy, the work each holds and what the
-    /// removal needs; the dialog's ``DeleteFacts/outcome`` says whether the user must confirm first.
+    /// removal needs; the dialog's ``DeleteFacts/outcome`` says whether the user must confirm first. A workspace's
+    /// is read by this Mac's host (``beginDeleteInHost(_:)``).
     package func beginDelete(_ workspace: WorkspaceModel) async {
         // A workspace of several repositories goes with all its projects: ``runGroupDelete(_:choice:)``.
         guard !workspace.isMain, let project, project.workspaceGroup(of: workspace) == nil else { return }
+        if canMerge(workspace) { return await beginDeleteInHost(workspace) }
         do {
             let facts = try await deleteFacts(of: workspace, mergedTip: workspace.mergedTip)
             // Re-check after await: the workspace may have been deleted meanwhile.
@@ -125,6 +127,7 @@ extension ReviewStore {
         guard case .delete(let facts) = dialog, !isRunning, project?.workspaceGroup(of: facts.workspace) == nil else {
             return
         }
+        if let key = facts.hostKey { return await runDeleteInHost(facts, key: key, choice: choice) }
         let generation = dialogGeneration
         let workspace = facts.workspace
         let key = PathKey.normalized(workspace.path)

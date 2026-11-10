@@ -89,7 +89,7 @@ package struct DeleteTold: Codable, Hashable, Sendable {
 }
 
 /// The params of `workspace.delete`: a Delete that runs now, as an agent asks for one of a workspace other than its
-/// own, by the same checks as one at the end of a turn.
+/// own, by the same checks as one at the end of a turn; or as the user confirmed it in the Delete dialog.
 package struct WorkspaceDeleteParams: Codable, Hashable, Sendable {
     package var request: WorkspaceDeleteRequest
     /// Names this Delete in the ask before its folders go (``DeleteRetiring/delete``): the client that asked for it
@@ -97,11 +97,110 @@ package struct WorkspaceDeleteParams: Codable, Hashable, Sendable {
     package var id: UUID
     /// How long the client offers Undo, in seconds, no longer than the host's own; `nil` for the host's.
     package var undoSeconds: Double?
+    /// What the user agreed to in the Delete dialog; `nil` for an agent's Delete, which asks no one.
+    package var confirmed: DeleteConfirmation?
 
-    package init(request: WorkspaceDeleteRequest, id: UUID, undoSeconds: Double? = nil) {
+    package init(request: WorkspaceDeleteRequest, id: UUID, undoSeconds: Double? = nil, confirmed: DeleteConfirmation? = nil) {
         self.request = request
         self.id = id
         self.undoSeconds = undoSeconds
+        self.confirmed = confirmed
+    }
+}
+
+/// What the user's Delete dialog of a workspace shows, as the host read it from its disk for `workspace.delete.facts`:
+/// the window adds what only it knows (the tab's agent, unsent notes, the folder's name).
+package struct DeleteDialogFacts: Codable, Hashable, Sendable {
+    /// The worktrees the removal takes, what keeps each busy and the work each holds.
+    package var snapshot: RemovalSnapshot
+    /// The workspace's branch, `nil` on a detached HEAD.
+    package var branch: String?
+    /// Its branch's tip.
+    package var tip: String?
+    /// Commits of its branch not in ``target``.
+    package var unmergedCommits: Int
+    /// The branch its work is measured against: where its Merge goes.
+    package var target: String
+    /// The synced agent-file edits the removal loses, the worktrees inside first, once the merged ones were carried.
+    package var lostAgentFiles: [LostAgentFiles]
+    /// What Delete does unless the user picks otherwise: the branch as Settings say, nothing confirmed.
+    package var defaultChoice: RemovalChoice
+    /// What the read carried of the workspace's synced agent files to their base; `nil` when it carried none.
+    package var carried: CarriedAgentFiles?
+    /// Names what was read (``key(snapshot:lostAgentFiles:)``): the confirmed Delete carries it with what the dialog
+    /// showed.
+    package var key: String
+
+    package init(
+        snapshot: RemovalSnapshot,
+        branch: String?,
+        tip: String?,
+        unmergedCommits: Int,
+        target: String,
+        lostAgentFiles: [LostAgentFiles],
+        defaultChoice: RemovalChoice,
+        carried: CarriedAgentFiles? = nil
+    ) {
+        self.snapshot = snapshot
+        self.branch = branch
+        self.tip = tip
+        self.unmergedCommits = unmergedCommits
+        self.target = target
+        self.lostAgentFiles = lostAgentFiles
+        self.defaultChoice = defaultChoice
+        self.carried = carried
+        key = Self.key(snapshot: snapshot, lostAgentFiles: lostAgentFiles)
+    }
+
+    /// The key of what a dialog shows: the digest of the removal's read and the agent-file edits it loses.
+    package static func key(snapshot: RemovalSnapshot, lostAgentFiles: [LostAgentFiles]) -> String {
+        struct Shown: Encodable {
+            var snapshot: RemovalSnapshot
+            var lostAgentFiles: [LostAgentFiles]
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let data = (try? encoder.encode(Shown(snapshot: snapshot, lostAgentFiles: lostAgentFiles))) ?? Data()
+        return SHA256Digest.hex(of: data)
+    }
+}
+
+/// The answer to `workspace.delete.facts`.
+package enum DeleteFactsAnswer: Codable, Hashable, Sendable {
+    case facts(DeleteDialogFacts)
+    /// The host could not read what the Delete takes, for this reason.
+    case refused(DeleteRefusal)
+}
+
+/// What the user agreed to in the Delete dialog: a Delete with it runs only while what it removes is no riskier than
+/// what the dialog showed.
+package struct DeleteConfirmation: Codable, Hashable, Sendable {
+    /// The key of the facts the dialog showed (``DeleteDialogFacts/key``).
+    package var key: String
+    /// What the dialog showed.
+    package var snapshot: RemovalSnapshot
+    package var lostAgentFiles: [LostAgentFiles]
+    /// What the user confirmed and what happens to the branch.
+    package var choice: RemovalChoice
+
+    package init(key: String, snapshot: RemovalSnapshot, lostAgentFiles: [LostAgentFiles], choice: RemovalChoice) {
+        self.key = key
+        self.snapshot = snapshot
+        self.lostAgentFiles = lostAgentFiles
+        self.choice = choice
+    }
+}
+
+/// What the user must agree to before a confirmed Delete runs: the dialog shows ``facts`` again.
+package struct DeleteApproval: Codable, Hashable, Sendable {
+    /// What the host reads now.
+    package var facts: DeleteDialogFacts
+    /// What got riskier since the dialog showed it; `nil` when the choice does not agree to what it shows.
+    package var change: String?
+
+    package init(facts: DeleteDialogFacts, change: String?) {
+        self.facts = facts
+        self.change = change
     }
 }
 
@@ -119,6 +218,9 @@ package struct DeleteDone: Codable, Hashable, Sendable {
     package var folders: [URL]
     /// What agents left running there that the Delete stopped before its last checks.
     package var stopped: [StoppedProcess]
+    /// What a Delete the user confirmed waits for the user to agree to, as it got riskier or the choice does not agree
+    /// to it: nothing ran (`outcome` keeps the workspace). `nil` once it ran, or kept the workspace for another reason.
+    package var approval: DeleteApproval?
 
     package init(
         outcome: DeleteEnded.Outcome,
@@ -126,7 +228,8 @@ package struct DeleteDone: Codable, Hashable, Sendable {
         carried: CarriedAgentFiles? = nil,
         target: String? = nil,
         folders: [URL] = [],
-        stopped: [StoppedProcess] = []
+        stopped: [StoppedProcess] = [],
+        approval: DeleteApproval? = nil
     ) {
         self.outcome = outcome
         self.keptBranch = keptBranch
@@ -134,6 +237,7 @@ package struct DeleteDone: Codable, Hashable, Sendable {
         self.target = target
         self.folders = folders
         self.stopped = stopped
+        self.approval = approval
     }
 }
 

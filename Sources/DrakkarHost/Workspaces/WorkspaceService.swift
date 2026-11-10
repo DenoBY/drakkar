@@ -49,7 +49,7 @@ struct WorkspaceService: CallService {
         case .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .holdsCopiedDrakkarFolder,
             .removeCopiedDrakkarFolder:
             return try await script(request)
-        case .remove, .restore, .purge, .trashed, .keepTrashed, .sweepTrash, .deleteAfterTurn, .delete:
+        case .remove, .restore, .purge, .trashed, .keepTrashed, .sweepTrash, .deleteAfterTurn, .delete, .deleteFacts:
             return try await delete(request, call: call)
         case .deleteRetired, .dialogs:
             // The engine answers them itself as their frames come (``HostEngine/answersDeleteWord(_:_:_:of:on:)``).
@@ -76,7 +76,9 @@ struct WorkspaceService: CallService {
         case .deleteAfterTurn(let asked):
             return .value(try await deletes.engine().delete(asked))
         case .delete(let params):
-            return .value(try await deletes.engine().deleteNow(params))
+            return .value(try await deletes.engine().deleteNow(params, origin: call.origin))
+        case .deleteFacts(let asked):
+            return .value(try await deletes.engine().deleteFacts(asked))
         case .keepTrashed(let params):
             let undo = params.undoSeconds.map(EngineTrash.clientUndo(seconds:))
             try await deletes.engine().deleter.trash.keep(params.records, batch: params.batch, undo: undo)
@@ -403,7 +405,7 @@ struct WorkspaceService: CallService {
         case .settingsGet, .settingsSave, .excludeGet, .excludeEdit, .copyMatches, .drakkarFolderFiles, .notCopied,
             .visibleToGit, .create, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript,
             .holdsCopiedDrakkarFolder, .removeCopiedDrakkarFolder, .runsLoad, .runsChange, .groupsLoad, .groupsChange,
-            .remove, .deleteAfterTurn, .delete, .deleteRetired, .dialogs, .restore, .purge,
+            .remove, .deleteAfterTurn, .delete, .deleteFacts, .deleteRetired, .dialogs, .restore, .purge,
             .trashed, .keepTrashed, .sweepTrash, .unlinkRootFiles,
             .rootLinks, .provideRootFiles, .linkRootFiles, .refusedRootCopies, .groupFolderEntries,
             .unchangedRootCopies, .removeOwnRootCopies, .removeGroupFolderIfEmpty,

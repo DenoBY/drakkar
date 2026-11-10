@@ -91,7 +91,12 @@ extension HostEngine {
     /// for, then the removal; the client that asked retires its tabs as its own Delete's (``DeleteRetiring/delete``).
     ///
     /// Once it ran, every client is told how it ended (``DeleteEnded/delete``).
-    func deleteNow(_ params: WorkspaceDeleteParams) async -> DeleteDone {
+    ///
+    /// - Parameters:
+    ///   - params: The Delete.
+    ///   - origin: The client that asked.
+    func deleteNow(_ params: WorkspaceDeleteParams, origin: String) async -> DeleteDone {
+        if let confirmed = params.confirmed { return await deleteConfirmed(params, confirmed, origin: origin) }
         let request = params.request
         let name = request.told.name
         let key = PathKey.normalized(request.workspace)
@@ -118,6 +123,45 @@ extension HostEngine {
             return await self.dialog(at: key).map { "It is open in Review's \($0) dialog." }
         }
         // The other clients learn of it too, and the one that asked once its answer is lost with its connection.
+        tellEnd(of: request, done.outcome, carried: done.carried, target: done.target, delete: params.id)
+        return done
+    }
+
+    /// Reads what the user's Delete dialog of a workspace shows (``WorkspaceDeleter/dialogFacts(_:agents:)``).
+    func deleteFacts(_ request: WorkspaceDeleteRequest) async -> DeleteFactsAnswer {
+        switch await deleter.dialogFacts(request, agents: deleteAgents) {
+        case .success(let facts): .facts(facts)
+        case .failure(let refusal): .refused(refusal)
+        }
+    }
+
+    /// Deletes a workspace as the user confirmed it in the Delete dialog of the client `origin`: no agent at work
+    /// there and none of that client's dialogs keep it, as the dialog showed them and the user went on; what got
+    /// riskier since waits for the user (``DeleteDone/approval``).
+    ///
+    /// Once it ran, every client is told how it ended (``DeleteEnded/delete``).
+    private func deleteConfirmed(
+        _ params: WorkspaceDeleteParams,
+        _ confirmed: DeleteConfirmation,
+        origin: String
+    ) async -> DeleteDone {
+        let request = params.request
+        let key = PathKey.normalized(request.workspace)
+        guard claimRemoval(of: key) else {
+            return DeleteDone(
+                outcome: .kept(DeleteRefusal(reason: "It is being merged or removed right now. Try again when that is done."))
+            )
+        }
+        defer { deletes.removing.remove(key) }
+        let undo = params.undoSeconds.map(EngineTrash.clientUndo(seconds:))
+        let done = await deleter.deleteConfirmed(request, confirmed, agents: deleteAgents, undo: undo) { folders, batch in
+            if let kept = await self.askToRetire(request, folders: folders, batch: batch, delete: params.id) {
+                return kept
+            }
+            // Re-check after await: another client's dialog may have opened about it while the clients answered; the
+            // asking client's closes as its Delete starts.
+            return await self.dialog(at: key, besides: origin).map { "It is open in Review's \($0) dialog." }
+        }
         tellEnd(of: request, done.outcome, carried: done.carried, target: done.target, delete: params.id)
         return done
     }
@@ -343,9 +387,10 @@ extension HostEngine {
         return true
     }
 
-    /// The dialog a client has open about the workspace at the normalized path `key`, `nil` when none has.
-    private func dialog(at key: String) -> String? {
-        deletes.dialogs.values.lazy.compactMap { $0[key] }.first
+    /// The dialog a client other than `besides` has open about the workspace at the normalized path `key`, `nil` when
+    /// none has.
+    private func dialog(at key: String, besides: String? = nil) -> String? {
+        deletes.dialogs.lazy.filter { $0.key != besides }.compactMap { $0.value[key] }.first
     }
 
     /// The statuses of the agents placed in the folders at the normalized paths `folders` that work or wait, the pane

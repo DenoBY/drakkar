@@ -281,16 +281,18 @@ struct WorkspaceDeleter: Sendable {
     ///   - agents: What the engine knows of the agents there.
     ///   - carried: Gets what the Delete carried of the workspace's agent files.
     ///   - stoppedFirst: True when what agents left running there was stopped already, before these re-checks.
+    ///   - agreedToStopAgents: True when the user agreed in the Delete dialog to stop the agents at work there.
     ///   - undo: How long the client offers Undo; `nil` for the keeper's own.
     ///   - retire: Asks the clients to retire the tabs of the folders before they go; returns why one keeps the
     ///     workspace, `nil` once they retired.
     /// - Returns: What the removal did, or why the workspace stays.
-    private func execute(
+    func execute(
         _ checked: Checked,
         of request: WorkspaceDeleteRequest,
         agents: Agents,
         carried: inout CarriedAgentFiles?,
         stoppedFirst: Bool = false,
+        agreedToStopAgents: Bool = false,
         undo: Duration? = nil,
         retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> String?
     ) async -> DeleteEnded.Outcome {
@@ -298,9 +300,9 @@ struct WorkspaceDeleter: Sendable {
         let snapshot = checked.snapshot
         let folders = snapshot.members.map(\.path)
         let keys = Set(folders.map(PathKey.normalized))
-        // No dialog agreed to stop an agent: read right before the tabs retire, as a prompt typed since the checks
-        // would start a turn there.
-        if !(await agents.busy(keys, nil)).isEmpty {
+        // Unless a dialog agreed to stop an agent: read right before the tabs retire, as a prompt typed since the
+        // checks would start a turn there.
+        if !agreedToStopAgents, !(await agents.busy(keys, nil)).isEmpty {
             return .kept(DeleteRefusal(reason: "An agent in it is working."))
         }
         let batch = UUID()
@@ -338,7 +340,7 @@ struct WorkspaceDeleter: Sendable {
     /// Stops what agents of the client left running in the folders `snapshot` read, and returns once they ended.
     ///
     /// - Returns: Each process stopped, with whether it still runs.
-    private func stopLeftBehind(in snapshot: RemovalSnapshot, told: DeleteTold) async -> [StoppedProcess] {
+    func stopLeftBehind(in snapshot: RemovalSnapshot, told: DeleteTold) async -> [StoppedProcess] {
         let found = snapshot.leftBehind
         guard !found.isEmpty, !told.agentTokens.isEmpty else { return [] }
         let running = await leftBehind.stop(
@@ -464,7 +466,7 @@ struct WorkspaceDeleter: Sendable {
     }
 
     /// Reads the worktrees the Delete of the workspace `request` names takes.
-    private func read(_ request: WorkspaceDeleteRequest, base: String, mergedTip: String?, tabs: Set<String>)
+    func read(_ request: WorkspaceDeleteRequest, base: String, mergedTip: String?, tabs: Set<String>)
         async throws -> RemovalSnapshot
     {
         let told = request.told
@@ -493,7 +495,7 @@ struct WorkspaceDeleter: Sendable {
 
     /// True when the workspace is at a tip verified merged while the main checkout's branch lacks its commits:
     /// "when merged" deletes its branch with `-D` then, as `branch -d` would refuse it.
-    private func squashedAtTip(
+    func squashedAtTip(
         _ snapshot: RemovalSnapshot,
         target: String,
         mergedTip: String?,
@@ -507,7 +509,7 @@ struct WorkspaceDeleter: Sendable {
     }
 
     /// The agent-file edits the removal loses, worktree by worktree in removal order, merged ones carried first.
-    private func lostAgentFiles(in snapshot: RemovalSnapshot, to destination: Destination, told: DeleteTold) async
+    func lostAgentFiles(in snapshot: RemovalSnapshot, to destination: Destination, told: DeleteTold) async
         -> [LostAgentFiles]
     {
         var lost: [LostAgentFiles] = []
@@ -539,7 +541,7 @@ struct WorkspaceDeleter: Sendable {
 
     /// Checks the workspace's agent files and carries them when its branch was merged, adding what it carried to
     /// `carried`; returns the conflicts left open, none when its files are not synced or the check failed.
-    private func syncAgentFiles(
+    func syncAgentFiles(
         of workspace: URL,
         to destination: Destination,
         told: DeleteTold,

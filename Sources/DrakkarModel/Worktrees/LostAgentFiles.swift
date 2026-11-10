@@ -94,4 +94,22 @@ package struct LostAgentFiles: Sendable, Hashable, Codable {
     package var paths: [String] {
         if case .files(let paths) = edits { paths } else { [] }
     }
+
+    /// Returns the agent-file edits `now` loses that `shown`, what a dialog showed, did not, `nil` when there are
+    /// none: the user has not agreed to lose them.
+    package static func change(_ now: [LostAgentFiles], since shown: [LostAgentFiles]) -> String? {
+        for lost in now {
+            let key = PathKey.normalized(lost.worktree)
+            let before = shown.first { PathKey.normalized($0.worktree) == key }
+            guard let count = lost.edits.count else {
+                if before?.edits == .unreadable { continue }
+                return "Synced files of \(lost.name) could not be read."
+            }
+            let seen = Set(before?.paths ?? [])
+            let added = lost.paths.filter { !seen.contains($0) }
+            if !added.isEmpty { return "New synced-file edits in \(lost.name): " + added.joined(separator: ", ") }
+            if count > before?.edits.count ?? 0 { return "\(lost.name) has new synced-file edits." }
+        }
+        return nil
+    }
 }
