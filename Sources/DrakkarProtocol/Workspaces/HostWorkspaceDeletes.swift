@@ -29,24 +29,22 @@ package struct HostWorkspaceDeletes: Sendable {
         return try await client.call(method, call)
     }
 
-    /// Asks the host to delete a workspace now, as an agent asks for one other than its own, as the user `confirmed`
-    /// it in the Delete dialog, or after the merge this client ran (`merged`); `id` names the Delete in the host's ask
-    /// before the folders go, `undo` is how long this client offers Undo.
+    /// Asks the host to delete a workspace now, as an agent asks for one other than its own, or as the user `confirmed`
+    /// it in the Delete dialog; `id` names the Delete in the host's ask before the folders go, `undo` is how long this
+    /// client offers Undo.
     ///
     /// - Throws: `HostError` when the host cannot be asked or did not say how it went.
     package func deleteNow(
         _ request: WorkspaceDeleteRequest,
         id: UUID,
         undo: Duration,
-        confirmed: DeleteConfirmation? = nil,
-        merged: AfterMerge? = nil
+        confirmed: DeleteConfirmation? = nil
     ) async throws(HostError) -> DeleteDone {
         let params = WorkspaceDeleteParams(
             request: request,
             id: id,
             undoSeconds: Self.seconds(of: undo),
-            confirmed: confirmed,
-            merged: merged
+            confirmed: confirmed
         )
         let call = WorkspaceCall.delete(params: params)
         let method = RPCMethod<WorkspaceCall, DeleteDone>(call.method, changesState: call.changesState)
@@ -113,6 +111,37 @@ package struct HostWorkspaceDeletes: Sendable {
         let call = WorkspaceCall.merge(params: params)
         let method = RPCMethod<WorkspaceCall, MergeDone>(call.method, changesState: call.changesState)
         return try await client.call(method, call)
+    }
+
+    /// Asks the host what the Merge dialog of a workspace of several repositories shows.
+    ///
+    /// - Throws: `HostError` when the host cannot be asked or did not say what it read.
+    package func groupMergeFacts(_ request: GroupMergeRequest) async throws(HostError) -> GroupMergeFactsAnswer {
+        let call = WorkspaceCall.groupMergeFacts(request: request)
+        let method = RPCMethod<WorkspaceCall, GroupMergeFactsAnswer>(call.method, changesState: call.changesState)
+        return try await client.call(method, call)
+    }
+
+    /// Asks the host to merge a workspace of several repositories, every project or none, as the user confirmed it in
+    /// the Merge dialog or as an agent asks for it, with the Delete after it when asked; `undo` is how long this client
+    /// offers Undo for it.
+    ///
+    /// - Throws: `HostError` when the host cannot be asked or did not say how it went.
+    package func groupMerge(_ params: GroupMergeParams, undo: Duration) async throws(HostError) -> GroupMergeDone {
+        var params = params
+        params.undoSeconds = Self.seconds(of: undo)
+        let call = WorkspaceCall.groupMerge(params: params)
+        let method = RPCMethod<WorkspaceCall, GroupMergeDone>(call.method, changesState: call.changesState)
+        return try await client.call(method, call)
+    }
+
+    /// Stops the merge `id` names up to right before git: this client no longer waits for it.
+    ///
+    /// A stop that does not reach the host stops nothing.
+    package func stopMerge(_ id: UUID) async {
+        let call = WorkspaceCall.mergeStop(id: id)
+        let method = RPCMethod<WorkspaceCall, Empty>(call.method, changesState: call.changesState)
+        _ = try? await client.call(method, call)
     }
 
     /// Tells the host what this client did when it asked before a Delete's folders go; an answer that does not reach

@@ -22,22 +22,23 @@ extension WorkspaceMerger {
     }
 
     /// Runs the merge `params` asks for once the workspace is claimed for it.
-    func run(_ params: MergeParams, agents: Agents) async -> Ran {
+    ///
+    /// - Parameters:
+    ///   - params: The merge.
+    ///   - agents: What the engine knows of its agents.
+    ///   - isStopped: True once the asker stopped it; read at each check up to right before git.
+    /// - Returns: What the merge did, with the Delete after it to run.
+    func run(
+        _ params: MergeParams,
+        agents: Agents,
+        isStopped: @escaping @Sendable () -> Bool = { false }
+    ) async -> Ran {
         let request = params.request
         let name = request.told.name
         let stopped = { (stop: MergeStop) in Ran(done: MergeDone(outcome: .stopped(stop))) }
         let refuse = { (reason: String) in stopped(MergeStop(reason: reason)) }
-        if !request.byUser {
-            // Before its uncommitted files: the agent told to commit them would commit the user's unfinished merge,
-            // and a rebase stopped there has no branch checked out.
-            do {
-                if let stop = try await git.operationInProgress(in: request.workspace, status: nil) {
-                    return refuse(Self.stoppedRefusal(of: name, stop))
-                }
-            } catch {
-                return stopped(Self.stop(error))
-            }
-        }
+        if isStopped() { return stopped(Self.stoppedByAsker) }
+        if !request.byUser, let stop = await stoppedInWorkspace(request) { return stopped(stop) }
         let read: Read
         do {
             guard let found = try await self.read(request) else { return refuse("\(name) has no branch checked out.") }
@@ -62,10 +63,38 @@ extension WorkspaceMerger {
             return await carryMerged(read, params: params)
         }
         let shownTarget = params.confirmed?.target ?? facts.into.branch
-        var ran = await mergeChecked(read, params: params, shownTarget: shownTarget, agents: agents)
+        let checks = Checks(
+            merger: self,
+            read: read,
+            params: params,
+            shownTarget: shownTarget,
+            agents: agents,
+            isStopped: isStopped
+        )
+        var ran = await mergeChecked(checks)
         ran.done.facts = facts
         return ran
     }
+
+    /// Why an agent's merge does not run: a merge or rebase stopped in the workspace.
+    ///
+    /// Read before its uncommitted files: asked to commit them, the agent would commit the user's unfinished merge, and
+    /// a rebase stopped there has no branch checked out.
+    private func stoppedInWorkspace(_ request: MergeRequest) async -> MergeStop? {
+        do {
+            guard let stop = try await git.operationInProgress(in: request.workspace, status: nil) else { return nil }
+            return MergeStop(reason: Self.stoppedRefusal(of: request.told.name, stop))
+        } catch {
+            return Self.stop(error)
+        }
+    }
+
+    /// How a merge its asker stopped ends: nothing merged, nothing told.
+    static let stoppedByAsker = MergeStop(
+        reason: "Its asker stopped it before git.",
+        rightBeforeGit: true,
+        byAsker: true
+    )
 
     /// Returns why an agent's merge does not run: a parent on a detached HEAD, uncommitted changes of the workspace's
     /// own, a refusal of the dialog, conflict markers left in its synced files, no commits of its own; `nil` when it
@@ -118,11 +147,13 @@ extension WorkspaceMerger {
     }
 
     /// Checks right before git, writes the synced files' choices, merges and finishes a merge that went in.
-    private func mergeChecked(_ read: Read, params: MergeParams, shownTarget: String, agents: Agents) async -> Ran {
+    private func mergeChecked(_ checks: Checks) async -> Ran {
+        let (read, params) = (checks.read, checks.params)
         let request = params.request
         let pending = Set(params.synced.map(\.path))
-        let checks = Checks(merger: self, read: read, params: params, shownTarget: shownTarget, agents: agents)
         if let stopped = await checks.beforeGit(pending: pending) { return Ran(done: MergeDone(outcome: stopped)) }
+        // The last moment the asker's stop is taken: from here on the merge goes on, its synced choices first.
+        if checks.isStopped() { return Ran(done: MergeDone(outcome: .stopped(Self.stoppedByAsker))) }
         if !params.synced.isEmpty {
             let unwritten = { (error: AgentFilesError) in
                 Ran(done: MergeDone(outcome: .stopped(MergeStop(reason: error.explanation, rightBeforeGit: true))))

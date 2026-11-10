@@ -1,11 +1,13 @@
-import DrakkarHost
 import DrakkarModel
 import DrakkarProtocol
 import Foundation
 import Testing
 
-/// The Delete a merge asked for (`workspace.delete` with `merged`): every host checks it against what the merge read
-/// and runs it from what it reads itself, a server with no client too.
+@testable import DrakkarHost
+
+/// The Delete a merge asked for (`workspace.merge` with Delete after it): every host checks it against what its merge
+/// read and runs it from what it reads itself, a server with no client too. What changed between the merge and its
+/// Delete is checked on the engine itself, as only its own merge leads there.
 extension HostSuites.HostConformanceTests {
     /// What a Delete after a merge needs, with the repository it runs in.
     private struct Merged {
@@ -15,10 +17,13 @@ extension HostSuites.HostConformanceTests {
     }
 
     /// A project with one workspace made by `client`, whose commit went into main by `squash` or a merge commit, with
-    /// what a Delete of it after that merge needs.
-    private func mergedWorkspace(on host: any HostUnderTest, with client: HostClient, squash: Bool = false)
-        async throws -> Merged
-    {
+    /// what a Delete of it after that merge needs; `merge` false leaves it unmerged.
+    private func mergedWorkspace(
+        on host: any HostUnderTest,
+        with client: HostClient,
+        squash: Bool = false,
+        merge: Bool = true
+    ) async throws -> Merged {
         try await client.connect(over: try await host.connect())
         let fixture = try await repository(with: HostGitClient(client: client), on: host)
         let maker = HostWorkspaceMaker(client: client)
@@ -44,7 +49,9 @@ extension HostSuites.HostConformanceTests {
             .trimming(.whitespacesAndNewlines)
         let tip = try await host.disk.run(["git", "rev-parse", "HEAD"], in: workspace).output
             .trimming(.whitespacesAndNewlines)
-        if squash {
+        if !merge {
+            // Merged by the engine's own merge.
+        } else if squash {
             _ = try await host.disk.run(["git", "merge", "--squash", "-q", branch], in: fixture.repository)
             _ = try await host.disk.run(["git"] + identity + ["commit", "-qm", "Squashed"], in: fixture.repository)
         } else {
@@ -56,7 +63,7 @@ extension HostSuites.HostConformanceTests {
         let told = DeleteTold(
             name: workspace.lastPathComponent,
             toolName: workspace.lastPathComponent,
-            mergedTip: tip,
+            mergedTip: merge ? tip : nil,
             agentFilesBaseName: nil,
             preferences: preferences,
             branchChoice: .ifMerged
@@ -76,14 +83,21 @@ extension HostSuites.HostConformanceTests {
     func anAgentsMergedWorkspaceGoesWithItsBranchWithNoClient(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
             let client = client(of: host)
-            let made = try await mergedWorkspace(on: host, with: client)
-            let (request, merged, fixture) = (made.request, made.merged, made.fixture)
-            let done = try await HostWorkspaceDeletes(client: client).deleteNow(
-                request,
-                id: UUID(),
-                undo: .seconds(60),
-                merged: merged
+            let made = try await mergedWorkspace(on: host, with: client, merge: false)
+            let (request, fixture) = (made.request, made.fixture)
+            let merge = MergeRequest(
+                project: request.project,
+                layout: request.layout,
+                workspace: request.workspace,
+                caller: request.caller,
+                told: request.told
             )
+            let params = MergeParams(request: merge, way: .mergeCommit, deleteAfter: true, delete: UUID())
+            let merged = try await HostWorkspaceDeletes(client: client).merge(params, undo: .seconds(60))
+            guard case .merged(let went) = merged.outcome, let done = went.deleted else {
+                Issue.record("expected the merge and its Delete, got \(merged.outcome)")
+                return
+            }
             guard case .removed(let result, _) = done.outcome else {
                 Issue.record("expected the removal, got \(done.outcome)")
                 return
@@ -98,67 +112,75 @@ extension HostSuites.HostConformanceTests {
         }
     }
 
-    @Test(arguments: HostKind.allCases)
-    func whatChangedSinceTheMergeReadItKeepsTheWorkspace(kind: HostKind) async throws {
-        try await kind.withFreshHost { host, _ in
-            let client = client(of: host)
-            let made = try await mergedWorkspace(on: host, with: client)
-            let (request, merged, fixture) = (made.request, made.merged, made.fixture)
-            let deletes = HostWorkspaceDeletes(client: client)
-            // The agent writes a file once its merge went in: it has no say over losing it.
-            let late = request.workspace.appending(path: "late.txt")
-            try await host.disk.write([(file: late, data: Data("late\n".utf8))])
-            let agents = try await deletes.deleteNow(request, id: UUID(), undo: .seconds(60), merged: merged)
-            #expect(agents.outcome == .kept(DeleteRefusal(reason: "Uncommitted files: late.txt.")))
-            // The user merged it in the Merge dialog, which listed no such file: it is new to them too.
-            var byUser = merged
-            byUser.byUser = true
-            let users = try await deletes.deleteNow(request, id: UUID(), undo: .seconds(60), merged: byUser)
-            guard case .kept(let refusal) = users.outcome else {
-                Issue.record("expected the workspace to stay, got \(users.outcome)")
-                return
-            }
-            #expect(refusal.reason.contains("late.txt"), "\(refusal.reason)")
-            // Measured against another branch than the one the merge went into.
-            var elsewhere = merged
-            elsewhere.target = "release"
-            let moved = try await deletes.deleteNow(request, id: UUID(), undo: .seconds(60), merged: elsewhere)
-            #expect(moved.outcome == .kept(DeleteRefusal(reason: "Where it merges changed meanwhile.")))
-            #expect(try await host.disk.size(of: request.workspace.appending(path: "work.txt")) != nil)
-            await client.disconnect()
-            withExtendedLifetime(fixture) {}
+    @Test func whatChangedSinceTheMergeReadItKeepsTheWorkspace() async throws {
+        let host = InProcessHost()
+        let client = client(of: host)
+        let made = try await mergedWorkspace(on: host, with: client)
+        let (request, merged, fixture) = (made.request, made.merged, made.fixture)
+        let deleteAfter = { (merge: AfterMerge) in
+            await host.engine.deleteAfterMerge(
+                WorkspaceDeleteParams(request: request, id: UUID(), undoSeconds: 60),
+                merge,
+                origin: ""
+            )
         }
+        // The agent writes a file once its merge went in: it has no say over losing it.
+        let late = request.workspace.appending(path: "late.txt")
+        try await host.disk.write([(file: late, data: Data("late\n".utf8))])
+        let agents = await deleteAfter(merged)
+        #expect(agents.outcome == .kept(DeleteRefusal(reason: "Uncommitted files: late.txt.")))
+        // The user merged it in the Merge dialog, which listed no such file: it is new to them too.
+        var byUser = merged
+        byUser.byUser = true
+        let users = await deleteAfter(byUser)
+        guard case .kept(let refusal) = users.outcome else {
+            Issue.record("expected the workspace to stay, got \(users.outcome)")
+            return
+        }
+        #expect(refusal.reason.contains("late.txt"), "\(refusal.reason)")
+        // Measured against another branch than the one the merge went into.
+        var elsewhere = merged
+        elsewhere.target = "release"
+        let moved = await deleteAfter(elsewhere)
+        #expect(moved.outcome == .kept(DeleteRefusal(reason: "Where it merges changed meanwhile.")))
+        #expect(try await host.disk.size(of: request.workspace.appending(path: "work.txt")) != nil)
+        await client.disconnect()
+        withExtendedLifetime(fixture) {}
     }
 
-    @Test(arguments: HostKind.allCases)
-    func aSquashedBranchGoesAtTheTipThatWasSquashedOnly(kind: HostKind) async throws {
-        try await kind.withFreshHost { host, _ in
-            let client = client(of: host)
-            let made = try await mergedWorkspace(on: host, with: client, squash: true)
-            let (request, merged, fixture) = (made.request, made.merged, made.fixture)
-            let deletes = HostWorkspaceDeletes(client: client)
-            // A commit since the squash is not in main.
-            let identity = ["-c", "user.name=t", "-c", "user.email=t@t"]
-            _ = try await host.disk.run(
-                ["git"] + identity + ["commit", "-q", "--allow-empty", "-m", "later"],
-                in: request.workspace
+    @Test func aSquashedBranchGoesAtTheTipThatWasSquashedOnly() async throws {
+        let host = InProcessHost()
+        let client = client(of: host)
+        let made = try await mergedWorkspace(on: host, with: client, squash: true)
+        let (request, merged, fixture) = (made.request, made.merged, made.fixture)
+        let deleteAfter = {
+            await host.engine.deleteAfterMerge(
+                WorkspaceDeleteParams(request: request, id: UUID(), undoSeconds: 60),
+                merged,
+                origin: ""
             )
-            let kept = try await deletes.deleteNow(request, id: UUID(), undo: .seconds(60), merged: merged)
-            guard case .kept = kept.outcome else {
-                Issue.record("expected the workspace to stay, got \(kept.outcome)")
-                return
-            }
-            _ = try await host.disk.run(["git", "reset", "-q", "--hard", "HEAD~1"], in: request.workspace)
-            let done = try await deletes.deleteNow(request, id: UUID(), undo: .seconds(60), merged: merged)
-            guard case .removed(let result, _) = done.outcome else {
-                Issue.record("expected the removal, got \(done.outcome)")
-                return
-            }
-            // The branch goes at the purge with `-D`, only while main still holds the squashed tip.
-            #expect(result.trashed.map(\.deleteBranch) == [.force])
-            #expect(result.trashed.map(\.mergedInto) == ["main"])
-            await client.disconnect()
-            withExtendedLifetime(fixture) {}
         }
+        // A commit since the squash is not in main.
+        let identity = ["-c", "user.name=t", "-c", "user.email=t@t"]
+        _ = try await host.disk.run(
+            ["git"] + identity + ["commit", "-q", "--allow-empty", "-m", "later"],
+            in: request.workspace
+        )
+        let kept = await deleteAfter()
+        guard case .kept = kept.outcome else {
+            Issue.record("expected the workspace to stay, got \(kept.outcome)")
+            return
+        }
+        _ = try await host.disk.run(["git", "reset", "-q", "--hard", "HEAD~1"], in: request.workspace)
+        let done = await deleteAfter()
+        guard case .removed(let result, _) = done.outcome else {
+            Issue.record("expected the removal, got \(done.outcome)")
+            return
+        }
+        // The branch goes at the purge with `-D`, only while main still holds the squashed tip.
+        #expect(result.trashed.map(\.deleteBranch) == [.force])
+        #expect(result.trashed.map(\.mergedInto) == ["main"])
+        await client.disconnect()
+        withExtendedLifetime(fixture) {}
     }
 }

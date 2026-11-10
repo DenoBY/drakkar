@@ -7,6 +7,24 @@ import DrakkarProtocol
     import Foundation
 #endif
 
+/// The merge of the engine's own a Delete follows: the Delete goes by the checks of a Delete after a merge, and what
+/// changed in the workspace since the merge read it keeps it.
+struct AfterMerge: Hashable, Sendable {
+    /// The branch the merge went into: one the workspace merges into now that differs keeps it.
+    var target: String
+    /// True when the branch went in by a squash: it goes only at the tip that was squashed.
+    var squashed: Bool
+    /// The branch's tip the merge read.
+    var tip: String?
+    /// The branch's commits the merge took: a squash leaves them outside the target.
+    var commits: Int
+    /// The workspace's uncommitted files the asker agreed to lose: those the Merge dialog listed, none for an agent.
+    var agreed: [String]
+    /// True for the user's Merge in the Merge dialog: no check of what the asking agent has no say over (unsent notes,
+    /// agents at work, uncommitted files), as the user saw the workspace and merged it.
+    var byUser: Bool
+}
+
 // The Delete a merge asked for (Merge in Review with Delete after it, `merge_workspace` with `delete`): the merge went
 // in, and the workspace goes only while nothing in it changed since the merge read it and nothing the merge did not
 // agree to would be lost.

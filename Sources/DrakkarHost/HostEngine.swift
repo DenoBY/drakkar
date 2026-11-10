@@ -82,10 +82,14 @@ package actor HostEngine {
     let deleter: WorkspaceDeleter
     /// The Deletes waiting for the end of their agents' turns, and what clients told of them.
     var deletes = EngineDeletes()
+    /// The merges whose askers no longer wait for them.
+    nonisolated let mergeStops = MergeStops()
     /// The last runs of the projects' setup and teardown.
     let runLog: WorkspaceRunFile
     /// How long the engine waits, and how often it checks, for the agents' turns.
     let turnTimings: AgentTurnTimings
+    /// How long a Delete waits for the clients to retire the tabs of its folders (``HostEngine/retireWait``).
+    let retireWait: Duration
     /// Tells which background shells of an agent serve, `nil` on a machine that cannot.
     let serverProbe: (any ServerProbe)?
     /// What the agents' session registry tells of their processes, each time it changes.
@@ -123,6 +127,7 @@ package actor HostEngine {
     ///   - awakeReleaseDelay: How long nothing has to work before the machine may sleep again.
     ///   - configuration: The timings of its connections.
     ///   - turnTimings: How long it waits, and how often it checks, for the turns of its agents.
+    ///   - retireWait: How long a Delete waits for the clients to retire the tabs of its folders.
     ///   - liveSessions: What the agents' session registry tells of their processes, each time it changes; `nil` for
     ///     the registry in `claude`.
     ///   - listInventory: Reads the projects' lists of workspaces in place of the disk, such as a client's fake
@@ -148,6 +153,7 @@ package actor HostEngine {
         awakeReleaseDelay: Duration = HostEngine.awakeReleaseDelay,
         configuration: FrameConnection.Configuration = FrameConnection.Configuration(),
         turnTimings: AgentTurnTimings = AgentTurnTimings(),
+        retireWait: Duration = HostEngine.retireWait,
         liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil,
         listInventory: (any WorktreeInventory)? = nil,
         deleteParts: DeleteParts = DeleteParts()
@@ -162,6 +168,7 @@ package actor HostEngine {
         self.daemon = daemon
         self.configuration = configuration
         self.turnTimings = turnTimings
+        self.retireWait = retireWait
         serverProbe = platform.serverProbe
         let git = CLIGitClient(runner: platform.processes, trash: { try platform.trash($0) }, log: platform.log)
         let files = DiskFiles(runner: platform.processes, trash: { try platform.trash($0) })

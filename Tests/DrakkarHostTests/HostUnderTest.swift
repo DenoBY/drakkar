@@ -61,6 +61,9 @@ enum HostKind: Hashable, Sendable, CustomStringConvertible {
         }
     }
 
+    /// How long a Delete of a host of the tests waits for the clients to retire its tabs.
+    static let retireWait = Duration.seconds(60)
+
     /// Runs `body` with a host of its own, which keeps nothing of another test's: an engine of its own here, a
     /// daemon in a home of its own on a Linux machine, its home removed after `body`.
     ///
@@ -73,7 +76,9 @@ enum HostKind: Hashable, Sendable, CustomStringConvertible {
             defer { try? FileManager.default.removeItem(at: claude) }
             try await body(InProcessHost(claude: ClaudeFolders(root: claude)), claude)
         case .linuxStdio(let name):
+            // A Delete waits for the test's answer as long as the test's reads of a machine under load may take.
             let home = FreshHome(on: try LinuxMachines.require(name))
+                .with(environment: ["DRAKKAR_HOST_RETIRE_WAIT_MS": String(Self.retireWait.components.seconds * 1000)])
             let host = FreshLinuxHost(home: home, hostId: HostID(rawValue: UUID().uuidString.lowercased()))
             // The agents' Claude Code on a server: the host's own, apart from the user's `~/.claude`.
             let claude = URL(filePath: home.hostFolder + "/claude/config", directoryHint: .isDirectory)

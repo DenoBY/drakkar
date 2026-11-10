@@ -133,6 +133,9 @@ package final class ReviewStore {
     /// The ids of every Delete this review asked this Mac's host to run now, over or not: an ask or an end with another
     /// id is another client's Delete.
     @ObservationIgnored var askedInHost: Set<UUID> = []
+    /// The merge this Mac's host runs for the Merge dialog shown as `dialog`, by the id its stop names: closing that
+    /// dialog stops it up to right before git.
+    @ObservationIgnored var mergingInHost: (dialog: Int, id: UUID)?
     /// The Deletes asked of this Mac's host whose answer was lost, by their id: the end the host tells shows how they
     /// went.
     @ObservationIgnored var unknownInHost: [UUID: DeletingInHost] = [:]
@@ -831,12 +834,23 @@ package final class ReviewStore {
 
     /// Closes the open dialog without doing anything.
     package func closeDialog() {
+        stopMergeOfDialog()
         dialog = nil
         dialogGeneration += 1
     }
 
     func show(_ dialog: ReviewDialog) {
+        stopMergeOfDialog()
         self.dialog = dialog
         dialogGeneration += 1
+    }
+
+    /// Stops the merge the dialog shown now asked this Mac's host for, which goes on only up to right before git: the
+    /// dialog no longer waits for it.
+    private func stopMergeOfDialog() {
+        guard let merging = mergingInHost, merging.dialog == dialogGeneration, let app = project?.app else { return }
+        mergingInHost = nil
+        let deletes = app.hostDeletes
+        Task { await deletes.stopMerge(merging.id) }
     }
 }

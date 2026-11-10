@@ -200,8 +200,8 @@ extension AppStore {
     }
 
     /// Answers the host before the folders of the window's own Delete of a workspace of several repositories go: retires
-    /// the tabs in every project, unless the workspace left the list, a setup started there or, for an agent's Delete,
-    /// an agent there works.
+    /// the tabs in every project, unless the workspace left the list, a project is being added to it, a setup started
+    /// there or, for an agent's Delete, an agent there works.
     private func answerOwnGroup(
         _ retiring: DeleteRetiring,
         id: UUID,
@@ -213,6 +213,9 @@ extension AppStore {
         let own = review.deletingInHost[id]
         if let own, !review.isCurrent(own.workspace) {
             kept = ReviewStore.changedMeanwhile
+        } else if retiring.group.map(project.isAddingProject(to:)) == true {
+            // The Add would keep the record of a workspace gone.
+            kept = "A project is being added to it. Try again once that is done."
         } else if retiring.folders.contains(where: { folder in allStores.contains { $0.runsCommand(at: folder) } }) {
             kept = "Its setup is running. Try again once it ends."
         } else if own?.byUser == false,

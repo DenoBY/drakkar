@@ -224,6 +224,7 @@ extension ReviewStore {
             askedInHost.insert(asked.delete)
             deletingInHost[asked.delete] = DeletingInHost(workspace: workspace, byUser: true, mergedInto: facts.into)
         }
+        let id = UUID()
         let params = MergeParams(
             request: request,
             way: way,
@@ -232,10 +233,14 @@ extension ReviewStore {
             deleteAfter: deleteAfter,
             delete: asked.delete,
             confirmed: MergeConfirmation(key: facts.key, target: facts.target, agreed: facts.uncommittedInWorkspace),
-            synced: synced?.resolutions ?? []
+            synced: synced?.resolutions ?? [],
+            id: id
         )
+        // Closing the dialog from here on stops the merge up to right before git.
+        mergingInHost = (dialog: generation, id: id)
         let done: MergeDone
         do {
+            defer { if mergingInHost?.id == id { mergingInHost = nil } }
             done = try await app.hostDeletes.merge(params, undo: app.trash.undo)
         } catch {
             dismiss(generation)
@@ -252,6 +257,9 @@ extension ReviewStore {
     private func take(_ outcome: MergeEnded, of asked: DialogMerge) async -> MergeEnd {
         let generation = asked.generation
         switch outcome {
+        case .stopped(let stop) where stop.byAsker:
+            // The dialog that asked closed: nothing went, and nothing tells of it.
+            return .stopped(nil)
         case .stopped(let stop):
             return show(stop, of: asked)
         case .failed(let failure):

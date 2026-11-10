@@ -44,21 +44,19 @@ extension HostEngine {
             if !busy.isEmpty { return refused(AgentStatus.busyRefusal(of: request.told.name, statuses: busy)) }
         }
         guard claimRemoval(of: key) else {
+            mergeStops.end(params.id)
             return refused("It is being merged or removed right now. Try again when that is done.")
         }
-        let ran = await merger.run(params, agents: mergeAgents)
+        let stops = mergeStops
+        let ran = await merger.run(params, agents: mergeAgents) { stops.isStopped(params.id) }
+        mergeStops.end(params.id)
         deletes.removing.remove(key)
         guard let after = ran.deleteAfter else { return ran.done }
         var done = ran.done
         var delete = request.delete
         // The tip the merge took is merged: its synced files go to the target with the folder.
         delete.told.mergedTip = ran.mergedTip
-        let deleteParams = WorkspaceDeleteParams(
-            request: delete,
-            id: params.delete,
-            undoSeconds: params.undoSeconds,
-            merged: after
-        )
+        let deleteParams = WorkspaceDeleteParams(request: delete, id: params.delete, undoSeconds: params.undoSeconds)
         let deleted = await deleteAfterMerge(deleteParams, after, origin: origin)
         switch done.outcome {
         case .merged(var went):

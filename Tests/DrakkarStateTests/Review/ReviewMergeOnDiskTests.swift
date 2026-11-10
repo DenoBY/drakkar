@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Testing
@@ -19,9 +20,13 @@ struct ReviewMergeOnDiskTests {
         var review: ReviewStore { disk.center.store(for: project) }
     }
 
-    /// A repository opened with one workspace whose commits `subjects`, oldest first, each add a file of their own.
-    private func fixture(commits subjects: [String] = ["first"]) async throws -> Fixture {
-        let disk = try await DiskWorkspaces()
+    /// A repository opened with one workspace whose commits `subjects`, oldest first, each add a file of their own;
+    /// `transport` stands between the app and this Mac's host.
+    private func fixture(
+        commits subjects: [String] = ["first"],
+        transport: (@Sendable (any HostTransport) -> any HostTransport)? = nil
+    ) async throws -> Fixture {
+        let disk = try await DiskWorkspaces(transport: transport)
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo())
         let workspace = try await disk.newWorkspace(in: project)
@@ -123,6 +128,26 @@ struct ReviewMergeOnDiskTests {
         #expect(!facts.withUncommittedChanges)
         #expect(!workspace.isMerged)
         #expect(try await disk.git("rev-parse", "main", in: fixture.repo) == head)
+    }
+
+    @Test("Closing the Merge dialog while its merge runs stops it before git: nothing goes in, nothing tells of it")
+    func closedDialogStopsTheMerge() async throws {
+        let held = HeldMerge()
+        let fixture = try await fixture(transport: { held.wrap($0) })
+        let (review, workspace, disk) = (fixture.review, fixture.workspace, fixture.disk)
+        let head = try await disk.git("rev-parse", "main", in: fixture.repo)
+        await review.beginMerge(workspace)
+        let merging = Task { await review.runMerge(.mergeCommit, deleteAfter: true) }
+        // The host has not taken the merge yet: the stop reaches it first.
+        #expect(await eventually { held.heldMerges == 1 })
+        review.closeDialog()
+        await merging.value
+        #expect(held.stopsSent == 1)
+        #expect(try await disk.git("rev-parse", "main", in: fixture.repo) == head)
+        #expect(!workspace.isMerged)
+        #expect(FileManager.default.fileExists(atPath: workspace.path.path(percentEncoded: false)))
+        #expect(review.notice == nil)
+        #expect(review.askedInHost.isEmpty)
     }
 
     @Test("The merged state goes away once the branch moves on")
