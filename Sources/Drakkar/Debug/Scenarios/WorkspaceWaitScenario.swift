@@ -32,6 +32,7 @@ enum WorkspaceWaitScenario {
         covers: ScenarioPaths(
             "Sources/DrakkarState/Agents/AppStore+WorkspaceHolds.swift",
             "Sources/DrakkarState/Agents/AppStore+WorkspaceReports.swift",
+            "Sources/DrakkarState/Agents/AppStore+WorkTold.swift",
             "Sources/DrakkarState/Agents/AgentWorkspaceBroker+List.swift",
             "Sources/DrakkarHost/Claude/AgentFiles/HookSettings.swift",
             "Sources/DrakkarServices/HookServer/HookServer.swift",
