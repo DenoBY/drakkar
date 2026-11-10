@@ -69,7 +69,8 @@ extension HostEngine {
             read: read,
             choice: choice,
             params: params,
-            origin: origin
+            origin: origin,
+            byAgent: params.confirmed == nil
         )
     }
 
@@ -125,13 +126,16 @@ extension HostEngine {
 
     /// Runs the checked Delete of a workspace of several repositories: plans every project with `choice`, removes them
     /// once the clients retired the tabs, keeps the record of what stayed and tells every client how it ended.
-    private func runGroupDelete(  // swiftlint:disable:this function_parameter_count
+    ///
+    /// An agent's Delete (`byAgent`) has no dialog that agreed to stop the agents there.
+    func runGroupDelete(  // swiftlint:disable:this function_parameter_count
         _ delete: WorkspaceDeleter.GroupDelete,
         request: GroupDeleteRequest,
         read: GroupRemovalRead,
         choice: RemovalChoice,
         params: GroupDeleteParams?,
-        origin: String?
+        origin: String?,
+        byAgent: Bool
     ) async -> GroupDeleteDone {
         let keptBranch = read.removals.first.flatMap { first in
             first.snapshot.effective(choice).deleteBranch == .keep ? first.snapshot.targetMember?.branch : nil
@@ -144,9 +148,7 @@ extension HostEngine {
         let group = delete.group
         let folder = PathKey.normalized(group.folder)
         let undo = params?.undoSeconds.map(EngineTrash.clientUndo(seconds:))
-        // An agent's Delete has no dialog that agreed to stop the agents there; one at the end of its turn counts its own
-        // agent as any other.
-        let byAgent = params?.confirmed == nil
+        // One at the end of its turn counts its own agent as any other.
         let besides = params == nil ? nil : request.caller
         let working = { @Sendable () async -> String? in
             guard byAgent else { return nil }
@@ -287,13 +289,21 @@ extension HostEngine {
             return keep("An agent in it is working.")
         }
         if let reason = await deleter.groupAgentRefusal(read, of: group, choice: choice) { return keep(reason) }
-        _ = await runGroupDelete(delete, request: request, read: read, choice: choice, params: nil, origin: nil)
+        _ = await runGroupDelete(
+            delete,
+            request: request,
+            read: read,
+            choice: choice,
+            params: nil,
+            origin: nil,
+            byAgent: true
+        )
     }
 
     // MARK: - Parts
 
     /// The Delete of the workspace `request` names with its record as the engine keeps it; `nil` once it is gone.
-    private func groupDelete(of request: GroupDeleteRequest) async -> WorkspaceDeleter.GroupDelete? {
+    func groupDelete(of request: GroupDeleteRequest) async -> WorkspaceDeleter.GroupDelete? {
         guard let group = await groups.load().first(where: { $0.id == request.group }) else { return nil }
         var layouts: [String: WorktreeLayout] = [:]
         for member in group.members {
@@ -305,12 +315,12 @@ extension HostEngine {
     }
 
     /// The normalized paths of the folder of `group` and its projects' worktrees.
-    private static func folders(of group: WorkspaceGroup) -> Set<String> {
+    static func folders(of group: WorkspaceGroup) -> Set<String> {
         Set(([group.folder] + group.members.map(\.worktree)).map(PathKey.normalized))
     }
 
     /// Why a Delete of a workspace of several repositories whose record is gone does not run.
-    private static func groupGone(_ request: GroupDeleteRequest) -> String {
+    static func groupGone(_ request: GroupDeleteRequest) -> String {
         "\(request.told.name) is gone."
     }
 

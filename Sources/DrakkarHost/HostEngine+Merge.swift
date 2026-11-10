@@ -56,12 +56,7 @@ extension HostEngine {
         var delete = request.delete
         // The tip the merge took is merged: its synced files go to the target with the folder.
         delete.told.mergedTip = ran.mergedTip
-        let deleteParams = WorkspaceDeleteParams(
-            request: delete,
-            id: params.delete,
-            undoSeconds: params.undoSeconds,
-            merged: after
-        )
+        let deleteParams = WorkspaceDeleteParams(request: delete, id: params.delete, undoSeconds: params.undoSeconds)
         let deleted = await deleteAfterMerge(deleteParams, after, origin: origin)
         switch done.outcome {
         case .merged(var went):

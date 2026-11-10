@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 import Foundation
 
 /// One project of a workspace of several repositories as its Merge, Push or pull request sees it.
@@ -46,6 +47,10 @@ package struct GroupMergeFacts {
     /// A merge commit or a squash in every project; a rebase is never offered, as a rebased branch cannot be
     /// put back should a later project fail.
     package var way = MergeWay.mergeCommit
+    /// What this Mac's host read, which the dialog's Merge confirms; `nil` for an agent's merge.
+    var read: GroupMergeDialogFacts?
+    /// The workspace's record when it was read.
+    var group: WorkspaceGroup?
 }
 
 /// What Create pull requests of a workspace of several repositories shows: each project with commits, its
@@ -63,53 +68,6 @@ package struct GroupPullRequestFacts {
     /// The name offered for a `ws-N` branch no project pushed yet, which every project's branch takes before
     /// the push; `nil` once it has a name.
     package var proposal: BranchProposal?
-}
-
-/// How one project of a workspace of several repositories came out of a Merge, Push or pull request.
-package nonisolated struct GroupProjectEnd: Sendable, Hashable {
-    package enum State: Sendable, Hashable {
-        /// Merged into its target with this many commits.
-        case merged(commits: Int)
-        /// Merged, then moved back to where its target was, as a later project failed.
-        case putBack
-        /// Merged and left so although a later project failed: why it was not put back.
-        case kept(String)
-        /// Its merge would conflict on these files; nothing of it went in.
-        case conflicted([ConflictFile], withUncommittedChanges: Bool)
-        /// Its merge, push or pull request failed: git's or gh's reason.
-        case failed(String)
-        /// Nothing was tried: an earlier project stopped the merge.
-        case notReached
-        /// Pushed to origin as this branch.
-        case pushed(remoteBranch: String)
-        /// Its pull request is open.
-        case pullRequest(number: Int, url: URL)
-    }
-
-    /// The project's name: `web`.
-    package var project: String
-    /// The branch it merges or its pull request goes into: `main`.
-    package var target: String
-    package var state: State
-    /// The stash commit the target's uncommitted changes stay in when they could not come back.
-    package var stash: String?
-    /// The commit a merge made the target, once the project went in.
-    package var commit: String?
-
-    package init(project: String, target: String, state: State, stash: String? = nil) {
-        self.project = project
-        self.target = target
-        self.state = state
-        self.stash = stash
-    }
-
-    /// True when the project is as the action wanted: merged, pushed or with its pull request.
-    package var succeeded: Bool {
-        switch state {
-        case .merged, .pushed, .pullRequest: true
-        default: false
-        }
-    }
 }
 
 /// What Retry of a notice about a workspace of several repositories does again.
@@ -162,6 +120,8 @@ package nonisolated struct GroupMergeResult: Sendable, Hashable {
     package var deletesAfterTurn = false
     /// True when Drakkar removes the merged workspace by itself: an agent asked for it and no Delete was.
     package var deletesByItself = false
+    /// True when this Mac's host did not say how the merge went: it may have gone in.
+    package var unknown = false
 
     /// True when every project went in.
     package var isMerged: Bool {
@@ -181,6 +141,10 @@ extension GroupMergeResult {
     /// The answer to the agent that asked for the merge: what happened, a line per project.
     package var answer: String {
         var lines: [String]
+        if unknown {
+            return
+                "Whether \(workspace) was merged is unknown: Drakkar's host did not say. Check it with list_workspaces."
+        }
         if let refusal, projects.isEmpty {
             lines = ["Not merged: \(refusal)" + (refusal.hasSuffix(".") ? "" : ".")]
         } else if isMerged {

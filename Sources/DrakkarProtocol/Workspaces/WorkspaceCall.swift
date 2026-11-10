@@ -104,6 +104,12 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     /// Stops the merge `id` names (``MergeParams/id``) up to right before git, or the one that comes with it: its
     /// asker no longer waits for it. A merge past that point goes on. The answer is `Empty`.
     case mergeStop(id: UUID)
+    /// What the Merge dialog of a workspace of several repositories shows, read by the host; the answer is a
+    /// ``GroupMergeFactsAnswer``.
+    case groupMergeFacts(request: GroupMergeRequest)
+    /// A Merge of a workspace of several repositories, every project or none, as the user confirmed it in the Merge
+    /// dialog or as an agent asks for it, with the Delete after it; the answer is a ``GroupMergeDone``.
+    case groupMerge(params: GroupMergeParams)
     /// The workspaces the client's Review dialogs are open about, in place of those it told before; the answer is
     /// `Empty`.
     case dialogs(params: WorkspaceDialogsParams)
@@ -228,6 +234,8 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
         case .mergeFacts: "workspace.merge.facts"
         case .merge: "workspace.merge"
         case .mergeStop: "workspace.merge.stop"
+        case .groupMergeFacts: "workspace.groupMerge.facts"
+        case .groupMerge: "workspace.groupMerge"
         case .dialogs: "workspace.dialogs"
         case .restore: "workspace.trash.restore"
         case .purge: "workspace.trash.purge"
@@ -273,7 +281,8 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
             .provideRootFiles,
             .linkRootFiles, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .removeCopiedDrakkarFolder,
             .runsChange, .groupsChange,
-            .remove, .deleteAfterTurn, .delete, .deleteFacts, .groupDelete, .merge, .restore, .purge, .keepTrashed,
+            .remove, .deleteAfterTurn, .delete, .deleteFacts, .groupDelete, .merge, .groupMerge, .restore, .purge,
+            .keepTrashed,
             .unlinkRootFiles,
             .removeOwnRootCopies,
             .removeGroupFolderIfEmpty,
@@ -286,7 +295,7 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
             .unchangedRootCopies,
             .groupCopyProjects, .agentFilesRecord, .agentFilesSummary, .agentFilesCopyChanges, .agentFilesVersions,
             .refusedRootCopies, .inventory, .list, .unfollow, .busy, .runningProcesses, .markedProcesses,
-            .deleteRetired, .dialogs, .sweepTrash, .groupDeleteFacts, .mergeFacts, .mergeStop:
+            .deleteRetired, .dialogs, .sweepTrash, .groupDeleteFacts, .mergeFacts, .mergeStop, .groupMergeFacts:
             false
         }
     }

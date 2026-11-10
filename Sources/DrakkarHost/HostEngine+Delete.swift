@@ -91,9 +91,8 @@ extension HostEngine {
         }
     }
 
-    /// Deletes a workspace now, as an agent asks for one other than its own, as the user confirmed it in a client's
-    /// Delete dialog (``WorkspaceDeleteParams/confirmed``, ``deleteConfirmed(_:_:origin:)``), or after the merge a client
-    /// ran with Delete after it (``WorkspaceDeleteParams/merged``, ``deleteAfterMerge(_:_:origin:)``).
+    /// Deletes a workspace now, as an agent asks for one other than its own, or as the user confirmed it in a client's
+    /// Delete dialog (``WorkspaceDeleteParams/confirmed``, ``deleteConfirmed(_:_:origin:)``).
     ///
     /// An agent's goes by the checks of a Delete an agent asks for, then the removal; the client that asked retires its
     /// tabs as its own Delete's (``DeleteRetiring/delete``). Once it ran, every client is told how it ended
@@ -105,7 +104,6 @@ extension HostEngine {
     /// - Returns: What the removal did, or why the workspace stays.
     func deleteNow(_ params: WorkspaceDeleteParams, origin: String) async -> DeleteDone {
         if let confirmed = params.confirmed { return await deleteConfirmed(params, confirmed, origin: origin) }
-        if let merged = params.merged { return await deleteAfterMerge(params, merged, origin: origin) }
         let request = params.request
         let name = request.told.name
         let key = PathKey.normalized(request.workspace)
@@ -178,8 +176,9 @@ extension HostEngine {
         return done
     }
 
-    /// Deletes a workspace after the merge the client `origin` ran with Delete after it (``AfterMerge``): an agent's
-    /// by the checks of a Delete after an agent's merge, the user's without the checks the Merge dialog showed.
+    /// Deletes a workspace after the engine's merge the client `origin` asked for with Delete after it (``AfterMerge``):
+    /// an agent's by the checks of a Delete after an agent's merge, the user's without the checks the Merge dialog
+    /// showed.
     ///
     /// Once it ran, every client is told how it ended (``DeleteEnded/delete``).
     func deleteAfterMerge(_ params: WorkspaceDeleteParams, _ merged: AfterMerge, origin: String) async

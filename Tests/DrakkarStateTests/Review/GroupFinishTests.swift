@@ -1,6 +1,7 @@
 import DrakkarModel
 import DrakkarServices
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarState
@@ -29,7 +30,12 @@ struct GroupFinishTests {
         rootSync: [String]? = nil,
         serviceRunner: (any ProcessRunner)? = nil
     ) async throws -> Setup {
-        let disk = try await DiskWorkspaces(repositories: ["ivroshe/api", "ivroshe/web"], serviceRunner: serviceRunner)
+        // A runner that steps in reaches the git of this Mac's host too, which merges.
+        let disk = try await DiskWorkspaces(
+            repositories: ["ivroshe/api", "ivroshe/web"],
+            serviceRunner: serviceRunner,
+            gitThroughHost: serviceRunner != nil
+        )
         for (path, text) in rootFiles { try disk.write(path, text, in: disk.repo("ivroshe")) }
         let root = await disk.open(disk.repo("ivroshe"))
         if let rootSync { root.updatePreferences { $0.syncPaths = rootSync } }
@@ -435,31 +441,32 @@ struct GroupFinishTests {
         #expect(try String(contentsOf: setup.api.appending(path: "notes.txt"), encoding: .utf8) == "agent's draft\n")
     }
 
-    @Test("An agent's merge overtaken by another run of Review while it reads refuses and leaves that run's own")
-    func agentMergeRechecksAfterReading() async throws {
+    @Test("An agent's merge holds Review while this Mac's host reads it: no other run of Review starts meanwhile")
+    func agentMergeHoldsReviewWhileReading() async throws {
         let runner = SteppingInRunner(environment: DiskWorkspaces.environment)
         let setup = try await setup(serviceRunner: runner)
         let review = setup.review
         let apiBefore = try await head(setup.api, setup.disk)
         let worktree = setup.worktree("api")
-        // The commits of api the merge would take: read after the checks before reading, for its facts only.
+        let held = Mutex<Bool?>(nil)
+        // The commits of api the merge takes, which the host reads: another run of Review would start now.
         runner.stepIn(
             before: { request, arguments in
                 arguments.first == "log" && arguments.contains("main..feature/login")
                     && SteppingInRunner.runs(request, in: worktree)
             },
             step: { _ in
-                await MainActor.run { review.isRunning = true }
+                let running = await MainActor.run { review.isRunning }
+                held.withLock { $0 = $0 ?? running }
             }
         )
 
         let result = await review.mergeGroupForAgent(setup.model, deleteAfter: false, caller: "pane-1")
 
-        #expect(!result.isMerged)
-        #expect(result.refusal == "Review is running another merge, push or delete. Try again when it is done.")
-        #expect(review.isRunning)
-        #expect(try await head(setup.api, setup.disk) == apiBefore)
-        review.isRunning = false
+        #expect(held.withLock { $0 } == true)
+        #expect(result.isMerged, "\(String(describing: result.refusal)) \(result.projects)")
+        #expect(!review.isRunning)
+        #expect(try await head(setup.api, setup.disk) != apiBefore)
     }
 
     @Test("Retry of pull requests overtaken by another run of Review while it reads opens none")

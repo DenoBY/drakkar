@@ -34,6 +34,7 @@ enum MergeManyScenario {
             "Sources/DrakkarHost/Workspaces/WorkspaceMerger.swift",
             "Sources/DrakkarHost/Workspaces/WorkspaceMerger+Checks.swift",
             "Sources/DrakkarHost/Workspaces/WorkspaceMerger+Run.swift",
+            "Sources/DrakkarHost/Workspaces/MergeStops.swift",
             "Sources/DrakkarProtocol/Workspaces/WorkspaceMerge.swift",
             "Sources/DrakkarModel/Worktrees/WorkspaceMerge.swift",
             "Sources/DrakkarState/Review/ReviewNaming.swift",

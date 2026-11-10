@@ -419,59 +419,7 @@ extension ProjectStore {
     }
 
     private static func message(of error: GitError) -> String {
-        switch error {
-        case .commandFailed(let command, let status, let message, _):
-            message.isEmpty ? "git \(command) failed with exit status \(status)." : message
-        case .timedOut(let command): "git \(command) took too long and was stopped."
-        case .detachedHead: "HEAD is detached: check out a branch first."
-        case .pushRejected(.remote(let reason, let explanation)):
-            // The remote's own words say why; git's summary only names the hook that declined.
-            "The remote refused the push: \(explanation.isEmpty ? reason : explanation.joined(separator: " "))"
-        case .pushRejected: "The remote has commits this branch doesn’t have; nothing was pushed."
-        case .gitNotFound: "git is not installed"
-        case .noCommits: "The repository has no commits yet"
-        case .stagedChanges: "Changes were staged there meanwhile; nothing merged. Commit or unstage them first."
-        case .mergeInProgress, .rebaseInProgress, .updateConflicted, .operationChanged, .unresolvedConflicts,
-            .changedOnDisk, .checkedOutElsewhere, .rebaseNeedsCheckout, .holdsRepository, .trashFailed:
-            operationMessage(of: error)
-        }
-    }
-
-    /// The message of an error about a merge or rebase, stopped or undone.
-    private static func operationMessage(of error: GitError) -> String {
-        switch error {
-        case .mergeInProgress:
-            "A merge is in progress: commit all of its files together, or undo it with git merge --abort."
-        case .rebaseInProgress:
-            "A rebase is in progress: finish it with git rebase --continue or undo it with git rebase --abort."
-        case .updateConflicted(let paths):
-            "The update conflicts in \(listed(paths)); it was undone and nothing changed."
-        case .operationChanged(let isMerge):
-            "The \(isMerge ? "merge" : "rebase") changed since you looked; open it again."
-        case .unresolvedConflicts(let paths):
-            "Conflict markers are still in \(listed(paths)): resolve them before committing, or mark "
-                + "\(paths.count == 1 ? "it" : "them") resolved with git add in a terminal."
-        case .changedOnDisk(let path):
-            "\(path) changed on disk since Merge… opened, so nothing was written. Open Merge… again."
-        case .checkedOutElsewhere(let branch, let folder): "\(branch) is checked out in \(folder.lastPathComponent)"
-        case .rebaseNeedsCheckout(let branch): MergeTarget.rebaseRefusal(into: branch)
-        default: choiceMessage(of: error)
-        }
-    }
-
-    /// The message of an error from a choice that resolves a conflict.
-    private static func choiceMessage(of error: GitError) -> String {
-        switch error {
-        case .holdsRepository(let folder): "\(folder)/ holds a git repository: move it out first."
-        case .trashFailed(let path, let message): "\(path) could not be moved to the Trash: \(message)"
-        default: message(of: error)
-        }
-    }
-
-    /// Up to three paths, then how many more.
-    private static func listed(_ paths: [String]) -> String {
-        let shown = paths.prefix(3).joined(separator: ", ")
-        return paths.count > 3 ? "\(shown) and \(paths.count - 3) more" : shown
+        error.sentence
     }
 }
 

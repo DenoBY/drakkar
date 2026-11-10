@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
@@ -24,18 +25,6 @@ enum GroupAsker {
     }
 }
 
-/// One project merged in the second phase: what undoes it should a later project fail.
-private struct GroupMerged {
-    var project: GroupFinishProject
-    /// The commit the merge commit was made on, its first parent, where undoing it moves the target back;
-    /// `nil` when the merge made no commit, the branch being in already.
-    var previous: String?
-    /// The commit the merge made the target.
-    var head: String
-    /// The stash the target's uncommitted changes wait in until every project is in.
-    var stash: String?
-}
-
 extension ProjectStore {
     /// The projects of `workspace`, a workspace of this folder of several repositories, each with the store
     /// that reads it and its worktree there; a project that store does not list yet is left out.
@@ -49,13 +38,9 @@ extension ProjectStore {
     }
 }
 
-/// Merge of a workspace of a folder of several repositories: each project with commits into its own target,
-/// all of them or none.
-///
-/// The first phase checks every project and asks git's trial merge in each; a conflict anywhere stops it
-/// before anything changes. The second merges project by project, the targets' uncommitted changes held in
-/// the stash until every project is in. Should one fail after others went in, those go back where they
-/// were, each only when nothing moved it since; then the changes come back.
+/// Merge of a workspace of a folder of several repositories, run by this Mac's host (`workspace.groupMerge`): each
+/// project with commits into its own target, all of them or none. The window shows the dialog, marks what went in
+/// and tells how it went.
 extension ReviewStore {
     /// True when `workspace` is a workspace of a folder of several repositories: it merges, pushes and opens
     /// pull requests project by project.
@@ -136,38 +121,77 @@ extension ReviewStore {
         }
     }
 
-    /// Reads what a Merge of the workspace `workspace` of several repositories goes by.
+    /// Reads what a Merge of the workspace `workspace` of several repositories goes by, as this Mac's host reads it.
     ///
     /// - Returns: The facts; `nil` when `workspace` is no such workspace.
-    /// - Throws: Git's error.
+    /// - Throws: Git's error, or why the host could not read them.
     func groupMergeFacts(of workspace: WorkspaceModel) async throws -> GroupMergeFacts? {
-        guard let project, let group = project.workspaceGroup(of: workspace) else { return nil }
+        guard let project, let app = project.app, let group = project.workspaceGroup(of: workspace) else { return nil }
         await notesReady()
+        let request = try await groupMergeRequest(of: workspace, group: group, caller: "")
+        let read: GroupMergeDialogFacts
+        switch try await app.hostDeletes.groupMergeFacts(request) {
+        case .facts(let facts): read = facts
+        case .refused(let reason): throw HostReadFailure(description: reason)
+        case .failed(let failure): throw failure.git ?? HostReadFailure(description: failure.reason)
+        }
+        // Re-check after await: the workspace may have been deleted meanwhile.
+        guard isCurrent(workspace) else { return nil }
+        return groupMergeFacts(read, of: workspace, group: group)
+    }
+
+    /// The dialog's facts of `workspace` from what this Mac's host read: each project with the store that reads it and
+    /// its worktree there; a project that store does not list yet is left out.
+    private func groupMergeFacts(_ read: GroupMergeDialogFacts, of workspace: WorkspaceModel, group: WorkspaceGroup)
+        -> GroupMergeFacts
+    {
+        let members = project?.groupMembers(of: workspace) ?? []
+        let projects = read.projects.compactMap { part -> GroupFinishProject? in
+            let key = PathKey.normalized(part.folder)
+            guard let member = members.first(where: { PathKey.normalized($0.place.folder) == key }) else { return nil }
+            var into = part.into
+            into.folder = listedPath(of: into.folder)
+            return GroupFinishProject(
+                place: member.place,
+                worktree: member.worktree,
+                store: member.store,
+                branch: part.branch,
+                into: into,
+                commits: part.commits,
+                tip: part.tip,
+                uncommittedInTarget: part.uncommittedInTarget
+            )
+        }
         var facts = GroupMergeFacts(
             workspace: workspace,
-            branch: group.branch,
-            projects: [],
-            leftOut: [],
-            refusal: nil,
+            branch: read.branch,
+            projects: projects,
+            leftOut: read.leftOut,
+            refusal: read.refusal,
             unsentNotes: notes(of: workspace).count
         )
-        for member in project.groupMembers(of: workspace) {
-            if facts.refusal == nil, let stopped = member.worktree.stoppedOperation {
-                facts.refusal = FinishBlock.stoppedIn(stopped, project: member.place.name).reason
-            }
-            guard let read = try await finishProject(member) else {
-                facts.leftOut.append(member.place.name)
-                continue
-            }
-            guard !read.commits.isEmpty else {
-                facts.leftOut.append(member.place.name)
-                continue
-            }
-            facts.projects.append(read)
-            if facts.refusal == nil { facts.refusal = targetRefusal(of: read) }
-        }
-        if facts.refusal == nil, facts.projects.isEmpty { facts.refusal = "No project has commits to merge" }
+        facts.read = read
+        facts.group = group
         return facts
+    }
+
+    /// What this Mac's host needs of a Merge of the workspace of several repositories `group` that only the window
+    /// knows: as for its Delete, with the names the window gives the projects and their folders, and the session's
+    /// title.
+    func groupMergeRequest(of workspace: WorkspaceModel, group: WorkspaceGroup, caller: String) async throws
+        -> GroupMergeRequest
+    {
+        guard let project else { throw CancellationError() }
+        var names: [String: String] = [:]
+        for store in [project] + project.members { names.merge(store.mergePlaceNames()) { first, _ in first } }
+        return GroupMergeRequest(
+            delete: try await groupDeleteRequest(of: workspace, group: group, caller: caller),
+            names: names,
+            sessionTitle: project.tab(for: workspace)?.agentPane?.sessionTitle,
+            projects: project.projects(of: workspace).map {
+                GroupMergeRequest.NamedProject(project: $0.root, name: $0.name)
+            }
+        )
     }
 
     /// Reads one project of a workspace of several repositories: its branch and tip, where it merges and
@@ -218,54 +242,58 @@ extension ReviewStore {
         return try await project.services.git.status(in: into.folder).changes.count
     }
 
-    /// Why a project's merge cannot run, naming the project; `nil` when it can.
-    ///
-    /// A base checked out in another folder, a merge or rebase stopped where it goes, and a parent workspace
-    /// with uncommitted changes, which its agent may be writing, refuse it.
-    private func targetRefusal(of project: GroupFinishProject) -> String? {
-        let name = project.name
-        if let refused = Self.elsewhereRefusal(of: project) { return refused }
-        guard project.into.checkout == .inFolder else { return nil }
-        let holder = project.into.isParent ? project.store.workspace(at: project.into.folder) : project.store.main
-        if let stopped = holder?.stoppedOperation {
-            let what = stopped.isMerge ? "merge" : "rebase"
-            return "\(project.into.branch) in \(name) is in the middle of a \(what) — finish or abort it first"
-        }
-        if project.into.isParent, project.uncommittedInTarget > 0 {
-            return "The parent workspace has uncommitted changes in \(name) — commit them first"
-        }
-        return nil
-    }
-
-    /// `web: develop is checked out in ws-2` for a project whose base is checked out in another folder;
-    /// `nil` for any other.
-    private static func elsewhereRefusal(of project: GroupFinishProject) -> String? {
-        guard case .elsewhere(let place) = project.into.checkout else { return nil }
-        return "\(project.name): " + MergeRefusal.checkedOutElsewhere(branch: project.into.branch, place: place).reason
-    }
-
-    /// Merges the workspace of the open Merge dialog of several repositories, all of its projects with
-    /// commits or none; deletes it afterwards when asked and nothing would be lost.
+    /// Merges the workspace of the open Merge dialog of several repositories in this Mac's host, all of its projects
+    /// with commits or none; deletes it afterwards when asked and nothing would be lost.
     ///
     /// - Parameters:
-    ///   - way: A merge commit or a squash in every project; a rebase is refused, as a rebased branch cannot
-    ///     be put back should a later project fail.
+    ///   - way: A merge commit or a squash in every project; a rebase is refused, as a rebased branch cannot be put
+    ///     back should a later project fail.
     ///   - deleteAfter: Deletes the workspace and its branches after a merge that went in whole.
     package func runGroupMerge(_ way: MergeWay = .mergeCommit, deleteAfter: Bool) async {
         guard case .groupMerge(var facts) = dialog, !isRunning, facts.refusal == nil, way != .rebase else { return }
         facts.way = way
         let generation = dialogGeneration
-        let result = await mergeGroupClaimed(facts, asker: .dialog(generation: generation))
-        guard let result else { return }
-        await finishGroupMerge(facts, result: result, deleteAfter: deleteAfter, caller: nil)
+        let asker = GroupAsker.dialog(generation: generation)
+        guard let asked = await mergeGroupClaimed(facts, deleteAfter: deleteAfter, asker: asker) else { return }
+        await finishGroupMerge(facts, asked: asked, deleteAfter: deleteAfter, caller: nil)
     }
 
-    /// Runs the merge of `facts` with the workspace and every project's worktree taken for it.
+    /// What a Merge of a workspace of several repositories asked of this Mac's host came to.
+    struct GroupMergeAsk {
+        /// The host's answer; `nil` when it was lost.
+        var done: GroupMergeDone?
+        /// Why the answer was lost.
+        var lost: HostError?
+        /// The id of the Delete after the merge, named in the host's ask before its folders go.
+        var delete: UUID
+    }
+
+    /// Runs the merge of `facts` in this Mac's host with the workspace and every project's worktree taken for it.
     ///
-    /// - Returns: How it ended; `nil` when the workspace was busy, with a notice.
-    private func mergeGroupClaimed(_ facts: GroupMergeFacts, asker: GroupAsker) async -> GroupMergeResult? {
+    /// - Returns: What the host answered; `nil` when the workspace was busy, with a notice.
+    private func mergeGroupClaimed(_ facts: GroupMergeFacts, deleteAfter: Bool, asker: GroupAsker) async
+        -> GroupMergeAsk?
+    {
         // Another run of Review owns `isRunning` until it ends.
-        guard let project, !isRunning else { return nil }
+        guard let project, !isRunning, let claims = claim(facts, asker: asker) else { return nil }
+        isRunning = true
+        defer {
+            isRunning = false
+            for claim in claims { claim.store.finishingByUser.remove(claim.key) }
+        }
+        groupConflicts[Self.key(facts.workspace)] = nil
+        let delete = UUID()
+        guard let group = facts.group ?? project.workspaceGroup(of: facts.workspace) else {
+            return GroupMergeAsk(done: GroupMergeDone(refusal: "\(facts.workspace.name) is gone."), delete: delete)
+        }
+        return await ask(facts, group: group, deleteAfter: deleteAfter, delete: delete, asker: asker)
+    }
+
+    /// Takes the workspace and every project's worktree of `facts` for its merge.
+    ///
+    /// - Returns: What was taken; `nil` when one was taken already, with a notice.
+    private func claim(_ facts: GroupMergeFacts, asker: GroupAsker) -> [(store: ProjectStore, key: String)]? {
+        guard let project else { return nil }
         var claims: [(store: ProjectStore, key: String)] = []
         let wanted =
             [(project, PathKey.normalized(facts.workspace.path))]
@@ -279,442 +307,118 @@ extension ReviewStore {
             }
             claims.append((store, key))
         }
-        isRunning = true
-        defer {
-            isRunning = false
-            for claim in claims { claim.store.finishingByUser.remove(claim.key) }
-        }
-        groupConflicts[Self.key(facts.workspace)] = nil
-        return await mergeGroup(facts, asker: asker)
+        return claims
     }
 
-    /// Checks every project, then merges them one by one; undoes what went in when one fails.
-    private func mergeGroup(_ facts: GroupMergeFacts, asker: GroupAsker) async -> GroupMergeResult {
-        var result = GroupMergeResult(workspace: facts.workspace.name, leftOut: facts.leftOut)
-        if let refusal = await checkGroup(facts, asker: asker) {
-            result.refusal = refusal.reason
-            result.projects = refusal.ends
-            return result
-        }
-        if case .dialog(let generation) = asker { closeDialog(ifStill: generation) }
-        var merged: [GroupMerged] = []
-        for (index, project) in facts.projects.enumerated() {
-            switch await mergeOne(project, of: facts, caller: asker.caller) {
-            case .merged(let done):
-                merged.append(done)
-            case .failed(let failed):
-                result.projects = await putBack(merged)
-                result.projects.append(failed)
-                result.projects += facts.projects.dropFirst(index + 1).map {
-                    GroupProjectEnd(project: $0.name, target: $0.into.branch, state: .notReached)
-                }
-                return result
-            }
-        }
-        result.projects = await restoreAll(merged)
-        return result
-    }
-
-    /// Why the first phase stopped the merge before git changed anything.
-    private struct GroupRefusal {
-        var reason: String
-        /// The project that stopped it and the others, not reached.
-        var ends: [GroupProjectEnd]
-    }
-
-    /// The first phase: reads every project and its target again and asks git's trial merge in each.
-    ///
-    /// - Returns: Why nothing may merge, naming the project; `nil` when every project merges cleanly.
-    private func checkGroup(_ facts: GroupMergeFacts, asker: GroupAsker) async -> GroupRefusal? {
-        guard let project else { return GroupRefusal(reason: "The project closed.", ends: []) }
-        let git = project.services.git
-        let untouched = { (stopper: GroupFinishProject, state: GroupProjectEnd.State) -> [GroupProjectEnd] in
-            facts.projects.map { other in
-                GroupProjectEnd(
-                    project: other.name,
-                    target: other.into.branch,
-                    state: other.place == stopper.place ? state : .notReached
-                )
-            }
-        }
-        for member in facts.projects {
-            let stop: String?
-            do {
-                stop = try await changedSinceRead(member, asker: asker)
-            } catch {
-                return GroupRefusal(
-                    reason: "\(member.name): " + ProjectStore.message(of: error),
-                    ends: untouched(member, .failed(ProjectStore.message(of: error)))
-                )
-            }
-            if let stop { return GroupRefusal(reason: stop, ends: untouched(member, .failed(stop))) }
-            let check: MergeTreeResult
-            do {
-                check = try await git.checkMerge(
-                    member.tip ?? member.branch,
-                    into: member.into.revision,
-                    in: member.into.folder
-                )
-            } catch {
-                let detail = ProjectStore.message(of: error)
-                return GroupRefusal(reason: "\(member.name): \(detail)", ends: untouched(member, .failed(detail)))
-            }
-            if !check.isClean {
-                let files = await conflictFiles(
-                    check.conflictedPaths,
-                    branch: member.tip ?? member.branch,
-                    into: member.into.revision,
-                    counted: true,
-                    in: member.into.folder
-                )
-                let state = GroupProjectEnd.State.conflicted(files, withUncommittedChanges: false)
-                return GroupRefusal(reason: "Conflict in \(member.name)", ends: untouched(member, state))
-            }
-        }
-        return nil
-    }
-
-    /// Reads a project and its target again right before the merge.
-    ///
-    /// - Returns: Why it may not merge now, naming the project; `nil` when it is as read.
-    /// - Throws: Git's error.
-    private func changedSinceRead(_ member: GroupFinishProject, asker: GroupAsker) async throws -> String? {
-        guard let project else { throw CancellationError() }
-        let git = project.services.git
-        let status = try await git.status(in: member.place.folder)
-        // A branch checked out nowhere has no folder to read: the merge moves it only from its tip.
-        let inFolder = member.into.checkout == .inFolder
-        let target = inFolder ? try await git.status(in: member.into.folder) : nil
-        var operation: GitOperation?
-        if let target { operation = try await git.operationInProgress(in: member.into.folder, status: target) }
-        let uncommitted = inFolder ? try await uncommittedInTarget(member.into) : 0
-        let link = try await agentLinkRefusal(
-            merging: member.tip ?? member.branch,
-            into: member.into.branch,
-            in: member.place.folder,
-            of: member.store
-        )
-        // Re-check after await: the dialog may have been closed or the workspace deleted meanwhile.
-        if case .dialog(let generation) = asker, dialogGeneration != generation { return "The dialog closed." }
-        let moved = status.head != member.tip || status.branch != member.branch
-        let switched = target.map { $0.branch != member.into.branch } ?? false
-        if moved || switched || member.store.mergeTarget(of: member.worktree) != member.into {
-            let subject = "\(member.into.branch) or \(member.branch) in \(member.name)"
-            if case .dialog = asker { return "\(subject) changed since the dialog opened. Open it again." }
-            return "\(subject) changed while the merge started. Try again."
-        }
-        if let operation {
-            let what = operation.isMerge ? "merge" : "rebase"
-            return "\(member.into.branch) in \(member.name) is in the middle of a \(what) — finish or abort it first"
-        }
-        if member.into.isParent, uncommitted > 0 {
-            return "The parent workspace has uncommitted changes in \(member.name) — commit them first"
-        }
-        if let busy = mainAgentRefusal(member, uncommitted: uncommitted, caller: asker.caller) { return busy }
-        if let link { return "\(member.name): \(link.reason)" }
-        return nil
-    }
-
-    /// Why a project's merge into the main checkout may not put that folder's `uncommitted` changes into the
-    /// stash now, naming the project; `nil` when it may.
-    ///
-    /// The stash holds them until every project is in, gone from the folder all that while: an agent other
-    /// than `caller` working there would write over them. Unlike a merge of one project, the changes go aside
-    /// even when the merge meets none of them, as undoing a merge needs a folder without uncommitted changes.
-    private func mainAgentRefusal(_ member: GroupFinishProject, uncommitted: Int, caller: String?) -> String? {
-        guard let project, member.into.isMainCheckout, uncommitted > 0,
-            hasWorkingAgent(in: project.main, besides: caller)
-        else { return nil }
-        return "\(member.into.branch) in \(member.name) has uncommitted changes and an agent working there — "
-            + "the merge would put them aside under it until every project is in. Try again when it stops"
-    }
-
-    /// Merges one project of `facts` in the second phase, by a merge commit or a squash as `facts` says.
-    ///
-    /// Git merges with the target's uncommitted changes held in the stash; a parent workspace's stay where
-    /// they are. A base checked out nowhere is merged without a folder. What undoes the merge is the first
-    /// parent of the commit it made, read after it: a commit the target took between a read before and the
-    /// merge would go with the undo. An agent other than `caller` that started working in the main checkout since
-    /// the first phase stops it, and the projects before it go back.
-    private func mergeOne(_ member: GroupFinishProject, of facts: GroupMergeFacts, caller: String?) async -> GroupStep {
-        guard let project else {
-            return .failed(member, .failed("The project closed."))
-        }
-        let git = project.services.git
-        let into = member.into
-        let before: String
-        let outcome: MergeOutcome
+    /// Asks this Mac's host for the merge of `facts`, the Delete after it named `delete`.
+    private func ask(
+        _ facts: GroupMergeFacts,
+        group: WorkspaceGroup,
+        deleteAfter: Bool,
+        delete: UUID,
+        asker: GroupAsker
+    ) async -> GroupMergeAsk {
+        guard let app = project?.app else { return GroupMergeAsk(lost: .offline, delete: delete) }
+        let request: GroupMergeRequest
         do {
-            let strategy = strategy(of: member, in: facts)
-            if into.checkout == .nowhere {
-                guard let tip = try await git.revision(into.revision, in: into.folder) else {
-                    throw GitError.commandFailed(command: "rev-parse", status: 1, message: "\(into.branch) is gone")
-                }
-                before = tip
-                outcome = try await git.mergeWithoutCheckout(
-                    member.tip ?? member.branch,
-                    into: into.branch,
-                    at: tip,
-                    strategy: strategy,
-                    in: into.folder
-                )
-            } else {
-                guard let head = try await git.status(in: into.folder).head else { throw GitError.noCommits }
-                before = head
-                // Re-read right before git: the earlier projects took a while.
-                let uncommitted = into.isMainCheckout ? try await uncommittedInTarget(into) : 0
-                if let busy = mainAgentRefusal(member, uncommitted: uncommitted, caller: caller) {
-                    return .failed(member, .failed(busy))
-                }
-                outcome = try await git.merge(
-                    member.tip ?? member.branch,
-                    named: member.branch,
-                    strategy: strategy,
-                    uncommitted: into.isParent ? .leftInPlace : .stashedUntilRestored,
-                    in: into.folder
-                )
-            }
+            request = try await groupMergeRequest(of: facts.workspace, group: group, caller: asker.caller ?? "")
         } catch {
-            return .failed(member, .failed(ProjectStore.message(of: error)))
+            return GroupMergeAsk(done: GroupMergeDone(refusal: ProjectStore.message(of: error)), delete: delete)
         }
-        switch outcome {
-        case .conflicted(let paths, let withUncommitted):
-            let files = await conflictFiles(
-                paths,
-                branch: member.tip ?? member.branch,
-                into: into.revision,
-                counted: !withUncommitted,
-                in: into.folder
+        if deleteAfter {
+            askedInHost.insert(delete)
+            deletingInHost[delete] = DeletingInHost(
+                workspace: facts.workspace,
+                group: group,
+                byUser: asker.caller == nil
             )
-            return .failed(member, .conflicted(files, withUncommittedChanges: withUncommitted))
-        case .merged(let head, let uncommitted):
-            var done = GroupMerged(project: member, previous: nil, head: head, stash: nil)
-            if case .setAside(let commit) = uncommitted { done.stash = commit }
-            do {
-                done.previous = try await madeOn(
-                    head,
-                    before: before,
-                    merging: member.tip ?? member.branch,
-                    way: facts.way,
-                    in: into
-                )
-            } catch {
-                // In, with nothing known to undo it by: it stays, and the projects before it go back.
-                var end = GroupProjectEnd(
-                    project: member.name,
-                    target: into.branch,
-                    state: .kept(ProjectStore.message(of: error))
-                )
-                end.stash = await restore(done)
-                return .failed(end)
-            }
-            return .merged(done)
         }
-    }
-
-    /// The commit the merge of `incoming` made `head` on, its first parent; `nil` when the merge made no
-    /// commit, `head` being the target as it was before (`before`).
-    ///
-    /// A merge commit has `incoming` as its second parent; a squash commit has no second parent at all.
-    private func madeOn(
-        _ head: String,
-        before: String,
-        merging incoming: String,
-        way: MergeWay,
-        in into: MergeTarget
-    ) async throws -> String? {
-        guard head != before, let project else { return nil }
-        let git = project.services.git
-        let second = try await git.revision("\(head)^2", in: into.folder)
-        if way == .squash {
-            guard second == nil else { return nil }
-        } else {
-            guard let second, try await git.revision("\(incoming)^{commit}", in: into.folder) == second else {
-                return nil
-            }
-        }
-        return try await git.revision("\(head)^1", in: into.folder)
-    }
-
-    /// Moves the targets of the projects merged so far back where they were, last merged first, each only
-    /// when nothing moved it since; then puts their uncommitted changes back.
-    ///
-    /// - Returns: How each project ended, in merge order.
-    private func putBack(_ merged: [GroupMerged]) async -> [GroupProjectEnd] {
-        var ends: [GroupProjectEnd] = []
-        for done in merged.reversed() {
-            let member = done.project
-            var state = GroupProjectEnd.State.putBack
-            do {
-                // A merge that made no commit left the target where it was.
-                if let previous = done.previous {
-                    state = try await putBack(done, to: previous)
-                }
-            } catch {
-                state = .kept(ProjectStore.message(of: error))
-            }
-            var end = GroupProjectEnd(project: member.name, target: member.into.branch, state: state)
-            end.stash = await restore(done)
-            ends.insert(end, at: 0)
-        }
-        return ends
-    }
-
-    /// Moves the target of `done` back to `previous` when nothing moved it since.
-    ///
-    /// - Returns: `putBack`, or why it stays merged.
-    /// - Throws: Git's error.
-    private func putBack(_ done: GroupMerged, to previous: String) async throws -> GroupProjectEnd.State {
-        guard let project else { return .kept("The project closed.") }
-        let into = done.project.into
-        switch try await project.services.git.undoMerge(
-            into: into.branch,
-            merged: done.head,
-            previous: previous,
-            in: into.folder
-        ) {
-        case .undone: return .putBack
-        case .kept(let reason): return .kept(Self.sentence(reason, target: into.branch))
-        }
-    }
-
-    /// Puts back the uncommitted changes of every target once every project went in.
-    ///
-    /// - Returns: Each project merged, with the stash its changes stay in when they could not come back.
-    private func restoreAll(_ merged: [GroupMerged]) async -> [GroupProjectEnd] {
-        var ends: [GroupProjectEnd] = []
-        for done in merged {
-            let member = done.project
-            var end = GroupProjectEnd(
-                project: member.name,
-                target: member.into.branch,
-                state: .merged(commits: member.commits.count)
-            )
-            end.commit = done.head
-            end.stash = await restore(done)
-            ends.append(end)
-        }
-        return ends
-    }
-
-    /// Puts back the target's uncommitted changes the merge of `done` held in the stash.
-    ///
-    /// - Returns: The stash commit they stay in, `nil` when they came back or there were none.
-    private func restore(_ done: GroupMerged) async -> String? {
-        guard let stash = done.stash, let project else { return nil }
-        do {
-            let restored = try await project.services.git.restoreUncommitted(stash, in: done.project.into.folder)
-            if case .keptInStash(let commit) = restored { return commit }
-            return nil
-        } catch {
-            Self.log.error("Restoring a target's changes failed: \(String(describing: error), privacy: .private)")
-            return stash
-        }
-    }
-
-    /// How one project of `facts` merges: a merge commit, or a squash commit titled after the session.
-    private func strategy(of member: GroupFinishProject, in facts: GroupMergeFacts) -> MergeStrategy {
-        guard facts.way == .squash else {
-            return .mergeCommit(message: Self.mergeMessage(of: member, title: facts.title).text)
-        }
-        let task = project?.workspaceGroup(of: facts.workspace)?.task
-        let message = defaultSquashMessage(
-            of: facts.workspace,
-            commits: member.commits,
-            branch: member.branch,
-            task: task
+        var params = GroupMergeParams(
+            request: request,
+            way: facts.way,
+            title: facts.title,
+            deleteAfter: deleteAfter,
+            delete: delete
         )
-        return .squash(message: message)
-    }
-
-    /// The merge commit's message of one project: `title` as its subject when an agent gave one.
-    private static func mergeMessage(of member: GroupFinishProject, title: String?) -> ChildMergeMessage {
-        guard let title else {
-            return ChildMergeMessage(branch: member.branch, target: member.into.branch, commits: member.commits)
+        if case .dialog(let generation) = asker {
+            params.confirmed = facts.read
+            // Closing the dialog from here on stops the merge up to right before git.
+            let id = UUID()
+            params.id = id
+            mergingInHost = (dialog: generation, id: id)
         }
-        return ChildMergeMessage(branch: member.branch, target: member.into.branch, subject: title)
-    }
-
-    /// Why a merged project stays merged: `main moved on`.
-    private static func sentence(_ reason: MergeKeptReason, target: String) -> String {
-        switch reason {
-        case .moved(let head?): "\(target) moved on to \(head.prefix(7)) since"
-        case .moved(nil): "\(target) is gone"
-        case .uncommittedChanges(let paths): "\(target) has uncommitted changes: " + paths.joined(separator: ", ")
-        case .checkedOutElsewhere(let folder): "\(target) is checked out in \(folder.lastPathComponent) now"
-        case .notMadeOnPrevious: "\(target) took other commits right before the merge"
+        defer { if let id = params.id, mergingInHost?.id == id { mergingInHost = nil } }
+        do {
+            return GroupMergeAsk(
+                done: try await app.hostDeletes.groupMerge(params, undo: app.trash.undo),
+                delete: delete
+            )
+        } catch {
+            return GroupMergeAsk(lost: error, delete: delete)
         }
     }
 
     // MARK: - After the merge
 
-    /// Tells how a merge of several repositories ended, shows a conflict in its dialog, marks what went in,
-    /// carries the root's agent files and deletes the workspace when asked.
+    /// Tells how a merge of several repositories ended, shows a conflict in its dialog, marks what went in, shows the
+    /// carry of the root's synced files and the Delete after it.
     ///
+    /// - Parameters:
+    ///   - facts: What the merge was asked by: the dialog's facts, or for an agent the workspace alone.
+    ///   - asked: What the host answered.
+    ///   - deleteAfter: True when a Delete after the merge was asked for.
+    ///   - caller: The asking agent's pane; `nil` for the dialog.
     /// - Returns: The result with the Delete's outcome.
     @discardableResult
     func finishGroupMerge(
         _ facts: GroupMergeFacts,
-        result: GroupMergeResult,
+        asked: GroupMergeAsk,
         deleteAfter: Bool,
         caller: String?
     ) async -> GroupMergeResult {
-        guard let project else { return result }
-        var result = result
+        guard let project else { return GroupMergeResult(workspace: facts.workspace.name) }
         let workspace = facts.workspace
-        let key = Self.key(workspace)
+        guard let done = asked.done else {
+            return await lostGroupMerge(facts, asked.lost ?? .outcomeUnknown, delete: deleteAfter ? asked.delete : nil)
+        }
+        if deleteAfter, !done.isMerged { forgetDelete(asked.delete) }
+        var facts = facts
+        if let read = done.facts, let group = facts.group ?? project.workspaceGroup(of: workspace) {
+            let title = facts.title
+            let way = facts.way
+            facts = groupMergeFacts(read, of: workspace, group: group)
+            facts.title = title
+            facts.way = way
+        }
+        var result = GroupMergeResult(
+            workspace: workspace.name,
+            projects: done.projects,
+            leftOut: done.leftOut,
+            refusal: done.refusal
+        )
+        // An agent's merge its own read refused tells only the agent, as before it ran.
+        if caller != nil, done.projects.isEmpty, done.refusal != nil { return result }
+        // Past the first phase the dialog's merge closes it: git ran.
+        if caller == nil, done.refusal == nil, case .groupMerge(let shown) = dialog, shown.workspace === workspace {
+            closeDialog()
+        }
         if result.isMerged {
-            for end in facts.projects {
-                let commit = result.projects.first { $0.project == end.name }?.commit
-                end.worktree.markMerged(tip: end.tip, commit: commit)
-            }
-            project.noteMergedInBacklog(
-                workspace,
-                commit: result.projects.lazy.compactMap(\.commit).first,
-                wholeGroup: true
-            )
-            mergedGroups[key] = facts.projects.map { "\($0.name) → \($0.into.branch)" }.joined(separator: ", ")
-            groupConflicts[key] = nil
-            await carryGroupRootAgentFiles(of: workspace)
-            var report = GroupFinishReport(
-                title: "Merged \(workspace.name)",
-                workspace: workspace.path,
-                projects: result.projects
-            )
-            if deleteAfter { await deleteAfterGroupMerge(workspace, caller: caller, result: &result, report: &report) }
-            notice = .groupFinished(report)
+            let delete = deleteAfter ? asked.delete : nil
+            await showMerged(facts, done: done, delete: delete, caller: caller, result: &result)
         } else if let conflicted = result.conflicted,
             case .conflicted(let files, let withUncommitted) = conflicted.state,
             let member = facts.projects.first(where: { $0.name == conflicted.project })
         {
-            var shown = ConflictFacts(
-                workspace: member.worktree,
-                branch: member.branch,
-                target: member.into.branch,
+            showConflict(
+                of: member,
                 files: files,
-                withUncommittedChanges: withUncommitted,
-                folder: member.into.folder
+                withUncommitted: withUncommitted,
+                in: facts,
+                result: result,
+                caller: caller
             )
-            shown.message = Self.mergeMessage(of: member, title: facts.title).text
-            shown.way = facts.way
-            shown.project = member.name
-            shown.group = workspace
-            shown.putBack = result.projects.filter { $0.state == .putBack }.map(\.project)
-            shown.notMerged = result.projects.filter { $0.state == .notReached }.map(\.project)
-            groupConflicts[key] = shown
-            if caller == nil { show(.conflict(shown)) }
-            if result.projects.contains(where: { if case .kept = $0.state { true } else { false } }) {
-                notice = .groupFinished(
-                    GroupFinishReport(
-                        title: "Merge stopped in \(member.name)",
-                        workspace: workspace.path,
-                        projects: result.projects,
-                        retry: .merge
-                    )
-                )
-            }
         } else {
-            let wentIn = result.projects.contains { $0.state == .putBack || Self.isKept($0.state) }
+            let wentIn = result.projects.contains { $0.state == .putBack || $0.isKept }
             notice = .groupFinished(
                 GroupFinishReport(
                     title: wentIn ? "Merge stopped, projects put back" : "Nothing merged",
@@ -730,9 +434,185 @@ extension ReviewStore {
         return result
     }
 
-    private static func isKept(_ state: GroupProjectEnd.State) -> Bool {
-        if case .kept = state { return true }
-        return false
+    /// Marks what went in, shows the carry of the root's synced files and the Delete after the merge, and tells it.
+    private func showMerged(
+        _ facts: GroupMergeFacts,
+        done: GroupMergeDone,
+        delete: UUID?,
+        caller: String?,
+        result: inout GroupMergeResult
+    ) async {
+        guard let project else { return }
+        let workspace = facts.workspace
+        let key = Self.key(workspace)
+        for end in facts.projects {
+            let commit = result.projects.first { $0.project == end.name }?.commit
+            end.worktree.markMerged(tip: end.tip, commit: commit)
+        }
+        project.noteMergedInBacklog(
+            workspace,
+            commit: result.projects.lazy.compactMap(\.commit).first,
+            wholeGroup: true
+        )
+        mergedGroups[key] = facts.projects.map { "\($0.name) → \($0.into.branch)" }.joined(separator: ", ")
+        groupConflicts[key] = nil
+        if let carried = done.carried {
+            project.showCarry(
+                carried.carry,
+                of: workspace.path,
+                name: workspace.name,
+                base: carried.base,
+                byUser: false
+            )
+        } else if let reason = done.notCarried {
+            project.notice = .failure(title: "Synced files of \(workspace.name) not carried", detail: reason)
+        }
+        var report = GroupFinishReport(
+            title: "Merged \(workspace.name)",
+            workspace: workspace.path,
+            projects: result.projects
+        )
+        if let delete, let group = facts.group ?? project.workspaceGroup(of: workspace) {
+            await takeGroupDelete(
+                done.deleted,
+                id: delete,
+                of: workspace,
+                group: group,
+                caller: caller,
+                result: &result,
+                report: &report
+            )
+        }
+        notice = .groupFinished(report)
+    }
+
+    /// Shows "Can't merge cleanly" for the project whose conflict stopped the merge, and the notice of what stayed in
+    /// when a project could not be put back.
+    private func showConflict(  // swiftlint:disable:this function_parameter_count
+        of member: GroupFinishProject,
+        files: [ConflictFile],
+        withUncommitted: Bool,
+        in facts: GroupMergeFacts,
+        result: GroupMergeResult,
+        caller: String?
+    ) {
+        let workspace = facts.workspace
+        var shown = ConflictFacts(
+            workspace: member.worktree,
+            branch: member.branch,
+            target: member.into.branch,
+            files: files,
+            withUncommittedChanges: withUncommitted,
+            folder: member.into.folder
+        )
+        shown.message = Self.mergeMessage(of: member, title: facts.title).text
+        shown.way = facts.way
+        shown.project = member.name
+        shown.group = workspace
+        shown.putBack = result.projects.filter { $0.state == .putBack }.map(\.project)
+        shown.notMerged = result.projects.filter { $0.state == .notReached }.map(\.project)
+        groupConflicts[Self.key(workspace)] = shown
+        if caller == nil { show(.conflict(shown)) }
+        if result.projects.contains(where: \.isKept) {
+            notice = .groupFinished(
+                GroupFinishReport(
+                    title: "Merge stopped in \(member.name)",
+                    workspace: workspace.path,
+                    projects: result.projects,
+                    retry: .merge
+                )
+            )
+        }
+    }
+
+    /// The merge commit's message of one project: `title` as its subject when an agent gave one.
+    private static func mergeMessage(of member: GroupFinishProject, title: String?) -> ChildMergeMessage {
+        guard let title else {
+            return ChildMergeMessage(branch: member.branch, target: member.into.branch, commits: member.commits)
+        }
+        return ChildMergeMessage(branch: member.branch, target: member.into.branch, subject: title)
+    }
+
+    /// Shows a merge this Mac's host did not answer: one whose outcome is unknown may have gone in, and its Delete
+    /// after it may have run; one that never reached the host merged nothing.
+    private func lostGroupMerge(_ facts: GroupMergeFacts, _ error: HostError, delete: UUID?) async -> GroupMergeResult {
+        let workspace = facts.workspace
+        var result = GroupMergeResult(workspace: workspace.name)
+        if let delete { _ = await failedInHost(delete, error, name: workspace.name) }
+        if error == .outcomeUnknown {
+            result.unknown = true
+            // The Delete's notice says the workspace may be deleted, which says more.
+            if delete == nil {
+                notice = .failure(
+                    title: "\(workspace.name) may be merged",
+                    detail: HostErrorText.sentence(.outcomeUnknown)
+                )
+            }
+        } else {
+            result.refusal = ProjectStore.message(of: error)
+            notice = .failure(title: "Merge failed", detail: ProjectStore.message(of: error))
+        }
+        if let project {
+            for store in Self.stores(of: facts, root: project) { await store.refreshGit() }
+        }
+        return result
+    }
+
+    /// Forgets the Delete `id` a merge asked for that did not go in: the host ran none.
+    private func forgetDelete(_ id: UUID) {
+        askedInHost.remove(id)
+        deletingInHost[id] = nil
+    }
+
+    /// Shows the Delete this Mac's host ran after a merge that went in whole: the removal with Undo, why the workspace
+    /// stays, or that the asking agent's own goes once its turn ends.
+    private func takeGroupDelete(  // swiftlint:disable:this function_parameter_count
+        _ deleted: GroupDeleteDone?,
+        id: UUID,
+        of workspace: WorkspaceModel,
+        group: WorkspaceGroup,
+        caller: String?,
+        result: inout GroupMergeResult,
+        report: inout GroupFinishReport
+    ) async {
+        guard let deleted else { return forgetDelete(id) }
+        let retired = answered(id)
+        switch deleted.outcome {
+        case .deferred:
+            if let caller {
+                // What the window knew at the ask: the host asks before the folders go once the turn is over.
+                deferredInHost[caller] = DeferredInHost(
+                    workspace: workspace,
+                    tabs: Set(project?.tabs(for: workspace).map(\.id) ?? []),
+                    target: "",
+                    group: group,
+                    merged: true
+                )
+            }
+            result.deletesAfterTurn = true
+        case .kept(let refusal):
+            if let retired, let app = project?.app {
+                await app.restoreRetiredTabs(batch: retired.batch, in: retired.folders)
+            }
+            result.kept = refusal.reason
+            report.kept = refusal.reason
+        case .removed(let removal):
+            notice = nil
+            await show(removal, of: workspace, group: group, retired: retired?.folders)
+            var undo: DeleteUndo?
+            var kept: String?
+            switch notice {
+            case .deleted(_, _, _, _, let shown)?: undo = shown
+            case .failure(_, let detail)?: kept = detail
+            default: kept = isCurrent(workspace) ? "It stayed." : nil
+            }
+            notice = nil
+            result.deleted = undo != nil || !isCurrent(workspace)
+            result.kept = kept
+            report.deleted = result.deleted
+            report.kept = kept
+            report.undo = undo
+        }
     }
 
     /// The root's store and every project's store of `facts`, each once.
@@ -742,84 +622,6 @@ extension ReviewStore {
             stores.append(member.store)
         }
         return stores
-    }
-
-    /// Carries the agent files of the workspace `workspace` of several repositories back into its root once
-    /// its projects merged.
-    ///
-    /// The root without git keeps them as copies in the folder, which no merge of git's carries; a root that
-    /// is a repository has its own worktree there, carried as any.
-    func carryGroupRootAgentFiles(of workspace: WorkspaceModel) async {
-        guard let project else { return }
-        let dotGit = workspace.path.appending(path: ".git", directoryHint: .notDirectory)
-        // A folder git holds carries with its own worktree; unknown without a connection, so nothing goes.
-        guard (try? await project.services.files.kind(of: dotGit)) == .some(nil),
-            await project.services.agentFiles.record(of: workspace.path) != nil
-        else { return }
-        // Re-check after await: the workspace may have been deleted meanwhile.
-        guard isCurrent(workspace) else { return }
-        await project.carryAgentFiles(of: workspace, .toBase, byUser: false)
-    }
-
-    /// The Delete asked for with a merge that went in: now, or for the caller's own once its turn ends, as
-    /// deleting it now would end the call.
-    private func deleteAfterGroupMerge(
-        _ workspace: WorkspaceModel,
-        caller: String?,
-        result: inout GroupMergeResult,
-        report: inout GroupFinishReport
-    ) async {
-        if let caller, isOwn(workspace, caller: caller) {
-            // This Mac's host checks it now and again once the turn is over, then deletes it.
-            switch await deferGroupInHost(workspace, caller: caller) {
-            case .deferred:
-                result.deletesAfterTurn = true
-            case .refused(let reason):
-                result.kept = reason
-                report.kept = reason
-            case .unknown:
-                // The host may delete it at the end of the turn: the notice of the Delete says it may be deleted.
-                result.kept = HostErrorText.sentence(.outcomeUnknown)
-                report.kept = result.kept
-            }
-            return
-        }
-        let deleted = await deleteGroupAfterMerge(workspace)
-        result.deleted = deleted.undo != nil || !isCurrent(workspace)
-        result.kept = deleted.kept
-        report.deleted = result.deleted
-        report.kept = deleted.kept
-        report.undo = deleted.undo
-    }
-
-    /// Deletes a merged workspace of several repositories when nothing would be lost and no one asks.
-    ///
-    /// - Returns: The Undo of the Delete when it went, why the workspace stayed otherwise.
-    private func deleteGroupAfterMerge(_ workspace: WorkspaceModel) async -> (undo: DeleteUndo?, kept: String?) {
-        let facts: GroupDeleteFacts
-        do {
-            guard let read = try await groupDeleteFacts(of: workspace) else { return (nil, nil) }
-            facts = read
-        } catch {
-            return (nil, ProjectStore.message(of: error))
-        }
-        switch facts.outcome(for: facts.defaultChoice) {
-        case .ready: break
-        case .blocked(let reason): return (nil, reason)
-        case .needsConfirmation:
-            return (nil, "It holds work Delete would ask about. Delete it from Review.")
-        }
-        await runGroupDelete(facts, choice: facts.defaultChoice)
-        switch notice {
-        case .deleted(_, _, _, _, let undo)?:
-            notice = nil
-            return (undo, nil)
-        case .failure(_, let detail)?:
-            notice = nil
-            return (nil, detail)
-        default:
-            return (nil, isCurrent(workspace) ? "It stayed." : nil)
-        }
     }
 
     // MARK: - Conflicts by project
@@ -910,12 +712,12 @@ extension ReviewStore {
 
     // MARK: - Agent
 
-    /// Merges the workspace `workspace` of several repositories for an agent's `merge_workspace`, as Merge
-    /// in Review does: every project with commits into its own target, a child's into its parent's projects,
-    /// all of them or none.
+    /// Merges the workspace `workspace` of several repositories for an agent's `merge_workspace` in this Mac's host, as
+    /// Merge in Review does: every project with commits into its own target, a child's into its parent's projects, all
+    /// of them or none.
     ///
-    /// No dialog opens: the notices say what happened. A workspace with a working agent other than the
-    /// caller, or a dialog of Review open on it, is not merged.
+    /// No dialog opens: the notices say what happened. A workspace with a working agent other than the caller, or a
+    /// dialog of Review open on it, is not merged.
     ///
     /// - Parameters:
     ///   - workspace: The workspace's row in the folder's project.
@@ -930,7 +732,7 @@ extension ReviewStore {
         caller: String
     ) async -> GroupMergeResult {
         var refused = GroupMergeResult(workspace: project?.toolName(of: workspace) ?? workspace.name)
-        guard isGroup(workspace) else {
+        guard isGroup(workspace), let group = project?.workspaceGroup(of: workspace) else {
             refused.refusal = "\(workspace.name) is not a workspace of several projects."
             return refused
         }
@@ -938,34 +740,22 @@ extension ReviewStore {
             refused.refusal = refusal
             return refused
         }
-        var facts: GroupMergeFacts
-        do {
-            guard let read = try await groupMergeFacts(of: workspace) else { return refused }
-            facts = read
-        } catch {
-            refused.refusal = ProjectStore.message(of: error)
-            return refused
-        }
-        if let refusal = facts.refusal {
-            refused.refusal = refusal
-            refused.leftOut = facts.leftOut
-            return refused
-        }
-        // Re-check after await: a dialog, an agent or another run of Review may have started meanwhile.
-        guard isCurrent(workspace) else {
-            refused.refusal = "\(workspace.name) is gone."
-            return refused
-        }
-        if let refusal = agentGroupMergeRefusal(of: workspace, caller: caller) {
-            refused.refusal = refusal
-            return refused
-        }
+        // This Mac's host reads the projects and checks them all again before git.
+        var facts = GroupMergeFacts(
+            workspace: workspace,
+            branch: group.branch,
+            projects: [],
+            leftOut: [],
+            refusal: nil,
+            unsentNotes: 0
+        )
+        facts.group = group
         facts.title = title
-        guard let result = await mergeGroupClaimed(facts, asker: .agent(caller: caller)) else {
+        guard let asked = await mergeGroupClaimed(facts, deleteAfter: deleteAfter, asker: .agent(caller: caller)) else {
             refused.refusal = "It is being merged or removed right now. Try again when that is done."
             return refused
         }
-        var answered = await finishGroupMerge(facts, result: result, deleteAfter: deleteAfter, caller: caller)
+        var answered = await finishGroupMerge(facts, asked: asked, deleteAfter: deleteAfter, caller: caller)
         answered.workspace = refused.workspace
         // An agent's workspace goes once merged and idle (``ProjectStore/scheduleMergeChecks(after:)``).
         answered.deletesByItself =
@@ -1005,15 +795,4 @@ package struct StoppedProject {
     /// The project's worktree in the workspace.
     package var worktree: WorkspaceModel
     package var operation: GitOperation
-}
-
-/// How the second phase ended for one project.
-private enum GroupStep {
-    case merged(GroupMerged)
-    /// It stopped there, as told.
-    case failed(GroupProjectEnd)
-
-    static func failed(_ project: GroupFinishProject, _ state: GroupProjectEnd.State) -> GroupStep {
-        .failed(GroupProjectEnd(project: project.name, target: project.into.branch, state: state))
-    }
 }

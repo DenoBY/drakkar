@@ -112,14 +112,32 @@ struct WorkspaceMerger: Sendable {
     func agentLinkRefusal(merging revision: String, into target: String, request: MergeRequest) async throws
         -> MergeRefusal?
     {
+        try await agentLinkRefusal(
+            merging: revision,
+            into: target,
+            project: request.project,
+            preferences: request.told.preferences,
+            in: request.workspace
+        )
+    }
+
+    /// Refuses a merge of `revision` that adds a symbolic link at a synced root `target` does not have, as for the
+    /// project at `project` whose settings say what is synced, read in its worktree `folder`.
+    func agentLinkRefusal(
+        merging revision: String,
+        into target: String,
+        project: URL,
+        preferences: ProjectPreferences,
+        in folder: URL
+    ) async throws -> MergeRefusal? {
         let agents = deleter.agents
         var roots = agents.presets.map(\.path)
-        let files = await deleter.settings.files(of: request.project, copyListFiles: agents.copyListFiles)
-        let sync = ProjectWorkspaceSettings.read(files, preferences: request.told.preferences, agents: agents).sync
+        let files = await deleter.settings.files(of: project, copyListFiles: agents.copyListFiles)
+        let sync = ProjectWorkspaceSettings.read(files, preferences: preferences, agents: agents).sync
         roots += sync.filter { !roots.contains($0) }
-        let added = try await git.symbolicLinks(roots, at: revision, in: request.workspace)
+        let added = try await git.symbolicLinks(roots, at: revision, in: folder)
         guard !added.isEmpty else { return nil }
-        let kept = try await git.symbolicLinks(roots, at: target, in: request.workspace)
+        let kept = try await git.symbolicLinks(roots, at: target, in: folder)
         return roots.first { added.contains($0) && !kept.contains($0) }.map {
             .addsAgentFileLink(path: $0, target: target)
         }

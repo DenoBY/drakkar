@@ -50,7 +50,8 @@ struct WorkspaceService: CallService {
             .removeCopiedDrakkarFolder:
             return try await script(request)
         case .remove, .restore, .purge, .trashed, .keepTrashed, .sweepTrash, .deleteAfterTurn, .delete, .deleteFacts,
-            .groupDeleteFacts, .groupDelete, .deleteRetired, .dialogs, .mergeFacts, .merge, .mergeStop:
+            .groupDeleteFacts, .groupDelete, .deleteRetired, .dialogs, .mergeFacts, .merge, .mergeStop,
+            .groupMergeFacts, .groupMerge:
             return try await delete(request, call: call)
         case .provideRootFiles, .linkRootFiles, .refusedRootCopies, .unlinkRootFiles, .rootLinks, .groupFolderEntries,
             .unchangedRootCopies, .removeOwnRootCopies, .removeGroupFolderIfEmpty, .groupCopyProjects,
@@ -81,7 +82,7 @@ struct WorkspaceService: CallService {
             return .value(try await deletes.engine().groupDeleteFacts(asked))
         case .groupDelete(let params):
             return .value(try await deletes.engine().groupDelete(params, origin: call.origin))
-        case .mergeFacts, .merge, .mergeStop:
+        case .mergeFacts, .merge, .mergeStop, .groupMergeFacts, .groupMerge:
             return try await merge(request, call: call)
         case .deleteRetired, .dialogs:
             // The engine answers them itself as their frames come (``HostEngine/answersDeleteWord(_:_:_:of:on:)``).
@@ -108,6 +109,10 @@ struct WorkspaceService: CallService {
         case .mergeStop(let id):
             try deletes.engine().mergeStops.stop(id)
             return .value(Empty())
+        case .groupMergeFacts(let asked):
+            return .value(try await deletes.engine().groupMergeFacts(asked))
+        case .groupMerge(let params):
+            return .value(try await deletes.engine().groupMerge(params, origin: call.origin))
         default:
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the Merge")
         }
@@ -428,7 +433,7 @@ struct WorkspaceService: CallService {
             .visibleToGit, .create, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript,
             .holdsCopiedDrakkarFolder, .removeCopiedDrakkarFolder, .runsLoad, .runsChange, .groupsLoad, .groupsChange,
             .remove, .deleteAfterTurn, .delete, .deleteFacts, .groupDeleteFacts, .groupDelete, .deleteRetired, .dialogs,
-            .mergeFacts, .merge, .mergeStop,
+            .mergeFacts, .merge, .mergeStop, .groupMergeFacts, .groupMerge,
             .restore, .purge,
             .trashed, .keepTrashed, .sweepTrash, .unlinkRootFiles,
             .rootLinks, .provideRootFiles, .linkRootFiles, .refusedRootCopies, .groupFolderEntries,
