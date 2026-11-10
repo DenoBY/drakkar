@@ -593,36 +593,6 @@ package struct ConflictFacts {
     package var notMerged: [String] = []
 }
 
-/// The agent-file edits a Delete loses with one worktree, not carried to its base: git holds none of
-/// them, so they go with its folder.
-package struct LostAgentFiles: Hashable {
-    /// The worktree that holds them.
-    package var worktree: URL
-    /// Its name, as the rows name it: `agent-7c02`, `ws-4`.
-    package var name: String
-    /// True for the worktree the user deletes, which the row does not name.
-    package var isTarget: Bool
-    /// The edits, never none.
-    package var edits: AgentFileEdits
-    /// The name of the checkout they were not carried to: `main`, `ws-4`.
-    package var base: String
-
-    /// The row's words for these edits, before their paths.
-    ///
-    /// `2 synced files not carried to main`, `2 synced files in agent-7c02 not carried to ws-4`,
-    /// `Synced files could not be read`, `Synced files in agent-7c02 could not be read`.
-    package var summary: String {
-        let place = isTarget ? "" : " in \(name)"
-        guard let count = edits.count else { return "Synced files\(place) could not be read" }
-        return ReviewNaming.plural(count, "synced file", "synced files") + "\(place) not carried to \(base)"
-    }
-
-    /// The edited files' paths; empty when they could not be read.
-    package var paths: [String] {
-        if case .files(let paths) = edits { paths } else { [] }
-    }
-}
-
 /// What the Delete workspace dialog shows.
 package struct DeleteFacts {
     package var workspace: WorkspaceModel
@@ -703,12 +673,7 @@ package struct DeleteFacts {
     /// Returns `choice` agreeing to lose the workspace's own uncommitted files when the worktrees inside
     /// it lose nothing: the Merge dialog and the first Delete dialog list those files and nothing else.
     func confirmingOwnWork(_ choice: RemovalChoice) -> RemovalChoice {
-        guard case .needsConfirmation(let summary) = outcome(for: choice) else { return choice }
-        var confirmed = choice
-        confirmed.confirmedLosingWork = summary.entries.allSatisfy { entry in
-            entry.isTarget || (entry.uncommittedFiles == 0 && entry.lostCommits == 0)
-        }
-        return confirmed
+        snapshot.confirmingOwnWork(choice)
     }
 }
 

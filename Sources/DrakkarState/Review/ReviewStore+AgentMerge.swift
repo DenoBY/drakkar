@@ -211,40 +211,30 @@ extension ReviewStore {
     /// Why `merge_workspace` or `delete_workspace` leaves `workspace` alone while its agents are busy with
     /// `statuses`.
     static func busyRefusal(of workspace: WorkspaceModel, statuses: [AgentStatus]) -> String {
-        let tasks = statuses.compactMap(\.onlyBackgroundTasks)
-        if !tasks.isEmpty, tasks.count == statuses.count {
-            return "\(workspace.name)'s agent still runs \(backgroundPhrase(tasks.reduce(BackgroundTaskCounts(), +)))."
-        }
-        guard statuses.allSatisfy(\.waitsOnlyForWorkspaces) else {
-            return "\(workspace.name)'s agent is still working."
-        }
-        // Each child holds one agent only, so the agents' counts add up to the workspaces they wait for.
-        let workspaces = statuses.reduce(0) { sum, status in
-            guard case .waiting(_, _, let count) = status else { return sum }
-            return sum + count
-        }
-        let count = workspaces == 1 ? "1 workspace" : "\(workspaces) workspaces"
-        return "\(workspace.name)'s agent is waiting for \(count)."
-    }
-
-    /// `a background shell`, `2 background shells`, or `3 background tasks` for tasks of several kinds.
-    private static func backgroundPhrase(_ tasks: BackgroundTaskCounts) -> String {
-        let kinds = tasks.kinds
-        let noun = kinds.count == 1 ? kinds[0].noun : BackgroundTaskKind.other.noun
-        return tasks.total == 1 ? "a background \(noun)" : "\(tasks.total) background \(noun)s"
+        AgentStatus.busyRefusal(of: workspace.name, statuses: statuses)
     }
 
     /// The Review dialog open about `workspace`, `Merge`, `Conflicts` or `Delete`; `nil` when none is.
     ///
     /// A merge under it would leave the dialog showing what is no longer so.
     func openDialogName(of workspace: WorkspaceModel) -> String? {
+        openDialog.flatMap { $0.workspace === workspace ? $0.name : nil }
+    }
+
+    /// The workspace the open Review dialog is about, with the dialog's name; `nil` without one.
+    var openDialog: (workspace: WorkspaceModel, name: String)? {
+        dialog.flatMap(Self.subject)
+    }
+
+    /// The workspace `dialog` is about, with its name: `Merge`, `Conflicts`, `Delete`; `nil` for one about none.
+    static func subject(of dialog: ReviewDialog) -> (workspace: WorkspaceModel, name: String)? {
         switch dialog {
-        case .merge(let facts) where facts.workspace === workspace: "Merge"
-        case .conflict(let facts) where facts.workspace === workspace: "Merge"
-        case .conflicts(let facts) where facts.workspace === workspace: "Conflicts"
-        case .delete(let facts) where facts.workspace === workspace: "Delete"
-        case .groupMerge(let facts) where facts.workspace === workspace: "Merge"
-        case .groupPullRequest(let facts) where facts.workspace === workspace: "Create pull requests"
+        case .merge(let facts): (facts.workspace, "Merge")
+        case .conflict(let facts): (facts.workspace, "Merge")
+        case .conflicts(let facts): (facts.workspace, "Conflicts")
+        case .delete(let facts): (facts.workspace, "Delete")
+        case .groupMerge(let facts): (facts.workspace, "Merge")
+        case .groupPullRequest(let facts): (facts.workspace, "Create pull requests")
         default: nil
         }
     }
@@ -561,7 +551,7 @@ extension ReviewStore {
         else { return }
         notice = .failure(
             title: Self.keptTitle(waiting.workspace.name, merged: waiting.merged),
-            detail: "Its \(AgentKind.defaultAgent.name)'s turn ended without finishing. Delete it from Review."
+            detail: RemovalSnapshot.turnEndedUnfinished(agent: .defaultAgent)
         )
     }
 

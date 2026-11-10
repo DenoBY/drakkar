@@ -442,7 +442,7 @@ extension ReviewStore {
     /// The title of the notice when a Delete an agent asked for keeps the workspace: after its merge, or
     /// a Delete by itself.
     static func keptTitle(_ name: String, merged: Bool) -> String {
-        merged ? "Merged; \(name) kept" : "\(name) not deleted"
+        RemovalSnapshot.keptTitle(name, merged: merged)
     }
 
     /// True when an agent pane of the tabs in the folders `keys` works or waits.

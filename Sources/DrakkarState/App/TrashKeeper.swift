@@ -1,5 +1,6 @@
 import DrakkarCore
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import os
@@ -41,6 +42,8 @@ final class TrashKeeper {
     /// When this run started: the sweep purges entries left from before at once.
     private let launched: Date
     private var batches: [UUID: Batch] = [:]
+    /// What Deletes this Mac's host ran put in the trash, which the host purges: kept here only to be known.
+    private var elsewhere: [UUID: [TrashedWorktree]] = [:]
     /// The record files of entries whose failed teardown runs again or which are erased anyway.
     private var retrying: Set<URL> = []
     private var sweeper: Task<Void, Never>?
@@ -81,25 +84,39 @@ final class TrashKeeper {
 
     /// Returns true while what `batch` put in the trash is kept, its Undo running or not.
     func keeps(_ batch: UUID) -> Bool {
-        batches[batch] != nil
+        batches[batch] != nil || elsewhere[batch] != nil
     }
 
     /// Returns true while a Delete of the workspace at the normalized `path` is kept here, its Undo running or not.
     func keepsWorkspace(at path: String) -> Bool {
-        batches.values.contains { kept in
-            kept.group.map { PathKey.normalized($0.folder) == path } == true
-                || kept.records.contains { record in
-                    PathKey.normalized(URL(filePath: record.originalPath, directoryHint: .isDirectory)) == path
-                }
+        let held = { (record: TrashedWorktree) in
+            PathKey.normalized(URL(filePath: record.originalPath, directoryHint: .isDirectory)) == path
         }
+        return batches.values.contains { kept in
+            kept.group.map { PathKey.normalized($0.folder) == path } == true || kept.records.contains(where: held)
+        } || elsewhere.values.joined().contains(where: held)
     }
 
     /// Returns true when the worktree that was at `path` is in the trash with Undo still offered.
     func offersUndo(of path: URL) -> Bool {
         let key = PathKey.normalized(path)
-        return batches.values.contains { batch in
-            batch.records.contains { PathKey.normalized(URL(filePath: $0.originalPath)) == key }
+        return (batches.values.flatMap(\.records) + elsewhere.values.joined()).contains {
+            PathKey.normalized(URL(filePath: $0.originalPath)) == key
         }
+    }
+
+    /// Knows what a Delete this Mac's host ran put in the trash, until the host tells it purged it (``took(_:)``).
+    func keepElsewhere(_ records: [TrashedWorktree], batch: UUID) {
+        guard !records.isEmpty else { return }
+        elsewhere[batch, default: []] += records
+    }
+
+    /// Takes what a purge of this Mac's host's trash did, as a purge of its own.
+    func took(_ purge: TrashPurge) {
+        for batch in purge.batches { elsewhere[batch] = nil }
+        note(purge.result)
+        onPurge?(purge.result)
+        for batch in purge.batches { onBatchGone?(batch) }
     }
 
     /// Starts the Undo of a batch: returns it, kept busy until ``finishUndo(_:)``; `nil` when it is purged or
@@ -177,7 +194,7 @@ final class TrashKeeper {
         // Re-check after await: a Delete may have started an Undo window meanwhile.
         let undo = TimeInterval(Self.undoWindow.components.seconds)
         let due = records.filter { record in
-            batches[record.batch] == nil && !retrying.contains(record.recordFile)
+            batches[record.batch] == nil && elsewhere[record.batch] == nil && !retrying.contains(record.recordFile)
                 && record.isSweepable(now: now, launched: launched, undo: undo, maxAge: Self.maxAge)
         }
         guard !due.isEmpty else { return }

@@ -20,6 +20,7 @@ final class AgentPlacements {
         case start(AgentStartParams, CheckedContinuation<TerminalLaunch, any Error>)
         case childSetup(AgentChildSetupParams)
         case flowRules(AgentFlowRulesParams)
+        case dialogs([String: String])
     }
 
     /// The Always rules of a project's flow for the sessions of one agent.
@@ -36,6 +37,8 @@ final class AgentPlacements {
     private var untoldSetups: Set<String> = []
     /// The Always rules the host was told of; `nil` for a flow without any.
     private var toldRules: [RulesKey: String?] = [:]
+    /// The workspaces the Review dialogs are open about that the host was told of, `nil` before the first telling.
+    private var toldDialogs: [String: String]?
     /// What the window last gave to tell: a call the host did not take is told again from it.
     private var latest = Latest()
     /// The next telling again of what the host did not take, while one waits.
@@ -75,6 +78,7 @@ final class AgentPlacements {
                     case .turn(let told): _ = try await client.call(.agentTurn, told)
                     case .childSetup(let told): _ = try await client.call(.agentChildSetup, told)
                     case .flowRules(let told): _ = try await client.call(.agentFlowRules, told)
+                    case .dialogs(let told): try await HostWorkspaceDeletes(client: client).tell(dialogs: told)
                     case .start: break
                     }
                 } catch {
@@ -158,6 +162,14 @@ final class AgentPlacements {
         toldRules = rules
     }
 
+    /// Tells the host the workspaces the Review dialogs are open about, by normalized path with the dialog's name, when
+    /// they changed since: a Delete it runs at an agent's end of turn keeps such a workspace.
+    func tell(dialogs: [String: String]) {
+        guard toldDialogs != dialogs else { return }
+        toldDialogs = dialogs
+        calls.yield(.dialogs(dialogs))
+    }
+
     /// Forgets what `call` told, which the host did not take: a placement goes out again with the next update, a setup
     /// or the rules after ``retryDelay``, from what the window last gave, unless an update told them before.
     private func untell(_ call: Call) {
@@ -169,6 +181,9 @@ final class AgentPlacements {
             toldSetups[params.workspace] = nil
             untoldSetups.insert(params.workspace)
         case .flowRules(let params): toldRules[RulesKey(project: params.project, agent: params.agent)] = nil
+        case .dialogs:
+            toldDialogs = nil
+            return
         case .forget, .turn, .start: return
         }
         guard retry == nil else { return }

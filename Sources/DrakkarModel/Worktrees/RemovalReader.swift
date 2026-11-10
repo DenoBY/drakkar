@@ -57,8 +57,12 @@ package struct RemovalReader: Sendable {
 
     /// Reads the worktrees a removal of the worktree at `path` takes, the repository laid out as `layout`.
     ///
-    /// - Parameter mergedTip: A tip of the target's branch known to be in the branch it was merged into, such as the
-    ///   one a squash took; at that tip the branch loses nothing.
+    /// - Parameters:
+    ///   - path: The worktree the user or the agent deletes.
+    ///   - layout: Where the project's workspaces live.
+    ///   - mergedTip: A tip of the target's branch known to be in the branch it was merged into, such as the one a
+    ///     squash took; at that tip the branch loses nothing.
+    /// - Returns: The target and every worktree removed with it, with what removing each costs.
     /// - Throws: ``RemovalReadError`` when git does not list the worktree, the plan cannot name what goes with it or
     ///   the machine cannot tell what runs there; git's error.
     package func snapshot(of path: URL, layout: WorktreeLayout, mergedTip: String?) async throws -> RemovalSnapshot {

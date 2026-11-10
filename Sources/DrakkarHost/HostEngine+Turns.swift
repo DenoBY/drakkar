@@ -73,9 +73,14 @@ extension HostEngine {
         let now = turnTimings.now()
         guard var change = turns.read(event, now: now) else { return }
         // Done just now: in error or at the usage limit instead when its workspaces brought one in this turn.
-        if wasBusy, let ended = turns.endTurn(of: agentID, now: now) { change.after = ended }
+        var outcome = TurnOutcome.goesOn
+        if wasBusy, let ended = turns.endTurn(of: agentID, now: now) {
+            change.after = ended.turn
+            outcome = ended.outcome
+        }
         startWaits(of: agentID, change, startsSession: event.startsSession)
         if Self.changesCount(from: change.before, to: change.after) { scheduleCount() }
+        follow(change.after.deferredDeleteStep(after: event, outcome: outcome), ofDeferredDeleteOf: agentID)
     }
 
     /// True when a change of a turn from `before` to `after` changes what a count of the workspaces that hold their
@@ -132,13 +137,22 @@ extension HostEngine {
         }
         guard var change = taken else { return false }
         // A wait for the agent's background work that ends its turn ends it as its Stop would, as the window's does.
+        var step = DeferredDeleteStep.after(change.hold)
         if Self.endsTurn(fact, wasWaiting: wasWaiting), let ended = turns.endTurn(of: agentID, now: now) {
-            change.after = ended
+            change.after = ended.turn
+            step = ended.turn.deferredDeleteStep(afterWait: fact, outcome: ended.outcome)
         }
-        startWaits(of: agentID, change, startsSession: false)
+        startWaits(of: agentID, (change.before, change.after), startsSession: false)
         // A launch makes its pane an agent pane, which the count reads too.
         let launch = if case .launched = fact { true } else { false }
         if launch || Self.changesCount(from: change.before, to: change.after) { scheduleCount() }
+        follow(step, ofDeferredDeleteOf: agentID)
+        // Its process ended or started again: a Delete waiting for the end of its turn waits no more.
+        switch fact {
+        case .exited, .launched: dropDeferredDelete(of: agentID, tells: true)
+        case .retired: dropDeferredDelete(of: agentID, tells: false)
+        default: break
+        }
         return true
     }
 

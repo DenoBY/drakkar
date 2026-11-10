@@ -78,6 +78,14 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
         trash: TrashRequest?,
         projects: [String]?
     )
+    /// An agent's Delete of its own workspace, which runs once the agent's turn is over; the answer is a
+    /// ``DeleteAnswer``.
+    case delete(request: WorkspaceDeleteRequest)
+    /// What the client did when the host asked before a Delete it runs (``DeleteRetiring``); the answer is `Empty`.
+    case deleteRetired(params: DeleteRetiredParams)
+    /// The workspaces the client's Review dialogs are open about, in place of those it told before; the answer is
+    /// `Empty`.
+    case dialogs(params: WorkspaceDialogsParams)
     /// Moves trashed worktrees back; the answer is the ``RestoreFailure`` list on a stream.
     case restore(trashed: [TrashedWorktree])
     /// Erases trashed worktrees for good; the answer is a stream of ``PurgeLine``. `id` names the job, as for a
@@ -185,6 +193,9 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
         case .holdsCopiedDrakkarFolder: "workspace.drakkarFolder.isCopied"
         case .removeCopiedDrakkarFolder: "workspace.drakkarFolder.removeCopied"
         case .remove: "workspace.remove"
+        case .delete: "workspace.delete"
+        case .deleteRetired: "workspace.delete.retired"
+        case .dialogs: "workspace.dialogs"
         case .restore: "workspace.trash.restore"
         case .purge: "workspace.trash.purge"
         case .trashed: "workspace.trash.list"
@@ -227,7 +238,7 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
             .provideRootFiles,
             .linkRootFiles, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .removeCopiedDrakkarFolder,
             .runsChange, .groupsChange,
-            .remove, .restore, .purge, .unlinkRootFiles, .removeOwnRootCopies, .removeGroupFolderIfEmpty,
+            .remove, .delete, .restore, .purge, .unlinkRootFiles, .removeOwnRootCopies, .removeGroupFolderIfEmpty,
             .removeGroupCopyFolderIfOnlyLinks, .agentFilesCheck, .agentFilesCarry, .agentFilesResolve, .agentFilesJoin,
             .agentFilesResolveForMerge, .forgetEntry, .stopProcesses:
             true
@@ -236,7 +247,8 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
             .holdsCopiedDrakkarFolder, .runsLoad, .groupsLoad, .trashed, .rootLinks, .groupFolderEntries,
             .unchangedRootCopies,
             .groupCopyProjects, .agentFilesRecord, .agentFilesSummary, .agentFilesCopyChanges, .agentFilesVersions,
-            .refusedRootCopies, .inventory, .list, .unfollow, .busy, .runningProcesses, .markedProcesses:
+            .refusedRootCopies, .inventory, .list, .unfollow, .busy, .runningProcesses, .markedProcesses,
+            .deleteRetired, .dialogs:
             false
         }
     }

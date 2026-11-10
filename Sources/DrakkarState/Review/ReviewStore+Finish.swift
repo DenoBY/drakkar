@@ -956,12 +956,8 @@ extension ReviewStore {
         let own = removal.ownLostAgentFiles
         guard !own.isEmpty else { return nil }
         let workspace = removal.workspace
-        let lost = own.map { lost in
-            lost.summary + (lost.paths.isEmpty ? "" : ": " + lost.paths.joined(separator: ", ")) + "."
-        }
-        // Its own edits first; else those of the first copy inside that holds some.
-        let shown = own.first(where: \.isTarget) ?? own.first
-        let detail = lost.joined(separator: " ")
+        let shown = LostAgentFiles.shown(own)
+        let detail = LostAgentFiles.keepReason(own)
         // Its own notice, with Open in Review: `keep` would replace it with a plain failure.
         notice = .keptAgentFiles(
             title: Self.keptTitle(workspace.name, merged: merged),
@@ -1041,17 +1037,15 @@ extension ReviewStore {
         unmerged: Int,
         target: String
     ) -> String? {
-        let added = Set(now.uncommitted).subtracting(uncommitted)
-        if !added.isEmpty {
-            return "New uncommitted files: " + added.sorted().joined(separator: ", ")
-        }
-        if let tip, now.status.head != tip {
-            return "The branch got new commits."
-        }
-        if now.commits.count > unmerged {
-            return ReviewNaming.plural(now.commits.count, "commit is", "commits are") + " not in \(target)."
-        }
-        return nil
+        RemovalSnapshot.change(
+            tip: tip,
+            uncommitted: uncommitted,
+            nowUncommitted: now.uncommitted,
+            nowHead: now.status.head,
+            nowCommits: now.commits.count,
+            unmerged: unmerged,
+            target: target
+        )
     }
 
     /// Remembers the branch tip that went in and the target's commit that holds it, so the row says

@@ -69,6 +69,12 @@ package actor HostEngine {
     /// The work of the workspaces the machine's agents created: what holds each agent, and their reports.
     var work = WorkspaceWork()
     var workWaits = WorkspaceWorkWaits()
+    /// Checks and runs the Deletes the machine's agents ask for of their own workspaces.
+    let deleter: WorkspaceDeleter
+    /// The Deletes waiting for the end of their agents' turns, and what clients told of them.
+    var deletes = EngineDeletes()
+    /// The last runs of the projects' setup and teardown.
+    let runLog: WorkspaceRunFile
     /// How long the engine waits, and how often it checks, for the agents' turns.
     let turnTimings: AgentTurnTimings
     /// Tells which background shells of an agent serve, `nil` on a machine that cannot.
@@ -209,6 +215,22 @@ package actor HostEngine {
         let (toldTurns, turnTold) = AsyncStream.makeStream(of: ToldTurnFact.self)
         let (toldWork, workTold) = AsyncStream.makeStream(of: ToldWork.self)
         let workSource = WorkspaceWorkSource()
+        let deleteSource = WorkspaceDeleteSource()
+        let runLog = WorkspaceRunFile(folder: storage.folder, log: platform.log)
+        self.runLog = runLog
+        let workspaceSettings = WorkspaceSettingsDisk(log: platform.log, git: git)
+        let agentFiles = AgentFilesSync(platform: platform, agents: agents)
+        let processes = MachineProcesses(table: platform.processTable, probes: probes)
+        deleter = WorkspaceDeleter(
+            git: git,
+            inventory: inventory,
+            processes: processes,
+            maker: maker,
+            agentFiles: agentFiles,
+            settings: workspaceSettings,
+            agents: agents,
+            trash: EngineTrash(maker: maker) { purge in await (try? deleteSource.engine())?.trashPurged(purge) }
+        )
         var services: [any CallService] = [
             GitService(git: git),
             FilesService(files: files, watcher: platform.watcher, watches: Watches()),
@@ -249,16 +271,17 @@ package actor HostEngine {
                 )
             ),
             WorkspaceService(
-                settings: WorkspaceSettingsDisk(log: platform.log, git: git),
+                settings: workspaceSettings,
                 groups: groups,
                 maker: maker,
-                agentFiles: AgentFilesSync(platform: platform, agents: agents),
-                runLog: WorkspaceRunFile(folder: storage.folder, log: platform.log),
+                agentFiles: agentFiles,
+                runLog: runLog,
                 inventory: inventory,
                 lists: lists,
                 scopes: scopes,
-                processes: MachineProcesses(table: platform.processTable, probes: probes),
-                work: workSource
+                processes: processes,
+                work: workSource,
+                deletes: deleteSource
             ),
             MoveService(mover: mover),
         ]
@@ -292,6 +315,7 @@ package actor HostEngine {
         }
         followWork(told: toldWork, creations: creationNews)
         workSource.follow { [weak self] project in await self?.workStatus(ofProject: project) ?? [] }
+        deleteSource.follow { [weak self] in self }
     }
 
     deinit {
@@ -904,6 +928,11 @@ package actor HostEngine {
         }
     }
 
+    /// The connections of the clients subscribed to `topic` now.
+    func subscribers(of topic: EventTopic) -> Set<String> {
+        Set(clients.values.filter { $0.topics.contains(topic) }.map(\.origin))
+    }
+
     /// Adds an event to the journal and sends it to every client subscribed to its topic.
     func publish(_ topic: EventTopic, key: String, kind: String, payload: JSONValue = .null) {
         let event = journal.append(topic: topic, key: key, kind: kind, payload: payload, at: Timestamp(Date()))
@@ -1006,6 +1035,8 @@ package actor HostEngine {
         guard let client = clients.removeValue(forKey: key) else { return }
         // The lists it followed are followed no more for it.
         await lists.clientGone(client.origin)
+        // Its dialogs are gone, and a Delete waits for its answer no more.
+        deleteClientGone(client.origin)
         for task in client.running.values {
             task.cancel()
         }

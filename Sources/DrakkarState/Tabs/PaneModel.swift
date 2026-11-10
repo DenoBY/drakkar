@@ -475,19 +475,6 @@ nonisolated extension AgentStatus {
         count == 0 ? [] : ["\(count) \(noun)\(count == 1 ? "" : "s")"]
     }
 
-    /// True while the agent's turn is over and only workspaces it created still work.
-    package var waitsOnlyForWorkspaces: Bool {
-        if case .waiting(agents: 0, let tasks, let workspaces) = self { return tasks.isEmpty && workspaces > 0 }
-        return false
-    }
-
-    /// The background tasks of an agent whose turn is over, when they are all it waits for: no subagent,
-    /// no workspace; `nil` otherwise.
-    var onlyBackgroundTasks: BackgroundTaskCounts? {
-        guard case .waiting(agents: 0, let tasks, workspaces: 0) = self, !tasks.isEmpty else { return nil }
-        return tasks
-    }
-
     /// True when stopping the agent would interrupt work of its own.
     ///
     /// It is busy with more than the workspaces it created, which work in tabs of their own. Quit asks only

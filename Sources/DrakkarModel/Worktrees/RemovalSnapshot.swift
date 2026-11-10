@@ -106,6 +106,61 @@ package struct RemovalSnapshot: Sendable, Hashable, Codable {
         }
     }
 
+    /// Returns `choice` agreeing to lose the target's own uncommitted files when the worktrees inside it lose nothing:
+    /// the Merge dialog and the first Delete dialog list those files and nothing else.
+    package func confirmingOwnWork(_ choice: RemovalChoice) -> RemovalChoice {
+        guard case .needsConfirmation(let summary) = outcome(choice) else { return choice }
+        var confirmed = choice
+        confirmed.confirmedLosingWork = summary.entries.allSatisfy { entry in
+            entry.isTarget || (entry.uncommittedFiles == 0 && entry.lostCommits == 0)
+        }
+        return confirmed
+    }
+
+    /// What changed in a workspace since a dialog or an agent's Delete read it, `nil` when nothing did.
+    ///
+    /// - Parameters:
+    ///   - tip: The branch tip read then, `nil` to skip the check.
+    ///   - uncommitted: Uncommitted paths read then.
+    ///   - nowUncommitted: Uncommitted paths now, untracked ones included.
+    ///   - nowHead: The branch tip now.
+    ///   - nowCommits: Commits of the branch not in `target` now.
+    ///   - unmerged: Commits allowed to be missing from the target.
+    ///   - target: The branch the workspace goes into.
+    /// - Returns: One sentence on what changed.
+    package static func change(
+        tip: String?,
+        uncommitted: [String],
+        nowUncommitted: [String],
+        nowHead: String?,
+        nowCommits: Int,
+        unmerged: Int,
+        target: String
+    ) -> String? {
+        let added = Set(nowUncommitted).subtracting(uncommitted)
+        if !added.isEmpty {
+            return "New uncommitted files: " + added.sorted().joined(separator: ", ")
+        }
+        if let tip, nowHead != tip {
+            return "The branch got new commits."
+        }
+        if nowCommits > unmerged {
+            return TranscriptPhrase.plural(nowCommits, "commit is", "commits are") + " not in \(target)."
+        }
+        return nil
+    }
+
+    /// The title of the notice when a Delete an agent asked for keeps the workspace `name`: after its merge, or a
+    /// Delete by itself.
+    package static func keptTitle(_ name: String, merged: Bool) -> String {
+        merged ? "Merged; \(name) kept" : "\(name) not deleted"
+    }
+
+    /// Why a Delete deferred to the end of its agent's turn does not run: the turn ended otherwise.
+    package static func turnEndedUnfinished(agent: AgentKind) -> String {
+        "Its \(agent.name)'s turn ended without finishing. Delete it from Review."
+    }
+
     /// Returns what the removal needs before it can run with `choice`.
     package func outcome(_ choice: RemovalChoice) -> DeleteOutcome {
         switch plan(choice) {
@@ -119,7 +174,9 @@ package struct RemovalSnapshot: Sendable, Hashable, Codable {
     ///
     /// The plan decides which worktrees go with the target; it is asked with stand-in facts until it
     /// stops naming worktrees it has none for.
-    package static func members(of target: URL, in worktrees: [ClassifiedWorktree]) throws(WorktreeRemovalPlanError) -> [URL] {
+    package static func members(of target: URL, in worktrees: [ClassifiedWorktree]) throws(WorktreeRemovalPlanError)
+        -> [URL]
+    {
         let everything = RemovalChoice(confirmedLosingWork: true, confirmedBusy: true, deleteBranch: .keep)
         var facts: [URL: RemovalFacts] = [:]
         for _ in 0...worktrees.count {
