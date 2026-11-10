@@ -144,7 +144,18 @@ extension HostEngine {
         let group = delete.group
         let folder = PathKey.normalized(group.folder)
         let undo = params?.undoSeconds.map(EngineTrash.clientUndo(seconds:))
+        // An agent's Delete has no dialog that agreed to stop the agents there; one at the end of its turn counts its own
+        // agent as any other.
+        let byAgent = params?.confirmed == nil
+        let besides = params == nil ? nil : request.caller
+        let working = { @Sendable () async -> String? in
+            guard byAgent else { return nil }
+            let busy = await self.busyStatuses(in: Self.folders(of: group), besides: besides)
+            return busy.isEmpty ? nil : "An agent in it is working."
+        }
         let retire: @Sendable ([URL], UUID) async -> String? = { folders, batch in
+            // Read right before the tabs retire, as a prompt typed since the checks would start a turn there.
+            if let busy = await working() { return busy }
             let retiring = DeleteRetiring(
                 id: UUID(),
                 project: group.root,
@@ -156,9 +167,11 @@ extension HostEngine {
                 group: group.id
             )
             if let kept = await self.askToRetire(retiring) { return kept }
-            // Re-check after await: a dialog may have opened about it while the clients answered; the asking client's
-            // closed as its Delete started.
-            return await self.dialog(at: folder, besides: origin).map { "It is open in Review's \($0) dialog." }
+            // Re-check after await: an agent may have started there, or a dialog opened about it, while the clients
+            // answered; the dialog of the user's own Delete closed as it started.
+            if let busy = await working() { return busy }
+            let open = await self.dialog(at: folder, besides: byAgent ? nil : origin)
+            return open.map { "It is open in Review's \($0) dialog." }
         }
         let ran = await deleter.runGroup(delete, read: read, plans: plans, choice: choice, undo: undo, retire: retire)
         let done: GroupDeleteDone
@@ -166,7 +179,7 @@ extension HostEngine {
         case .failure(let refusal):
             done = GroupDeleteDone(outcome: .kept(refusal), keptBranch: keptBranch)
         case .success(let removed):
-            let record = await keepRecord(of: group, after: removed.ran)
+            let record = await keepRecord(of: group, read: read, after: removed.ran)
             let removal = GroupRemoval(
                 batch: removed.batch,
                 parts: removed.ran.parts,
@@ -184,13 +197,25 @@ extension HostEngine {
     /// Keeps the record of a workspace of several repositories whose folder stayed with the projects that did not go,
     /// as it is still the workspace, or forgets the one that went; clients read the records again.
     ///
+    /// The record is read again: a project added while the Delete ran stays in it.
+    ///
+    /// - Parameters:
+    ///   - group: The record the Delete read.
+    ///   - read: What it read: a project it left out, unlisted, goes from the record.
+    ///   - ran: What the removals did.
     /// - Returns: The record kept, `nil` once forgotten.
-    private func keepRecord(of group: WorkspaceGroup, after ran: WorkspaceDeleter.GroupRan) async -> WorkspaceGroup? {
+    private func keepRecord(of group: WorkspaceGroup, read: GroupRemovalRead, after ran: WorkspaceDeleter.GroupRan)
+        async -> WorkspaceGroup?
+    {
+        guard let fresh = await groups.load().first(where: { $0.id == group.id }) else { return nil }
         var rest: WorkspaceGroup?
         if GroupRemoval(batch: UUID(), parts: ran.parts, folder: ran.folder, group: nil).folderStays {
-            let rootKey = PathKey.normalized(group.root)
-            var stays = group
-            stays.members = stays.members.filter { ran.kept.contains($0) || PathKey.normalized($0.project) == rootKey }
+            let rootKey = read.root.map { PathKey.normalized($0.projectRoot) }
+            let stayed = Set(ran.kept.map { PathKey.normalized($0.project) } + (rootKey.map { [$0] } ?? []))
+            // The projects the Delete took or left out, of those it knew: one added since is not among them.
+            let gone = Set(group.members.map { PathKey.normalized($0.project) }).subtracting(stayed)
+            var stays = fresh
+            stays.members = stays.members.filter { !gone.contains(PathKey.normalized($0.project)) }
             if !stays.members.isEmpty { rest = stays }
         }
         let change = WorkspaceGroupsChange(put: rest.map { [$0] } ?? [], removed: rest == nil ? [group.id] : [])

@@ -155,7 +155,7 @@ extension ReviewStore {
         let asked = deletingInHost.removeValue(forKey: id)
         // Its end came already: nothing of it is told any more.
         if asked?.ended != nil { askedInHost.remove(id) }
-        if let retired = asked?.retired { project?.removingWorktrees.subtract(retired.marked) }
+        asked?.retired?.unmark(in: project)
         return asked?.retired
     }
 
@@ -196,7 +196,7 @@ extension ReviewStore {
     func failedInHost(_ id: UUID, _ error: HostError, name: String) async -> LostDelete {
         let asked = deletingInHost.removeValue(forKey: id)
         let retired = asked?.retired
-        if let retired { project?.removingWorktrees.subtract(retired.marked) }
+        retired?.unmark(in: project)
         switch error {
         case .outcomeUnknown:
             if let asked, let ended = asked.ended {

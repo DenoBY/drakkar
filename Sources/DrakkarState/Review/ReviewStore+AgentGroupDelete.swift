@@ -48,7 +48,9 @@ extension ReviewStore {
             workspace: project?.toolName(of: workspace) ?? workspace.name
         )
         if let reason = agentRefusal(of: workspace, caller: caller) { return refuse(&report, reason) }
-        guard let project, let group = project.workspaceGroup(of: workspace) else { return report }
+        guard let project, let group = project.workspaceGroup(of: workspace) else {
+            return refuse(&report, "\(workspace.name) is not a workspace of several repositories.")
+        }
         let own = isOwn(workspace, caller: caller)
         let key = PathKey.normalized(workspace.path)
         if !own {

@@ -25,6 +25,8 @@ struct DeletingInHost {
     /// The record of the workspace of several repositories the Delete takes, as the window knew it; `nil` for any
     /// other workspace.
     var group: WorkspaceGroup?
+    /// True for a Delete the user confirmed: no working agent there keeps it, as the user went on.
+    var byUser = false
     /// The generation of the Delete dialog the user confirmed it in (``ReviewStore/dialogGeneration``); `nil` for an
     /// agent's Delete.
     var dialog: Int?
@@ -41,6 +43,14 @@ struct DeletingInHost {
         var folders: [URL]
         /// The normalized paths the window marked as being removed for it: another removal may hold the others.
         var marked: Set<String>
+        /// The paths it marked so in the stores of the other projects of a workspace of several repositories.
+        var elsewhere: [(store: ProjectStore, marked: Set<String>)] = []
+
+        /// Takes back the marks of its folders being removed.
+        func unmark(in project: ProjectStore?) {
+            project?.removingWorktrees.subtract(marked)
+            for other in elsewhere { other.store.removingWorktrees.subtract(other.marked) }
+        }
     }
 }
 
@@ -179,8 +189,8 @@ extension AppStore {
     }
 
     /// Answers the host before the folders of the window's own Delete of a workspace of several repositories go: retires
-    /// the tabs in every project, unless the workspace left the list or a setup started there, as before the window's
-    /// own removal.
+    /// the tabs in every project, unless the workspace left the list, a setup started there or, for an agent's Delete,
+    /// an agent there works.
     private func answerOwnGroup(
         _ retiring: DeleteRetiring,
         id: UUID,
@@ -189,20 +199,29 @@ extension AppStore {
         review: ReviewStore
     ) async {
         var kept: String?
-        if let own = review.deletingInHost[id], !review.isCurrent(own.workspace) {
+        let own = review.deletingInHost[id]
+        if let own, !review.isCurrent(own.workspace) {
             kept = ReviewStore.changedMeanwhile
         } else if retiring.folders.contains(where: { folder in allStores.contains { $0.runsCommand(at: folder) } }) {
             kept = "Its setup is running. Try again once it ends."
+        } else if own?.byUser == false,
+            projects.contains(where: { ReviewStore.hasWorkingAgent(in: $0.tabs, at: keys) })
+        {
+            // No dialog agreed to stop one: read right before the tabs retire.
+            kept = "An agent in it is working."
         }
         if kept == nil {
-            // Being removed now: a setup there waits for the outcome. Only the paths this Delete adds.
+            // Being removed now: a setup there waits for the outcome, in every project's store. Only the paths this
+            // Delete adds.
             let marked = keys.subtracting(project.removingWorktrees)
             project.removingWorktrees.formUnion(marked)
-            review.deletingInHost[id]?.retired = DeletingInHost.Retired(
-                batch: retiring.batch,
-                folders: retiring.folders,
-                marked: marked
-            )
+            var retired = DeletingInHost.Retired(batch: retiring.batch, folders: retiring.folders, marked: marked)
+            for store in allStores where store !== project {
+                let added = keys.subtracting(store.removingWorktrees)
+                store.removingWorktrees.formUnion(added)
+                retired.elsewhere.append((store, added))
+            }
+            review.deletingInHost[id]?.retired = retired
             retireGroup(keys, batch: retiring.batch)
         }
         await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, kept: kept))
@@ -315,6 +334,10 @@ extension AppStore {
         )
         if let reason = review.keepsAfterTurn(waiting, paneID: retiring.caller) { return reason }
         if project.isBeingCreated(workspace) { return "\(workspace.name) is still being created." }
+        // The Add would keep the record of a workspace gone.
+        if retiring.group.map(project.isAddingProject(to:)) == true {
+            return "A project is being added to it. Try again once that is done."
+        }
         return commandRefusal(in: retiring.folders, name: workspace.name)
     }
 

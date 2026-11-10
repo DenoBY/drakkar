@@ -232,7 +232,7 @@ extension ReviewStore {
         }
         let id = UUID()
         askedInHost.insert(id)
-        deletingInHost[id] = DeletingInHost(workspace: workspace, group: group)
+        deletingInHost[id] = DeletingInHost(workspace: workspace, group: group, byUser: confirmed != nil)
         // Its notice is read as the reason it stopped: an older one must not pass for it.
         notice = nil
         let done: GroupDeleteDone
@@ -262,9 +262,8 @@ extension ReviewStore {
         return .done(done)
     }
 
-    /// Shows what this Mac's host removed of a workspace of several repositories, project by project, as the window's
-    /// own Delete did: the notice with Undo, the trash mirrored, the record read again, the agents of the folders that
-    /// stayed back.
+    /// Shows what this Mac's host removed of a workspace of several repositories, project by project: the notice with
+    /// Undo, the trash mirrored, the record read again, the agents of the folders that stayed back.
     ///
     /// - Parameters:
     ///   - removal: What the host removed.
@@ -332,8 +331,8 @@ extension ReviewStore {
         )
     }
 
-    /// Mirrors what each project's removal trashed and tells what it did, as the window's own Delete did: a project's
-    /// failure is kept for the end, the root's own removal and the folder say theirs last.
+    /// Mirrors what each project's removal trashed and tells what it did: a project's failure is kept for the end, the
+    /// root's own removal and the folder say theirs last.
     ///
     /// - Returns: The first project's failure.
     private func report(_ removal: GroupRemoval, of workspace: WorkspaceModel, group: WorkspaceGroup) -> ReviewNotice? {
