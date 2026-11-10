@@ -703,7 +703,8 @@ package actor HostEngine {
     ///
     /// - Returns: What reading it gave: its answer, the events it told and what a reply may hold.
     package nonisolated func queueRead(_ request: HookRequest) -> HookOrder.Pending<HookReceipt> {
-        let read = hookOrder.enqueue { await self.readInOrder(request) }
+        let receivedAt = turnTimings.now()
+        let read = hookOrder.enqueue { await self.readInOrder(request, receivedAt: receivedAt) }
         // The answer to an edit waits for nothing queued after it.
         return .now { await self.answer(read.value(or: HookReceipt(answer: .empty)), to: request) }
     }
@@ -777,13 +778,14 @@ package actor HostEngine {
     /// - Returns: The answer, a refusal of an edit outside the agent's scope among them, the events and what a reply
     ///   may hold: 400 and none for a body that is not the route's.
     package nonisolated func readHook(_ request: HookRequest) async -> HookReceipt {
-        await answer(await readInOrder(request), to: request)
+        await answer(await readInOrder(request, receivedAt: turnTimings.now()), to: request)
     }
 
-    /// Reads a hook or a status line as ``readHook(_:)`` does, without its answer to an edit.
-    private nonisolated func readInOrder(_ request: HookRequest) async -> HookReceipt {
+    /// Reads a hook or a status line as ``readHook(_:)`` does, without its answer to an edit, as of `receivedAt`, when
+    /// it came.
+    private nonisolated func readInOrder(_ request: HookRequest, receivedAt: Date) async -> HookReceipt {
         guard let input = HostAgents.parse(request) else { return HookReceipt(answer: .badRequest) }
-        var receipt = await read(input, of: request)
+        var receipt = await read(input, of: request, receivedAt: receivedAt)
         receipt.edit = input.edit
         if let context = await startContext(of: receipt, request) { receipt.answer = .json(context) }
         return receipt
@@ -822,9 +824,10 @@ package actor HostEngine {
         return answered
     }
 
-    /// Reads a parsed hook or status line and tells the subscribers of `agents` what it changed.
-    private func read(_ input: HostAgents.Input, of request: HookRequest) -> HookReceipt {
-        let reading = agents.read(input, agentID: request.agentID, at: Date())
+    /// Reads a parsed hook or status line, as of `receivedAt`, when it came, and tells the subscribers of `agents` what
+    /// it changed.
+    private func read(_ input: HostAgents.Input, of request: HookRequest, receivedAt: Date) -> HookReceipt {
+        let reading = agents.read(input, agentID: request.agentID, at: receivedAt)
         if let log = reading.log { platform.log.info(log.message, detail: log.detail) }
         for notice in reading.notices {
             switch notice {

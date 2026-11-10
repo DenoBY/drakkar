@@ -158,6 +158,38 @@ struct AgentTurnsTests {
         await client.disconnect()
     }
 
+    @Test("A hook read after its usage limit started over is read as of when it came: the limit has its time and ends")
+    func limitReadLate() async throws {
+        // An hour back: the real clock at the read is past the limit too, so the hook is read as of the engine's.
+        let came = Date().addingTimeInterval(-3600)
+        let clock = TurnClock(came)
+        var timings = AgentTurnTimings()
+        timings.now = { clock.date }
+        let host = InProcessHost(turnTimings: timings)
+        let client = try await client(of: host)
+        let log = AgentNoticeLog(client, host: host.identity.hostId)
+        await hook("UserPromptSubmit", #","prompt":"go on""#, on: host)
+        let resetsAt = came.addingTimeInterval(0.3)
+        let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: resetsAt))
+        host.engine.queuePlayed(.usage(agentID: "pane-1", usage))
+        // The engine reads the hook only after the limit started over, as a loaded machine may.
+        let (gate, open) = AsyncStream.makeStream(of: Void.self)
+        _ = host.engine.hookOrder.enqueue { for await _ in gate {} }
+        let limit = TestHooks.request(
+            "StopFailure",
+            agent: "pane-1",
+            session: Self.session,
+            #","error":"rate_limit","last_assistant_message":"Half done.""#
+        )
+        let read = host.engine.queueRead(limit)
+        clock.date = resetsAt.addingTimeInterval(1)
+        open.finish()
+        _ = await read.value(or: HookReceipt(answer: .empty))
+        #expect(await eventually { log.foundFacts.contains { if case .limitEnded = $0 { true } else { false } } })
+        #expect(try await snapshotStatus(of: host) == .idle)
+        await client.disconnect()
+    }
+
     @Test("The registry's first word of an agent's process is told though the turn takes nothing of it; again, not")
     func processTold() async throws {
         let (registry, list) = AsyncStream.makeStream(of: [AgentPresence].self)
@@ -223,5 +255,19 @@ extension HostSuites.HostConformanceTests {
             guard told.agentID == "pane-turn", case .wakeLapsed = told.fact else { return false }
             return true
         }
+    }
+}
+
+/// The time a test's engine goes by, which the test moves.
+private final class TurnClock: Sendable {
+    private let pinned: Mutex<Date>
+
+    init(_ date: Date) {
+        pinned = Mutex(date)
+    }
+
+    var date: Date {
+        get { pinned.withLock { $0 } }
+        set { pinned.withLock { $0 = newValue } }
     }
 }

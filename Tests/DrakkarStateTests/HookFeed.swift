@@ -34,8 +34,9 @@ extension AppStore {
     /// Plays a Claude Code hook event to the store through the Claude adapter, as the hook server does.
     func handle(_ hook: ClaudeHookEvent) {
         var hook = hook
-        // As the host's hook reader has it: the store and the host take the event at one time.
-        if hook.receivedAt == nil { hook.receivedAt = Date() }
+        // As the host's hook reader has it: the store and the host take the event at one time, on the clock the host's
+        // turns go by.
+        if hook.receivedAt == nil { hook.receivedAt = now() }
         guard let event = feed().translator.translate(hook) else { return }
         play(event)
     }
@@ -43,7 +44,7 @@ extension AppStore {
     /// Plays an agent's event to the store and to this Mac's host, as the hook server hands it over.
     func play(_ event: AgentEvent) {
         var event = event
-        if event.receivedAt == nil { event.receivedAt = Date() }
+        if event.receivedAt == nil { event.receivedAt = now() }
         let feed = feed()
         if let host = feed.host {
             let notice = DrakkarProtocol.AgentNotice.event(event)

@@ -25,7 +25,8 @@ package struct AgentTurnTimings: Sendable {
     /// The longest wait between checks of a deadline or of the end of a usage limit: the wall clock they go by can
     /// jump, such as after the machine slept.
     package var checkInterval = Duration.seconds(60)
-    /// The current time the turns take their facts at, the deadlines and the ends of usage limits go by.
+    /// The current time the turns take their facts at, a hook is read as of when it comes, and the deadlines and the
+    /// ends of usage limits go by.
     package var now: @Sendable () -> Date = { Date() }
     /// The current instant the checks of shells for servers go by.
     package var instant: @Sendable () -> ContinuousClock.Instant = { .now }
@@ -70,10 +71,11 @@ extension HostEngine {
         // Its turn goes on or another starts: the next end of turn waits for reports again.
         if event.subagentID == nil, event.isPrompt { endReportWait(of: agentID) }
         let wasBusy = turns[agentID]?.turn.displayStatus.isBusy == true
-        let now = turnTimings.now()
-        guard var change = turns.read(event, now: now) else { return }
+        // What the hook tells, such as when the usage limit it ran into starts over, is as of when it came: read later,
+        // under load, a limit that started over meanwhile would have no time left to end on.
+        guard var change = turns.read(event, now: event.receivedAt ?? turnTimings.now()) else { return }
         // Done just now: in error or at the usage limit instead when its workspaces brought one in this turn.
-        if wasBusy, let ended = turns.endTurn(of: agentID, now: now) { change.after = ended }
+        if wasBusy, let ended = turns.endTurn(of: agentID, now: turnTimings.now()) { change.after = ended }
         startWaits(of: agentID, change, startsSession: event.startsSession)
         if Self.changesCount(from: change.before, to: change.after) { scheduleCount() }
     }
