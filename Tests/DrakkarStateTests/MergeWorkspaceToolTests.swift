@@ -84,6 +84,13 @@ struct MergeWorkspaceToolTests {
         )
     }
 
+    /// Waits until this Mac's host took the hooks played so far: it follows the agent's turn, which the merge reads,
+    /// apart from the window, and a merge called at once may meet the turn before them.
+    private func hostTookHooks(_ fixture: Fixture) async {
+        #expect(await eventually { !fixture.disk.app.holdsPlayedHooks })
+        await fixture.disk.played.engine.withLock { $0 }?.waitForQueued()
+    }
+
     private func read(_ path: String, in folder: URL) -> String? {
         try? String(contentsOf: folder.appending(path: path), encoding: .utf8)
     }
@@ -310,6 +317,7 @@ struct MergeWorkspaceToolTests {
                 #"{"hook_event_name":"Stop","session_id":"\#(workspaceSession)","stop_hook_active":false,"#
                 + #""background_tasks":[\#(tasks.joined(separator: ","))]}"#
             app.handle(try ClaudeHookEvent(json: Data(stop.utf8), agentID: fixture.ownAgent))
+            await hostTookHooks(fixture)
             let result = await merge(fixture, ["workspace": .string(fixture.name), "delete": true])
             #expect(result.isError)
             #expect(result.text == "Not merged: \(reason)")
@@ -321,6 +329,7 @@ struct MergeWorkspaceToolTests {
         let done =
             #"{"hook_event_name":"Stop","session_id":"\#(workspaceSession)","stop_hook_active":false,"background_tasks":[]}"#
         app.handle(try ClaudeHookEvent(json: Data(done.utf8), agentID: fixture.ownAgent))
+        await hostTookHooks(fixture)
         let merged = await merge(fixture, ["workspace": .string(fixture.name)])
         #expect(!merged.isError, "\(merged.text)")
     }

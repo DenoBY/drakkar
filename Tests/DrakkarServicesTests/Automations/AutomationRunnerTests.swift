@@ -313,7 +313,9 @@ struct AutomationRunnerTests {
         await runner.tick()
         await runner.waitForRuns()
 
-        let record = try #require(try fixture.records(of: entry).first)
+        // The hourly firing that came during the run starts once it ended, in this tick when the stopped run ends
+        // while the tick waits: the run that went past the limit is the first one, the last of the newest-first list.
+        let record = try #require(try fixture.records(of: entry).last)
         #expect(record.status == .failed)
         #expect(record.reason == AutomationRunSteps.timeoutReason)
         #expect(fixture.leftBehind.stoppedMarks == [[record.id.uuidString.lowercased()]])
