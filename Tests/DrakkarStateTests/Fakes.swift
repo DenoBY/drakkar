@@ -866,7 +866,6 @@ struct FakeHookServer: HookServer {
     func stop() async {}
     func provideMCPTools(_ handler: any MCPToolHandler) async {}
     func provideStatusLine(_ provider: @escaping StatusLineProvider) async {}
-    func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async {}
 }
 
 final class FakeSessions: SessionStore, Sendable {
@@ -1101,7 +1100,9 @@ struct Harness {
     ///   - client: Git to use instead of the fake, such as the real one on `root`.
     ///   - flowStore: The flows; none by default.
     ///   - flowPlugins: Builds the flow plugins; none by default, so claude gets no `--plugin-dir`.
-    ///   - flowCommands: Runs the commands of flow checks.
+    ///   - flowCommands: Runs the commands of flow checks on this Mac's host.
+    ///   - hostPreferences: Keeps the projects' preferences on this Mac's host, as the app does, in place of
+    ///     ``preferences``: the host then reads them, such as the flow each project follows.
     ///   - fileWatcher: Follows the disk; nothing ever changes by default.
     ///   - hookServer: Takes the agents' hooks; one that never loses its port by default.
     ///   - writeHookSettings: Writes the hook files for an endpoint; writes nothing by default.
@@ -1122,6 +1123,7 @@ struct Harness {
         flowStore: (any FlowStore)? = nil,
         flowPlugins: (any FlowPlugins)? = nil,
         flowCommands: any ProcessRunner = SystemProcessRunner(environment: TestEnvironment.inherited),
+        hostPreferences: Bool = false,
         fileWatcher: any FileWatcher = FakeWatcher(),
         hookServer: any HookServer = FakeHookServer(),
         writeHookSettings: @escaping @Sendable (HookEndpoint) throws -> HookFiles = { _ in
@@ -1157,7 +1159,8 @@ struct Harness {
             serverProbe: probe ?? serverProbe,
             liveSessions: { registry.updates() },
             // The host's lists are the fake repository's too, with the markers its creations wrote.
-            listInventory: MarkedInventory(inventory)
+            listInventory: MarkedInventory(inventory),
+            flowCommands: flowCommands
         )
         thisMac =
             transport.map { wrap in
@@ -1187,8 +1190,8 @@ struct Harness {
                 flowStore: flowStore,
                 flowPlugins: flowPlugins,
                 backlog: backlog,
-                preferences: preferences,
-                flowCommands: flowCommands,
+                preferences: hostPreferences
+                    ? HostProjectPreferences(client: thisMac.client, delay: .zero) : preferences,
                 commandLines: commandLines,
                 leftBehind: MachineProcesses.onThisMac(),
                 // Real git: the fake one sees no files, and these tools read what git sees on the disk.

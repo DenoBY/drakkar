@@ -97,9 +97,6 @@ package protocol HookServer: Sendable {
     /// the reply is empty.
     func provideStatusLine(_ provider: @escaping StatusLineProvider) async
 
-    /// Sets who runs the checks of flow lines posted to `/flow`; until then the reply is empty.
-    func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async
-
     /// Forgets what the hooks told of the session `session`, whose process is gone without telling, such as one of
     /// a pane that closed or exited.
     func forget(session: String)
@@ -138,8 +135,8 @@ package enum HookServerError: Error, Sendable, Hashable {
 /// stream of server messages. `POST /statusline` takes the status line input of an agent, hands it to the
 /// receiver, and answers with Drakkar's line as plain text.
 ///
-/// `POST /flow?line=<id>&check=<fingerprint>&limit=<s>` runs a flow line's check (`FlowCheckProvider`) and
-/// answers with its decision. It is not a hook event: nothing reaches the receiver. A check may run a test
+/// `POST /flow?line=<id>&check=<fingerprint>&limit=<s>` runs a flow line's check (`FlowCheckProvider`, this Mac's
+/// host) and answers with its decision. It is not a hook event: nothing reaches the receiver. A check may run a test
 /// suite, so such a request waits up to its line's limit plus 5 s instead of the 10 s of the others,
 /// and once its head is read it moves to a pool of its own: busy checks never take the slots status
 /// hooks need.
@@ -194,6 +191,7 @@ package actor LocalHookServer: HookServer {
     ///   - dialects: How each agent's hooks read and are answered.
     ///   - workspaceReports: Answers the waits for workspace reports, this Mac's host; `nil` answers each empty,
     ///     waking no agent.
+    ///   - flowChecks: Runs the checks of flow lines, this Mac's host; `nil` answers each empty.
     package init(
         receiver: any HookReceiver,
         token: String = LocalHookServer.makeToken(),
@@ -203,9 +201,11 @@ package actor LocalHookServer: HookServer {
         version: String = "0.0.0",
         timing: HookServerTiming = HookServerTiming(),
         dialects: AgentHookDialects = AgentAdapters.hookDialects,
-        workspaceReports: WorkspaceReportsProvider? = nil
+        workspaceReports: WorkspaceReportsProvider? = nil,
+        flowChecks: FlowCheckProvider? = nil
     ) {
         if let workspaceReports { self.workspaceReports.set(workspaceReports) }
+        if let flowChecks { self.flowChecks.set(flowChecks) }
         self.receiver = receiver
         self.token = token
         self.version = version
@@ -330,6 +330,7 @@ package actor LocalHookServer: HookServer {
         statusLines.set(provider)
     }
 
+    /// Sets who runs the checks of flow lines posted to `/flow` in place of the one it was made with.
     package func provideFlowChecks(_ provider: @escaping FlowCheckProvider) {
         flowChecks.set(provider)
     }
@@ -647,7 +648,7 @@ final class StatusLineSource: Sendable {
     }
 }
 
-/// The flow check provider, set once the app store is ready and read by every connection.
+/// The flow check provider, this Mac's host, read by every connection.
 final class FlowCheckSource: Sendable {
     private let provider = Mutex<FlowCheckProvider?>(nil)
 

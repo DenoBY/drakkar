@@ -115,13 +115,13 @@ struct FlowHooksTests {
 
     @Test("A tool call matches the line's tool names, a pattern's tool, a regular expression or every tool")
     func toolMatch() {
-        #expect(FlowHooks.matches(tool: "Edit", tools: "Edit, Write"))
-        #expect(!FlowHooks.matches(tool: "Bash", tools: "Edit, Write"))
-        #expect(FlowHooks.matches(tool: "Bash", tools: "Bash: git commit*"))
-        #expect(!FlowHooks.matches(tool: "Edit", tools: "Bash: git commit*"))
-        #expect(FlowHooks.matches(tool: "mcp__drakkar__flow_get", tools: "mcp__drakkar__.*"))
-        #expect(FlowHooks.matches(tool: "Read", tools: ""))
-        #expect(!FlowHooks.matches(tool: nil, tools: "Edit"))
+        #expect(ClaudeToolFilters.matches(tool: "Edit", tools: "Edit, Write"))
+        #expect(!ClaudeToolFilters.matches(tool: "Bash", tools: "Edit, Write"))
+        #expect(ClaudeToolFilters.matches(tool: "Bash", tools: "Bash: git commit*"))
+        #expect(!ClaudeToolFilters.matches(tool: "Edit", tools: "Bash: git commit*"))
+        #expect(ClaudeToolFilters.matches(tool: "mcp__drakkar__flow_get", tools: "mcp__drakkar__.*"))
+        #expect(ClaudeToolFilters.matches(tool: "Read", tools: ""))
+        #expect(!ClaudeToolFilters.matches(tool: nil, tools: "Edit"))
     }
 
     @Test("Each line gets its event, matcher, if and timeout; disabled lines and rules none")
@@ -198,27 +198,27 @@ struct FlowHooksTests {
 
     @Test("Tools: names join one matcher, each pattern gets its own if; empty means every tool")
     func toolFilters() {
-        typealias Filter = FlowHooks.ToolFilter
-        #expect(FlowHooks.toolFilters("") == [Filter()])
-        #expect(FlowHooks.toolFilters("Edit, Write") == [Filter(matcher: "Edit|Write")])
-        #expect(FlowHooks.toolFilters("Edit|Write, Edit") == [Filter(matcher: "Edit|Write")])
-        #expect(FlowHooks.toolFilters("Bash: git commit*") == [Filter(matcher: "Bash", rule: "Bash(git commit *)")])
-        #expect(FlowHooks.toolFilters("Bash(npm test)") == [Filter(matcher: "Bash", rule: "Bash(npm test)")])
-        #expect(FlowHooks.toolFilters("Edit: src/*") == [Filter(matcher: "Edit", rule: "Edit(src/*)")])
+        typealias Filter = ClaudeToolFilters.Filter
+        #expect(ClaudeToolFilters.filters("") == [Filter()])
+        #expect(ClaudeToolFilters.filters("Edit, Write") == [Filter(matcher: "Edit|Write")])
+        #expect(ClaudeToolFilters.filters("Edit|Write, Edit") == [Filter(matcher: "Edit|Write")])
+        #expect(ClaudeToolFilters.filters("Bash: git commit*") == [Filter(matcher: "Bash", rule: "Bash(git commit *)")])
+        #expect(ClaudeToolFilters.filters("Bash(npm test)") == [Filter(matcher: "Bash", rule: "Bash(npm test)")])
+        #expect(ClaudeToolFilters.filters("Edit: src/*") == [Filter(matcher: "Edit", rule: "Edit(src/*)")])
         #expect(
-            FlowHooks.toolFilters("Write, Bash: git push *, Edit")
+            ClaudeToolFilters.filters("Write, Bash: git push *, Edit")
                 == [Filter(matcher: "Write|Edit"), Filter(matcher: "Bash", rule: "Bash(git push *)")]
         )
     }
 
     @Test("Claude Code's prefix form Bash(cmd:*) keeps its colon inside the pattern")
     func toolFiltersPrefixForm() {
-        typealias Filter = FlowHooks.ToolFilter
-        #expect(FlowHooks.toolFilters("Bash(git:*)") == [Filter(matcher: "Bash", rule: "Bash(git:*)")])
+        typealias Filter = ClaudeToolFilters.Filter
+        #expect(ClaudeToolFilters.filters("Bash(git:*)") == [Filter(matcher: "Bash", rule: "Bash(git:*)")])
         #expect(
-            FlowHooks.toolFilters("Bash(npm run test:*)") == [Filter(matcher: "Bash", rule: "Bash(npm run test:*)")]
+            ClaudeToolFilters.filters("Bash(npm run test:*)") == [Filter(matcher: "Bash", rule: "Bash(npm run test:*)")]
         )
-        #expect(FlowHooks.toolFilters("mcp__x: run(a)") == [Filter(matcher: "mcp__x", rule: "mcp__x(run(a))")])
+        #expect(ClaudeToolFilters.filters("mcp__x: run(a)") == [Filter(matcher: "mcp__x", rule: "mcp__x(run(a))")])
     }
 
     @Test("The writer adds hooks.json once the endpoint is known, and rebuilds when it changes")

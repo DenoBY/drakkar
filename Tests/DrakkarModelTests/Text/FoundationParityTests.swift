@@ -194,4 +194,18 @@ struct FoundationParityTests {
             }
         }
     }
+
+    @Test("A matcher of tool names matches what an ICU regular expression matched")
+    func toolMatchers() {
+        let names = ["mcp__drakkar__.*", "mcp__.*__flow_.*", "^Edit$", "Ed.t", "[", "Notebook(Edit)?", "\\w+Write"]
+        let tools = [
+            "Edit", "MultiEdit", "NotebookEdit", "Bash", "mcp__drakkar__flow_get", "mcp__x__flow_save", "Write",
+        ]
+        for name in names {
+            for tool in tools {
+                let icu = tool.range(of: name, options: .regularExpression) != nil
+                #expect(ClaudeToolFilters.matches(tool: tool, tools: name) == icu, "\(name) on \(tool)")
+            }
+        }
+    }
 }

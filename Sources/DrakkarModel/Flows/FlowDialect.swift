@@ -4,13 +4,10 @@
     import Foundation
 #endif
 
-/// How one agent runs flows: the shape of its check calls and replies, what its skills run as they
-/// load, and the words Settings › Flows uses for its events, tools and plugins.
+/// How one agent asks a flow line's check and reads the answer: the shape of its check calls and replies.
 ///
-/// The agent's adapter supplies it; the flow model, the check runner and the page know only this.
-package protocol FlowDialect: FlowLoadCommands {
-    // MARK: - Checks
-
+/// A host's runner of checks knows only this, so the agent's adapter on any machine supplies it.
+package protocol FlowCheckDialect: Sendable {
     /// Reads the body of a check call; `nil` when it is not one or comes at no moment a line runs at.
     func checkInput(from body: Data) -> FlowCheckInput?
 
@@ -32,6 +29,13 @@ package protocol FlowDialect: FlowLoadCommands {
 
     /// The longest Always rules block a starting session gets.
     var rulesLimit: Int { get }
+}
+
+/// How one agent runs flows: the shape of its check calls and replies, what its skills run as they
+/// load, and the words Settings › Flows uses for its events, tools and plugins.
+///
+/// The agent's adapter supplies it; the flow model and the page know only this.
+package protocol FlowDialect: FlowLoadCommands, FlowCheckDialect {
 
     /// Words the agent keeps for its own skills and agents: no name in its plugins is one or starts with
     /// `<word>-`.

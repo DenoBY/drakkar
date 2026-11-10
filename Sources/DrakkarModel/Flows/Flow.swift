@@ -5,7 +5,7 @@
 #endif
 
 /// A named list of lines that sets how the agent works in the projects that use it.
-package struct Flow: Sendable, Hashable, Identifiable {
+package struct Flow: Sendable, Hashable, Identifiable, Codable {
     /// The folder name, a ``FlowSlug``; projects and settings refer to the flow by it.
     package var slug: String
     package var name: String

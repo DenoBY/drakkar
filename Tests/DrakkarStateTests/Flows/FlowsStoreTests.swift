@@ -579,7 +579,12 @@ struct FlowsStoreTests {
 
     @Test("A session gets its flow's Always rules, a workspace's as main's; a subagent none")
     func sessionContext() async throws {
-        let harness = Harness(repository: FakeRepository(workspaces: ["ws-3"]), flowStore: FakeFlowStore(Self.flows))
+        // The host reads which flow a project follows from the preferences it keeps, as in the app.
+        let harness = Harness(
+            repository: FakeRepository(workspaces: ["ws-3"]),
+            flowStore: FakeFlowStore(Self.flows),
+            hostPreferences: true
+        )
         let project = await harness.open()
         let workspace = try #require(
             project.addTab(in: project.workspaces[0].path, kind: .shell, start: nil).orderedPanes.first
@@ -594,7 +599,7 @@ struct FlowsStoreTests {
             \(FlowRulesContext.toolsLine)
             """
 
-        // The window tells this Mac's host the rules, which gives them to the starting sessions.
+        // The window sends this Mac's host the flows, whose rules it gives the starting sessions.
         let hooks = harness.hooks
         #expect(
             await eventually {

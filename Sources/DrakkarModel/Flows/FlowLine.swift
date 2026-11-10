@@ -9,7 +9,7 @@
 /// Single-line fields (`title`, `when`, `callItFor`, `tools`, `matcher`, names) hold no line breaks;
 /// long text (rule text, skill body, role instructions, commands, reminders, hook JSON) has no
 /// leading or trailing blank lines. ``FlowFile`` writes values in that shape.
-package struct FlowLine: Sendable, Hashable, Identifiable {
+package struct FlowLine: Sendable, Hashable, Identifiable, Codable {
     /// The file name without `.md`, a ``FlowSlug``.
     package var id: String
     package var title: String
@@ -111,7 +111,7 @@ package struct FlowLine: Sendable, Hashable, Identifiable {
     }
 
     /// What the line does, with what only that kind of line has.
-    package enum Kind: Sendable, Hashable {
+    package enum Kind: Sendable, Hashable, Codable {
         /// Always: text added to every session of the flow.
         case rule(text: String)
         /// When the task fits: text the agent loads when the task matches `when`.
@@ -136,7 +136,7 @@ package struct FlowLine: Sendable, Hashable, Identifiable {
 }
 
 /// A skill of a flow: a folder `<id>/` with `SKILL.md` and the files next to it.
-package struct FlowSkill: Sendable, Hashable {
+package struct FlowSkill: Sendable, Hashable, Codable {
     /// The skill's kebab-case name, as the agent calls it.
     package var name: String
     /// When the agent should use it.
@@ -168,7 +168,7 @@ package struct FlowSkill: Sendable, Hashable {
 }
 
 /// A file of a skill's folder besides `SKILL.md`: a script, a template, a reference.
-package struct FlowSkillFile: Sendable, Hashable {
+package struct FlowSkillFile: Sendable, Hashable, Codable {
     /// The path inside the skill's folder, such as `scripts/collect.sh`.
     package var path: String
     package var data: Data
@@ -186,15 +186,15 @@ package struct FlowSkillFile: Sendable, Hashable {
 }
 
 /// A subagent the main agent hands work to; its name is the line's id.
-package struct FlowRole: Sendable, Hashable {
+package struct FlowRole: Sendable, Hashable, Codable {
     /// The model a role runs on.
-    package enum Model: String, Sendable, Hashable, CaseIterable {
+    package enum Model: String, Sendable, Hashable, CaseIterable, Codable {
         case sameAsMain = "same-as-main"
         case opus, sonnet, haiku
     }
 
     /// What a role may do to files.
-    package enum Access: String, Sendable, Hashable, CaseIterable {
+    package enum Access: String, Sendable, Hashable, CaseIterable, Codable {
         case readOnly = "read-only"
         case canEdit = "can-edit"
     }
@@ -214,7 +214,7 @@ package struct FlowRole: Sendable, Hashable {
 }
 
 /// A command run when a role finishes.
-package struct FlowRoleDone: Sendable, Hashable {
+package struct FlowRoleDone: Sendable, Hashable, Codable {
     /// The id of the role line.
     package var role: String
     package var command: String
@@ -228,7 +228,7 @@ package struct FlowRoleDone: Sendable, Hashable {
 }
 
 /// A shell command with a time limit.
-package struct FlowCommand: Sendable, Hashable {
+package struct FlowCommand: Sendable, Hashable, Codable {
     package var command: String
     package var timeLimit: Duration
 
@@ -239,15 +239,15 @@ package struct FlowCommand: Sendable, Hashable {
 }
 
 /// What a check does: run a command or remind the agent of something.
-package enum FlowCheckAction: Sendable, Hashable {
+package enum FlowCheckAction: Sendable, Hashable, Codable {
     case command(String)
     case reminder(String)
 }
 
 /// A command or reminder around tool calls.
-package struct FlowToolCheck: Sendable, Hashable {
+package struct FlowToolCheck: Sendable, Hashable, Codable {
     /// When the check runs relative to the tool call.
-    package enum Timing: String, Sendable, Hashable, CaseIterable {
+    package enum Timing: String, Sendable, Hashable, CaseIterable, Codable {
         case before, after
         case afterFailure = "after-failure"
     }
@@ -273,16 +273,16 @@ package struct FlowToolCheck: Sendable, Hashable {
 }
 
 /// A check before the agent finishes a reply.
-package struct FlowFinishCheck: Sendable, Hashable {
+package struct FlowFinishCheck: Sendable, Hashable, Codable {
     /// When the check applies.
-    package enum Condition: String, Sendable, Hashable, CaseIterable {
+    package enum Condition: String, Sendable, Hashable, CaseIterable, Codable {
         case always
         /// Only when the reply changed files.
         case filesChanged = "files-changed"
     }
 
     /// What the check does.
-    package enum Action: Sendable, Hashable {
+    package enum Action: Sendable, Hashable, Codable {
         case command(String)
         /// Hands the work to the role with id `role`, asking it `message`.
         case handTo(role: String, message: String)
@@ -301,7 +301,7 @@ package struct FlowFinishCheck: Sendable, Hashable {
 }
 
 /// A hook of the agent kept as written; the agent's adapter reads its event, matcher and handler.
-package struct FlowRawHook: Sendable, Hashable {
+package struct FlowRawHook: Sendable, Hashable, Codable {
     /// The hook event in the agent's words, such as `PreToolUse`.
     package var event: String
     /// The event's matcher, empty for none.

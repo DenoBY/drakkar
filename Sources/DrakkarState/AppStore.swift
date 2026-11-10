@@ -137,8 +137,6 @@ package final class AppStore {
     package let noticeCenter = NoticeCenter()
     /// The flows, which project follows which, and the plugins built from them.
     package let flows: FlowsStore
-    /// Runs the checks of the flows when the agents' hooks post them.
-    @ObservationIgnored let flowChecks: FlowCheckRunner
     /// The agent of the Scratch window, outside every project.
     package let scratch: ScratchStore
     /// True while the Settings window has the keyboard: what is told then goes in its stack.
@@ -251,7 +249,6 @@ package final class AppStore {
             reservedNames: services.adapters.reservedFlowNames,
             loading: services.adapters.flowLoadCommands
         )
-        flowChecks = FlowCheckRunner(git: services.git, commands: services.flowCommands)
         scratch = ScratchStore(services: services)
         automations = AutomationsStore(
             services: services.automations,
@@ -272,7 +269,6 @@ package final class AppStore {
         inboxPanes = InboxPanes(services: services.automations, adapters: services.adapters)
         inbox.sessions = inboxPanes
         flows.app = self
-        flowChecks.app = self
         scratch.app = self
         automations.app = self
         connections.app = self
@@ -331,13 +327,11 @@ package final class AppStore {
             return made
         }
         await flows.start()
-        // The context of a starting session and the waits for the reports of workspaces are this Mac's host's.
+        // The context of a starting session, the checks of the flows and the waits for the reports of workspaces are
+        // this Mac's host's.
         await services.hookServer.provideMCPTools(DrakkarTools(app: self))
         await services.hookServer.provideStatusLine { [weak self] _, status in
             await self?.statusLine(status) ?? ""
-        }
-        await services.hookServer.provideFlowChecks { [weak self] request in
-            await self?.flowChecks.reply(to: request)
         }
         listenForHooks()
         listenForHookOutages()

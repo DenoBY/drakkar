@@ -33,8 +33,6 @@ struct WorkspaceWorkWaits {
     ///
     /// What it told before a creation of the engine started making the folder is of a workspace there before.
     var toldSetups: [String: ContinuousClock.Instant] = [:]
-    /// The Always rules of each project's flow for a starting session of each agent, by the key of the project.
-    var rules: [String: [AgentKind: String]] = [:]
     /// The last count of the workspaces that hold their agents.
     var count = WorkspaceWork.Count()
     /// True while a count is queued.
@@ -94,10 +92,6 @@ extension HostEngine {
             if setup != nil || known { workWaits.toldSetups[folder] = .now }
         case .placed:
             break
-        case .rules(let project, let agent, let rules):
-            let key = EditScopeFacts.key(URL(filePath: project, directoryHint: .isDirectory))
-            workWaits.rules[key, default: [:]][agent] = rules
-            return
         }
         scheduleCount()
     }
@@ -616,7 +610,7 @@ extension HostEngine {
         guard let place = places.workspace(of: agentID) else { return nil }
         let project = URL(filePath: place.project, directoryHint: .isDirectory)
         let group = await groupContext(of: place)
-        let rules = workWaits.rules[EditScopeFacts.key(project)]?[agent]
+        let rules = await flowRules(ofProject: project, agent: agent)
         var reports: String?
         if let reason, reason.agentGoesOn {
             let keys = work.pending(for: agentID, among: openTurns, startingOn: session)

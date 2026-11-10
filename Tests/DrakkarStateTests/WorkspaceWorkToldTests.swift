@@ -6,7 +6,7 @@ import Testing
 @testable import DrakkarState
 
 /// What the window tells this Mac's host of the work of the workspaces its agents created: how far each is from its
-/// agent's start, and the Always rules of the open projects' flows.
+/// agent's start; and the flows, whose Always rules the host gives its agents' sessions.
 @MainActor
 @Suite("Workspace work told to the host", .hangGuard)
 struct WorkspaceWorkToldTests {
@@ -149,31 +149,22 @@ struct WorkspaceWorkToldTests {
         #expect(await engine.turn(ofAgent: creator.agentID)?.displayStatus == creator.displayStatus)
     }
 
-    @Test("The Always rules of an open project's flow are told for its agents' sessions")
+    @Test("The flows, whose Always rules the agents' sessions start with, are told to the host")
     func flowRules() async throws {
         let log = HostCallLog()
-        let harness = Harness(transport: log.wrap)
-        let project = await harness.open()
-        let root = project.project.root.path(percentEncoded: false)
-        #expect(
-            await eventually {
-                log.sent.contains { call in
-                    call.method == RPCMethod.agentFlowRules.name
-                        && (try? call.params.decode(AgentFlowRulesParams.self))?.project == root
-                }
-            }
-        )
+        let harness = Harness(flowStore: FakeFlowStore(FlowsStoreTests.flows), transport: log.wrap)
+        _ = await harness.open()
+        #expect(await eventually { !rules(in: log).isEmpty })
     }
 
-    /// The indices of the calls that tell the Always rules of the project at `root`, some, in order.
-    private func rules(of root: URL, in log: HostCallLog) -> [Int] {
-        let project = root.path(percentEncoded: false)
+    /// The indices of the calls that tell the host the flows with a flow that has Always rules, in order.
+    private func rules(in log: HostCallLog) -> [Int] {
         let sent = log.sent
         return sent.indices.filter { index in
-            guard sent[index].method == RPCMethod.agentFlowRules.name,
-                let params = try? sent[index].params.decode(AgentFlowRulesParams.self)
+            guard sent[index].method == RPCMethod.flowsSync.name,
+                let copy = try? sent[index].params.decode(FlowsCopy.self)
             else { return false }
-            return params.project == project && params.rules != nil
+            return copy.flows.contains { copy.rulesContext(assigned: $0.slug, limit: 10_000) != nil }
         }
     }
 
@@ -198,18 +189,17 @@ struct WorkspaceWorkToldTests {
         #expect(await eventually { restored.command != nil })
         let start = try #require(log.sent.firstIndex { $0.method == RPCMethod.agentStart.name })
         // Its session's start reads them: told after it, the session would start without them.
-        let told = try #require(rules(of: again.root, in: log).first)
+        let told = try #require(rules(in: log).first)
         #expect(told < start)
     }
 
     @Test("Rules the host did not take are told again without another change")
     func refusedRulesToldAgain() async throws {
         let log = HostCallLog()
-        log.refuseNext(.agentFlowRules) { params in (try? params.decode(AgentFlowRulesParams.self))?.rules != nil }
+        log.refuseNext(.flowsSync) { params in (try? params.decode(FlowsCopy.self))?.flows.isEmpty == false }
         let harness = Harness(flowStore: FakeFlowStore(FlowsStoreTests.flows), transport: log.wrap)
         let project = await harness.open()
-        let root = harness.root
-        #expect(await eventually { rules(of: root, in: log).count == 2 })
+        #expect(await eventually { rules(in: log).count == 2 })
         let pane = try #require(project.newTab(.shell).orderedPanes.first)
         let hooks = harness.hooks
         #expect(

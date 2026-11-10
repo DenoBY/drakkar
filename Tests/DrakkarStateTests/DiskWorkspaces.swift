@@ -195,14 +195,16 @@ final class DiskWorkspaces {
                 turnTimings: turns,
                 liveSessions: registry,
                 watchesFolders: hostWatchesFolders,
-                deleteParts: Self.deleteParts(removals, occupancy, leftBehind)
+                deleteParts: Self.deleteParts(removals, occupancy, leftBehind),
+                flowCommands: self.serviceRunner
             )
             : .inProcess(
                 hooks: played,
                 turnTimings: turns,
                 liveSessions: registry,
                 watchesFolders: hostWatchesFolders,
-                deleteParts: Self.deleteParts(removals, occupancy, leftBehind)
+                deleteParts: Self.deleteParts(removals, occupancy, leftBehind),
+                flowCommands: self.serviceRunner
             )
         let thisMac =
             transport.map { wrap in
@@ -293,7 +295,6 @@ final class DiskWorkspaces {
                 ?? DiskWorktreeInventory.onThisMac(git: client, claude: claudeHome, home: base),
             occupancy: MachineProcesses.onThisMac(claude: claudeHome),
             preferences: preferences,
-            flowCommands: runner,
             commandLines: DarwinProcessTable(),
             leftBehind: MachineProcesses.onThisMac(claude: claudeHome),
             supportFolder: base.appending(path: "support", directoryHint: .isDirectory)
@@ -374,13 +375,15 @@ final class DiskWorkspaces {
                 hooks: played,
                 turnTimings: turns,
                 liveSessions: registry,
-                deleteParts: Self.deleteParts(removals, occupancy, leftBehind)
+                deleteParts: Self.deleteParts(removals, occupancy, leftBehind),
+                flowCommands: self.serviceRunner
             )
             : .inProcess(
                 hooks: played,
                 turnTimings: turns,
                 liveSessions: registry,
-                deleteParts: Self.deleteParts(removals, occupancy, leftBehind)
+                deleteParts: Self.deleteParts(removals, occupancy, leftBehind),
+                flowCommands: self.serviceRunner
             )
         app = AppStore(
             services: Self.services(

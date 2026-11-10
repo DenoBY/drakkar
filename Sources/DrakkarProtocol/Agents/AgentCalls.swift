@@ -9,11 +9,15 @@ package struct AgentWorkspace: Codable, Hashable, Sendable {
     package var folder: String
     /// The id of the workspace's marker, `nil` for the main checkout and any folder without one.
     package var id: String?
+    /// The folders its agent reads beside `folder` (`--add-dir`), such as the main checkouts a workspace of several
+    /// repositories leaves out; `nil` for none, and from a client that tells none.
+    package var addedFolders: [String]?
 
-    package init(project: String, folder: String, id: String? = nil) {
+    package init(project: String, folder: String, id: String? = nil, addedFolders: [String]? = nil) {
         self.project = project
         self.folder = folder
         self.id = id
+        self.addedFolders = addedFolders
     }
 }
 
@@ -101,21 +105,6 @@ package struct AgentReportReply: Codable, Hashable, Sendable {
     package init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         report = try? container.decodeIfPresent(WorkspaceReport.self, forKey: .report)
-    }
-}
-
-/// The params of `agent.flowRules`: the Always rules of a project's flow, as the context a session of `agent` gets
-/// when it starts there; `nil` for none.
-package struct AgentFlowRulesParams: Codable, Hashable, Sendable {
-    /// The project's main checkout.
-    package var project: String
-    package var agent: AgentKind
-    package var rules: String?
-
-    package init(project: String, agent: AgentKind, rules: String?) {
-        self.project = project
-        self.agent = agent
-        self.rules = rules
     }
 }
 
@@ -209,10 +198,4 @@ extension RPCMethod where Params == AgentReportParams, Result == AgentReportRepl
     /// Reads the last report of a workspace for a tool of an agent, such as `workspace_status`: the agent that created
     /// the workspace has it given then, and its end of turn is not woken with it again.
     package static var agentReport: Self { Self("agent.report", changesState: false) }
-}
-
-extension RPCMethod where Params == AgentFlowRulesParams, Result == Empty {
-    /// Tells the host the Always rules of a project's flow, which the context of a session starting there carries: the
-    /// client keeps the flows, and tells them again as they change.
-    package static var agentFlowRules: Self { Self("agent.flowRules", changesState: false) }
 }

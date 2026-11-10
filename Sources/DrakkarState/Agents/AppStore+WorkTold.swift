@@ -5,11 +5,9 @@ import Observation
 
 extension AppStore {
     /// Keeps this Mac's host told what only the window knows of the work of the workspaces its agents created: how
-    /// far each is from its agent's start (`agent.childSetup`), and the Always rules of each open project's flow its
-    /// agents' sessions start with (`agent.flowRules`); again whenever what they read changes.
+    /// far each is from its agent's start (`agent.childSetup`); again whenever what it reads changes.
     func tellWorkspaceWork() {
         tellChildSetups()
-        tellFlowRules()
     }
 
     /// Tells the setups of the workspaces agents created, again whenever what they read changes.
@@ -20,16 +18,6 @@ extension AppStore {
             Task { @MainActor in self?.tellChildSetups() }
         }
         agentPlacements.tell(setups: setups)
-    }
-
-    /// Tells the Always rules of the open projects' flows, again whenever the flows or the projects change.
-    private func tellFlowRules() {
-        let rules = withObservationTracking {
-            flowRules()
-        } onChange: { [weak self] in
-            Task { @MainActor in self?.tellFlowRules() }
-        }
-        agentPlacements.tell(rules: rules)
     }
 
     /// The setup of each workspace an agent created in the open projects that is made ready or whose setup failed,
@@ -50,19 +38,6 @@ extension AppStore {
             }
         }
         return setups
-    }
-
-    /// The Always rules of the flow of each open project for the sessions of each agent, `nil` for none.
-    func flowRules() -> [AgentPlacements.RulesKey: String?] {
-        var rules: [AgentPlacements.RulesKey: String?] = [:]
-        for project in projects {
-            let root = project.project.root
-            for adapter in services.adapters.all {
-                let key = AgentPlacements.RulesKey(project: root.path(percentEncoded: false), agent: adapter.kind)
-                rules[key] = .some(flows.rulesContext(forProject: root, limit: adapter.flowDialect.rulesLimit))
-            }
-        }
-        return rules
     }
 }
 

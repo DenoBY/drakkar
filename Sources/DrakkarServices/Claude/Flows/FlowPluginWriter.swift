@@ -27,7 +27,7 @@ package actor FlowPluginWriter: FlowPlugins {
     /// Name of the folder of every agent's plugins in the Application Support folder.
     package static let folderName = "flow-plugins"
     /// Name of every plugin built from a flow, and of the symlink in a project's folder.
-    package static let pluginName = "drakkar"
+    package static let pluginName = ClaudeFlowChecks.pluginName
     /// The tools of a read-only role: reading and searching, no Bash and no edits.
     package static let readOnlyTools = "Read, Grep, Glob, WebFetch, WebSearch"
 

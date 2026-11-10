@@ -159,7 +159,7 @@ package enum FlowVersionAuthor: Sendable, Hashable {
 }
 
 /// A line of a flow, by the flow's slug and the line's id.
-package struct FlowLineRef: Sendable, Hashable {
+package struct FlowLineRef: Sendable, Hashable, Codable {
     package var flow: String
     package var line: String
 

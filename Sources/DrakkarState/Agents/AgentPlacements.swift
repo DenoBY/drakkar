@@ -8,10 +8,10 @@ import os
 ///
 /// An agent's start carries its pane's placement itself; ``update(_:)`` places the rest, such as a shell pane whose
 /// claude the shim starts, moves a pane that went to another workspace's tab and forgets one that closed. It tells the
-/// host what only the window knows of an agent's turn too (``tell(_:of:)``), of the workspaces agents created and the
-/// flows' rules (``tell(setups:)``, ``tell(rules:)``), and starts the agents (``start(_:)``). The calls go out one by
-/// one in the order they were made: a forget never overtakes the place before it, nor an exit the start after it, nor
-/// the end of a workspace's setup the start of its agent.
+/// host what only the window knows of an agent's turn too (``tell(_:of:)``), of the workspaces agents created
+/// (``tell(setups:)``), and starts the agents (``start(_:)``). The calls go out one by one in the order they were made:
+/// a forget never overtakes the place before it, nor an exit the start after it, nor the end of a workspace's setup the
+/// start of its agent.
 final class AgentPlacements {
     private enum Call {
         case place(AgentPlacement)
@@ -19,14 +19,7 @@ final class AgentPlacements {
         case turn(AgentTurnParams)
         case start(AgentStartParams, CheckedContinuation<TerminalLaunch, any Error>)
         case childSetup(AgentChildSetupParams)
-        case flowRules(AgentFlowRulesParams)
         case dialogs([String: String])
-    }
-
-    /// The Always rules of a project's flow for the sessions of one agent.
-    struct RulesKey: Hashable {
-        var project: String
-        var agent: AgentKind
     }
 
     /// The panes the host was told of, by agent id, with their workspaces.
@@ -35,8 +28,6 @@ final class AgentPlacements {
     private var toldSetups: [String: ChildSetupState] = [:]
     /// The workspaces whose setup the host did not take: told again, ready included.
     private var untoldSetups: Set<String> = []
-    /// The Always rules the host was told of; `nil` for a flow without any.
-    private var toldRules: [RulesKey: String?] = [:]
     /// The workspaces the Review dialogs are open about that the host was told of, `nil` before the first telling.
     private var toldDialogs: [String: String]?
     /// What the window last gave to tell: a call the host did not take is told again from it.
@@ -50,10 +41,9 @@ final class AgentPlacements {
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "agents")
 
-    /// The setups and rules the window last gave.
+    /// The setups the window last gave.
     private struct Latest {
         var setups: [String: ChildSetupState]?
-        var rules: [RulesKey: String?]?
     }
 
     init(client: HostClient, retryDelay: Duration = .seconds(1)) {
@@ -87,7 +77,6 @@ final class AgentPlacements {
         case .forget(let agentID): _ = try await client.call(.agentForget, AgentForgetParams(agentID: agentID))
         case .turn(let told): _ = try await client.call(.agentTurn, told)
         case .childSetup(let told): _ = try await client.call(.agentChildSetup, told)
-        case .flowRules(let told): _ = try await client.call(.agentFlowRules, told)
         case .dialogs(let told): try await HostWorkspaceDeletes(client: client).tell(dialogs: told)
         case .start: break
         }
@@ -154,18 +143,6 @@ final class AgentPlacements {
         untoldSetups = []
     }
 
-    /// Tells the host of the Always rules of each project's flow for the sessions of each agent that changed since.
-    func tell(rules: [RulesKey: String?]) {
-        latest.rules = rules
-        for (key, text) in rules.sorted(by: {
-            ($0.key.project, $0.key.agent.rawValue) < ($1.key.project, $1.key.agent.rawValue)
-        })
-        where toldRules[key] != .some(text) {
-            calls.yield(.flowRules(AgentFlowRulesParams(project: key.project, agent: key.agent, rules: text)))
-        }
-        toldRules = rules
-    }
-
     /// Tells the host the workspaces the Review dialogs are open about, by normalized path with the dialog's name, when
     /// they changed since: a Delete it runs at an agent's end of turn keeps such a workspace.
     func tell(dialogs: [String: String]) {
@@ -175,7 +152,7 @@ final class AgentPlacements {
     }
 
     /// Forgets what `call` told, which the host did not take: a placement goes out again with the next update, a setup
-    /// or the rules after ``retryDelay``, from what the window last gave, unless an update told them before.
+    /// after ``retryDelay``, from what the window last gave, unless an update told it before.
     private func untell(_ call: Call) {
         switch call {
         case .place(let placement):
@@ -184,7 +161,6 @@ final class AgentPlacements {
         case .childSetup(let params):
             toldSetups[params.workspace] = nil
             untoldSetups.insert(params.workspace)
-        case .flowRules(let params): toldRules[RulesKey(project: params.project, agent: params.agent)] = nil
         case .dialogs:
             toldDialogs = nil
             return
@@ -201,7 +177,6 @@ final class AgentPlacements {
     private func tellAgain() {
         retry = nil
         if let setups = latest.setups { tell(setups: setups) }
-        if let rules = latest.rules { tell(rules: rules) }
     }
 }
 
@@ -241,12 +216,15 @@ extension AppStore {
 
 extension ProjectStore {
     /// The workspace the agents of `tab` work in, as this Mac's host keeps it: the tab's own folder, which the host
-    /// works out the agents' edit scope from, a gone workspace's too.
+    /// works out the agents' edit scope from, a gone workspace's too, and the folders its agents read beside it, whose
+    /// files a flow's check on changed files compares.
     func agentWorkspace(of tab: TabModel) -> AgentWorkspace {
-        AgentWorkspace(
+        let added = additionalDirectories(of: tab).map { $0.path(percentEncoded: false) }
+        return AgentWorkspace(
             project: project.root.path(percentEncoded: false),
             folder: tab.workspacePath.path(percentEncoded: false),
-            id: workspace(of: tab).markerID?.uuidString
+            id: workspace(of: tab).markerID?.uuidString,
+            addedFolders: added.isEmpty ? nil : added
         )
     }
 }

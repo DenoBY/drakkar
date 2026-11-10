@@ -151,7 +151,7 @@ package enum FlowPluginExport {
             case .command(let text): ("block", .run(text))
             case .reminder(let text): ("say", .say(say(.context(text), at: tool.timing.moment)))
             }
-        return FlowHooks.toolFilters(tool.tools).map { filter in
+        return ClaudeToolFilters.filters(tool.tools).map { filter in
             var hook = check(mode, line)
             if let rule = filter.rule { hook["if"] = rule }
             var group: [String: Any] = ["hooks": [hook]]
@@ -171,7 +171,7 @@ package enum FlowPluginExport {
                     "say",
                     .say(
                         say(
-                            ClaudeFlowDialect.handTo(role: role, message: message, plugin: flow.slug),
+                            ClaudeFlowChecks.handTo(role: role, message: message, plugin: flow.slug),
                             at: .beforeFinish
                         )
                     )
@@ -194,12 +194,12 @@ package enum FlowPluginExport {
     }
 
     private static func toolEvent(_ timing: FlowToolCheck.Timing) -> String {
-        ClaudeFlowDialect.event(of: timing.moment).rawName
+        ClaudeFlowChecks.event(of: timing.moment).rawName
     }
 
     /// The hook output of `verdict` at `moment`, as Drakkar would answer it.
     private static func say(_ verdict: FlowVerdict, at moment: FlowCheckMoment) -> String {
-        let output = ClaudeFlowDialect.output(verdict, at: moment, alreadyHeld: false) ?? Data()
+        let output = ClaudeFlowChecks.output(verdict, at: moment, alreadyHeld: false) ?? Data()
         return String(bytes: output, encoding: .utf8) ?? ""
     }
 

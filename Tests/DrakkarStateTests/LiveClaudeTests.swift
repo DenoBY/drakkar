@@ -29,7 +29,11 @@ final class RecordingHookServer: HookServer {
         let (stream, continuation) = AsyncStream.makeStream(of: AgentEvent.self)
         events = stream
         let relay = relay
-        server = LocalHookServer(receiver: relay, workspaceReports: { await relay.waitForReports(ofAgent: $0) })
+        server = LocalHookServer(
+            receiver: relay,
+            workspaceReports: { await relay.waitForReports(ofAgent: $0) },
+            flowChecks: { await relay.flowCheck($0) }
+        )
         let source = relay.events
         let received = received
         forwarding = Task {
@@ -60,10 +64,6 @@ final class RecordingHookServer: HookServer {
 
     func provideStatusLine(_ provider: @escaping StatusLineProvider) async {
         await server.provideStatusLine(provider)
-    }
-
-    func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async {
-        await server.provideFlowChecks(provider)
     }
 }
 

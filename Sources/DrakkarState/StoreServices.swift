@@ -51,8 +51,6 @@ package struct StoreServices: Sendable {
     package var backlog: (any BacklogStorage)?
     /// Keeps what Drakkar knows about each project between launches; `nil` keeps it only while Drakkar runs.
     package var preferences: (any ProjectPreferencesStorage)?
-    /// Runs the commands of flow checks.
-    package var flowCommands: any ProcessRunner
     /// Reads the command line of the program running in a pane of this Mac, for "Close the pane?": this Mac's
     /// process table, as its host reads it.
     package var commandLines: any ProcessCommandLines
@@ -102,7 +100,6 @@ package struct StoreServices: Sendable {
         flowImports: (any FlowPluginImports)? = nil,
         backlog: (any BacklogStorage)? = nil,
         preferences: (any ProjectPreferencesStorage)? = nil,
-        flowCommands: any ProcessRunner = SystemProcessRunner(),
         commandLines: any ProcessCommandLines,
         leftBehind: any LeftBehindProcesses,
         workspaceFiles: (any WorkspaceFileTools)? = nil,
@@ -140,7 +137,6 @@ package struct StoreServices: Sendable {
         self.flowImports = flowImports
         self.backlog = backlog
         self.preferences = preferences
-        self.flowCommands = flowCommands
         self.commandLines = commandLines
         self.leftBehind = leftBehind
         self.agentFiles = agentFiles
