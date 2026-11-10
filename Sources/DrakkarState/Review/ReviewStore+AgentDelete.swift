@@ -226,6 +226,12 @@ extension ReviewStore {
     func takeLate(_ ended: DeleteEnded, of late: DeletingInHost) async -> String? {
         guard let project, let app = project.app else { return Self.changedMeanwhile }
         let workspace = late.workspace
+        if let group = late.group, let removal = ended.group {
+            await show(removal, of: workspace, group: group, retired: late.retired?.folders)
+            guard removal.folderStays else { return nil }
+            if case .failure(_, let detail)? = notice { return detail }
+            return Self.changedMeanwhile
+        }
         if let carried = ended.carried {
             project.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
         }

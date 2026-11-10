@@ -61,6 +61,37 @@ package struct HostWorkspaceDeletes: Sendable {
         return try await client.call(method, call)
     }
 
+    /// Asks the host what the Delete dialog of a workspace of several repositories shows.
+    ///
+    /// - Throws: `HostError` when the host cannot be asked or did not say what it read.
+    package func groupFacts(_ request: GroupDeleteRequest) async throws(HostError) -> GroupDeleteFactsAnswer {
+        let call = WorkspaceCall.groupDeleteFacts(request: request)
+        let method = RPCMethod<WorkspaceCall, GroupDeleteFactsAnswer>(call.method, changesState: call.changesState)
+        return try await client.call(method, call)
+    }
+
+    /// Asks the host to delete a workspace of several repositories, as the user `confirmed` it or, without, as an
+    /// agent asks for it; `id` names the Delete in the host's ask before the folders go, `undo` is how long this
+    /// client offers Undo.
+    ///
+    /// - Throws: `HostError` when the host cannot be asked or did not say how it went.
+    package func groupDelete(
+        _ request: GroupDeleteRequest,
+        id: UUID,
+        undo: Duration,
+        confirmed: GroupDeleteConfirmation? = nil
+    ) async throws(HostError) -> GroupDeleteDone {
+        let params = GroupDeleteParams(
+            request: request,
+            id: id,
+            undoSeconds: Self.seconds(of: undo),
+            confirmed: confirmed
+        )
+        let call = WorkspaceCall.groupDelete(params: params)
+        let method = RPCMethod<WorkspaceCall, GroupDeleteDone>(call.method, changesState: call.changesState)
+        return try await client.call(method, call)
+    }
+
     /// Tells the host what this client did when it asked before a Delete's folders go; an answer that does not reach
     /// the host keeps the workspace there, as no answer does.
     package func retired(_ params: DeleteRetiredParams) async {

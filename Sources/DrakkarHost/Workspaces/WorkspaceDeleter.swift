@@ -34,6 +34,9 @@ struct WorkspaceDeleter: Sendable {
     let settings: WorkspaceSettingsDisk
     let agents: AgentRegistry
     let trash: EngineTrash
+    /// Links the root's files into the folder of a workspace of several repositories again when it stays.
+    let linker: any WorkspaceMaker
+    let log: any HostLog
 
     /// What the engine knows of the agents of the folders a Delete takes.
     struct Agents: Sendable {
@@ -341,12 +344,20 @@ struct WorkspaceDeleter: Sendable {
     ///
     /// - Returns: Each process stopped, with whether it still runs.
     func stopLeftBehind(in snapshot: RemovalSnapshot, told: DeleteTold) async -> [StoppedProcess] {
+        await stopLeftBehind(in: snapshot, tokens: told.agentTokens)
+    }
+
+    /// Stops what agents carrying one of `tokens` left running in the folders `snapshot` read, and returns once they
+    /// ended.
+    ///
+    /// - Returns: Each process stopped, with whether it still runs.
+    func stopLeftBehind(in snapshot: RemovalSnapshot, tokens: [String]) async -> [StoppedProcess] {
         let found = snapshot.leftBehind
-        guard !found.isEmpty, !told.agentTokens.isEmpty else { return [] }
+        guard !found.isEmpty, !tokens.isEmpty else { return [] }
         let running = await leftBehind.stop(
             Set(found.map(\.pid)),
             carrying: DrakkarEnvironment.token,
-            oneOf: Set(told.agentTokens)
+            oneOf: Set(tokens)
         )
         return found.map { StoppedProcess(pid: $0.pid, name: $0.name, stillRunning: running.contains($0.pid)) }
     }

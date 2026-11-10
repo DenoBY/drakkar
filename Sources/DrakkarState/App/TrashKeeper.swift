@@ -83,9 +83,14 @@ final class TrashKeeper {
     }
 
     /// Knows what a Delete this Mac's host ran put in the trash, its Undo offered for `undo`, until the host tells it
-    /// purged it (``took(_:)``).
-    func keepElsewhere(_ records: [TrashedWorktree], batch: UUID, undo: Duration = TrashKeeper.undoWindow) {
-        know(records, batch: batch, group: nil, undo: undo)
+    /// purged it (``took(_:)``); Undo brings back the record of the workspace of several repositories `group`.
+    func keepElsewhere(
+        _ records: [TrashedWorktree],
+        batch: UUID,
+        undo: Duration = TrashKeeper.undoWindow,
+        group: WorkspaceGroup? = nil
+    ) {
+        know(records, batch: batch, group: group, undo: undo)
     }
 
     /// Mirrors what `batch` trashed, its Undo offered for `undo`.

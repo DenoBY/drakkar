@@ -639,6 +639,8 @@ extension ReviewStore {
             "Not connected — couldn't check what runs in it."
         case RemovalReadError.plan(let reason):
             RemovalSnapshot.reason(reason)
+        case let refusal as GroupDeleteRefusal:
+            refusal.reason
         default:
             ProjectStore.message(of: error)
         }
