@@ -12,6 +12,8 @@ private final class HookFeed {
     /// This Mac's host, whose turns of the agents take what is played too; `nil` for a harness's store: what only
     /// the host's waits and checks find, such as an agent's wake that never came, never comes there.
     var engine: HostEngine?
+    /// What waits for the start of each pane's agent to reach the host, by pane.
+    var held: [String: [AgentNotice]] = [:]
 
     init(store: AppStore) {
         self.store = store
@@ -35,8 +37,41 @@ extension AppStore {
         if hook.receivedAt == nil { hook.receivedAt = Date() }
         let feed = feed()
         guard let event = feed.translator.translate(hook) else { return }
-        feed.engine?.queuePlayed(.event(event))
+        if let engine = feed.engine { play(.event(event), of: event.paneID, into: engine, feed: feed) }
         handle(event)
+    }
+
+    /// Hands `notice` of the pane `agentID` to `engine` in order with the ones before it: a real agent's hooks come
+    /// once its program started, and a start the host takes after them would reset its turn, so those of a pane
+    /// whose start is still on its way wait for it.
+    private func play(_ notice: AgentNotice, of agentID: String?, into engine: HostEngine, feed: HookFeed) {
+        guard let agentID else {
+            engine.queuePlayed(notice)
+            return
+        }
+        if let held = feed.held[agentID] {
+            feed.held[agentID] = held + [notice]
+            return
+        }
+        guard let pane = agentPane(agentID), pane.isStarting, pane.command == nil else {
+            engine.queuePlayed(notice)
+            return
+        }
+        feed.held[agentID] = [notice]
+        Task { [weak self] in
+            // The answer to the start, which gives the pane its command, comes once the host queued the start.
+            for _ in 0..<200 {
+                guard let pane = self?.agentPane(agentID), pane.command == nil, pane.agentMissing == nil else { break }
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            for notice in feed.held.removeValue(forKey: agentID) ?? [] { engine.queuePlayed(notice) }
+        }
+    }
+
+    /// The pane of the agent `agentID`, in a tab, Scratch or the Inbox.
+    private func agentPane(_ agentID: String) -> PaneModel? {
+        let panes = projects.flatMap(\.tabs).flatMap(\.orderedPanes) + [scratch.pane].compactMap(\.self)
+        return (panes + inboxPanes.allPanes).first { $0.agentID == agentID }
     }
 
     /// Plays what an agent's status line reported, as the host tells it.

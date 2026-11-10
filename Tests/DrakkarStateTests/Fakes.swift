@@ -1157,6 +1157,9 @@ struct Harness {
     /// - Returns: False when the host did not read it, as one that knows no agent's turn yet does not follow the
     ///   registry.
     func list(_ live: [AgentPresence]) async -> Bool {
+        // As the registry of a real agent tells of what its hooks told before: the host takes them first.
+        guard await eventually({ !store.holdsPlayedHooks }) else { return false }
+        await hooks.engine.withLock { $0 }?.waitForQueued()
         let listed = registry.list(live)
         return await eventually { registry.read >= listed }
     }

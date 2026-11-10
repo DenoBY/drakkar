@@ -178,8 +178,9 @@ package final class AppStore {
     /// The last write of the state; the next one waits for it, so the newest state lands last.
     @ObservationIgnored private(set) var stateWrite: Task<Void, Never>?
     @ObservationIgnored private var restoring = false
-    /// Processes of agents whose panes Drakkar closed, while the registry still lists them.
-    @ObservationIgnored var stoppedAgentPIDs: Set<Int32> = []
+    /// Processes of agents whose panes Drakkar closed, with the session each ran, while the registry still lists
+    /// them: a pid that comes back on another session is another process.
+    @ObservationIgnored var stoppedAgents: [Int32: String] = [:]
     @ObservationIgnored let sleepKeeper: SleepKeeper
     /// Deleted worktrees waiting for Undo or the purge.
     @ObservationIgnored let trash: TrashKeeper
@@ -845,7 +846,7 @@ package final class AppStore {
     /// entries do not count as the session running elsewhere.
     func agentsStopped(_ panes: [PaneModel]) {
         for pane in panes where pane.kind.isAgent && pane.exit == nil {
-            if let pid = pane.processID { stoppedAgentPIDs.insert(pid) }
+            if let pid = pane.processID, let session = pane.sessionID { stoppedAgents[pid] = session }
         }
         endSubagentSessions(of: panes.filter { $0.exit == nil })
     }

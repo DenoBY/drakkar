@@ -214,7 +214,7 @@ struct PaneStatusTests {
         #expect(pane.isStarting)
         #expect(await harness.list([AgentPresence(pid: 77, sessionID: session)]))
         project.close(tab, answer: .stop)
-        #expect(harness.store.stoppedAgentPIDs.isEmpty)
+        #expect(harness.store.stoppedAgents.isEmpty)
     }
 
     @Test("Closing a project remembers its agents' processes, so reopening it resumes")
@@ -225,7 +225,7 @@ struct PaneStatusTests {
         #expect(await harness.list([AgentPresence(pid: 4242, sessionID: try #require(pane.sessionID))]))
         #expect(await eventually { pane.processID == 4242 })
         project.close()
-        #expect(harness.store.stoppedAgentPIDs == [4242])
+        #expect(harness.store.stoppedAgents == [4242: try #require(pane.sessionID)])
     }
 
     @Test("Two resumes of one session started together: one resumes, the other forks")

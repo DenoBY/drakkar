@@ -300,6 +300,12 @@ package actor HostEngine {
         _ = hookOrder.enqueue { await self.takePlayed(notice) }
     }
 
+    /// Waits until every hook, fact and played notice queued before is taken, such as for a client that plays the
+    /// registry after them.
+    package nonisolated func waitForQueued() async {
+        await hookOrder.enqueue {}.value(or: ())
+    }
+
     private func takePlayed(_ notice: AgentNotice) {
         switch notice {
         case .event(let event): followTurn(of: event)

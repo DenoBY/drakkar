@@ -74,6 +74,11 @@ extension AppStore {
         }
     }
 
+    /// True while events played wait for the start of their pane's agent to reach the host.
+    var holdsPlayedHooks: Bool {
+        !feed().held.isEmpty
+    }
+
     /// Plays what an agent's status line reported, as the host tells it.
     func playUsage(_ usage: AgentUsage, ofAgent agentID: String?) {
         feed().host?.play(DrakkarProtocol.AgentNotice.usage(agentID: agentID, usage))

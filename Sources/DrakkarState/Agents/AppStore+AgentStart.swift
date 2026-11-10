@@ -67,7 +67,8 @@ extension AppStore {
         guard case .resume(let session) = start else { return start }
         let live = await services.sessions.liveSessions()
         // A pid gone from the registry can come back as another process.
-        stoppedAgentPIDs.formIntersection(live.map(\.pid))
+        let listed = Set(live.map(\.pid))
+        stoppedAgents = stoppedAgents.filter { listed.contains($0.key) }
         // Read the panes after the await: one may have started or exited meanwhile.
         let panes = projects.flatMap(\.tabs).flatMap(\.orderedPanes) + panesOutsideTabs
         let inPane = panes.contains { other in
@@ -75,7 +76,7 @@ extension AppStore {
                 && (other.command != nil || other.isStarting)
         }
         // The agent of a pane Drakkar just closed may still be on its way out.
-        let elsewhere = live.contains { $0.sessionID == session && !stoppedAgentPIDs.contains($0.pid) }
+        let elsewhere = live.contains { $0.sessionID == session && stoppedAgents[$0.pid] != session }
         guard inPane || elsewhere else { return start }
         let fork = UUID()
         // As for any fork: the new session has a transcript once the agent reports it. The new id is
