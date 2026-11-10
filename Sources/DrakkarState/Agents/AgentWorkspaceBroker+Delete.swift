@@ -29,7 +29,11 @@ extension AgentWorkspaceBroker {
             return MCPToolResult(text: Self.text(of: deletion), isError: isError)
         }
         let deletion = await review.deleteForAgent(workspace, caller: agentID)
-        let isError = if case .refused = deletion.outcome { true } else { false }
+        let isError =
+            switch deletion.outcome {
+            case .deleted, .deletesAfterTurn: false
+            case .refused, .unknown: true
+            }
         return MCPToolResult(text: Self.text(of: deletion), isError: isError)
     }
 
@@ -64,6 +68,8 @@ extension AgentWorkspaceBroker {
         switch deletion.outcome {
         case .refused(let reason):
             return "Not deleted: \(reason)"
+        case .unknown:
+            return "Whether \(name) was deleted is unknown: Drakkar's host did not say. Check it with list_workspaces."
         case .deletesAfterTurn:
             return "\(name) is deleted\(with) when this turn ends.\(branch)"
         case .deleted:

@@ -29,6 +29,19 @@ package struct HostWorkspaceDeletes: Sendable {
         return try await client.call(method, call)
     }
 
+    /// Asks the host to delete a workspace now, as an agent asks for one other than its own; `id` names the Delete in
+    /// the host's ask before the folders go, `undo` is how long this client offers Undo.
+    ///
+    /// - Throws: `HostError` when the host cannot be asked or did not say how it went.
+    package func deleteNow(_ request: WorkspaceDeleteRequest, id: UUID, undo: Duration) async throws(HostError)
+        -> DeleteDone
+    {
+        let params = WorkspaceDeleteParams(request: request, id: id, undoSeconds: Self.seconds(of: undo))
+        let call = WorkspaceCall.delete(params: params)
+        let method = RPCMethod<WorkspaceCall, DeleteDone>(call.method, changesState: call.changesState)
+        return try await client.call(method, call)
+    }
+
     /// Tells the host what this client did when it asked before a Delete's folders go; an answer that does not reach
     /// the host keeps the workspace there, as no answer does.
     package func retired(_ params: DeleteRetiredParams) async {
@@ -52,9 +65,8 @@ package struct HostWorkspaceDeletes: Sendable {
     /// - Throws: `HostError` when the host did not take it: the entries wait for its sweep.
     package func keep(_ records: [TrashedWorktree], batch: UUID, undo: Duration) async throws {
         guard !records.isEmpty else { return }
-        let seconds = Double(undo.components.seconds) + Double(undo.components.attoseconds) / 1e18
         let call = WorkspaceCall.keepTrashed(
-            params: TrashKeepParams(batch: batch, records: records, undoSeconds: seconds)
+            params: TrashKeepParams(batch: batch, records: records, undoSeconds: Self.seconds(of: undo))
         )
         let method = RPCMethod<WorkspaceCall, Empty>(call.method, changesState: call.changesState)
         _ = try await client.call(method, call)
@@ -80,6 +92,11 @@ package struct HostWorkspaceDeletes: Sendable {
     /// Erases trashed worktrees for good now, through the host's keeper of the trash.
     package func purge(_ records: [TrashedWorktree], teardown: TeardownAtPurge) async -> PurgeResult {
         await HostWorkspaceMaker(client: client).purge(records, teardown: teardown)
+    }
+
+    /// `duration` in seconds, as the wire carries an Undo window.
+    private static func seconds(of duration: Duration) -> Double {
+        Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
     }
 
     /// What the host tells of its Deletes and its trash from now on, followed again after a gap.

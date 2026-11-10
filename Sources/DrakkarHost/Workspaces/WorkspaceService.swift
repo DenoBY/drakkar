@@ -49,8 +49,8 @@ struct WorkspaceService: CallService {
         case .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .holdsCopiedDrakkarFolder,
             .removeCopiedDrakkarFolder:
             return try await script(request)
-        case .remove, .restore, .purge, .trashed, .keepTrashed, .sweepTrash, .deleteAfterTurn, .deleteRetired,
-            .dialogs:
+        case .remove, .restore, .purge, .trashed, .keepTrashed, .sweepTrash, .deleteAfterTurn, .delete,
+            .deleteRetired, .dialogs:
             return try await delete(request, call: call)
         case .provideRootFiles, .linkRootFiles, .refusedRootCopies, .unlinkRootFiles, .rootLinks, .groupFolderEntries,
             .unchangedRootCopies, .removeOwnRootCopies, .removeGroupFolderIfEmpty, .groupCopyProjects,
@@ -73,6 +73,8 @@ struct WorkspaceService: CallService {
         switch request {
         case .deleteAfterTurn(let asked):
             return .value(try await deletes.engine().delete(asked))
+        case .delete(let params):
+            return .value(try await deletes.engine().deleteNow(params))
         case .deleteRetired(let params):
             try await deletes.engine().retired(params, by: call.origin)
             return .value(Empty())
@@ -80,11 +82,7 @@ struct WorkspaceService: CallService {
             try await deletes.engine().tell(params.dialogs, by: call.origin)
             return .value(Empty())
         case .keepTrashed(let params):
-            // A client's Undo lasts no longer than the keeper's own, whatever number it sends.
-            let longest = Double(EngineTrash.undoWindow.components.seconds)
-            let undo = params.undoSeconds.map { seconds in
-                Duration.milliseconds(Int64((min(max(seconds, 0), longest) * 1000).rounded()))
-            }
+            let undo = params.undoSeconds.map(EngineTrash.clientUndo(seconds:))
             try await deletes.engine().deleter.trash.keep(params.records, batch: params.batch, undo: undo)
             return .value(Empty())
         case .sweepTrash(let root, let projects):
@@ -409,7 +407,7 @@ struct WorkspaceService: CallService {
         case .settingsGet, .settingsSave, .excludeGet, .excludeEdit, .copyMatches, .drakkarFolderFiles, .notCopied,
             .visibleToGit, .create, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript,
             .holdsCopiedDrakkarFolder, .removeCopiedDrakkarFolder, .runsLoad, .runsChange, .groupsLoad, .groupsChange,
-            .remove, .deleteAfterTurn, .deleteRetired, .dialogs, .restore, .purge,
+            .remove, .deleteAfterTurn, .delete, .deleteRetired, .dialogs, .restore, .purge,
             .trashed, .keepTrashed, .sweepTrash, .unlinkRootFiles,
             .rootLinks, .provideRootFiles, .linkRootFiles, .refusedRootCopies, .groupFolderEntries,
             .unchangedRootCopies, .removeOwnRootCopies, .removeGroupFolderIfEmpty,

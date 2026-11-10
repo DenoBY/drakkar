@@ -68,6 +68,16 @@ struct WorkspaceDeleter: Sendable {
     func check(_ request: WorkspaceDeleteRequest, agents: Agents) async
         -> Result<(deferred: DeferredDelete, keptBranch: String?), DeleteRefusal>
     {
+        // The client carried them with its notice right before it asked.
+        var carried: CarriedAgentFiles?
+        return await checked(request, agents: agents, carried: &carried).map { ($0.deferred, $0.checked.keptBranch) }
+    }
+
+    /// Checks the Delete of the workspace `request` names as ``check(_:agents:)`` does, adding what it carried of the
+    /// workspace's agent files to `carried`; returns what it read with the steps to run.
+    private func checked(_ request: WorkspaceDeleteRequest, agents: Agents, carried: inout CarriedAgentFiles?) async
+        -> Result<(deferred: DeferredDelete, checked: Checked), DeleteRefusal>
+    {
         let workspace = request.workspace
         let told = request.told
         let destination: Destination
@@ -77,8 +87,6 @@ struct WorkspaceDeleter: Sendable {
             return .failure(DeleteRefusal(reason: Self.removalMessage(error)))
         }
         let target = destination.target
-        // The client carried them with its notice right before it asked.
-        var carried: CarriedAgentFiles?
         let caller = request.caller
         if let reason = await keeps(request, to: destination, besides: caller, agents: agents, carried: &carried) {
             return .failure(DeleteRefusal(reason: reason))
@@ -115,7 +123,56 @@ struct WorkspaceDeleter: Sendable {
         case .failure(let refusal): return .failure(refusal)
         }
         let deferred = DeferredDelete(request: request, squashed: squashed, tip: head, commits: commits)
-        return .success((deferred, checked.keptBranch))
+        return .success((deferred, checked))
+    }
+
+    // MARK: - Now
+
+    /// Deletes the workspace `request` names now, as an agent asks for one other than its own: the checks of the ask,
+    /// then the steps, with what agents left running there stopped before the last re-checks, so a Delete kept by
+    /// them still tells it stopped those.
+    ///
+    /// - Parameters:
+    ///   - request: The Delete asked for.
+    ///   - agents: What the engine knows of the agents there.
+    ///   - undo: How long the client offers Undo; `nil` for the keeper's own.
+    ///   - retire: Asks the clients to retire the tabs of the folders before they go; returns why one keeps the
+    ///     workspace by what only it knows, `nil` once they retired.
+    /// - Returns: What the removal did, or why the workspace stays, with what it stopped and carried.
+    func deleteNow(
+        _ request: WorkspaceDeleteRequest,
+        agents: Agents,
+        undo: Duration?,
+        retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> String?
+    ) async -> DeleteDone {
+        var carried: CarriedAgentFiles?
+        var done: DeleteDone
+        switch await checked(request, agents: agents, carried: &carried) {
+        case .failure(let refusal):
+            done = DeleteDone(outcome: .kept(refusal))
+        case .success(let found):
+            let checked = found.checked
+            done = DeleteDone(
+                outcome: .kept(DeleteRefusal(reason: "")),
+                keptBranch: checked.keptBranch,
+                target: checked.destination.target.branch,
+                folders: checked.snapshot.members.map(\.path)
+            )
+            // What agents left running there would run on in the trash: stopped after the checks and before the
+            // last re-checks, so a Delete kept there still tells it stopped them.
+            done.stopped = await stopLeftBehind(in: checked.snapshot, told: request.told)
+            done.outcome = await execute(
+                checked,
+                of: request,
+                agents: agents,
+                carried: &carried,
+                stoppedFirst: true,
+                undo: undo,
+                retire: retire
+            )
+        }
+        done.carried = carried
+        return done
     }
 
     // MARK: - The end of the turn
@@ -210,19 +267,31 @@ struct WorkspaceDeleter: Sendable {
         case .success(let found): checked = found
         case .failure(let refusal): return .kept(refusal)
         }
-        return await execute(checked, of: deferred, agents: agents, carried: &carried, retire: retire)
+        return await execute(checked, of: request, agents: agents, carried: &carried, retire: retire)
     }
 
     /// Runs the steps of a checked Delete: what agents left running there stops, the clients retire the tabs, the
     /// folders go to the trash, which purges them once the Undo window closes.
+    ///
+    /// - Parameters:
+    ///   - checked: What the Delete read, and its steps.
+    ///   - request: The Delete.
+    ///   - agents: What the engine knows of the agents there.
+    ///   - carried: Gets what the Delete carried of the workspace's agent files.
+    ///   - stoppedFirst: True when what agents left running there was stopped already, before these re-checks.
+    ///   - undo: How long the client offers Undo; `nil` for the keeper's own.
+    ///   - retire: Asks the clients to retire the tabs of the folders before they go; returns why one keeps the
+    ///     workspace, `nil` once they retired.
+    /// - Returns: What the removal did, or why the workspace stays.
     private func execute(
         _ checked: Checked,
-        of deferred: DeferredDelete,
+        of request: WorkspaceDeleteRequest,
         agents: Agents,
         carried: inout CarriedAgentFiles?,
+        stoppedFirst: Bool = false,
+        undo: Duration? = nil,
         retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> String?
     ) async -> DeleteEnded.Outcome {
-        let request = deferred.request
         let told = request.told
         let snapshot = checked.snapshot
         let folders = snapshot.members.map(\.path)
@@ -249,10 +318,7 @@ struct WorkspaceDeleter: Sendable {
         // stays. A merged workspace's agent files go to its base before the folder does.
         _ = await syncAgentFiles(of: request.workspace, to: destination, told: told, carried: &carried)
         // What agents left running there would run on in the trash.
-        let left = Set(snapshot.leftBehind.map(\.pid))
-        if !left.isEmpty, !told.agentTokens.isEmpty {
-            _ = await leftBehind.stop(left, carrying: DrakkarEnvironment.token, oneOf: Set(told.agentTokens))
-        }
+        if !stoppedFirst { _ = await stopLeftBehind(in: snapshot, told: told) }
         let verifiedIn = snapshot.forcesVerifiedTip(checked.choice) ? destination.target.branch : nil
         var trash = TrashRequest(root: request.layout.root, batch: batch, mergedInto: verifiedIn)
         trash.workspaceName = told.toolName
@@ -263,8 +329,22 @@ struct WorkspaceDeleter: Sendable {
             trash: trash,
             projects: nil
         )
-        await self.trash.keep(result.trashed, batch: batch)
+        await self.trash.keep(result.trashed, batch: batch, undo: undo)
         return .removed(result: result, batch: batch)
+    }
+
+    /// Stops what agents of the client left running in the folders `snapshot` read, and returns once they ended.
+    ///
+    /// - Returns: Each process stopped, with whether it still runs.
+    private func stopLeftBehind(in snapshot: RemovalSnapshot, told: DeleteTold) async -> [StoppedProcess] {
+        let found = snapshot.leftBehind
+        guard !found.isEmpty, !told.agentTokens.isEmpty else { return [] }
+        let running = await leftBehind.stop(
+            Set(found.map(\.pid)),
+            carrying: DrakkarEnvironment.token,
+            oneOf: Set(told.agentTokens)
+        )
+        return found.map { StoppedProcess(pid: $0.pid, name: $0.name, stillRunning: running.contains($0.pid)) }
     }
 
     // MARK: - Checks

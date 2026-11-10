@@ -82,9 +82,10 @@ final class TrashKeeper {
         await handedOver?.value
     }
 
-    /// Knows what a Delete this Mac's host ran put in the trash, until the host tells it purged it (``took(_:)``).
-    func keepElsewhere(_ records: [TrashedWorktree], batch: UUID) {
-        know(records, batch: batch, group: nil, undo: Self.undoWindow)
+    /// Knows what a Delete this Mac's host ran put in the trash, its Undo offered for `undo`, until the host tells it
+    /// purged it (``took(_:)``).
+    func keepElsewhere(_ records: [TrashedWorktree], batch: UUID, undo: Duration = TrashKeeper.undoWindow) {
+        know(records, batch: batch, group: nil, undo: undo)
     }
 
     /// Mirrors what `batch` trashed, its Undo offered for `undo`.

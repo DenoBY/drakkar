@@ -16,6 +16,12 @@ import DrakkarProtocol
 actor EngineTrash {
     /// How long a Delete can be undone before the purge.
     static let undoWindow = Duration.seconds(120)
+
+    /// The Undo window a client asks for in `seconds`, held to the keeper's own whatever number it sends.
+    static func clientUndo(seconds: Double) -> Duration {
+        let longest = Double(undoWindow.components.seconds)
+        return .milliseconds(Int64((min(max(seconds, 0), longest) * 1000).rounded()))
+    }
     /// How long a teardown at the purge may run before it is stopped and kept as failed.
     static let teardownLimit = Duration.seconds(600)
     /// How long an entry this run trashed may stay in the trash at most, should its own purge not come.
