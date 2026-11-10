@@ -68,13 +68,13 @@ struct ReviewMergeDeleteTests {
         }
     }
 
-    @Test("Delete after a squash merge takes the copies in the workspace with it")
+    @Test("Delete after a squash merge takes the branch with -D at the squashed tip, with the copies in it")
     func squashDeleteWithChild() async throws {
         let opened = try await open(copy: true)
         await opened.review.beginMerge(opened.workspace)
         await opened.review.runMerge(.squash, deleteAfter: true)
         #expect(removedFolders(opened) == ["agent-1", opened.workspace.path.lastPathComponent])
-        #expect(steps(opened).contains { if case .deleteBranch(opened.branch, _) = $0 { true } else { false } })
+        #expect(steps(opened).contains(.deleteBranch(opened.branch, force: true)), "\(steps(opened))")
     }
 
     @Test("Delete after a merge keeps a workspace that got new uncommitted files since the Merge dialog opened")
