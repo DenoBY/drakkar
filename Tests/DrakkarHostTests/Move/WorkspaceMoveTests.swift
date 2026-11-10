@@ -164,11 +164,11 @@ struct WorkspaceMoveTests {
     @Test
     func dropInTheMiddleGoesOnFromWhatTheTargetHas() async throws {
         try await withTwoHosts { mac, server in
-            let moving = try await MoveWorkspace.make(on: mac, bigBytes: 6_000_000)
+            // Larger than a piece the move reads: the pieces of a file go on across the drop.
+            let moving = try await MoveWorkspace.make(on: mac, bigBytes: 1_100_000)
             let before = try await MovedState.read(moving.workspace, on: mac)
             let place = try await moving.place(on: server)
             let plan = Self.plan(moving, to: place)
-            let dropped = Mutex(false)
             let move = WorkspaceMove(
                 source: mac.client,
                 target: server.client,
@@ -176,15 +176,10 @@ struct WorkspaceMoveTests {
                 targetClaude: nil,
                 reconnectWait: .seconds(1)
             )
+            // The link to the target drops once part of the workspace went: the calls before the upload are small.
+            server.cut.arm(after: 500_000)
             await #expect(throws: MoveFailure.interrupted) {
-                try await move.run(plan) { progress in
-                    guard case .sending = progress else { return }
-                    let first = dropped.withLock { was in
-                        defer { was = true }
-                        return !was
-                    }
-                    if first { Task { await server.client.disconnect() } }
-                }
+                try await move.run(plan) { _ in }
             }
             // Nothing left the source; the target keeps what came.
             #expect(try await MovedState.read(moving.workspace, on: mac) == before)

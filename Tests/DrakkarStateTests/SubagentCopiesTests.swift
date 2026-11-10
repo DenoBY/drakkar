@@ -22,8 +22,16 @@ struct SubagentCopiesTests {
         let scripts: WorktreeHooks.Paths
     }
 
-    func fixture(runner: (any ProcessRunner)? = nil) async throws -> Fixture {
-        let disk = try await DiskWorkspaces(serviceRunner: runner)
+    /// A repository on disk with the app open on it, a shell tab in its main checkout, and its session started.
+    ///
+    /// - Parameters:
+    ///   - runner: The runner of the app's services; the fixture's own by default.
+    ///   - hostWatchesFolders: Whether this Mac's host tells the app of the copies git lists; a test of a copy no
+    ///     refresh has listed goes without, or the host's watch lists it, the sooner the slower the run.
+    /// - Returns: The fixture.
+    /// - Throws: When the repository or the tab cannot be made.
+    func fixture(runner: (any ProcessRunner)? = nil, hostWatchesFolders: Bool = true) async throws -> Fixture {
+        let disk = try await DiskWorkspaces(serviceRunner: runner, hostWatchesFolders: hostWatchesFolders)
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo())
         let tab = project.addTab(in: project.main.path, kind: .shell, start: nil)
@@ -366,7 +374,7 @@ struct SubagentCopiesTests {
 
     @Test("A background subagent's copy no refresh has listed goes on its SubagentStop, whose cwd is the copy")
     func unlistedCopyGoesOnStopInIt() async throws {
-        let fixture = try await fixture()
+        let fixture = try await fixture(hostWatchesFolders: false)
         // As claude 2.1.302 runs a background Agent: its PostToolUse names no copy, no folder watcher refreshed.
         send(fixture, .postToolUse, subagent: "a10", tool: "Agent", status: "async_launched")
         let path = try await makeCopy(fixture, name: "agent-a10")
@@ -382,7 +390,7 @@ struct SubagentCopiesTests {
 
     @Test("A subagent's SubagentStop in a folder inside its unlisted copy still frees the copy")
     func unlistedCopyGoesOnStopInSubfolder() async throws {
-        let fixture = try await fixture()
+        let fixture = try await fixture(hostWatchesFolders: false)
         let path = try await makeCopy(fixture, name: "agent-a11")
         send(fixture, .subagentStart, subagent: "a11", cwd: path)
         // The subagent ran `cd src`: an empty folder, which git does not see.
@@ -398,7 +406,7 @@ struct SubagentCopiesTests {
 
     @Test("An unlisted copy that is dirty or holds commits its parent lacks stays with its branch after SubagentStop")
     func unlistedCopyWithWorkStays() async throws {
-        let fixture = try await fixture()
+        let fixture = try await fixture(hostWatchesFolders: false)
         let dirty = try await makeCopy(fixture, name: "agent-a12")
         let committed = try await makeCopy(fixture, name: "agent-a13")
         send(fixture, .subagentStart, subagent: "a12", cwd: dirty)
@@ -441,7 +449,7 @@ struct SubagentCopiesTests {
 
     @Test("A SubagentStop in the main checkout asks for no refresh")
     func stopOutsideCopiesRefreshesNothing() async throws {
-        let fixture = try await fixture()
+        let fixture = try await fixture(hostWatchesFolders: false)
         #expect(await settled(fixture))
         send(fixture, .subagentStart, subagent: "a15", cwd: fixture.disk.repo().path(percentEncoded: false))
         send(fixture, .subagentStop, subagent: "a15", cwd: fixture.disk.repo().path(percentEncoded: false))

@@ -50,14 +50,23 @@ func runToEnd(
     }
     process.standardOutput = output
     process.standardError = errors
-    let status: Int32 = try await withCheckedThrowingContinuation { continuation in
-        process.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
-        do {
-            try process.run()
-        } catch {
-            process.terminationHandler = nil
-            continuation.resume(throwing: error)
+    // A cancelled test stops the program: one that never ends, such as a `docker exec` Docker no longer answers, would
+    // keep the test from ending, and the hang guard could not end it.
+    let stop = ProgramStop(process)
+    let status: Int32 = try await withTaskCancellationHandler {
+        try await withCheckedThrowingContinuation { continuation in
+            process.terminationHandler = { continuation.resume(returning: $0.terminationStatus) }
+            do {
+                try process.run()
+            } catch {
+                process.terminationHandler = nil
+                continuation.resume(throwing: error)
+                return
+            }
+            stop.started()
         }
+    } onCancel: {
+        stop.cancel()
     }
     return ProgramResult(
         status: status,
@@ -66,15 +75,53 @@ func runToEnd(
     )
 }
 
+/// Stops a program of ``runToEnd(_:environment:input:)`` once its test is cancelled, whether it had started then
+/// or starts after: SIGTERM, then SIGKILL for one that does not end on it.
+private final class ProgramStop: Sendable {
+    private let process: Process
+    /// Whether the program runs, and whether the test was cancelled.
+    private let state = Mutex((running: false, cancelled: false))
+
+    init(_ process: Process) {
+        self.process = process
+    }
+
+    func started() {
+        let cancelled = state.withLock { state in
+            state.running = true
+            return state.cancelled
+        }
+        if cancelled { stop() }
+    }
+
+    func cancel() {
+        let running = state.withLock { state in
+            state.cancelled = true
+            return state.running
+        }
+        if running { stop() }
+    }
+
+    private func stop() {
+        let process = process
+        process.terminate()
+        let pid = process.processIdentifier
+        Thread.detachNewThread {
+            Thread.sleep(forTimeInterval: 10)
+            if process.isRunning { kill(pid, SIGKILL) }
+        }
+    }
+}
+
 /// A protocol transport over a child process's stdin and stdout, as the Mac's ssh is one: the
 /// child is `drakkar-host proxy --stdio`, directly or through `docker exec` or `ssh`.
 final class ProcessTransport: HostTransport {
     let incoming: AsyncStream<[UInt8]>
     private let process: Process
     private let input: FileHandle
-    /// Whether `close()` closed the input: a write to a closed `FileHandle` raises an Objective-C exception, which
-    /// ends the test run, rather than throwing.
-    private let isClosed = Mutex(false)
+    /// Whether `close()` came, and whether a write is under way, which then closes the input itself: a write to a
+    /// closed `FileHandle` raises an Objective-C exception, which ends the test run, rather than throwing.
+    private let state = Mutex((closed: false, writing: false))
 
     /// Starts the child.
     ///
@@ -113,23 +160,44 @@ final class ProcessTransport: HostTransport {
         input = toChild.fileHandleForWriting
     }
 
+    /// Writes the bytes to the child's input on a thread of its own.
+    ///
+    /// A child that stops reading blocks the write, which must hold neither a thread of the cooperative pool nor
+    /// the lock `close()` takes. The connection writes one batch at a time.
     func send(_ bytes: [UInt8]) async throws(TransportClosed) {
-        let input = input
-        let written = isClosed.withLock { closed in
-            guard !closed else { return false }
-            return (try? input.write(contentsOf: bytes)) != nil
+        let open = state.withLock { state in
+            guard !state.closed else { return false }
+            state.writing = true
+            return true
+        }
+        guard open else { throw TransportClosed() }
+        let written = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
+            Thread.detachNewThread { [self] in
+                let written = (try? input.write(contentsOf: bytes)) != nil
+                // A close that came meanwhile left the input to this write.
+                let closeNow = state.withLock { state in
+                    state.writing = false
+                    return state.closed
+                }
+                if closeNow { try? input.close() }
+                done.resume(returning: written)
+            }
         }
         guard written else { throw TransportClosed() }
     }
 
     /// Ends the child's input, which ends the child; one still running a while later is terminated.
+    ///
+    /// A write still blocked on a child that does not read ends with the child, terminated at once.
     func close() async {
-        let input = input
-        isClosed.withLock { closed in
-            if !closed { try? input.close() }
-            closed = true
-        }
         let process = process
+        let blocked = state.withLock { state in
+            defer { state.closed = true }
+            guard !state.closed else { return false }
+            if !state.writing { try? input.close() }
+            return state.writing
+        }
+        if blocked, process.isRunning { process.terminate() }
         Task {
             try? await Task.sleep(for: .seconds(10))
             if process.isRunning { process.terminate() }

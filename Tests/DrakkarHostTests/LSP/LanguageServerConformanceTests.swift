@@ -76,7 +76,8 @@ extension HostSuites {
                     build: host.identity.build,
                     client: ClientInfo(kind: .mac, id: "lsp", name: "Language servers"),
                     requiresExactBuild: true
-                )
+                ),
+                configuration: .linuxTests
             )
             try await client.connect(over: try await host.connect())
             return client

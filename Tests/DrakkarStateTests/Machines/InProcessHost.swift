@@ -21,6 +21,8 @@ extension LocalHost {
     ///   - serverProbe: Tells which background shells of an agent serve in place of this Mac's check.
     ///   - liveSessions: The agents' session registry in place of the one of a Claude Code folder with no sessions.
     ///   - listInventory: Reads the projects' lists of workspaces in place of the disk, such as a fake repository's.
+    ///   - watchesFolders: Whether the engine watches folders, the projects' lists of workspaces among them, with
+    ///     FSEvents; without, it reads a list again on each look, and tells the app of no change it did not look for.
     /// - Returns: The host, for an ``AppStore`` or a ``MachineStore``.
     static func inProcess(
         processes: any ProcessRunner = SystemProcessRunner(),
@@ -31,18 +33,20 @@ extension LocalHost {
         turnTimings: AgentTurnTimings = AgentTurnTimings(),
         serverProbe: (any ServerProbe)? = nil,
         liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil,
-        listInventory: (any WorktreeInventory)? = nil
+        listInventory: (any WorktreeInventory)? = nil,
+        watchesFolders: Bool = true
     ) -> LocalHost {
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test")
         let darwin = DarwinPlatform(processes: processes, trash: trash)
         let platform: any HostPlatform =
-            if terminals == nil, serverProbe == nil {
+            if terminals == nil, serverProbe == nil, watchesFolders {
                 darwin
             } else {
                 PartsInPlace(
                     base: darwin,
                     terminals: terminals ?? darwin.terminals,
-                    serverProbe: serverProbe ?? darwin.serverProbe
+                    serverProbe: serverProbe ?? darwin.serverProbe,
+                    watcher: watchesFolders ? darwin.watcher : nil
                 )
             }
         let engine = HostEngine(
@@ -66,16 +70,17 @@ extension LocalHost {
     }
 }
 
-/// The macOS platform with other terminals, or another check of shells for servers, in place of its own.
+/// The macOS platform with other terminals, another check of shells for servers, or no folder watch, in place of its
+/// own.
 private struct PartsInPlace: HostPlatform {
     let base: DarwinPlatform
     let terminals: any HostTerminals
     let serverProbe: (any ServerProbe)?
+    let watcher: (any FolderWatcher)?
 
     var system: HostSystem { base.system }
     var log: any HostLog { base.log }
     var processes: any ProcessRunner { base.processes }
-    var watcher: (any FolderWatcher)? { base.watcher }
     var shell: String { base.shell }
     var follower: any FileFollower { base.follower }
     var sha256: SHA256Source { base.sha256 }

@@ -12,6 +12,8 @@ struct MoveSide: Sendable {
     let claude: URL
     /// True for a server's host, which keeps a workspace's sessions in a folder named after its id.
     let keepsSessionsByID: Bool
+    /// Cuts the client's connection where a test says, as a link that drops in the middle of a move.
+    let cut = TransportCut()
 
     var disk: any TestDisk { host.disk }
 
@@ -22,16 +24,18 @@ struct MoveSide: Sendable {
                 build: host.identity.build,
                 client: ClientInfo(kind: .mac, id: "move-tests", name: "Move tests"),
                 requiresExactBuild: true
-            )
+            ),
+            configuration: .linuxTests
         )
-        try await client.connect(over: try await host.connect())
-        return MoveSide(host: host, client: client, claude: claude, keepsSessionsByID: keepsSessionsByID)
+        let side = MoveSide(host: host, client: client, claude: claude, keepsSessionsByID: keepsSessionsByID)
+        try await client.connect(over: CuttableTransport(try await host.connect(), cut: side.cut))
+        return side
     }
 
     /// Connects the client again over a new connection, as after a drop.
     func reconnect() async throws {
         await client.disconnect()
-        try await client.connect(over: try await host.connect())
+        try await client.connect(over: CuttableTransport(try await host.connect(), cut: cut))
     }
 
     /// Runs git in `folder` on the machine.
@@ -69,9 +73,62 @@ struct MoveSide: Sendable {
     }
 }
 
+/// Where a ``CuttableTransport`` cuts its connection: after so many more bytes sent, once a test arms it.
+final class TransportCut: Sendable {
+    private let left = Mutex<Int?>(nil)
+
+    /// Cuts the connection once it has sent `bytes` more: the bytes before go through whole, as on a link that drops.
+    func arm(after bytes: Int) {
+        left.withLock { $0 = bytes }
+    }
+
+    /// Whether a send of `count` bytes goes through; the first that does not disarms the cut.
+    func passes(_ count: Int) -> Bool {
+        left.withLock { left in
+            guard let rest = left else { return true }
+            guard count > rest else {
+                left = rest - count
+                return true
+            }
+            left = nil
+            return false
+        }
+    }
+}
+
+/// A transport that closes itself where its ``TransportCut`` says, at once and whatever the run's load: a drop at a
+/// moment a test chooses, not one a task may bring too late.
+final class CuttableTransport: HostTransport {
+    private let inner: any HostTransport
+    private let cut: TransportCut
+
+    init(_ inner: any HostTransport, cut: TransportCut) {
+        self.inner = inner
+        self.cut = cut
+    }
+
+    var incoming: AsyncStream<[UInt8]> { inner.incoming }
+
+    func send(_ bytes: [UInt8]) async throws(TransportClosed) {
+        guard cut.passes(bytes.count) else {
+            await inner.close()
+            throw TransportClosed()
+        }
+        try await inner.send(bytes)
+    }
+
+    func close() async {
+        await inner.close()
+    }
+}
+
 /// A workspace that holds every kind of work a move carries: a commit of its own, a change in the index and another
 /// of the same file in the working copy, a removed file, a file whose mode changed, new files, a link, a file
-/// larger than a chunk, a `.env` the Copy list names, and a session with a subagent.
+/// larger than the chunks a move sends, a `.env` the Copy list names, and a session with a subagent.
+///
+/// The file is small: a test build hashes it in unoptimized Swift, about 3 MB a second, several times a move, and
+/// one of a few megabytes took a move test past its hang guard in a loaded run. One test moves a file larger than a
+/// piece the move reads.
 final class MoveWorkspace: Sendable {
     let side: MoveSide
     let root: URL
@@ -100,7 +157,7 @@ final class MoveWorkspace: Sendable {
     ]
 
     /// Makes a project with one workspace on the machine of `side`.
-    static func make(on side: MoveSide, bigBytes: Int = 2_500_000) async throws -> MoveWorkspace {
+    static func make(on side: MoveSide, bigBytes: Int = 300_000) async throws -> MoveWorkspace {
         let root = try await side.disk.makeFolder(named: "drakkar-move")
         let project = root.appending(path: "project", directoryHint: .isDirectory)
         try await side.disk.makeFolders(project)

@@ -399,7 +399,8 @@ private struct ShimSetup {
         // to run to its end.
         let result = try await SystemProcessRunner(environment: TestEnvironment.inherited).run(
             ProcessRequest(
-                executable: command?.first ?? integration.shim(of: ClaudeAdapter.shellCommand).path(percentEncoded: false),
+                executable: command?.first
+                    ?? integration.shim(of: ClaudeAdapter.shellCommand).path(percentEncoded: false),
                 arguments: command.map { Array($0.dropFirst()) } ?? arguments,
                 environment: variables,
                 timeout: .seconds(60)

@@ -11,6 +11,8 @@ struct FreshHome: Sendable {
     let path: String
     /// A folder of programs that come first on `PATH`, standing in for the machine's.
     private(set) var programs: String?
+    /// Variables of what runs in the home, the daemon a proxy starts among them.
+    private(set) var environment: [String: String] = [:]
 
     init(on machine: LinuxMachine) {
         self.machine = machine
@@ -30,9 +32,18 @@ struct FreshHome: Sendable {
         return home
     }
 
+    /// The same home, where what runs has `variables` too.
+    func with(environment variables: [String: String]) -> FreshHome {
+        var home = self
+        home.environment.merge(variables) { _, new in new }
+        return home
+    }
+
     /// The shell commands that run what follows in this home.
     var prefix: String {
         "export HOME=\(path); mkdir -p \"$HOME\"; " + (programs.map { "export PATH='\($0)':\"$PATH\"; " } ?? "")
+            + environment.sorted { $0.key < $1.key }.map { "export \($0.key)=\(MachineDisk.quoted($0.value)); " }
+            .joined()
     }
     /// The host's folder.
     var hostFolder: String { path + "/.drakkar-host" }
@@ -120,6 +131,18 @@ struct FreshHome: Sendable {
         return try await run(line).output.split(separator: "\n").compactMap { Int32($0) }
     }
 
+    /// Sends `signal` to each of `pids` that is still a process of this home when the signal goes.
+    ///
+    /// The check and the signal are one shell line: a pid found earlier that now names another process, such as the
+    /// machine's shared daemon or another test's, is left alone.
+    func signal(_ signal: String, to pids: [Int32]) async throws {
+        let line =
+            "for pid in \(pids.map(String.init).joined(separator: " ")); do "
+            + "tr '\\000' '\\n' </proc/$pid/environ 2>/dev/null | grep -qx 'HOME=\(path)' && kill -\(signal) $pid; "
+            + "done; true"
+        _ = try await run(line)
+    }
+
     /// Starts `session <id> -- sleep 600` of `program` with `--detach`, as the daemon starts its sessions.
     ///
     /// - Returns: The session's pid, once its socket is there.
@@ -144,7 +167,7 @@ struct FreshHome: Sendable {
     func remove() async {
         try? await shutDown()
         let left = (try? await processes(of: nil, running: "daemon")) ?? []
-        if !left.isEmpty { _ = try? await machine.run("kill -TERM \(left.map(String.init).joined(separator: " "))") }
+        if !left.isEmpty { try? await signal("TERM", to: left) }
         _ = try? await machine.run("rm -rf '\(path)'")
     }
 }

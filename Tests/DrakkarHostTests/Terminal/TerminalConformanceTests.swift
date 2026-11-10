@@ -328,22 +328,37 @@ extension HostSuites {
 
         @Test(arguments: HostKind.runningSessions)
         func slowClientOfAProgramThatFloodsAndEndsSeesItsLastOutput(kind: HostKind) async throws {
-            let client = try await connectedClient(of: try kind.start())
+            guard case .linuxStdio(let name) = kind else { return }
+            // A daemon whose queues drop every chunk they hold (`DRAKKAR_HOST_LAG_AGE_MS=0`): its client is as slow
+            // as one gets, and the program's last output, dropped after the program ended, when its session can take
+            // no snapshot, reaches the client only as the last screen the daemon holds for it.
+            let home = FreshHome(on: try LinuxMachines.require(name))
+                .with(environment: ["DRAKKAR_HOST_LAG_AGE_MS": "0"])
+            let hostId = HostID(rawValue: UUID().uuidString.lowercased())
+            do {
+                try await floodAndEnd(on: FreshLinuxHost(home: home, hostId: hostId))
+            } catch {
+                await home.remove()
+                throw error
+            }
+            await home.remove()
+        }
+
+        /// Runs a program that floods and ends on `host`, and checks its client sees the program's last output.
+        func floodAndEnd(on host: FreshLinuxHost) async throws {
+            try await host.keepHostId()
+            let client = try await connectedClient(of: host)
             let id = try await open(
                 ["sh", "-c", "read line; seq 1 200000; sleep 0.3; printf 'bye-%s\\n' 42"],
                 on: client
             )
             let screen = try await TerminalScreen.attach(id, resume: nil, size: Self.size, on: client)
             #expect(await eventually { screen.snapshots == 1 })
-            // A client that stops reading: its queue in the daemon drops for the last time a second after the flood,
-            // when the program has ended and its session can take no snapshot.
-            screen.stopReading()
             try screen.type("\r")
-            try await Task.sleep(for: .seconds(3))
-            screen.readAgain()
             #expect(await eventually(looks: 600, every: .milliseconds(100)) { screen.ended })
             #expect(screen.snapshots >= 2, "no snapshot after the drop")
             #expect(screen.text.contains("bye-42"))
+            await client.disconnect()
         }
     }
 }
@@ -362,9 +377,6 @@ final class TerminalScreen: Sendable {
         reading = Task {
             do {
                 for try await chunk in stream.confirmedWhenProcessed {
-                    while seen.held.withLock({ $0 }) {
-                        try await Task.sleep(for: .milliseconds(10))
-                    }
                     seen.take(chunk)
                     await stream.processed(chunk)
                 }
@@ -403,16 +415,6 @@ final class TerminalScreen: Sendable {
     /// The bytes of output that came, snapshots included.
     var received: Int { seen.state.withLock { $0.bytes.count } }
 
-    /// Stops reading: the host's window for the screen fills, and its queue falls behind.
-    func stopReading() {
-        seen.held.withLock { $0 = true }
-    }
-
-    /// Reads again what came meanwhile and what comes.
-    func readAgain() {
-        seen.held.withLock { $0 = false }
-    }
-
     func type(_ text: String) throws {
         let bytes = Array(text.utf8)
         let offset = typed.withLock { offset in
@@ -437,8 +439,6 @@ private final class Seen: Sendable {
     }
 
     let state = Mutex(State())
-    /// Whether the screen holds the chunk it took, unconfirmed, as a client that stopped reading does.
-    let held = Mutex(false)
 
     func take(_ chunk: DataChunk) {
         state.withLock { seen in

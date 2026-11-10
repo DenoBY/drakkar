@@ -32,7 +32,8 @@ extension HostSuites.HostConformanceTests {
                 build: host.identity.build,
                 client: ClientInfo(kind: .mac, id: "mac", name: "mac"),
                 requiresExactBuild: true
-            )
+            ),
+            configuration: .linuxTests
         )
         try await client.connect(over: try await host.connect())
         return client
