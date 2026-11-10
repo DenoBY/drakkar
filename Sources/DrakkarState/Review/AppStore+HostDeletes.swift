@@ -13,12 +13,20 @@ struct DeferredInHost {
     /// The folders whose tabs the window retired for the Delete, under its trash batch, once it did: they are being
     /// removed until the outcome comes, and get their agents back if they stay.
     var retired: (batch: UUID, folders: [URL])?
+    /// The record of the workspace of several repositories the Delete takes, which Undo brings back; `nil` for any
+    /// other workspace.
+    var group: WorkspaceGroup?
 }
 
 /// A Delete this Mac's host runs now, as an agent asked for one of a workspace other than its own or as the user
 /// confirmed it in the Delete dialog: what the window did for it once the host asked before the folders go.
 struct DeletingInHost {
     var workspace: WorkspaceModel
+    /// The record of the workspace of several repositories the Delete takes, as the window knew it; `nil` for any
+    /// other workspace.
+    var group: WorkspaceGroup?
+    /// True for a Delete the user confirmed: no working agent there keeps it, as the user went on.
+    var byUser = false
     /// The generation of the Delete dialog the user confirmed it in (``ReviewStore/dialogGeneration``); `nil` for an
     /// agent's Delete.
     var dialog: Int?
@@ -35,6 +43,14 @@ struct DeletingInHost {
         var folders: [URL]
         /// The normalized paths the window marked as being removed for it: another removal may hold the others.
         var marked: Set<String>
+        /// The paths it marked so in the stores of the other projects of a workspace of several repositories.
+        var elsewhere: [(store: ProjectStore, marked: Set<String>)] = []
+
+        /// Takes back the marks of its folders being removed.
+        func unmark(in project: ProjectStore?) {
+            project?.removingWorktrees.subtract(marked)
+            for other in elsewhere { other.store.removingWorktrees.subtract(other.marked) }
+        }
     }
 }
 
@@ -104,7 +120,7 @@ extension AppStore {
             return
         }
         // At the end of an agent's turn, or another client's Delete: the window keeps what only it knows.
-        let kept = keeps(retiring)
+        let kept = retiring.group == nil ? keeps(retiring) : keepsGroup(retiring)
         if kept == nil, let project = projectOrMember(at: retiring.project) {
             let keys = Set(retiring.folders.map(PathKey.normalized))
             // Being removed now: a Merge, Delete or setup of it waits for the outcome (``take(_:)``).
@@ -117,7 +133,11 @@ extension AppStore {
                 let other = OthersDelete(retiring.delete, caller: retiring.caller)
                 project.review?.retiredForOthers[other] = (retiring.batch, retiring.folders)
             }
-            retire(keys, batch: retiring.batch, in: project)
+            if retiring.group == nil {
+                retire(keys, batch: retiring.batch, in: project)
+            } else {
+                retireGroup(keys, batch: retiring.batch)
+            }
         }
         await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, kept: kept))
     }
@@ -136,6 +156,9 @@ extension AppStore {
     /// or an agent there works; a Delete the user confirmed also stays once its dialog closed, and closes it otherwise.
     private func answerOwn(_ retiring: DeleteRetiring, id: UUID, in project: ProjectStore, review: ReviewStore) async {
         let keys = Set(retiring.folders.map(PathKey.normalized))
+        if review.deletingInHost[id]?.group != nil {
+            return await answerOwnGroup(retiring, id: id, keys: keys, in: project, review: review)
+        }
         // What agents left running there is stopped by now: a notice of meanwhile is not this Delete's.
         review.notice = nil
         // The dialog showed the setups that run there and the user went on: they end now that the host's checks
@@ -163,6 +186,52 @@ extension AppStore {
             retire(keys, batch: retiring.batch, in: project)
         }
         await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, kept: kept))
+    }
+
+    /// Answers the host before the folders of the window's own Delete of a workspace of several repositories go: retires
+    /// the tabs in every project, unless the workspace left the list, a setup started there or, for an agent's Delete,
+    /// an agent there works.
+    private func answerOwnGroup(
+        _ retiring: DeleteRetiring,
+        id: UUID,
+        keys: Set<String>,
+        in project: ProjectStore,
+        review: ReviewStore
+    ) async {
+        var kept: String?
+        let own = review.deletingInHost[id]
+        if let own, !review.isCurrent(own.workspace) {
+            kept = ReviewStore.changedMeanwhile
+        } else if retiring.folders.contains(where: { folder in allStores.contains { $0.runsCommand(at: folder) } }) {
+            kept = "Its setup is running. Try again once it ends."
+        } else if own?.byUser == false,
+            projects.contains(where: { ReviewStore.hasWorkingAgent(in: $0.tabs, at: keys) })
+        {
+            // No dialog agreed to stop one: read right before the tabs retire.
+            kept = "An agent in it is working."
+        }
+        if kept == nil {
+            // Being removed now: a setup there waits for the outcome, in every project's store. Only the paths this
+            // Delete adds.
+            let marked = keys.subtracting(project.removingWorktrees)
+            project.removingWorktrees.formUnion(marked)
+            var retired = DeletingInHost.Retired(batch: retiring.batch, folders: retiring.folders, marked: marked)
+            for store in allStores where store !== project {
+                let added = keys.subtracting(store.removingWorktrees)
+                store.removingWorktrees.formUnion(added)
+                retired.elsewhere.append((store, added))
+            }
+            review.deletingInHost[id]?.retired = retired
+            retireGroup(keys, batch: retiring.batch)
+        }
+        await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, kept: kept))
+    }
+
+    /// Retires the tabs of the folders of a workspace of several repositories at the normalized paths `keys` in every
+    /// project before they go, under the trash batch `batch`: its agent runs in the folder and writes into every
+    /// project; Review forgets the copies there once the folder is gone.
+    func retireGroup(_ keys: Set<String>, batch: UUID) {
+        for store in projects { store.retireTabs(at: keys, mergedInto: nil, batch: batch) }
     }
 
     /// Why the window keeps the workspace of its own Delete `own` when the host asks before its folders go, `nil` when
@@ -245,6 +314,46 @@ extension AppStore {
         return nil
     }
 
+    /// Why the window keeps the workspace of several repositories of `retiring` from a Delete it did not ask for: what
+    /// the user started there since the ask, a Merge or Delete of it under way, its creation, or a removal, setup or
+    /// teardown that runs in its folders; `nil` when it may go.
+    private func keepsGroup(_ retiring: DeleteRetiring) -> String? {
+        guard let project = projectOrMember(at: retiring.project), let review = project.review,
+            let workspace = project.workspace(at: retiring.workspace)
+        else { return nil }
+        let key = PathKey.normalized(workspace.path)
+        if review.isRunning || project.finishingByUser.contains(key) {
+            return "It is being merged or removed right now."
+        }
+        let asked = retiring.delete == nil ? review.deferredInHost[retiring.caller] : nil
+        let waiting = DeferredDelete(
+            workspace: workspace,
+            facts: nil,
+            tabs: asked?.tabs ?? Set(project.tabs(for: workspace).map(\.id)),
+            merged: false
+        )
+        if let reason = review.keepsAfterTurn(waiting, paneID: retiring.caller) { return reason }
+        if project.isBeingCreated(workspace) { return "\(workspace.name) is still being created." }
+        // The Add would keep the record of a workspace gone.
+        if retiring.group.map(project.isAddingProject(to:)) == true {
+            return "A project is being added to it. Try again once that is done."
+        }
+        return commandRefusal(in: retiring.folders, name: workspace.name)
+    }
+
+    /// Why a removal, setup or teardown that runs in one of `folders` keeps the workspace `name`; `nil` when none does.
+    private func commandRefusal(in folders: [URL], name: String) -> String? {
+        for folder in folders {
+            if allStores.contains(where: { $0.removingWorktrees.contains(PathKey.normalized(folder)) }) {
+                return "\(name) is being deleted already."
+            }
+            if allStores.contains(where: { $0.runsFullSetup(at: folder) || $0.runsCommand(at: folder) }) {
+                return "A setup or teardown is running in \(name). Try again once it ends."
+            }
+        }
+        return nil
+    }
+
     /// The folder name of a copy inside the workspace at `workspace` that a tab of `project` is open in: one of the
     /// Delete's `folders`, or one nested in the workspace that the Delete did not list, as one made since, while its
     /// tab is not retired (a copy deleted before keeps its retired tab); `nil` when none is.
@@ -312,6 +421,22 @@ extension AppStore {
         if await takeOwn(ended) { return }
         guard let project = projectOrMember(at: ended.project), let review = project.review else { return }
         let asked = endDeferred(ended, in: project, review: review)
+        if let asked, let group = asked.group, let removal = ended.group {
+            return await review.showAfterTurn(
+                removal,
+                of: asked.workspace,
+                group: group,
+                retired: asked.retired?.folders
+            )
+        }
+        await take(ended, asked: asked, in: project, review: review)
+    }
+
+    /// Shows how a Delete the host ran ended that is not the window's own Delete of a workspace of several
+    /// repositories: `asked` is what the window knew at the ask of one it deferred, `nil` for another client's.
+    private func take(_ ended: DeleteEnded, asked: DeferredInHost?, in project: ProjectStore, review: ReviewStore)
+        async
+    {
         let other = review.retiredForOthers.removeValue(forKey: OthersDelete(ended.delete, caller: ended.caller))
         let retired = asked?.retired ?? other
         let workspace = project.workspace(at: ended.workspace)

@@ -50,7 +50,7 @@ struct WorkspaceService: CallService {
             .removeCopiedDrakkarFolder:
             return try await script(request)
         case .remove, .restore, .purge, .trashed, .keepTrashed, .sweepTrash, .deleteAfterTurn, .delete, .deleteFacts,
-            .deleteRetired, .dialogs:
+            .groupDeleteFacts, .groupDelete, .deleteRetired, .dialogs:
             return try await delete(request, call: call)
         case .provideRootFiles, .linkRootFiles, .refusedRootCopies, .unlinkRootFiles, .rootLinks, .groupFolderEntries,
             .unchangedRootCopies, .removeOwnRootCopies, .removeGroupFolderIfEmpty, .groupCopyProjects,
@@ -77,6 +77,10 @@ struct WorkspaceService: CallService {
             return .value(try await deletes.engine().deleteNow(params, origin: call.origin))
         case .deleteFacts(let asked):
             return .value(try await deletes.engine().deleteFacts(asked))
+        case .groupDeleteFacts(let asked):
+            return .value(try await deletes.engine().groupDeleteFacts(asked))
+        case .groupDelete(let params):
+            return .value(try await deletes.engine().groupDelete(params, origin: call.origin))
         case .deleteRetired, .dialogs:
             // The engine answers them itself as their frames come (``HostEngine/answersDeleteWord(_:_:_:of:on:)``).
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "answered by the engine")
@@ -406,7 +410,8 @@ struct WorkspaceService: CallService {
         case .settingsGet, .settingsSave, .excludeGet, .excludeEdit, .copyMatches, .drakkarFolderFiles, .notCopied,
             .visibleToGit, .create, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript,
             .holdsCopiedDrakkarFolder, .removeCopiedDrakkarFolder, .runsLoad, .runsChange, .groupsLoad, .groupsChange,
-            .remove, .deleteAfterTurn, .delete, .deleteFacts, .deleteRetired, .dialogs, .restore, .purge,
+            .remove, .deleteAfterTurn, .delete, .deleteFacts, .groupDeleteFacts, .groupDelete, .deleteRetired, .dialogs,
+            .restore, .purge,
             .trashed, .keepTrashed, .sweepTrash, .unlinkRootFiles,
             .rootLinks, .provideRootFiles, .linkRootFiles, .refusedRootCopies, .groupFolderEntries,
             .unchangedRootCopies, .removeOwnRootCopies, .removeGroupFolderIfEmpty,

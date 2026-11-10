@@ -1301,7 +1301,7 @@ package final class AppStore {
     }
 
     /// Reads the workspaces of several repositories again after another client changed them.
-    private func reloadGroups() async {
+    func reloadGroups() async {
         while true {
             let before = workspaceGroups
             let read = await groupRecords.load()

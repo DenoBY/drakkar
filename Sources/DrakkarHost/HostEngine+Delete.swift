@@ -32,6 +32,9 @@ package struct DeleteParts: Sendable {
 struct EngineDeletes {
     /// The Delete each agent deferred, by its pane.
     var deferred: [String: DeferredDelete] = [:]
+    /// The Delete of a workspace of several repositories each agent deferred, by its pane, with the workspace's record
+    /// at the ask.
+    var deferredGroups: [String: (request: GroupDeleteRequest, group: WorkspaceGroup)] = [:]
     /// The workspaces each client's Review dialogs are open about, by its connection: normalized path to dialog name.
     var dialogs: [String: [String: String]] = [:]
     /// The asks before a Delete's folders go that wait for the clients' answers, by their id.
@@ -80,6 +83,7 @@ extension HostEngine {
             guard places.isPlaced(request.caller) else {
                 return .refused(DeleteRefusal(reason: "\(request.told.name)'s agent is gone."))
             }
+            deletes.deferredGroups[request.caller] = nil
             deletes.deferred[request.caller] = checked.deferred
             return .deferred(keptBranch: checked.keptBranch)
         case .failure(let refusal):
@@ -175,7 +179,7 @@ extension HostEngine {
     /// Runs the Delete the agent of `agentID` deferred when `step` says its turn is over, or drops it when the turn
     /// ended otherwise.
     func follow(_ step: DeferredDeleteStep, ofDeferredDeleteOf agentID: String) {
-        guard deletes.deferred[agentID] != nil else { return }
+        guard deletes.deferred[agentID] != nil || deletes.deferredGroups[agentID] != nil else { return }
         switch step {
         case .waits: break
         case .runs: Task { await self.runDeferredDelete(of: agentID) }
@@ -189,13 +193,20 @@ extension HostEngine {
     ///   - agentID: The agent's pane.
     ///   - tells: Tells the clients the workspace stays, with why; false when its pane closed.
     func dropDeferredDelete(of agentID: String, tells: Bool) {
-        guard let deferred = deletes.deferred.removeValue(forKey: agentID), tells else { return }
         let agent = turns[agentID]?.kind ?? .defaultAgent
-        tellEnd(of: deferred, .kept(DeleteRefusal(reason: RemovalSnapshot.turnEndedUnfinished(agent: agent))))
+        let ended = DeleteRefusal(reason: RemovalSnapshot.turnEndedUnfinished(agent: agent))
+        if let group = deletes.deferredGroups.removeValue(forKey: agentID), tells {
+            tellEnd(of: group.request, group.group, GroupDeleteDone(outcome: .kept(ended)), delete: nil)
+        }
+        guard let deferred = deletes.deferred.removeValue(forKey: agentID), tells else { return }
+        tellEnd(of: deferred, .kept(ended))
     }
 
     /// Deletes the workspace the agent of `agentID` deferred to the end of its turn, after the turn settled.
     private func runDeferredDelete(of agentID: String) async {
+        if let group = deletes.deferredGroups.removeValue(forKey: agentID) {
+            return await runDeferredGroupDelete(group.request, asked: group.group)
+        }
         guard let deferred = deletes.deferred.removeValue(forKey: agentID) else { return }
         try? await Task.sleep(for: Self.turnSettle)
         let key = PathKey.normalized(deferred.request.workspace)
@@ -226,11 +237,8 @@ extension HostEngine {
     private func askToRetire(_ request: WorkspaceDeleteRequest, folders: [URL], batch: UUID, delete: UUID? = nil)
         async -> String?
     {
-        let waiting = subscribers(of: .workspaces)
-        guard !waiting.isEmpty else { return nil }
-        let id = UUID()
         let retiring = DeleteRetiring(
-            id: id,
+            id: UUID(),
             project: request.project,
             workspace: request.workspace,
             caller: request.caller,
@@ -238,9 +246,21 @@ extension HostEngine {
             batch: batch,
             delete: delete
         )
+        return await askToRetire(retiring)
+    }
+
+    /// Asks the clients that follow the topic `workspaces` to retire the tabs of the folders `retiring` names before
+    /// they go, and waits for each answer up to ``retireWait``.
+    ///
+    /// - Returns: Why a client keeps the workspace, one that did not answer in time too; `nil` once they retired the
+    ///   tabs, or when no client follows.
+    func askToRetire(_ retiring: DeleteRetiring) async -> String? {
+        let waiting = subscribers(of: .workspaces)
+        guard !waiting.isEmpty else { return nil }
+        let id = retiring.id
         return await withCheckedContinuation { answered in
             deletes.asks[id] = EngineDeletes.RetireAsk(waiting: waiting, answered: answered)
-            publish(DeleteNews.retiring(retiring), about: request.workspace)
+            publish(DeleteNews.retiring(retiring), about: retiring.workspace)
             Task {
                 try? await Task.sleep(for: Self.retireWait)
                 self.endAsk(id, unanswered: Self.unanswered)
@@ -358,12 +378,7 @@ extension HostEngine {
     ) {
         var folders: [URL] = []
         if case .removed(let result, _) = outcome {
-            folders = (result.steps.map(\.step) + result.skipped).compactMap { step in
-                switch step {
-                case .remove(let folder, _, _), .dropStaleEntry(let folder): folder
-                case .teardown, .unlock, .deleteBranch, .keepBranch: nil
-                }
-            }
+            folders = result.folders
         }
         let ended = DeleteEnded(
             project: request.project,
@@ -379,14 +394,14 @@ extension HostEngine {
         publish(DeleteNews.ended(ended), about: request.workspace)
     }
 
-    private func publish(_ news: DeleteNews, about workspace: URL) {
+    func publish(_ news: DeleteNews, about workspace: URL) {
         guard let payload = try? JSONValue(encoding: news) else { return }
         publish(.workspaces, key: workspace.path(percentEncoded: false), kind: news.kind, payload: payload)
     }
 
     /// Claims the workspace at the normalized path `key` for a Delete; false while one runs for it, a folder inside it
     /// or the folder it is in: their folders overlap.
-    private func claimRemoval(of key: String) -> Bool {
+    func claimRemoval(of key: String) -> Bool {
         let overlaps = deletes.removing.contains { $0 == key || $0.hasPrefix(key + "/") || key.hasPrefix($0 + "/") }
         guard !overlaps else { return false }
         deletes.removing.insert(key)
@@ -395,13 +410,13 @@ extension HostEngine {
 
     /// The dialog a client other than `besides` has open about the workspace at the normalized path `key`, `nil` when
     /// none has.
-    private func dialog(at key: String, besides: String? = nil) -> String? {
+    func dialog(at key: String, besides: String? = nil) -> String? {
         deletes.dialogs.lazy.filter { $0.key != besides }.compactMap { $0.value[key] }.first
     }
 
     /// The statuses of the agents placed in the folders at the normalized paths `folders` that work or wait, the pane
     /// `besides` left out.
-    private func busyStatuses(in folders: Set<String>, besides: String?) -> [AgentStatus] {
+    func busyStatuses(in folders: Set<String>, besides: String?) -> [AgentStatus] {
         places.all().compactMap { agentID, workspace -> AgentStatus? in
             guard agentID != besides, folders.contains(PathKey.normalized(URL(filePath: workspace.folder))),
                 let entry = turns[agentID], entry.isAgentPane, entry.turn.displayStatus.isBusy
@@ -416,7 +431,7 @@ extension HostEngine {
     }
 
     /// What the engine's Delete reads of the agents.
-    private var deleteAgents: WorkspaceDeleter.Agents {
+    var deleteAgents: WorkspaceDeleter.Agents {
         WorkspaceDeleter.Agents(
             busy: { [weak self] folders, besides in await self?.busyStatuses(in: folders, besides: besides) ?? [] },
             tabFolders: { [weak self] in await self?.placedFolders() ?? [] }

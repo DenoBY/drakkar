@@ -273,32 +273,6 @@ package enum DeleteAnswer: Codable, Hashable, Sendable {
     case refused(DeleteRefusal)
 }
 
-/// Why a Delete did not run, or kept the workspace.
-package struct DeleteRefusal: Error, Codable, Hashable, Sendable {
-    /// One sentence for the agent and the notice.
-    package var reason: String
-    /// The synced agent files that keep it, when they do: the notice opens the first in Review.
-    package var agentFiles: KeptAgentFiles?
-
-    package init(reason: String, agentFiles: KeptAgentFiles? = nil) {
-        self.reason = reason
-        self.agentFiles = agentFiles
-    }
-}
-
-/// The synced agent files not carried that keep a workspace from a Delete.
-package struct KeptAgentFiles: Codable, Hashable, Sendable {
-    /// The worktree whose files the notice opens: the workspace's own, else the first copy inside with some.
-    package var worktree: URL
-    /// The first file the notice opens, `nil` when they could not be read.
-    package var file: String?
-
-    package init(worktree: URL, file: String?) {
-        self.worktree = worktree
-        self.file = file
-    }
-}
-
 /// What the host tells of a Delete it runs, at the end of an agent's turn or now, on the topic `workspaces`.
 ///
 /// The host asks before the workspace's folder goes (`retiring`): the client retires the tabs there, or tells what of
@@ -337,6 +311,9 @@ package struct DeleteRetiring: Codable, Hashable, Sendable {
     /// The Delete a client asked for with `workspace.delete` (``WorkspaceDeleteParams/id``); `nil` for one at the end
     /// of an agent's turn.
     package var delete: UUID?
+    /// The record of the workspace of several repositories the Delete takes, whose folder is `workspace` and whose
+    /// root is `project`; `nil` for any other workspace.
+    package var group: UUID?
 
     package init(
         id: UUID,
@@ -345,7 +322,8 @@ package struct DeleteRetiring: Codable, Hashable, Sendable {
         caller: String,
         folders: [URL],
         batch: UUID,
-        delete: UUID? = nil
+        delete: UUID? = nil,
+        group: UUID? = nil
     ) {
         self.id = id
         self.project = project
@@ -354,6 +332,7 @@ package struct DeleteRetiring: Codable, Hashable, Sendable {
         self.folders = folders
         self.batch = batch
         self.delete = delete
+        self.group = group
     }
 }
 
@@ -388,6 +367,9 @@ package struct DeleteEnded: Codable, Hashable, Sendable {
     /// The Delete a client asked for with `workspace.delete` (``WorkspaceDeleteParams/id``), which that client learns
     /// from its answer; `nil` for one at the end of an agent's turn.
     package var delete: UUID?
+    /// What the Delete of a workspace of several repositories did, project by project, whose steps `outcome` holds
+    /// as one; `nil` for any other workspace, and for one that stayed.
+    package var group: GroupRemoval?
 
     package init(
         project: URL,
@@ -398,7 +380,8 @@ package struct DeleteEnded: Codable, Hashable, Sendable {
         outcome: Outcome,
         carried: CarriedAgentFiles? = nil,
         target: String? = nil,
-        delete: UUID? = nil
+        delete: UUID? = nil,
+        group: GroupRemoval? = nil
     ) {
         self.project = project
         self.workspace = workspace
@@ -409,6 +392,7 @@ package struct DeleteEnded: Codable, Hashable, Sendable {
         self.carried = carried
         self.target = target
         self.delete = delete
+        self.group = group
     }
 }
 

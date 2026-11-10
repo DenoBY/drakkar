@@ -488,17 +488,18 @@ struct DeleteWorkspaceToolTests {
         )
         cut.heal()
         // The host kept it for the client that left unanswered, and tells so once the window is back: its agents come
-        // back and the notice says why.
+        // back and the notice says why. The window forgets the Delete before it shows the end, across an await: the end is
+        // shown once its agents are back.
         #expect(await eventually { fixture.review.unknownInHost.isEmpty })
         #expect(fixture.disk.exists(path))
-        #expect(fixture.project.tabs.contains { $0.workspacePath == path && $0.retirement == nil })
         #expect(
-            fixture.review.notice
-                == .failure(
-                    title: ReviewStore.keptTitle(fixture.workspace.name, merged: false),
-                    detail: "Drakkar did not answer whether its tabs there may close. Delete it from Review."
-                )
+            await eventually { fixture.project.tabs.contains { $0.workspacePath == path && $0.retirement == nil } }
         )
+        let kept = ReviewNotice.failure(
+            title: ReviewStore.keptTitle(fixture.workspace.name, merged: false),
+            detail: "Drakkar did not answer whether its tabs there may close. Delete it from Review."
+        )
+        #expect(await eventually { fixture.review.notice == kept })
     }
 
     @Test("A Delete call cancelled before it reached the host deleted nothing: it says so, and no end is awaited")

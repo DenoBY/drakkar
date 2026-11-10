@@ -155,7 +155,7 @@ extension ReviewStore {
         let asked = deletingInHost.removeValue(forKey: id)
         // Its end came already: nothing of it is told any more.
         if asked?.ended != nil { askedInHost.remove(id) }
-        if let retired = asked?.retired { project?.removingWorktrees.subtract(retired.marked) }
+        asked?.retired?.unmark(in: project)
         return asked?.retired
     }
 
@@ -196,7 +196,7 @@ extension ReviewStore {
     func failedInHost(_ id: UUID, _ error: HostError, name: String) async -> LostDelete {
         let asked = deletingInHost.removeValue(forKey: id)
         let retired = asked?.retired
-        if let retired { project?.removingWorktrees.subtract(retired.marked) }
+        retired?.unmark(in: project)
         switch error {
         case .outcomeUnknown:
             if let asked, let ended = asked.ended {
@@ -226,6 +226,12 @@ extension ReviewStore {
     func takeLate(_ ended: DeleteEnded, of late: DeletingInHost) async -> String? {
         guard let project, let app = project.app else { return Self.changedMeanwhile }
         let workspace = late.workspace
+        if let group = late.group, let removal = ended.group {
+            await show(removal, of: workspace, group: group, retired: late.retired?.folders)
+            guard removal.folderStays else { return nil }
+            if case .failure(_, let detail)? = notice { return detail }
+            return Self.changedMeanwhile
+        }
         if let carried = ended.carried {
             project.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
         }

@@ -87,6 +87,12 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     /// What the user's Delete dialog of a workspace shows, read by the host; the answer is a ``DeleteFactsAnswer``. A
     /// change: the read carries the merged synced agent files to their base, as the removal would.
     case deleteFacts(request: WorkspaceDeleteRequest)
+    /// What the Delete dialog of a workspace of several repositories shows, read by the host; the answer is a
+    /// ``GroupDeleteFactsAnswer``.
+    case groupDeleteFacts(request: GroupDeleteRequest)
+    /// A Delete of a workspace of several repositories, as the user confirmed it or as an agent asks for it (its own
+    /// goes once its turn is over); the answer is a ``GroupDeleteDone``.
+    case groupDelete(params: GroupDeleteParams)
     /// What the client did when the host asked before a Delete it runs (``DeleteRetiring``); the answer is `Empty`.
     case deleteRetired(params: DeleteRetiredParams)
     /// The workspaces the client's Review dialogs are open about, in place of those it told before; the answer is
@@ -207,6 +213,8 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
         case .deleteAfterTurn: "workspace.deleteAfterTurn"
         case .delete: "workspace.delete"
         case .deleteFacts: "workspace.delete.facts"
+        case .groupDeleteFacts: "workspace.groupDelete.facts"
+        case .groupDelete: "workspace.groupDelete"
         case .deleteRetired: "workspace.deleteAfterTurn.retired"
         case .dialogs: "workspace.dialogs"
         case .restore: "workspace.trash.restore"
@@ -253,7 +261,8 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
             .provideRootFiles,
             .linkRootFiles, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .removeCopiedDrakkarFolder,
             .runsChange, .groupsChange,
-            .remove, .deleteAfterTurn, .delete, .deleteFacts, .restore, .purge, .keepTrashed, .unlinkRootFiles,
+            .remove, .deleteAfterTurn, .delete, .deleteFacts, .groupDelete, .restore, .purge, .keepTrashed,
+            .unlinkRootFiles,
             .removeOwnRootCopies,
             .removeGroupFolderIfEmpty,
             .removeGroupCopyFolderIfOnlyLinks, .agentFilesCheck, .agentFilesCarry, .agentFilesResolve, .agentFilesJoin,
@@ -265,7 +274,7 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
             .unchangedRootCopies,
             .groupCopyProjects, .agentFilesRecord, .agentFilesSummary, .agentFilesCopyChanges, .agentFilesVersions,
             .refusedRootCopies, .inventory, .list, .unfollow, .busy, .runningProcesses, .markedProcesses,
-            .deleteRetired, .dialogs, .sweepTrash:
+            .deleteRetired, .dialogs, .sweepTrash, .groupDeleteFacts:
             false
         }
     }

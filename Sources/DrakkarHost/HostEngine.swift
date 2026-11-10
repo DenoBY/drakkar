@@ -55,6 +55,8 @@ package actor HostEngine {
     nonisolated let lists: WorkspaceLists
     /// Where each agent may edit files.
     nonisolated let editScopes: EditScopes
+    /// The workspaces of several repositories the machine keeps.
+    nonisolated let groups: WorkspaceGroupStore
     /// The folders an agent writes in its normal work, writable from any workspace: Claude Code's and the temporary.
     private nonisolated let alwaysWritable: [URL]
     /// The journal of notices for clients that were away (`notices.*`).
@@ -184,6 +186,7 @@ package actor HostEngine {
         ) { toldNews.yield($0) }
         self.lists = lists
         let groups = WorkspaceGroupStore(backing: storage.groups)
+        self.groups = groups
         let (creationNews, toldCreation) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
         let scopes = EditScopes(lists: lists, groups: groups, preferences: preferences) { toldCreation.yield() }
         editScopes = scopes
@@ -241,7 +244,9 @@ package actor HostEngine {
             agents: agents,
             trash: EngineTrash(remover: remover, purge: erase) { purge in
                 await (try? deleteSource.engine())?.trashPurged(purge)
-            }
+            },
+            linker: maker,
+            log: platform.log
         )
         var services: [any CallService] = [
             GitService(git: git),
