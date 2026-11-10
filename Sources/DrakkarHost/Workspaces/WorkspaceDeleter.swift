@@ -391,7 +391,8 @@ struct WorkspaceDeleter: Sendable {
     ///   - destination: Where the workspace's work goes.
     ///   - mergedTip: A tip of its branch known to be in its target.
     ///   - agreed: The workspace's uncommitted files the asker agreed to lose.
-    ///   - tabs: The normalized paths of the folders panes are placed in.
+    ///   - tabs: The normalized paths of the folders tabs are open in: where panes are placed, at the ask with the
+    ///     client's tab folders too.
     ///   - confirmingOwnWork: Plans with the workspace's own work agreed to, as a Delete after a merge does.
     /// - Returns: What it read with the steps to run, or why it does not run.
     private func removal(

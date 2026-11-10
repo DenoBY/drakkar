@@ -251,7 +251,8 @@ package struct DeleteEnded: Codable, Hashable, Sendable {
         /// The removal ran: what it did, the folders it trashed under `batch`; a step that failed may have kept the
         /// workspace.
         case removed(result: RemovalResult, batch: UUID)
-        /// The workspace stays, for this reason; the turn ended without finishing, or something changed.
+        /// The workspace stays, for this reason: the turn ended without finishing, a check refused it, or something
+        /// changed.
         case kept(DeleteRefusal)
     }
 
@@ -261,14 +262,15 @@ package struct DeleteEnded: Codable, Hashable, Sendable {
     package var name: String
     /// The pane of the agent that asked.
     package var caller: String
-    /// Every folder the Delete was to remove: those that stay get their retired agents back.
+    /// Every folder the removal took or skipped, none when the workspace stayed: those that stay get their retired
+    /// agents back.
     package var folders: [URL]
     package var outcome: Outcome
     /// What the Delete carried of the workspace's synced agent files to their base, which the client announces as a
     /// carry of its own; `nil` when it carried none.
     package var carried: CarriedAgentFiles?
-    /// The branch the host measured the workspace's work against at the turn's end, which a notice of a branch that
-    /// stays names; `nil` when the Delete ended before the host read it.
+    /// The branch the host measured the workspace's work against, at the turn's end or now, which a notice of a branch
+    /// that stays names; `nil` when the Delete ended before the host read it.
     package var target: String?
     /// The Delete a client asked for with `workspace.delete` (``WorkspaceDeleteParams/id``), which that client learns
     /// from its answer; `nil` for one at the end of an agent's turn.

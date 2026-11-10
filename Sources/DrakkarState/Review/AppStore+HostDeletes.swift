@@ -95,6 +95,7 @@ extension AppStore {
                 project.removingWorktrees.formUnion(keys)
                 project.review?.deferredInHost[retiring.caller]?.retired = (retiring.batch, retiring.folders)
             }
+            if let id = retiring.delete { project.review?.retiredForOthers[id] = (retiring.batch, retiring.folders) }
             retire(keys, batch: retiring.batch, in: project)
         }
         await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, kept: kept))
@@ -208,28 +209,47 @@ extension AppStore {
         "\(name) is open in a tab. Delete it from Review to confirm."
     }
 
+    /// Takes the end of a Delete the window asked to run now: shows it only when the Delete's answer was lost, and
+    /// keeps it for one still awaited, whose answer may be lost after it.
+    ///
+    /// - Returns: False when the end is not of the window's own Delete.
+    private func takeOwn(_ ended: DeleteEnded) async -> Bool {
+        guard let id = ended.delete, let review = review(thatAsked: id) else { return false }
+        if review.deletingInHost[id] != nil {
+            review.deletingInHost[id]?.ended = ended
+            return true
+        }
+        // Its answer came, or was lost: nothing of it is told any more.
+        review.askedInHost.remove(id)
+        if let late = review.unknownInHost.removeValue(forKey: id) { await review.takeLate(ended, of: late) }
+        return true
+    }
+
+    /// Forgets the deferred Delete `ended` ends, and the marks of its folders being removed.
+    ///
+    /// - Returns: What the window knew at its ask; `nil` for another client's Delete now, whatever pane asked, and for
+    ///   one the window did not defer.
+    private func endDeferred(_ ended: DeleteEnded, in project: ProjectStore, review: ReviewStore) -> DeferredInHost? {
+        guard ended.delete == nil, let asked = review.deferredInHost.removeValue(forKey: ended.caller) else {
+            return nil
+        }
+        if let retired = asked.retired {
+            project.finishingByUser.remove(PathKey.normalized(ended.workspace))
+            project.removingWorktrees.subtract(retired.folders.map(PathKey.normalized))
+        }
+        return asked
+    }
+
     /// Shows how a Delete the host ran ended, as the window's own did: a plain success says nothing, the strip under
     /// the agent's last answer says it.
     ///
     /// The end of a Delete the window asked to run now shows through its answer: only one whose answer was lost shows
     /// here.
     func take(_ ended: DeleteEnded) async {
-        if let id = ended.delete, let review = review(thatAsked: id) {
-            if let late = review.unknownInHost.removeValue(forKey: id) {
-                await review.takeLate(ended, of: late)
-            } else {
-                // Its answer is on the way, or lost after this: kept for the latter.
-                review.deletingInHost[id]?.ended = ended
-            }
-            return
-        }
+        if await takeOwn(ended) { return }
         guard let project = projectOrMember(at: ended.project), let review = project.review else { return }
-        // Another client's Delete now is none of the window's deferred ones, whatever pane asked.
-        let asked = ended.delete == nil ? review.deferredInHost.removeValue(forKey: ended.caller) : nil
-        if let retired = asked?.retired {
-            project.finishingByUser.remove(PathKey.normalized(ended.workspace))
-            project.removingWorktrees.subtract(retired.folders.map(PathKey.normalized))
-        }
+        let asked = endDeferred(ended, in: project, review: review)
+        let retired = asked?.retired ?? ended.delete.flatMap { review.retiredForOthers.removeValue(forKey: $0) }
         let workspace = project.workspace(at: ended.workspace)
         // Carried before the folder went or the workspace stayed, as the window's own Delete carried with its notice.
         if let carried = ended.carried {
@@ -238,9 +258,9 @@ extension AppStore {
         switch ended.outcome {
         case .kept(let refusal):
             // Kept after its tabs retired: its agents are stopped agents there again.
-            if let retired = asked?.retired { await restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
-            // It went meanwhile, or its tab with it: nothing to tell.
-            guard workspace != nil else { return }
+            if let retired { await restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
+            // It went meanwhile, or its tab with it: nothing to tell; nor of another client's Delete, which tells it.
+            guard workspace != nil, ended.delete == nil else { return }
             review.showKept(ended.name, refusal)
         case .removed(let result, let batch):
             trash.keepElsewhere(result.trashed, batch: batch)

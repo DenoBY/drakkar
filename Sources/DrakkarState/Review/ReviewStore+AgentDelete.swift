@@ -123,8 +123,7 @@ extension ReviewStore {
         } catch {
             return await failedInHost(id, error, report: report)
         }
-        let retired = deletingInHost.removeValue(forKey: id)?.retired
-        if let retired { project.removingWorktrees.subtract(retired.marked) }
+        let retired = answered(id)
         report.keptBranch = done.keptBranch
         (report.stopped, report.stillRunning) = Self.labels(of: done.stopped)
         if let carried = done.carried {
@@ -149,6 +148,17 @@ extension ReviewStore {
         return report
     }
 
+    /// Ends the Delete `id` once the host answered: its folders are no longer marked as being removed for it.
+    ///
+    /// - Returns: What the window retired for it, `nil` when the host did not ask before the folders went.
+    private func answered(_ id: UUID) -> DeletingInHost.Retired? {
+        let asked = deletingInHost.removeValue(forKey: id)
+        // Its end came already: nothing of it is told any more.
+        if asked?.ended != nil { askedInHost.remove(id) }
+        if let retired = asked?.retired { project?.removingWorktrees.subtract(retired.marked) }
+        return asked?.retired
+    }
+
     /// Ends the Delete `id` the host did not answer: an ask that comes later finds it over and keeps the workspace.
     ///
     /// A call that never reached the host deleted nothing: the tabs that retired for it come back. One whose outcome
@@ -163,6 +173,7 @@ extension ReviewStore {
         case .outcomeUnknown, .cancelled:
             if let asked, let ended = asked.ended {
                 // The host told every client how it ended before the answer was lost: that is the answer.
+                askedInHost.remove(id)
                 report.outcome = await takeLate(ended, of: asked).map { .refused($0) } ?? .deleted
                 return report
             }

@@ -487,6 +487,34 @@ struct DeleteWorkspaceToolTests {
         #expect(await eventually { fixture.project.workspace(at: path) == nil })
     }
 
+    @Test("Another client's Delete that keeps it after its tabs retired gives their agents back, unannounced")
+    func anotherClientsDeleteKept() async throws {
+        let fixture = try await fixture()
+        let path = fixture.workspace.path
+        fixture.disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "ws", agentID: fixture.ownAgent))
+        let tab = try #require(fixture.project.tabs(for: fixture.workspace).first)
+        // As the window answered the host's ask of that Delete.
+        let id = UUID()
+        let batch = UUID()
+        fixture.project.retireTabs(at: [PathKey.normalized(path)], mergedInto: nil, batch: batch)
+        fixture.review.retiredForOthers[id] = (batch, [path])
+        #expect(tab.retirement != nil)
+        await fixture.disk.app.take(
+            DeleteEnded(
+                project: fixture.repo,
+                workspace: path,
+                name: fixture.workspace.name,
+                caller: "elsewhere",
+                folders: [],
+                outcome: .kept(DeleteRefusal(reason: "It is open in Review's Merge dialog.")),
+                delete: id
+            )
+        )
+        #expect(tab.retirement == nil)
+        #expect(fixture.review.notice == nil)
+        #expect(fixture.review.retiredForOthers.isEmpty)
+    }
+
     @Test("At a squashed tip its own workspace is not left to the turn's end once the branch got a commit")
     func ownSquashedMovedOn() async throws {
         let fixture = try await fixture(commit: true)

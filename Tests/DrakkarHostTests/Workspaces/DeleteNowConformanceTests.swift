@@ -219,7 +219,8 @@ extension HostSuites.HostConformanceTests {
             let client = client(of: host)
             var (request, fixture) = try await workspaceToDelete(on: host, with: client)
             let copy = request.workspace.appending(path: ".claude/worktrees/agent-a1", directoryHint: .isDirectory)
-            _ = try await fixture.git("worktree", "add", "-q", "-b", "worktree-agent-a1", copy.path(percentEncoded: false), "main")
+            let folder = copy.path(percentEncoded: false)
+            _ = try await fixture.git("worktree", "add", "-q", "-b", "worktree-agent-a1", folder, "main")
             // The client's tab there, which it opened before the host was told of its pane.
             request.told.tabFolders = [PathKey.normalized(copy)]
             let done = try await HostWorkspaceDeletes(client: client).deleteNow(request, id: UUID(), undo: .seconds(60))

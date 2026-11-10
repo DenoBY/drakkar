@@ -89,6 +89,7 @@ extension HostEngine {
 
     /// Deletes a workspace now, as an agent asks for one other than its own: the checks of a Delete an agent asks
     /// for, then the removal; the client that asked retires its tabs as its own Delete's (``DeleteRetiring/delete``).
+    ///
     /// Once it ran, every client is told how it ended (``DeleteEnded/delete``).
     func deleteNow(_ params: WorkspaceDeleteParams) async -> DeleteDone {
         let request = params.request
