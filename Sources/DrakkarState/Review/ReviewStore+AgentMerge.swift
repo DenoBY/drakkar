@@ -121,7 +121,7 @@ extension ReviewStore {
     /// files both sides changed in the same lines get the target's lines between conflict markers in the
     /// workspace, as Update project does, so the agent can settle them; until it does, merging again is
     /// refused. A workspace merged already only carries its agent files. The caller's own workspace is
-    /// deleted only once its turn ends (``runDeferredDelete(afterTurnOf:)``).
+    /// deleted only once its turn ends, by this Mac's host (``deferInHost(_:caller:mergedInto:name:)``).
     ///
     /// - Parameters:
     ///   - workspace: The workspace to merge.
@@ -278,20 +278,30 @@ extension ReviewStore {
                 asker: .agent(caller: caller, deletesAfterTurn: own),
                 report: report
             )
-        let wentIn = report.outcome == .alreadyMerged || report.outcome.isMerged
-        // Re-check after await: the workspace may have gone meanwhile.
-        if own, wentIn, report.notCarried.isEmpty, isCurrent(workspace) {
-            // This Mac's host checks it now and again once the turn is over, then deletes it.
-            switch await deferInHost(workspace, caller: caller, mergedInto: facts.into, name: workspace.name) {
-            case .deferred: report.deletesAfterTurn = true
-            case .refused(let reason): report.kept = reason
-            }
-        }
+        if own { await deferAfterMerge(workspace, caller: caller, into: facts.into, report: &report) }
         // An agent's workspace goes once merged and idle (``ProjectStore/scheduleMergeChecks(after:)``).
         report.deletesByItself =
             !deleteAfter && workspace.createdBy == .agent && report.outcome.isMerged && !report.deleted
             && !workspace.cameBackFromTrash
         return report
+    }
+
+    /// Leaves the caller's own workspace, merged with `delete`, to this Mac's host, which checks the Delete now and again
+    /// once the turn is over, then deletes it; nothing is asked when the merge did not go in or left synced files.
+    private func deferAfterMerge(
+        _ workspace: WorkspaceModel,
+        caller: String,
+        into: MergeTarget,
+        report: inout AgentMerge
+    ) async {
+        let wentIn = report.outcome == .alreadyMerged || report.outcome.isMerged
+        // Re-check after await: the workspace may have gone meanwhile.
+        guard wentIn, report.notCarried.isEmpty, isCurrent(workspace) else { return }
+        switch await deferInHost(workspace, caller: caller, mergedInto: into, name: workspace.name) {
+        case .deferred: report.deletesAfterTurn = true
+        case .refused(let reason): report.kept = reason
+        case .unknown: report.deleteUnknown = true
+        }
     }
 
     /// Merges the workspace's commits and tells what followed.
@@ -467,18 +477,14 @@ extension ReviewStore {
         return names.isEmpty ? "A program runs in it." : "A program runs in it: " + names.joined(separator: ", ") + "."
     }
 
-    /// Forgets the deletion this Mac's host keeps for the turn of `paneID` to end once its pane closed: the host drops
-    /// it without a word.
+    /// Forgets the deletion this Mac's host keeps for the end of the turn of `paneID` once its pane closed: the host
+    /// drops it without a word.
     ///
-    /// The process ended or started again (`tells`), the host drops it and tells how it ended: what the window knew at
-    /// the ask stays for that end, which says the workspace stays.
-    ///
-    /// - Parameters:
-    ///   - paneID: The agent's pane.
-    ///   - tells: True when the host tells the end, false when the pane closed.
-    func dropDeferredDelete(of paneID: String, tells: Bool = true) {
+    /// Its process ended or started again, the host drops it and tells how it ended: what the window knew at the ask
+    /// stays for that end.
+    func forgetDeferredDelete(of paneID: String) {
         // One whose tabs retired for it waits for its end.
-        guard !tells, deferredInHost[paneID]?.retired == nil else { return }
+        guard deferredInHost[paneID]?.retired == nil else { return }
         deferredInHost[paneID] = nil
     }
 

@@ -331,6 +331,8 @@ extension ReviewStore {
             report.outcome = .deletesAfterTurn
         case .refused(let reason):
             report.outcome = .refused(reason)
+        case .unknown:
+            report.outcome = .unknown
         }
         return report
     }
@@ -341,6 +343,8 @@ extension ReviewStore {
         case deferred(keptBranch: String?)
         /// It does not run, for this reason; the notice says why.
         case refused(String)
+        /// The host did not say whether it keeps it: it may run at the end of the turn; the notice says so.
+        case unknown
     }
 
     /// Leaves the caller's own workspace to this Mac's host, which deletes it once the caller's turn ends: deleting it
@@ -371,21 +375,28 @@ extension ReviewStore {
         }
         // Re-check after await: the workspace may have been deleted meanwhile.
         guard isCurrent(workspace) else { return refuse("\(workspace.name) is gone.") }
+        // What the window knows at the ask, read before the host answers: the tabs opened since are new work.
+        let asked = DeferredInHost(
+            workspace: workspace,
+            tabs: Set(project.tabs(for: workspace).map(\.id)),
+            target: mergedInto?.branch ?? mergeTarget(of: workspace).branch,
+            merged: merged,
+            mergedInto: mergedInto
+        )
         let answer: DeleteAnswer
         do {
             answer = try await app.hostDeletes.delete(request)
+        } catch .outcomeUnknown {
+            // The host may keep it for the end of the turn: its end tells how it went.
+            deferredInHost[caller] = asked
+            notice = .failure(title: "\(name) may be deleted", detail: HostErrorText.sentence(.outcomeUnknown))
+            return .unknown
         } catch {
             return refuse(ProjectStore.message(of: error))
         }
         switch answer {
         case .deferred(let keptBranch):
-            deferredInHost[caller] = DeferredInHost(
-                workspace: workspace,
-                tabs: Set(project.tabs(for: workspace).map(\.id)),
-                target: mergedInto?.branch ?? mergeTarget(of: workspace).branch,
-                merged: merged,
-                mergedInto: mergedInto
-            )
+            deferredInHost[caller] = asked
             return .deferred(keptBranch: keptBranch)
         case .refused(let refusal):
             showKept(name, refusal, merged: merged)

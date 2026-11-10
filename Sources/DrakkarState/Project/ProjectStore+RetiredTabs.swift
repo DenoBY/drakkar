@@ -51,12 +51,12 @@ extension ProjectStore {
         for other in tab.orderedPanes where !other.kind.isAgent {
             dropQuestions(aboutPane: other.id)
             app?.agentsStopped([other])
-            review?.dropDeferredDelete(of: other.agentID, tells: false)
+            review?.forgetDeferredDelete(of: other.agentID)
             _ = tab.remove(other.id)
         }
         app?.agentsStopped(agents)
         for pane in agents {
-            review?.dropDeferredDelete(of: pane.agentID, tells: false)
+            review?.forgetDeferredDelete(of: pane.agentID)
             pane.retirement = retirement
             app?.tellTurn(.retired, of: pane)
             pane.usage = nil

@@ -89,7 +89,8 @@ package struct DeleteTold: Codable, Hashable, Sendable {
 }
 
 /// The params of `workspace.delete`: a Delete that runs now, as an agent asks for one of a workspace other than its
-/// own, by the same checks as one at the end of a turn; or as the user confirmed it in the Delete dialog.
+/// own, by the same checks as one at the end of a turn; as the user confirmed it in the Delete dialog; or after a merge
+/// the client ran with Delete after it (``merged``).
 package struct WorkspaceDeleteParams: Codable, Hashable, Sendable {
     package var request: WorkspaceDeleteRequest
     /// Names this Delete in the ask before its folders go (``DeleteRetiring/delete``): the client that asked for it

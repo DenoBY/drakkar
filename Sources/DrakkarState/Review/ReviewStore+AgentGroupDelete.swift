@@ -173,7 +173,7 @@ extension ReviewStore {
         case .refused(let reason):
             return .refused(reason)
         case .unknown:
-            return .refused(HostErrorText.sentence(.outcomeUnknown))
+            return .unknown
         case .deleted, .partly:
             // Only the caller's own workspace is asked for, which goes at the end of its turn.
             return .refused(Self.changedMeanwhile)

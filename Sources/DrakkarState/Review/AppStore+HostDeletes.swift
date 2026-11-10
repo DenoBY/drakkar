@@ -24,8 +24,9 @@ struct DeferredInHost {
     var mergedInto: MergeTarget?
 }
 
-/// A Delete this Mac's host runs now, as an agent asked for one of a workspace other than its own or as the user
-/// confirmed it in the Delete dialog: what the window did for it once the host asked before the folders go.
+/// A Delete this Mac's host runs now, as an agent asked for one of a workspace other than its own, as the user
+/// confirmed it in the Delete dialog, or after a Merge with Delete after it: what the window did for it once the host
+/// asked before the folders go.
 struct DeletingInHost {
     var workspace: WorkspaceModel
     /// The record of the workspace of several repositories the Delete takes, as the window knew it; `nil` for any

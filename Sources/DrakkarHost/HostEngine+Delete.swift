@@ -91,8 +91,9 @@ extension HostEngine {
         }
     }
 
-    /// Deletes a workspace now, as an agent asks for one other than its own, or as the user confirmed it in a client's
-    /// Delete dialog (``WorkspaceDeleteParams/confirmed``, ``deleteConfirmed(_:_:origin:)``).
+    /// Deletes a workspace now, as an agent asks for one other than its own, as the user confirmed it in a client's
+    /// Delete dialog (``WorkspaceDeleteParams/confirmed``, ``deleteConfirmed(_:_:origin:)``), or after the merge a client
+    /// ran with Delete after it (``WorkspaceDeleteParams/merged``, ``deleteAfterMerge(_:_:origin:)``).
     ///
     /// An agent's goes by the checks of a Delete an agent asks for, then the removal; the client that asked retires its
     /// tabs as its own Delete's (``DeleteRetiring/delete``). Once it ran, every client is told how it ended

@@ -777,6 +777,10 @@ extension ReviewStore {
             case .refused(let reason):
                 result.kept = reason
                 report.kept = reason
+            case .unknown:
+                // The host may delete it at the end of the turn: the notice of the Delete says it may be deleted.
+                result.kept = HostErrorText.sentence(.outcomeUnknown)
+                report.kept = result.kept
             }
             return
         }
