@@ -89,7 +89,8 @@ package struct DeleteTold: Codable, Hashable, Sendable {
 }
 
 /// The params of `workspace.delete`: a Delete that runs now, as an agent asks for one of a workspace other than its
-/// own, by the same checks as one at the end of a turn; or as the user confirmed it in the Delete dialog.
+/// own, by the same checks as one at the end of a turn; as the user confirmed it in the Delete dialog; or after a merge
+/// the client ran with Delete after it (``merged``).
 package struct WorkspaceDeleteParams: Codable, Hashable, Sendable {
     package var request: WorkspaceDeleteRequest
     /// Names this Delete in the ask before its folders go (``DeleteRetiring/delete``): the client that asked for it
@@ -99,17 +100,48 @@ package struct WorkspaceDeleteParams: Codable, Hashable, Sendable {
     package var undoSeconds: Double?
     /// What the user agreed to in the Delete dialog; `nil` for an agent's Delete, which asks no one.
     package var confirmed: DeleteConfirmation?
+    /// The merge the Delete follows, which the client ran with Delete after it; `nil` for a Delete by itself.
+    package var merged: AfterMerge?
 
     package init(
         request: WorkspaceDeleteRequest,
         id: UUID,
         undoSeconds: Double? = nil,
-        confirmed: DeleteConfirmation? = nil
+        confirmed: DeleteConfirmation? = nil,
+        merged: AfterMerge? = nil
     ) {
         self.request = request
         self.id = id
         self.undoSeconds = undoSeconds
         self.confirmed = confirmed
+        self.merged = merged
+    }
+}
+
+/// The merge a Delete follows (``WorkspaceDeleteParams/merged``): the Delete goes by the checks of a Delete after a
+/// merge, and what changed in the workspace since the merge read it keeps it.
+package struct AfterMerge: Codable, Hashable, Sendable {
+    /// The branch the merge went into: one the workspace merges into now that differs keeps it.
+    package var target: String
+    /// True when the branch went in by a squash: it goes only at the tip that was squashed.
+    package var squashed: Bool
+    /// The branch's tip the merge read.
+    package var tip: String?
+    /// The branch's commits the merge took: a squash leaves them outside the target.
+    package var commits: Int
+    /// The workspace's uncommitted files the asker agreed to lose: those the Merge dialog listed, none for an agent.
+    package var agreed: [String]
+    /// True for the user's Merge in the Merge dialog: no check of what the asking agent has no say over (unsent notes,
+    /// agents at work, uncommitted files), as the user saw the workspace and merged it.
+    package var byUser: Bool
+
+    package init(target: String, squashed: Bool, tip: String?, commits: Int, agreed: [String], byUser: Bool) {
+        self.target = target
+        self.squashed = squashed
+        self.tip = tip
+        self.commits = commits
+        self.agreed = agreed
+        self.byUser = byUser
     }
 }
 

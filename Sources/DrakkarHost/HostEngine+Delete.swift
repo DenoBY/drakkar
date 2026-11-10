@@ -91,8 +91,9 @@ extension HostEngine {
         }
     }
 
-    /// Deletes a workspace now, as an agent asks for one other than its own, or as the user confirmed it in a client's
-    /// Delete dialog (``WorkspaceDeleteParams/confirmed``, ``deleteConfirmed(_:_:origin:)``).
+    /// Deletes a workspace now, as an agent asks for one other than its own, as the user confirmed it in a client's
+    /// Delete dialog (``WorkspaceDeleteParams/confirmed``, ``deleteConfirmed(_:_:origin:)``), or after the merge a client
+    /// ran with Delete after it (``WorkspaceDeleteParams/merged``, ``deleteAfterMerge(_:_:origin:)``).
     ///
     /// An agent's goes by the checks of a Delete an agent asks for, then the removal; the client that asked retires its
     /// tabs as its own Delete's (``DeleteRetiring/delete``). Once it ran, every client is told how it ended
@@ -104,6 +105,7 @@ extension HostEngine {
     /// - Returns: What the removal did, or why the workspace stays.
     func deleteNow(_ params: WorkspaceDeleteParams, origin: String) async -> DeleteDone {
         if let confirmed = params.confirmed { return await deleteConfirmed(params, confirmed, origin: origin) }
+        if let merged = params.merged { return await deleteAfterMerge(params, merged, origin: origin) }
         let request = params.request
         let name = request.told.name
         let key = PathKey.normalized(request.workspace)
@@ -171,6 +173,41 @@ extension HostEngine {
             // Re-check after await: another client's dialog may have opened about it while the clients answered; the
             // asking client's closes as its Delete starts.
             return await self.dialog(at: key, besides: origin).map { "It is open in Review's \($0) dialog." }
+        }
+        tellEnd(of: request, done.outcome, carried: done.carried, target: done.target, delete: params.id)
+        return done
+    }
+
+    /// Deletes a workspace after the merge the client `origin` ran with Delete after it (``AfterMerge``): an agent's
+    /// by the checks of a Delete after an agent's merge, the user's without the checks the Merge dialog showed.
+    ///
+    /// Once it ran, every client is told how it ended (``DeleteEnded/delete``).
+    private func deleteAfterMerge(_ params: WorkspaceDeleteParams, _ merged: AfterMerge, origin: String) async
+        -> DeleteDone
+    {
+        let request = params.request
+        let key = PathKey.normalized(request.workspace)
+        let refused = { (reason: String) in DeleteDone(outcome: .kept(DeleteRefusal(reason: reason))) }
+        // Deleting its own folder now would end the call: that Delete waits for the end of its turn.
+        if let own = places.workspace(of: request.caller).map({ PathKey.normalized(URL(filePath: $0.folder)) }),
+            own == key || own.hasPrefix(key + "/")
+        {
+            return refused("\(request.told.name) is the asking agent's own workspace: it goes once its turn ends.")
+        }
+        // The user's Merge dialog closes as its merge went in.
+        let besides = merged.byUser ? origin : nil
+        if let open = dialog(at: key, besides: besides) { return refused("It is open in Review's \(open) dialog.") }
+        guard claimRemoval(of: key) else {
+            return refused("It is being merged or removed right now. Try again when that is done.")
+        }
+        defer { deletes.removing.remove(key) }
+        let undo = params.undoSeconds.map(EngineTrash.clientUndo(seconds:))
+        let done = await deleter.deleteAfterMerge(request, merged, agents: deleteAgents, undo: undo) { folders, batch in
+            if let kept = await self.askToRetire(request, folders: folders, batch: batch, delete: params.id) {
+                return kept
+            }
+            // Re-check after await: a dialog may have opened about it while the clients answered.
+            return await self.dialog(at: key, besides: besides).map { "It is open in Review's \($0) dialog." }
         }
         tellEnd(of: request, done.outcome, carried: done.carried, target: done.target, delete: params.id)
         return done

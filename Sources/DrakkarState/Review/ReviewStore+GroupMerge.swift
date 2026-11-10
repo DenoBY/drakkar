@@ -770,8 +770,18 @@ extension ReviewStore {
         report: inout GroupFinishReport
     ) async {
         if let caller, isOwn(workspace, caller: caller) {
-            deferGroupDelete(workspace, caller: caller, merged: true)
-            result.deletesAfterTurn = true
+            // This Mac's host checks it now and again once the turn is over, then deletes it.
+            switch await deferGroupInHost(workspace, caller: caller) {
+            case .deferred:
+                result.deletesAfterTurn = true
+            case .refused(let reason):
+                result.kept = reason
+                report.kept = reason
+            case .unknown:
+                // The host may delete it at the end of the turn: the notice of the Delete says it may be deleted.
+                result.kept = HostErrorText.sentence(.outcomeUnknown)
+                report.kept = result.kept
+            }
             return
         }
         let deleted = await deleteGroupAfterMerge(workspace)

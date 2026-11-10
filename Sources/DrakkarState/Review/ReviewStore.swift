@@ -124,11 +124,8 @@ package final class ReviewStore {
     @ObservationIgnored private var lastFiles: [String: String] = [:]
     /// A file asked for while the target stays the same; the next load selects it.
     @ObservationIgnored private var requestedFile: String?
-    /// Workspaces merged by their own agent with `delete`, by the id of that agent's pane: they go once
-    /// its turn ends (``runDeferredDelete(afterTurnOf:)``).
-    @ObservationIgnored var deferredDeletes: [String: DeferredDelete] = [:]
-    /// Workspaces their own agent deleted with `delete_workspace`, which this Mac's host deletes once that agent's
-    /// turn ends, by the id of the agent's pane: what the window knew at the ask.
+    /// Workspaces their own agent deleted with `delete_workspace`, or merged with `delete`, which this Mac's host
+    /// deletes once that agent's turn ends, by the id of the agent's pane: what the window knew at the ask.
     @ObservationIgnored var deferredInHost: [String: DeferredInHost] = [:]
     /// The Deletes an agent asked for that this Mac's host runs now, by the id the host's ask before their folders go
     /// carries.

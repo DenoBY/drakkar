@@ -628,13 +628,6 @@ package struct DeleteFacts {
     /// the window read itself (an agent's copy, an external worktree).
     var hostKey: String?
 
-    /// The agent-file edits of the worktrees in the workspace's own repository: those a removal of its
-    /// ``snapshot`` alone loses.
-    var ownLostAgentFiles: [LostAgentFiles] {
-        let own = Set(snapshot.members.map { PathKey.normalized($0.path) })
-        return lostAgentFiles.filter { own.contains(PathKey.normalized($0.worktree)) }
-    }
-
     /// Commits `Delete the branch too` would lose: those of the branch and of the agents' copies inside,
     /// whose branches go with it, on no other branch and not on origin.
     package var lostWithBranch: Int { snapshot.lostWithBranch }

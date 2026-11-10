@@ -1,5 +1,6 @@
 import DrakkarCore
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
@@ -550,6 +551,7 @@ extension ReviewStore {
                 switch await deleteAfterMerge(way, facts: facts, asker: asker) {
                 case .deleted: merged.deleted = true
                 case .kept(let reason): merged.kept = reason
+                case .unknown: merged.deleteUnknown = true
                 }
             }
             if !deleteAfter || merged.deleted || notice == nil {
@@ -866,106 +868,88 @@ extension ReviewStore {
     /// merge has no dialog where the user agreed to lose anything: ``agentKeeps(_:caller:)`` keeps
     /// the workspace for what the dialog would have listed.
     ///
+    /// This Mac's host runs it (``AfterMerge``): it reads the workspace again, measures what changed since the merge
+    /// read it and what the removal would lose or stop, then removes it; the window retires the tabs when the host asks
+    /// before the folders go and shows how it ended, with Undo.
+    ///
     /// - Parameters:
     ///   - way: How the branch went into its target.
     ///   - facts: The merge's facts.
     ///   - asker: Who asked for the Delete.
-    ///   - merged: False for an agent's Delete by itself (`delete_workspace`) at the end of its turn: its
-    ///     notices and its agents' strips name no merge.
     /// - Returns: Whether the workspace went.
-    func deleteAfterMerge(_ way: MergeWay, facts: MergeFacts, asker: MergeAsker, merged: Bool = true) async
-        -> DeleteAfterMerge
-    {
+    func deleteAfterMerge(_ way: MergeWay, facts: MergeFacts, asker: MergeAsker) async -> DeleteAfterMerge {
         let workspace = facts.workspace
-        let keep = { (reason: String) in self.keep(workspace, reason, merged: merged) }
+        let keep = { (reason: String) in self.keep(workspace, reason, merged: true) }
+        // The window's own check first, with its notices: the synced files carried, for an agent what it has no say
+        // over. The host checks it all again.
         if let reason = await keepsBeforeDelete(workspace, asker: asker) { return keep(reason) }
-        let (changed, mergedTip) = await changeAfterMerge(way, facts: facts)
-        if let changed { return keep(changed) }
-        let removal: DeleteFacts
+        guard let project, let app = project.app else { return .kept(nil) }
+        let request: WorkspaceDeleteRequest
         do {
-            removal = try await deleteFacts(of: workspace, mergedTip: mergedTip)
+            request = try await deleteRequest(of: workspace, caller: asker.caller ?? "")
         } catch {
             return keep(Self.removalMessage(error))
         }
         // Re-check after await: the workspace may have been deleted meanwhile.
         guard isCurrent(workspace) else { return .kept(nil) }
-        // The agent may have written files since the check above: only what the Merge dialog listed is
-        // agreed to be lost. Nested copies' folders it listed are not the workspace's own files here.
-        let unseen = Set(removal.removed.uncommitted).subtracting(facts.uncommittedInWorkspace)
-        if !unseen.isEmpty {
-            return keep("New uncommitted files: " + unseen.sorted().joined(separator: ", "))
-        }
-        if let kept = keepForAgentFiles(removal, merged: merged) { return kept }
-        let choice = removal.confirmingOwnWork(removal.defaultChoice)
-        let plan = removal.snapshot.plan(choice)
-        guard case .success(.steps(let steps)) = plan else {
-            return keep(RemovalSnapshot.refusal(of: plan, choice: choice))
-        }
+        let merged = AfterMerge(
+            target: facts.target,
+            squashed: way == .squash,
+            tip: facts.tip,
+            commits: facts.commits.count,
+            agreed: facts.uncommittedInWorkspace,
+            byUser: asker.caller == nil
+        )
+        let id = UUID()
+        askedInHost.insert(id)
+        deletingInHost[id] = DeletingInHost(workspace: workspace, byUser: asker.caller == nil, mergedInto: facts.into)
         // Its notice is read as the reason it stopped: an older one must not pass for it.
         notice = nil
-        if await executeRemoval(
-            steps,
-            of: workspace,
-            snapshot: removal.snapshot,
-            choice: choice,
-            mergedInto: merged ? facts.into : nil,
-            askedBy: asker.caller
-        ) {
-            return .deleted
-        }
-        // The removal stopped and its notice says why.
-        guard case .failure(_, let detail)? = notice else { return .kept(nil) }
-        return .kept(detail)
-    }
-
-    /// Reads the merged workspace again: what changed in it since the merge read it, and the tip its
-    /// branch may be deleted at.
-    ///
-    /// - Returns: One sentence on what changed, `nil` when nothing did; the tip known to be merged.
-    private func changeAfterMerge(_ way: MergeWay, facts: MergeFacts) async -> (String?, mergedTip: String?) {
-        var mergedTip = way == .squash ? facts.tip : nil
+        let done: DeleteDone
         do {
-            let now = try await copyFacts(of: facts.workspace, base: facts.target)
-            let changed = Self.changeSince(
-                tip: way == .squash ? facts.tip : nil,
-                uncommitted: facts.uncommittedInWorkspace,
-                now: now,
-                // After a merge commit or a rebase every commit of the branch is in the target; a squash
-                // copies them into one new commit, so the branch's own commits stay outside it.
-                unmerged: way == .squash ? facts.commits.count : 0,
-                target: facts.target
-            )
-            // Every commit up to this tip is in the parent's branch or the base: nothing is lost with the branch
-            // there, though `branch -d` checks the main checkout's.
-            if !facts.into.isMainCheckout, way != .squash { mergedTip = now.status.head }
-            return (changed, mergedTip)
+            done = try await app.hostDeletes.deleteNow(request, id: id, undo: app.trash.undo, merged: merged)
         } catch {
-            return (ProjectStore.message(of: error), mergedTip)
+            switch await failedInHost(id, error, name: workspace.name) {
+            case .ended(let reason): return reason.map { .kept($0) } ?? .deleted
+            case .unknown: return .unknown
+            case .notReached(let reason): return keep(reason)
+            }
         }
+        return await take(done, retired: answered(id), of: facts)
     }
 
-    /// Keeps the workspace when its removal would take agent files not carried: edits a carry left behind,
-    /// or files it could not read, would go with the folder unasked.
+    /// Shows how the host's Delete after the merge of `facts` ended, as the window's own did: why the workspace stays,
+    /// or what went, with Undo.
     ///
-    /// - Parameters:
-    ///   - removal: What the Delete read.
-    ///   - merged: False for a Delete by itself, not after a merge.
-    /// - Returns: The kept result with its notice, which has Open in Review; `nil` when none would go.
-    func keepForAgentFiles(_ removal: DeleteFacts, merged: Bool = true) -> DeleteAfterMerge? {
-        // Only its own repository's worktrees go.
-        let own = removal.ownLostAgentFiles
-        guard !own.isEmpty else { return nil }
-        let workspace = removal.workspace
-        let shown = LostAgentFiles.shown(own)
-        let detail = LostAgentFiles.keepReason(own)
-        // Its own notice, with Open in Review: `keep` would replace it with a plain failure.
-        notice = .keptAgentFiles(
-            title: Self.keptTitle(workspace.name, merged: merged),
-            detail: detail,
-            workspace: shown?.worktree ?? workspace.path,
-            file: shown?.paths.first
-        )
-        return .kept(detail)
+    /// - Returns: Whether the workspace went.
+    private func take(_ done: DeleteDone, retired: DeletingInHost.Retired?, of facts: MergeFacts) async
+        -> DeleteAfterMerge
+    {
+        guard let project, let app = project.app else { return .kept(nil) }
+        let workspace = facts.workspace
+        if let carried = done.carried {
+            project.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
+        }
+        switch done.outcome {
+        case .kept(let refusal):
+            if let retired { await app.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
+            // Gone from the list meanwhile: nothing of it is shown any more.
+            guard isCurrent(workspace) else { return .kept(nil) }
+            guard let files = refusal.agentFiles else { return keep(workspace, refusal.reason, merged: true) }
+            // Its own notice, with Open in Review: `keep` would replace it with a plain failure.
+            notice = .keptAgentFiles(
+                title: Self.keptTitle(workspace.name, merged: true),
+                detail: refusal.reason,
+                workspace: listedPath(of: files.worktree),
+                file: files.file
+            )
+            return .kept(refusal.reason)
+        case .removed(let result, let batch):
+            let target = done.target ?? facts.target
+            let removed = HostRemoval(result: result, batch: batch, folders: done.folders, target: target)
+            guard let reason = await take(removed, of: workspace, retired: retired != nil) else { return .deleted }
+            return .kept(reason)
+        }
     }
 
     /// Keeps a merged workspace a Delete after the merge would remove, with the notice "Merged; ws kept", or
@@ -987,8 +971,6 @@ extension ReviewStore {
         switch asker {
         case .dialog: return nil
         case .agent(let caller, _): return await agentKeeps(workspace, caller: caller)
-        // The agent's turn is over: it counts like any other agent there, should it work again.
-        case .turnEnded: return await agentKeeps(workspace, caller: nil)
         }
     }
 
@@ -1019,33 +1001,6 @@ extension ReviewStore {
             return ProjectStore.message(of: error)
         }
         return nil
-    }
-
-    /// What changed in a workspace since a dialog read it, `nil` when nothing did.
-    ///
-    /// - Parameters:
-    ///   - tip: The branch tip the dialog saw, `nil` to skip the check.
-    ///   - uncommitted: Uncommitted paths the dialog showed.
-    ///   - now: The workspace read again.
-    ///   - unmerged: Commits allowed to be missing from the target.
-    ///   - target: The branch the workspace went into.
-    /// - Returns: One sentence on what changed, `nil` when nothing did.
-    static func changeSince(
-        tip: String?,
-        uncommitted: [String],
-        now: CopyFacts,
-        unmerged: Int,
-        target: String
-    ) -> String? {
-        RemovalSnapshot.change(
-            tip: tip,
-            uncommitted: uncommitted,
-            nowUncommitted: now.uncommitted,
-            nowHead: now.status.head,
-            nowCommits: now.commits.count,
-            unmerged: unmerged,
-            target: target
-        )
     }
 
     /// Remembers the branch tip that went in and the target's commit that holds it, so the row says

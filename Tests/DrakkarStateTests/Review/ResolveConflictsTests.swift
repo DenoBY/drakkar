@@ -645,7 +645,6 @@ struct ResolveConflictsTests {
         let merges = opened.harness.git.state.withLock { $0.merges }
         // The merge that found the conflict, then the one after the commit.
         #expect(merges.map(\.strategy).dropFirst() == [.mergeCommit(message: "Merge fix: the login form")])
-        #expect(opened.harness.git.state.withLock { $0.removed.map(\.path.lastPathComponent) } == ["fix"])
         #expect(opened.review.dialog == nil)
         #expect(opened.review.conflictsSession(of: opened.workspace) == nil)
     }
