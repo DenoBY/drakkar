@@ -44,7 +44,8 @@ struct ServerMachinesTests {
     func machines(
         _ list: MemoryList,
         check: ServerCheck = .ready,
-        signIns: [FakeSession.SignIn] = []
+        signIns: [FakeSession.SignIn] = [],
+        connectAsks: [AskpassPrompt] = []
     ) -> (ServerMachines, MachineStore) {
         let (host, thisMac, seen) = (host, thisMac, seen)
         let store = MachineStore(
@@ -57,13 +58,19 @@ struct ServerMachinesTests {
         var kit = ServerKit(
             build: "100",
             makeSession: { _, _, prompts in
-                let session = FakeSession(prompts: prompts, check: check, signIns: signIns, host: host)
+                let session = FakeSession(
+                    prompts: prompts,
+                    check: check,
+                    signIns: signIns,
+                    connectAsks: connectAsks,
+                    host: host
+                )
                 seen.sessions.append(session)
                 return session
             },
             makeInstaller: { shell in ShellInstaller(shell: shell) },
             systemEvents: TestSystemEvents(),
-            sshHosts: { [SSHConfigHosts.Host(name: "dev-4", address: "deploy@dev-4")] },
+            sshHosts: { [SSHConfigHosts.Host(name: "dev-4", address: "deploy@dev-4", port: 2200)] },
             publicKey: { "ssh-ed25519 AAAAmac me@mac" },
             pickKeyFile: { nil },
             mac: { MacSide(claudeVersion: nil, instructions: { [] }, settings: { nil }) },
@@ -137,6 +144,37 @@ struct ServerMachinesTests {
         await store.stop()
     }
 
+    @Test func aSavedServerThatAsksWaitsForReconnectWithTheReason() async throws {
+        let password = AskpassPrompt(kind: .password, text: "me@dev-1's password: ")
+        let saved = SavedServer(name: "dev-1", address: "me@dev-1", setupFinished: true)
+        let (machines, store) = machines(
+            MemoryList(MachineList(client: "mac-1", servers: [saved])),
+            connectAsks: [password]
+        )
+        store.start()
+        #expect(await eventually { machines.model.details["dev-1"]?.lastError != nil })
+        #expect(machines.model.details["dev-1"]?.lastError == SSHFailure.signInNeeded.words)
+        guard case .offline = machines.model.servers.first?.health else {
+            Issue.record("dev-1 is \(String(describing: machines.model.servers.first?.health))")
+            return
+        }
+        #expect(await seen.sessions.first?.answers == [])
+        #expect(seen.cards.isEmpty)
+        await store.stop()
+    }
+
+    @Test func aServerOfTheConfigTakesTheConfigsPort() async throws {
+        try await host.answer("notices.list", with: Self.page(events: 0, waiting: 0, complete: true))
+        let saved = SavedServer(name: "dev-4", address: "deploy@dev-4", configHost: "dev-4", setupFinished: true)
+        let list = MemoryList(MachineList(client: "mac-1", servers: [saved]))
+        let (machines, store) = machines(list)
+        store.start()
+        #expect(await eventually { machines.model.details["dev-4"]?.port == 2200 })
+        #expect(store.server(named: "dev-4")?.port == 2200)
+        await store.stop()
+        #expect(await list.list.servers.first?.port == 2200)
+    }
+
     @Test func quittingWithConnectOpenClosesItsSsh() async throws {
         let password = AskpassPrompt(kind: .password, text: "deploy@dev-4's password: ")
         let (machines, store) = machines(
@@ -171,6 +209,7 @@ struct ServerMachinesTests {
         #expect(machines.connecting == nil)
         #expect(store.servers.map(\.name) == ["dev-4"])
         #expect(store.servers.first?.configHost == "dev-4")
+        #expect(store.servers.first?.port == 2200)
         #expect(store.servers.first?.setupFinished == false)
         #expect(seen.cards.count == 2)
         #expect(machines.model.servers.map(\.name) == ["dev-4"])

@@ -237,6 +237,14 @@ struct AskpassServerTests {
         #expect(!FileManager.default.fileExists(atPath: path))
     }
 
+    @Test func stoppingRemovesTheHelperAndLeavesTheFolderEmpty() async throws {
+        await server.stop()
+        #expect(!FileManager.default.fileExists(atPath: folder.directory.file(AskpassServer.helperName)))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.directory.path).isEmpty)
+        #expect(folder.directory.removeIfEmpty())
+        #expect(!FileManager.default.fileExists(atPath: folder.directory.path))
+    }
+
     @Test func helperAndSocketAreTheUsersOnly() throws {
         let helper = try FileManager.default.attributesOfItem(atPath: folder.directory.file(AskpassServer.helperName))
         let socket = try FileManager.default.attributesOfItem(atPath: folder.directory.file(AskpassServer.socketName))
@@ -260,6 +268,13 @@ struct PrivateDirectoryTests {
         _ = try PrivateDirectory.prepare(folder.directory.path)
         let mode = try FileManager.default.attributesOfItem(atPath: folder.directory.path)[.posixPermissions] as? Int
         #expect(mode == 0o700)
+    }
+
+    @Test func aFolderWithAControlSocketLeftStays() throws {
+        let folder = try ShortDirectory()
+        try Data().write(to: URL(filePath: folder.directory.file("cm0123456789abcdef")))
+        #expect(!folder.directory.removeIfEmpty())
+        #expect(FileManager.default.fileExists(atPath: folder.directory.path))
     }
 
     @Test func refusesALinkAndALongPath() throws {

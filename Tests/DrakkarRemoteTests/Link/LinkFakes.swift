@@ -83,11 +83,20 @@ actor FakeSession: ServerSession {
     private(set) var closed = 0
     /// How a command that is not the check ends.
     var commandStatus: Int32 = 0
+    /// What ssh asks on each connect of the link, as a server with a password would.
+    let connectAsks: [AskpassPrompt]
 
-    init(prompts: @escaping AskpassHandler, check: ServerCheck, signIns: [SignIn] = [], host: ScriptedHost? = nil) {
+    init(
+        prompts: @escaping AskpassHandler,
+        check: ServerCheck,
+        signIns: [SignIn] = [],
+        connectAsks: [AskpassPrompt] = [],
+        host: ScriptedHost? = nil
+    ) {
         self.prompts = prompts
         self.check = check
         self.signIns = signIns
+        self.connectAsks = connectAsks
         self.host = host
     }
 
@@ -119,6 +128,12 @@ actor FakeSession: ServerSession {
     }
 
     func open(interactive: Bool) async throws(SSHFailure) -> any HostTransport {
+        for prompt in connectAsks {
+            guard interactive else { throw .signInNeeded }
+            let answer = await prompts(prompt)
+            answers.append(answer)
+            if answer == .cancel { throw .cancelled }
+        }
         guard let host else { throw .commandNotFound }
         let (client, hostEnd) = InMemoryTransport.pair()
         await host.accept(hostEnd)

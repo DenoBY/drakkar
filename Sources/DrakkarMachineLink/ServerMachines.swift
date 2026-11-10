@@ -128,12 +128,29 @@ package final class ServerMachines {
         Task { [weak self, store] in
             await store.serversLoaded()
             self?.refresh()
+            await self?.takeConfigPorts()
         }
+    }
+
+    /// Takes the port ssh resolves now for each server of the user's ssh config: the config owns it, and it may have
+    /// changed since the server was added.
+    private func takeConfigPorts() async {
+        guard store.servers.contains(where: { $0.configHost != nil }) else { return }
+        let hosts = await kit.sshHosts()
+        // The list as it is after the await: servers may have come or gone.
+        for server in store.servers {
+            guard let name = server.configHost, let host = hosts.first(where: { $0.name == name }),
+                host.port != server.port
+            else { continue }
+            store.update(server.name) { $0.port = host.port }
+        }
+        refresh()
     }
 
     // MARK: - Links
 
-    /// The link of a saved server as the app starts: its ssh asks nothing, since no card is up to answer.
+    /// The link of a saved server as the app starts: its ssh asks nothing, since no card is up to answer; a server
+    /// that needs a password, a code or a host key stays out of reach, and Reconnect only tries again without asking.
     ///
     /// - Parameters:
     ///   - saved: The server.
@@ -153,11 +170,23 @@ package final class ServerMachines {
             Self.log.error("A saved server makes no ssh target: \(String(describing: error), privacy: .private)")
             return UnreachableServer(name: saved.name)
         }
-        return remote(for: saved, session: session, client: client)
+        return remote(for: saved, session: session, link: UnattendedLink(session: session), client: client)
     }
 
     /// The client of a server over `session`, followed from now on.
-    func remote(for saved: SavedServer, session: any ServerSession, client: String) -> RemoteHostClient {
+    ///
+    /// - Parameters:
+    ///   - saved: The server.
+    ///   - session: Its ssh.
+    ///   - link: How its client connects; `session` itself when that is `nil`.
+    ///   - client: The id this Mac goes by on its host.
+    /// - Returns: The client.
+    func remote(
+        for saved: SavedServer,
+        session: any ServerSession,
+        link: (any RemoteLink)? = nil,
+        client: String
+    ) -> RemoteHostClient {
         let identity = HostClient.Identity(
             build: kit.build,
             client: ClientInfo(kind: .mac, id: client, name: kit.macName),
@@ -166,7 +195,7 @@ package final class ServerMachines {
         let remote = RemoteHostClient(
             client: HostClient(identity: identity),
             expectedHost: saved.hostId.map(HostID.init(rawValue:)),
-            link: session,
+            link: link ?? session,
             installer: kit.makeInstaller(session),
             systemEvents: kit.systemEvents,
             configuration: kit.connection
@@ -357,6 +386,28 @@ package final class ServerMachines {
             .fixSandbox:
             Self.log.notice("Machine action not wired yet: \(String(describing: action), privacy: .private)")
         }
+    }
+}
+
+/// The ssh of a saved server as its client connects over it: no card is up to answer ssh, so every connect is one
+/// that may not ask, and one that would have to ends with `signInNeeded` rather than a question no one dismissed.
+struct UnattendedLink: RemoteLink {
+    let session: any ServerSession
+
+    func open(interactive: Bool) async throws(SSHFailure) -> any HostTransport {
+        try await session.open(interactive: false)
+    }
+
+    func ended(_ transport: any HostTransport) async -> SSHFailure? {
+        await session.ended(transport)
+    }
+
+    func isHealthy() async -> Bool {
+        await session.isHealthy()
+    }
+
+    func close() async {
+        await session.close()
     }
 }
 

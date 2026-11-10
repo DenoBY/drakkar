@@ -8,6 +8,8 @@ package struct SSHHostChoice: Identifiable, Hashable, Sendable {
     package var name: String
     /// `user@host` it resolves to.
     package var address: String
+    /// The port it resolves to: the config's.
+    package var port: Int
     /// The jump host, when it goes through one.
     package var jump: String?
     /// Whether it is a machine of Drakkar already.
@@ -15,9 +17,10 @@ package struct SSHHostChoice: Identifiable, Hashable, Sendable {
 
     package var id: String { name }
 
-    package init(name: String, address: String, jump: String? = nil, isAdded: Bool = false) {
+    package init(name: String, address: String, port: Int = 22, jump: String? = nil, isAdded: Bool = false) {
         self.name = name
         self.address = address
+        self.port = port
         self.jump = jump
         self.isAdded = isAdded
     }
@@ -176,13 +179,14 @@ package final class ConnectServerModel {
         highlighted = choices[min(max(index + offset, 0), choices.count - 1)].name
     }
 
-    /// The server Connect would reach: the highlighted host, else `user@host` typed.
+    /// The server Connect would reach: the highlighted host on its config's port, else `user@host` typed on the port
+    /// typed.
     package var pickedTarget: ConnectTarget? {
+        if let host = matches.first(where: { $0.name == highlighted && !$0.isAdded }) {
+            return ConnectTarget(name: host.name, address: host.address, port: host.port, configHost: host.name)
+        }
         let port = Int(port.trimmingCharacters(in: .whitespaces)) ?? 0
         guard (1...65_535).contains(port) else { return nil }
-        if let host = matches.first(where: { $0.name == highlighted && !$0.isAdded }) {
-            return ConnectTarget(name: host.name, address: host.address, port: port, configHost: host.name)
-        }
         let typed = query.trimmingCharacters(in: .whitespaces)
         guard Self.isAddress(typed) else { return nil }
         let host = typed.split(separator: "@", maxSplits: 1).last.map(String.init) ?? typed

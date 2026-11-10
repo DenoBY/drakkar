@@ -9,14 +9,17 @@ package enum SSHConfigHosts {
     package struct Host: Sendable, Hashable {
         /// The `Host` name.
         package var name: String
-        /// `user@host` ssh connects to; the port stays the config's.
+        /// `user@host` ssh connects to.
         package var address: String
+        /// The port ssh connects to: the config's, which stays the config's to change.
+        package var port: Int
         /// The jump host, when it goes through one.
         package var jump: String?
 
-        package init(name: String, address: String, jump: String? = nil) {
+        package init(name: String, address: String, port: Int = 22, jump: String? = nil) {
             self.name = name
             self.address = address
+            self.port = port
             self.jump = jump
         }
     }
@@ -75,6 +78,6 @@ package enum SSHConfigHosts {
             run.status == 0, let resolved = ResolvedSSHConfig(parsing: run.output)
         else { return nil }
         let address = resolved.user.isEmpty ? resolved.hostName : "\(resolved.user)@\(resolved.hostName)"
-        return Host(name: name, address: address, jump: resolved.proxyJump)
+        return Host(name: name, address: address, port: resolved.port, jump: resolved.proxyJump)
     }
 }

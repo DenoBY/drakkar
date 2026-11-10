@@ -16,6 +16,7 @@ struct ServerWiring {
     let machines: ServerMachines
     /// The folder of Drakkar's own control sockets and askpass.
     let directory: PrivateDirectory
+    let askpass: AskpassServer
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
 
@@ -40,9 +41,7 @@ struct ServerWiring {
         let directory: PrivateDirectory
         let askpass: AskpassServer
         do throws(SSHError) {
-            directory = try PrivateDirectory.prepare(
-                PrivateDirectory.defaultPath(forDataFolder: folder.url.path(percentEncoded: false))
-            )
+            directory = try PrivateDirectory.prepare(privateFolder(of: folder))
             askpass = try AskpassServer.start(in: directory)
         } catch {
             log.error("No servers this run: ssh has no private folder: \(String(describing: error), privacy: .private)")
@@ -104,7 +103,13 @@ struct ServerWiring {
         store.machines.keepServers(in: FileMachineList(folder: folder)) { [weak machines] saved, client in
             machines?.link(for: saved, client: client) ?? ServerMachines.noLink(named: saved.name)
         }
-        return ServerWiring(machines: machines, directory: directory)
+        return ServerWiring(machines: machines, directory: directory, askpass: askpass)
+    }
+
+    /// The private folder of ssh for the data folder `folder`: one per data folder, so a scenario's launch never
+    /// shares the user's.
+    static func privateFolder(of folder: AppSupportFolder) -> String {
+        PrivateDirectory.defaultPath(forDataFolder: folder.url.path(percentEncoded: false))
     }
 
     /// Closes the ssh masters an earlier Drakkar of this data folder left signed in; call it before any machine
@@ -117,6 +122,13 @@ struct ServerWiring {
     /// store's own stop closes the servers' links.
     func stop() async {
         await machines.closeCards()
+    }
+
+    /// Stops askpass and removes the private folder once the store stopped the servers' links: a master that did not
+    /// exit keeps the folder, for the next launch to close.
+    func leave() async {
+        await askpass.stop()
+        directory.removeIfEmpty()
     }
 
     /// The system ssh with the user's config; a debug build takes another config from `DRAKKAR_SSH_CONFIG`, so a

@@ -1,7 +1,8 @@
 import AppKit
 import DrakkarTerminal
 
-// `Scripts/scenarios.sh --list` and `--changed` ask the binary about its scenarios; no app starts for that.
+// `Scripts/scenarios.sh --list`, `--changed` and its private ssh folder (`--ssh-folder`) ask the binary about its
+// scenarios; no app starts for that.
 if let status = Scenarios.answerRequest() {
     exit(status)
 }

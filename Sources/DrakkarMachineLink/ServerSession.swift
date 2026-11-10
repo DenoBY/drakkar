@@ -41,19 +41,19 @@ package typealias ServerSessionMaker =
     -> any ServerSession
 
 extension SSHTarget {
-    /// How ssh reaches the server Connect a server picked: by its `Host` of `~/.ssh/config`, so its jump host and
-    /// options apply, or by the address typed.
+    /// How ssh reaches the server Connect a server picked: by its `Host` of `~/.ssh/config`, so its port, jump host
+    /// and options apply as the config has them now, or by the address and port typed.
     ///
     /// - Parameters:
     ///   - target: The server picked.
     ///   - keyFile: The key file chosen for it, `nil` for none.
     /// - Throws: `SSHTargetError` for an address ssh would misread.
     package init(_ target: ConnectTarget, keyFile: String?) throws(SSHTargetError) {
-        let port = target.port == 22 ? nil : target.port
         if let host = target.configHost {
-            try self.init(host: host, port: port, identityFile: keyFile)
+            try self.init(host: host, identityFile: keyFile)
         } else {
             let address = try SSHTarget(address: target.address)
+            let port = target.port == 22 ? nil : target.port
             try self.init(host: address.host, user: address.user, port: port ?? address.port, identityFile: keyFile)
         }
     }

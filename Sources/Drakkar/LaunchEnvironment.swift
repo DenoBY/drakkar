@@ -51,6 +51,11 @@ struct LaunchEnvironment {
         LaunchEnvironment(folder: folder, homes: nil, fakeClaude: nil, postsNotifications: true, checksForUpdates: true)
     }
 
+    /// The data folder of a scenario's launch: `<root>/support`.
+    static func scenarioFolder(root: URL) -> AppSupportFolder {
+        AppSupportFolder(url: root.appending(path: "support", directoryHint: .isDirectory))
+    }
+
     /// A scenario's launch: the data folder is `<root>/support`, the home folder `<root>/home`.
     static func scenario(root: URL, fakeClaude: URL) -> LaunchEnvironment {
         let home = root.appending(path: "home", directoryHint: .isDirectory)
@@ -58,7 +63,7 @@ struct LaunchEnvironment {
         let homePath = root.appending(path: "home", directoryHint: .notDirectory).path(percentEncoded: false)
         let trash = FileFlowStore.trash(into: root.appending(path: "Trash", directoryHint: .isDirectory))
         return LaunchEnvironment(
-            folder: AppSupportFolder(url: root.appending(path: "support", directoryHint: .isDirectory)),
+            folder: scenarioFolder(root: root),
             homes: SandboxHomes(root: home),
             fakeClaude: fakeClaude,
             postsNotifications: false,
@@ -71,8 +76,7 @@ struct LaunchEnvironment {
             processVariables: [
                 "HOME": homePath,
                 "ZDOTDIR": homePath,
-                DrakkarEnvironment.supportFolder: root.appending(path: "support", directoryHint: .isDirectory)
-                    .path(percentEncoded: false),
+                DrakkarEnvironment.supportFolder: scenarioFolder(root: root).url.path(percentEncoded: false),
             ],
             flowTrash: trash,
             gitTrash: { _ = try trash($0) },

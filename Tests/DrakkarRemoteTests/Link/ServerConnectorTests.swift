@@ -182,8 +182,9 @@ struct ServerConnectorTests {
     @Test func aTypedAddressKeepsItsUserAndPort() throws {
         let typed = try SSHTarget(ConnectTarget(name: "box", address: "root@box.example.org", port: 2222), keyFile: nil)
         #expect(typed.host == "box.example.org" && typed.user == "root" && typed.port == 2222)
+        // The config's port, as the config has it when ssh runs.
         let configured = try SSHTarget(
-            ConnectTarget(name: "dev-4", address: "deploy@dev-4", configHost: "dev-4"),
+            ConnectTarget(name: "dev-4", address: "deploy@dev-4", port: 2200, configHost: "dev-4"),
             keyFile: "/k"
         )
         #expect(configured.host == "dev-4" && configured.user == nil && configured.port == nil)

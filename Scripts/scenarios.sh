@@ -252,6 +252,14 @@ fi
 tmp=${TMPDIR:-/tmp}
 root=$(mktemp -d "${tmp%/}/ds-XXXXXXXX") || exit 2
 touch "$root/.drakkar-harness"
+# The private ssh folder the app makes for this root's data folder ($TMPDIR/dks-<hash>): a launch that quits
+# removes it when empty, one that is stopped leaves it. Only this run's own, as the app names it.
+ssh_folder=$(DRAKKAR_HARNESS=scenario DRAKKAR_SCENARIO=--ssh-folder DRAKKAR_SCENARIO_ROOT="$root" "$binary") ||
+    ssh_folder=""
+case ${ssh_folder##*/} in
+dks-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+*) ssh_folder="" ;;
+esac
 pid=""
 # The folder of the running scenario's server (Scripts/scenario_server.sh), while it has one.
 server=""
@@ -297,12 +305,13 @@ stop_server() {
     server=""
 }
 
-# Ctrl-C, kill or any exit: no app left with its windows up, no server left running, no root left
-# behind. Only a root that carries the harness marker is removed.
+# Ctrl-C, kill or any exit: no app left with its windows up, no server left running, no root or
+# private ssh folder left behind. Only a root that carries the harness marker is removed.
 clean_up() {
     stop_app
     end_children
     stop_server
+    if [ -n "$ssh_folder" ] && [ -d "$ssh_folder" ]; then rm -rf "$ssh_folder"; fi
     if [ -e "$root/.drakkar-harness" ]; then rm -rf "$root"; fi
     release_lock
 }
