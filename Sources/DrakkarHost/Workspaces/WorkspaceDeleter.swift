@@ -129,8 +129,8 @@ struct WorkspaceDeleter: Sendable {
     // MARK: - Now
 
     /// Deletes the workspace `request` names now, as an agent asks for one other than its own: the checks of the ask,
-    /// then the steps, with what agents left running there stopped before the last re-checks, as the window's Delete
-    /// did.
+    /// then the steps, with what agents left running there stopped before the last re-checks, so a Delete kept by
+    /// them still tells it stopped those.
     ///
     /// - Parameters:
     ///   - request: The Delete asked for.
@@ -274,8 +274,15 @@ struct WorkspaceDeleter: Sendable {
     /// folders go to the trash, which purges them once the Undo window closes.
     ///
     /// - Parameters:
+    ///   - checked: What the Delete read, and its steps.
+    ///   - request: The Delete.
+    ///   - agents: What the engine knows of the agents there.
+    ///   - carried: Gets what the Delete carried of the workspace's agent files.
     ///   - stoppedFirst: True when what agents left running there was stopped already, before these re-checks.
     ///   - undo: How long the client offers Undo; `nil` for the keeper's own.
+    ///   - retire: Asks the clients to retire the tabs of the folders before they go; returns why one keeps the
+    ///     workspace, `nil` once they retired.
+    /// - Returns: What the removal did, or why the workspace stays.
     private func execute(
         _ checked: Checked,
         of request: WorkspaceDeleteRequest,

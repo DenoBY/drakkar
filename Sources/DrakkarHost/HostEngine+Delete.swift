@@ -36,7 +36,7 @@ struct EngineDeletes {
     var dialogs: [String: [String: String]] = [:]
     /// The asks before a Delete's folders go that wait for the clients' answers, by their id.
     var asks: [UUID: RetireAsk] = [:]
-    /// The normalized paths of the workspaces a Delete runs for now: a second one waits for its outcome.
+    /// The normalized paths of the workspaces a Delete runs for now: a second one of the same folders is refused.
     var removing: Set<String> = []
 
     /// An ask before a Delete's folders go (``DeleteRetiring``).
@@ -94,10 +94,16 @@ extension HostEngine {
         let name = request.told.name
         let key = PathKey.normalized(request.workspace)
         let refused = { (reason: String) in DeleteDone(outcome: .kept(DeleteRefusal(reason: reason))) }
+        // Deleting its own folder now would end the call: that Delete waits for the end of its turn.
+        if let own = places.workspace(of: request.caller).map({ PathKey.normalized(URL(filePath: $0.folder)) }),
+            own == key || own.hasPrefix(key + "/")
+        {
+            return refused("\(name) is the asking agent's own workspace: it goes once the agent's turn ends.")
+        }
         if let open = dialog(at: key) { return refused("\(name) is open in Review's \(open) dialog.") }
         let busy = busyStatuses(in: [key], besides: request.caller)
         if !busy.isEmpty { return refused(AgentStatus.busyRefusal(of: name, statuses: busy)) }
-        guard deletes.removing.insert(key).inserted else {
+        guard claimRemoval(of: key) else {
             return refused("It is being merged or removed right now. Try again when that is done.")
         }
         defer { deletes.removing.remove(key) }
@@ -144,7 +150,7 @@ extension HostEngine {
             return
         }
         let request = deferred.request
-        guard deletes.removing.insert(key).inserted else {
+        guard claimRemoval(of: key) else {
             tellEnd(of: deferred, .kept(DeleteRefusal(reason: "It is being merged or removed right now.")))
             return
         }
@@ -272,6 +278,15 @@ extension HostEngine {
     private func publish(_ news: DeleteNews, about workspace: URL) {
         guard let payload = try? JSONValue(encoding: news) else { return }
         publish(.workspaces, key: workspace.path(percentEncoded: false), kind: news.kind, payload: payload)
+    }
+
+    /// Claims the workspace at the normalized path `key` for a Delete; false while one runs for it, a folder inside it
+    /// or the folder it is in: their folders overlap.
+    private func claimRemoval(of key: String) -> Bool {
+        let overlaps = deletes.removing.contains { $0 == key || $0.hasPrefix(key + "/") || key.hasPrefix($0 + "/") }
+        guard !overlaps else { return false }
+        deletes.removing.insert(key)
+        return true
     }
 
     /// The dialog a client has open about the workspace at the normalized path `key`, `nil` when none has.

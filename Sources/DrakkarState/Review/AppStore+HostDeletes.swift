@@ -19,9 +19,16 @@ struct DeferredInHost {
 /// for it once the host asked before the folders go.
 struct DeletingInHost {
     var workspace: WorkspaceModel
-    /// The folders whose tabs retired for it under its trash batch, with the normalized paths the window marked as
-    /// being removed for it; `nil` before the host asked.
-    var retired: (batch: UUID, folders: [URL], marked: Set<String>)?
+    /// What the window did once the host asked, `nil` before it did.
+    var retired: Retired?
+
+    /// The folders whose tabs retired for the Delete under its trash batch.
+    struct Retired {
+        var batch: UUID
+        var folders: [URL]
+        /// The normalized paths the window marked as being removed for it: another removal may hold the others.
+        var marked: Set<String>
+    }
 }
 
 // This Mac's host runs the Delete an agent asked for of its own workspace once the agent's turn is over
@@ -65,9 +72,15 @@ extension AppStore {
     /// Answers the host before the folders of a Delete go: retires their tabs, or keeps the workspace for what only
     /// the window knows.
     private func answer(_ retiring: DeleteRetiring) async {
-        if let id = retiring.delete, let project = projectOrMember(at: retiring.project),
-            let review = project.review, review.deletingInHost[id] != nil
-        {
+        if let id = retiring.delete {
+            // The window's own Delete, wherever its Review is: one that is over keeps the workspace, as its answer
+            // went or failed and nothing stands for its tabs any more.
+            guard let review = allStores.lazy.compactMap(\.review).first(where: { $0.deletingInHost[id] != nil }),
+                let project = review.project
+            else {
+                await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, kept: Self.deleteOver))
+                return
+            }
             await answerOwn(retiring, id: id, in: project, review: review)
             return
         }
@@ -85,8 +98,12 @@ extension AppStore {
         await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, kept: kept))
     }
 
-    /// Answers the host before the folders of a Delete the window asked it to run now go: retires their tabs as the
-    /// window's own Delete did right before its removal, unless a setup started there or an agent there works.
+    /// Why the window keeps a workspace when the host asks before the folders of a Delete the window asked for that is
+    /// over for it: it no longer waits for that Delete's answer.
+    static let deleteOver = "The Delete that asked is over."
+
+    /// Answers the host before the folders of a Delete the window asked it to run now go: retires their tabs unless
+    /// the workspace left the list, a setup started there or an agent there works.
     private func answerOwn(_ retiring: DeleteRetiring, id: UUID, in project: ProjectStore, review: ReviewStore) async {
         let keys = Set(retiring.folders.map(PathKey.normalized))
         var kept: String?
@@ -107,7 +124,11 @@ extension AppStore {
             // may hold some of them too.
             let marked = keys.subtracting(project.removingWorktrees)
             project.removingWorktrees.formUnion(marked)
-            review.deletingInHost[id]?.retired = (retiring.batch, retiring.folders, marked)
+            review.deletingInHost[id]?.retired = DeletingInHost.Retired(
+                batch: retiring.batch,
+                folders: retiring.folders,
+                marked: marked
+            )
             retire(keys, batch: retiring.batch, in: project)
         }
         await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, kept: kept))

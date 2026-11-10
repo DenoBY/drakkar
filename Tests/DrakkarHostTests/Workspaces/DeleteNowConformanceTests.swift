@@ -114,6 +114,32 @@ extension HostSuites.HostConformanceTests {
     }
 
     @Test(arguments: HostKind.allCases)
+    func theAskingAgentsOwnWorkspaceIsNotDeletedNow(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            let client = client(of: host)
+            let (request, fixture) = try await workspaceToDelete(on: host, with: client)
+            let workspace = request.workspace
+            _ = try await client.call(
+                .agentPlace,
+                AgentPlacement(
+                    agentID: "main",
+                    workspace: AgentWorkspace(
+                        project: fixture.repository.path(percentEncoded: false),
+                        folder: workspace.path(percentEncoded: false)
+                    )
+                )
+            )
+            let done = try await HostWorkspaceDeletes(client: client).deleteNow(request, id: UUID(), undo: .seconds(60))
+            let reason =
+                "\(workspace.lastPathComponent) is the asking agent's own workspace: it goes once the agent's "
+                + "turn ends."
+            #expect(done.outcome == .kept(DeleteRefusal(reason: reason)))
+            #expect(try await host.disk.size(of: workspace.appending(path: "README.md")) != nil)
+            await client.disconnect()
+        }
+    }
+
+    @Test(arguments: HostKind.allCases)
     func commitsNotMergedOrUncommittedFilesKeepTheWorkspaceNow(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
             let client = client(of: host)
