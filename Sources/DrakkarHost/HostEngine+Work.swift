@@ -44,6 +44,8 @@ struct WorkspaceWorkWaits {
     var wokenByReports: Set<String> = []
     /// The panes whose agent answers the user's prompt while its workspaces held it: the end of that turn is news.
     var answeringUser: Set<String> = []
+    /// How long an agent sent the reports of its workspaces has to wake with them, in place of its own wake grace.
+    var reportWakeGrace: Duration?
 }
 
 // The work of the workspaces the machine's agents created: the engine counts the workspaces that hold their agent, tells
@@ -83,7 +85,11 @@ extension HostEngine {
         case .setup(let workspace, let setup):
             let folder = EditScopeFacts.key(URL(filePath: workspace, directoryHint: .isDirectory))
             workWaits.setups[folder] = setup
-            workWaits.toldSetups.insert(folder)
+            // Ready, told of a workspace gone already: another made in its folder later has not started its agent.
+            let known =
+                workWaits.count.children.contains { $0.child.folder == folder }
+                || editScopes.creationsMade()[folder] != nil
+            if setup != nil || known { workWaits.toldSetups.insert(folder) }
         case .placed:
             break
         case .rules(let project, let agent, let rules):
@@ -111,6 +117,12 @@ extension HostEngine {
     func countWork() async {
         workWaits.countQueued = false
         let children = await gatherChildren()
+        // A workspace gone lets go of what the clients told of its setup: another made in its folder starts afresh.
+        let present = Set(children.map(\.folder))
+        for gone in workWaits.count.children.map(\.child.folder) where !present.contains(gone) {
+            workWaits.setups[gone] = nil
+            workWaits.toldSetups.remove(gone)
+        }
         let open = openTurns
         let count = WorkspaceWork.count(children, turns: open)
         let failed = work.takeReports(of: count, turns: turns.entries.mapValues(\.turn), now: turnTimings.now())
@@ -141,10 +153,13 @@ extension HostEngine {
                 .append(agentID)
         }
         let made = editScopes.creationsMade()
+        let groups = await editScopes.groups()
         var children: [WorkspaceWork.Child] = []
         for (root, project) in projects.sorted(by: { $0.key < $1.key }) {
             let creations = made.filter { EditScopeFacts.key($0.value.project) == root }
             children += await gatherChildren(of: project, root: root, creations: creations, agents: byFolder)
+            let own = groups.filter { $0.createdBy == .agent && EditScopeFacts.key($0.root) == root }
+            children += await gatherChildren(of: own, root: root, agents: byFolder)
         }
         // No agent counts on the ended creations of other projects.
         for (folder, creation) in made where projects[EditScopeFacts.key(creation.project)] == nil {
@@ -178,7 +193,8 @@ extension HostEngine {
             // Listed before its marker is written, it is still the creation's.
             guard let marker = entry.marker else { continue }
             listed.insert(folder)
-            guard marker.createdBy == .agent else { continue }
+            // A project of a workspace of several repositories counts with its workspace, not on its own.
+            guard marker.createdBy == .agent, marker.groupID == nil else { continue }
             let setup = workWaits.setups[folder]
             var failure: String?
             if case .failed(let output) = setup { failure = output }
@@ -244,6 +260,45 @@ extension HostEngine {
             }
         }
         return awaiting
+    }
+
+    /// The workspaces of several repositories in `groups`, which agents created in the folder whose key is `root`, with
+    /// the agents placed in each folder by its key: the agent that asked for one is in its projects' markers.
+    private func gatherChildren(
+        of groups: [WorkspaceGroup],
+        root: String,
+        agents: [String: [String]]
+    ) async -> [WorkspaceWork.Child] {
+        guard !groups.isEmpty else { return [] }
+        let names = await editScopes.names(of: URL(filePath: root, directoryHint: .isDirectory))
+        var children: [WorkspaceWork.Child] = []
+        for group in groups {
+            var marker: DrakkarWorktreeMarker?
+            for member in group.members where marker == nil {
+                let worktree = EditScopeFacts.key(member.worktree)
+                let entries = await lists.current(of: member.project)?.entries ?? []
+                marker = entries.first { EditScopeFacts.key($0.worktree.path) == worktree }?.marker
+            }
+            let folder = EditScopeFacts.key(group.folder)
+            let setup = workWaits.setups[folder]
+            var failure: String?
+            if case .failed(let output) = setup { failure = output }
+            let creating =
+                editScopes.isCreating(group.folder) || group.members.contains { editScopes.isCreating($0.worktree) }
+            children.append(
+                WorkspaceWork.Child(
+                    key: "\(root)/\(group.folder.lastPathComponent)",
+                    folder: folder,
+                    name: EditScopeFacts.toolName(of: group, names: names),
+                    pane: marker?.paneID,
+                    session: marker?.sessionID,
+                    isPreparing: setup == .preparing || creating,
+                    setupFailure: failure,
+                    agents: (agents[folder] ?? []).sorted()
+                )
+            )
+        }
+        return children
     }
 
     /// Keeps where the workspaces of `project` live, as a client's `workspace.layout` does, for an engine made with a
@@ -391,11 +446,17 @@ extension HostEngine {
             queueTake(.reportWakeLapsed(id), of: agentID)
             return
         }
-        let grace = wakeGrace(of: turns[agentID]?.kind ?? .defaultAgent)
+        let grace = workWaits.reportWakeGrace ?? wakeGrace(of: turns[agentID]?.kind ?? .defaultAgent)
         Task { [weak self] in
             try? await Task.sleep(for: grace)
             self?.queueTake(.reportWakeLapsed(id), of: agentID)
         }
+    }
+
+    /// Gives every agent sent the reports of its workspaces `grace` to wake with them, in place of its own wake grace,
+    /// for a scenario that needs another pace; `nil` gives each its own again.
+    package func setReportWakeGrace(_ grace: Duration?) {
+        workWaits.reportWakeGrace = grace
     }
 
     /// The last report of the workspace at `path`, `nil` before its work first ended or paused; shown to the agent
@@ -411,6 +472,47 @@ extension HostEngine {
             work.mark([key], .delivered)
         }
         return entry.report
+    }
+
+    /// Answers `agent.report` on the engine, whose count knows the workspace's report.
+    func answerReport(_ id: RequestID, _ message: [UInt8], on connection: FrameConnection) {
+        do throws(RPCErrorObject) {
+            let params = try RPCCoding.decode(RPCRequest<AgentReportParams>.self, from: message).params
+            reply(
+                id,
+                AgentReportReply(report: readReport(ofWorkspace: params.workspace, by: params.agentID)),
+                on: connection
+            )
+        } catch {
+            send(RPCFailure(id: id, error: error), on: connection)
+        }
+    }
+
+    // MARK: - Lists
+
+    /// How far the work of each workspace an agent created in `project` is, as the last count found it: what a
+    /// `workspace.list` of the project tells.
+    func workStatus(ofProject project: URL) -> [WorkspaceWorkStatus] {
+        let root = EditScopeFacts.key(project) + "/"
+        let count = workWaits.count
+        let holders = count.agents.sorted { $0.key < $1.key }
+        return count.children.filter { $0.child.key.hasPrefix(root) }.map { state in
+            let child = state.child
+            let phase: WorkspaceWorkStatus.Phase =
+                if child.setupFailed {
+                    .setupFailed
+                } else if child.isPreparing {
+                    .preparing
+                } else {
+                    state.isBusy ? .working : .idle
+                }
+            return WorkspaceWorkStatus(
+                workspace: URL(filePath: child.folder, directoryHint: .isDirectory),
+                phase: phase,
+                holding: holders.first { $0.value.holding.contains(child.key) }?.key,
+                report: work.reports[child.key]?.report.outcome
+            )
+        }
     }
 
     // MARK: - Session start
@@ -445,8 +547,7 @@ extension HostEngine {
         let folder = EditScopeFacts.key(URL(filePath: place.folder, directoryHint: .isDirectory))
         let groups = await editScopes.groups()
         guard let group = groups.first(where: { EditScopeFacts.key($0.folder) == folder }) else { return nil }
-        let names = await editScopes.names(of: group.root)
-        let title = names.first { EditScopeFacts.key(URL(filePath: $0.key)) == folder }?.value ?? group.name
+        let title = EditScopeFacts.toolName(of: group, names: await editScopes.names(of: group.root))
         let leftOut = NestedRepositories.firstLevel(in: group.root)
             .filter { group.member(of: $0) == nil }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }

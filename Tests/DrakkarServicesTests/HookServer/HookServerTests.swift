@@ -87,7 +87,9 @@ struct HookServerTests {
         await server.stop()
     }
 
-    @Test("Hooks the receiver reads are answered, and status lines rendered, in the dialect the server is given")
+    @Test(
+        "Hooks are answered with what the receiver gives, and status lines rendered in the dialect the server is given"
+    )
     func injectedDialect() async throws {
         let receiver = RecordingHookReceiver { body, agentID in
             guard !body.isEmpty else { return nil }
@@ -105,7 +107,7 @@ struct HookServerTests {
             token: "t0k",
             dialects: AgentHookDialects([.claude: PlainDialect()])
         )
-        await server.provideSessionContext { _, _ in "ctx" }
+        receiver.contextAnswers.withLock { $0["pane-1"] = Data("context: ctx".utf8) }
         await server.provideStatusLine { _, status in status.model ?? "-" }
         let endpoint = try await server.start()
 
@@ -397,14 +399,14 @@ struct HookServerTests {
     }
 
     @Test(
-        "SessionStart of a pane with context gets it as the hook's JSON output; other events and panes get empty replies"
+        "SessionStart of a pane the host gives context gets it as JSON output; other events and panes get empty replies"
     )
     func sessionContext() async throws {
         let receiver = RecordingHookReceiver()
         let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
-        await server.provideSessionContext { agentID, _ in
-            agentID == "group" ? "This workspace holds api and web." : nil
+        receiver.contextAnswers.withLock {
+            $0["group"] = ClaudeContextOutput.json("This workspace holds api and web.", at: .sessionStart)
         }
         let start = Data(#"{"hook_event_name":"SessionStart","session_id":"\#(testSession)","source":"startup"}"#.utf8)
 
@@ -449,15 +451,12 @@ struct HookServerTests {
         await server.stop()
     }
 
-    @Test("SessionStart of any source and SubagentStart get the context under their own event name")
+    @Test("SessionStart of any source and SubagentStart get the context the host gives under their own event name")
     func contextForEverySource() async throws {
         let receiver = RecordingHookReceiver()
         let server = LocalHookServer(receiver: receiver, token: "t0k")
         let endpoint = try await server.start()
-        await server.provideSessionContext { agentID, event in
-            guard agentID == "group" else { return nil }
-            return event.contextMoment == .subagentStart ? "ctx" : "session ctx"
-        }
+        receiver.contextAnswers.withLock { $0["group"] = ClaudeContextOutput.json("session ctx", at: .sessionStart) }
         for source in ["startup", "resume", "clear", "compact"] {
             let body = Data(
                 #"{"hook_event_name":"SessionStart","session_id":"\#(testSession)","source":"\#(source)"}"#.utf8
@@ -471,6 +470,7 @@ struct HookServerTests {
             #"{"hook_event_name":"SubagentStart","session_id":"\#(testSession)","agent_id":"a-1","agent_type":"Explore"}"#
                 .utf8
         )
+        receiver.contextAnswers.withLock { $0["group"] = ClaudeContextOutput.json("ctx", at: .subagentStart) }
         let reply = try await post(sub, to: endpoint, token: "t0k", agent: "group").1
         let json = try #require(try JSONSerialization.jsonObject(with: reply) as? [String: Any])
         let output = try #require(json["hookSpecificOutput"] as? [String: String])
@@ -492,15 +492,10 @@ struct HookServerTests {
     }
 }
 
-/// A dialect for which every hook may get context, whose status line body is the model, and whose context reply
-/// is plain text.
+/// A dialect whose status line body is the model.
 private struct PlainDialect: AgentHookDialect {
     func usage(statusLine body: Data) throws -> AgentUsage {
         AgentUsage(model: String(bytes: body, encoding: .utf8))
-    }
-
-    func contextOutput(_ context: String, at moment: AgentContextMoment) -> Data {
-        Data("context: \(context)".utf8)
     }
 }
 

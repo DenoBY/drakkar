@@ -607,7 +607,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 remover: HostWorkspaceMaker(client: client)
             ),
             adapters: adapters,
-            hookServer: LocalHookServer(receiver: hooks, version: version, dialects: adapters.hookDialects),
+            // The waits for workspace reports are the host's, as a server's are its daemon's.
+            hookServer: LocalHookServer(
+                receiver: hooks,
+                version: version,
+                dialects: adapters.hookDialects,
+                workspaceReports: { await hooks.waitForReports(ofAgent: $0) }
+            ),
             // Its sessions too: the host reads Claude Code's files and keeps their index.
             sessions: HostSessionStore(client: client, failed: ThisMacHost.failed),
             settings: settings,

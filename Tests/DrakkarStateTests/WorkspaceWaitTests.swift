@@ -552,11 +552,13 @@ struct WorkspaceWaitTests {
         let creator = try await creator(turns: .harness(wakeGrace: .seconds(60)))
         let child = try await child(of: creator)
         creator.send(.stop)
-        let wait = Task { await creator.store.waitForReports(ofAgent: creator.pane.agentID) }
-        #expect(await eventually { creator.store.reportWaits[creator.pane.id] != nil })
+        let wait = Task { await creator.harness.hooks.waitForReports(ofAgent: creator.pane.agentID) }
+        #expect(await eventually { creator.store.waitsForReports(creator.pane) })
         creator.send(.stop, to: child)
         let answer = try #require(await wait.value)
         answer.settle(true)
+        // The wake comes once claude read the answer, after this Mac's host told the window it went out.
+        #expect(await eventually { creator.pane.awaitedReportWake != nil })
         creator.send(.userPromptSubmit, source: "system")
         #expect(await eventually { creator.pane.holdingWorkspaces == 0 })
         creator.send(.stop)

@@ -4,10 +4,6 @@ import Network
 import Synchronization
 import os
 
-/// Text added to the agent's context when a session or a subagent starts in the pane `agentID`; `nil`
-/// adds nothing. `event` is the start of a session or a subagent (``AgentEvent/contextMoment``).
-package typealias SessionContextProvider = @Sendable (_ agentID: String, _ event: AgentEvent) async -> String?
-
 /// Waits for reports of the workspaces the agent in the pane `agentID` created and returns the answer that
 /// wakes it with them; `nil` when there are none to wait for, or the wait ended without one.
 ///
@@ -94,11 +90,6 @@ package protocol HookServer: Sendable {
     /// Stops listening for good; `events` ends, and the server cannot be started again.
     func stop() async
 
-    /// Sets where the context of a starting session comes from.
-    ///
-    /// Only replies to `SessionStart` carry it; every other event still gets an empty reply.
-    func provideSessionContext(_ provider: @escaping SessionContextProvider) async
-
     /// Sets who answers the MCP tools at `HookEndpoint.mcpURL`; until then calls say to wait.
     func provideMCPTools(_ handler: any MCPToolHandler) async
 
@@ -146,11 +137,10 @@ package enum HookServerError: Error, Sendable, Hashable {
 ///
 /// A request is accepted only with the token in `X-Drakkar-Token`, so other local processes cannot
 /// fake agent status or call tools. `POST /hook` takes hook events, which the receiver reads
-/// (``HookReceiver``) and the server answers in the dialect of the agent `X-Drakkar-Agent-Kind` names
-/// (``AgentHookDialect``): every one gets an empty reply, Drakkar watches and
-/// never decides, except the start of a session or a subagent, whose reply may carry context for the agent,
-/// such as the projects of a workspace of a folder of several, and a file edit, whose reply refuses a file
-/// outside the workspace of the agent. `POST /mcp`
+/// (``HookReceiver``) and answers: every one gets an empty reply, Drakkar watches and never decides, except the start
+/// of a session, whose reply may carry context for the agent, such as the projects of a workspace of a folder of
+/// several or the reports it missed, and a file edit, whose reply refuses a file outside the workspace of the agent;
+/// the receiver writes both in the agent's dialect. `POST /mcp`
 /// is Drakkar's MCP server (Streamable HTTP, plain JSON replies, no session); `GET /mcp` gets 405, as there is no
 /// stream of server messages. `POST /statusline` takes the status line input of an agent, hands it to the
 /// receiver, and answers with Drakkar's line as plain text.
@@ -185,7 +175,6 @@ package actor LocalHookServer: HookServer {
     private let slots: ConnectionSlots
     private let longSlots: ConnectionSlots
     private let reportSlots: ConnectionSlots
-    private let contexts = SessionContextSource()
     private let mcpTools = MCPToolSource()
     private let statusLines = StatusLineSource()
     private let flowChecks = FlowCheckSource()
@@ -210,6 +199,8 @@ package actor LocalHookServer: HookServer {
     ///   - version: Drakkar's version, which the MCP server reports.
     ///   - timing: How long requests and answers may take.
     ///   - dialects: How each agent's hooks read and are answered.
+    ///   - workspaceReports: Answers the waits for workspace reports, this Mac's host; `nil` until
+    ///     ``provideWorkspaceReports(_:)``.
     package init(
         receiver: any HookReceiver,
         token: String = LocalHookServer.makeToken(),
@@ -218,8 +209,10 @@ package actor LocalHookServer: HookServer {
         maxReportWaits: Int = 64,
         version: String = "0.0.0",
         timing: HookServerTiming = HookServerTiming(),
-        dialects: AgentHookDialects = AgentAdapters.hookDialects
+        dialects: AgentHookDialects = AgentAdapters.hookDialects,
+        workspaceReports: WorkspaceReportsProvider? = nil
     ) {
+        if let workspaceReports { self.workspaceReports.set(workspaceReports) }
         self.receiver = receiver
         self.token = token
         self.version = version
@@ -305,7 +298,6 @@ package actor LocalHookServer: HookServer {
             token: token,
             receiver: receiver,
             unexpandedMCPHeaders: unexpandedSink,
-            contexts: contexts,
             statusLines: statusLines,
             flowChecks: flowChecks,
             workspaceReports: workspaceReports,
@@ -335,10 +327,6 @@ package actor LocalHookServer: HookServer {
                 Task { await self?.listenerFailed(id, reason: error.localizedDescription) }
             }
         }
-    }
-
-    package func provideSessionContext(_ provider: @escaping SessionContextProvider) {
-        contexts.set(provider)
     }
 
     package func provideMCPTools(_ handler: any MCPToolHandler) {
@@ -506,7 +494,6 @@ struct RequestHandler: Sendable {
     /// Reads the hooks and status lines in the order they were queued.
     let receiver: any HookReceiver
     let unexpandedMCPHeaders: AsyncStream<AgentKind>.Continuation
-    let contexts: SessionContextSource
     let statusLines: StatusLineSource
     let flowChecks: FlowCheckSource
     let workspaceReports: WorkspaceReportSource
@@ -610,15 +597,13 @@ struct RequestHandler: Sendable {
             Self.log.error("Unreadable hook event")
             return HTTPStatus.badRequest.response
         }
-        guard let agentID else { return HTTPStatus.ok.response }
+        guard agentID != nil else { return HTTPStatus.ok.response }
         switch reading.reply {
-        case .context:
-            guard let event = reading.events.first(where: { $0.contextMoment != nil }) else {
-                return HTTPStatus.ok.response
-            }
-            return await sessionStartResponse(agent: agent, agentID: agentID, event: event)
-        case .editCheck:
+        // The host gave a starting session its context as it read the hook, in order with the hooks before: the
+        // reports it missed count as given there.
+        case .context,
             // The host checked the edit against the agent's scope as it read the hook.
+            .editCheck:
             return reading.output.map { HTTPStatus.ok.response(json: $0) } ?? HTTPStatus.ok.response
         case .empty:
             return HTTPStatus.ok.response
@@ -644,17 +629,6 @@ struct RequestHandler: Sendable {
             FlowCheckRequest(agent: agent, agentID: agentID, line: line, check: value("check"), body: request.body),
             deadline: (limit ?? FlowLine.defaultTimeLimit) + timing.flowCheckMargin
         )
-    }
-
-    /// The reply to the start of a session or a subagent of `agent` in the pane `agentID`: the context as the
-    /// hook's output in the agent's dialect, or an empty reply when there is none.
-    func sessionStartResponse(agent: AgentKind, agentID: String, event: AgentEvent) async -> Data {
-        guard let moment = event.contextMoment,
-            let context = await contexts.context(for: agentID, event: event), !context.isEmpty
-        else {
-            return HTTPStatus.ok.response
-        }
-        return HTTPStatus.ok.response(json: dialects[agent].contextOutput(context, at: moment))
     }
 
     /// Compares without stopping at the first difference, so timing does not reveal the token.
@@ -724,20 +698,6 @@ struct LongAnswer: Sendable {
     init(_ response: Data, settle: (@Sendable (_ sent: Bool) -> Void)? = nil) {
         self.response = response
         self.settle = settle
-    }
-}
-
-/// The provider of session context, set once the app store is ready and read by every connection.
-final class SessionContextSource: Sendable {
-    private let provider = Mutex<SessionContextProvider?>(nil)
-
-    func set(_ provider: @escaping SessionContextProvider) {
-        self.provider.withLock { $0 = provider }
-    }
-
-    func context(for agentID: String, event: AgentEvent) async -> String? {
-        guard let provider = provider.withLock({ $0 }) else { return nil }
-        return await provider(agentID, event)
     }
 }
 

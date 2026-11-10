@@ -10,9 +10,43 @@ import DrakkarModel
 package struct WorkspaceList: Codable, Hashable, Sendable {
     /// The classified worktrees of the project's repository, the main checkout first.
     package var inventory: Inventory
+    /// How far the work of each workspace an agent created in the project is, as the host's last count of what holds
+    /// its agents found it; `nil` from a host that does not count them.
+    package var work: [WorkspaceWorkStatus]?
 
-    package init(inventory: Inventory) {
+    package init(inventory: Inventory, work: [WorkspaceWorkStatus]? = nil) {
         self.inventory = inventory
+        self.work = work
+    }
+}
+
+/// How far the work of a workspace an agent created is, as its host last counted it.
+package struct WorkspaceWorkStatus: Codable, Hashable, Sendable {
+    /// Where its work is.
+    package enum Phase: String, Codable, Sendable {
+        /// Being created, its setup runs or waits for Allow, or its agent's start has not gone out.
+        case preparing
+        /// Its setup failed.
+        case setupFailed = "setup_failed"
+        /// An agent in it is busy.
+        case working
+        /// No agent in it is busy.
+        case idle
+    }
+
+    /// Its folder.
+    package var workspace: URL
+    package var phase: Phase
+    /// The pane of the agent it holds, `nil` while it holds none.
+    package var holding: String?
+    /// How its last report went, `nil` before its work first ended or paused.
+    package var report: WorkspaceReport.Outcome?
+
+    package init(workspace: URL, phase: Phase, holding: String?, report: WorkspaceReport.Outcome?) {
+        self.workspace = workspace
+        self.phase = phase
+        self.holding = holding
+        self.report = report
     }
 }
 

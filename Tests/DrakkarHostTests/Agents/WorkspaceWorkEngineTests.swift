@@ -40,10 +40,12 @@ extension HostSuites.HostConformanceTests {
             await host.engine.turn(ofAgent: agentID)?.displayStatus
         }
 
-        /// Makes a workspace `creator` asked for, all the way.
-        func child() async throws -> URL {
+        /// Makes a workspace `creator` asked for, all the way; `name` is its folder's, `nil` for the next free one.
+        func child(named name: String? = nil) async throws -> URL {
+            var options = options()
+            options.name = name
             let made = try await maker.create(
-                options(),
+                options,
                 in: fixture.repository,
                 layout: layout,
                 preferences: ProjectPreferences(root: fixture.repository),
@@ -124,20 +126,24 @@ extension HostSuites.HostConformanceTests {
         await family.client.disconnect()
     }
 
-    @Test func agentTypedInAShellPaneIsNoAgentOfItsWorkspace() async throws {
+    @Test func agentTypedInAShellPaneIsAnAgentOfItsWorkspaceUntilItLeaves() async throws {
         let family = try await family()
         let workspace = try await family.child().path(percentEncoded: false)
         // Ready, as the client tells once its agent's start went out.
         _ = try await family.client.call(.agentChildSetup, AgentChildSetupParams(workspace: workspace, setup: nil))
-        // A shell pane whose user typed an agent that works: the window counts no such agent.
+        // A shell pane before its user typed an agent there is no agent of the workspace.
         try await family.place("shell", in: workspace, launchedOn: nil)
-        await family.hook("UserPromptSubmit", agent: "shell", session: Self.secondSession, #","prompt":"Look""#)
         await family.hook("Stop", agent: "creator", session: Self.firstSession, #","last_assistant_message":"Made""#)
         #expect(await family.status(of: "creator") == .done)
-        // Its agent left: the shell is no agent of the workspace either.
+        // The agent typed there works: the window counts it, as an agent a pane launched.
+        await family.hook("UserPromptSubmit", agent: "creator", session: Self.firstSession, #","prompt":"More""#)
+        await family.hook("UserPromptSubmit", agent: "shell", session: Self.secondSession, #","prompt":"Look""#)
+        await family.hook("Stop", agent: "creator", session: Self.firstSession, #","last_assistant_message":"Made""#)
+        #expect(await family.status(of: "creator") == .waiting(agents: 0, workspaces: 1))
+        // Its agent left: the shell is no agent of the workspace any more.
         _ = try await family.client.call(.agentTurn, AgentTurnParams(agentID: "shell", fact: .shellLeft))
-        await family.host.engine.waitForQueued()
-        #expect(await family.status(of: "creator") == .done)
+        // A told fact reaches the engine's queue after a hop.
+        #expect(await eventually { await family.status(of: "creator") == .done })
         // The agent of an agent pane there holds it.
         try await family.place("child", in: workspace, launchedOn: Self.thirdSession)
         await family.hook("UserPromptSubmit", agent: "child", session: Self.thirdSession, #","prompt":"Add it""#)
@@ -188,8 +194,107 @@ extension HostSuites.HostConformanceTests {
         await family.client.disconnect()
     }
 
+    @Test func projectsListTellsHowFarTheWorkOfItsAgentsWorkspacesIs() async throws {
+        let family = try await family()
+        let lists = HostWorktrees(client: family.client)
+        let workspace = try await family.child()
+        let folder = EditScopeFacts.key(workspace)
+        func status() async throws -> WorkspaceWorkStatus? {
+            await family.host.engine.waitForQueued()
+            let list = try await lists.list(of: family.fixture.repository, layout: family.layout)
+            return list.work?.first { EditScopeFacts.key($0.workspace) == folder }
+        }
+        // Its agent's start has not gone out: made ready.
+        #expect(await eventually { (try? await status())?.phase == .preparing })
+        // Its agent starts, then the client tells it ready.
+        try await family.place("child", in: workspace.path(percentEncoded: false), launchedOn: Self.secondSession)
+        _ = try await family.client.call(
+            .agentChildSetup,
+            AgentChildSetupParams(workspace: workspace.path(percentEncoded: false), setup: nil)
+        )
+        await family.hook("UserPromptSubmit", agent: "child", session: Self.secondSession, #","prompt":"Add it""#)
+        let working = try await status()
+        #expect(working?.phase == .working)
+        #expect(working?.holding == "creator")
+        #expect(working?.report == nil)
+        await family.hook("Stop", agent: "child", session: Self.secondSession, #","last_assistant_message":"Added""#)
+        let done = try await status()
+        #expect(done?.phase == .idle)
+        #expect(done?.holding == nil)
+        #expect(done?.report == .done)
+        await family.client.disconnect()
+    }
+
+    @Test func aWorkspaceGoneLetsGoOfTheSetupToldOfIt() async throws {
+        let family = try await family()
+        let first = try await family.child(named: "form").path(percentEncoded: false)
+        _ = try await family.client.call(.agentChildSetup, AgentChildSetupParams(workspace: first, setup: .preparing))
+        let engine = family.host.engine
+        #expect(await eventually { await engine.workWaits.count.children.count == 1 })
+        // Deleted with its branch, as Delete does.
+        let branch = try await family.fixture.git("-C", first, "branch", "--show-current")
+        try await family.fixture.git("worktree", "remove", "--force", first)
+        try await family.fixture.git("branch", "-D", branch)
+        #expect(await eventually { await engine.workWaits.count.children.isEmpty })
+        await family.hook("Stop", agent: "creator", session: Self.firstSession, #","last_assistant_message":"Gone""#)
+        #expect(await family.status(of: "creator") == .done)
+        // Ready, told late of the workspace gone.
+        _ = try await family.client.call(.agentChildSetup, AgentChildSetupParams(workspace: first, setup: nil))
+        await family.hook("UserPromptSubmit", agent: "creator", session: Self.firstSession, #","prompt":"Again""#)
+        // Another workspace in its folder, whose agent did not start: it is made ready, not stopped.
+        let again = try await family.child(named: "form").path(percentEncoded: false)
+        #expect(again == first)
+        await family.hook("Stop", agent: "creator", session: Self.firstSession, #","last_assistant_message":"Made""#)
+        #expect(await family.status(of: "creator") == .waiting(agents: 0, workspaces: 1))
+        await family.client.disconnect()
+    }
+
+    @Test func endOfTurnAWorkspaceFailedInIsAFailureNotice() async throws {
+        let family = try await family()
+        let workspace = try await family.child().path(percentEncoded: false)
+        try await family.place("child", in: workspace, launchedOn: Self.secondSession)
+        await family.hook("UserPromptSubmit", agent: "child", session: Self.secondSession, #","prompt":"Add it""#)
+        await family.hook("Stop", agent: "creator", session: Self.firstSession, #","last_assistant_message":"Made""#)
+        let reports = Task { await family.host.engine.waitForReports(ofAgent: "creator") }
+        await family.hook("StopFailure", agent: "child", session: Self.secondSession, #","error":"server_error""#)
+        let answer = try #require(await reports.value)
+        answer.settle(true)
+        // Woken with the failure, the agent's end of turn is an error: a failure, not done.
+        await family.hook(
+            "UserPromptSubmit",
+            agent: "creator",
+            session: Self.firstSession,
+            #","prompt":"Report","source":"system""#
+        )
+        await family.hook("Stop", agent: "creator", session: Self.firstSession, #","last_assistant_message":"Seen""#)
+        #expect(await family.status(of: "creator") == .error)
+        #expect(await doneNotices(of: "creator", on: family.host).isEmpty)
+        #expect(await notices(of: "creator", on: family.host).map(\.kind) == [.failed])
+        await family.client.disconnect()
+    }
+
+    @Test func endOfTurnAtTheLimitAWorkspaceBroughtIsNoDoneNotice() async throws {
+        let family = try await family()
+        let workspace = try await family.child().path(percentEncoded: false)
+        try await family.place("child", in: workspace, launchedOn: Self.secondSession)
+        await family.hook("UserPromptSubmit", agent: "child", session: Self.secondSession, #","prompt":"Add it""#)
+        // The workspace runs into the usage limit while its creator still works: the creator's Stop ends at it.
+        await family.hook("StopFailure", agent: "child", session: Self.secondSession, #","error":"rate_limit""#)
+        await family.hook("Stop", agent: "creator", session: Self.firstSession, #","last_assistant_message":"Made""#)
+        #expect(await family.status(of: "creator")?.isLimit == true)
+        // The workspace told of its own limit.
+        #expect(await notices(of: "creator", on: family.host).isEmpty)
+        #expect(await notices(of: "child", on: family.host).map(\.kind) == [.limit])
+        await family.client.disconnect()
+    }
+
     /// The done notices standing of the agent `agentID`.
     private func doneNotices(of agentID: String, on host: InProcessHost) async -> [HostNotice] {
-        await host.engine.notices.page(after: nil).notices.filter { $0.kind == .done && $0.agentID == agentID }
+        await notices(of: agentID, on: host).filter { $0.kind == .done }
+    }
+
+    /// The notices standing of the agent `agentID`.
+    private func notices(of agentID: String, on host: InProcessHost) async -> [HostNotice] {
+        await host.engine.notices.page(after: nil).notices.filter { $0.agentID == agentID }
     }
 }

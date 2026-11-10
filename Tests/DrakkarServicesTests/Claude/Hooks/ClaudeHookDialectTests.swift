@@ -10,7 +10,7 @@ private let testSession = "1b6e0002-4c2d-4e8f-9a1b-2c3d4e5f6a7b"
 struct ClaudeHookDialectTests {
     @Test("The SessionStart output is the documented hookSpecificOutput object")
     func sessionStartOutput() {
-        let output = ClaudeHookDialect().contextOutput("Also \"here\"/there", at: .sessionStart)
+        let output = ClaudeContextOutput.json("Also \"here\"/there", at: .sessionStart)
         #expect(
             String(bytes: output, encoding: .utf8)
                 == #"{"hookSpecificOutput":{"additionalContext":"Also \"here\"/there","hookEventName":"SessionStart"}}"#

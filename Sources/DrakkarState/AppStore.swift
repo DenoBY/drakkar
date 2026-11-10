@@ -212,31 +212,15 @@ package final class AppStore {
     @ObservationIgnored var reservedWorkspaceNames: Set<String> = []
     /// How many names of ``reservedWorkspaceNames`` were given back.
     @ObservationIgnored var releasedWorkspaceNames = 0
-    /// Replaces every agent's ``AgentTimings/wakeGrace`` for the wake by the reports of its workspaces when set, for
-    /// tests and scenarios that need another pace; `nil` keeps each agent's own (``wakeGrace(of:)``).
-    @ObservationIgnored package var agentWakeGrace: Duration?
     /// How often the processes that keep agents' copies and external worktrees busy are checked for
     /// having exited (``ProjectStore/refreshBusy(workRead:)``).
     @ObservationIgnored var busyProcessCheckInterval = Duration.seconds(5)
-    /// The current time for the end of a usage limit a workspace brought, when the usage limit of an event starts
-    /// over and when a project opens; tests move it on instead of waiting.
+    /// The current time an agent's turn ends at, when the usage limit of an event starts over and when a project
+    /// opens; tests move it on instead of waiting.
     @ObservationIgnored package var now: () -> Date = { Date() }
-    /// The longest wait between checks of the end of a usage limit a workspace brought: the wall clock it goes by
-    /// can jump, such as after the Mac slept.
-    @ObservationIgnored package var limitCheckInterval = Duration.seconds(60)
-    /// The watch of the end of the usage limit a workspace brought each agent pane, by the pane's id: a newer
-    /// limit's watch replaces the one before, which may sleep past the newer limit's end.
-    @ObservationIgnored var limitWatches: [UUID: UUID] = [:]
     /// The last status-line update of any agent that told of subscription limits: the limits are the account's,
     /// and an agent without updates of its own, such as the Scratch one, goes by it.
     @ObservationIgnored var lastLimits: AgentUsage?
-    /// The last report of each workspace an agent created whose work ended or paused, by its key in
-    /// ``WorkspaceHolds``; in memory only.
-    @ObservationIgnored var workspaceReports: [String: WorkspaceReportEntry] = [:]
-    /// The workspaces an agent created whose work goes on, by their keys in ``WorkspaceHolds``.
-    @ObservationIgnored var busyChildren: [String: BusyChild] = [:]
-    /// The ends of turns waiting for reports of the workspaces their agent created, by the agent's pane.
-    @ObservationIgnored var reportWaits: [UUID: ReportWait] = [:]
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "app")
     private static let saveDelay = Duration.seconds(1)
@@ -302,12 +286,6 @@ package final class AppStore {
         connectNoticeCenter()
     }
 
-    /// How long the agent of `kind` whose end of turn was sent the reports of its workspaces has to take them up
-    /// before its turn counts as over.
-    func wakeGrace(of kind: AgentKind) -> Duration {
-        agentWakeGrace ?? services.adapters.timings(of: kind).wakeGrace
-    }
-
     /// All open projects, window by window.
     package var projects: [ProjectStore] {
         windows.flatMap(\.projects)
@@ -353,27 +331,13 @@ package final class AppStore {
             return made
         }
         await flows.start()
-        await services.hookServer.provideSessionContext { [weak self] agentID, event in
-            guard let moment = event.contextMoment else { return nil }
-            var reason: SessionStartReason?
-            if case .sessionStarted(let started, _) = event.kind { reason = started }
-            return await self?.sessionStartContext(
-                forAgent: agentID,
-                agent: event.agent,
-                event: moment,
-                session: event.sessionID,
-                reason: reason
-            )
-        }
+        // The context of a starting session and the waits for the reports of workspaces are this Mac's host's.
         await services.hookServer.provideMCPTools(DrakkarTools(app: self))
         await services.hookServer.provideStatusLine { [weak self] _, status in
             await self?.statusLine(status) ?? ""
         }
         await services.hookServer.provideFlowChecks { [weak self] request in
             await self?.flowChecks.reply(to: request)
-        }
-        await services.hookServer.provideWorkspaceReports { [weak self] agentID in
-            await self?.waitForReports(ofAgent: agentID)
         }
         listenForHooks()
         listenForHookOutages()
@@ -392,7 +356,6 @@ package final class AppStore {
         restartFetch()
         watchAgentsForSleep()
         tellWorkspaceWork()
-        watchWorkspaceHolds()
         trash.startSweeping { [weak self] in
             (self?.settings ?? Settings(), self?.allStores.map(\.project.root) ?? [])
         }
@@ -913,9 +876,8 @@ package final class AppStore {
         if event.isPrompt {
             if !event.isUserPrompt, pane.awaitedReportWake != nil { pane.wokenByReports = true }
             if event.isUserPrompt { pane.wokenByReports = false }
-            // Its turn goes on or another starts: the next end of turn waits again.
-            endReportWait(of: pane.id)
         }
+        // As this Mac's host's turn of the agent does, which ends its wait for reports at a prompt.
         pane.changeTurn { $0.followHold(event, now: Date()) }
     }
 
@@ -943,7 +905,7 @@ package final class AppStore {
             break
         case .turnEnded where pane.holdingWorkspaces > 0:
             // The agent waits for the workspaces it created: the last one's release ends the turn
-            // (``watchWorkspaceHolds()``).
+            // (this Mac's host's `children`).
             break
         case .turnEnded, .turnFailed, .limitReached:
             endDeferredDelete(of: pane, in: project, turnFailed: turnFailed)

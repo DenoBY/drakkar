@@ -1,10 +1,10 @@
 import DrakkarModel
 import Foundation
 
-/// How the hook server answers one agent's hooks: the replies its hooks understand.
+/// How the hook server reads one agent's status line.
 ///
-/// The hooks' events, and what each reply may hold, are read by this Mac's host (``HookReceiver``), as a server's
-/// host reads them.
+/// The hooks' events, and the replies they get, are read and written by this Mac's host (``HookReceiver``), as a
+/// server's host does.
 ///
 /// Each adapter brings one (`AgentAdapter.hookDialect`); the server picks it by the request's
 /// ``HookHeader/agentKind``.
@@ -15,14 +15,6 @@ package protocol AgentHookDialect: Sendable {
     /// - Returns: The usage it reports.
     /// - Throws: When the body is not the agent's status line input.
     func usage(statusLine body: Data) throws -> AgentUsage
-
-    /// Returns the reply body of the hook that starts a session or a subagent, adding `context` to it.
-    ///
-    /// - Parameters:
-    ///   - context: The text to add before the first prompt.
-    ///   - moment: What starts.
-    /// - Returns: The hook's output.
-    func contextOutput(_ context: String, at moment: AgentContextMoment) -> Data
 }
 
 /// The agents' hook dialects, by kind.

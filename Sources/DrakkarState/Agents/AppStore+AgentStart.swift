@@ -204,6 +204,9 @@ extension AppStore {
         pane.agentStartAttempt = attempt
         let placement = agentPlacement(of: pane)
         agentPlacements.started(placement)
+        // Its session's start reads the rules of its project's flow: told before the start, though the project opened
+        // just now and the rules' own telling has not run yet.
+        agentPlacements.tell(rules: flowRules())
         let opened: TerminalLaunch
         do {
             // In order with the facts told of the pane's last run, such as its exit.

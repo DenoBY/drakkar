@@ -574,6 +574,9 @@ struct FlowsStoreTests {
         #expect(project.newTab(.shell).orderedPanes.first?.command?.environment["DRAKKAR_FLOW_PLUGINS"] == "")
     }
 
+    /// The hook of a subagent's start in a session.
+    private static let subagentStart = #"{"hook_event_name":"SubagentStart","session_id":"s","agent_id":"a-1"}"#
+
     @Test("A session gets its flow's Always rules, a workspace's as main's; a subagent none")
     func sessionContext() async throws {
         let harness = Harness(repository: FakeRepository(workspaces: ["ws-3"]), flowStore: FakeFlowStore(Self.flows))
@@ -591,16 +594,24 @@ struct FlowsStoreTests {
             \(FlowRulesContext.toolsLine)
             """
 
-        #expect(await harness.store.sessionStartContext(forAgent: main.agentID, event: .sessionStart) == rules)
-        #expect(await harness.store.sessionStartContext(forAgent: main.agentID, event: .subagentStart) == nil)
-        #expect(await harness.store.sessionStartContext(forAgent: workspace.agentID, event: .sessionStart) == rules)
-        #expect(await harness.store.sessionStartContext(forAgent: workspace.agentID, event: .subagentStart) == nil)
+        // The window tells this Mac's host the rules, which gives them to the starting sessions.
+        let hooks = harness.hooks
+        #expect(
+            await eventually {
+                await hooks.sessionStartContext(ofAgent: main.agentID, session: "s", reason: nil) == rules
+            }
+        )
+        #expect(await hooks.context(answering: Self.subagentStart, ofAgent: main.agentID) == nil)
+        #expect(await hooks.sessionStartContext(ofAgent: workspace.agentID, session: "s", reason: nil) == rules)
+        #expect(await hooks.context(answering: Self.subagentStart, ofAgent: workspace.agentID) == nil)
 
         // A flow without Always rules still tells the session where its flow lives.
         harness.store.flows.setFlow("work", forProject: harness.root)
         #expect(
-            await harness.store.sessionStartContext(forAgent: main.agentID, event: .sessionStart)
-                == FlowRulesContext.toolsLine
+            await eventually {
+                await hooks.sessionStartContext(ofAgent: main.agentID, session: "s", reason: nil)
+                    == FlowRulesContext.toolsLine
+            }
         )
     }
 
@@ -615,8 +626,14 @@ struct FlowsStoreTests {
         let harness = Harness(flowStore: FakeFlowStore([flow]))
         let project = await harness.open()
         let pane = try #require(project.newTab(.shell).orderedPanes.first)
+        let hooks = harness.hooks
+        #expect(
+            await eventually {
+                await hooks.sessionStartContext(ofAgent: pane.agentID, session: "s", reason: nil) != nil
+            }
+        )
         let context = try #require(
-            await harness.store.sessionStartContext(forAgent: pane.agentID, event: .sessionStart)
+            await hooks.sessionStartContext(ofAgent: pane.agentID, session: "s", reason: nil)
         )
         #expect(context.contains("Tests first"))
         #expect(!context.contains("Plan first"))

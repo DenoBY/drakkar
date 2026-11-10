@@ -158,6 +158,15 @@ final class EngineHookRelay: HookReceiver, Sendable {
         await engine.withLock({ $0 })?.fillAgentCopy(post) ?? false
     }
 
+    /// Waits for the reports of the workspaces the agent in the pane `agentID` created, as the app's hook server has
+    /// the engine do for `/reports`.
+    func waitForReports(ofAgent agentID: String) async -> WorkspaceReportAnswer? {
+        guard let engine = engine.withLock({ $0 }), let answer = await engine.waitForReports(ofAgent: agentID) else {
+            return nil
+        }
+        return WorkspaceReportAnswer(text: answer.text, settle: answer.settle)
+    }
+
     /// Hands the engine what a test played straight into its store in place of an agent's hooks: its turns follow it
     /// in order with the hooks, and tell what their waits and checks find.
     func play(_ notice: DrakkarProtocol.AgentNotice) {

@@ -28,8 +28,14 @@ package struct HostWorktrees: WorktreeInventory, WorktreeOccupancy, LeftBehindPr
     /// The project's workspaces from `workspace.list`; a host that does not know the project, such as one started
     /// again since `workspace.layout` gave `layout`, is told the layout first.
     package func workspaces(of project: URL, layout: WorktreeLayout) async throws -> Inventory {
+        try await list(of: project, layout: layout).inventory
+    }
+
+    /// The project's list from `workspace.list`, with how far the work of the workspaces its agents created is, as
+    /// ``workspaces(of:layout:)`` reads it.
+    package func list(of project: URL, layout: WorktreeLayout) async throws -> WorkspaceList {
         do {
-            return try await streamed(.list(project: project), as: WorkspaceList.self).inventory
+            return try await streamed(.list(project: project), as: WorkspaceList.self)
         } catch HostError.refused(let reason) where reason == .notLaidOut {
             _ = try await maker.layout(
                 for: project,
@@ -37,7 +43,7 @@ package struct HostWorktrees: WorktreeInventory, WorktreeOccupancy, LeftBehindPr
                 legacyFolder: layout.legacyFolder,
                 isRepository: true
             )
-            return try await streamed(.list(project: project), as: WorkspaceList.self).inventory
+            return try await streamed(.list(project: project), as: WorkspaceList.self)
         }
     }
 

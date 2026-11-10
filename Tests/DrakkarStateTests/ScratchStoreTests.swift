@@ -135,10 +135,10 @@ struct ScratchStoreTests {
     func outsideProjects() async throws {
         let fixture = try await fixture()
         let pane = try await fixture.openWindow()
-        let context = await fixture.app.sessionStartContext(
-            forAgent: pane.agentID,
-            event: .sessionStart,
-            session: pane.sessionID
+        let context = await fixture.harness.hooks.sessionStartContext(
+            ofAgent: pane.agentID,
+            session: pane.sessionID ?? "",
+            reason: .startup
         )
         #expect(context == nil)
         try fixture.sessionStarted()

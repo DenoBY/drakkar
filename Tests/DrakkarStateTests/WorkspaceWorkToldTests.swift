@@ -164,4 +164,59 @@ struct WorkspaceWorkToldTests {
             }
         )
     }
+
+    /// The indices of the calls that tell the Always rules of the project at `root`, some, in order.
+    private func rules(of root: URL, in log: HostCallLog) -> [Int] {
+        let project = root.path(percentEncoded: false)
+        let sent = log.sent
+        return sent.indices.filter { index in
+            guard sent[index].method == RPCMethod.agentFlowRules.name,
+                let params = try? sent[index].params.decode(AgentFlowRulesParams.self)
+            else { return false }
+            return params.project == project && params.rules != nil
+        }
+    }
+
+    @Test("The Always rules of a project that opens reach the host before the start of its restored agent")
+    func rulesBeforeRestoredAgentsStart() async throws {
+        let harness = Harness(flowStore: FakeFlowStore(FlowsStoreTests.flows))
+        let project = await harness.open()
+        let pane = try #require(project.newTab(.claude).agentPane)
+        #expect(await eventually { pane.command != nil })
+        let state = harness.store.snapshot()
+
+        let log = HostCallLog()
+        let again = Harness(flowStore: FakeFlowStore(FlowsStoreTests.flows), transport: log.wrap)
+        again.appState.saved.withLock { value in
+            var moved = state
+            moved.windows[0].projects[0].root = again.root
+            moved.windows[0].projects[0].workspaces[0].path = again.root
+            value = moved
+        }
+        await again.store.start(launchDirectory: nil)
+        let restored = try #require(again.store.projects.first?.tabs.first?.agentPane)
+        #expect(await eventually { restored.command != nil })
+        let start = try #require(log.sent.firstIndex { $0.method == RPCMethod.agentStart.name })
+        // Its session's start reads them: told after it, the session would start without them.
+        let told = try #require(rules(of: again.root, in: log).first)
+        #expect(told < start)
+    }
+
+    @Test("Rules the host did not take are told again without another change")
+    func refusedRulesToldAgain() async throws {
+        let log = HostCallLog()
+        log.refuseNext(.agentFlowRules) { params in (try? params.decode(AgentFlowRulesParams.self))?.rules != nil }
+        let harness = Harness(flowStore: FakeFlowStore(FlowsStoreTests.flows), transport: log.wrap)
+        let project = await harness.open()
+        let root = harness.root
+        #expect(await eventually { rules(of: root, in: log).count == 2 })
+        let pane = try #require(project.newTab(.shell).orderedPanes.first)
+        let hooks = harness.hooks
+        #expect(
+            await eventually {
+                await hooks.sessionStartContext(ofAgent: pane.agentID, session: "s", reason: nil)?
+                    .contains(FlowRulesContext.toolsLine) == true
+            }
+        )
+    }
 }

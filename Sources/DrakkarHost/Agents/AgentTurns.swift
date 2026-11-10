@@ -22,9 +22,10 @@ struct AgentTurns {
         /// The process of its session, once its registry lists it, for the check of its shells.
         var processID: Int32?
 
-        /// True for the pane of an agent a client launched; false for a shell pane, whose agent the user typed, as
-        /// the window counts it: such an agent holds nobody and is no agent of its workspace, before or after it left.
-        var isAgentPane: Bool { launches > 0 }
+        /// True for the pane of an agent a client launched, and for a shell pane while the agent the user typed in it
+        /// is there, as the window counts them: a shell pane before its agent's first event or after it left holds
+        /// nobody and is no agent of its workspace.
+        var isAgentPane: Bool { launches > 0 || turn.sessionID != nil }
     }
 
     private(set) var entries: [String: Entry] = [:]
@@ -84,6 +85,18 @@ struct AgentTurns {
         }
         keep(agentID, entry)
         return (before, entry.turn)
+    }
+
+    /// Ends the turn of the pane `agentID` at `now` when it is done just now (``AgentTurn/endTurn(now:)``): in error
+    /// when a workspace that held it in this turn failed, at the usage limit one ran into; the window ends its own the
+    /// same after the same event or fact.
+    ///
+    /// - Returns: The turn after, `nil` for a pane it knows no turn of.
+    mutating func endTurn(of agentID: String, now: Date) -> AgentTurn? {
+        guard var entry = entries[agentID] else { return nil }
+        entry.turn.endTurn(now: now)
+        entries[agentID] = entry
+        return entry.turn
     }
 
     /// Changes what the host keeps of the turn of the pane `agentID` that no subscriber follows, such as the checks

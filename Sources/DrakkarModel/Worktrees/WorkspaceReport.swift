@@ -5,9 +5,9 @@
 #endif
 
 /// How the agent of a workspace that an agent created ended or paused its work, for the agent that created it.
-package struct WorkspaceReport: Sendable, Hashable {
+package struct WorkspaceReport: Sendable, Hashable, Codable {
     /// How the workspace's work ended or paused.
-    package enum Outcome: String, Sendable, Hashable {
+    package enum Outcome: String, Sendable, Hashable, Codable {
         /// Its agent finished its turn.
         case done
         /// Its agent ended its turn but waits for its background work, which wakes it: another report follows.

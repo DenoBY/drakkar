@@ -57,6 +57,8 @@ final class DiskWorkspaces {
     /// Finds `claude` at `/bin/claude` until a test says it is missing.
     let locator = FakeLocator()
     private(set) var app: AppStore
+    /// Hands what a test plays into the app, and a hook server's hooks, to this Mac's in-process host.
+    private(set) var played: EngineHookRelay
     private(set) var center: ReviewCenter
     /// The time of the app and of this Mac's host: the real one until a test sets it.
     let clock: TaskClock
@@ -177,6 +179,7 @@ final class DiskWorkspaces {
         )
         // What a test plays straight into the app reaches the host's turns of the agents too.
         let played = hooks ?? EngineHookRelay()
+        self.played = played
         // The host follows the registry the app's sessions read.
         let registry: @Sendable () -> AsyncStream<[AgentPresence]> = { [sessions = doubles.sessions] in
             sessions.liveSessionUpdates()
@@ -325,6 +328,7 @@ final class DiskWorkspaces {
             home: base
         )
         let played = EngineHookRelay()
+        self.played = played
         let registry: @Sendable () -> AsyncStream<[AgentPresence]> = { [sessions = claude.sessions] in
             sessions.liveSessionUpdates()
         }
@@ -362,8 +366,6 @@ final class DiskWorkspaces {
     private static func follow(_ app: AppStore, _ played: EngineHookRelay, clock: TaskClock, turns: AgentTurnTimings) {
         app.playHooks(into: played)
         app.now = { clock.date }
-        app.agentWakeGrace = turns.wakeGrace
-        app.limitCheckInterval = turns.checkInterval
     }
 
     static func realPath(_ url: URL) -> String {
@@ -645,6 +647,14 @@ final class DiskWorkspaces {
     func open(_ folder: URL) async -> ProjectStore {
         let project = await app.open(folder)
         await project.refreshGit()
+        // This Mac's host lists the repositories as the app's lists them, through it or not: it counts their workspaces
+        // that hold their agents.
+        if let engine = played.engine.withLock({ $0 }) {
+            for store in [project] + project.members {
+                guard let layout = store.worktreeLayout else { continue }
+                await engine.layOut(store.project.root, as: layout)
+            }
+        }
         return project
     }
 

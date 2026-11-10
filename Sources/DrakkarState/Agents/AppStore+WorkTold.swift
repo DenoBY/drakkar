@@ -37,6 +37,13 @@ extension AppStore {
     func childSetups() -> [String: ChildSetupState] {
         var setups: [String: ChildSetupState] = [:]
         for project in projects {
+            // Named but not made yet: the host may list its folder before the window has it.
+            if let folder = project.worktreeLayout?.workspacesFolder(project: project.project.root) {
+                for pending in project.creatingWorkspaces where pending.createdBy == .agent && !pending.name.isEmpty {
+                    let path = folder.appending(path: pending.name, directoryHint: .isDirectory)
+                    setups[path.path(percentEncoded: false)] = .preparing
+                }
+            }
             for workspace in project.workspaces where workspace.createdBy == .agent {
                 guard let setup = project.childSetup(of: workspace) else { continue }
                 setups[workspace.path.path(percentEncoded: false)] = setup
@@ -46,7 +53,7 @@ extension AppStore {
     }
 
     /// The Always rules of the flow of each open project for the sessions of each agent, `nil` for none.
-    private func flowRules() -> [AgentPlacements.RulesKey: String?] {
+    func flowRules() -> [AgentPlacements.RulesKey: String?] {
         var rules: [AgentPlacements.RulesKey: String?] = [:]
         for project in projects {
             let root = project.project.root

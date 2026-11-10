@@ -69,7 +69,11 @@ extension HostEngine {
         }
         // Its turn goes on or another starts: the next end of turn waits for reports again.
         if event.subagentID == nil, event.isPrompt { endReportWait(of: agentID) }
-        guard let change = turns.read(event, now: turnTimings.now()) else { return }
+        let wasBusy = turns[agentID]?.turn.displayStatus.isBusy == true
+        let now = turnTimings.now()
+        guard var change = turns.read(event, now: now) else { return }
+        // Done just now: in error or at the usage limit instead when its workspaces brought one in this turn.
+        if wasBusy, let ended = turns.endTurn(of: agentID, now: now) { change.after = ended }
         startWaits(of: agentID, change, startsSession: event.startsSession)
         if Self.changesCount(from: change.before, to: change.after) { scheduleCount() }
     }
@@ -82,6 +86,16 @@ extension HostEngine {
             || before.isStarting != after.isStarting || before.exit != after.exit
             || before.lastTurnEnd != after.lastTurnEnd || before.sessionID != after.sessionID
             || before.isRetired != after.isRetired
+    }
+
+    /// True when `fact` ends the turn of an agent that waited for its background work: no wake came, its tasks' deadline
+    /// passed, or, for one that was waiting, its shells were found to serve.
+    private static func endsTurn(_ fact: AgentTurnFact, wasWaiting: Bool) -> Bool {
+        switch fact {
+        case .wakeLapsed, .tasksExpired: true
+        case .serversFound: wasWaiting
+        default: false
+        }
     }
 
     /// Takes a fact a client told about a pane's turn.
@@ -108,13 +122,19 @@ extension HostEngine {
         origin: String?,
         tellsUnchanged: Bool = false
     ) -> Bool {
-        let change = turns.take(fact, of: agentID, kind: kind, now: turnTimings.now())
-        guard change != nil || tellsUnchanged else { return false }
+        let wasWaiting = turns[agentID]?.turn.status.isWaiting == true
+        let now = turnTimings.now()
+        let taken = turns.take(fact, of: agentID, kind: kind, now: now)
+        guard taken != nil || tellsUnchanged else { return false }
         let notice = AgentNotice.turn(agentID: agentID, fact, origin: origin)
         if let payload = try? JSONValue(encoding: notice) {
             publish(.agents, key: agentID, kind: RPCMethod.agentTurn.name, payload: payload)
         }
-        guard let change else { return false }
+        guard var change = taken else { return false }
+        // A wait for the agent's background work that ends its turn ends it as its Stop would, as the window's does.
+        if Self.endsTurn(fact, wasWaiting: wasWaiting), let ended = turns.endTurn(of: agentID, now: now) {
+            change.after = ended
+        }
         startWaits(of: agentID, change, startsSession: false)
         // A launch makes its pane an agent pane, which the count reads too.
         let launch = if case .launched = fact { true } else { false }

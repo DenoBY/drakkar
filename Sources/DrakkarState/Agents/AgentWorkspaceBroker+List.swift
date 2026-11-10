@@ -13,7 +13,7 @@ extension AgentWorkspaceBroker {
 
     /// `list_workspaces`: the caller's workspace, its parent, its children and their siblings, from the
     /// models; no git runs.
-    func listWorkspaces(for info: AgentInfo) -> MCPToolResult {
+    func listWorkspaces(for info: AgentInfo) async -> MCPToolResult {
         let project = info.project
         let workspace = info.workspace
         var listed: [(WorkspaceModel, Relation)] = [(workspace, .current)]
@@ -26,17 +26,18 @@ extension AgentWorkspaceBroker {
             let siblings = parent.isMain ? project.topLevelWorkspaces : project.children(of: parent)
             listed += siblings.filter { $0 !== workspace }.map { ($0, .sibling) }
         }
-        let entries = listed.map { model, relation in
-            var object = facts(of: model, in: project, for: info)
+        var entries: [JSONValue] = []
+        for (model, relation) in listed {
+            var object = await facts(of: model, in: project, for: info)
             object["relation"] = .string(relation.rawValue)
-            return JSONValue.object(object)
+            entries.append(.object(object))
         }
         return MCPToolResult(text: Self.text(of: .array(entries)))
     }
 
     /// `workspace_status`: the facts of one workspace of the caller's project, with its line counts,
     /// its setup's error and its agent's last status.
-    func workspaceStatus(_ arguments: [String: JSONValue], for info: AgentInfo) -> MCPToolResult {
+    func workspaceStatus(_ arguments: [String: JSONValue], for info: AgentInfo) async -> MCPToolResult {
         guard let name = arguments["workspace"]?.stringValue?.trimmingCharacters(in: .whitespaces), !name.isEmpty
         else { return .error("`workspace` is required: a workspace's name as list_workspaces gives it.") }
         let project = info.project
@@ -52,7 +53,7 @@ extension AgentWorkspaceBroker {
             }
             return .error(Self.notFound(name, in: project))
         }
-        var object = facts(of: workspace, in: project, for: info)
+        var object = await facts(of: workspace, in: project, for: info)
         let files = workspace.changedFiles == 1 ? "1 file" : "\(workspace.changedFiles) files"
         object["diff"] = .string("\(files), +\(workspace.additions) -\(workspace.deletions)")
         if case .failed(let failure) = project.setupStatus(at: workspace.path) {
@@ -90,7 +91,7 @@ extension AgentWorkspaceBroker {
         of workspace: WorkspaceModel,
         in project: ProjectStore,
         for info: AgentInfo
-    ) -> [String: JSONValue] {
+    ) async -> [String: JSONValue] {
         var object: [String: JSONValue] = [
             "workspace": .string(project.toolName(of: workspace)),
             "path": .string(WorkspaceEnvironment.path(of: workspace.path)),
@@ -104,7 +105,7 @@ extension AgentWorkspaceBroker {
         if let full = Self.fullSetupState(of: workspace, in: project) { object["full_setup"] = .string(full) }
         if let ports = workspace.ports { object["ports"] = .string(ports.label) }
         if let resetsAt = Self.limitReset(of: workspace, in: project) { object["resets_at"] = Self.time(resetsAt) }
-        if let report = app?.readReport(of: workspace, in: project, by: info.pane) {
+        if let report = await app?.readReport(of: workspace, by: info.pane) {
             object["result"] = Self.result(report)
         }
         if !workspace.isMain, let ahead = workspace.commitsAhead { object["commits_ahead"] = .number(Double(ahead)) }

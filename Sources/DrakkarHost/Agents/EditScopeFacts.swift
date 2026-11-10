@@ -252,6 +252,19 @@ struct EditScopeFacts: Sendable {
         return copy.folderName
     }
 
+    /// The name `group`, a workspace of several repositories, goes by in Drakkar's tools, as one of a single
+    /// repository: its name from `names`, keyed by path, else its branch without its type, else its folder's.
+    static func toolName(of group: WorkspaceGroup, names: [String: String]) -> String {
+        let copy = Copy(
+            path: group.folder,
+            kind: .workspace,
+            branch: group.branch,
+            folderName: group.folder.lastPathComponent,
+            groupID: group.id
+        )
+        return toolName(of: copy, names: names)
+    }
+
     /// The name the main checkout goes by in Drakkar's tools.
     static let mainToolName = "main"
 

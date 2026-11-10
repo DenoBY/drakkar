@@ -26,6 +26,8 @@ struct WorkspaceService: CallService {
     let scopes: EditScopes
     /// What keeps worktrees busy and what agents left running there.
     let processes: MachineProcesses
+    /// How far the work of the workspaces agents created is, for their projects' lists.
+    let work: WorkspaceWorkSource
     /// The setup and teardown going on, for a stop.
     let runs = ScriptRuns()
 
@@ -113,7 +115,8 @@ struct WorkspaceService: CallService {
     private func following(_ request: WorkspaceCall, call: HostCall) async throws -> CallReply {
         switch request {
         case .list(let project):
-            return .streamed(WorkspaceList(inventory: try await listed(project, origin: call.origin)))
+            let inventory = try await listed(project, origin: call.origin)
+            return .streamed(WorkspaceList(inventory: inventory, work: await work.status(of: project)))
         case .unfollow(let project):
             await lists.unfollow(project, origin: call.origin)
             return .value(Empty())
@@ -508,6 +511,23 @@ struct WorkspaceService: CallService {
         } catch {
             throw HostError.worktree(DiskWorkspaceMaker.worktreeError(error))
         }
+    }
+}
+
+/// Where a project's list reads how far the work of the workspaces agents created is: the engine's last count, once
+/// the engine follows it.
+final class WorkspaceWorkSource: Sendable {
+    private let read = Mutex<(@Sendable (URL) async -> [WorkspaceWorkStatus])?>(nil)
+
+    /// Reads the work of a project's workspaces with `read` from now on.
+    func follow(_ read: @escaping @Sendable (_ project: URL) async -> [WorkspaceWorkStatus]) {
+        self.read.withLock { $0 = read }
+    }
+
+    /// How far the work of each workspace an agent created in `project` is; `nil` before the engine follows.
+    func status(of project: URL) async -> [WorkspaceWorkStatus]? {
+        guard let read = read.withLock({ $0 }) else { return nil }
+        return await read(project)
     }
 }
 

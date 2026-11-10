@@ -12,8 +12,9 @@ extension HostEngine {
     /// Posts and dismisses the notices of an agent's event, after its turn took it.
     ///
     /// An end of turn while workspaces the agent created hold it is no news: each of them tells of its own end, and
-    /// their release posts nothing either; nor is the end of a turn their reports woke. The answer to the user's
-    /// prompt while they held it is.
+    /// their release posts nothing either; nor is the end of a turn their reports woke, nor the usage limit they
+    /// brought it. The answer to the user's prompt while they held it is; so is an end of turn a workspace that failed
+    /// in it made an error, as a failure, as the window tells it.
     func notify(of event: AgentEvent) {
         var outcome = AgentNotices.outcome(of: event, at: Date())
         // Its turn is over unless it waits for its own background work.
@@ -22,9 +23,14 @@ extension HostEngine {
         {
             let answersUser = workWaits.answeringUser.remove(agentID) != nil
             let answersReports = workWaits.wokenByReports.remove(agentID) != nil
-            if case .turnEnded = event.kind, !answersUser, turn.displayStatus.isWaiting || answersReports {
-                outcome.posted.removeAll { $0.kind == .done }
-                outcome.dismissed.append(HostNotice.subject(ofAgent: agentID))
+            if case .turnEnded = event.kind, let done = outcome.posted.firstIndex(where: { $0.kind == .done }) {
+                if turn.ownStatus == .error {
+                    outcome.posted[done].kind = .failed
+                    outcome.posted[done].body = nil
+                } else if !answersUser, turn.displayStatus.isWaiting || answersReports || turn.ownStatus.isLimit {
+                    outcome.posted.remove(at: done)
+                    outcome.dismissed.append(HostNotice.subject(ofAgent: agentID))
+                }
             }
         }
         for subject in outcome.dismissed {

@@ -142,9 +142,9 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         case DrakkarMCPTools.createWorkspaces:
             return await createWorkspaces(arguments, for: info, agentID: agentID)
         case DrakkarMCPTools.listWorkspaces:
-            return listWorkspaces(for: info)
+            return await listWorkspaces(for: info)
         case DrakkarMCPTools.workspaceStatus:
-            return workspaceStatus(arguments, for: info)
+            return await workspaceStatus(arguments, for: info)
         case DrakkarMCPTools.mergeWorkspace:
             return await mergeWorkspace(arguments, for: info, agentID: agentID)
         case DrakkarMCPTools.deleteWorkspace:

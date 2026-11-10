@@ -28,7 +28,8 @@ final class RecordingHookServer: HookServer {
     init() {
         let (stream, continuation) = AsyncStream.makeStream(of: AgentEvent.self)
         events = stream
-        server = LocalHookServer(receiver: relay)
+        let relay = relay
+        server = LocalHookServer(receiver: relay, workspaceReports: { await relay.waitForReports(ofAgent: $0) })
         let source = relay.events
         let received = received
         forwarding = Task {
@@ -51,10 +52,6 @@ final class RecordingHookServer: HookServer {
 
     func stop() async {
         await server.stop()
-    }
-
-    func provideSessionContext(_ provider: @escaping SessionContextProvider) async {
-        await server.provideSessionContext(provider)
     }
 
     func provideMCPTools(_ handler: any MCPToolHandler) async {

@@ -112,8 +112,12 @@ struct GroupAgentTests {
         let docs = fixture.disk.repo("ivroshe/docs")
         #expect(root.additionalDirectories(of: tab).map(PathKey.normalized) == [PathKey.normalized(docs)])
 
+        // This Mac's host knows the pane's place once the window told it, before any hook of its agent.
+        let played = fixture.disk.played
+        let agent = fixture.agent
+        #expect(await eventually { await played.sessionStartContext(ofAgent: agent, session: "s", reason: nil) != nil })
         let context = try #require(
-            await fixture.disk.app.sessionStartContext(forAgent: fixture.agent, event: .sessionStart)
+            await played.sessionStartContext(ofAgent: fixture.agent, session: "s", reason: nil)
         )
         // Named as the sidebar names it, by its branch; the folder `ws-1` is told by its path.
         #expect(fixture.model.name == "login")
@@ -139,7 +143,8 @@ struct GroupAgentTests {
         #expect(context.contains("add_workspace_project"))
         #expect(context.contains("merge that branch in each project where it has commits"))
         // A subagent learns its own place from its copy.
-        #expect(await fixture.disk.app.sessionStartContext(forAgent: fixture.agent, event: .subagentStart) == nil)
+        let subagent = #"{"hook_event_name":"SubagentStart","session_id":"s","agent_id":"a-1"}"#
+        #expect(await fixture.disk.played.context(answering: subagent, ofAgent: fixture.agent) == nil)
     }
 
     @Test("A subagent's copy holds every project, shows once under the workspace, and goes whole once all are merged")

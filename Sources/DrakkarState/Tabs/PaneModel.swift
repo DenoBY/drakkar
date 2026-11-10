@@ -157,13 +157,13 @@ package final class PaneModel: Identifiable {
     /// The pid of the pane's agent, once this Mac's host told that the agent's session registry lists its session.
     @ObservationIgnored var processID: Int32?
     /// How many of the workspaces the agent created are still being made ready or have a busy agent;
-    /// ``AppStore/watchWorkspaceHolds()`` keeps it.
+    /// this Mac's host keeps it (`children`).
     package internal(set) var holdingWorkspaces: Int {
         get { shownHoldCount }
         set { if turn.hold.workspaces != newValue { turn.hold.workspaces = newValue } }
     }
-    /// The workspaces that held the agent since ``holdingWorkspaces`` was last zero, by their keys in
-    /// ``WorkspaceHolds``: only their failure makes its release an error.
+    /// The workspaces that held the agent since ``holdingWorkspaces`` was last zero, by their folders under their
+    /// project's root: only their failure makes its release an error.
     var heldInWait: Set<String> { turn.hold.heldInWait }
     /// When the user last prompted the agent; `nil` before the first prompt.
     var userPromptedAt: Date? { turn.hold.userPromptedAt }
@@ -171,7 +171,7 @@ package final class PaneModel: Identifiable {
     /// names them.
     package var holdingNames: [String] { shownHoldNames }
     /// The answer that sent the agent's end of turn reports of its workspaces, while the agent is not woken
-    /// with them yet: their release keeps it waiting meanwhile instead of done (``AppStore/watchWorkspaceHolds()``).
+    /// with them yet: their release keeps it waiting meanwhile instead of done (this Mac's host's `children`).
     package var awaitedReportWake: UUID? { shownAwaitedWake }
     /// True while the agent's end of turn waits for reports of the workspaces it created, or is about to after
     /// it: only then can their reports wake it, and only then, or while ``awaitedReportWake``, do they

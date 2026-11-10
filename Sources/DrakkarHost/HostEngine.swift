@@ -208,6 +208,7 @@ package actor HostEngine {
         liveSessionUpdates = liveSessions ?? { sessions.liveSessionUpdates() }
         let (toldTurns, turnTold) = AsyncStream.makeStream(of: ToldTurnFact.self)
         let (toldWork, workTold) = AsyncStream.makeStream(of: ToldWork.self)
+        let workSource = WorkspaceWorkSource()
         var services: [any CallService] = [
             GitService(git: git),
             FilesService(files: files, watcher: platform.watcher, watches: Watches()),
@@ -256,7 +257,8 @@ package actor HostEngine {
                 inventory: inventory,
                 lists: lists,
                 scopes: scopes,
-                processes: MachineProcesses(table: platform.processTable, probes: probes)
+                processes: MachineProcesses(table: platform.processTable, probes: probes),
+                work: workSource
             ),
             MoveService(mover: mover),
         ]
@@ -289,6 +291,7 @@ package actor HostEngine {
             }
         }
         followWork(told: toldWork, creations: creationNews)
+        workSource.follow { [weak self] project in await self?.workStatus(ofProject: project) ?? [] }
     }
 
     deinit {
@@ -475,6 +478,10 @@ package actor HostEngine {
         of client: Client,
         from key: ObjectIdentifier
     ) {
+        if method == RPCMethod.agentReport.name {
+            answerReport(id, incoming.message, on: client.connection)
+            return
+        }
         switch method.prefix(while: { $0 != "." }) {
         case "events": answerEvents(id, method, incoming.message, from: key)
         case "notices": answerNotices(id, method, incoming.message, on: client.connection)

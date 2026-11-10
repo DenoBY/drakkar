@@ -78,6 +78,26 @@ package struct AgentChildSetupParams: Codable, Hashable, Sendable {
     }
 }
 
+/// The params of `agent.report`: the workspace at `workspace`, whose report the agent in the pane `agentID` reads.
+package struct AgentReportParams: Codable, Hashable, Sendable {
+    package var workspace: String
+    package var agentID: String
+
+    package init(workspace: String, agentID: String) {
+        self.workspace = workspace
+        self.agentID = agentID
+    }
+}
+
+/// The answer of `agent.report`: the workspace's last report, `nil` before its work first ended or paused.
+package struct AgentReportReply: Codable, Hashable, Sendable {
+    package var report: WorkspaceReport?
+
+    package init(report: WorkspaceReport?) {
+        self.report = report
+    }
+}
+
 /// The params of `agent.flowRules`: the Always rules of a project's flow, as the context a session of `agent` gets
 /// when it starts there; `nil` for none.
 package struct AgentFlowRulesParams: Codable, Hashable, Sendable {
@@ -177,6 +197,12 @@ extension RPCMethod where Params == AgentChildSetupParams, Result == Empty {
     /// Tells the host how far a workspace an agent created is from its agent's start while the window prepares it, in
     /// order with the agents' starts: the host counts it as holding that agent, and makes a failed setup its report.
     package static var agentChildSetup: Self { Self("agent.childSetup", changesState: false) }
+}
+
+extension RPCMethod where Params == AgentReportParams, Result == AgentReportReply {
+    /// Reads the last report of a workspace for a tool of an agent, such as `workspace_status`: the agent that created
+    /// the workspace has it given then, and its end of turn is not woken with it again.
+    package static var agentReport: Self { Self("agent.report", changesState: false) }
 }
 
 extension RPCMethod where Params == AgentFlowRulesParams, Result == Empty {

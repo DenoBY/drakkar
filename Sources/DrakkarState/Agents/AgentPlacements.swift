@@ -36,14 +36,27 @@ final class AgentPlacements {
     private var untoldSetups: Set<String> = []
     /// The Always rules the host was told of; `nil` for a flow without any.
     private var toldRules: [RulesKey: String?] = [:]
+    /// What the window last gave to tell: a call the host did not take is told again from it.
+    private var latest = Latest()
+    /// The next telling again of what the host did not take, while one waits.
+    private var retry: Task<Void, Never>?
+    /// How long a call the host did not take waits before it is told again.
+    let retryDelay: Duration
     private let calls: AsyncStream<Call>.Continuation
     private var sender: Task<Void, Never>?
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "agents")
 
-    init(client: HostClient) {
+    /// The setups and rules the window last gave.
+    private struct Latest {
+        var setups: [String: ChildSetupState]?
+        var rules: [RulesKey: String?]?
+    }
+
+    init(client: HostClient, retryDelay: Duration = .seconds(1)) {
         let (stream, calls) = AsyncStream.makeStream(of: Call.self)
         self.calls = calls
+        self.retryDelay = retryDelay
         sender = Task { [weak self] in
             for await call in stream {
                 if case .start(let params, let started) = call {
@@ -75,6 +88,7 @@ final class AgentPlacements {
     isolated deinit {
         calls.finish()
         sender?.cancel()
+        retry?.cancel()
     }
 
     /// Tells the host of the panes in `placements` whose workspace it does not know yet, and forgets the panes it
@@ -121,6 +135,7 @@ final class AgentPlacements {
     /// Tells the host of each workspace an agent created whose setup changed since: `setups` has those made ready or
     /// whose setup failed, by folder; one left out is ready, and its agent's start went out before.
     func tell(setups: [String: ChildSetupState]) {
+        latest.setups = setups
         for (folder, setup) in setups.sorted(by: { $0.key < $1.key }) where toldSetups[folder] != setup {
             calls.yield(.childSetup(AgentChildSetupParams(workspace: folder, setup: setup)))
         }
@@ -133,6 +148,7 @@ final class AgentPlacements {
 
     /// Tells the host of the Always rules of each project's flow for the sessions of each agent that changed since.
     func tell(rules: [RulesKey: String?]) {
+        latest.rules = rules
         for (key, text) in rules.sorted(by: {
             ($0.key.project, $0.key.agent.rawValue) < ($1.key.project, $1.key.agent.rawValue)
         })
@@ -142,16 +158,31 @@ final class AgentPlacements {
         toldRules = rules
     }
 
-    /// Forgets what `call` told, which the host did not take: the next update tells it again.
+    /// Forgets what `call` told, which the host did not take: a placement goes out again with the next update, a setup
+    /// or the rules after ``retryDelay``, from what the window last gave, unless an update told them before.
     private func untell(_ call: Call) {
         switch call {
-        case .place(let placement): told[placement.agentID] = nil
+        case .place(let placement):
+            told[placement.agentID] = nil
+            return
         case .childSetup(let params):
             toldSetups[params.workspace] = nil
             untoldSetups.insert(params.workspace)
         case .flowRules(let params): toldRules[RulesKey(project: params.project, agent: params.agent)] = nil
-        case .forget, .turn, .start: break
+        case .forget, .turn, .start: return
         }
+        guard retry == nil else { return }
+        retry = Task { [weak self, retryDelay] in
+            try? await Task.sleep(for: retryDelay)
+            self?.tellAgain()
+        }
+    }
+
+    /// Tells again what the host did not take.
+    private func tellAgain() {
+        retry = nil
+        if let setups = latest.setups { tell(setups: setups) }
+        if let rules = latest.rules { tell(rules: rules) }
     }
 }
 

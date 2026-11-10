@@ -554,7 +554,13 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         createdOptions.withLock { $0.append(options) }
         createdPreferences.withLock { $0.append(preferences) }
         git.repository.withLock { $0.workspaces.append(name) }
-        reports.added?(workspace(name, in: project))
+        let made = workspace(name, in: project)
+        removed.withLock { _ = $0.remove(made.path.standardizedFileURL) }
+        // As this Mac's host's creation does, from the worktree's addition to the end of the creation.
+        let notes = creationNotes.withLock { $0 }
+        notes?.started(project, options, made)
+        defer { notes?.ended(made.path) }
+        reports.added?(made)
         for step in progressSteps.withLock({ $0 }) { reports.progress?(step) }
         if let hook = duringCreate.withLock({ $0 }) { await hook() }
         if let endless = setupRunsUntilStopped.withLock({ $0 }) {
@@ -595,8 +601,23 @@ final class FakeWorktrees: WorktreeManager, Sendable {
         trash: TrashRequest?,
         projects: [String]?
     ) async -> RemovalResult {
-        RemovalResult(steps: steps.map { RemovalStepResult(step: $0, outcome: .done) })
+        for case .remove(let worktree, _, _) in steps {
+            removed.withLock { _ = $0.insert(worktree.standardizedFileURL) }
+        }
+        return RemovalResult(steps: steps.map { RemovalStepResult(step: $0, outcome: .done) })
     }
+
+    /// The worktrees a removal took away; the window drops them itself, this Mac's host no longer lists them.
+    let removed = Mutex<Set<URL>>([])
+
+    /// What this Mac's host is told of a creation: it started making a workspace of a project, and it ended.
+    struct CreationNotes: Sendable {
+        var started: @Sendable (_ project: URL, _ options: WorkspaceOptions, _ workspace: Workspace) -> Void
+        var ended: @Sendable (_ folder: URL) -> Void
+    }
+
+    /// Tells this Mac's host of the creations, as its own creations tell it.
+    let creationNotes = Mutex<CreationNotes?>(nil)
 
     private func workspace(_ name: String, in project: URL) -> Workspace {
         Workspace(
@@ -672,6 +693,8 @@ final class MarkedInventory: WorktreeInventory, Sendable {
 
     func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
         var listed = try await base.inventory(of: repository, legacyFolder: legacyFolder, drakkarRoot: drakkarRoot)
+        let removed = base.worktrees.removed.withLock { $0 }
+        listed.entries.removeAll { removed.contains($0.worktree.path.standardizedFileURL) }
         let made = base.worktrees.createdOptions.withLock { $0 }
         let requesters = base.worktrees.requesters.withLock { $0 }
         for index in listed.entries.indices where [.workspace, .legacyWorkspace].contains(listed.entries[index].kind) {
@@ -841,7 +864,6 @@ struct FakeHookServer: HookServer {
     }
 
     func stop() async {}
-    func provideSessionContext(_ provider: @escaping SessionContextProvider) async {}
     func provideMCPTools(_ handler: any MCPToolHandler) async {}
     func provideStatusLine(_ provider: @escaping StatusLineProvider) async {}
     func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async {}
@@ -1126,6 +1148,8 @@ struct Harness {
         git = FakeGit(root: self.root, repository: repository)
         worktrees = FakeWorktrees(git: git)
         inventory = FakeInventory(worktrees: worktrees, entries: entries)
+        let notes = hooks.creationNotes()
+        worktrees.creationNotes.withLock { $0 = notes }
         let host = LocalHost.inProcess(
             hooks: hooks,
             terminals: terminals,
@@ -1185,8 +1209,6 @@ struct Harness {
         )
         store.playHooks(into: hooks)
         store.now = { clock.date }
-        store.agentWakeGrace = turns.wakeGrace
-        store.limitCheckInterval = turns.checkInterval
         // The tests tick the automations by hand and count what a tick does: under load a test outlasts the
         // minute after which the store would tick by itself.
         store.automations.tickEvery = nil
