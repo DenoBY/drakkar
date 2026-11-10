@@ -51,11 +51,19 @@ package struct HostWorkspaceMove: Sendable {
     package func `import`(_ id: UUID, part: MovePart, package: MovePackage, from offset: UInt64) async throws(HostError)
         -> TwoWayStream
     {
-        try await client.open { upload in
-            let call = MoveCall.import(id: id, part: part, package: package, from: offset, upload: upload)
-            return (RPCMethod<MoveCall, StreamedAnswer>(call.method, changesState: false), call)
+        var stream: UInt32?
+        do {
+            return try await client.open { upload in
+                stream = upload
+                let call = MoveCall.import(id: id, part: part, package: package, from: offset, upload: upload)
+                return (RPCMethod<MoveCall, StreamedAnswer>(call.method, changesState: false), call)
+            }
+            .streams
+        } catch .cancelled {
+            // The host may be reading the upload already, and holds the move's other steps until it ends.
+            if let stream { try? await client.send(DataChunk(stream: stream, offset: 0, flags: .end, bytes: [])) }
+            throw .cancelled
         }
-        .streams
     }
 
     /// Checks that the draft holds what the workspace held.

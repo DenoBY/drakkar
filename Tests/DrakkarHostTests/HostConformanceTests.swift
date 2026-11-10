@@ -23,7 +23,11 @@ extension HostSuites {
 
         /// The first message the host sends after `json` on a new connection made without a handshake.
         func reply(to json: String, from host: any HostUnderTest) async throws -> RPCEnvelope {
-            let connection = FrameConnection(transport: try await host.connect(), role: .client)
+            let connection = FrameConnection(
+                transport: try await host.connect(),
+                role: .client,
+                configuration: HostClient.Configuration.linuxTests.connection
+            )
             await connection.start()
             defer { Task { await connection.close() } }
             try connection.sendRPC(Array(json.utf8))

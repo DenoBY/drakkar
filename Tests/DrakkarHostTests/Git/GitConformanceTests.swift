@@ -170,7 +170,11 @@ extension HostSuites.HostConformanceTests {
         to host: any HostUnderTest,
         afterSending sent: @Sendable () async throws -> Void = {}
     ) async throws -> String {
-        let connection = FrameConnection(transport: try await host.connect(), role: .client)
+        let connection = FrameConnection(
+            transport: try await host.connect(),
+            role: .client,
+            configuration: HostClient.Configuration.linuxTests.connection
+        )
         await connection.start()
         defer { Task { await connection.close() } }
         var replies = connection.rpcMessages.makeAsyncIterator()
