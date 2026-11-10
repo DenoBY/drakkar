@@ -63,155 +63,36 @@ struct RemovalContext {
     /// Reads the worktrees a removal of the worktree at `path` takes from a fresh worktree list of the
     /// repository, open in Drakkar or not.
     func snapshot(of path: URL, mergedTip: String?) async throws -> RemovalSnapshot {
-        let context = self
-        let services = context.services
-        let root = context.root
+        let services = services
+        let root = root
         let layout: WorktreeLayout
-        if let known = context.layout {
+        if let known = self.layout {
             layout = known
         } else {
-            layout = try await services.worktrees.layout(for: root, settings: context.settings)
+            layout = try await services.worktrees.layout(for: root, settings: settings)
         }
-        let inventory = try await services.inventory.inventory(
-            of: root,
-            legacyFolder: layout.legacyFolder,
-            drakkarRoot: layout.root
-        )
-        let key = PathKey.normalized(path)
-        guard let target = inventory.entries.first(where: { PathKey.normalized($0.worktree.path) == key }) else {
-            throw RemovalReadError.notListed
-        }
-        let paths: [URL]
-        do {
-            paths = try RemovalSnapshot.members(of: target.worktree.path, in: inventory.entries)
-        } catch {
-            throw RemovalReadError.plan(error)
-        }
-        let entries = paths.compactMap { path in inventory.entries.first { $0.worktree.path == path } }
-        let busy = await markingLeftBehind(await services.occupancy.busyReasons(of: entries))
-        guard !busy.values.joined().contains(.unchecked) else { throw RemovalReadError.unchecked }
-        var members: [RemovedWorktree] = []
-        for entry in entries {
-            let isTarget = entry.worktree.path == target.worktree.path
-            // The processes of Drakkar's own tabs are not in `busy`; every process left is someone else's.
-            var reasons = busy[entry.worktree.path] ?? []
-            // Delete closes the target's own tabs first; a tab in a copy inside it is another agent's work.
-            if !isTarget, context.tabPaths.contains(PathKey.normalized(entry.worktree.path)) {
-                reasons.append(.drakkarTab)
-            }
-            let entryKey = PathKey.normalized(entry.worktree.path)
-            if let command = context.runningSetups[entryKey] {
-                reasons.append(.setup(command: command, isFull: context.runningFullSetups.contains(entryKey)))
-            }
-            members.append(
-                try await removedWorktree(
-                    entry,
-                    busy: reasons,
-                    inventory: inventory,
-                    mergedTip: isTarget ? mergedTip : nil,
-                    context: context
-                )
-            )
-        }
-        let isWorkspace = target.kind == .workspace || target.kind == .legacyWorkspace
-        var snapshot = RemovalSnapshot(
-            worktrees: inventory.entries,
-            target: target.worktree.path,
-            members: members,
-            teardown: isWorkspace ? try await context.teardown() : nil
-        )
-        if let branch = snapshot.targetMember?.branch {
-            let copyBranches = members.compactMap { member -> String? in
-                guard case .agent = member.kind else { return nil }
-                return member.branch
-            }
-            snapshot.lostWithBranch = try await services.git.uniqueCommits(branches: [branch] + copyBranches, in: root)
-        }
-        return snapshot
-    }
-
-    /// `busy` with each process outside Drakkar's tabs that carries one of ``agentTokens`` marked left
-    /// behind: an agent's background command whose shell ended, which Delete stops without asking.
-    private func markingLeftBehind(_ busy: [URL: [BusyReason]]) async -> [URL: [BusyReason]] {
-        let pids = Set(
-            busy.values.joined().compactMap { reason -> Int32? in
-                guard case .process(let pid, _) = reason else { return nil }
-                return pid
-            }
-        )
-        guard !pids.isEmpty, !agentTokens.isEmpty else { return busy }
-        let marked = await services.leftBehind.marked(
-            among: pids,
-            carrying: DrakkarEnvironment.token,
-            oneOf: agentTokens
-        )
-        return busy.mapValues { reasons in
-            reasons.map { reason in
-                guard case .process(let pid, let name) = reason, marked.contains(pid) else { return reason }
-                return .leftBehind(pid: pid, name: name)
-            }
-        }
-    }
-
-    /// Reads the work and the branch of one worktree of a removal.
-    private func removedWorktree(
-        _ entry: ClassifiedWorktree,
-        busy: [BusyReason],
-        inventory: Inventory,
-        mergedTip: String?,
-        context: RemovalContext
-    ) async throws -> RemovedWorktree {
-        let git = context.services.git
-        let root = context.root
-        let base = context.base
-        let path = entry.worktree.path
-        let key = PathKey.normalized(path)
-        var uncommitted: [String] = []
-        var head = entry.worktree.head
-        if !entry.worktree.isPrunable {
-            let nested = inventory.nestedByCopy.first { PathKey.normalized($0.key) == key }?.value ?? []
-            let status = try await git.status(in: path).excluding(nested: nested)
-            // Links Drakkar made to the files of a folder of several repositories are no one's work.
-            let changed = status.changes.map(\.path)
-            let links = await context.services.worktrees.rootLinks(among: changed, in: path, root: root)
-            uncommitted = changed.filter { !links.contains($0) }
-            head = status.head ?? head
-        }
-        let branch = entry.worktree.isDetached ? nil : entry.worktree.branch
-        var unique = 0
-        var merged = false
-        if let branch {
-            unique = try await git.uniqueCommits(branches: [branch], in: root)
-            merged = try await git.commitCount("\(base)..\(branch)", in: root) == 0
-        } else if let head {
-            // A detached HEAD has no branch to keep its commits; those outside main go with the folder.
-            unique = try await git.commitCount("\(base)..\(head)", in: root)
-        }
-        if let mergedTip, head == mergedTip {
-            unique = 0
-            merged = true
-        }
-        return RemovedWorktree(
-            path: path,
-            kind: entry.kind,
-            branch: branch,
-            lock: entry.lock,
-            isMissing: entry.worktree.isPrunable,
-            busy: busy,
-            uncommitted: uncommitted,
-            uniqueCommits: unique,
-            mergedIntoBase: merged,
-            head: head
-        )
-    }
-
-    /// The project's teardown command, which may come from a file in the repository; `nil` when there is none.
-    ///
-    /// - Throws: When the machine cannot tell: a removal that runs no teardown the project has must not go on.
-    private func teardown() async throws -> String? {
+        let preferences = preferences
+        let worktrees = services.worktrees
+        let workspaceSettings = services.workspaceSettings
         let agents = services.agents
-        let files = try await services.workspaceSettings.files(of: root, copyListFiles: agents.copyListFiles)
-        return ProjectWorkspaceSettings.read(files, preferences: preferences, agents: agents).teardown
+        var reader = RemovalReader(
+            root: root,
+            inventory: services.inventory,
+            occupancy: services.occupancy,
+            leftBehind: services.leftBehind,
+            git: services.git,
+            rootLinks: { paths, folder, root in await worktrees.rootLinks(among: paths, in: folder, root: root) },
+            teardown: {
+                let files = try await workspaceSettings.files(of: root, copyListFiles: agents.copyListFiles)
+                return ProjectWorkspaceSettings.read(files, preferences: preferences, agents: agents).teardown
+            },
+            base: base
+        )
+        reader.tabPaths = tabPaths
+        reader.runningSetups = runningSetups
+        reader.runningFullSetups = runningFullSetups
+        reader.agentTokens = agentTokens
+        return try await reader.snapshot(of: path, layout: layout, mergedTip: mergedTip)
     }
 }
 
