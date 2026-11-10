@@ -880,7 +880,9 @@ extension InboxStoreTests {
 
     @Test("A row whose folder went missing: its live agent goes on; its pane closed, the point stays until Forget")
     func missingRow() async throws {
-        let disk = try await DiskWorkspaces(hasInbox: true)
+        // Without the host's watch: its refresh after the pane closed would drop the missing row, which has no tab
+        // left, before the Forget.
+        let disk = try await DiskWorkspaces(hasInbox: true, hostWatchesFolders: false)
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo())
         let id = try await report(in: disk, root: disk.repo())
