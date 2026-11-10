@@ -27,7 +27,11 @@ struct TestProcesses: ProcessRunner {
     func stream(_ request: ProcessRequest) -> AsyncThrowingStream<ProcessEvent, any Error> {
         let (events, continuation) = AsyncThrowingStream.makeStream(of: ProcessEvent.self, throwing: (any Error).self)
         let task = Task {
-            await Self.gate.acquire()
+            let program = ([request.executable] + request.arguments).joined(separator: " ")
+            guard let permit = await Self.gate.acquire(for: program) else {
+                continuation.finish(throwing: CancellationError())
+                return
+            }
             let (inner, innerContinuation) = AsyncThrowingStream.makeStream(
                 of: ProcessEvent.self,
                 throwing: (any Error).self
@@ -49,7 +53,7 @@ struct TestProcesses: ProcessRunner {
                 continuation.finish(throwing: error)
             }
             if let script { try? FileManager.default.removeItem(at: script) }
-            await Self.gate.release()
+            await Self.gate.release(permit)
         }
         continuation.onTermination = { _ in task.cancel() }
         return events
@@ -157,24 +161,68 @@ private func feed(_ request: ProcessRequest, to handle: FileHandle) {
 }
 
 /// Lets a bounded number of programs run at once.
+///
+/// A program that waits long for its turn names on stderr the programs that hold the permits: one that never gives
+/// its permit back stalls every test that runs a program.
 private actor ProcessGate {
     private var free: Int
-    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private var waiting: [(id: UUID, turn: CheckedContinuation<UUID?, Never>)] = []
+    /// The programs that hold a permit, by permit, with when they took it.
+    private var holders: [UUID: (program: String, since: ContinuousClock.Instant)] = [:]
+    /// How long a program waits for its turn before the holders are named.
+    private static let longWait = Duration.seconds(30)
 
     init(permits: Int) {
         free = permits
     }
 
-    func acquire() async {
+    /// Takes a permit for `program`, waiting for one.
+    ///
+    /// - Returns: The permit for ``release(_:)``; `nil`, with no permit, when the caller was cancelled while it
+    ///   waited: a cancelled test leaves the queue rather than wait behind the programs of a run under load.
+    func acquire(for program: String) async -> UUID? {
+        let id = UUID()
         if free > 0 {
             free -= 1
-            return
+            holders[id] = (program, .now)
+            return id
         }
-        await withCheckedContinuation { waiting.append($0) }
+        let watch = Task { [weak self] in
+            try await Task.sleep(for: Self.longWait)
+            await self?.tellHolders(waiting: program)
+        }
+        defer { watch.cancel() }
+        let permit = await withTaskCancellationHandler {
+            await withCheckedContinuation { waiting.append((id, $0)) }
+        } onCancel: {
+            Task { await self.leave(id) }
+        }
+        if let permit { holders[permit] = (program, .now) }
+        return permit
     }
 
-    func release() {
-        if waiting.isEmpty { free += 1 } else { waiting.removeFirst().resume() }
+    func release(_ permit: UUID) {
+        holders[permit] = nil
+        if waiting.isEmpty {
+            free += 1
+        } else {
+            let next = waiting.removeFirst()
+            next.turn.resume(returning: next.id)
+        }
+    }
+
+    private func leave(_ id: UUID) {
+        guard let index = waiting.firstIndex(where: { $0.id == id }) else { return }
+        waiting.remove(at: index).turn.resume(returning: nil)
+    }
+
+    private func tellHolders(waiting program: String) {
+        let now = ContinuousClock.Instant.now
+        let held = holders.values.sorted { $0.since < $1.since }.map { "  \(now - $0.since): \($0.program)" }
+        let text =
+            "TestProcesses: \(program) waits \(Self.longWait) behind \(waiting.count - 1) others; "
+            + "the programs that run:\n\(held.joined(separator: "\n"))\n"
+        FileHandle.standardError.write(Data(text.utf8))
     }
 }
 

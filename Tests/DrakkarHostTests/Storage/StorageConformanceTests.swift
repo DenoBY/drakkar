@@ -12,7 +12,7 @@ extension HostSuites.HostConformanceTests {
     private func client(
         _ id: String,
         of host: any HostUnderTest,
-        configuration: HostClient.Configuration = HostClient.Configuration()
+        configuration: HostClient.Configuration = .linuxTests
     ) async throws -> HostClient {
         let client = HostClient(
             identity: HostClient.Identity(
@@ -299,7 +299,7 @@ extension HostSuites.HostConformanceTests {
     @Test(arguments: HostKind.allCases)
     func aChangeTheHostMayHaveForgottenIsDroppedAndReadAgain(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
-            var configuration = HostClient.Configuration()
+            var configuration = HostClient.Configuration.linuxTests
             configuration.changeRetryLimit = .zero
             let connection = try await client("first", of: host, configuration: configuration)
             let failures = Failures()

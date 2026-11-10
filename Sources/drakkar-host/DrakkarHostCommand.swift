@@ -104,8 +104,24 @@ enum DrakkarHostCommand {
                 folder: storage.folder?.appending(path: ConnectionStore.folderName, directoryHint: .isDirectory),
                 log: platform.log
             ),
-            daemon: daemon
+            daemon: daemon,
+            configuration: connectionConfiguration()
         )
+    }
+
+    /// The timings of the daemon's connections to its clients.
+    ///
+    /// `DRAKKAR_HOST_LAG_AGE_MS` sets the age at which a terminal stream's unsent output counts as lagging, for the
+    /// tests: at 0 every queued chunk drops, so a test sees what a client whose queue drops gets without waiting
+    /// for a slow one to fall behind.
+    private static func connectionConfiguration() -> FrameConnection.Configuration {
+        var configuration = FrameConnection.Configuration()
+        if let raw = ProcessInfo.processInfo.environment["DRAKKAR_HOST_LAG_AGE_MS"], let milliseconds = Int(raw),
+            milliseconds >= 0
+        {
+            configuration.lagAge = .milliseconds(milliseconds)
+        }
+        return configuration
     }
 
     /// Where the editors' language servers are found on the server: the daemon's `PATH` and the folders a user's

@@ -136,17 +136,22 @@ struct UsageLimitStatusTests {
     @Test("A later limit that starts over sooner ends on its own time, not when the check of the one before wakes")
     func newerLimitOnTime() async throws {
         let harness = Harness()
+        // The host reads a limit's time at the moment it takes the hook: on the real clock a loaded run took it after
+        // the limit started over, and the limit had no time left to end on.
+        let clock = harness.clock.stop()
         let project = await harness.open()
         let pane = try await working(harness, in: project)
-        harness.store.playUsage(usage(fiveHour: 100, resetsAt: Date().addingTimeInterval(3600)), ofAgent: nil)
+        harness.store.playUsage(usage(fiveHour: 100, resetsAt: clock.date.addingTimeInterval(3600)), ofAgent: nil)
         limit(harness, pane)
         harness.store.handle(
             ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
         )
-        let soon = Date().addingTimeInterval(0.3)
+        let soon = clock.date.addingTimeInterval(0.3)
         harness.store.playUsage(usage(fiveHour: 100, resetsAt: soon), ofAgent: nil)
         limit(harness, pane)
         #expect(pane.displayStatus == .limit(resetsAt: soon))
+        await harness.hooks.engine.withLock { $0 }?.waitForQueued()
+        clock.date = soon.addingTimeInterval(1)
         #expect(await eventually { pane.displayStatus == .idle })
     }
 

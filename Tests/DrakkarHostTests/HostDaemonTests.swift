@@ -149,7 +149,7 @@ extension HostSuites {
                 }
 
                 // The session ends: nothing runs the old version any more.
-                _ = try await home.run("kill \(session)")
+                try await home.signal("TERM", to: [session])
                 let removed = await eventually {
                     (try? await home.run("test -e '\(home.hostFolder)/bin/old'"))?.status == 1
                 }
@@ -167,7 +167,7 @@ extension HostSuites {
                 let session = try await home.startSession("signal", program: machine.hostProgram)
                 let daemons = try await home.processes(of: machine.hostProgram, running: "daemon")
                 #expect(daemons.count == 1, "\(machine)")
-                _ = try await home.run("kill -TERM \(daemons.map(String.init).joined(separator: " "))")
+                try await home.signal("TERM", to: daemons)
                 let gone = await eventually {
                     (try? await home.run("test -e \(home.runFolder)/daemon.sock"))?.status == 1
                 }
@@ -176,7 +176,7 @@ extension HostSuites {
                 let after = try await home.handshake()
                 #expect(after.runId != before.runId, "\(machine)")
                 await #expect(throws: HostError.busy(.sessionsRunning)) { try await home.shutDown() }
-                _ = try await home.run("kill \(session)")
+                try await home.signal("TERM", to: [session])
                 #expect(await eventually { (try? await home.shutDown()) != nil }, "\(machine)")
                 await home.remove()
             }
@@ -193,7 +193,7 @@ extension HostSuites {
                 _ = try await home.handshake()
                 let left = try await home.run("ls '\(home.hostFolder)/bin'").output.split(separator: "\n")
                 #expect(left == ["fresh", "running"], "\(machine)")
-                _ = try await home.run("kill \(session)")
+                try await home.signal("TERM", to: [session])
                 #expect(await eventually { (try? await home.shutDown()) != nil }, "\(machine)")
                 await home.remove()
             }
@@ -265,7 +265,7 @@ extension HostSuites {
                     "systemd-run --user --scope --collect --unit=drakkar-session-scoped -- "
                     + "\(machine.hostProgram) session scoped --size 80x24 -- sleep 600"
                 #expect(calls.contains { $0 == run }, "\(machine) \(calls)")
-                _ = try await home.run("kill \(session)")
+                try await home.signal("TERM", to: [session])
                 await home.remove()
             }
         }
@@ -277,7 +277,7 @@ extension HostSuites {
                 let log = try await home.run("cat '\(home.hostFolder)/logs/drakkar-host.log'").output
                 #expect(log.contains("Session plain starts without a scope of its own"), "\(machine)")
                 #expect(try await home.isRunning(session), "\(machine)")
-                _ = try await home.run("kill \(session)")
+                try await home.signal("TERM", to: [session])
                 await home.remove()
             }
         }

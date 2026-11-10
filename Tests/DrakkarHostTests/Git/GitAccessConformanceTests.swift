@@ -17,7 +17,8 @@ extension HostSuites {
                         build: host.identity.build,
                         client: ClientInfo(kind: .mac, id: "git-access", name: "Git access"),
                         requiresExactBuild: true
-                    )
+                    ),
+                    configuration: .linuxTests
                 )
                 try await client.connect(over: try await host.connect())
                 let access = HostGitAccess(client: client)

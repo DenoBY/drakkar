@@ -80,6 +80,10 @@ enum HostKind: Hashable, Sendable, CustomStringConvertible {
                 try await host.disk.makeFolders(claude)
                 try await body(host, claude)
             } catch {
+                // What its host wrote, on stderr before the home goes: why a daemon did not start or answer is there.
+                let log = try? await home.run("tail -n 40 '\(home.hostFolder)/logs/drakkar-host.log'")
+                let text = "The host in \(home.path) on \(name) ended in \(error); its log:\n\(log?.output ?? "none")\n"
+                FileHandle.standardError.write(Data(text.utf8))
                 await home.remove()
                 throw error
             }

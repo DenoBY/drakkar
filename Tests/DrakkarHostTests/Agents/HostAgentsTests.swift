@@ -205,20 +205,47 @@ func agentSupport() throws {
     #expect(script.contains(#"own='echo it'\''s mine'"#))
 }
 
-@Test("A copy past its deadline is answered 202 in time, not once the cancelled copy winds down")
+@Test(
+    "A copy past its deadline is answered 202 in time, not once the cancelled copy winds down",
+    .hangGuard
+)
 func copyAnsweredInTime() async {
-    let clock = ContinuousClock()
-    let start = clock.now
+    let windDown = Latch()
     let answer = await HostEngine.answer(within: .milliseconds(50), else: .accepted) {
-        // A copy that takes its time to stop.
-        try? await Task.sleep(for: .seconds(30))
-        let slow = clock.now
-        while clock.now - slow < .seconds(2) {}
+        try? await Task.sleep(for: .seconds(3600))
+        // A copy that takes its time to stop: cancelled, it ends only once the test has its answer. An answer that
+        // waited for it would never come, and the hang guard fails the test.
+        await windDown.wait()
         return .empty
     }
+    windDown.open()
     #expect(answer == .accepted)
-    #expect(clock.now - start < .seconds(1))
-    #expect(await HostEngine.answer(within: .seconds(30), else: .accepted) { .notFound } == .notFound)
+    #expect(await HostEngine.answer(within: .seconds(3600), else: .accepted) { .notFound } == .notFound)
+}
+
+/// A wait that cancellation does not end: it lasts until ``open()``.
+private final class Latch: Sendable {
+    private let state = Mutex<(isOpen: Bool, waiters: [CheckedContinuation<Void, Never>])>((false, []))
+
+    func wait() async {
+        await withCheckedContinuation { continuation in
+            let resumeNow = state.withLock { state in
+                if state.isOpen { return true }
+                state.waiters.append(continuation)
+                return false
+            }
+            if resumeNow { continuation.resume() }
+        }
+    }
+
+    func open() {
+        let waiters = state.withLock { state in
+            state.isOpen = true
+            defer { state.waiters = [] }
+            return state.waiters
+        }
+        for waiter in waiters { waiter.resume() }
+    }
 }
 
 @Test("Hooks are read in the order they were queued: a large one queued first is not overtaken by a small one")

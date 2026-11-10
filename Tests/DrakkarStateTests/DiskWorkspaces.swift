@@ -123,6 +123,8 @@ final class DiskWorkspaces {
     ///   - transport: Stands between the app and this Mac's host on each connection; `nil` leaves them together.
     ///   - turns: How long this Mac's host waits, and how often it checks, for the agents' turns; its wake grace is
     ///     the app's for the reports of workspaces too. Its clock is ``clock``.
+    ///   - hostWatchesFolders: Whether this Mac's host watches the projects' lists of workspaces on disk and tells the
+    ///     app of their changes; without, only what the test does refreshes the app, as with `fileWatcher`.
     /// - Throws: When a folder or a git command fails.
     init(
         repositories: [String] = ["repo"],
@@ -140,7 +142,8 @@ final class DiskWorkspaces {
         gitThroughHost: Bool = false,
         hooks: EngineHookRelay? = nil,
         transport: (@Sendable (any HostTransport) -> any HostTransport)? = nil,
-        turns: AgentTurnTimings = AgentTurnTimings()
+        turns: AgentTurnTimings = AgentTurnTimings(),
+        hostWatchesFolders: Bool = true
     ) async throws {
         let clock = TaskClock()
         self.clock = clock
@@ -186,8 +189,14 @@ final class DiskWorkspaces {
         }
         let host: LocalHost =
             gitThroughHost
-            ? .inProcess(processes: self.serviceRunner, hooks: played, turnTimings: turns, liveSessions: registry)
-            : .inProcess(hooks: played, turnTimings: turns, liveSessions: registry)
+            ? .inProcess(
+                processes: self.serviceRunner,
+                hooks: played,
+                turnTimings: turns,
+                liveSessions: registry,
+                watchesFolders: hostWatchesFolders
+            )
+            : .inProcess(hooks: played, turnTimings: turns, liveSessions: registry, watchesFolders: hostWatchesFolders)
         let thisMac =
             transport.map { wrap in
                 LocalHost(hostId: host.hostId, build: host.build) { wrap(await host.connect()) }

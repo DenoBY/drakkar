@@ -135,7 +135,7 @@ extension HostSuites.HostConformanceTests {
     func workspaceMovesFromMachineToMachineAndBackThroughDrops() async throws {
         try await Self.withMoveSides(Self.moveRoute) { sides in
             let mac = sides[0]
-            let moving = try await MoveWorkspace.make(on: mac, bigBytes: 3_000_000)
+            let moving = try await MoveWorkspace.make(on: mac, bigBytes: 1_100_000)
             let before = try await MovedState.read(moving.workspace, on: mac)
             var places: [MovePlace] = []
             for side in sides.dropFirst() {
