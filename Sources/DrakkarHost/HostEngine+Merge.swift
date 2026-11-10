@@ -26,8 +26,8 @@ extension HostEngine {
 
     /// Merges a workspace as the user confirmed it in the Merge dialog of the client `origin`, or as an agent asks.
     ///
-    /// An agent's (`merge_workspace`) goes only while no client's dialog is about the workspace and no other agent
-    /// works there. Neither runs while a Merge or Delete of the same folders does.
+    /// An agent's (`merge_workspace`) goes only while no other client's dialog is about the workspace and no other
+    /// agent works there. Neither runs while a Merge or Delete of the same folders does.
     ///
     /// A Delete after the merge runs once the merge let the workspace go, by the checks of a Delete after a merge
     /// (``deleteAfterMerge(_:_:origin:)``), with what the merge read: the client's word is not taken for it.
@@ -36,7 +36,10 @@ extension HostEngine {
         let key = PathKey.normalized(request.workspace)
         let refused = { (reason: String) in MergeDone(outcome: .stopped(MergeStop(reason: reason))) }
         if !request.byUser {
-            if let open = dialog(at: key) { return refused("\(request.told.name) is open in Review's \(open) dialog.") }
+            // The asking client checks its own dialogs as they are now: what it told may be a moment old.
+            if let open = dialog(at: key, besides: origin) {
+                return refused("\(request.told.name) is open in Review's \(open) dialog.")
+            }
             let busy = busyStatuses(in: [key], besides: request.caller)
             if !busy.isEmpty { return refused(AgentStatus.busyRefusal(of: request.told.name, statuses: busy)) }
         }

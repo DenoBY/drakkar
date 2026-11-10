@@ -166,21 +166,27 @@ extension HostSuites.HostConformanceTests {
     }
 
     @Test(arguments: HostKind.allCases)
-    func anAgentsMergeWaitsForAClientsDialogAboutTheWorkspace(kind: HostKind) async throws {
+    func anAgentsMergeWaitsForAnotherClientsDialogAboutTheWorkspace(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
             let client = client(of: host)
             let made = try await mergeable(on: host, with: client, caller: "main")
             let deletes = HostWorkspaceDeletes(client: client)
-            try await deletes.tell(dialogs: [PathKey.normalized(made.request.workspace): "Delete"])
+            let other = self.client(of: host)
+            try await other.connect(over: try await host.connect())
+            let others = HostWorkspaceDeletes(client: other)
+            // The asking client's own dialogs it checks itself.
+            try await deletes.tell(dialogs: [PathKey.normalized(made.request.workspace): "Merge"])
+            try await others.tell(dialogs: [PathKey.normalized(made.request.workspace): "Delete"])
             let params = MergeParams(request: made.request, way: .mergeCommit, deleteAfter: false, delete: UUID())
             let refused = try await deletes.merge(params, undo: .seconds(60))
             let reason = "\(made.request.told.name) is open in Review's Delete dialog."
             #expect(refused.outcome == .stopped(MergeStop(reason: reason)))
-            try await deletes.tell(dialogs: [:])
+            try await others.tell(dialogs: [:])
             guard case .merged = try await deletes.merge(params, undo: .seconds(60)).outcome else {
-                Issue.record("expected the merge once the dialog closed")
+                Issue.record("expected the merge once the other client's dialog closed")
                 return
             }
+            await other.disconnect()
             await client.disconnect()
             withExtendedLifetime(made.fixture) {}
         }
