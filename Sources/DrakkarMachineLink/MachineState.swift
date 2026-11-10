@@ -63,7 +63,7 @@ package enum MachineState {
         case .connecting, .reconnecting: return .connecting
         case .offline(let date): return .offline(since: MachineTime.words(date, now: now, calendar: calendar))
         case .updating: return .updating
-        // ssh needs the user: the machine is out of reach until Reconnect, which asks.
+        // ssh needs the user: the machine is out of reach until the user acts and Reconnects.
         case .needsAttention(.ssh): return .offline(since: since)
         case .needsAttention(let problem): return .failed(.host(words(of: problem)))
         case .online: return health(of: concerns, now: now)

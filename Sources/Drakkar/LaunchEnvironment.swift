@@ -76,8 +76,7 @@ struct LaunchEnvironment {
             processVariables: [
                 "HOME": homePath,
                 "ZDOTDIR": homePath,
-                DrakkarEnvironment.supportFolder: root.appending(path: "support", directoryHint: .isDirectory)
-                    .path(percentEncoded: false),
+                DrakkarEnvironment.supportFolder: scenarioFolder(root: root).url.path(percentEncoded: false),
             ],
             flowTrash: trash,
             gitTrash: { _ = try trash($0) },

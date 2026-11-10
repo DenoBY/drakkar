@@ -150,7 +150,7 @@ package final class ServerMachines {
     // MARK: - Links
 
     /// The link of a saved server as the app starts: its ssh asks nothing, since no card is up to answer; a server
-    /// that needs a password, a code or a host key waits out of reach for Reconnect.
+    /// that needs a password, a code or a host key stays out of reach, and Reconnect only tries again without asking.
     ///
     /// - Parameters:
     ///   - saved: The server.
