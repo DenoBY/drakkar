@@ -228,7 +228,7 @@ extension ReviewStore {
             deferredInHost[caller] = DeferredInHost(
                 workspace: workspace,
                 tabs: Set(project.tabs(for: workspace).map(\.id)),
-                target: request.told.target
+                target: mergeTarget(of: workspace).branch
             )
         case .refused(let refusal):
             showKept(report.workspace, refusal)
@@ -254,10 +254,7 @@ extension ReviewStore {
         let told = DeleteTold(
             name: workspace.name,
             toolName: project.toolName(of: workspace),
-            target: into.branch,
-            targetIsMainCheckout: into.isMainCheckout,
             mergedTip: workspace.mergedTip,
-            agentFilesBase: project.agentFilesBase(of: workspace),
             agentFilesBaseName: project.agentFilesBaseName(of: workspace),
             preferences: context.preferences,
             branchChoice: app.settings.defaultBranchChoice,

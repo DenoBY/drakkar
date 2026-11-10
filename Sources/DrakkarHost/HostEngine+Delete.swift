@@ -199,7 +199,11 @@ extension HostEngine {
     }
 
     /// Tells the clients how a deferred Delete ended, and what it carried of the workspace's agent files.
-    private func tellEnd(of deferred: DeferredDelete, _ outcome: DeleteEnded.Outcome, carried: AgentFilesCarry? = nil) {
+    private func tellEnd(
+        of deferred: DeferredDelete,
+        _ outcome: DeleteEnded.Outcome,
+        carried: CarriedAgentFiles? = nil
+    ) {
         let request = deferred.request
         var folders: [URL] = []
         if case .removed(let result, _) = outcome {
@@ -217,9 +221,7 @@ extension HostEngine {
             caller: request.caller,
             folders: folders,
             outcome: outcome,
-            carried: carried.map {
-                CarriedAgentFiles(carry: $0, baseName: request.told.agentFilesBaseName ?? request.told.target)
-            }
+            carried: carried
         )
         publish(DeleteNews.ended(ended), about: request.workspace)
     }

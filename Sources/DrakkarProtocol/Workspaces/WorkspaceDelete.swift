@@ -33,19 +33,17 @@ package struct WorkspaceDeleteRequest: Codable, Hashable, Sendable {
 
 /// What the client that asks for a Delete knows and the host does not: its names, its settings, its merges and the
 /// work its windows run.
+///
+/// Where the workspace's work goes — the branch its Merge goes into and the base of its synced agent files — the host
+/// reads from its own disk (``MergeTarget/of(_:holder:)``).
 package struct DeleteTold: Codable, Hashable, Sendable {
     /// The workspace's name in notices: `login-form`.
     package var name: String
     /// Its name in Drakkar's tools, kept with its teardown in the run log.
     package var toolName: String
-    /// The branch its Merge goes into, which work is measured against.
-    package var target: String
-    /// True when that branch is the main checkout's, where `git branch -d` checks it.
-    package var targetIsMainCheckout: Bool
     /// A tip of its branch known to be in its target, such as the one a squash took; `nil` for none.
     package var mergedTip: String?
-    /// Where its synced agent files go back, with its name in notices; `nil` when they go nowhere.
-    package var agentFilesBase: AgentFilesBase?
+    /// The name in notices of the folder its synced agent files go back to; `nil` when they go nowhere.
     package var agentFilesBaseName: String?
     /// The project's teardown command and approvals.
     package var preferences: ProjectPreferences
@@ -63,10 +61,7 @@ package struct DeleteTold: Codable, Hashable, Sendable {
     package init(
         name: String,
         toolName: String,
-        target: String,
-        targetIsMainCheckout: Bool,
         mergedTip: String?,
-        agentFilesBase: AgentFilesBase?,
         agentFilesBaseName: String?,
         preferences: ProjectPreferences,
         branchChoice: BranchChoice,
@@ -77,10 +72,7 @@ package struct DeleteTold: Codable, Hashable, Sendable {
     ) {
         self.name = name
         self.toolName = toolName
-        self.target = target
-        self.targetIsMainCheckout = targetIsMainCheckout
         self.mergedTip = mergedTip
-        self.agentFilesBase = agentFilesBase
         self.agentFilesBaseName = agentFilesBaseName
         self.preferences = preferences
         self.branchChoice = branchChoice

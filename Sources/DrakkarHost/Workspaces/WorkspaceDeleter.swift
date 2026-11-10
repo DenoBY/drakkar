@@ -51,6 +51,8 @@ struct WorkspaceDeleter: Sendable {
         var steps: [RemovalStep]
         /// The branch that stays, `nil` when it goes.
         var keptBranch: String?
+        /// Where the workspace's work goes, as it was read for these steps.
+        var destination: Destination
     }
 
     // MARK: - The ask
@@ -68,9 +70,17 @@ struct WorkspaceDeleter: Sendable {
     {
         let workspace = request.workspace
         let told = request.told
+        let destination: Destination
+        do {
+            destination = try await self.destination(of: request)
+        } catch {
+            return .failure(DeleteRefusal(reason: Self.removalMessage(error)))
+        }
+        let target = destination.target
         // The client carried them with its notice right before it asked.
-        var carried: AgentFilesCarry?
-        if let reason = await keeps(request, besides: request.caller, agents: agents, carried: &carried) {
+        var carried: CarriedAgentFiles?
+        let caller = request.caller
+        if let reason = await keeps(request, to: destination, besides: caller, agents: agents, carried: &carried) {
             return .failure(DeleteRefusal(reason: reason))
         }
         let status: StatusSnapshot
@@ -80,7 +90,7 @@ struct WorkspaceDeleter: Sendable {
             guard let branch = status.branch else {
                 return .failure(DeleteRefusal(reason: "\(told.name) has no branch checked out."))
             }
-            commits = try await git.commitCount("\(told.target)..\(branch)", in: request.project)
+            commits = try await git.commitCount("\(target.branch)..\(branch)", in: request.project)
         } catch {
             return .failure(DeleteRefusal(reason: Self.message(of: error)))
         }
@@ -91,15 +101,16 @@ struct WorkspaceDeleter: Sendable {
             let counted = TranscriptPhrase.plural(commits, "commit", "commits")
             return .failure(
                 DeleteRefusal(
-                    reason: "\(told.name) has \(counted) not merged into \(told.target). Ask the user to delete it "
+                    reason: "\(told.name) has \(counted) not merged into \(target.branch). Ask the user to delete it "
                         + "from Review, confirming the loss."
                 )
             )
         }
         // Every commit up to its tip is in the parent's branch or the base: nothing is lost with the branch there.
-        let mergedTip = squashed || !told.targetIsMainCheckout ? head : told.mergedTip
+        let mergedTip = squashed || !target.isMainCheckout ? head : told.mergedTip
         let checked: Checked
-        switch await removal(of: request, mergedTip: mergedTip, agreed: [], tabs: await agents.tabFolders()) {
+        let tabs = await agents.tabFolders()
+        switch await removal(of: request, to: destination, mergedTip: mergedTip, agreed: [], tabs: tabs) {
         case .success(let found): checked = found
         case .failure(let refusal): return .failure(refusal)
         }
@@ -123,8 +134,8 @@ struct WorkspaceDeleter: Sendable {
         _ deferred: DeferredDelete,
         agents: Agents,
         retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> String?
-    ) async -> (outcome: DeleteEnded.Outcome, carried: AgentFilesCarry?) {
-        var carried: AgentFilesCarry?
+    ) async -> (outcome: DeleteEnded.Outcome, carried: CarriedAgentFiles?) {
+        var carried: CarriedAgentFiles?
         let outcome = await runChecked(deferred, agents: agents, carried: &carried, retire: retire)
         return (outcome, carried)
     }
@@ -132,21 +143,31 @@ struct WorkspaceDeleter: Sendable {
     private func runChecked(
         _ deferred: DeferredDelete,
         agents: Agents,
-        carried: inout AgentFilesCarry?,
+        carried: inout CarriedAgentFiles?,
         retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> String?
     ) async -> DeleteEnded.Outcome {
         let request = deferred.request
         let told = request.told
         let keep = { (reason: String) in DeleteEnded.Outcome.kept(DeleteRefusal(reason: reason)) }
+        // Read again: its parent may have gone or moved to another branch since the ask.
+        let destination: Destination
+        do {
+            destination = try await self.destination(of: request)
+        } catch {
+            return keep(Self.removalMessage(error))
+        }
+        let target = destination.target
         // The agent's turn is over: it counts like any other agent there, should it work again.
-        if let reason = await keeps(request, besides: nil, agents: agents, carried: &carried) { return keep(reason) }
+        if let reason = await keeps(request, to: destination, besides: nil, agents: agents, carried: &carried) {
+            return keep(reason)
+        }
         let squash = deferred.squashed
         var mergedTip = squash ? deferred.tip : nil
         do {
             let status = try await git.status(in: request.workspace)
             // Commits on a detached HEAD would be lost with the folder: none can be counted against the target.
             guard let branch = status.branch else { return keep("\(told.name) has no branch checked out.") }
-            let commits = try await git.commitCount("\(told.target)..\(branch)", in: request.project)
+            let commits = try await git.commitCount("\(target.branch)..\(branch)", in: request.project)
             let changed = RemovalSnapshot.change(
                 tip: squash ? deferred.tip : nil,
                 uncommitted: [],
@@ -156,18 +177,25 @@ struct WorkspaceDeleter: Sendable {
                 // After a merge commit every commit of the branch is in the target; a squash copies them into one
                 // new commit, so the branch's own commits stay outside it.
                 unmerged: squash ? deferred.commits : 0,
-                target: told.target
+                target: target.branch
             )
             if let changed { return keep(changed) }
             // Every commit up to this tip is in the parent's branch or the base: nothing is lost with the branch there,
             // though `branch -d` checks the main checkout's.
-            if !told.targetIsMainCheckout, !squash { mergedTip = status.head }
+            if !target.isMainCheckout, !squash { mergedTip = status.head }
         } catch {
             return keep(Self.message(of: error))
         }
         let checked: Checked
         let tabs = await agents.tabFolders()
-        switch await removal(of: request, mergedTip: mergedTip, agreed: [], tabs: tabs, confirmingOwnWork: true) {
+        switch await removal(
+            of: request,
+            to: destination,
+            mergedTip: mergedTip,
+            agreed: [],
+            tabs: tabs,
+            confirmingOwnWork: true
+        ) {
         case .success(let found): checked = found
         case .failure(let refusal): return .kept(refusal)
         }
@@ -180,11 +208,12 @@ struct WorkspaceDeleter: Sendable {
         _ checked: Checked,
         of deferred: DeferredDelete,
         agents: Agents,
-        carried: inout AgentFilesCarry?,
+        carried: inout CarriedAgentFiles?,
         retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> String?
     ) async -> DeleteEnded.Outcome {
         let request = deferred.request
         let told = request.told
+        let destination = checked.destination
         let snapshot = checked.snapshot
         let folders = snapshot.members.map(\.path)
         let keys = Set(folders.map(PathKey.normalized))
@@ -197,13 +226,13 @@ struct WorkspaceDeleter: Sendable {
         if let kept = await retire(folders, batch) { return .kept(DeleteRefusal(reason: kept)) }
         // What a client keeps the workspace for was asked first: nothing is carried or stopped for a workspace that
         // stays. A merged workspace's agent files go to its base before the folder does.
-        _ = await syncAgentFiles(of: request.workspace, told: told, carried: &carried)
+        _ = await syncAgentFiles(of: request.workspace, to: destination, told: told, carried: &carried)
         // What agents left running there would run on in the trash.
         let left = Set(snapshot.leftBehind.map(\.pid))
         if !left.isEmpty, !told.agentTokens.isEmpty {
             _ = await leftBehind.stop(left, carrying: DrakkarEnvironment.token, oneOf: Set(told.agentTokens))
         }
-        let verifiedIn = snapshot.forcesVerifiedTip(checked.choice) ? told.target : nil
+        let verifiedIn = snapshot.forcesVerifiedTip(checked.choice) ? destination.target.branch : nil
         var trash = TrashRequest(root: request.layout.root, batch: batch, mergedInto: verifiedIn)
         trash.workspaceName = told.toolName
         let result = await remover.remove(
@@ -223,12 +252,13 @@ struct WorkspaceDeleter: Sendable {
     /// notes, an agent other than `besides` at work there, uncommitted files.
     private func keeps(
         _ request: WorkspaceDeleteRequest,
+        to destination: Destination,
         besides: String?,
         agents: Agents,
-        carried: inout AgentFilesCarry?
+        carried: inout CarriedAgentFiles?
     ) async -> String? {
         let told = request.told
-        let conflicts = await syncAgentFiles(of: request.workspace, told: told, carried: &carried)
+        let conflicts = await syncAgentFiles(of: request.workspace, to: destination, told: told, carried: &carried)
         if !conflicts.isEmpty {
             // SYNCED FILES in its Review shows the conflict and settles it.
             return "synced file conflict: \(conflicts.map(\.path).joined(separator: ", ")). Settle it in Review."
@@ -255,6 +285,7 @@ struct WorkspaceDeleter: Sendable {
     ///
     /// - Parameters:
     ///   - request: The Delete.
+    ///   - destination: Where the workspace's work goes.
     ///   - mergedTip: A tip of its branch known to be in its target.
     ///   - agreed: The workspace's uncommitted files the asker agreed to lose.
     ///   - tabs: The normalized paths of the folders panes are placed in.
@@ -262,6 +293,7 @@ struct WorkspaceDeleter: Sendable {
     /// - Returns: What it read with the steps to run, or why it does not run.
     private func removal(
         of request: WorkspaceDeleteRequest,
+        to destination: Destination,
         mergedTip: String?,
         agreed: [String],
         tabs: Set<String>,
@@ -270,7 +302,7 @@ struct WorkspaceDeleter: Sendable {
         let told = request.told
         var snapshot: RemovalSnapshot
         do {
-            snapshot = try await read(request, mergedTip: mergedTip, tabs: tabs)
+            snapshot = try await read(request, base: destination.target.branch, mergedTip: mergedTip, tabs: tabs)
         } catch {
             return .failure(DeleteRefusal(reason: Self.removalMessage(error)))
         }
@@ -284,11 +316,16 @@ struct WorkspaceDeleter: Sendable {
             return .failure(DeleteRefusal(reason: reason))
         }
         do {
-            snapshot.squashedAtTip = try await squashedAtTip(snapshot, mergedTip: mergedTip, in: request)
+            snapshot.squashedAtTip = try await squashedAtTip(
+                snapshot,
+                target: destination.target.branch,
+                mergedTip: mergedTip,
+                in: request
+            )
         } catch {
             return .failure(DeleteRefusal(reason: Self.message(of: error)))
         }
-        let lost = await lostAgentFiles(in: snapshot, told: told)
+        let lost = await lostAgentFiles(in: snapshot, to: destination, told: told)
         if !lost.isEmpty {
             let shown = LostAgentFiles.shown(lost)
             return .failure(
@@ -305,12 +342,20 @@ struct WorkspaceDeleter: Sendable {
             return .failure(DeleteRefusal(reason: RemovalSnapshot.refusal(of: plan, choice: choice)))
         }
         let keptBranch = snapshot.effective(choice).deleteBranch == .keep ? removed.branch : nil
-        return .success(Checked(snapshot: snapshot, choice: choice, steps: steps, keptBranch: keptBranch))
+        return .success(
+            Checked(
+                snapshot: snapshot,
+                choice: choice,
+                steps: steps,
+                keptBranch: keptBranch,
+                destination: destination
+            )
+        )
     }
 
     /// Reads the worktrees the Delete of the workspace `request` names takes.
-    private func read(_ request: WorkspaceDeleteRequest, mergedTip: String?, tabs: Set<String>) async throws
-        -> RemovalSnapshot
+    private func read(_ request: WorkspaceDeleteRequest, base: String, mergedTip: String?, tabs: Set<String>)
+        async throws -> RemovalSnapshot
     {
         let told = request.told
         let settings = settings
@@ -327,7 +372,7 @@ struct WorkspaceDeleter: Sendable {
                 let files = await settings.files(of: request.project, copyListFiles: agents.copyListFiles)
                 return ProjectWorkspaceSettings.read(files, preferences: told.preferences, agents: agents).teardown
             },
-            base: told.target
+            base: base
         )
         reader.runningSetups = told.runningSetups
         reader.runningFullSetups = Set(told.runningFullSetups)
@@ -340,27 +385,30 @@ struct WorkspaceDeleter: Sendable {
     /// "when merged" deletes its branch with `-D` then, as `branch -d` would refuse it.
     private func squashedAtTip(
         _ snapshot: RemovalSnapshot,
+        target: String,
         mergedTip: String?,
         in request: WorkspaceDeleteRequest
     ) async throws -> Bool {
         guard let removed = snapshot.targetMember, let branch = removed.branch else { return false }
         let main = snapshot.worktrees.first { $0.kind == .main }?.worktree.branch ?? "HEAD"
-        let verifiedTip = mergedTip ?? (request.told.target != main && removed.mergedIntoBase ? removed.head : nil)
+        let verifiedTip = mergedTip ?? (target != main && removed.mergedIntoBase ? removed.head : nil)
         guard let verifiedTip, removed.head == verifiedTip, removed.uniqueCommits == 0 else { return false }
         return try await git.commitCount("\(main)..\(branch)", in: request.project) > 0
     }
 
     /// The agent-file edits the removal loses, worktree by worktree in removal order, merged ones carried first.
-    private func lostAgentFiles(in snapshot: RemovalSnapshot, told: DeleteTold) async -> [LostAgentFiles] {
+    private func lostAgentFiles(in snapshot: RemovalSnapshot, to destination: Destination, told: DeleteTold) async
+        -> [LostAgentFiles]
+    {
         var lost: [LostAgentFiles] = []
         for member in snapshot.members {
             let isTarget = snapshot.isTarget(member)
             let base: AgentFilesBase
             let name: String
             if isTarget {
-                guard let toldBase = told.agentFilesBase, let toldName = told.agentFilesBaseName else { continue }
-                base = toldBase
-                name = toldName
+                guard let own = destination.agentFilesBase else { continue }
+                base = own
+                name = told.agentFilesBaseName ?? destination.target.name
             } else {
                 // An agent's copy inside goes back to the workspace it was made from.
                 guard await agentFiles.record(of: member.path) != nil, let target = snapshot.targetMember else {
@@ -381,14 +429,20 @@ struct WorkspaceDeleter: Sendable {
 
     /// Checks the workspace's agent files and carries them when its branch was merged, adding what it carried to
     /// `carried`; returns the conflicts left open, none when its files are not synced or the check failed.
-    private func syncAgentFiles(of workspace: URL, told: DeleteTold, carried: inout AgentFilesCarry?) async
-        -> [AgentFileConflict]
-    {
-        guard let base = told.agentFilesBase else { return [] }
+    private func syncAgentFiles(
+        of workspace: URL,
+        to destination: Destination,
+        told: DeleteTold,
+        carried: inout CarriedAgentFiles?
+    ) async -> [AgentFileConflict] {
+        guard let base = destination.agentFilesBase else { return [] }
         switch await agentFiles.check(workspace, base: base, mergedTip: told.mergedTip) {
         case .elsewhere(let conflicts), .unchanged(let conflicts): return conflicts
         case .carried(let carry):
-            carried = carried.map { $0.followed(by: carry) } ?? carry
+            carried = CarriedAgentFiles(
+                carry: carried.map { $0.carry.followed(by: carry) } ?? carry,
+                baseName: told.agentFilesBaseName ?? destination.target.name
+            )
             return carry.conflicts
         case .notSynced, .unreadRecord, .failed: return []
         }

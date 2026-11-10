@@ -34,6 +34,11 @@ package enum WorktreeKind: Sendable, Hashable, Codable {
     case agent(AgentWorktreeOwner)
     /// A worktree nobody known made.
     case external
+
+    /// True for a workspace Drakkar made, under the workspace root or the legacy folder.
+    package var isWorkspace: Bool {
+        self == .workspace || self == .legacyWorkspace
+    }
 }
 
 /// A worktree with what Drakkar knows about it.

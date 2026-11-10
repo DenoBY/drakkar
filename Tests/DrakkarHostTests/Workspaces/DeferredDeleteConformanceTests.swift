@@ -63,12 +63,7 @@ extension HostSuites.HostConformanceTests {
         let told = DeleteTold(
             name: workspace.lastPathComponent,
             toolName: workspace.lastPathComponent,
-            target: "main",
-            targetIsMainCheckout: true,
             mergedTip: nil,
-            // As a client tells it: by its real path, as git lists the main checkout.
-            agentFilesBase: agentFiles
-                ? AgentFilesBase(folder: fixture.repository.resolvingSymlinksInPath(), ref: "main") : nil,
             agentFilesBaseName: agentFiles ? "main" : nil,
             preferences: preferences,
             branchChoice: .ifMerged
@@ -305,10 +300,7 @@ extension HostSuites.HostConformanceTests {
                     told: DeleteTold(
                         name: workspace.lastPathComponent,
                         toolName: workspace.lastPathComponent,
-                        target: "main",
-                        targetIsMainCheckout: true,
                         mergedTip: nil,
-                        agentFilesBase: nil,
                         agentFilesBaseName: nil,
                         preferences: ProjectPreferences(root: fixture.repository),
                         branchChoice: .ifMerged
@@ -335,6 +327,75 @@ extension HostSuites.HostConformanceTests {
             }
             #expect(kept.outcome == .kept(DeleteRefusal(reason: "1 commit is not in main.")))
             #expect(try await host.disk.size(of: workspace.appending(path: "README.md")) != nil)
+            await client.disconnect()
+        }
+    }
+
+    @Test(arguments: HostKind.allCases)
+    func aChildsWorkIsMeasuredAgainstItsParentsBranchByTheHostItself(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            let client = client(of: host)
+            try await client.connect(over: try await host.connect())
+            let fixture = try await repository(with: HostGitClient(client: client), on: host)
+            let maker = HostWorkspaceMaker(client: client)
+            let layout = try await maker.layout(
+                for: fixture.repository,
+                root: fixture.root.appending(path: "workspaces", directoryHint: .isDirectory),
+                legacyFolder: ".worktrees",
+                isRepository: true
+            )
+            let preferences = ProjectPreferences(root: fixture.repository)
+            let parent = try await maker.create(
+                WorkspaceOptions(base: "main", branch: "feature/form"),
+                in: fixture.repository,
+                layout: layout,
+                preferences: preferences,
+                events: { _ in }
+            ).workspace.path
+            let child = try await maker.create(
+                WorkspaceOptions(base: "feature/form", parent: parent, parentBranch: "feature/form"),
+                in: fixture.repository,
+                layout: layout,
+                preferences: preferences,
+                events: { _ in }
+            ).workspace.path
+            // The child's commit is in neither its parent's branch nor main.
+            try await host.disk.write([(file: child.appending(path: "child.txt"), data: Data("child\n".utf8))])
+            _ = try await host.disk.run(["git", "add", "child.txt"], in: child)
+            _ = try await host.disk.run(
+                ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "child"],
+                in: child
+            )
+            _ = try await client.call(
+                .agentPlace,
+                AgentPlacement(
+                    agentID: "own",
+                    workspace: AgentWorkspace(
+                        project: fixture.repository.path(percentEncoded: false),
+                        folder: child.path(percentEncoded: false)
+                    )
+                )
+            )
+            let answer = try await HostWorkspaceDeletes(client: client).delete(
+                WorkspaceDeleteRequest(
+                    project: fixture.repository,
+                    layout: layout,
+                    workspace: child,
+                    caller: "own",
+                    told: DeleteTold(
+                        name: child.lastPathComponent,
+                        toolName: child.lastPathComponent,
+                        mergedTip: nil,
+                        agentFilesBaseName: nil,
+                        preferences: preferences,
+                        branchChoice: .ifMerged
+                    )
+                )
+            )
+            let reason =
+                "\(child.lastPathComponent) has 1 commit not merged into feature/form. Ask the user to delete it from "
+                + "Review, confirming the loss."
+            #expect(answer == .refused(DeleteRefusal(reason: reason)))
             await client.disconnect()
         }
     }

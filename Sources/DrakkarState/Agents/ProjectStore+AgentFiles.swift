@@ -63,9 +63,8 @@ extension ProjectStore {
     package func agentFilesBase(of copy: WorkspaceModel) -> AgentFilesBase? {
         guard copy.availability == .present else { return nil }
         if workspaces.contains(where: { $0 === copy }) {
-            let target = mergeTarget(of: copy)
             let gone = mergeParent(of: copy) == nil ? goneParent(of: copy) : nil
-            return AgentFilesBase(folder: target.folder, ref: target.branch, replacing: gone)
+            return mergeTarget(of: copy).agentFilesBase(replacing: gone)
         }
         guard let parent = agentWorktrees.first(where: { $0.value.contains { $0 === copy } })?.key else { return nil }
         return AgentFilesBase(folder: parent, ref: countBase(of: parent))
