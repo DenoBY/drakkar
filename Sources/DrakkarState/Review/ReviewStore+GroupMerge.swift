@@ -255,7 +255,7 @@ extension ReviewStore {
         let generation = dialogGeneration
         let asker = GroupAsker.dialog(generation: generation)
         guard let asked = await mergeGroupClaimed(facts, deleteAfter: deleteAfter, asker: asker) else { return }
-        await finishGroupMerge(facts, asked: asked, deleteAfter: deleteAfter, caller: nil)
+        await finishGroupMerge(facts, asked: asked, deleteAfter: deleteAfter, caller: nil, dialog: generation)
     }
 
     /// What a Merge of a workspace of several repositories asked of this Mac's host came to.
@@ -295,9 +295,14 @@ extension ReviewStore {
     private func claim(_ facts: GroupMergeFacts, asker: GroupAsker) -> [(store: ProjectStore, key: String)]? {
         guard let project else { return nil }
         var claims: [(store: ProjectStore, key: String)] = []
+        // An agent's merge has read no projects yet: every project's worktree is taken.
+        let projects =
+            facts.projects.isEmpty
+            ? project.groupMembers(of: facts.workspace).map { ($0.store, $0.worktree) }
+            : facts.projects.map { ($0.store, $0.worktree) }
         let wanted =
             [(project, PathKey.normalized(facts.workspace.path))]
-            + facts.projects.map { ($0.store, PathKey.normalized($0.worktree.path)) }
+            + projects.map { ($0.0, PathKey.normalized($0.1.path)) }
         for (store, key) in wanted where !claims.contains(where: { $0.store === store && $0.key == key }) {
             guard store.finishingByUser.insert(key).inserted else {
                 for claim in claims { claim.store.finishingByUser.remove(claim.key) }
@@ -327,11 +332,8 @@ extension ReviewStore {
         }
         if deleteAfter {
             askedInHost.insert(delete)
-            deletingInHost[delete] = DeletingInHost(
-                workspace: facts.workspace,
-                group: group,
-                byUser: asker.caller == nil
-            )
+            // Run as the dialog's Delete for an agent's merge too: the merge went in, as the window ran it.
+            deletingInHost[delete] = DeletingInHost(workspace: facts.workspace, group: group, byUser: true)
         }
         var params = GroupMergeParams(
             request: request,
@@ -368,13 +370,15 @@ extension ReviewStore {
     ///   - asked: What the host answered.
     ///   - deleteAfter: True when a Delete after the merge was asked for.
     ///   - caller: The asking agent's pane; `nil` for the dialog.
+    ///   - generation: The Merge dialog that asked, which closes once git ran; `nil` for an agent.
     /// - Returns: The result with the Delete's outcome.
     @discardableResult
     func finishGroupMerge(
         _ facts: GroupMergeFacts,
         asked: GroupMergeAsk,
         deleteAfter: Bool,
-        caller: String?
+        caller: String?,
+        dialog generation: Int? = nil
     ) async -> GroupMergeResult {
         guard let project else { return GroupMergeResult(workspace: facts.workspace.name) }
         let workspace = facts.workspace
@@ -398,10 +402,8 @@ extension ReviewStore {
         )
         // An agent's merge its own read refused tells only the agent, as before it ran.
         if caller != nil, done.projects.isEmpty, done.refusal != nil { return result }
-        // Past the first phase the dialog's merge closes it: git ran.
-        if caller == nil, done.refusal == nil, case .groupMerge(let shown) = dialog, shown.workspace === workspace {
-            closeDialog()
-        }
+        // Past the first phase the dialog's merge closes it, while still shown: git ran.
+        if let generation, done.refusal == nil { closeDialog(ifStill: generation) }
         if result.isMerged {
             let delete = deleteAfter ? asked.delete : nil
             await showMerged(facts, done: done, delete: delete, caller: caller, result: &result)

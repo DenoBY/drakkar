@@ -197,7 +197,7 @@ package struct GroupMergeDone: Codable, Hashable, Sendable {
     package var leftOut: [String]
     /// Why nothing was tried, `nil` once git ran.
     package var refusal: String?
-    /// True when its asker stopped it before git (`workspace.merge.stop`): nothing tells of it.
+    /// True when its asker stopped it before git (`workspace.merge.stop`).
     package var byAsker: Bool
     /// The facts the merge went by, as the host read them; `nil` when it stopped before it read them.
     package var facts: GroupMergeDialogFacts?
