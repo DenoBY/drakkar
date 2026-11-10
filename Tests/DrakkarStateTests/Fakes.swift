@@ -1,6 +1,7 @@
 import DrakkarCore
 import DrakkarHost
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import Foundation
@@ -1047,6 +1048,7 @@ struct Harness {
     ///   - terminals: The terminals of this Mac's host; the surface runs the program itself by default.
     ///   - turns: How long this Mac's host waits, and how often it checks, for the agents' turns; its wake grace is
     ///     the store's for the reports of workspaces too. Its clocks are ``clock`` and ``probeClock``.
+    ///   - transport: Stands between the store and this Mac's host on each connection; `nil` leaves them together.
     init(
         repository: FakeRepository = FakeRepository(),
         root: URL? = nil,
@@ -1066,7 +1068,8 @@ struct Harness {
         supportFolder: URL? = nil,
         automations: AutomationServices? = nil,
         terminals: (any HostTerminals)? = nil,
-        turns: AgentTurnTimings = .harness()
+        turns: AgentTurnTimings = .harness(),
+        transport: (@Sendable (any HostTransport) -> any HostTransport)? = nil
     ) {
         var turns = turns
         let clock = clock
@@ -1074,13 +1077,17 @@ struct Harness {
         turns.now = { clock.date }
         turns.instant = { probeClock.now }
         let registry = registry
-        thisMac = .inProcess(
+        let host = LocalHost.inProcess(
             hooks: hooks,
             terminals: terminals,
             turnTimings: turns,
             serverProbe: probe ?? serverProbe,
             liveSessions: { registry.updates() }
         )
+        thisMac =
+            transport.map { wrap in
+                LocalHost(hostId: host.hostId, build: host.build) { wrap(await host.connect()) }
+            } ?? host
         self.root = root ?? URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
         files.add(self.root, .folder)
         git = FakeGit(root: self.root, repository: repository)

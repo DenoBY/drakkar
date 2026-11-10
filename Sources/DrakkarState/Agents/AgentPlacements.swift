@@ -8,19 +8,32 @@ import os
 ///
 /// An agent's start carries its pane's placement itself; ``update(_:)`` places the rest, such as a shell pane whose
 /// claude the shim starts, moves a pane that went to another workspace's tab and forgets one that closed. It tells the
-/// host what only the window knows of an agent's turn too (``tell(_:of:)``), and starts the agents (``start(_:)``).
-/// The calls go out one by one in the order they were made: a forget never overtakes the place before it, nor an
-/// exit the start after it.
+/// host what only the window knows of an agent's turn too (``tell(_:of:)``), of the workspaces agents created and the
+/// flows' rules (``tell(setups:)``, ``tell(rules:)``), and starts the agents (``start(_:)``). The calls go out one by
+/// one in the order they were made: a forget never overtakes the place before it, nor an exit the start after it, nor
+/// the end of a workspace's setup the start of its agent.
 final class AgentPlacements {
     private enum Call {
         case place(AgentPlacement)
         case forget(String)
         case turn(AgentTurnParams)
         case start(AgentStartParams, CheckedContinuation<TerminalLaunch, any Error>)
+        case childSetup(AgentChildSetupParams)
+        case flowRules(AgentFlowRulesParams)
+    }
+
+    /// The Always rules of a project's flow for the sessions of one agent.
+    struct RulesKey: Hashable {
+        var project: String
+        var agent: AgentKind
     }
 
     /// The panes the host was told of, by agent id, with their workspaces.
     private var told: [String: AgentWorkspace?] = [:]
+    /// The setups of the workspaces agents created the host was told of, by folder.
+    private var toldSetups: [String: ChildSetupState] = [:]
+    /// The Always rules the host was told of; `nil` for a flow without any.
+    private var toldRules: [RulesKey: String?] = [:]
     private let calls: AsyncStream<Call>.Continuation
     private var sender: Task<Void, Never>?
 
@@ -45,12 +58,13 @@ final class AgentPlacements {
                     case .forget(let agentID):
                         _ = try await client.call(.agentForget, AgentForgetParams(agentID: agentID))
                     case .turn(let told): _ = try await client.call(.agentTurn, told)
+                    case .childSetup(let told): _ = try await client.call(.agentChildSetup, told)
+                    case .flowRules(let told): _ = try await client.call(.agentFlowRules, told)
                     case .start: break
                     }
                 } catch {
-                    Self.log.error("The host did not take a pane's placement: \(String(describing: error))")
-                    // Told again with the next update.
-                    if case .place(let placement) = call { self?.told[placement.agentID] = nil }
+                    Self.log.error("The host did not take what a pane told: \(String(describing: error))")
+                    self?.untell(call)
                 }
             }
         }
@@ -100,6 +114,39 @@ final class AgentPlacements {
     func forgetAgain(_ agentID: String) {
         guard told[agentID] == nil else { return }
         calls.yield(.forget(agentID))
+    }
+
+    /// Tells the host of each workspace an agent created whose setup changed since: `setups` has those made ready or
+    /// whose setup failed, by folder; one left out is ready, and its agent's start went out before.
+    func tell(setups: [String: ChildSetupState]) {
+        for (folder, setup) in setups.sorted(by: { $0.key < $1.key }) where toldSetups[folder] != setup {
+            calls.yield(.childSetup(AgentChildSetupParams(workspace: folder, setup: setup)))
+        }
+        for folder in toldSetups.keys.sorted() where setups[folder] == nil {
+            calls.yield(.childSetup(AgentChildSetupParams(workspace: folder, setup: nil)))
+        }
+        toldSetups = setups
+    }
+
+    /// Tells the host of the Always rules of each project's flow for the sessions of each agent that changed since.
+    func tell(rules: [RulesKey: String?]) {
+        for (key, text) in rules.sorted(by: {
+            ($0.key.project, $0.key.agent.rawValue) < ($1.key.project, $1.key.agent.rawValue)
+        })
+        where toldRules[key] != .some(text) {
+            calls.yield(.flowRules(AgentFlowRulesParams(project: key.project, agent: key.agent, rules: text)))
+        }
+        toldRules = rules
+    }
+
+    /// Forgets what `call` told, which the host did not take: the next update tells it again.
+    private func untell(_ call: Call) {
+        switch call {
+        case .place(let placement): told[placement.agentID] = nil
+        case .childSetup(let params): toldSetups[params.workspace] = nil
+        case .flowRules(let params): toldRules[RulesKey(project: params.project, agent: params.agent)] = nil
+        case .forget, .turn, .start: break
+        }
     }
 }
 

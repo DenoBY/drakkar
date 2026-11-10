@@ -391,6 +391,7 @@ package final class AppStore {
         flows.scheduleSync()
         restartFetch()
         watchAgentsForSleep()
+        tellWorkspaceWork()
         watchWorkspaceHolds()
         trash.startSweeping { [weak self] in
             (self?.settings ?? Settings(), self?.allStores.map(\.project.root) ?? [])
