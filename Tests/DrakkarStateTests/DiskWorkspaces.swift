@@ -228,6 +228,9 @@ final class DiskWorkspaces {
             .automating(with: automations),
             thisMac: thisMac
         )
+        // The app connects this Mac's host first thing at its start: a test that never starts it reaches the host's
+        // keeper of the trash too.
+        app.machines.start()
         let edits = PullRequestEdits()
         pullRequestEdits = edits
         center = Self.reviewCenter(edits: edits)

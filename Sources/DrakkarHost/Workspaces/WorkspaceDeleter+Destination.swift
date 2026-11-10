@@ -10,7 +10,7 @@ import DrakkarProtocol
 extension WorkspaceDeleter {
     /// Where the work of a workspace a Delete takes goes, as the engine reads it from its own disk: the branch its
     /// Merge goes into, which work is measured against, and where its synced agent files go back.
-    struct Destination: Sendable {
+    struct Destination: Sendable, Hashable {
         var target: MergeTarget
         /// `nil` for a workspace whose files go nowhere.
         var agentFilesBase: AgentFilesBase?
@@ -69,7 +69,7 @@ extension WorkspaceDeleter {
         guard !own.worktree.isPrunable else { return Destination(target: target, agentFilesBase: nil) }
         var gone: URL?
         if parentFacts == nil, !Self.listsParent(of: own, in: entries) {
-            gone = await goneParent(of: own, request: request)
+            gone = await goneParent(of: own)
         }
         return Destination(target: target, agentFilesBase: target.agentFilesBase(replacing: gone))
     }
@@ -120,18 +120,11 @@ extension WorkspaceDeleter {
     }
 
     /// The folder of the parent workspace `entry` was made from once that parent is gone for good, so its files go
-    /// where it merges now; `nil` for one made from the main checkout and one whose parent an Undo may still bring
-    /// back: in the trash, its teardown not failed, within the Undo window (the window's `TrashKeeper.offersUndo`).
-    private func goneParent(of entry: ClassifiedWorktree, request: WorkspaceDeleteRequest) async -> URL? {
+    /// where it merges now; `nil` for one made from the main checkout and one an Undo may still bring back, as the
+    /// keeper of the machine's trash knows (``EngineTrash/offersUndo(of:)``).
+    private func goneParent(of entry: ClassifiedWorktree) async -> URL? {
         guard let parent = entry.marker?.parent else { return nil }
         let folder = URL(filePath: parent, directoryHint: .isDirectory)
-        let key = PathKey.normalized(folder)
-        let trashed = await remover.trashedWorktrees(root: request.layout.root, projects: [request.project])
-        let undo = TimeInterval(EngineTrash.undoWindow.components.seconds)
-        let offersUndo = trashed.contains { record in
-            PathKey.normalized(URL(filePath: record.originalPath)) == key && record.failedTeardown == nil
-                && Date().timeIntervalSince(record.deletedAt) < undo
-        }
-        return offersUndo ? nil : folder
+        return await trash.offersUndo(of: folder) ? nil : folder
     }
 }

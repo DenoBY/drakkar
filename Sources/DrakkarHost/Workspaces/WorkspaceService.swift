@@ -49,7 +49,8 @@ struct WorkspaceService: CallService {
         case .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .holdsCopiedDrakkarFolder,
             .removeCopiedDrakkarFolder:
             return try await script(request)
-        case .remove, .restore, .purge, .trashed, .deleteAfterTurn, .deleteRetired, .dialogs:
+        case .remove, .restore, .purge, .trashed, .keepTrashed, .sweepTrash, .deleteAfterTurn, .deleteRetired,
+            .dialogs:
             return try await delete(request, call: call)
         case .provideRootFiles, .linkRootFiles, .refusedRootCopies, .unlinkRootFiles, .rootLinks, .groupFolderEntries,
             .unchangedRootCopies, .removeOwnRootCopies, .removeGroupFolderIfEmpty, .groupCopyProjects,
@@ -77,6 +78,13 @@ struct WorkspaceService: CallService {
             return .value(Empty())
         case .dialogs(let params):
             try await deletes.engine().tell(params.dialogs, by: call.origin)
+            return .value(Empty())
+        case .keepTrashed(let params):
+            let undo = params.undoSeconds.map { Duration.milliseconds(Int64(($0 * 1000).rounded())) }
+            try await deletes.engine().deleter.trash.keep(params.records, batch: params.batch, undo: undo)
+            return .value(Empty())
+        case .sweepTrash(let root, let projects):
+            try await deletes.engine().deleter.trash.sweep(root: root, projects: projects)
             return .value(Empty())
         default:
             return try await removal(request)
@@ -216,10 +224,13 @@ struct WorkspaceService: CallService {
                 )
                 return await maker.remove(plan: steps, in: context, trash: trash)
             }
+        // The keeper of the trash runs a client's purge and Undo: its timers and sweeps leave those entries alone.
         case .purge(let id, let trashed, let teardown):
-            return job(id, PurgeLine.self) { await maker.purge(trashed, teardown: teardown, $0) }
+            let trash = try deletes.engine().deleter.trash
+            return job(id, PurgeLine.self) { await trash.purge(trashed, teardown: teardown, runs: $0) }
         case .restore(let trashed):
-            return .streamed(await maker.restore(trashed))
+            let trash = try deletes.engine().deleter.trash
+            return .streamed(await trash.restore(trashed))
         case .trashed(let root, let projects):
             return .streamed(await maker.trashedWorktrees(root: root, projects: projects))
         default:
@@ -395,7 +406,7 @@ struct WorkspaceService: CallService {
             .visibleToGit, .create, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript,
             .holdsCopiedDrakkarFolder, .removeCopiedDrakkarFolder, .runsLoad, .runsChange, .groupsLoad, .groupsChange,
             .remove, .deleteAfterTurn, .deleteRetired, .dialogs, .restore, .purge,
-            .trashed, .unlinkRootFiles,
+            .trashed, .keepTrashed, .sweepTrash, .unlinkRootFiles,
             .rootLinks, .provideRootFiles, .linkRootFiles, .refusedRootCopies, .groupFolderEntries,
             .unchangedRootCopies, .removeOwnRootCopies, .removeGroupFolderIfEmpty,
             .groupCopyProjects, .removeGroupCopyFolderIfOnlyLinks, .agentFilesRecord, .agentFilesCheck,

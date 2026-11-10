@@ -250,6 +250,22 @@ package struct TrashPurge: Codable, Hashable, Sendable {
     package static let kind = "workspace.trash.purged"
 }
 
+/// The params of `workspace.trash.keep`: what one Delete a client ran put in the trash, which the host keeps while its
+/// Undo is offered and purges after.
+package struct TrashKeepParams: Codable, Hashable, Sendable {
+    /// The Delete: several removals of one Delete share it.
+    package var batch: UUID
+    package var records: [TrashedWorktree]
+    /// How long the client offers Undo, in seconds, no longer than the host's own; `nil` for the host's.
+    package var undoSeconds: Double?
+
+    package init(batch: UUID, records: [TrashedWorktree], undoSeconds: Double? = nil) {
+        self.batch = batch
+        self.records = records
+        self.undoSeconds = undoSeconds
+    }
+}
+
 /// The params of `workspace.dialogs`: the workspaces a client's Review dialog is open about, by normalized path, with
 /// the dialog's name (`Merge`, `Delete`): a Delete the host runs at the end of an agent's turn keeps such a workspace.
 package struct WorkspaceDialogsParams: Codable, Hashable, Sendable {

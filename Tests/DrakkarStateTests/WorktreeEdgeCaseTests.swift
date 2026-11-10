@@ -10,6 +10,13 @@ import Testing
 @Suite("Worktree edge cases on disk", .serialized)
 @MainActor
 struct WorktreeEdgeCaseTests {
+    /// Makes the trash entry `record` look deleted `seconds` earlier, as an entry an earlier run left.
+    private func age(_ record: TrashedWorktree, by seconds: TimeInterval) throws {
+        var older = record
+        older.deletedAt = record.deletedAt.addingTimeInterval(-seconds)
+        try older.encoded().write(to: record.recordFile)
+    }
+
     // MARK: - Delete
 
     @Test("Work only in a nested copy's branch keeps that branch; a detached copy's commits need consent")
@@ -148,9 +155,9 @@ struct WorktreeEdgeCaseTests {
         let last = project.services.workspaceRuns.lastRemoved(in: PathKey.normalized(repo))
         #expect(last?.workspace == workspace.name && last?.run.result == .failed(status: 3))
 
-        // The sweep neither erases it nor runs its teardown again.
-        let later = failed.deletedAt.addingTimeInterval(TrashKeeper.maxAge + 1)
-        await disk.app.trash.sweep(settings: disk.app.settings, projects: [repo], now: later)
+        // The sweep neither erases it nor runs its teardown again, however old it is.
+        try age(failed, by: 3600)
+        await disk.app.trash.sweep(root: project.worktreeLayout?.root, projects: [repo])
         #expect(disk.exists(failed.trashedFolder))
         #expect(try String(contentsOf: runs, encoding: .utf8) == "ran\n")
 
@@ -216,26 +223,25 @@ struct WorktreeEdgeCaseTests {
         #expect(project.services.workspaceRuns.lastRemoved(in: PathKey.normalized(repo))?.run.succeeded == true)
     }
 
-    @Test("A teardown that fails at a sweep, such as the first after launch, shows the same notice")
+    @Test("A teardown that fails at a purge the host starts by itself, its Undo over, shows the same notice")
     func sweepShowsFailure() async throws {
         let disk = try await DiskWorkspaces()
+        // The window follows what the host tells of its trash from its start.
+        await disk.app.start(launchDirectory: nil)
         let repo = disk.repo()
         let project = await disk.open(repo)
         #expect(project.saveWorkspaceSettings(setup: nil, teardown: "echo gone >&2; exit 1", copy: []))
         let workspace = try await disk.newWorkspace(in: project)
         let review = disk.center.store(for: project)
+        // No Undo waits for it: the host's keeper of the trash purges it at once, by itself.
+        disk.app.trashUndoWindow = .zero
         await review.beginDelete(workspace)
         await review.runDelete(choice: try review.deleteDialog().defaultChoice)
-        guard case .deleted(_, _, _, _, let undo) = review.notice else {
+        guard case .deleted = review.notice else {
             Issue.record("expected a deleted notice, got \(String(describing: review.notice))")
             return
         }
-        // No Undo waits for it any more, as for an entry an earlier run left.
-        let batch = try #require(undo).batch
-        _ = disk.app.trash.takeForUndo(batch)
-        disk.app.trash.finishUndo(batch)
-        let later = Date().addingTimeInterval(TrashKeeper.maxAge + 1)
-        await disk.app.trash.sweep(settings: disk.app.settings, projects: [repo], now: later)
+        #expect(await eventually { disk.app.teardownNotices.first != nil })
         let notice = try #require(disk.app.teardownNotices.first)
         #expect(notice.kind == .failed && notice.name == workspace.name)
         #expect(notice.detail.hasSuffix("until teardown succeeds. gone"))

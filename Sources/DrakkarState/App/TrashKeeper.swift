@@ -5,17 +5,16 @@ import DrakkarServices
 import Foundation
 import os
 
-/// Keeps deleted worktrees in the trash while Undo is offered, then purges them, their teardowns first.
+/// Knows what Deletes put in the trash of this Mac while Undo is offered, as its host keeps it: the host's keeper of
+/// the trash purges each Delete once its Undo is over and sweeps what earlier runs left (`EngineTrash`); the window
+/// mirrors it for its notices, its Undo and its checks, and hands the host each Delete it runs itself.
 ///
-/// Undo lasts ``undo`` and ends when the app quits. Entries an earlier run left go at the first sweep
-/// once their Undo is over; entries of this run that outlived a failed purge go once they are older than
-/// ``maxAge``. An entry whose teardown failed stays until the user runs it again or erases the entry.
+/// Undo lasts ``undo`` and ends when the app quits. An entry whose teardown failed stays until the user runs it again
+/// or erases the entry.
 final class TrashKeeper {
     /// How long a Delete can be undone.
     static let undoWindow: Duration = .seconds(120)
-    /// How old a trash entry of this run no Undo is waiting for may get before it is purged.
-    static let maxAge: TimeInterval = 600
-    /// How often the trash is checked for entries to purge.
+    /// How often the host is asked to sweep the open projects' trash.
     static let sweepInterval: Duration = .seconds(300)
     /// How long a teardown at the purge may run before it is stopped and kept as failed: one that never
     /// ends would hold every purge after it.
@@ -26,7 +25,9 @@ final class TrashKeeper {
         var records: [TrashedWorktree]
         /// The workspace of several repositories Delete removed; Undo brings its record back.
         var group: WorkspaceGroup?
+        /// Its Undo is over or under way: the host purges it, or it is coming back.
         var isBusy = false
+        /// Ends its Undo as the host's purge starts.
         var timer: Task<Void, Never>?
     }
 
@@ -39,41 +40,70 @@ final class TrashKeeper {
     /// Gets each Delete whose Undo is over: its batch was purged.
     var onBatchGone: ((UUID) -> Void)?
     private let services: StoreServices
-    /// When this run started: the sweep purges entries left from before at once.
-    private let launched: Date
+    /// The host whose keeper of the trash keeps and purges what this Mac's Deletes trashed.
+    private let host: HostWorkspaceDeletes
     private var batches: [UUID: Batch] = [:]
-    /// What Deletes this Mac's host ran put in the trash, which the host purges: kept here only to be known.
-    private var elsewhere: [UUID: [TrashedWorktree]] = [:]
     /// The record files of entries whose failed teardown runs again or which are erased anyway.
     private var retrying: Set<URL> = []
     private var sweeper: Task<Void, Never>?
+    /// The last hand-over of a Delete to the host: an Undo, a purge or a sweep goes after it, or the host would keep
+    /// entries already back or gone.
+    private var handedOver: Task<Void, Never>?
 
-    init(services: StoreServices, launched: Date = Date()) {
+    init(services: StoreServices, host: HostWorkspaceDeletes) {
         self.services = services
-        // Records keep whole seconds: an entry made in the second this run started is this run's.
-        self.launched = Date(timeIntervalSince1970: launched.timeIntervalSince1970.rounded(.down))
+        self.host = host
     }
 
-    /// Remembers what a removal trashed and purges it once the Undo window closes.
+    /// Remembers what a removal of the window trashed and hands it to the host, which purges it once the Undo window
+    /// closes.
     ///
     /// Several removals of one Delete, such as the projects of a workspace of several repositories, share
     /// `batch`.
     func keep(_ records: [TrashedWorktree], batch: UUID, group: WorkspaceGroup? = nil) {
         guard !records.isEmpty else { return }
+        let undo = undo
+        know(records, batch: batch, group: group, undo: undo)
+        let host = host
+        let previous = handedOver
+        handedOver = Task {
+            await previous?.value
+            do {
+                try await host.keep(records, batch: batch, undo: undo)
+            } catch {
+                // Not kept there: the host's sweep purges the entries later.
+                Self.log.error("The host did not keep a Delete's trash: \(String(describing: error), privacy: .public)")
+            }
+        }
+    }
+
+    /// Returns once every Delete handed over so far reached the host.
+    private func handOver() async {
+        await handedOver?.value
+    }
+
+    /// Knows what a Delete this Mac's host ran put in the trash, until the host tells it purged it (``took(_:)``).
+    func keepElsewhere(_ records: [TrashedWorktree], batch: UUID) {
+        know(records, batch: batch, group: nil, undo: Self.undoWindow)
+    }
+
+    /// Mirrors what `batch` trashed, its Undo offered for `undo`.
+    private func know(_ records: [TrashedWorktree], batch: UUID, group: WorkspaceGroup?, undo: Duration) {
+        guard !records.isEmpty else { return }
         var kept = batches[batch] ?? Batch(records: [])
         kept.records += records
         kept.group = kept.group ?? group
-        if kept.timer == nil { kept.timer = purgeTimer(batch) }
+        if kept.timer == nil, !kept.isBusy { kept.timer = undoTimer(batch, after: undo) }
         batches[batch] = kept
     }
 
-    /// Purges `batch` once the Undo window closes.
-    private func purgeTimer(_ batch: UUID) -> Task<Void, Never> {
-        let wait = undo
-        return Task { [weak self] in
+    /// Ends the Undo of `batch` once `wait` is over, as the host starts its purge.
+    private func undoTimer(_ batch: UUID, after wait: Duration) -> Task<Void, Never> {
+        Task { [weak self] in
             try? await Task.sleep(for: wait)
             guard !Task.isCancelled else { return }
-            await self?.purge(batch)
+            self?.batches[batch]?.isBusy = true
+            self?.batches[batch]?.timer = nil
         }
     }
 
@@ -84,7 +114,7 @@ final class TrashKeeper {
 
     /// Returns true while what `batch` put in the trash is kept, its Undo running or not.
     func keeps(_ batch: UUID) -> Bool {
-        batches[batch] != nil || elsewhere[batch] != nil
+        batches[batch] != nil
     }
 
     /// Returns true while a Delete of the workspace at the normalized `path` is kept here, its Undo running or not.
@@ -94,26 +124,23 @@ final class TrashKeeper {
         }
         return batches.values.contains { kept in
             kept.group.map { PathKey.normalized($0.folder) == path } == true || kept.records.contains(where: held)
-        } || elsewhere.values.joined().contains(where: held)
+        }
     }
 
     /// Returns true when the worktree that was at `path` is in the trash with Undo still offered.
     func offersUndo(of path: URL) -> Bool {
         let key = PathKey.normalized(path)
-        return (batches.values.flatMap(\.records) + elsewhere.values.joined()).contains {
+        return batches.values.flatMap(\.records).contains {
             PathKey.normalized(URL(filePath: $0.originalPath)) == key
         }
     }
 
-    /// Knows what a Delete this Mac's host ran put in the trash, until the host tells it purged it (``took(_:)``).
-    func keepElsewhere(_ records: [TrashedWorktree], batch: UUID) {
-        guard !records.isEmpty else { return }
-        elsewhere[batch, default: []] += records
-    }
-
-    /// Takes what a purge of this Mac's host's trash did, as a purge of its own.
+    /// Takes what a purge the host started by itself did: its Deletes are gone.
     func took(_ purge: TrashPurge) {
-        for batch in purge.batches { elsewhere[batch] = nil }
+        for batch in purge.batches {
+            batches[batch]?.timer?.cancel()
+            batches[batch] = nil
+        }
         note(purge.result)
         onPurge?(purge.result)
         for batch in purge.batches { onBatchGone?(batch) }
@@ -138,7 +165,7 @@ final class TrashKeeper {
     func giveBack(_ batch: UUID) {
         guard var kept = batches[batch] else { return }
         kept.isBusy = false
-        kept.timer = purgeTimer(batch)
+        kept.timer = undoTimer(batch, after: undo)
         batches[batch] = kept
     }
 
@@ -147,34 +174,41 @@ final class TrashKeeper {
         batches[batch] = nil
     }
 
-    /// Ends Undo for everything in the trash now and purges it, without waiting for the window to close.
+    /// Brings back what `batch` trashed through the host's keeper of the trash.
+    ///
+    /// - Returns: The worktrees that did not come back, with why.
+    func restore(_ batch: Batch) async -> [RestoreFailure] {
+        await handOver()
+        return await host.restore(batch.records)
+    }
+
+    /// Ends Undo for everything in the trash now and has the host purge it, without waiting for the window to close.
     func purgeWaiting() async {
         for batch in Array(batches.keys) {
-            await purge(batch)
+            guard var kept = batches[batch], !kept.isBusy else { continue }
+            kept.timer?.cancel()
+            kept.isBusy = true
+            batches[batch] = kept
+            await handOver()
+            let result = await host.purge(kept.records, teardown: .run(limit: Self.teardownLimit))
+            batches[batch] = nil
+            note(result)
+            onPurge?(result)
+            onBatchGone?(batch)
         }
     }
 
-    /// Purges a batch whose Undo window closed.
-    private func purge(_ batch: UUID) async {
-        guard var kept = batches[batch], !kept.isBusy else { return }
-        kept.isBusy = true
-        batches[batch] = kept
-        let result = await services.worktrees.purge(kept.records, teardown: .run(limit: Self.teardownLimit))
-        batches[batch] = nil
-        note(result)
-        onPurge?(result)
-        onBatchGone?(batch)
-    }
-
-    /// Purges the trash left from earlier runs now and every ``sweepInterval``.
+    /// Asks the host to sweep the trash of the open projects now and every ``sweepInterval``.
     ///
-    /// - Parameter scope: Returns the settings and the open projects whose trash is checked.
-    func startSweeping(scope: @escaping () -> (Settings, [URL])) {
+    /// - Parameter scope: Returns the open projects whose trash is checked, each with the root of its workspaces.
+    func startSweeping(scope: @escaping () -> [(project: URL, root: URL?)]) {
         sweeper?.cancel()
         sweeper = Task { [weak self] in
             while !Task.isCancelled {
-                let (settings, projects) = scope()
-                await self?.sweep(settings: settings, projects: projects, now: Date())
+                let projects = scope()
+                for root in Set(projects.map(\.root)) {
+                    await self?.sweep(root: root, projects: projects.filter { $0.root == root }.map(\.project))
+                }
                 try? await Task.sleep(for: Self.sweepInterval)
             }
         }
@@ -185,23 +219,19 @@ final class TrashKeeper {
         for batch in batches.values {
             batch.timer?.cancel()
         }
+        handedOver?.cancel()
     }
 
-    /// Purges the entries no Undo is waiting for and whose teardown did not fail
-    /// (``TrashedWorktree/isSweepable(now:launched:undo:maxAge:)``).
-    func sweep(settings: Settings, projects: [URL], now: Date) async {
-        let records = await services.worktrees.trashedWorktrees(settings: settings, projects: projects)
-        // Re-check after await: a Delete may have started an Undo window meanwhile.
-        let undo = TimeInterval(Self.undoWindow.components.seconds)
-        let due = records.filter { record in
-            batches[record.batch] == nil && elsewhere[record.batch] == nil && !retrying.contains(record.recordFile)
-                && record.isSweepable(now: now, launched: launched, undo: undo, maxAge: Self.maxAge)
+    /// Has the host purge the entries no Undo is waiting for and whose teardown did not fail, as its keeper of the
+    /// trash finds them; what it purges comes as a purge the host started by itself (``took(_:)``).
+    func sweep(root: URL?, projects: [URL]) async {
+        await handOver()
+        do {
+            try await host.sweep(root: root, projects: projects)
+        } catch {
+            // The next sweep asks again.
+            Self.log.error("The host did not sweep the trash: \(String(describing: error), privacy: .public)")
         }
-        guard !due.isEmpty else { return }
-        let result = await services.worktrees.purge(due, teardown: .run(limit: Self.teardownLimit))
-        note(result)
-        onPurge?(result)
-        for batch in Set(due.map(\.batch)) { onBatchGone?(batch) }
     }
 
     /// Returns the entries whose teardown failed at the purge, still in the trash.
@@ -218,7 +248,7 @@ final class TrashKeeper {
     func retry(_ record: TrashedWorktree, teardown: TeardownAtPurge) async -> PurgeResult? {
         guard batches[record.batch] == nil, retrying.insert(record.recordFile).inserted else { return nil }
         defer { retrying.remove(record.recordFile) }
-        let result = await services.worktrees.purge([record], teardown: teardown)
+        let result = await host.purge([record], teardown: teardown)
         note(result)
         return result
     }
@@ -258,7 +288,7 @@ extension AppStore {
     ///   being restored already. An Undo that did not reach the machine keeps the batch, Undo offered again.
     func undoDelete(_ batch: UUID) async -> [RestoreFailure]? {
         guard let kept = trash.takeForUndo(batch) else { return nil }
-        let failures = await services.worktrees.restore(kept.records)
+        let failures = await trash.restore(kept)
         if !failures.isEmpty, failures.allSatisfy(\.notReached) {
             trash.giveBack(batch)
             return failures

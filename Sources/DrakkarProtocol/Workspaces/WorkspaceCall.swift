@@ -94,6 +94,11 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     /// The trashed worktrees under a workspace root and in the repositories' own trash; the answer is the
     /// ``TrashedWorktree`` list on a stream.
     case trashed(root: URL?, projects: [URL])
+    /// Keeps what a removal of the client trashed while its Undo is offered, then purges it; the answer is `Empty`.
+    case keepTrashed(params: TrashKeepParams)
+    /// Purges what the trash under a workspace root and of the repositories holds past its Undo; the answer is
+    /// `Empty`, once it is done.
+    case sweepTrash(root: URL?, projects: [URL])
     /// Removes the links to the root's files in the folder of a workspace of several repositories.
     case unlinkRootFiles(root: URL, folder: URL)
     /// Which of the paths are links to the root's files; the answer is a `[String]` on a stream.
@@ -199,6 +204,8 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
         case .restore: "workspace.trash.restore"
         case .purge: "workspace.trash.purge"
         case .trashed: "workspace.trash.list"
+        case .keepTrashed: "workspace.trash.keep"
+        case .sweepTrash: "workspace.trash.sweep"
         case .unlinkRootFiles: "workspace.rootFiles.unlink"
         case .rootLinks: "workspace.rootFiles.links"
         case .groupFolderEntries: "workspace.groupFolder.entries"
@@ -238,7 +245,7 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
             .provideRootFiles,
             .linkRootFiles, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .removeCopiedDrakkarFolder,
             .runsChange, .groupsChange,
-            .remove, .deleteAfterTurn, .restore, .purge, .unlinkRootFiles, .removeOwnRootCopies,
+            .remove, .deleteAfterTurn, .restore, .purge, .keepTrashed, .unlinkRootFiles, .removeOwnRootCopies,
             .removeGroupFolderIfEmpty,
             .removeGroupCopyFolderIfOnlyLinks, .agentFilesCheck, .agentFilesCarry, .agentFilesResolve, .agentFilesJoin,
             .agentFilesResolveForMerge, .forgetEntry, .stopProcesses:
@@ -249,7 +256,7 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
             .unchangedRootCopies,
             .groupCopyProjects, .agentFilesRecord, .agentFilesSummary, .agentFilesCopyChanges, .agentFilesVersions,
             .refusedRootCopies, .inventory, .list, .unfollow, .busy, .runningProcesses, .markedProcesses,
-            .deleteRetired, .dialogs:
+            .deleteRetired, .dialogs, .sweepTrash:
             false
         }
     }

@@ -265,6 +265,39 @@ extension HostSuites.HostConformanceTests {
     }
 
     @Test(arguments: HostKind.allCases)
+    func whereItMergesIsReadAgainOnceTheClientsAnswered(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            let client = client(of: host)
+            let (workspace, fixture) = try await ownDeleteAsked(on: host, with: client)
+            let deletes = HostWorkspaceDeletes(client: client)
+            var news = try await following(through: client)
+            try await postHook(
+                "Stop",
+                agent: "own",
+                session: Self.firstSession,
+                #","last_assistant_message":"Done.""#,
+                to: host
+            )
+            let asked = try await Self.nextDelete(&news)
+            guard case .retiring(let retiring)? = asked else {
+                Issue.record("expected the ask before the folders go, got \(String(describing: asked))")
+                return
+            }
+            // While the client answers, the main checkout moves to another branch: the work is measured anew.
+            try await fixture.git("checkout", "-q", "-b", "release")
+            await deletes.retired(DeleteRetiredParams(id: retiring.id, kept: nil))
+            guard case .ended(let ended)? = try await Self.nextDelete(&news) else {
+                Issue.record("expected the end")
+                return
+            }
+            #expect(ended.outcome == .kept(DeleteRefusal(reason: "Where it merges changed meanwhile.")))
+            #expect(try await host.disk.size(of: workspace.appending(path: "README.md")) != nil)
+            await client.disconnect()
+            withExtendedLifetime(fixture) {}
+        }
+    }
+
+    @Test(arguments: HostKind.allCases)
     func theUsersPromptDropsTheDeleteAndACommitSinceKeepsIt(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
             let client = client(of: host)

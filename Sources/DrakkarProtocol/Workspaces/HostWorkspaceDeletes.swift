@@ -46,6 +46,42 @@ package struct HostWorkspaceDeletes: Sendable {
         _ = try await client.call(method, call)
     }
 
+    /// Hands the host what one Delete of this client put in the trash: the host keeps it while Undo is offered for
+    /// `undo` (no longer than its own window), then purges it and tells (``News/purged(_:)``).
+    ///
+    /// - Throws: `HostError` when the host did not take it: the entries wait for its sweep.
+    package func keep(_ records: [TrashedWorktree], batch: UUID, undo: Duration) async throws {
+        guard !records.isEmpty else { return }
+        let seconds = Double(undo.components.seconds) + Double(undo.components.attoseconds) / 1e18
+        let call = WorkspaceCall.keepTrashed(
+            params: TrashKeepParams(batch: batch, records: records, undoSeconds: seconds)
+        )
+        let method = RPCMethod<WorkspaceCall, Empty>(call.method, changesState: call.changesState)
+        _ = try await client.call(method, call)
+    }
+
+    /// Asks the host to sweep the trash under `root` and of the projects now; returns once the sweep is done, what it
+    /// purged told as any purge the host starts by itself.
+    ///
+    /// - Throws: `HostError` when the host could not be asked.
+    package func sweep(root: URL?, projects: [URL]) async throws {
+        let call = WorkspaceCall.sweepTrash(root: root, projects: projects)
+        let method = RPCMethod<WorkspaceCall, Empty>(call.method, changesState: call.changesState)
+        _ = try await client.call(method, call)
+    }
+
+    /// Brings trashed worktrees back for an Undo, through the host's keeper of the trash.
+    ///
+    /// - Returns: The worktrees that did not come back, with why; each `notReached` when the host could not be asked.
+    package func restore(_ records: [TrashedWorktree]) async -> [RestoreFailure] {
+        await HostWorkspaceMaker(client: client).restore(records)
+    }
+
+    /// Erases trashed worktrees for good now, through the host's keeper of the trash.
+    package func purge(_ records: [TrashedWorktree], teardown: TeardownAtPurge) async -> PurgeResult {
+        await HostWorkspaceMaker(client: client).purge(records, teardown: teardown)
+    }
+
     /// What the host tells of its Deletes and its trash from now on, followed again after a gap.
     package func news() -> AsyncStream<News> {
         let client = client

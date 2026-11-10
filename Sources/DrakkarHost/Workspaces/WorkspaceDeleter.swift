@@ -224,7 +224,6 @@ struct WorkspaceDeleter: Sendable {
     ) async -> DeleteEnded.Outcome {
         let request = deferred.request
         let told = request.told
-        let destination = checked.destination
         let snapshot = checked.snapshot
         let folders = snapshot.members.map(\.path)
         let keys = Set(folders.map(PathKey.normalized))
@@ -235,6 +234,17 @@ struct WorkspaceDeleter: Sendable {
         }
         let batch = UUID()
         if let kept = await retire(folders, batch) { return .kept(DeleteRefusal(reason: kept)) }
+        // Re-check after await: the parent may have gone or moved to another branch while the clients answered, and
+        // the files carried and the branch verified go where the work goes now.
+        let destination: Destination
+        do {
+            destination = try await self.destination(of: request)
+        } catch {
+            return .kept(DeleteRefusal(reason: Self.removalMessage(error)))
+        }
+        if destination != checked.destination {
+            return .kept(DeleteRefusal(reason: "Where it merges changed meanwhile."))
+        }
         // What a client keeps the workspace for was asked first: nothing is carried or stopped for a workspace that
         // stays. A merged workspace's agent files go to its base before the folder does.
         _ = await syncAgentFiles(of: request.workspace, to: destination, told: told, carried: &carried)

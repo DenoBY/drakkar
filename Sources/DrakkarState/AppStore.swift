@@ -242,7 +242,7 @@ package final class AppStore {
         }
         subagentActivity = SubagentActivity(copyNames: services.agents.subagentCopyNames)
         sleepKeeper = SleepKeeper(sleepGuard: services.sleepGuard)
-        trash = TrashKeeper(services: services)
+        trash = TrashKeeper(services: services, host: HostWorkspaceDeletes(client: machines.thisMac.client))
         flows = FlowsStore(
             store: services.flowStore,
             plugins: services.flowPlugins,
@@ -358,7 +358,7 @@ package final class AppStore {
         watchAgentsForSleep()
         tellWorkspaceWork()
         trash.startSweeping { [weak self] in
-            (self?.settings ?? Settings(), self?.allStores.map(\.project.root) ?? [])
+            self?.allStores.map { ($0.project.root, $0.worktreeLayout?.root) } ?? []
         }
         // Teardowns that failed in earlier runs wait in the trash: unsolved problems from the start.
         tasks.append(Task { [weak self] in await self?.failedTeardowns() })

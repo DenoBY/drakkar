@@ -403,12 +403,14 @@ struct TrashEndToEndTests {
         #expect(isFailure(review.notice))
         #expect(!disk.exists(path))
 
-        // Another Drakkar using the same trash may still offer its Undo: the sweep leaves it.
-        await disk.app.trash.sweep(settings: disk.app.settings, projects: [repo], now: record.deletedAt)
+        // Another Drakkar using the same trash may still offer its Undo: the host's sweep leaves it.
+        let root = project.worktreeLayout?.root
+        await disk.app.trash.sweep(root: root, projects: [repo])
         #expect(disk.exists(record.trashedFolder))
         // Left by an earlier run, it does not wait for the age entries of this run wait for.
-        let undoOver = record.deletedAt.addingTimeInterval(TimeInterval(TrashKeeper.undoWindow.components.seconds))
-        await disk.app.trash.sweep(settings: disk.app.settings, projects: [repo], now: undoOver)
+        record.deletedAt -= TimeInterval(TrashKeeper.undoWindow.components.seconds)
+        try WorktreeTrash.save(record)
+        await disk.app.trash.sweep(root: root, projects: [repo])
         #expect(!disk.exists(record.trashedFolder))
         #expect(records(disk).isEmpty)
         #expect(disk.gitdirEntries(in: repo).count == 1)
@@ -548,11 +550,13 @@ struct TrashEndToEndTests {
         #expect(!disk.exists(path))
 
         // An entry of this run waits the longer age: its Delete may still be writing records.
-        let undoOver = record.deletedAt.addingTimeInterval(TimeInterval(TrashKeeper.undoWindow.components.seconds))
-        await disk.app.trash.sweep(settings: disk.app.settings, projects: [repo], now: undoOver)
+        let root = project.worktreeLayout?.root
+        await disk.app.trash.sweep(root: root, projects: [repo])
         #expect(records(disk).count == 1)
-        let later = record.deletedAt.addingTimeInterval(TrashKeeper.maxAge + 1)
-        await disk.app.trash.sweep(settings: disk.app.settings, projects: [repo], now: later)
+        var older = record
+        older.deletedAt -= 601
+        try WorktreeTrash.save(older)
+        await disk.app.trash.sweep(root: root, projects: [repo])
         #expect(records(disk).isEmpty)
         #expect(disk.gitdirEntries(in: repo).isEmpty)
         #expect(try await disk.listedWorktrees(in: repo).count == 1)

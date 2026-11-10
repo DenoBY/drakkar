@@ -226,6 +226,10 @@ package actor HostEngine {
         let agentFiles = AgentFilesSync(platform: platform, agents: agents)
         let processes = MachineProcesses(table: platform.processTable, probes: probes)
         let remover = deleteParts.remover ?? maker
+        // The engine's own maker runs a purge's teardowns as parts of its job, which a stop reaches.
+        let erase: EngineTrash.Purge? =
+            deleteParts.remover == nil
+            ? { @Sendable records, teardown, runs in await maker.purge(records, teardown: teardown, runs) } : nil
         deleter = WorkspaceDeleter(
             git: git,
             inventory: inventory,
@@ -235,7 +239,9 @@ package actor HostEngine {
             agentFiles: agentFiles,
             settings: workspaceSettings,
             agents: agents,
-            trash: EngineTrash(remover: remover) { purge in await (try? deleteSource.engine())?.trashPurged(purge) }
+            trash: EngineTrash(remover: remover, purge: erase) { purge in
+                await (try? deleteSource.engine())?.trashPurged(purge)
+            }
         )
         var services: [any CallService] = [
             GitService(git: git),
