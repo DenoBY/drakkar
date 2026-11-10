@@ -1051,8 +1051,9 @@ package actor HostEngine {
         guard let client = clients.removeValue(forKey: key) else { return }
         // The lists it followed are followed no more for it.
         await lists.clientGone(client.origin)
-        // Its dialogs are gone, and a Delete waits for its answer no more.
-        deleteClientGone(client.origin)
+        // Its dialogs are gone, and a Delete waits for its answer no more, once no other connection of it is left: the
+        // end of one it replaced may come after the next one's handshake.
+        if !clients.values.contains(where: { $0.origin == client.origin }) { deleteClientGone(client.origin) }
         for task in client.running.values {
             task.cancel()
         }

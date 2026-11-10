@@ -87,14 +87,17 @@ extension HostEngine {
         }
     }
 
-    /// Deletes a workspace now, as an agent asks for one other than its own: the checks of a Delete an agent asks
-    /// for, then the removal; the client that asked retires its tabs as its own Delete's (``DeleteRetiring/delete``).
+    /// Deletes a workspace now, as an agent asks for one other than its own, or as the user confirmed it in a client's
+    /// Delete dialog (``WorkspaceDeleteParams/confirmed``, ``deleteConfirmed(_:_:origin:)``).
     ///
-    /// Once it ran, every client is told how it ended (``DeleteEnded/delete``).
+    /// An agent's goes by the checks of a Delete an agent asks for, then the removal; the client that asked retires its
+    /// tabs as its own Delete's (``DeleteRetiring/delete``). Once it ran, every client is told how it ended
+    /// (``DeleteEnded/delete``).
     ///
     /// - Parameters:
     ///   - params: The Delete.
     ///   - origin: The client that asked.
+    /// - Returns: What the removal did, or why the workspace stays.
     func deleteNow(_ params: WorkspaceDeleteParams, origin: String) async -> DeleteDone {
         if let confirmed = params.confirmed { return await deleteConfirmed(params, confirmed, origin: origin) }
         let request = params.request
@@ -149,12 +152,15 @@ extension HostEngine {
         let key = PathKey.normalized(request.workspace)
         guard claimRemoval(of: key) else {
             return DeleteDone(
-                outcome: .kept(DeleteRefusal(reason: "It is being merged or removed right now. Try again when that is done."))
+                outcome: .kept(
+                    DeleteRefusal(reason: "It is being merged or removed right now. Try again when that is done.")
+                )
             )
         }
         defer { deletes.removing.remove(key) }
         let undo = params.undoSeconds.map(EngineTrash.clientUndo(seconds:))
-        let done = await deleter.deleteConfirmed(request, confirmed, agents: deleteAgents, undo: undo) { folders, batch in
+        let agents = deleteAgents
+        let done = await deleter.deleteConfirmed(request, confirmed, agents: agents, undo: undo) { folders, batch in
             if let kept = await self.askToRetire(request, folders: folders, batch: batch, delete: params.id) {
                 return kept
             }

@@ -17,8 +17,9 @@ extension WorkspaceDeleter {
     ///   - request: The Delete, asked for by the user.
     ///   - agents: What the engine knows of the agents there.
     /// - Returns: The dialog's facts, or why they could not be read.
-    func dialogFacts(_ request: WorkspaceDeleteRequest, agents: Agents) async -> Result<DeleteDialogFacts, DeleteRefusal>
-    {
+    func dialogFacts(_ request: WorkspaceDeleteRequest, agents: Agents) async -> Result<
+        DeleteDialogFacts, DeleteRefusal
+    > {
         var carried: CarriedAgentFiles?
         let read = await dialogFacts(request, agents: agents, carried: &carried)
         return read.map { found in
@@ -102,9 +103,10 @@ extension WorkspaceDeleter {
         retire: @Sendable (_ folders: [URL], _ batch: UUID) async -> String?
     ) async -> DeleteDone {
         let keep = { (reason: String) in DeleteDone(outcome: .kept(DeleteRefusal(reason: reason))) }
-        // What the client says it showed is what the engine read for it.
-        guard DeleteDialogFacts.key(snapshot: confirmed.snapshot, lostAgentFiles: confirmed.lostAgentFiles)
-            == confirmed.key
+        // The facts the client sent agree with the key they were given under: what changed since is measured against
+        // what the dialog showed, not against what the client may have changed of it.
+        guard let key = DeleteDialogFacts.key(snapshot: confirmed.snapshot, lostAgentFiles: confirmed.lostAgentFiles),
+            key == confirmed.key
         else { return keep(Self.changedMeanwhile) }
         var carried: CarriedAgentFiles?
         var done: DeleteDone
@@ -128,8 +130,7 @@ extension WorkspaceDeleter {
     }
 
     /// Checks what was read again against what the dialog showed, then runs the steps.
-    // swiftlint:disable:next function_parameter_count
-    private func deleteConfirmed(
+    private func deleteConfirmed(  // swiftlint:disable:this function_parameter_count
         _ request: WorkspaceDeleteRequest,
         _ confirmed: DeleteConfirmation,
         read fresh: DeleteDialogFacts,

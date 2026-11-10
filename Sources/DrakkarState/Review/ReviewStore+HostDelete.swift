@@ -8,8 +8,10 @@ import Foundation
 // (``AppStore/listenForHostDeletes()``) and shows how it ended, with Undo. An agent's copy and an external worktree
 // still go by the window's own read (``beginDelete(_:)``).
 extension ReviewStore {
-    /// Why the window keeps a workspace from a Delete the user confirmed once its dialog closed or changed before the
-    /// host asked before its folders go: the Delete is not the user's any more. Never shown.
+    /// Why the window keeps a workspace from a Delete the user confirmed whose dialog closed before the host asked.
+    ///
+    /// Closed or changed before the host asks before the folders go, the Delete is not the user's any more. Never
+    /// shown.
     static let dialogClosed = "The Delete dialog closed before its Delete started."
 
     /// Opens the Delete dialog of a workspace with what this Mac's host reads of it.
@@ -64,8 +66,6 @@ extension ReviewStore {
             isRunning = false
             project.finishingByUser.remove(path)
         }
-        // The dialog showed the setups that run there and the user went on: they end before the host reads again.
-        await stopSetups(in: facts)
         let request: WorkspaceDeleteRequest
         do {
             request = try await deleteRequest(of: workspace, caller: "")
@@ -78,7 +78,7 @@ extension ReviewStore {
         guard dialogGeneration == generation, isCurrent(workspace) else { return }
         let id = UUID()
         askedInHost.insert(id)
-        deletingInHost[id] = DeletingInHost(workspace: workspace, dialog: generation)
+        deletingInHost[id] = DeletingInHost(workspace: workspace, dialog: generation, shown: facts)
         // Its notice is read as the reason it stopped: an older one must not pass for it.
         notice = nil
         let confirmed = DeleteConfirmation(
@@ -97,7 +97,21 @@ extension ReviewStore {
             _ = closeDialog(ifStill: generation)
             return
         }
-        let retired = answered(id)
+        await take(done, retired: answered(id), of: facts, ifStill: generation)
+    }
+
+    /// Shows how the Delete of the dialog `generation` that showed `facts` ended, with the host's answer `done`:
+    /// the dialog again with what to approve, why the workspace stays, or what went.
+    private func take(
+        _ done: DeleteDone,
+        retired: DeletingInHost.Retired?,
+        of facts: DeleteFacts,
+        ifStill generation: Int
+    )
+        async
+    {
+        guard let app = project?.app else { return }
+        let workspace = facts.workspace
         showCarried(done.carried, of: workspace)
         if let approval = done.approval {
             show(approval, of: workspace, ifStill: generation)

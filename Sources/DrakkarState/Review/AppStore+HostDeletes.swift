@@ -22,6 +22,8 @@ struct DeletingInHost {
     /// The generation of the Delete dialog the user confirmed it in (``ReviewStore/dialogGeneration``); `nil` for an
     /// agent's Delete.
     var dialog: Int?
+    /// What that dialog showed: the setups it listed stop once the host's checks passed.
+    var shown: DeleteFacts?
     /// What the window did once the host asked, `nil` before it did.
     var retired: Retired?
     /// How it ended, once the host told every client before its answer came: an answer lost after it is no unknown.
@@ -42,14 +44,15 @@ enum OthersDelete: Hashable {
     case now(UUID)
     case afterTurn(caller: String)
 
-    /// The Delete a client asked to run now as `delete`, else the one `caller`'s agent left to the end of its turn.
+    /// The Delete a client asked to run now as `delete`; else the one the agent of `caller` left to its turn's end.
     init(_ delete: UUID?, caller: String) {
         self = delete.map(Self.now) ?? .afterTurn(caller: caller)
     }
 }
 
-// This Mac's host runs the Delete an agent asked for of its own workspace once the agent's turn is over, and one of
-// another workspace now (``ReviewStore/deleteForAgent(_:caller:)``). Before the folders go it asks the window, which
+// This Mac's host runs the Delete an agent asked for of its own workspace once the agent's turn is over, one of
+// another workspace now (``ReviewStore/deleteForAgent(_:caller:)``), and the one the user confirmed in the Delete dialog
+// (``ReviewStore/runDeleteInHost(_:key:choice:)``). Before the folders go it asks the window, which
 // retires their tabs or keeps the workspace for what only it knows; then it tells how the Delete ended, and the window
 // shows it. The end of a Delete the window asked to run now shows through its answer, unless that answer was lost.
 extension AppStore {
@@ -135,6 +138,14 @@ extension AppStore {
         let keys = Set(retiring.folders.map(PathKey.normalized))
         // What agents left running there is stopped by now: a notice of meanwhile is not this Delete's.
         review.notice = nil
+        // The dialog showed the setups that run there and the user went on: they end now that the host's checks
+        // passed, before the tabs retire.
+        if let own = review.deletingInHost[id], let shown = own.shown, review.dialogGeneration == own.dialog,
+            review.isCurrent(own.workspace)
+        {
+            await review.stopSetups(in: shown)
+        }
+        // Re-check after await: the dialog may have closed, or the workspace gone, meanwhile.
         let own = review.deletingInHost[id]
         let kept = own.flatMap { keepsOwn(retiring, $0, keys: keys, in: project, review: review) }
         if kept == nil {
@@ -165,12 +176,17 @@ extension AppStore {
     ) -> String? {
         // It went from the list meanwhile: nothing is removed under the window's feet.
         if !review.isCurrent(own.workspace) { return ReviewStore.changedMeanwhile }
-        if let generation = own.dialog {
-            // The dialog listed the copies inside and the user agreed to close their tabs; once it closed or changed
-            // meanwhile, the Delete is not the one they agreed to.
-            if review.dialogGeneration != generation { return ReviewStore.dialogClosed }
-        } else if let copy = Self.tabbedCopy(inside: retiring.workspace, folders: retiring.folders, in: project) {
-            // The host reads the tabs from where it placed the panes: one opened in a copy since may be missing there.
+        // Once the dialog closed or changed meanwhile, the Delete is not the one the user agreed to.
+        if let generation = own.dialog, review.dialogGeneration != generation { return ReviewStore.dialogClosed }
+        // The host reads the tabs from where it placed the panes: one opened in a copy since may be missing there. The
+        // dialog listed the copies the Delete takes and the user agreed to close their tabs; not one made since.
+        let agreed = own.dialog != nil
+        if let copy = Self.tabbedCopy(
+            inside: retiring.workspace,
+            folders: retiring.folders,
+            in: project,
+            agreed: agreed
+        ) {
             return Self.copyInTab(copy)
         }
         // Nor may a setup have started there (an agent's run_workspace_setup).
@@ -233,13 +249,20 @@ extension AppStore {
     /// Delete's `folders`, or one nested in the workspace that the Delete did not list, as one made since, while its
     /// tab is not retired (a copy deleted before keeps its retired tab); `nil` when none is.
     ///
-    /// A tab in a copy inside is another agent's work, which only the Delete dialog agrees to close.
-    private static func tabbedCopy(inside workspace: URL, folders: [URL], in project: ProjectStore) -> String? {
+    /// A tab in a copy inside is another agent's work, which only the Delete dialog agrees to close: with `agreed`, the
+    /// dialog's Delete passes the copies it listed.
+    private static func tabbedCopy(
+        inside workspace: URL,
+        folders: [URL],
+        in project: ProjectStore,
+        agreed: Bool = false
+    ) -> String? {
         let key = PathKey.normalized(workspace)
         let listed = Set(folders.map(PathKey.normalized)).subtracting([key])
         let tabbed = project.tabs.first { tab in
             let folder = PathKey.normalized(tab.workspacePath)
-            return listed.contains(folder) || (tab.retirement == nil && folder.hasPrefix(key + "/"))
+            if listed.contains(folder) { return !agreed }
+            return tab.retirement == nil && folder.hasPrefix(key + "/")
         }
         return tabbed?.workspacePath.lastPathComponent
     }

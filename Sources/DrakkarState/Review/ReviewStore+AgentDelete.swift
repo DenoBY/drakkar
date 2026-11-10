@@ -121,12 +121,7 @@ extension ReviewStore {
         do {
             done = try await app.hostDeletes.deleteNow(request, id: id, undo: app.trash.undo)
         } catch {
-            switch await failedInHost(id, error, name: report.workspace) {
-            case .ended(let reason): report.outcome = reason.map { .refused($0) } ?? .deleted
-            case .unknown: report.outcome = .unknown
-            case .notReached(let reason): return refuse(&report, reason)
-            }
-            return report
+            return answer(await failedInHost(id, error, name: report.workspace), report: report)
         }
         let retired = answered(id)
         report.keptBranch = done.keptBranch
@@ -164,6 +159,17 @@ extension ReviewStore {
         return asked?.retired
     }
 
+    /// The agent's answer of a Delete this Mac's host did not answer.
+    private func answer(_ lost: LostDelete, report: AgentDelete) -> AgentDelete {
+        var report = report
+        switch lost {
+        case .ended(let reason): report.outcome = reason.map { .refused($0) } ?? .deleted
+        case .unknown: report.outcome = .unknown
+        case .notReached(let reason): return refuse(&report, reason)
+        }
+        return report
+    }
+
     /// What became of a Delete this Mac's host did not answer.
     enum LostDelete {
         /// The host told every client how it ended before the answer was lost, and the window showed it: why the
@@ -186,6 +192,7 @@ extension ReviewStore {
     ///   - id: The Delete.
     ///   - error: Why the call failed.
     ///   - name: The workspace's name in the notice.
+    /// - Returns: What became of the Delete.
     func failedInHost(_ id: UUID, _ error: HostError, name: String) async -> LostDelete {
         let asked = deletingInHost.removeValue(forKey: id)
         let retired = asked?.retired

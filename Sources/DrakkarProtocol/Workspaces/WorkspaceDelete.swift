@@ -100,7 +100,12 @@ package struct WorkspaceDeleteParams: Codable, Hashable, Sendable {
     /// What the user agreed to in the Delete dialog; `nil` for an agent's Delete, which asks no one.
     package var confirmed: DeleteConfirmation?
 
-    package init(request: WorkspaceDeleteRequest, id: UUID, undoSeconds: Double? = nil, confirmed: DeleteConfirmation? = nil) {
+    package init(
+        request: WorkspaceDeleteRequest,
+        id: UUID,
+        undoSeconds: Double? = nil,
+        confirmed: DeleteConfirmation? = nil
+    ) {
         self.request = request
         self.id = id
         self.undoSeconds = undoSeconds
@@ -149,18 +154,22 @@ package struct DeleteDialogFacts: Codable, Hashable, Sendable {
         self.lostAgentFiles = lostAgentFiles
         self.defaultChoice = defaultChoice
         self.carried = carried
-        key = Self.key(snapshot: snapshot, lostAgentFiles: lostAgentFiles)
+        // One that does not encode matches none: ``key(snapshot:lostAgentFiles:)`` gives none for it.
+        key = Self.key(snapshot: snapshot, lostAgentFiles: lostAgentFiles) ?? ""
     }
 
-    /// The key of what a dialog shows: the digest of the removal's read and the agent-file edits it loses.
-    package static func key(snapshot: RemovalSnapshot, lostAgentFiles: [LostAgentFiles]) -> String {
+    /// The key of what a dialog shows: the digest of the removal's read and the agent-file edits it loses; `nil` when
+    /// they do not encode.
+    package static func key(snapshot: RemovalSnapshot, lostAgentFiles: [LostAgentFiles]) -> String? {
         struct Shown: Encodable {
             var snapshot: RemovalSnapshot
             var lostAgentFiles: [LostAgentFiles]
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
-        let data = (try? encoder.encode(Shown(snapshot: snapshot, lostAgentFiles: lostAgentFiles))) ?? Data()
+        guard let data = try? encoder.encode(Shown(snapshot: snapshot, lostAgentFiles: lostAgentFiles)) else {
+            return nil
+        }
         return SHA256Digest.hex(of: data)
     }
 }
