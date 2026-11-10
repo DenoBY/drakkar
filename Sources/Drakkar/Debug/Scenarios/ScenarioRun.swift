@@ -36,6 +36,8 @@ struct ScenarioApp {
 /// `DRAKKAR_SCENARIO_ROOT=<folder>` and `DRAKKAR_FAKE_CLAUDE=<program standing in for claude>`. The app
 /// launches with ``LaunchEnvironment/scenario(root:fakeClaude:)``, the scenario does what a user does,
 /// the report goes to `<root>/report.json` and the last stdout line is ``ScenarioReport/outcomeLine``.
+/// A scenario of several launches runs once per launch, `DRAKKAR_SCENARIO_LAUNCH=<n>` on the same root; each launch
+/// but the last ends with ``ScenarioReport/relaunchLine(_:)`` once it passed.
 /// The process exits with 0 on a pass and 1 otherwise, without asking anything on the way out; a run that
 /// cannot start (unknown name, no stand-in claude, a root that is not a harness folder) prints its FAIL line
 /// and exits with 1 too.
@@ -49,6 +51,9 @@ final class ScenarioRun {
 
     let scenario: Scenario
     let root: ScenarioRoot
+    /// Which launch on the root this is, `DRAKKAR_SCENARIO_LAUNCH`: 1 empties the root, a later one finds it as the
+    /// launch before left it.
+    let launch: Int
     let environment: LaunchEnvironment
     /// `DRAKKAR_SCENARIO_SHOTS=1` (`Scripts/scenarios.sh --shots`): without it ``ScenarioContext/shot(_:of:)``
     /// takes nothing, so a run never needs Screen Recording.
@@ -65,12 +70,14 @@ final class ScenarioRun {
     private init(
         scenario: Scenario,
         root: ScenarioRoot,
+        launch: Int,
         fakeClaude: URL,
         takesShots: Bool,
         recorder: ScenarioRecorder
     ) {
         self.scenario = scenario
         self.root = root
+        self.launch = launch
         self.takesShots = takesShots
         self.recorder = recorder
         environment = .scenario(root: root.url, fakeClaude: fakeClaude)
@@ -85,12 +92,17 @@ final class ScenarioRun {
         do {
             let scenario = try Scenarios.named(name)
             let fakeClaude = try fakeClaude(environment["DRAKKAR_FAKE_CLAUDE"])
+            let asked = environment["DRAKKAR_SCENARIO_LAUNCH"] ?? "1"
+            guard let launch = Int(asked), (1...scenario.launches).contains(launch) else {
+                throw ScenarioSetupError.noSuchLaunch(asked, of: scenario.launches)
+            }
             // Last: a run that cannot start leaves the root as it was.
-            let root = try ScenarioRoot.prepare(environment["DRAKKAR_SCENARIO_ROOT"])
+            let root = try ScenarioRoot.prepare(environment["DRAKKAR_SCENARIO_ROOT"], emptying: launch == 1)
             let recorder = ScenarioRecorder(scenario: name, file: root.report)
             return ScenarioRun(
                 scenario: scenario,
                 root: root,
+                launch: launch,
                 fakeClaude: fakeClaude,
                 takesShots: environment["DRAKKAR_SCENARIO_SHOTS"] == "1",
                 recorder: recorder
@@ -119,7 +131,13 @@ final class ScenarioRun {
         app.store.playHooks(into: app.launched.thisMac.engine)
         watchTheClock()
         keepCountedInFront(app)
-        let context = ScenarioContext(app: app, root: root, takesShots: takesShots, recorder: recorder)
+        let context = ScenarioContext(
+            app: app,
+            root: root,
+            launch: launch,
+            takesShots: takesShots,
+            recorder: recorder
+        )
         var handedBack = false
         do {
             try await context.step("Drakkar starts") {
@@ -139,6 +157,12 @@ final class ScenarioRun {
             }
             if handedBack { context.note("macOS made this Drakkar active at launch; it went behind again") }
             try await scenario.body(context)
+            if launch < scenario.launches, !context.hasQuit {
+                recorder.failRun(
+                    step: "launch \(launch) of \(scenario.launches)",
+                    message: "the launch ended without quitting for the next one"
+                )
+            }
         } catch let failed as ScenarioStepFailed {
             Self.log.notice("Scenario failed at \(failed.step, privacy: .public)")
         } catch {
@@ -203,11 +227,15 @@ final class ScenarioRun {
     }
 
     /// Writes the report and the outcome line and ends the process: no Quit question, nothing left waiting.
+    ///
+    /// A launch that passed before the scenario's last says so with ``ScenarioReport/relaunchLine(_:)``: the script
+    /// launches the app again.
     private func end() {
         guard !finished else { return }
         finished = true
         let report = recorder.finish()
-        ScenarioOutput.line(report.outcomeLine)
+        let relaunches = report.status == .pass && launch < scenario.launches
+        ScenarioOutput.line(relaunches ? ScenarioReport.relaunchLine(report.scenario) : report.outcomeLine)
         Self.quit(report.status == .pass ? 0 : 1)
     }
 
@@ -233,6 +261,8 @@ enum ScenarioSetupError: Error {
     case rootNotPrepared(String)
     case noFakeClaude
     case fakeClaudeNotExecutable(String)
+    case noSuchLaunch(String, of: Int)
+    case notLeftByLaunch(String)
 
     var message: String {
         switch self {
@@ -245,6 +275,9 @@ enum ScenarioSetupError: Error {
         case .rootNotPrepared(let reason): "the root could not be emptied: \(reason)"
         case .noFakeClaude: "DRAKKAR_FAKE_CLAUDE is not an absolute path: scenarios never run the real claude"
         case .fakeClaudeNotExecutable(let path): "\(path) is not an executable file"
+        case .noSuchLaunch(let launch, let launches):
+            "DRAKKAR_SCENARIO_LAUNCH=\(launch) is not a launch of this scenario's 1 to \(launches)"
+        case .notLeftByLaunch(let path): "\(path) holds no .drakkar-harness: no earlier launch of the run left it"
         }
     }
 }

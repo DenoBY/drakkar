@@ -87,6 +87,7 @@ enum Scenarios {
         ("mode-rail", ModeRailScenario.scenario),
         ("notifications", NotificationsScenario.scenario),
         ("scratch", ScratchScenario.scenario),
+        ("server-connect", ServerConnectScenario.scenario),
     ])
 
     /// Code every scenario goes through: a change here runs them all on `--changed`.
@@ -291,12 +292,16 @@ enum Scenarios {
         return scenario
     }
 
-    /// One line per scenario: its name, block, summary and covered paths, a tab between them and a space
-    /// between the paths.
+    /// One line per scenario: its name, block, summary, covered paths and what it needs (`server`, or nothing), a tab
+    /// between them and a space between the paths.
     static var listing: String {
         catalog.names.compactMap { name in
-            catalog[name].map {
-                "\(name)\t\($0.block.rawValue)\t\($0.summary)\t\($0.covers.entries.joined(separator: " "))"
+            catalog[name].map { scenario in
+                [
+                    name, scenario.block.rawValue, scenario.summary, scenario.covers.entries.joined(separator: " "),
+                    scenario.needsServer ? "server" : "",
+                ]
+                .joined(separator: "\t")
             }
         }
         .joined(separator: "\n")

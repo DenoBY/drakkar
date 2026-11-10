@@ -1,0 +1,115 @@
+import DrakkarCore
+import DrakkarModel
+import DrakkarRemote
+import DrakkarServices
+import Foundation
+
+/// The Linux server `Scripts/scenarios.sh` starts for a scenario that needs one (`Scripts/scenario_server.sh`): a
+/// container of its own, whose ssh config the app reads instead of `~/.ssh/config` (`DRAKKAR_SSH_CONFIG`).
+///
+/// The scenario looks at the server over an ssh of its own, with that config and a known_hosts file of its own: the
+/// host key the app trusts stays the app's to trust.
+struct ScenarioServer {
+    /// The config, the key pair the server knows, the server's host key and the known_hosts the app's ssh writes.
+    let folder: URL
+    /// The config's `Host`: the name Connect a server offers, and the machine's.
+    let name: String
+    private let config: URL
+
+    /// The server of this run, from `DRAKKAR_SSH_CONFIG`.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when the run has no server.
+    static func ofThisRun(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) throws(ScenarioCheckFailure) -> ScenarioServer {
+        guard let path = environment["DRAKKAR_SSH_CONFIG"], !path.isEmpty,
+            let text = try? String(contentsOfFile: path, encoding: .utf8)
+        else {
+            throw ScenarioCheckFailure(
+                expected: "the server's ssh config in DRAKKAR_SSH_CONFIG",
+                actual: "none: Scripts/scenarios.sh starts the server of a scenario that needs one"
+            )
+        }
+        guard let name = SSHConfigHosts.names(in: text).first else {
+            throw ScenarioCheckFailure(expected: "a Host in \(path)", actual: "none")
+        }
+        let config = URL(filePath: path)
+        return ScenarioServer(folder: config.deletingLastPathComponent(), name: name, config: config)
+    }
+
+    /// Runs `command` on the server as its user, through its login shell.
+    ///
+    /// - Returns: What it printed, without the last line break.
+    /// - Throws: ``ScenarioCheckFailure`` when ssh or the command fails.
+    func run(_ command: String) async throws -> String {
+        // One token of the config's language: quoted, its `%` kept literal.
+        let probeHosts =
+            "\"" + folder.appending(path: "probe_known_hosts").path(percentEncoded: false).replacing("%", with: "%%")
+            + "\""
+        let result = try await SystemProcessRunner().run(
+            ProcessRequest(
+                executable: "/usr/bin/ssh",
+                arguments: [
+                    "-F", config.path(percentEncoded: false),
+                    "-o", "BatchMode=yes",
+                    "-o", "UserKnownHostsFile=\(probeHosts)",
+                    "-o", "StrictHostKeyChecking=accept-new",
+                    "-o", "ControlMaster=no", "-o", "ControlPath=none",
+                    "--", name, command,
+                ],
+                timeout: .seconds(20)
+            )
+        )
+        let output = String(bytes: result.stdout, encoding: .utf8) ?? ""
+        guard result.status == 0 else {
+            let errors = String(bytes: result.stderr, encoding: .utf8) ?? ""
+            throw ScenarioCheckFailure(
+                expected: "`\(command)` on \(name)",
+                actual: "exit \(result.status): \(errors.trimmingCharacters(in: .whitespacesAndNewlines))"
+            )
+        }
+        return output.hasSuffix("\n") ? String(output.dropLast()) : output
+    }
+
+    /// The fingerprint of the server's host key as ssh shows it, `SHA256:…`.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when the key the script kept does not read.
+    func hostKeyFingerprint() async throws -> String {
+        let key = folder.appending(path: "host_key.pub").path(percentEncoded: false)
+        let result = try await SystemProcessRunner().run(
+            ProcessRequest(executable: "/usr/bin/ssh-keygen", arguments: ["-l", "-f", key], timeout: .seconds(10))
+        )
+        // `256 SHA256:… root@host (ED25519)`.
+        let words = (String(bytes: result.stdout, encoding: .utf8) ?? "").split(separator: " ")
+        guard result.status == 0, words.count > 1, words[1].hasPrefix("SHA256:") else {
+            throw ScenarioCheckFailure(expected: "the fingerprint of \(key)", actual: "exit \(result.status)")
+        }
+        return String(words[1])
+    }
+
+    /// Whether the app's ssh trusted the server's host key: its known_hosts holds it.
+    var hostKeyTrusted: Bool {
+        let file = folder.appending(path: "known_hosts")
+        return ((try? String(contentsOf: file, encoding: .utf8)) ?? "").contains("ssh-ed25519")
+    }
+}
+
+/// The machine list as this Mac keeps it, `machines.json` in the data folder, read as the next launch reads it.
+enum SavedMachines {
+    /// The list in the scenario's data folder; an empty one while there is no file.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when the file does not read.
+    static func read(in root: ScenarioRoot) throws(ScenarioCheckFailure) -> MachineList {
+        let file = root.url.appending(path: "support/machines.json")
+        guard FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else {
+            return MachineList(client: "", servers: [])
+        }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        do {
+            return try decoder.decode(MachineList.self, from: try Data(contentsOf: file))
+        } catch {
+            throw ScenarioCheckFailure(expected: "machines.json that reads", actual: "\(error)")
+        }
+    }
+}

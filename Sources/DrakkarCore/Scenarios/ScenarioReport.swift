@@ -102,6 +102,12 @@ package struct ScenarioReport: Codable, Sendable, Equatable {
         }
     }
 
+    /// The line a launch of `scenario` prints last when it passed and the scenario goes on in another launch:
+    /// `SCENARIO <name> RELAUNCH`.
+    package static func relaunchLine(_ scenario: String) -> String {
+        "SCENARIO \(scenario) RELAUNCH"
+    }
+
     /// The report as `report.json` holds it: pretty-printed, keys sorted, dates in ISO 8601.
     package func encoded() throws -> Data {
         let encoder = JSONEncoder()
