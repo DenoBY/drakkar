@@ -135,6 +135,11 @@ package enum AgentStatus: Sendable, Hashable, Codable {
         }
     }
 
+    /// True for the red states: error, exited, not found.
+    package var isFailure: Bool {
+        rollupRank == AgentStatus.error.rollupRank
+    }
+
     /// True at the usage limit, whenever it starts over.
     package var isLimit: Bool {
         if case .limit = self { return true }

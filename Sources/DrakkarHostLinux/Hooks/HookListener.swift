@@ -53,9 +53,10 @@ package struct HookEndpoint: Codable, Hashable, Sendable {
 
 /// The daemon's listener for the agents' hooks, HTTP/1 on 127.0.0.1.
 ///
-/// `POST /hook`, `POST /statusline` and `POST /copy` with the token go to the engine (`HostEngine.receiveHook`); a
-/// request without the token gets 403, any other route 404 (MCP and the waits of the Mac's hook server are not
-/// served on a server yet). Any local process can connect, so a connection is closed after ``idleTimeout`` without
+/// `POST /hook`, `POST /statusline`, `POST /copy` and `POST /reports` (an end of turn's wait for the reports of the
+/// workspaces its agent created) with the token go to the engine (`HostEngine.receiveHook`); a request without the
+/// token gets 403, any other route 404 (MCP and `/flow` are not served on a server yet). Any local process can
+/// connect, so a connection is closed after ``idleTimeout`` without
 /// a byte while its request is read, at most ``connectionLimit`` are open at once, headers are limited to
 /// ``headerLimit`` bytes and a body to ``bodyLimit``.
 package final class HookListener: Sendable {

@@ -22,6 +22,10 @@ struct ClaudeHookReader: AgentHookReader {
         EditGuard.deny(reason)
     }
 
+    static func contextOutput(_ context: String, at moment: AgentContextMoment) -> [UInt8] {
+        [UInt8](ClaudeContextOutput.json(context, at: moment))
+    }
+
     static func usage(fromStatusLine body: [UInt8]) throws -> AgentUsage {
         try ClaudeStatusLineInput.usage(json: Data(body))
     }

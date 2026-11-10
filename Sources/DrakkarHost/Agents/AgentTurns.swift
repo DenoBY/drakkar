@@ -42,6 +42,7 @@ struct AgentTurns {
         guard before.exit == nil, before.owns(event) else { return nil }
         let reset = (entry.usage.flatMap { $0.hasLimits ? $0 : nil } ?? lastLimits)?.limitReset(now: now)
         entry.turn.apply(event, ask: nil, limitResetsAt: reset, now: now)
+        if event.subagentID == nil { entry.turn.followHold(event, now: now) }
         entry.kind = event.agent
         keep(agentID, entry)
         return (before, entry.turn)

@@ -130,6 +130,16 @@ package enum ChildHoldsChange: Sendable, Hashable {
     case released(outcome: TurnOutcome?)
 }
 
+extension AgentTurnFact {
+    /// True for a fact of what the workspaces the agent created hold of its turn (``AgentHold``).
+    package var isOfHold: Bool {
+        switch self {
+        case .children, .reportWaitOpened, .reportWaitEnded, .reportWakeClosed, .reportsSent, .reportWakeLapsed: true
+        default: false
+        }
+    }
+}
+
 extension AgentTurn {
     /// ``ownStatus`` while the workspaces the agent created hold it: an agent whose turn is over waits for them.
     package var displayStatus: AgentStatus {

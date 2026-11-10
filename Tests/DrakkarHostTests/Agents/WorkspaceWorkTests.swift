@@ -1,0 +1,181 @@
+import DrakkarModel
+import Foundation
+import Testing
+
+@testable import DrakkarHost
+
+@Suite("What holds the agents of a host and the reports of their workspaces")
+struct WorkspaceWorkTests {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func turn(_ kinds: [AgentEvent.Kind], session: String = "s1", from start: Double = 0) -> AgentTurn {
+        var turn = AgentTurn()
+        for (offset, kind) in kinds.enumerated() {
+            let event = AgentEvent(
+                agent: .defaultAgent,
+                paneID: "p",
+                sessionID: session,
+                receivedAt: now.addingTimeInterval(start + Double(offset)),
+                kind: kind
+            )
+            let at = now.addingTimeInterval(start + Double(offset))
+            turn.apply(event, ask: nil, limitResetsAt: nil, now: at)
+            turn.followHold(event, now: at)
+        }
+        return turn
+    }
+
+    private var creator: AgentTurn {
+        turn([.promptSubmitted(by: .user, title: nil), .turnEnded(lastMessage: "Made ws-1.", work: nil)])
+    }
+
+    private var working: AgentTurn {
+        turn([.promptSubmitted(by: .user, title: nil)], session: "s2")
+    }
+
+    private func child(agents: [String] = ["child"], preparing: Bool = false, setupFailure: String? = nil)
+        -> WorkspaceWork.Child
+    {
+        WorkspaceWork.Child(
+            key: "/repo/ws-1",
+            folder: "/workspaces/ws-1",
+            name: "ws-1",
+            pane: "creator",
+            session: "s1",
+            isPreparing: preparing,
+            setupFailure: setupFailure,
+            agents: agents
+        )
+    }
+
+    /// Counts `child` with `turns` at `seconds` past the start and takes its reports.
+    private func count(
+        _ work: inout WorkspaceWork,
+        _ child: WorkspaceWork.Child,
+        _ turns: [String: AgentTurn],
+        at seconds: Double
+    ) -> (WorkspaceWork.Count, failed: Set<String>) {
+        let count = WorkspaceWork.count([child], turns: turns)
+        let failed = work.takeReports(of: count, turns: turns, now: now.addingTimeInterval(seconds))
+        return (count, failed)
+    }
+
+    @Test("A child whose agent works holds the agent that created it; its end of turn is its report")
+    func holdsAndReports() {
+        var work = WorkspaceWork()
+        let (busy, _) = count(&work, child(), ["creator": creator, "child": working], at: 2)
+        #expect(busy.agents["creator"]?.workspaces == 1)
+        #expect(busy.agents["creator"]?.names == ["ws-1"])
+        let done = turn(
+            [.promptSubmitted(by: .user, title: nil), .turnEnded(lastMessage: "Added it.", work: nil)],
+            session: "s2",
+            from: 3
+        )
+        let (free, failed) = count(&work, child(), ["creator": creator, "child": done], at: 5)
+        #expect(free.agents["creator"]?.workspaces == 0)
+        #expect(failed.isEmpty)
+        let keys = work.pending(for: "creator", among: ["creator": creator, "child": done])
+        #expect(keys == ["/repo/ws-1"])
+        #expect(work.message(keys)?.contains("Workspace ws-1 finished") == true)
+        #expect(work.message(keys)?.contains("Added it.") == true)
+    }
+
+    @Test("A child whose agent exits mid-work ends in error and tells the failure to its creator's release")
+    func exitIsAFailure() {
+        var work = WorkspaceWork()
+        _ = count(&work, child(), ["creator": creator, "child": working], at: 2)
+        var exited = working
+        exited.noteExit(code: 1, now: now.addingTimeInterval(3))
+        let (free, failed) = count(&work, child(), ["creator": creator, "child": exited], at: 4)
+        #expect(failed == ["/repo/ws-1"])
+        #expect(free.agents["creator"]?.workspaces == 0)
+        #expect(work.reports["/repo/ws-1"]?.report.outcome == .error)
+    }
+
+    @Test("A setup that fails is its child's report; a child left with no agent was stopped")
+    func setupAndStop() {
+        var work = WorkspaceWork()
+        _ = count(&work, child(agents: [], preparing: true), ["creator": creator], at: 1)
+        _ = count(&work, child(agents: [], setupFailure: "npm ERR!"), ["creator": creator], at: 2)
+        #expect(work.reports["/repo/ws-1"]?.report.outcome == .setupFailed)
+        #expect(work.reports["/repo/ws-1"]?.report.text == "npm ERR!")
+
+        var stopped = WorkspaceWork()
+        _ = count(&stopped, child(agents: [], preparing: true), ["creator": creator], at: 1)
+        _ = count(&stopped, child(agents: []), ["creator": creator], at: 2)
+        #expect(stopped.reports["/repo/ws-1"]?.report.text == WorkspaceWork.stoppedNote)
+    }
+
+    @Test("A child whose agent waits for its background work reports the pause once and still holds")
+    func pauseReportsOnce() {
+        var work = WorkspaceWork()
+        _ = count(&work, child(), ["creator": creator, "child": working], at: 2)
+        var paused = working
+        let steps: [(subagent: String?, kind: AgentEvent.Kind)] = [
+            ("a1", .subagentStarted),
+            (nil, .turnEnded(lastMessage: "Started the tests.", work: BackgroundWork(agents: ["a1"]))),
+        ]
+        for (subagent, kind) in steps {
+            let event = AgentEvent(
+                agent: .defaultAgent,
+                paneID: "p",
+                sessionID: "s2",
+                subagentID: subagent,
+                receivedAt: now.addingTimeInterval(4),
+                kind: kind
+            )
+            paused.apply(event, ask: nil, limitResetsAt: nil, now: now.addingTimeInterval(4))
+        }
+        #expect(paused.status == .waiting(agents: 1))
+        let (held, _) = count(&work, child(), ["creator": creator, "child": paused], at: 6)
+        #expect(held.agents["creator"]?.workspaces == 1)
+        #expect(work.reports["/repo/ws-1"]?.report.outcome == .waiting)
+    }
+
+    @Test("Idle mid-work with no end of turn is the user's Esc: the child reports it interrupted")
+    func interrupted() {
+        var work = WorkspaceWork()
+        _ = count(&work, child(), ["creator": creator, "child": working], at: 2)
+        var idle = working
+        idle.status = .idle
+        _ = count(&work, child(), ["creator": creator, "child": idle], at: 3)
+        #expect(work.reports["/repo/ws-1"]?.report.outcome == .interrupted)
+    }
+
+    @Test("A child at the usage limit wakes its creator only after the user prompts it again")
+    func limitWaitsForThePrompt() {
+        var work = WorkspaceWork()
+        _ = count(&work, child(), ["creator": creator, "child": working], at: 2)
+        let limited = turn(
+            [.promptSubmitted(by: .user, title: nil), .limitReached(lastMessage: "Out of usage.", work: nil)],
+            session: "s2",
+            from: 3
+        )
+        _ = count(&work, child(), ["creator": creator, "child": limited], at: 3)
+        let turns = ["creator": creator, "child": limited]
+        #expect(work.pending(for: "creator", among: turns, waking: true).isEmpty)
+        #expect(work.pending(for: "creator", among: turns) == ["/repo/ws-1"])
+        var prompted = creator
+        prompted.hold.userPromptedAt = now.addingTimeInterval(10)
+        #expect(work.pending(for: "creator", among: ["creator": prompted], waking: true) == ["/repo/ws-1"])
+    }
+
+    @Test("A report goes to the agent on the session its child names, a starting one too, and outlives its child")
+    func holderAndGoneChild() {
+        var work = WorkspaceWork()
+        var relaunched = child()
+        relaunched.pane = "old-pane"
+        _ = count(&work, relaunched, ["creator": creator, "child": working], at: 2)
+        let done = turn([.turnEnded(lastMessage: "Done.", work: nil)], session: "s2", from: 3)
+        _ = count(&work, relaunched, ["creator": creator, "child": done], at: 4)
+        #expect(work.pending(for: "creator", among: ["creator": creator]) == ["/repo/ws-1"])
+        #expect(work.pending(for: "new", among: [:], startingOn: "s1") == ["/repo/ws-1"])
+        // The child merged itself and was deleted: its report waits under a key of its own.
+        _ = work.takeReports(of: WorkspaceWork.Count(), turns: [:], now: now.addingTimeInterval(5))
+        let kept = work.pending(for: "creator", among: ["creator": creator])
+        #expect(kept.count == 1 && kept.first?.hasPrefix("gone:") == true)
+        work.mark(kept, .delivered)
+        _ = work.takeReports(of: WorkspaceWork.Count(), turns: [:], now: now.addingTimeInterval(6))
+        #expect(work.reports.isEmpty)
+    }
+}

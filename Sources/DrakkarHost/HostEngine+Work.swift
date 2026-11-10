@@ -1,0 +1,331 @@
+import DrakkarModel
+import DrakkarProtocol
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// Reports of the workspaces an agent created for its end of turn, which wake it with them; they count as given only
+/// once the answer went out (``settle``).
+package struct WorkspaceReportsAnswer: Sendable {
+    /// The text that wakes the agent.
+    package var text: String
+    /// Called once: true when the answer was written to the agent's hook, false when it never was.
+    package var settle: @Sendable (_ sent: Bool) -> Void
+}
+
+/// What the engine keeps for the work of the workspaces its agents created, besides ``WorkspaceWork``.
+struct WorkspaceWorkWaits {
+    /// The end of turn of an agent that waits for reports.
+    struct ReportWait {
+        let id: UUID
+        let answer: AsyncStream<WorkspaceReportsAnswer?>.Continuation
+    }
+
+    /// The end of turn of each agent waiting for reports, by pane.
+    var reports: [String: ReportWait] = [:]
+    /// The setup of each workspace a client prepares, by the key of its folder (`agent.childSetup`).
+    var setups: [String: ChildSetupState] = [:]
+    /// The Always rules of each project's flow for a starting session of each agent, by the key of the project.
+    var rules: [String: [AgentKind: String]] = [:]
+    /// The last count of the workspaces that hold their agents.
+    var count = WorkspaceWork.Count()
+    /// True while a count is queued.
+    var countQueued = false
+    /// The projects whose lists the engine follows for its counts, by key.
+    var followed: [String: URL] = [:]
+}
+
+// The work of the workspaces the machine's agents created: the engine counts the workspaces that hold their agent, tells
+// each count that changed a turn on the `agents` topic as a fact (`children`), makes their reports, answers the agents'
+// waits for them (`/reports`) and tells a starting session what it missed, with or without a client.
+extension HostEngine {
+    /// The connection the engine follows its own lists as.
+    static let workOrigin = "host:work"
+
+    /// Takes what a client told of the workspaces its agents created, after the hooks read before it.
+    nonisolated func queueWork(_ told: ToldWork) {
+        _ = hookOrder.enqueue { await self.takeWork(told.change) }
+        told.queued()
+    }
+
+    private func takeWork(_ change: ToldWork.Change) {
+        switch change {
+        case .setup(let workspace, let setup):
+            workWaits.setups[EditScopeFacts.key(URL(filePath: workspace, directoryHint: .isDirectory))] = setup
+        case .placed:
+            break
+        case .rules(let project, let agent, let rules):
+            let key = EditScopeFacts.key(URL(filePath: project, directoryHint: .isDirectory))
+            workWaits.rules[key, default: [:]][agent] = rules
+            return
+        }
+        scheduleCount()
+    }
+
+    /// Queues one count of the workspaces that hold their agents after the hooks read before it, unless one is queued.
+    func scheduleCount() {
+        guard !workWaits.countQueued else { return }
+        workWaits.countQueued = true
+        _ = hookOrder.enqueue { await self.countWork() }
+    }
+
+    /// The open agent panes of the machine with their turns: those not retired.
+    private var openTurns: [String: AgentTurn] {
+        turns.entries.compactMapValues { $0.turn.isRetired ? nil : $0.turn }
+    }
+
+    /// Counts the workspaces that hold each agent, makes the reports of those whose work ended, answers the waits they
+    /// decide, and gives each agent its count; a count that changed a turn calls for another.
+    func countWork() async {
+        workWaits.countQueued = false
+        let children = await gatherChildren()
+        let open = openTurns
+        let count = WorkspaceWork.count(children, turns: open)
+        let failed = work.takeReports(of: count, turns: turns.entries.mapValues(\.turn), now: turnTimings.now())
+        workWaits.count = count
+        serveReportWaits()
+        // A change of a turn counts again: a release changes whether its agent holds the agent that created its own
+        // workspace.
+        for agentID in turns.entries.keys.sorted() {
+            var holds = count.agents[agentID] ?? .none
+            holds.failed.formUnion(failed)
+            take(.children(holds), of: agentID, origin: nil)
+        }
+    }
+
+    /// The workspaces agents created in the projects the machine's agents are placed in, as the engine's lists have
+    /// them, with the setup a client prepares and the agents placed in each.
+    private func gatherChildren() async -> [WorkspaceWork.Child] {
+        let placed = places.all()
+        var projects: [String: URL] = [:]
+        for workspace in placed.values {
+            let project = URL(filePath: workspace.project, directoryHint: .isDirectory)
+            projects[EditScopeFacts.key(project)] = project
+        }
+        await follow(projects)
+        var byFolder: [String: [String]] = [:]
+        for (agentID, workspace) in placed where turns[agentID] != nil {
+            byFolder[EditScopeFacts.key(URL(filePath: workspace.folder, directoryHint: .isDirectory)), default: []]
+                .append(agentID)
+        }
+        var children: [WorkspaceWork.Child] = []
+        for (root, project) in projects.sorted(by: { $0.key < $1.key }) {
+            guard let inventory = await lists.current(of: project) else { continue }
+            let names = await editScopes.names(of: project)
+            for entry in inventory.entries where entry.kind == .workspace || entry.kind == .legacyWorkspace {
+                guard let marker = entry.marker, marker.createdBy == .agent else { continue }
+                let path = entry.worktree.path
+                let folder = EditScopeFacts.key(path)
+                let setup = workWaits.setups[folder]
+                var failure: String?
+                if case .failed(let output) = setup { failure = output }
+                children.append(
+                    WorkspaceWork.Child(
+                        key: "\(root)/\(path.lastPathComponent)",
+                        folder: folder,
+                        name: EditScopeFacts.toolName(of: EditScopeFacts.copy(of: entry), names: names),
+                        pane: marker.paneID,
+                        session: marker.sessionID,
+                        isPreparing: setup == .preparing || editScopes.isCreating(path),
+                        setupFailure: failure,
+                        agents: (byFolder[folder] ?? []).sorted()
+                    )
+                )
+            }
+        }
+        return children
+    }
+
+    /// Follows the lists of `projects` and lets go of those no agent is placed in any more: a followed list is read
+    /// again only when the project's worktrees change.
+    private func follow(_ projects: [String: URL]) async {
+        for (key, project) in projects where workWaits.followed[key] == nil {
+            // A project no client laid out has no list: its agents' children hold nobody until one does.
+            guard (try? await lists.list(project, origin: Self.workOrigin)) != nil else { continue }
+            workWaits.followed[key] = project
+        }
+        for (key, project) in workWaits.followed where projects[key] == nil {
+            await lists.unfollow(project, origin: Self.workOrigin)
+            workWaits.followed[key] = nil
+        }
+    }
+
+    // MARK: - Waits for reports
+
+    /// Waits for reports of the workspaces the agent in the pane `agentID` created, for its end of turn, after the
+    /// hooks read before.
+    ///
+    /// Answers at once with the reports not given to it yet, or with nothing when it has no workspace; else once a
+    /// report is in, its last workspace is gone, its next turn starts or its pane closes. A new wait of the same agent
+    /// ends the one before with nothing; so does the cancellation of the caller.
+    ///
+    /// - Returns: The answer that wakes the agent; `nil` for none.
+    package nonisolated func waitForReports(ofAgent agentID: String) async -> WorkspaceReportsAnswer? {
+        let opened = hookOrder.enqueue { await self.openReportWait(of: agentID) }
+        guard let answers = await opened.value(or: nil) else { return nil }
+        for await answer in answers { return answer }
+        return nil
+    }
+
+    /// The reports of the workspaces the agent of a `/reports` request created as the hook's answer: its text once
+    /// they are in, empty when there are none, or by the hook's own time limit.
+    func reportsAnswer(to request: HookRequest) async -> HookAnswer {
+        guard let agentID = request.agentID else { return .empty }
+        return await Self.answer(within: .seconds(HookAddress.reportWaitSeconds), else: .empty) {
+            guard let answer = await self.waitForReports(ofAgent: agentID) else { return .empty }
+            // The listener writes what it is given at once.
+            answer.settle(true)
+            return HookAnswer(status: 200, body: Array(answer.text.utf8))
+        }
+    }
+
+    /// Opens the wait of the agent `agentID` for reports: the stream of its one answer.
+    private func openReportWait(of agentID: String) -> AsyncStream<WorkspaceReportsAnswer?>? {
+        endReportWait(of: agentID)
+        guard openTurns[agentID] != nil else { return nil }
+        if let answer = answerReports(for: agentID) { return .one(answer) }
+        // A workspace the user continues later holds the agent again: its report still wakes it.
+        guard workWaits.count.agents[agentID] != nil else {
+            take(.reportWakeClosed, of: agentID, origin: nil)
+            return nil
+        }
+        let id = UUID()
+        let (answers, answer) = AsyncStream.makeStream(of: WorkspaceReportsAnswer?.self)
+        answer.onTermination = { [weak self] _ in
+            Task { await self?.endReportWait(of: agentID, id: id) }
+        }
+        workWaits.reports[agentID] = WorkspaceWorkWaits.ReportWait(id: id, answer: answer)
+        take(.reportWaitOpened, of: agentID, origin: nil)
+        return answers
+    }
+
+    /// Ends the wait of the agent `agentID` with nothing; with `id`, only that wait.
+    func endReportWait(of agentID: String, id: UUID? = nil) {
+        guard let wait = workWaits.reports[agentID], id == nil || wait.id == id else { return }
+        workWaits.reports[agentID] = nil
+        // Its workspaces still hold it, as when the hook's time is up: it waits until they let it go, and that
+        // release ends its turn.
+        take(.reportWaitEnded, of: agentID, origin: nil)
+        wait.answer.yield(nil)
+        wait.answer.finish()
+    }
+
+    /// Answers each wait whose agent has reports, and ends those whose agent has no workspace left or is gone.
+    private func serveReportWaits() {
+        let open = openTurns
+        for (agentID, wait) in workWaits.reports {
+            guard open[agentID] != nil else {
+                endReportWait(of: agentID)
+                continue
+            }
+            if let answer = answerReports(for: agentID) {
+                workWaits.reports[agentID] = nil
+                wait.answer.yield(answer)
+                wait.answer.finish()
+            } else if workWaits.count.agents[agentID] == nil {
+                endReportWait(of: agentID)
+            }
+        }
+    }
+
+    /// Hands the reports still pending for the agent `agentID` to its end of turn, which wakes it with them: until the
+    /// wake turns it working, its workspaces' release does not make it done.
+    ///
+    /// - Returns: The answer, `nil` when there are none.
+    private func answerReports(for agentID: String) -> WorkspaceReportsAnswer? {
+        let keys = work.pending(for: agentID, among: openTurns, waking: true)
+        guard let text = work.message(keys) else { return nil }
+        let id = UUID()
+        work.mark(keys, .sending(id: id))
+        take(.reportsSent(id), of: agentID, origin: nil)
+        return WorkspaceReportsAnswer(text: text) { [weak self] sent in
+            Task { await self?.settleReports(id, sent: sent, of: agentID) }
+        }
+    }
+
+    /// Settles the answer `id` to the agent `agentID`: its reports are given once it went out, and pending again when
+    /// it did not.
+    ///
+    /// Pending reports wait for the agent's next end of turn or session start. The agent sent its reports waits for the
+    /// wake for its grace; one it never got, or a wake that does not come, leaves it to its workspaces' release.
+    private func settleReports(_ id: UUID, sent: Bool, of agentID: String) {
+        work.settle(id, sent: sent)
+        guard sent else {
+            queueTake(.reportWakeLapsed(id), of: agentID)
+            return
+        }
+        let grace = wakeGrace(of: turns[agentID]?.kind ?? .defaultAgent)
+        Task { [weak self] in
+            try? await Task.sleep(for: grace)
+            self?.queueTake(.reportWakeLapsed(id), of: agentID)
+        }
+    }
+
+    /// The last report of the workspace at `path`, `nil` before its work first ended or paused; shown to the agent
+    /// `caller`, it counts as given when that agent created the workspace.
+    package func readReport(ofWorkspace path: String, by caller: String) -> WorkspaceReport? {
+        let folder = EditScopeFacts.key(URL(filePath: path, directoryHint: .isDirectory))
+        guard let key = workWaits.count.children.first(where: { $0.child.folder == folder })?.child.key,
+            let entry = work.reports[key]
+        else { return nil }
+        if entry.delivery == .pending,
+            WorkspaceWork.holder(pane: entry.pane, session: entry.session, among: openTurns) == caller
+        {
+            work.mark([key], .delivered)
+        }
+        return entry.report
+    }
+
+    // MARK: - Session start
+
+    /// The context a session of the pane `agentID` starting for `reason` on `session` gets: the projects of its
+    /// workspace of a folder of several repositories, the Always rules of its project's flow, and, resumed, cleared or
+    /// compacted, the reports of the workspaces it created that it has not had yet, which count as given.
+    ///
+    /// - Returns: `nil` when there is nothing to add.
+    func sessionStartContext(
+        ofAgent agentID: String,
+        agent: AgentKind,
+        session: String,
+        reason: SessionStartReason?
+    ) async -> String? {
+        guard let place = places.workspace(of: agentID) else { return nil }
+        let project = URL(filePath: place.project, directoryHint: .isDirectory)
+        let group = await groupContext(of: place)
+        let rules = workWaits.rules[EditScopeFacts.key(project)]?[agent]
+        var reports: String?
+        if let reason, reason.agentGoesOn {
+            let keys = work.pending(for: agentID, among: openTurns, startingOn: session)
+            work.mark(keys, .delivered)
+            reports = work.message(keys)
+        }
+        let parts = [group, rules, reports].compactMap(\.self)
+        return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
+    }
+
+    /// The projects of the workspace of a folder of several repositories `place` is, `nil` for any other place.
+    private func groupContext(of place: AgentWorkspace) async -> String? {
+        let folder = EditScopeFacts.key(URL(filePath: place.folder, directoryHint: .isDirectory))
+        let groups = await editScopes.groups()
+        guard let group = groups.first(where: { EditScopeFacts.key($0.folder) == folder }) else { return nil }
+        let names = await editScopes.names(of: group.root)
+        let title = names.first { EditScopeFacts.key(URL(filePath: $0.key)) == folder }?.value ?? group.name
+        let leftOut = NestedRepositories.firstLevel(in: group.root)
+            .filter { group.member(of: $0) == nil }
+            .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        return group.sessionContext(title: title, leftOut: leftOut)
+    }
+}
+
+extension AsyncStream where Element: Sendable {
+    /// A stream of `element` alone.
+    fileprivate static func one(_ element: Element) -> AsyncStream<Element> {
+        let (stream, continuation) = makeStream(of: Element.self)
+        continuation.yield(element)
+        continuation.finish()
+        return stream
+    }
+}

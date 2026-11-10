@@ -495,9 +495,4 @@ nonisolated extension AgentStatus {
     package var closingInterrupts: Bool {
         isBusy && !waitsOnlyForWorkspaces
     }
-
-    /// True for the red states: error, exited, not found.
-    package var isFailure: Bool {
-        rollupRank == AgentStatus.error.rollupRank
-    }
 }

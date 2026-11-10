@@ -34,6 +34,11 @@ final class AgentPlaces: Sendable {
         placements.withLock { $0[agentID] != nil }
     }
 
+    /// The workspace of each pane placed in one, by pane.
+    func all() -> [String: AgentWorkspace] {
+        placements.withLock { $0.compactMapValues(\.self) }
+    }
+
     /// The workspace of the pane `agentID`, `nil` for one placed in none or not placed.
     func workspace(of agentID: String) -> AgentWorkspace? {
         placements.withLock { $0[agentID] ?? nil }

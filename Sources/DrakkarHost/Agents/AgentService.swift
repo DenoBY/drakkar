@@ -12,6 +12,23 @@ struct ToldTurnFact: Sendable {
     var queued: @Sendable () -> Void
 }
 
+/// What a client told of the workspaces its agents created, or of where their panes are, for the engine's count of
+/// the workspaces that hold their agent (``WorkspaceWork``).
+struct ToldWork: Sendable {
+    enum Change: Sendable {
+        /// The setup of the workspace at a folder, `nil` once it is over.
+        case setup(workspace: String, ChildSetupState?)
+        /// A pane was placed in another workspace.
+        case placed
+        /// The Always rules of a project's flow for a session of an agent starting there, `nil` for none.
+        case rules(project: String, agent: AgentKind, String?)
+    }
+
+    var change: Change
+    /// Called once the engine queued it after the hooks read before it.
+    var queued: @Sendable () -> Void
+}
+
 /// The `agent.*` group: the agents a client starts in terminals of the host's machine, the workspace of each agent
 /// pane (``AgentPlaces``) and what the client learns of their turns.
 struct AgentService: CallService {
@@ -21,6 +38,7 @@ struct AgentService: CallService {
     let forgotten: AsyncStream<String>.Continuation
     /// Told each fact about the turn of a pane's agent: its start, and what the client tells with `agent.turn`.
     let turns: AsyncStream<ToldTurnFact>.Continuation
+    let work: AsyncStream<ToldWork>.Continuation
 
     var group: String { "agent" }
 
@@ -37,6 +55,15 @@ struct AgentService: CallService {
             return .value(try await terminals.open(params.terminal))
         case RPCMethod.agentPlace.name:
             places.place(try call.params(AgentPlacement.self))
+            await queue(.placed)
+            return .value(Empty())
+        case RPCMethod.agentChildSetup.name:
+            let params = try call.params(AgentChildSetupParams.self)
+            await queue(.setup(workspace: params.workspace, params.setup))
+            return .value(Empty())
+        case RPCMethod.agentFlowRules.name:
+            let params = try call.params(AgentFlowRulesParams.self)
+            await queue(.rules(project: params.project, agent: params.agent, params.rules))
             return .value(Empty())
         case RPCMethod.agentForget.name:
             let agentID = try call.params(AgentForgetParams.self).agentID
@@ -53,6 +80,12 @@ struct AgentService: CallService {
 
     /// Hands `told` to the engine and waits until it is queued after the hooks read so far: the answer, and so the
     /// agent's program, comes after it.
+    private func queue(_ change: ToldWork.Change) async {
+        await withCheckedContinuation { (queued: CheckedContinuation<Void, Never>) in
+            if case .terminated = work.yield(ToldWork(change: change) { queued.resume() }) { queued.resume() }
+        }
+    }
+
     private func queue(_ told: AgentTurnParams, of agent: AgentKind?, _ call: HostCall) async {
         await withCheckedContinuation { (queued: CheckedContinuation<Void, Never>) in
             let fact = ToldTurnFact(told: told, agent: agent, origin: call.origin) { queued.resume() }

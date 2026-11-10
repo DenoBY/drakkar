@@ -159,7 +159,7 @@ package struct AgentTurn: Sendable, Hashable {
             isRetired = true
         case .shellLeft:
             leaveShell()
-        case .children, .reportWaitOpened, .reportWaitEnded, .reportWakeClosed, .reportsSent, .reportWakeLapsed:
+        case _ where fact.isOfHold:
             takeHold(fact, now: now)
         default:
             takeFound(fact, now: now)

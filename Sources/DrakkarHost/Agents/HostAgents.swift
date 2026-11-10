@@ -18,6 +18,8 @@ package struct HookRequest: Sendable {
         /// An agent's copy its `worktree-create` hook made, for the files of its workspace (``AgentCopyPost``): no
         /// hook of the agent, nothing ``HostAgents`` reads.
         case copy = "/copy"
+        /// The wait of an agent's end of turn for reports of the workspaces it created: no hook of the agent either.
+        case reports = "/reports"
     }
 
     package var route: Route
@@ -111,6 +113,8 @@ protocol AgentHookReader: Sendable {
     static func usage(fromStatusLine body: [UInt8]) throws -> AgentUsage
     /// The agent's output to a hook that refuses its file edit for `reason`, addressed to the agent.
     static func editRefusal(_ reason: String) -> [UInt8]
+    /// The agent's output to the hook of a starting session or subagent that adds `context` at `moment`.
+    static func contextOutput(_ context: String, at moment: AgentContextMoment) -> [UInt8]
     /// How soon the agent follows up its own events.
     static var timings: AgentTimings { get }
     /// The event a parsed hook tells, `nil` for one Drakkar does not follow or another reader parsed.
@@ -165,6 +169,11 @@ struct HostAgents {
         readerTypes[readerKind(of: agent)]?.editRefusal(reason) ?? []
     }
 
+    /// The output of `agent` to the hook of a starting session or subagent that adds `context` at `moment`.
+    static func contextOutput(_ context: String, at moment: AgentContextMoment, of agent: AgentKind) -> [UInt8] {
+        readerTypes[readerKind(of: agent)]?.contextOutput(context, at: moment) ?? []
+    }
+
     /// How soon `agent` follows up its own events.
     static func timings(of agent: AgentKind) -> AgentTimings {
         // Every kind has a reader, the default agent's at least.
@@ -185,7 +194,7 @@ struct HostAgents {
             return (try? reader.parse(hook: request.body, agentID: request.agentID)).map { .hook($0, agent: kind) }
         case .statusLine:
             return (try? reader.usage(fromStatusLine: request.body)).map { .statusLine($0, agent: kind) }
-        case .copy:
+        case .copy, .reports:
             return nil
         }
     }

@@ -34,7 +34,7 @@ struct EditScopeFacts: Sendable {
     var creating: [URL] = []
 
     /// One copy of a project: a workspace, an agent's copy or an external worktree.
-    private struct Copy {
+    struct Copy {
         var path: URL
         var kind: WorktreeKind
         var branch: String?
@@ -90,7 +90,7 @@ struct EditScopeFacts: Sendable {
             group.member(of: group.root) == nil ? SharedRoot(root: group.root, projects: projects) : nil
         }
         return AgentEditScope(
-            name: workspace.map(toolName(of:)) ?? folder.lastPathComponent,
+            name: workspace.map { Self.toolName(of: $0, names: names) } ?? folder.lastPathComponent,
             folders: folders,
             extraFolders: extra,
             readOnly: main + leftOut + others,
@@ -134,11 +134,11 @@ struct EditScopeFacts: Sendable {
         var copies = Copies()
         for entry in entries where entry.kind == .workspace || entry.kind == .legacyWorkspace {
             guard !isBeingCreated(entry.worktree.path) else { continue }
-            copies.workspaces.append(copy(of: entry))
+            copies.workspaces.append(Self.copy(of: entry))
         }
         let mainKeys = Set([projectKey] + (inventory.entries.first.map { [Self.key($0.worktree.path)] } ?? []))
         for entry in entries where entry.kind != .workspace && entry.kind != .legacyWorkspace {
-            var copy = copy(of: entry)
+            var copy = Self.copy(of: entry)
             if case .agent = entry.kind {
                 copy.owner = owner(of: entry, in: inventory, mainKeys: mainKeys, workspaces: copies.workspaces)
                 copies.agents.append(copy)
@@ -149,7 +149,7 @@ struct EditScopeFacts: Sendable {
         return copies
     }
 
-    private func copy(of entry: ClassifiedWorktree) -> Copy {
+    static func copy(of entry: ClassifiedWorktree) -> Copy {
         Copy(
             path: entry.worktree.path,
             kind: entry.kind,
@@ -239,8 +239,8 @@ struct EditScopeFacts: Sendable {
     }
 
     /// The name Drakkar's tools give `copy`: `main` for the main checkout; else the name the sidebar shows, the one
-    /// the user gave it, or the branch without its type such as `login-form`, or its folder's.
-    private func toolName(of copy: Copy) -> String {
+    /// the user gave it in `names` (by path), or the branch without its type such as `login-form`, or its folder's.
+    static func toolName(of copy: Copy, names: [String: String]) -> String {
         if copy.kind == .main { return Self.mainToolName }
         if copy.isWorkspace, let name = names.first(where: { Self.key(URL(filePath: $0.key)) == Self.key(copy.path) }) {
             return name.value

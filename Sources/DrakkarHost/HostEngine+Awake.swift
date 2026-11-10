@@ -26,7 +26,9 @@ extension HostEngine {
     package func agentGone(_ key: String) {
         awake.work.forget(agent: key)
         turns.forget(key)
+        endReportWait(of: key)
         settleAwake()
+        scheduleCount()
     }
 
     /// Turns the user's setting on or off: keep the machine awake while its agents and automations work.

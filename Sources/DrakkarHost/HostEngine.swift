@@ -45,15 +45,15 @@ package actor HostEngine {
     /// The agents of the machine as their hooks tell, for the `agents` topic.
     private var agents = HostAgents()
     /// The workspace of each agent pane, as the clients placed it.
-    private nonisolated let places: AgentPlaces
+    nonisolated let places: AgentPlaces
     /// Reads the agents' hooks in the order their listener queued them.
-    private nonisolated let hookOrder = HookOrder()
+    nonisolated let hookOrder = HookOrder()
     /// Gives the agents' copies the files of their workspaces.
     private nonisolated let agentCopies: AgentCopyFiller
     /// The projects' lists of workspaces, which the engine follows for the clients that listed them.
-    private nonisolated let lists: WorkspaceLists
+    nonisolated let lists: WorkspaceLists
     /// Where each agent may edit files.
-    private nonisolated let editScopes: EditScopes
+    nonisolated let editScopes: EditScopes
     /// The folders an agent writes in its normal work, writable from any workspace: Claude Code's and the temporary.
     private nonisolated let alwaysWritable: [URL]
     /// The journal of notices for clients that were away (`notices.*`).
@@ -66,6 +66,9 @@ package actor HostEngine {
     var turns = AgentTurns()
     /// The waits and checks under way for the agents' turns.
     var turnWaits = AgentTurnWaits()
+    /// The work of the workspaces the machine's agents created: what holds each agent, and their reports.
+    var work = WorkspaceWork()
+    var workWaits = WorkspaceWorkWaits()
     /// How long the engine waits, and how often it checks, for the agents' turns.
     let turnTimings: AgentTurnTimings
     /// Tells which background shells of an agent serve, `nil` on a machine that cannot.
@@ -200,12 +203,19 @@ package actor HostEngine {
         )
         liveSessionUpdates = liveSessions ?? { sessions.liveSessionUpdates() }
         let (toldTurns, turnTold) = AsyncStream.makeStream(of: ToldTurnFact.self)
+        let (toldWork, workTold) = AsyncStream.makeStream(of: ToldWork.self)
         var services: [any CallService] = [
             GitService(git: git),
             FilesService(files: files, watcher: platform.watcher, watches: Watches()),
             SearchService(files: files),
             TerminalService(terminals: platform.terminals, attachments: Attachments(), places: places),
-            AgentService(terminals: platform.terminals, places: places, forgotten: forgotten, turns: turnTold),
+            AgentService(
+                terminals: platform.terminals,
+                places: places,
+                forgotten: forgotten,
+                turns: turnTold,
+                work: workTold
+            ),
             ReviewService(
                 rollbacker: BlockRollbacker(git: git, files: files),
                 notes: ReviewNotesService(
@@ -272,6 +282,15 @@ package actor HostEngine {
                     continue
                 }
                 queueTold(told)
+            }
+        }
+        Task { [weak self] in
+            for await told in toldWork {
+                guard let self else {
+                    told.queued()
+                    continue
+                }
+                queueWork(told)
             }
         }
     }
@@ -658,11 +677,15 @@ package actor HostEngine {
     package nonisolated func queueHook(_ request: HookRequest, copyDeadline: Duration = AgentCopyPost.deadline)
         -> HookOrder.Pending<HookAnswer>
     {
-        guard request.route == .copy else {
+        switch request.route {
+        case .copy:
+            return .now { await self.copy(request, within: copyDeadline) }
+        case .reports:
+            return .now { await self.reportsAnswer(to: request) }
+        case .hook, .statusLine:
             let read = queueRead(request)
             return .now { await read.value(or: HookReceipt(answer: .empty)).answer }
         }
-        return .now { await self.copy(request, within: copyDeadline) }
     }
 
     /// Queues a request as ``queueHook(_:copyDeadline:)`` does and waits for its answer.
@@ -759,7 +782,24 @@ package actor HostEngine {
         guard let input = HostAgents.parse(request) else { return HookReceipt(answer: .badRequest) }
         var receipt = await read(input, of: request)
         receipt.edit = input.edit
+        if let context = await startContext(of: receipt, request) { receipt.answer = .json(context) }
         return receipt
+    }
+
+    /// The agent's output that adds context to the session that the hook just read starts, in its turn: what it missed
+    /// counts as given then (``sessionStartContext(ofAgent:agent:session:reason:)``); `nil` for any other hook.
+    private func startContext(of receipt: HookReceipt, _ request: HookRequest) async -> [UInt8]? {
+        guard receipt.reply == .context, let agentID = request.agentID,
+            let event = receipt.events.first(where: { $0.contextMoment == .sessionStart }),
+            case .sessionStarted(let reason, _) = event.kind,
+            let context = await sessionStartContext(
+                ofAgent: agentID,
+                agent: request.agent,
+                session: event.sessionID,
+                reason: reason
+            )
+        else { return nil }
+        return HostAgents.contextOutput(context, at: .sessionStart, of: request.agent)
     }
 
     /// The receipt of a read hook with its answer: the agent's refusal of a file edit outside the scope of the pane's
@@ -824,7 +864,7 @@ package actor HostEngine {
             placed.workspace = record.agentID.flatMap(places.workspace(of:))
             // The turn the engine follows knows what the last event does not: a wake that lapsed, a deadline.
             if let turn = record.agentID.flatMap({ turns[$0]?.turn }), turn.sessionID == record.sessionID {
-                placed.status = turn.status
+                placed.status = turn.status.holding(workspaces: turn.hold.wakesForReports ? turn.hold.workspaces : 0)
             }
             return placed
         }
@@ -838,6 +878,8 @@ package actor HostEngine {
 
     /// Tells the subscribers of `workspaces` that a workspace of a project came, changed or went.
     private func publish(_ news: WorkspaceLists.News) {
+        // A workspace that came or went may be a child that holds its agent.
+        scheduleCount()
         guard let payload = try? JSONValue(encoding: news.event) else { return }
         publish(
             .workspaces,

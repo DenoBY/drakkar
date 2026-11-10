@@ -63,8 +63,12 @@ extension HostEngine {
 
     /// Applies an agent's event to its pane's turn and starts the waits it calls for.
     func followTurn(of event: AgentEvent) {
-        guard let agentID = event.paneID, let change = turns.read(event, now: turnTimings.now()) else { return }
+        guard let agentID = event.paneID else { return }
+        // Its turn goes on or another starts: the next end of turn waits for reports again.
+        if event.subagentID == nil, event.isPrompt { endReportWait(of: agentID) }
+        guard let change = turns.read(event, now: turnTimings.now()) else { return }
         startWaits(of: agentID, change, startsSession: event.startsSession)
+        scheduleCount()
     }
 
     /// Takes a fact a client told about a pane's turn.
@@ -82,20 +86,25 @@ extension HostEngine {
     ///   - origin: The connection of the client that told it, `nil` for one the engine found.
     ///   - tellsUnchanged: Tells the fact though it changed nothing, as the registry's first word of the agent's
     ///     process, which a client keeps for its own.
+    /// - Returns: True when the fact changed the turn.
+    @discardableResult
     func take(
         _ fact: AgentTurnFact,
         of agentID: String,
         kind: AgentKind? = nil,
         origin: String?,
         tellsUnchanged: Bool = false
-    ) {
+    ) -> Bool {
         let change = turns.take(fact, of: agentID, kind: kind, now: turnTimings.now())
-        guard change != nil || tellsUnchanged else { return }
+        guard change != nil || tellsUnchanged else { return false }
         let notice = AgentNotice.turn(agentID: agentID, fact, origin: origin)
         if let payload = try? JSONValue(encoding: notice) {
             publish(.agents, key: agentID, kind: RPCMethod.agentTurn.name, payload: payload)
         }
-        if let change { startWaits(of: agentID, change, startsSession: false) }
+        guard let change else { return false }
+        startWaits(of: agentID, change, startsSession: false)
+        scheduleCount()
+        return true
     }
 
     /// Starts what a change of the turn of the pane `agentID` calls for: the wait for its wake, for the prompt it was
@@ -117,7 +126,7 @@ extension HostEngine {
         probeShells(of: agentID)
     }
 
-    private func wakeGrace(of kind: AgentKind) -> Duration {
+    func wakeGrace(of kind: AgentKind) -> Duration {
         turnTimings.wakeGrace ?? HostAgents.timings(of: kind).wakeGrace
     }
 

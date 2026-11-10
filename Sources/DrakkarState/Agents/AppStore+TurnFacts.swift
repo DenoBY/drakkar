@@ -13,7 +13,8 @@ extension AppStore {
     /// The fact comes after the events the host read before it, as the pane took them; one that a later event
     /// outran changes nothing.
     func take(_ fact: AgentTurnFact, ofAgent agentID: String) {
-        guard let agent = runningAgent(agentID) else { return }
+        // The window counts the workspaces that hold its agents, and answers their waits for reports, itself.
+        guard !fact.isOfHold, let agent = runningAgent(agentID) else { return }
         let pane = agent.pane
         let before = pane.displayStatus
         let wasWaiting = pane.status.isWaiting

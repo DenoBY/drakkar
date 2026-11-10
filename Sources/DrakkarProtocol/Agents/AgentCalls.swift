@@ -56,6 +56,43 @@ package struct AgentTurnParams: Codable, Hashable, Sendable {
     }
 }
 
+/// How far a workspace an agent created is from its agent's start, as the window that prepares it knows: it holds that
+/// agent meanwhile, and a failed setup is its report.
+package enum ChildSetupState: Codable, Hashable, Sendable {
+    /// Being created, its setup runs or waits for "Run this setup?".
+    case preparing
+    /// Its setup failed with `output`, the end of what it printed: its agent never runs.
+    case failed(output: String)
+}
+
+/// The params of `agent.childSetup`: the setup of the workspace at `workspace`, `nil` once it is over and its agent
+/// starts, or it was never to run.
+package struct AgentChildSetupParams: Codable, Hashable, Sendable {
+    /// The workspace's folder.
+    package var workspace: String
+    package var setup: ChildSetupState?
+
+    package init(workspace: String, setup: ChildSetupState?) {
+        self.workspace = workspace
+        self.setup = setup
+    }
+}
+
+/// The params of `agent.flowRules`: the Always rules of a project's flow, as the context a session of `agent` gets
+/// when it starts there; `nil` for none.
+package struct AgentFlowRulesParams: Codable, Hashable, Sendable {
+    /// The project's main checkout.
+    package var project: String
+    package var agent: AgentKind
+    package var rules: String?
+
+    package init(project: String, agent: AgentKind, rules: String?) {
+        self.project = project
+        self.agent = agent
+        self.rules = rules
+    }
+}
+
 /// The params of `agent.start`: an agent's program as its adapter launches it, which the host runs in a terminal of
 /// its own machine.
 package struct AgentStartParams: Codable, Hashable, Sendable {
@@ -134,4 +171,16 @@ extension RPCMethod where Params == AgentTurnParams, Result == Empty {
     /// Tells the host a fact about the turn of a pane's agent that the client learned, such as the exit of its process
     /// or the deletion of its workspace: the host's turn of the agent takes it after the events read before it.
     package static var agentTurn: Self { Self("agent.turn", changesState: false) }
+}
+
+extension RPCMethod where Params == AgentChildSetupParams, Result == Empty {
+    /// Tells the host how far a workspace an agent created is from its agent's start while the window prepares it, in
+    /// order with the agents' starts: the host counts it as holding that agent, and makes a failed setup its report.
+    package static var agentChildSetup: Self { Self("agent.childSetup", changesState: false) }
+}
+
+extension RPCMethod where Params == AgentFlowRulesParams, Result == Empty {
+    /// Tells the host the Always rules of a project's flow, which the context of a session starting there carries: the
+    /// client keeps the flows, and tells them again as they change.
+    package static var agentFlowRules: Self { Self("agent.flowRules", changesState: false) }
 }

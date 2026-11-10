@@ -47,6 +47,22 @@ final class EditScopes: Sendable {
         }
     }
 
+    /// Whether a creation is still making the workspace at `folder`.
+    func isCreating(_ folder: URL) -> Bool {
+        let key = EditScopeFacts.key(folder)
+        return creating.withLock { $0.keys.contains { EditScopeFacts.key($0) == key } }
+    }
+
+    /// The names the user gave the workspaces of `project`, by path.
+    func names(of project: URL) async -> [String: String] {
+        await preferences.entry(for: project).workspaceNames
+    }
+
+    /// The groups of workspaces of several repositories the host keeps.
+    func groups() async -> [WorkspaceGroup] {
+        await groups.load()
+    }
+
     /// The scope of an agent placed in `workspace`; `nil` for the main checkout's agent, which edits anywhere.
     func scope(of workspace: AgentWorkspace) async -> AgentEditScope? {
         let project = URL(filePath: workspace.project, directoryHint: .isDirectory)

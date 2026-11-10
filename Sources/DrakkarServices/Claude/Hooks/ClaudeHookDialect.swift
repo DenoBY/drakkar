@@ -13,24 +13,7 @@ package struct ClaudeHookDialect: AgentHookDialect {
     /// The JSON output of a `SessionStart` or `SubagentStart` command hook that adds `context` before the
     /// first prompt.
     package func contextOutput(_ context: String, at moment: AgentContextMoment) -> Data {
-        let name =
-            switch moment {
-            case .sessionStart: "SessionStart"
-            case .subagentStart: "SubagentStart"
-            }
-        let output = SessionStartOutput(hookSpecificOutput: .init(hookEventName: name, additionalContext: context))
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        // Only strings: encoding cannot fail.
-        return (try? encoder.encode(output)) ?? Data()
+        ClaudeContextOutput.json(context, at: moment)
     }
 
-    private struct SessionStartOutput: Encodable {
-        struct Specific: Encodable {
-            let hookEventName: String
-            let additionalContext: String
-        }
-
-        let hookSpecificOutput: Specific
-    }
 }
