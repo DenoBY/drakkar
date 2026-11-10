@@ -10,8 +10,9 @@ import os
 ///
 /// States (`DRAKKAR_HARNESS=app`): machines-welcome, -welcome-none (no server yet), -welcome-filter (dev-1's
 /// projects); machines-connect-<pick, empty, connecting, hostkey, code, nokey, nokey-shown, nokey-password,
-/// nokey-added, unreachable, notlinux>; machines-setup-<req, req-block, req-password, req-running, req-fixed,
-/// req-failed, install, signin, signin-signed, signin-token, git, project, done>; settings-machines-<dev, home,
+/// nokey-wrong, nokey-missing, nokey-added, unreachable, notlinux>; machines-setup-<req, req-block, req-password,
+/// req-running, req-fixed, req-failed, install, signin, signin-signed, signin-token, signin-failed, git, project,
+/// done>; settings-machines-<dev, home,
 /// dev2, dev3, mac, empty, remove>. `DRAKKAR_HARNESS=window` with nw-machines, -menu, -dev, -only: New
 /// workspace of a project on this Mac and dev-1.
 @MainActor
@@ -169,6 +170,10 @@ enum MachinesHarnessFixture {
         switch stage {
         case "nokey-shown": model.toggleCommands()
         case "nokey-password": model.confirm()
+        case "nokey-wrong":
+            model.confirm()
+            model.keyNotAdded("Permission denied: deploy@dev-4.example.net did not take the password.")
+        case "nokey-missing": model.lacksPublicKey()
         case "nokey-added": model.keyAdded()
         default: break
         }
@@ -299,6 +304,9 @@ enum MachinesHarnessFixture {
                 model.signedIn = ClaudeSignedIn(account: "deno@example.com", method: .account)
             }
             if step == "signin-token" { model.method = .token }
+            if step == "signin-failed" {
+                model.signInFailed("OAuth error: Invalid code. Please make sure the full code was copied.")
+            }
             return
         }
         model.signedIn(ClaudeSignedIn(account: "deno@example.com", method: .account))
