@@ -49,7 +49,7 @@ package final class FlowsStore {
     @ObservationIgnored private let plugins: (any FlowPlugins)?
     @ObservationIgnored let imports: (any FlowPluginImports)?
     @ObservationIgnored private var listening: Task<Void, Never>?
-    @ObservationIgnored private var syncing: Task<Void, Never>?
+    @ObservationIgnored var syncing: Task<Void, Never>?
     @ObservationIgnored private var needsSync = false
     /// Projects asked about this run that may be neither open nor on Welcome, by normalized path.
     @ObservationIgnored private var askedRoots: [String: URL] = [:]
@@ -403,11 +403,9 @@ package final class FlowsStore {
     ///
     /// - Returns: `nil` without flows, or when the folder could not be written.
     func preparePluginFolder(forProject root: URL) async -> URL? {
-        guard let plugins else {
-            // The session's start reads its Always rules from this Mac's host's copy of the flows.
-            await syncing?.value
-            return nil
-        }
+        // The session's start reads its Always rules from this Mac's host's copy of the flows.
+        await sentToThisMac()
+        guard let plugins else { return nil }
         let key = PathKey.normalized(root)
         let folder = plugins.projectFolder(forProject: Self.folderURL(key))
         // Every change of flows or of the mapping starts a sync, so with none running a linked

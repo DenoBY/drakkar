@@ -106,5 +106,15 @@ struct FlowsCopyTests {
         let decoded = try JSONDecoder().decode(FlowsCopy.self, from: JSONEncoder().encode(copy))
         #expect(decoded == copy)
         #expect(decoded.version == copy.version)
+        // As an event's payload, whose numbers are doubles: a time limit stays what it was.
+        var limited = copy
+        limited.flows[0].lines.append(
+            FlowLine(
+                id: "slow",
+                title: "Slow",
+                kind: .messageCommand(FlowCommand(command: "x", timeLimit: .seconds(3599)))
+            )
+        )
+        #expect(try JSONValue(encoding: limited).decode(FlowsCopy.self) == limited)
     }
 }

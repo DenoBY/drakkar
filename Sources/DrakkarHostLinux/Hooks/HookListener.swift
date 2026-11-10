@@ -58,7 +58,7 @@ package struct HookEndpoint: Codable, Hashable, Sendable {
 /// with the token go to the engine (`HostEngine.receiveHook`); a request without the token gets 403, any other route
 /// 404 (MCP is not served on a server yet). Any local process can connect, so a connection is closed after
 /// ``idleTimeout`` without a byte while its request is read, at most ``connectionLimit`` are open at once besides
-/// ``reportWaitLimit`` waits for reports (more get 503), headers are limited to ``headerLimit`` bytes and a body to
+/// ``reportWaitLimit`` waits for reports and ``flowCheckLimit`` flow checks (more of either get 503), headers are limited to ``headerLimit`` bytes and a body to
 /// ``bodyLimit``. An answer that counts only once written, such as reports, is settled by its write; a wait for
 /// reports or a flow check whose connection closes first ends.
 package final class HookListener: Sendable {
@@ -68,6 +68,9 @@ package final class HookListener: Sendable {
     static let connectionLimit = 64
     /// The waits for reports open at once, which last hours: as many as on the Mac, apart from the hooks.
     static let reportWaitLimit = 64
+    /// The flow checks answered at once, which last up to their lines' budgets: as many as on the Mac, apart from the
+    /// hooks, so busy checks never take the room of status hooks.
+    static let flowCheckLimit = 16
     /// The bytes of a request's headers.
     static let headerLimit = 16 * 1024
     /// The bytes of a request's body: a hook of a tool that writes a file carries the whole file, as on the Mac.
@@ -153,13 +156,16 @@ package final class HookListener: Sendable {
     ) async throws -> any Channel {
         let open = OpenConnections()
         let reportWaits = OpenConnections()
+        let flowChecks = OpenConnections()
         let limits = decoderLimits
         return try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
             // The port a daemon just let go may still have connections in TIME_WAIT.
             .serverChannelOption(.socketOption(.so_reuseaddr), value: 1)
             .childChannelInitializer { channel in
                 // Room for every wait for reports, so that hooks always have their own.
-                guard open.admit(within: connectionLimit + reportWaitLimit) else { return channel.close() }
+                guard open.admit(within: connectionLimit + reportWaitLimit + flowCheckLimit) else {
+                    return channel.close()
+                }
                 channel.closeFuture.whenComplete { _ in open.release() }
                 return channel.eventLoop.makeCompletedFuture {
                     let operations = channel.pipeline.syncOperations
@@ -167,7 +173,9 @@ package final class HookListener: Sendable {
                     try operations.addHandler(HTTPResponseEncoder())
                     try operations.addHandler(ByteToMessageHandler(HTTPRequestDecoder(limitConfiguration: limits)))
                     try operations.addHandler(HTTPServerProtocolErrorHandler())
-                    try operations.addHandler(HookRequests(token: token, serve: serve, reportWaits: reportWaits))
+                    try operations.addHandler(
+                        HookRequests(token: token, serve: serve, reportWaits: reportWaits, flowChecks: flowChecks)
+                    )
                 }
             }
             .bind(host: "127.0.0.1", port: port)
@@ -208,6 +216,10 @@ private final class HookRequests: ChannelInboundHandler {
     private let reportWaits: OpenConnections
     /// True while this connection holds one of them.
     private var holdsReportWait = false
+    /// The flow checks answered on all connections.
+    private let flowChecks: OpenConnections
+    /// True while this connection holds one of them.
+    private var holdsFlowCheck = false
     /// The wait for the engine's answer to a request for reports or a flow check, which a closed connection cancels.
     private var answerTask: Task<Void, Never>?
     /// What the request in progress gets: a status of its own, or the engine's answer to it.
@@ -224,11 +236,13 @@ private final class HookRequests: ChannelInboundHandler {
     init(
         token: String,
         serve: @escaping @Sendable (HookRequest) -> HookOrder.Pending<HookAnswer>,
-        reportWaits: OpenConnections
+        reportWaits: OpenConnections,
+        flowChecks: OpenConnections
     ) {
         self.token = token
         self.serve = serve
         self.reportWaits = reportWaits
+        self.flowChecks = flowChecks
     }
 
     func channelInactive(context: ChannelHandlerContext) {
@@ -238,6 +252,10 @@ private final class HookRequests: ChannelInboundHandler {
         if holdsReportWait {
             holdsReportWait = false
             reportWaits.release()
+        }
+        if holdsFlowCheck {
+            holdsFlowCheck = false
+            flowChecks.release()
         }
         context.fireChannelInactive()
     }
@@ -278,8 +296,8 @@ private final class HookRequests: ChannelInboundHandler {
         }
     }
 
-    /// What a request with `head` gets: a status of its own for a wrong token or route, or one wait for reports too
-    /// many, else the engine's answer.
+    /// What a request with `head` gets: a status of its own for a wrong token or route, or one wait for reports or flow
+    /// check too many, else the engine's answer.
     private func outcome(of head: HTTPRequestHead) -> Outcome {
         let sent = head.headers.first(name: Self.tokenHeader)
         guard sent.map({ Self.constantTimeEqual($0, token) }) == true else { return .status(.forbidden) }
@@ -288,6 +306,10 @@ private final class HookRequests: ChannelInboundHandler {
         if route == .reports, !holdsReportWait {
             guard reportWaits.admit(within: HookListener.reportWaitLimit) else { return .status(.serviceUnavailable) }
             holdsReportWait = true
+        }
+        if route == .flow, !holdsFlowCheck {
+            guard flowChecks.admit(within: HookListener.flowCheckLimit) else { return .status(.serviceUnavailable) }
+            holdsFlowCheck = true
         }
         let agentID = head.headers.first(name: Self.agentHeader).flatMap { $0.isEmpty ? nil : $0 }
         // Written as is by the hooks: a header of no known agent is the default agent's, as on the Mac.

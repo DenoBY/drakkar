@@ -9,19 +9,26 @@ import os
 // by it, a line that runs something waits for the user's Allow, and the notice offers Allow and Undo as for an agent
 // of this Mac. What the flow tools refuse an agent, the Mac refuses a proposal too.
 extension FlowsStore {
-    /// Applies the proposals of `host` that the store has not taken yet, then tells the host they are taken.
+    /// Applies the proposals of `host` that the store has not taken yet, then tells the host they are taken; one taken
+    /// before that the host tells again is told taken again.
     func take(_ proposals: [FlowProposal], from host: FlowsHost) async {
-        guard let client = hosts[host]?.client else { return }
-        var taken: [UUID] = []
-        for proposal in proposals where takenProposals.insert(proposal.id).inserted {
-            await apply(proposal, from: host)
-            taken.append(proposal.id)
+        for proposal in proposals {
+            if takenProposals.insert(proposal.id).inserted { await apply(proposal, from: host) }
+            hosts[host]?.untold.insert(proposal.id)
         }
-        guard !taken.isEmpty else { return }
+        await tellTaken(to: host)
+    }
+
+    /// Tells `host` of the proposals the store took that it was not told of; those it does not take are told again
+    /// when it connects again: a later run of the app would apply them twice, such as a flow it creates.
+    func tellTaken(to host: FlowsHost) async {
+        guard let followed = hosts[host], !followed.untold.isEmpty else { return }
+        let ids = followed.untold
         do {
-            try await HostFlows(client: client).take(taken)
+            try await HostFlows(client: followed.client).take(ids.sorted { $0.uuidString < $1.uuidString })
+            // Re-check after await: the host may have been replaced meanwhile.
+            if hosts[host]?.client === followed.client { hosts[host]?.untold.subtract(ids) }
         } catch {
-            // The host keeps them: a later run of the app would apply them again, which changes nothing it has.
             Self.proposalLog.error("Proposals not taken on their host: \(String(describing: error), privacy: .public)")
         }
     }
@@ -42,12 +49,13 @@ extension FlowsStore {
         }
     }
 
-    private func saveLine(_ line: FlowLine, in slug: String, _ proposal: FlowProposal, from host: FlowsHost)
+    private func saveLine(_ proposed: FlowLine, in slug: String, _ proposal: FlowProposal, from host: FlowsHost)
         async throws(FlowProposalRefusal)
     {
         let agent = proposal.agent
+        let line = try Self.read(proposed, reserved: reservedNames)
         let existing = try flow(named: slug).line(line.id)
-        try Self.check(line, replacing: existing, reserved: reservedNames)
+        try Self.check(line, replacing: existing)
         guard line != existing else { return }
         try await perform { () throws(FlowStoreError) in
             try await saveLine(line, in: slug, approvedByUser: false, changedBy: .agent(agent))
@@ -136,15 +144,19 @@ extension FlowsStore {
         }
     }
 
-    /// Refuses a line the flow tools would not write: a plugin line, which only the user imports, and a line that
-    /// does not read back from its own file as it is, as a line written by hand would.
-    private static func check(_ line: FlowLine, replacing existing: FlowLine?, reserved: [String])
-        throws(FlowProposalRefusal)
-    {
+    /// Refuses a line the flow tools would not write: a plugin line, which only the user imports.
+    private static func check(_ line: FlowLine, replacing existing: FlowLine?) throws(FlowProposalRefusal) {
         if case .plugin = line.kind { throw FlowProposalRefusal("a plugin line") }
         if case .plugin = existing?.kind { throw FlowProposalRefusal("a plugin line") }
-        let read = try? FlowFile.parseLine(FlowFile.serialize(line), id: line.id, reserved: reserved)
-        guard read == line else { throw FlowProposalRefusal("a line that is not one of a flow's files") }
+    }
+
+    /// The line as its own file reads back, the checks of a line written by hand passed, as the flow tools write it.
+    private static func read(_ line: FlowLine, reserved: [String]) throws(FlowProposalRefusal) -> FlowLine {
+        do {
+            return try FlowFile.parseLine(FlowFile.serialize(line), id: line.id, reserved: reserved)
+        } catch {
+            throw FlowProposalRefusal("a line that is not one of a flow's files: \(error)")
+        }
     }
 
     /// Refuses a set the flow tools would not write: one turned on, which only the user does, and a new set with an

@@ -21,6 +21,8 @@ struct FollowedFlowsHost {
     let following: [Task<Void, Never>]
     /// The next sending after one the host refused, while it waits.
     var retry: Task<Void, Never>?
+    /// The proposals of the host's agents the store took that the host was not told of yet.
+    var untold: Set<UUID> = []
 }
 
 // Every host keeps a copy of the Mac's flows, which its checks, plugins and Always rules read with or without the Mac
@@ -43,6 +45,13 @@ extension FlowsStore {
     /// Stops following every host.
     func stopFollowingHosts() {
         for host in Array(hosts.keys) { stopFollowing(host) }
+    }
+
+    /// Waits until this Mac's host has the flows as they are now, as an agent's start does: its session's Always rules
+    /// and its checks come from them.
+    func sentToThisMac() async {
+        await syncing?.value
+        await hosts[.thisMac]?.sending?.value
     }
 
     /// Sends the flows to every host that does not have them, this Mac's first; waits for this Mac's host only.
@@ -76,6 +85,7 @@ extension FlowsStore {
                 // A host that connects again may have lost its copy, or kept one the flows changed after.
                 self?.hosts[host]?.sent = nil
                 _ = self?.send(to: host)
+                await self?.tellTaken(to: host)
             }
         }
         let proposals = Task { [weak self] in
@@ -117,8 +127,11 @@ extension FlowsStore {
             if hosts[host]?.client === client { hosts[host]?.sent = copy.version }
         } catch {
             Self.hostsLog.info("The flows did not reach a host: \(String(describing: error), privacy: .public)")
-            // An offline host gets the flows when it connects again; one that refused them, a moment later.
-            guard error != .offline, hosts[host]?.client === client, hosts[host]?.retry == nil else { return }
+            // An offline host, or one of another build, gets the flows when it connects again (``follow(_:client:)``);
+            // one that refused them, a moment later.
+            guard error != .offline, error != .versionMismatch, hosts[host]?.client === client,
+                hosts[host]?.retry == nil
+            else { return }
             hosts[host]?.retry = Task { [weak self] in
                 try? await Task.sleep(for: FlowsStore.retryDelay)
                 guard !Task.isCancelled else { return }
