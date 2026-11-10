@@ -29,8 +29,10 @@ struct WorkspaceWorkWaits {
     var reports: [String: ReportWait] = [:]
     /// The setup of each workspace a client prepares, by the key of its folder (`agent.childSetup`).
     var setups: [String: ChildSetupState] = [:]
-    /// The folders whose setup a client told, any: its agent's start is the client's from then on.
-    var toldSetups: Set<String> = []
+    /// When a client last told the setup of each folder, any: its agent's start is the client's from then on.
+    ///
+    /// What it told before a creation of the engine started making the folder is of a workspace there before.
+    var toldSetups: [String: ContinuousClock.Instant] = [:]
     /// The Always rules of each project's flow for a starting session of each agent, by the key of the project.
     var rules: [String: [AgentKind: String]] = [:]
     /// The last count of the workspaces that hold their agents.
@@ -89,7 +91,7 @@ extension HostEngine {
             let known =
                 workWaits.count.children.contains { $0.child.folder == folder }
                 || editScopes.creationsMade()[folder] != nil
-            if setup != nil || known { workWaits.toldSetups.insert(folder) }
+            if setup != nil || known { workWaits.toldSetups[folder] = .now }
         case .placed:
             break
         case .rules(let project, let agent, let rules):
@@ -98,6 +100,31 @@ extension HostEngine {
             return
         }
         scheduleCount()
+    }
+
+    /// Forgets what the clients told of the setup of the workspace at `folder`, which its project's list no longer has:
+    /// another made in its folder later starts afresh.
+    func forgetSetup(of folder: URL) {
+        forgetSetup(ofKey: EditScopeFacts.key(folder))
+    }
+
+    /// Forgets what the clients told of the setup of the workspace whose folder has the key `folder`.
+    private func forgetSetup(ofKey folder: String) {
+        workWaits.setups[folder] = nil
+        workWaits.toldSetups[folder] = nil
+    }
+
+    /// What the clients told of the setup of the folder whose key is `folder`, if anything; `nil` setup for ready.
+    ///
+    /// What they told before `creation` started making the folder counts as untold.
+    private func toldSetup(
+        of folder: String,
+        since creation: EditScopes.Creation?
+    ) -> (told: Bool, setup: ChildSetupState?) {
+        guard let at = workWaits.toldSetups[folder], creation.map({ at >= $0.startedAt }) ?? true else {
+            return (false, nil)
+        }
+        return (true, workWaits.setups[folder])
     }
 
     /// Queues one count of the workspaces that hold their agents after the hooks read before it, unless one is queued.
@@ -117,12 +144,6 @@ extension HostEngine {
     func countWork() async {
         workWaits.countQueued = false
         let children = await gatherChildren()
-        // A workspace gone lets go of what the clients told of its setup: another made in its folder starts afresh.
-        let present = Set(children.map(\.folder))
-        for gone in workWaits.count.children.map(\.child.folder) where !present.contains(gone) {
-            workWaits.setups[gone] = nil
-            workWaits.toldSetups.remove(gone)
-        }
         let open = openTurns
         let count = WorkspaceWork.count(children, turns: open)
         let failed = work.takeReports(of: count, turns: turns.entries.mapValues(\.turn), now: turnTimings.now())
@@ -195,7 +216,7 @@ extension HostEngine {
             listed.insert(folder)
             // A project of a workspace of several repositories counts with its workspace, not on its own.
             guard marker.createdBy == .agent, marker.groupID == nil else { continue }
-            let setup = workWaits.setups[folder]
+            let setup = toldSetup(of: folder, since: creations[folder]).setup
             var failure: String?
             if case .failed(let output) = setup { failure = output }
             children.append(
@@ -251,7 +272,7 @@ extension HostEngine {
         for (folder, creation) in creations where creation.isOver {
             let listed = entries.contains { EditScopeFacts.key($0.worktree.path) == folder && $0.marker != nil }
             let asker = WorkspaceWork.holder(pane: creation.pane, session: creation.session, among: openTurns)
-            if creation.createdBy == .agent, listed, asker != nil, !workWaits.toldSetups.contains(folder),
+            if creation.createdBy == .agent, listed, asker != nil, !toldSetup(of: folder, since: creation).told,
                 (agents[folder] ?? []).isEmpty
             {
                 awaiting.insert(folder)

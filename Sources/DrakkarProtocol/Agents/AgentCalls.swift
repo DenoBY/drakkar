@@ -96,6 +96,12 @@ package struct AgentReportReply: Codable, Hashable, Sendable {
     package init(report: WorkspaceReport?) {
         self.report = report
     }
+
+    /// A report a newer host words in a way this client does not know, such as another outcome, reads as none.
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        report = try? container.decodeIfPresent(WorkspaceReport.self, forKey: .report)
+    }
 }
 
 /// The params of `agent.flowRules`: the Always rules of a project's flow, as the context a session of `agent` gets

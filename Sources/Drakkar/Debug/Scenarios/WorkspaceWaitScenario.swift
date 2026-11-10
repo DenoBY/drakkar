@@ -607,15 +607,15 @@ enum WorkspaceWaitScenario {
     private static let wakePrompt =
         "<task-notification>\n<summary>Stop hook feedback</summary>\n</task-notification>"
 
-    /// Sends the hook event `name` from the claude of `pane`, or from its subagent `subagent`, as the hook server
-    /// hands it over: on `session`, the pane's own unless given, with the `source`, `reason`, `error`, last
-    /// message, prompt, running background agents and shells (commands by id) Claude Code gives.
-    @MainActor
     /// Gives the agents sent reports two minutes to wake with them in this Mac's host: longer than the steps that follow.
     private static func slowReportWakes(s: ScenarioContext) async {
         await s.app.launched.thisMac.engine.setReportWakeGrace(.seconds(120))
     }
 
+    /// Sends the hook event `name` from the claude of `pane`, or from its subagent `subagent`, as the hook server
+    /// hands it over: on `session`, the pane's own unless given, with the `source`, `reason`, `error`, last
+    /// message, prompt, running background agents and shells (commands by id) Claude Code gives.
+    @MainActor
     private static func send(
         _ name: ClaudeHookEvent.Name,
         from pane: PaneModel,

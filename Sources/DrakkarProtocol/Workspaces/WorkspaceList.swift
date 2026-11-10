@@ -18,6 +18,14 @@ package struct WorkspaceList: Codable, Hashable, Sendable {
         self.inventory = inventory
         self.work = work
     }
+
+    /// Work a newer host words in a way this client does not know, such as another phase, reads as none: the list
+    /// stays readable.
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        inventory = try container.decode(Inventory.self, forKey: .inventory)
+        work = try? container.decodeIfPresent([WorkspaceWorkStatus].self, forKey: .work)
+    }
 }
 
 /// How far the work of a workspace an agent created is, as its host last counted it.

@@ -882,6 +882,7 @@ package actor HostEngine {
     /// Tells the subscribers of `workspaces` that a workspace of a project came, changed or went.
     private func publish(_ news: WorkspaceLists.News) {
         // A workspace that came or went may be a child that holds its agent.
+        if news.kind == .removed { forgetSetup(of: news.event.workspace) }
         scheduleCount()
         guard let payload = try? JSONValue(encoding: news.event) else { return }
         publish(

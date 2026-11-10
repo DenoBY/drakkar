@@ -100,10 +100,6 @@ package protocol HookServer: Sendable {
     /// Sets who runs the checks of flow lines posted to `/flow`; until then the reply is empty.
     func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async
 
-    /// Sets who answers the waits for workspace reports posted to `/reports`; until then the reply is
-    /// empty, and the agent is not woken.
-    func provideWorkspaceReports(_ provider: @escaping WorkspaceReportsProvider) async
-
     /// Forgets what the hooks told of the session `session`, whose process is gone without telling, such as one of
     /// a pane that closed or exited.
     func forget(session: String)
@@ -120,9 +116,6 @@ extension HookServer {
     package func listenAgain() async throws(HookServerError) -> HookEndpoint {
         try await start()
     }
-
-    /// A server no hook script reaches, such as a fake in a harness, wakes no agent.
-    package func provideWorkspaceReports(_ provider: @escaping WorkspaceReportsProvider) async {}
 
     /// A server that keeps nothing of the sessions, such as a fake in a harness, has nothing to forget.
     package func forget(session: String) {}
@@ -199,8 +192,8 @@ package actor LocalHookServer: HookServer {
     ///   - version: Drakkar's version, which the MCP server reports.
     ///   - timing: How long requests and answers may take.
     ///   - dialects: How each agent's hooks read and are answered.
-    ///   - workspaceReports: Answers the waits for workspace reports, this Mac's host; `nil` until
-    ///     ``provideWorkspaceReports(_:)``.
+    ///   - workspaceReports: Answers the waits for workspace reports, this Mac's host; `nil` answers each empty,
+    ///     waking no agent.
     package init(
         receiver: any HookReceiver,
         token: String = LocalHookServer.makeToken(),
@@ -341,9 +334,8 @@ package actor LocalHookServer: HookServer {
         flowChecks.set(provider)
     }
 
-    // Async as the requirement is: a synchronous one loses to the protocol extension's empty default
-    // when called from outside the actor.
-    package func provideWorkspaceReports(_ provider: @escaping WorkspaceReportsProvider) async {
+    /// Sets who answers the waits for workspace reports posted to `/reports` in place of the one it was made with.
+    package func provideWorkspaceReports(_ provider: @escaping WorkspaceReportsProvider) {
         workspaceReports.set(provider)
     }
 

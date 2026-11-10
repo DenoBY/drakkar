@@ -40,6 +40,8 @@ final class EditScopes: Sendable {
         var session: String?
         /// True once its creation ended, made or not: the project's list has it, or never will.
         var isOver = false
+        /// When it started making the workspace.
+        var startedAt = ContinuousClock.now
     }
 
     /// Reads what `lists`, `groups` and `preferences` keep of the projects; `changed` is told each time a creation

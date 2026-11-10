@@ -105,9 +105,6 @@ extension AgentWorkspaceBroker {
         if let full = Self.fullSetupState(of: workspace, in: project) { object["full_setup"] = .string(full) }
         if let ports = workspace.ports { object["ports"] = .string(ports.label) }
         if let resetsAt = Self.limitReset(of: workspace, in: project) { object["resets_at"] = Self.time(resetsAt) }
-        if let report = await app?.readReport(of: workspace, by: info.pane) {
-            object["result"] = Self.result(report)
-        }
         if !workspace.isMain, let ahead = workspace.commitsAhead { object["commits_ahead"] = .number(Double(ahead)) }
         if let uncommitted = workspace.isMain ? project.uncommittedCount : workspace.uncommittedCount {
             object["uncommitted_files"] = .number(Double(uncommitted))
@@ -116,6 +113,10 @@ extension AgentWorkspaceBroker {
             object["projects"] = .array(Self.mainProjectCounts(of: project))
         } else if let group = project.workspaceGroup(of: workspace) {
             object["projects"] = .array(Self.groupCounts(of: group, in: project))
+        }
+        // Last, after every fact the models gave at once: only a workspace an agent created has reports.
+        if workspace.createdBy == .agent, let report = await app?.readReport(of: workspace, by: info.pane) {
+            object["result"] = Self.result(report)
         }
         return object
     }

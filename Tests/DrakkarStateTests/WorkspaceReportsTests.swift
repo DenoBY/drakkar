@@ -1001,7 +1001,13 @@ struct WorkspaceReportsTests {
         #expect((await disk.played.reports()).isEmpty)
 
         await root.approveGroupSetup(at: model.path)
-        #expect(await eventually { await played.counted().first { $0.name == "form" }?.agents.isEmpty == false })
+        // Its agent is placed with its start; the window tells it ready once the host answered that start.
+        #expect(
+            await eventually {
+                guard let child = await played.counted().first(where: { $0.name == "form" }) else { return false }
+                return !child.agents.isEmpty && !child.isPreparing
+            }
+        )
         let started = try #require(await played.counted().first { $0.name == "form" })
         #expect(!started.isPreparing)
         #expect(!started.agents.isEmpty)

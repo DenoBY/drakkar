@@ -65,10 +65,6 @@ final class RecordingHookServer: HookServer {
     func provideFlowChecks(_ provider: @escaping FlowCheckProvider) async {
         await server.provideFlowChecks(provider)
     }
-
-    func provideWorkspaceReports(_ provider: @escaping WorkspaceReportsProvider) async {
-        await server.provideWorkspaceReports(provider)
-    }
 }
 
 extension AgentEvent {
