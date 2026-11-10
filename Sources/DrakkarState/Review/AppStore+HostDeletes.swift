@@ -15,6 +15,15 @@ struct DeferredInHost {
     var retired: (batch: UUID, folders: [URL])?
 }
 
+/// A Delete an agent asked for of a workspace other than its own, which this Mac's host runs now: what the window did
+/// for it once the host asked before the folders go.
+struct DeletingInHost {
+    var workspace: WorkspaceModel
+    /// The folders whose tabs retired for it under its trash batch, with the normalized paths the window marked as
+    /// being removed for it; `nil` before the host asked.
+    var retired: (batch: UUID, folders: [URL], marked: Set<String>)?
+}
+
 // This Mac's host runs the Delete an agent asked for of its own workspace once the agent's turn is over
 // (``ReviewStore/deleteForAgent(_:caller:)``). Before the folders go it asks the window, which retires their tabs or
 // keeps the workspace for what only it knows; then it tells how the Delete ended, and the window shows it.
@@ -56,6 +65,12 @@ extension AppStore {
     /// Answers the host before the folders of a Delete go: retires their tabs, or keeps the workspace for what only
     /// the window knows.
     private func answer(_ retiring: DeleteRetiring) async {
+        if let id = retiring.delete, let project = projectOrMember(at: retiring.project),
+            let review = project.review, review.deletingInHost[id] != nil
+        {
+            await answerOwn(retiring, id: id, in: project, review: review)
+            return
+        }
         let kept = keeps(retiring)
         if kept == nil, let project = projectOrMember(at: retiring.project) {
             let keys = Set(retiring.folders.map(PathKey.normalized))
@@ -65,16 +80,49 @@ extension AppStore {
                 project.removingWorktrees.formUnion(keys)
                 project.review?.deferredInHost[retiring.caller]?.retired = (retiring.batch, retiring.folders)
             }
-            // Agents must not keep running in folders that are about to disappear; their last screens stay.
-            project.retireTabs(at: keys, mergedInto: nil, batch: retiring.batch)
-            if let review = project.review {
-                for copy in project.copies where keys.contains(PathKey.normalized(copy.path)) {
-                    if review.target === copy { review.pick(project.main) }
-                    review.forget(copyAt: copy.path)
-                }
-            }
+            retire(keys, batch: retiring.batch, in: project)
         }
         await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, kept: kept))
+    }
+
+    /// Answers the host before the folders of a Delete the window asked it to run now go: retires their tabs as the
+    /// window's own Delete did right before its removal, unless a setup started there or an agent there works.
+    private func answerOwn(_ retiring: DeleteRetiring, id: UUID, in project: ProjectStore, review: ReviewStore) async {
+        let keys = Set(retiring.folders.map(PathKey.normalized))
+        var kept: String?
+        // What agents left running there is stopped by now: a notice of meanwhile is not this Delete's.
+        review.notice = nil
+        if let own = review.deletingInHost[id], !review.isCurrent(own.workspace) {
+            // It went from the list meanwhile: nothing is removed under the window's feet.
+            kept = ReviewStore.changedMeanwhile
+        } else if retiring.folders.contains(where: { project.runsCommand(at: $0) }) {
+            // Nor may a setup have started there (an agent's run_workspace_setup).
+            kept = "Its setup is running. Try again once it ends."
+        } else if ReviewStore.hasWorkingAgent(in: project.tabs, at: keys) {
+            // No dialog agreed to stop one: read right before the tabs retire, as a prompt typed since the checks
+            // would start a turn there.
+            kept = "An agent in it is working."
+        } else {
+            // Being removed now: a setup there waits for the outcome. Only the paths this Delete adds: another removal
+            // may hold some of them too.
+            let marked = keys.subtracting(project.removingWorktrees)
+            project.removingWorktrees.formUnion(marked)
+            review.deletingInHost[id]?.retired = (retiring.batch, retiring.folders, marked)
+            retire(keys, batch: retiring.batch, in: project)
+        }
+        await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, kept: kept))
+    }
+
+    /// Retires the tabs of the folders at the normalized paths `keys` before they go, under the trash batch `batch`.
+    private func retire(_ keys: Set<String>, batch: UUID, in project: ProjectStore) {
+        // Agents must not keep running in folders that are about to disappear; their last screens stay.
+        project.retireTabs(at: keys, mergedInto: nil, batch: batch)
+        if let review = project.review {
+            for copy in project.copies where keys.contains(PathKey.normalized(copy.path)) {
+                if review.target === copy { review.pick(project.main) }
+                review.forget(copyAt: copy.path)
+            }
+        }
     }
 
     /// Why the window keeps the workspace of `retiring` from the Delete: what the user started there since the ask, a

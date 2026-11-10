@@ -77,122 +77,114 @@ extension ReviewStore {
 
     /// Reads, checks and deletes the workspace once it is claimed for the Delete.
     private func deleteClaimed(_ workspace: WorkspaceModel, caller: String, report: AgentDelete) async -> AgentDelete {
-        var report = report
         if isOwn(workspace, caller: caller) { return await deferInHost(workspace, caller: caller, report: report) }
-        let checked: CheckedDelete
-        switch await checkedDelete(of: workspace, caller: caller) {
-        case .success(let found):
-            checked = found
-        case .failure(let refusal):
-            guard refusal.told else { return refuse(&report, refusal.reason) }
-            report.outcome = .refused(refusal.reason)
-            return report
+        return await deleteInHost(workspace, caller: caller, report: report)
+    }
+
+    /// Has this Mac's host delete `workspace` now: it checks what the Delete would lose or stop, stops what agents
+    /// left running there and removes the folders; the window retires their tabs when the host asks before they go
+    /// (``AppStore/listenForHostDeletes()``) and shows how it ended, with Undo.
+    private func deleteInHost(_ workspace: WorkspaceModel, caller: String, report: AgentDelete) async -> AgentDelete {
+        var report = report
+        guard let project, let app = project.app else { return refuse(&report, "\(workspace.name) is gone.") }
+        // As a Delete after a merge: agent files carried first, then what the agent has no say over.
+        if let reason = await keepsBeforeDelete(workspace, asker: .agent(caller: caller)) {
+            return refuse(&report, reason)
         }
-        let removal = checked.removal
-        let choice = removal.defaultChoice
-        if removal.snapshot.effective(choice).deleteBranch == .keep { report.keptBranch = removal.branch }
-        let snapshot = removal.snapshot
-        // Stopped here rather than in the removal, so the answer can say how it went.
-        (report.stopped, report.stillRunning) = await stopLeftBehind(in: snapshot)
+        let request: WorkspaceDeleteRequest
+        do {
+            request = try await deleteRequest(of: workspace, caller: caller)
+        } catch {
+            return refuse(&report, ProjectStore.message(of: error))
+        }
+        // Re-check after await: the workspace may have been deleted meanwhile.
+        guard isCurrent(workspace) else { return refuse(&report, "\(workspace.name) is gone.") }
+        // Read before anything goes: the target is the parent's branch while the parent is listed.
+        let into = mergeTarget(of: workspace).branch
+        let id = UUID()
+        deletingInHost[id] = DeletingInHost(workspace: workspace)
         // Its notice is read as the reason it stopped: an older one must not pass for it.
         notice = nil
-        guard await executeRemoval(checked.steps, of: workspace, snapshot: snapshot, choice: choice, askedBy: caller)
-        else {
-            // The removal stopped and its notice says why.
-            var reason = "It changed while the Delete started. Try again."
-            if case .failure(_, let detail)? = notice { reason = detail }
-            if !report.stopped.isEmpty {
-                reason +=
-                    " What agents left running there was stopped first: " + report.stopped.joined(separator: ", ")
-                    + "."
+        let done: DeleteDone
+        do {
+            done = try await app.hostDeletes.deleteNow(request, id: id, undo: app.trash.undo)
+        } catch {
+            if let retired = deletingInHost.removeValue(forKey: id)?.retired {
+                project.removingWorktrees.subtract(retired.marked)
+                await app.restoreRetiredTabs(batch: retired.batch, in: retired.folders)
             }
-            report.outcome = .refused(reason)
+            return refuse(&report, ProjectStore.message(of: error))
+        }
+        let retired = deletingInHost.removeValue(forKey: id)?.retired
+        if let retired { project.removingWorktrees.subtract(retired.marked) }
+        report.keptBranch = done.keptBranch
+        let label = { (process: StoppedProcess) in "\(process.name) (pid \(process.pid))" }
+        report.stopped = done.stopped.filter { !$0.stillRunning }.map(label)
+        report.stillRunning = done.stopped.filter(\.stillRunning).map(label)
+        if done.stopped.contains(where: \.stillRunning) {
+            let count = report.stillRunning.count
+            Self.log.error("\(count, privacy: .public) processes left behind did not stop before Delete")
+        }
+        if let carried = done.carried {
+            project.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
+        }
+        switch done.outcome {
+        case .kept(let refusal):
+            if let retired { await app.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
+            // Gone from the list meanwhile: no notice of its own, as nothing of it is shown any more.
+            guard refusal.reason != Self.changedMeanwhile || isCurrent(workspace) else {
+                report.outcome = .refused(refusal.reason + stoppedFirst(report))
+                return report
+            }
+            showKept(report.workspace, refusal)
+            report.outcome = .refused(refusal.reason + stoppedFirst(report))
             return report
+        case .removed(let result, let batch):
+            // The host asked no one before the folders went: a window that follows no news retires the tabs now.
+            if retired == nil {
+                project.retireTabs(at: Set(done.folders.map(PathKey.normalized)), mergedInto: nil, batch: batch)
+            }
+            app.trash.keepElsewhere(result.trashed, batch: batch, undo: app.trash.undo)
+            project.noteRemoval(result)
+            await project.refreshGit()
+            let gone = self.report(
+                result,
+                name: workspace.name,
+                target: done.target ?? into,
+                undo: result.trashed.isEmpty ? nil : DeleteUndo(batch: batch, name: workspace.name)
+            )
+            if gone {
+                let undo = app.trash.holds(batch) ? batch : nil
+                project.noteWorkspaceDeleted(
+                    at: PathKey.normalized(workspace.path),
+                    batch: undo,
+                    wasMerged: workspace.isMerged
+                )
+            }
+            // A folder that stayed keeps its agents, stopped.
+            await app.restoreRetiredTabs(batch: batch, in: done.folders)
+            guard gone else {
+                // The removal stopped and its notice says why.
+                var reason = Self.changedMeanwhile
+                if case .failure(_, let detail)? = notice { reason = detail }
+                report.outcome = .refused(reason + stoppedFirst(report))
+                return report
+            }
         }
         report.outcome = .deleted
-        await project?.refreshGit()
+        await project.refreshGit()
         if target != nil { reload() }
         return report
     }
 
-    /// Why an agent's Delete does not run.
-    private struct CheckRefusal: Error {
-        var reason: String
-        /// True when its notice is shown already, with more than the reason.
-        var told = false
-    }
+    /// Why an agent's Delete stopped when the workspace changed under it without a reason of its own, such as going
+    /// from the list.
+    static let changedMeanwhile = "It changed while the Delete started. Try again."
 
-    /// What an agent's Delete removes once nothing keeps the workspace.
-    private struct CheckedDelete {
-        var removal: DeleteFacts
-        var steps: [RemovalStep]
-    }
-
-    /// Reads what the Delete removes and checks that nothing would be lost or stopped unasked.
-    private func checkedDelete(of workspace: WorkspaceModel, caller: String) async
-        -> Result<CheckedDelete, CheckRefusal>
-    {
-        // As a Delete after a merge: agent files carried first, then what the agent has no say over.
-        if let reason = await keepsBeforeDelete(workspace, asker: .agent(caller: caller)) {
-            return .failure(CheckRefusal(reason: reason))
-        }
-        let merged: (squashed: Bool, tip: String?)
-        switch await mergedState(of: workspace) {
-        case .success(let read): merged = read
-        case .failure(let refusal): return .failure(refusal)
-        }
-        let removal: DeleteFacts
-        do {
-            removal = try await deleteFacts(of: workspace, mergedTip: merged.tip)
-        } catch {
-            return .failure(CheckRefusal(reason: Self.removalMessage(error)))
-        }
-        // Re-check after await: the workspace may have been deleted meanwhile.
-        guard isCurrent(workspace) else { return .failure(CheckRefusal(reason: "\(workspace.name) is gone.")) }
-        if !removal.removed.uncommitted.isEmpty {
-            let files = removal.removed.uncommitted.sorted().joined(separator: ", ")
-            return .failure(CheckRefusal(reason: "Uncommitted files: \(files)."))
-        }
-        if case .kept(let reason?) = keepForAgentFiles(removal, merged: false) {
-            return .failure(CheckRefusal(reason: reason, told: true))
-        }
-        let choice = removal.defaultChoice
-        let plan = removal.snapshot.plan(choice)
-        guard case .success(.steps(let steps)) = plan else {
-            return .failure(CheckRefusal(reason: RemovalSnapshot.refusal(of: plan, choice: choice)))
-        }
-        return .success(CheckedDelete(removal: removal, steps: steps))
-    }
-
-    /// Reads whether every commit of the workspace's branch is in the branch it merges into, and the tip
-    /// its branch may go at: refused when commits would be lost with it.
-    private func mergedState(of workspace: WorkspaceModel) async
-        -> Result<(squashed: Bool, tip: String?), CheckRefusal>
-    {
-        let into = mergeTarget(of: workspace)
-        let facts: CopyFacts
-        do {
-            facts = try await copyFacts(of: workspace, base: into.branch)
-        } catch {
-            return .failure(CheckRefusal(reason: ProjectStore.message(of: error)))
-        }
-        // Re-check after await: the workspace may have been deleted meanwhile.
-        guard isCurrent(workspace) else { return .failure(CheckRefusal(reason: "\(workspace.name) is gone.")) }
-        let head = facts.status.head
-        // A squash leaves the branch's commits outside the target: its tip is what went in.
-        let squashed = workspace.mergedTip != nil && workspace.mergedTip == head && !facts.commits.isEmpty
-        if !facts.commits.isEmpty, !squashed {
-            let commits = ReviewNaming.plural(facts.commits.count, "commit", "commits")
-            return .failure(
-                CheckRefusal(
-                    reason:
-                        "\(workspace.name) has \(commits) not merged into \(into.branch). Ask the user to delete it "
-                        + "from Review, confirming the loss."
-                )
-            )
-        }
-        // Every commit up to its tip is in the parent's branch or the base: nothing is lost with the branch there.
-        return .success((squashed, squashed || !into.isMainCheckout ? head : workspace.mergedTip))
+    /// What the answer of a Delete that did not run adds of what agents left running there that it stopped first.
+    private func stoppedFirst(_ report: AgentDelete) -> String {
+        guard !report.stopped.isEmpty else { return "" }
+        return " What agents left running there was stopped first: " + report.stopped.joined(separator: ", ") + "."
     }
 
     /// Leaves the caller's own workspace to this Mac's host, which deletes it once the caller's turn ends: deleting it

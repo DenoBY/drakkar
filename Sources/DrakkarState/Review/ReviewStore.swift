@@ -130,6 +130,9 @@ package final class ReviewStore {
     /// Workspaces their own agent deleted with `delete_workspace`, which this Mac's host deletes once that agent's
     /// turn ends, by the id of the agent's pane: what the window knew at the ask.
     @ObservationIgnored var deferredInHost: [String: DeferredInHost] = [:]
+    /// The Deletes an agent asked for that this Mac's host runs now, by the id the host's ask before their folders go
+    /// carries.
+    @ObservationIgnored var deletingInHost: [UUID: DeletingInHost] = [:]
     /// The Conflicts dialog of each workspace as it was last shown, by ``key(_:)``: Close keeps what was
     /// resolved, and Resolve… opens it again; the synced files' choices live only here.
     @ObservationIgnored var conflictSessions: [String: ConflictsFacts] = [:]

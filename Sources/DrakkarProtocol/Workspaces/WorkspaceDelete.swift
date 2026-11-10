@@ -83,6 +83,69 @@ package struct DeleteTold: Codable, Hashable, Sendable {
     }
 }
 
+/// The params of `workspace.delete`: a Delete that runs now, as an agent asks for one of a workspace other than its
+/// own, by the same checks as one at the end of a turn.
+package struct WorkspaceDeleteParams: Codable, Hashable, Sendable {
+    package var request: WorkspaceDeleteRequest
+    /// Names this Delete in the ask before its folders go (``DeleteRetiring/delete``): the client that asked for it
+    /// retires its tabs there as its own Delete's.
+    package var id: UUID
+    /// How long the client offers Undo, in seconds, no longer than the host's own; `nil` for the host's.
+    package var undoSeconds: Double?
+
+    package init(request: WorkspaceDeleteRequest, id: UUID, undoSeconds: Double? = nil) {
+        self.request = request
+        self.id = id
+        self.undoSeconds = undoSeconds
+    }
+}
+
+/// The answer to `workspace.delete`.
+package struct DeleteDone: Codable, Hashable, Sendable {
+    /// What the removal did with the folders it trashed under its batch, or why the workspace stays.
+    package var outcome: DeleteEnded.Outcome
+    /// The branch that stays, as Settings say; `nil` when it goes, or the Delete ended before it read it.
+    package var keptBranch: String?
+    /// What the Delete carried of the workspace's synced agent files to their base, whether it ran or not.
+    package var carried: CarriedAgentFiles?
+    /// The branch the work was measured against; `nil` when the Delete ended before it read it.
+    package var target: String?
+    /// Every folder the Delete was to remove, the workspace last: those that stay get their retired agents back.
+    package var folders: [URL]
+    /// What agents left running there that the Delete stopped before its last checks.
+    package var stopped: [StoppedProcess]
+
+    package init(
+        outcome: DeleteEnded.Outcome,
+        keptBranch: String? = nil,
+        carried: CarriedAgentFiles? = nil,
+        target: String? = nil,
+        folders: [URL] = [],
+        stopped: [StoppedProcess] = []
+    ) {
+        self.outcome = outcome
+        self.keptBranch = keptBranch
+        self.carried = carried
+        self.target = target
+        self.folders = folders
+        self.stopped = stopped
+    }
+}
+
+/// A process an agent left running in a folder a Delete removes, which the Delete stopped.
+package struct StoppedProcess: Codable, Hashable, Sendable {
+    package var pid: Int32
+    package var name: String
+    /// True when it still ran once the Delete was done waiting for it.
+    package var stillRunning: Bool
+
+    package init(pid: Int32, name: String, stillRunning: Bool) {
+        self.pid = pid
+        self.name = name
+        self.stillRunning = stillRunning
+    }
+}
+
 /// The answer to `workspace.deleteAfterTurn`.
 package enum DeleteAnswer: Codable, Hashable, Sendable {
     /// The Delete waits for the end of the caller's turn; `keptBranch` is the branch that stays, as Settings say,
@@ -152,14 +215,26 @@ package struct DeleteRetiring: Codable, Hashable, Sendable {
     package var folders: [URL]
     /// The trash batch the folders go to.
     package var batch: UUID
+    /// The Delete a client asked for with `workspace.delete` (``WorkspaceDeleteParams/id``); `nil` for one at the end
+    /// of an agent's turn.
+    package var delete: UUID?
 
-    package init(id: UUID, project: URL, workspace: URL, caller: String, folders: [URL], batch: UUID) {
+    package init(
+        id: UUID,
+        project: URL,
+        workspace: URL,
+        caller: String,
+        folders: [URL],
+        batch: UUID,
+        delete: UUID? = nil
+    ) {
         self.id = id
         self.project = project
         self.workspace = workspace
         self.caller = caller
         self.folders = folders
         self.batch = batch
+        self.delete = delete
     }
 }
 
