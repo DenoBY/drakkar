@@ -21,6 +21,13 @@ enum MergeSafetyScenario {
         block: .review,
         covers: ScenarioPaths(
             "Sources/DrakkarState/Review/ReviewStore+Finish.swift",
+            "Sources/DrakkarState/Review/ReviewStore+Merge.swift",
+            "Sources/DrakkarHost/HostEngine+Merge.swift",
+            "Sources/DrakkarHost/Workspaces/WorkspaceMerger.swift",
+            "Sources/DrakkarHost/Workspaces/WorkspaceMerger+Checks.swift",
+            "Sources/DrakkarHost/Workspaces/WorkspaceMerger+Run.swift",
+            "Sources/DrakkarProtocol/Workspaces/WorkspaceMerge.swift",
+            "Sources/DrakkarModel/Worktrees/WorkspaceMerge.swift",
             "Sources/DrakkarState/Review/ReviewStore+AgentMerge.swift",
             "Sources/DrakkarState/Review/MergeTarget.swift",
             "Sources/DrakkarState/Review/ReviewStore.swift",
