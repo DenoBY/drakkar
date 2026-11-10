@@ -167,7 +167,7 @@ package struct AgentTurn: Sendable, Hashable {
         return self != before
     }
 
-    /// Takes what a wait or a check found; one that a later event outran changes nothing.
+    /// Takes what the workspaces the agent created hold of its turn (``AgentHold``).
     private mutating func takeHold(_ fact: AgentTurnFact, now: Date) {
         switch fact {
         case .children(let children): _ = takeChildren(children, now: now)
@@ -180,6 +180,7 @@ package struct AgentTurn: Sendable, Hashable {
         }
     }
 
+    /// Takes what a wait or a check found; one that a later event outran changes nothing.
     private mutating func takeFound(_ fact: AgentTurnFact, now: Date) {
         switch fact {
         case .promptLapsed where startsWithPrompt:

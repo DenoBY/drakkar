@@ -291,9 +291,10 @@ extension AppStore {
                         limited: agent?.limited ?? [:]
                     )
                     let before = pane.displayStatus
+                    let wakes = pane.wakesForReports
                     switch pane.changeTurn({ $0.takeChildren(children, now: now()) }) {
                     case .heldAgain:
-                        dropFalseDone(of: pane, in: tab, of: project)
+                        dropFalseDone(of: pane, in: tab, of: project, wakes: wakes)
                     case .released(let outcome?):
                         if outcome == .limit { scheduleLimitReset(of: pane) }
                         pane.lastActivity = Date()
@@ -313,8 +314,10 @@ extension AppStore {
     ///
     /// Only the end of a wait rang then, such as a workspace done for a moment while its background work handed
     /// back a result. A ring over an answer stays.
-    private func dropFalseDone(of pane: PaneModel, in tab: TabModel, of project: ProjectStore) {
-        guard !pane.answeredSinceSeen, pane.wakesForReports, project.unseenEvent(of: tab) == .done else { return }
+    ///
+    /// `wakes` is whether reports could wake the agent before this count, which may have ended a wake that lapsed.
+    private func dropFalseDone(of pane: PaneModel, in tab: TabModel, of project: ProjectStore, wakes: Bool) {
+        guard !pane.answeredSinceSeen, wakes, project.unseenEvent(of: tab) == .done else { return }
         project.forgetUnseen(of: tab, from: pane)
     }
 

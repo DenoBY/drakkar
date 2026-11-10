@@ -44,6 +44,19 @@ package struct HookAnswer: Sendable, Hashable {
     package var body: [UInt8]
     /// What the body is, such as the agent's JSON output refusing an edit.
     package var contentType: String
+    /// Called once with whether the answer was written to the agent, for an answer that counts only then, such as
+    /// reports of workspaces; not part of what the answer is.
+    package var settle: (@Sendable (_ written: Bool) -> Void)?
+
+    package static func == (lhs: HookAnswer, rhs: HookAnswer) -> Bool {
+        lhs.status == rhs.status && lhs.body == rhs.body && lhs.contentType == rhs.contentType
+    }
+
+    package func hash(into hasher: inout Hasher) {
+        hasher.combine(status)
+        hasher.combine(body)
+        hasher.combine(contentType)
+    }
 
     package init(status: Int, body: [UInt8], contentType: String = "text/plain; charset=utf-8") {
         self.status = status

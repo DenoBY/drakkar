@@ -101,6 +101,8 @@ struct WorkspaceWork {
 
     /// The report of a child whose agent was stopped before it finished.
     static let stoppedNote = "Its agent was stopped before it finished."
+    /// How many reports of workspaces gone since are kept for their agent, the latest.
+    static let goneLimit = 256
     /// The start of the key of a report whose workspace is gone.
     private static let goneKeyPrefix = "gone:"
 
@@ -145,6 +147,8 @@ struct WorkspaceWork {
         if let pane, turns[pane] != nil { return pane }
         guard let session else { return nil }
         if let starting, starting.session == session { return starting.agentID }
+        // Two panes on one session, such as a resume of a session another pane still runs: the engine knows no order
+        // of tabs, so the lowest id decides, the same each count.
         return turns.filter { $0.value.sessionID == session }.keys.min()
     }
 
@@ -242,6 +246,9 @@ struct WorkspaceWork {
             let child = state.child
             let agents = child.agents.map { turns[$0] ?? AgentTurn() }
             present.insert(child.key)
+            // Its marker follows its agent's session, as `/clear` or a relaunch moves it: so does its report.
+            reports[child.key]?.pane = child.pane
+            reports[child.key]?.session = child.session
             if state.isBusy {
                 var busy = busy[child.key] ?? BusyChild(since: now)
                 if agents.contains(where: { !$0.isStarting && $0.ownStatus.isBusy }) { busy.worked = true }
@@ -273,12 +280,17 @@ struct WorkspaceWork {
     /// their own, which a new workspace in the same folder does not take.
     private mutating func keepReports(present: Set<String>) {
         var kept: [String: Report] = [:]
+        var gone: [(key: String, entry: Report)] = []
         for (key, entry) in reports {
             if present.contains(key) {
                 kept[key] = entry
             } else if entry.delivery != .delivered {
-                kept[key.hasPrefix(Self.goneKeyPrefix) ? key : Self.goneKeyPrefix + UUID().uuidString] = entry
+                gone.append((key.hasPrefix(Self.goneKeyPrefix) ? key : Self.goneKeyPrefix + UUID().uuidString, entry))
             }
+        }
+        // An agent that never comes back must not grow them for ever on a machine that runs for months.
+        for (key, entry) in gone.sorted(by: { $0.entry.date > $1.entry.date }).prefix(Self.goneLimit) {
+            kept[key] = entry
         }
         reports = kept
     }

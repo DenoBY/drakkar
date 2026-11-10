@@ -56,14 +56,17 @@ package struct HookEndpoint: Codable, Hashable, Sendable {
 /// `POST /hook`, `POST /statusline`, `POST /copy` and `POST /reports` (an end of turn's wait for the reports of the
 /// workspaces its agent created) with the token go to the engine (`HostEngine.receiveHook`); a request without the
 /// token gets 403, any other route 404 (MCP and `/flow` are not served on a server yet). Any local process can
-/// connect, so a connection is closed after ``idleTimeout`` without
-/// a byte while its request is read, at most ``connectionLimit`` are open at once, headers are limited to
-/// ``headerLimit`` bytes and a body to ``bodyLimit``.
+/// connect, so a connection is closed after ``idleTimeout`` without a byte while its request is read, at most
+/// ``connectionLimit`` are open at once besides ``reportWaitLimit`` waits for reports (more get 503), headers are
+/// limited to ``headerLimit`` bytes and a body to ``bodyLimit``. An answer that counts only once written, such as
+/// reports, is settled by its write; a wait for reports whose connection closes first ends.
 package final class HookListener: Sendable {
     /// How long a connection may stay silent.
     static let idleTimeout = TimeAmount.seconds(10)
-    /// The connections open at once; one more is closed at once.
+    /// The connections open at once besides waits for reports; one more is closed at once.
     static let connectionLimit = 64
+    /// The waits for reports open at once, which last hours: as many as on the Mac, apart from the hooks.
+    static let reportWaitLimit = 64
     /// The bytes of a request's headers.
     static let headerLimit = 16 * 1024
     /// The bytes of a request's body: a hook of a tool that writes a file carries the whole file, as on the Mac.
@@ -148,12 +151,14 @@ package final class HookListener: Sendable {
         serve: @escaping @Sendable (HookRequest) -> HookOrder.Pending<HookAnswer>
     ) async throws -> any Channel {
         let open = OpenConnections()
+        let reportWaits = OpenConnections()
         let limits = decoderLimits
         return try await ServerBootstrap(group: MultiThreadedEventLoopGroup.singleton)
             // The port a daemon just let go may still have connections in TIME_WAIT.
             .serverChannelOption(.socketOption(.so_reuseaddr), value: 1)
             .childChannelInitializer { channel in
-                guard open.admit(within: connectionLimit) else { return channel.close() }
+                // Room for every wait for reports, so that hooks always have their own.
+                guard open.admit(within: connectionLimit + reportWaitLimit) else { return channel.close() }
                 channel.closeFuture.whenComplete { _ in open.release() }
                 return channel.eventLoop.makeCompletedFuture {
                     let operations = channel.pipeline.syncOperations
@@ -161,7 +166,7 @@ package final class HookListener: Sendable {
                     try operations.addHandler(HTTPResponseEncoder())
                     try operations.addHandler(ByteToMessageHandler(HTTPRequestDecoder(limitConfiguration: limits)))
                     try operations.addHandler(HTTPServerProtocolErrorHandler())
-                    try operations.addHandler(HookRequests(token: token, serve: serve))
+                    try operations.addHandler(HookRequests(token: token, serve: serve, reportWaits: reportWaits))
                 }
             }
             .bind(host: "127.0.0.1", port: port)
@@ -198,6 +203,12 @@ private final class HookRequests: ChannelInboundHandler {
 
     private let token: String
     private let serve: @Sendable (HookRequest) -> HookOrder.Pending<HookAnswer>
+    /// The waits for reports open on all connections.
+    private let reportWaits: OpenConnections
+    /// True while this connection holds one of them.
+    private var holdsReportWait = false
+    /// The wait for the engine's answer to a request for reports, which a closed connection cancels.
+    private var answerTask: Task<Void, Never>?
     /// What the request in progress gets: a status of its own, or the engine's answer to it.
     private var outcome: Outcome?
     private var body: [UInt8] = []
@@ -209,9 +220,25 @@ private final class HookRequests: ChannelInboundHandler {
         case serve(HookRequest.Route, agent: AgentKind, agentID: String?)
     }
 
-    init(token: String, serve: @escaping @Sendable (HookRequest) -> HookOrder.Pending<HookAnswer>) {
+    init(
+        token: String,
+        serve: @escaping @Sendable (HookRequest) -> HookOrder.Pending<HookAnswer>,
+        reportWaits: OpenConnections
+    ) {
         self.token = token
         self.serve = serve
+        self.reportWaits = reportWaits
+    }
+
+    func channelInactive(context: ChannelHandlerContext) {
+        // The agent's hook went away: its wait for reports ends, and reports given meanwhile stay pending.
+        answerTask?.cancel()
+        answerTask = nil
+        if holdsReportWait {
+            holdsReportWait = false
+            reportWaits.release()
+        }
+        context.fireChannelInactive()
     }
 
     func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
@@ -227,20 +254,7 @@ private final class HookRequests: ChannelInboundHandler {
         switch Self.unwrapInboundIn(data) {
         case .head(let head):
             body = []
-            let sent = head.headers.first(name: Self.tokenHeader)
-            guard sent.map({ Self.constantTimeEqual($0, token) }) == true else {
-                outcome = .status(.forbidden)
-                return
-            }
-            let path = String(head.uri.prefix { $0 != "?" })
-            guard head.method == .POST, let route = HookRequest.Route(rawValue: path) else {
-                outcome = .status(.notFound)
-                return
-            }
-            let agentID = head.headers.first(name: Self.agentHeader).flatMap { $0.isEmpty ? nil : $0 }
-            // Written as is by the hooks: a header of no known agent is the default agent's, as on the Mac.
-            let agent = head.headers.first(name: HookHeader.agentKind).flatMap(AgentKind.init(rawValue:))
-            outcome = .serve(route, agent: agent ?? .defaultAgent, agentID: agentID)
+            outcome = outcome(of: head)
         case .body(var part):
             guard case .serve = outcome else { return }
             guard body.count + part.readableBytes <= HookListener.bodyLimit else {
@@ -258,32 +272,61 @@ private final class HookRequests: ChannelInboundHandler {
             case .serve(let route, let agent, let agentID):
                 let request = HookRequest(route: route, agent: agent, agentID: agentID, body: body)
                 body = []
-                answering = true
-                // Queued here, before any task starts: a later request read whole after it is read after it.
-                let pending = serve(request)
-                let bound = NIOLoopBound((self, context), eventLoop: context.eventLoop)
-                let loop = context.eventLoop
-                Task {
-                    let answer = await pending.value(or: .empty)
-                    loop.execute {
-                        let (handler, context) = bound.value
-                        handler.respond(
-                            context: context,
-                            status: HTTPResponseStatus(statusCode: answer.status),
-                            body: answer.body,
-                            contentType: answer.contentType
-                        )
-                    }
-                }
+                answer(request, context: context)
             }
         }
+    }
+
+    /// What a request with `head` gets: a status of its own for a wrong token or route, or one wait for reports too
+    /// many, else the engine's answer.
+    private func outcome(of head: HTTPRequestHead) -> Outcome {
+        let sent = head.headers.first(name: Self.tokenHeader)
+        guard sent.map({ Self.constantTimeEqual($0, token) }) == true else { return .status(.forbidden) }
+        let path = String(head.uri.prefix { $0 != "?" })
+        guard head.method == .POST, let route = HookRequest.Route(rawValue: path) else { return .status(.notFound) }
+        if route == .reports, !holdsReportWait {
+            guard reportWaits.admit(within: HookListener.reportWaitLimit) else { return .status(.serviceUnavailable) }
+            holdsReportWait = true
+        }
+        let agentID = head.headers.first(name: Self.agentHeader).flatMap { $0.isEmpty ? nil : $0 }
+        // Written as is by the hooks: a header of no known agent is the default agent's, as on the Mac.
+        let agent = head.headers.first(name: HookHeader.agentKind).flatMap(AgentKind.init(rawValue:))
+        return .serve(route, agent: agent ?? .defaultAgent, agentID: agentID)
+    }
+
+    /// Hands `request`, read whole, to the engine and writes its answer once it comes, settling it by the write.
+    private func answer(_ request: HookRequest, context: ChannelHandlerContext) {
+        answering = true
+        // Queued here, before any task starts: a later request read whole after it is read after it.
+        let pending = serve(request)
+        let bound = NIOLoopBound((self, context), eventLoop: context.eventLoop)
+        let loop = context.eventLoop
+        let task = Task {
+            let answer = await pending.value(or: .empty)
+            loop.execute {
+                let (handler, context) = bound.value
+                guard context.channel.isActive else {
+                    answer.settle?(false)
+                    return
+                }
+                handler.respond(
+                    context: context,
+                    status: HTTPResponseStatus(statusCode: answer.status),
+                    body: answer.body,
+                    contentType: answer.contentType,
+                    written: answer.settle
+                )
+            }
+        }
+        if request.route == .reports { answerTask = task }
     }
 
     private func respond(
         context: ChannelHandlerContext,
         status: HTTPResponseStatus,
         body: [UInt8],
-        contentType: String = HookAnswer.empty.contentType
+        contentType: String = HookAnswer.empty.contentType,
+        written: (@Sendable (Bool) -> Void)? = nil
     ) {
         var headers = HTTPHeaders()
         headers.add(name: "Content-Length", value: String(body.count))
@@ -298,7 +341,8 @@ private final class HookRequests: ChannelInboundHandler {
             )
         }
         let bound = NIOLoopBound(context, eventLoop: context.eventLoop)
-        context.writeAndFlush(Self.wrapOutboundOut(.end(nil))).whenComplete { _ in
+        context.writeAndFlush(Self.wrapOutboundOut(.end(nil))).whenComplete { result in
+            if case .success = result { written?(true) } else { written?(false) }
             bound.value.close(promise: nil)
         }
     }

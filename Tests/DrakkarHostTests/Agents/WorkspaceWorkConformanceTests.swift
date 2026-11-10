@@ -138,6 +138,49 @@ extension HostSuites.HostConformanceTests {
         }
     }
 
+    @Test(arguments: HostKind.allCases)
+    func reportsOfAWaitWhoseHookWentAwayStayForTheNextStart(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            _ = try await childAtWork(on: host)
+            // The agent's hook gives up on its wait, as when the user stops the agent during its Stop hook.
+            switch host {
+            case let local as InProcessHost:
+                let wait = Task { await local.engine.waitForReports(ofAgent: "creator") }
+                await local.engine.waitForQueued()
+                wait.cancel()
+                #expect(await wait.value == nil)
+            case let linux as FreshLinuxHost:
+                let home = linux.home
+                let endpoint = try JSONDecoder().decode(
+                    HostSuites.HostDaemonTests.Endpoint.self,
+                    from: Data(try await home.run("cat \(home.hooksFile)").output.utf8)
+                )
+                let reply = try await home.run(
+                    "curl -s -m 2 -X POST -H 'X-Drakkar-Token: \(endpoint.token)' -H 'X-Drakkar-Agent: creator' "
+                        + "--data-binary '{}' http://127.0.0.1:\(endpoint.port)/reports; echo \" exit $?\""
+                )
+                #expect(reply.output.contains("exit 28"), "\(reply.output)")
+            default:
+                Issue.record("No hooks for \(host)")
+            }
+            try await postHook(
+                "Stop",
+                agent: "child",
+                session: Self.secondSession,
+                #","last_assistant_message":"Added it.""#,
+                to: host
+            )
+            let start = try await postHookReply(
+                "SessionStart",
+                agent: "creator",
+                session: Self.thirdSession,
+                #","source":"resume""#,
+                to: host
+            )
+            #expect(start.contains("Added it."), "\(start)")
+        }
+    }
+
     static let thirdSession = "55555555-5555-4555-8555-555555555555"
 
     /// Waits for the reports of the workspaces `agent` created at the hook listener's `/reports`, as its `Stop` hook
@@ -146,6 +189,7 @@ extension HostSuites.HostConformanceTests {
         switch host {
         case let local as InProcessHost:
             let answer = await local.engine.receiveHook(HookRequest(route: .reports, agentID: agent, body: []))
+            answer.settle?(true)
             #expect(answer.status == 200)
             return String(bytes: answer.body, encoding: .utf8) ?? ""
         case let linux as FreshLinuxHost:

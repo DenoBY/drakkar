@@ -1,5 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
+import Synchronization
 
 #if canImport(FoundationEssentials)
     import FoundationEssentials
@@ -21,7 +22,7 @@ struct WorkspaceWorkWaits {
     /// The end of turn of an agent that waits for reports.
     struct ReportWait {
         let id: UUID
-        let answer: AsyncStream<WorkspaceReportsAnswer?>.Continuation
+        let delivery: ReportDelivery
     }
 
     /// The end of turn of each agent waiting for reports, by pane.
@@ -160,46 +161,63 @@ extension HostEngine {
     ///
     /// Answers at once with the reports not given to it yet, or with nothing when it has no workspace; else once a
     /// report is in, its last workspace is gone, its next turn starts or its pane closes. A new wait of the same agent
-    /// ends the one before with nothing; so does the cancellation of the caller.
+    /// ends the one before with nothing; so does the cancellation of the caller, and an answer it can no longer take
+    /// is settled as never sent.
     ///
-    /// - Returns: The answer that wakes the agent; `nil` for none.
+    /// - Returns: The answer that wakes the agent, which the caller settles once it is written or never is; `nil` for
+    ///   none.
     package nonisolated func waitForReports(ofAgent agentID: String) async -> WorkspaceReportsAnswer? {
-        let opened = hookOrder.enqueue { await self.openReportWait(of: agentID) }
-        guard let answers = await opened.value(or: nil) else { return nil }
-        for await answer in answers { return answer }
+        let id = UUID()
+        let delivery = ReportDelivery { [weak self] in
+            Task { await self?.endReportWait(of: agentID, id: id) }
+        }
+        _ = hookOrder.enqueue { await self.openReportWait(of: agentID, id: id, delivery) }
+        let answer = await delivery.take()
+        guard Task.isCancelled, let answer else { return answer }
+        answer.settle(false)
         return nil
     }
 
     /// The reports of the workspaces the agent of a `/reports` request created as the hook's answer: its text once
-    /// they are in, empty when there are none, or by the hook's own time limit.
-    func reportsAnswer(to request: HookRequest) async -> HookAnswer {
+    /// they are in, empty when there are none, or by the hook's own time limit; the answer carries their settling,
+    /// for the listener once it wrote them or could not.
+    nonisolated func reportsAnswer(to request: HookRequest) async -> HookAnswer {
         guard let agentID = request.agentID else { return .empty }
-        return await Self.answer(within: .seconds(HookAddress.reportWaitSeconds), else: .empty) {
-            guard let answer = await self.waitForReports(ofAgent: agentID) else { return .empty }
-            // The listener writes what it is given at once.
-            answer.settle(true)
-            return HookAnswer(status: 200, body: Array(answer.text.utf8))
+        let answer = await withTaskGroup(of: WorkspaceReportsAnswer?.self) { group in
+            group.addTask { await self.waitForReports(ofAgent: agentID) }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(HookAddress.reportWaitSeconds))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
         }
+        guard let answer else { return .empty }
+        var reply = HookAnswer(status: 200, body: Array(answer.text.utf8))
+        reply.settle = answer.settle
+        return reply
     }
 
-    /// Opens the wait of the agent `agentID` for reports: the stream of its one answer.
-    private func openReportWait(of agentID: String) -> AsyncStream<WorkspaceReportsAnswer?>? {
+    /// Opens the wait `id` of the agent `agentID` for reports, which `delivery` answers.
+    private func openReportWait(of agentID: String, id: UUID, _ delivery: ReportDelivery) {
         endReportWait(of: agentID)
-        guard openTurns[agentID] != nil else { return nil }
-        if let answer = answerReports(for: agentID) { return .one(answer) }
+        guard !delivery.isDropped, openTurns[agentID] != nil else {
+            delivery.give(nil)
+            return
+        }
+        if let answer = answerReports(for: agentID) {
+            delivery.give(answer)
+            return
+        }
         // A workspace the user continues later holds the agent again: its report still wakes it.
         guard workWaits.count.agents[agentID] != nil else {
             take(.reportWakeClosed, of: agentID, origin: nil)
-            return nil
+            delivery.give(nil)
+            return
         }
-        let id = UUID()
-        let (answers, answer) = AsyncStream.makeStream(of: WorkspaceReportsAnswer?.self)
-        answer.onTermination = { [weak self] _ in
-            Task { await self?.endReportWait(of: agentID, id: id) }
-        }
-        workWaits.reports[agentID] = WorkspaceWorkWaits.ReportWait(id: id, answer: answer)
+        workWaits.reports[agentID] = WorkspaceWorkWaits.ReportWait(id: id, delivery: delivery)
         take(.reportWaitOpened, of: agentID, origin: nil)
-        return answers
     }
 
     /// Ends the wait of the agent `agentID` with nothing; with `id`, only that wait.
@@ -209,8 +227,7 @@ extension HostEngine {
         // Its workspaces still hold it, as when the hook's time is up: it waits until they let it go, and that
         // release ends its turn.
         take(.reportWaitEnded, of: agentID, origin: nil)
-        wait.answer.yield(nil)
-        wait.answer.finish()
+        wait.delivery.give(nil)
     }
 
     /// Answers each wait whose agent has reports, and ends those whose agent has no workspace left or is gone.
@@ -223,8 +240,7 @@ extension HostEngine {
             }
             if let answer = answerReports(for: agentID) {
                 workWaits.reports[agentID] = nil
-                wait.answer.yield(answer)
-                wait.answer.finish()
+                wait.delivery.give(answer)
             } else if workWaits.count.agents[agentID] == nil {
                 endReportWait(of: agentID)
             }
@@ -241,7 +257,13 @@ extension HostEngine {
         let id = UUID()
         work.mark(keys, .sending(id: id))
         take(.reportsSent(id), of: agentID, origin: nil)
+        let settled = Mutex(false)
         return WorkspaceReportsAnswer(text: text) { [weak self] sent in
+            let first = settled.withLock { settled in
+                defer { settled = true }
+                return !settled
+            }
+            guard first else { return }
             Task { await self?.settleReports(id, sent: sent, of: agentID) }
         }
     }
@@ -320,12 +342,84 @@ extension HostEngine {
     }
 }
 
-extension AsyncStream where Element: Sendable {
-    /// A stream of `element` alone.
-    fileprivate static func one(_ element: Element) -> AsyncStream<Element> {
-        let (stream, continuation) = makeStream(of: Element.self)
-        continuation.yield(element)
-        continuation.finish()
-        return stream
+/// The one answer of an agent's wait for reports, from the engine that gives it to the caller that takes it: an answer
+/// given once the caller is gone is settled as never sent, so its reports stay pending.
+final class ReportDelivery: Sendable {
+    private enum Phase {
+        case open
+        case taking(CheckedContinuation<WorkspaceReportsAnswer?, Never>)
+        case given(WorkspaceReportsAnswer?)
+        case closed
+    }
+
+    private let phase = Mutex(Phase.open)
+    private let dropped = Mutex(false)
+    private let onDrop: @Sendable () -> Void
+
+    /// - Parameter onDrop: Called once the caller is gone before an answer.
+    init(onDrop: @escaping @Sendable () -> Void) {
+        self.onDrop = onDrop
+    }
+
+    /// True once the caller is gone.
+    var isDropped: Bool { dropped.withLock { $0 } }
+
+    /// Gives the answer, once; one that nobody takes any more is settled as never sent.
+    func give(_ answer: WorkspaceReportsAnswer?) {
+        let (taker, lost): (CheckedContinuation<WorkspaceReportsAnswer?, Never>?, WorkspaceReportsAnswer?) =
+            phase.withLock { phase in
+                switch phase {
+                case .open:
+                    phase = .given(answer)
+                    return (nil, nil)
+                case .taking(let taker):
+                    phase = .closed
+                    return (taker, nil)
+                case .given, .closed:
+                    return (nil, answer)
+                }
+            }
+        taker?.resume(returning: answer)
+        lost?.settle(false)
+    }
+
+    /// Waits for the answer; cancelled, gives up on it.
+    func take() async -> WorkspaceReportsAnswer? {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (taker: CheckedContinuation<WorkspaceReportsAnswer?, Never>) in
+                let given: WorkspaceReportsAnswer?? = phase.withLock { phase in
+                    switch phase {
+                    case .open:
+                        phase = .taking(taker)
+                        return .none
+                    case .given(let answer):
+                        phase = .closed
+                        return .some(answer)
+                    case .taking, .closed:
+                        return .some(nil)
+                    }
+                }
+                if let given { taker.resume(returning: given) }
+            }
+        } onCancel: {
+            drop()
+        }
+    }
+
+    /// The caller is gone: its wait ends, and an answer given meanwhile is settled as never sent.
+    private func drop() {
+        let (taker, lost): (CheckedContinuation<WorkspaceReportsAnswer?, Never>?, WorkspaceReportsAnswer?) =
+            phase.withLock { phase in
+                defer { phase = .closed }
+                switch phase {
+                case .taking(let taker): return (taker, nil)
+                case .given(let answer): return (nil, answer)
+                case .open, .closed: return (nil, nil)
+                }
+            }
+        dropped.withLock { $0 = true }
+        taker?.resume(returning: nil)
+        lost?.settle(false)
+        onDrop()
     }
 }

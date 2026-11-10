@@ -78,14 +78,16 @@ struct AgentService: CallService {
         }
     }
 
-    /// Hands `told` to the engine and waits until it is queued after the hooks read so far: the answer, and so the
-    /// agent's program, comes after it.
+    /// Hands `change` to the engine and waits until it is queued after the hooks read so far: the answer, and so the
+    /// agent's start the client sends next, comes after it.
     private func queue(_ change: ToldWork.Change) async {
         await withCheckedContinuation { (queued: CheckedContinuation<Void, Never>) in
             if case .terminated = work.yield(ToldWork(change: change) { queued.resume() }) { queued.resume() }
         }
     }
 
+    /// Hands `told` to the engine and waits until it is queued after the hooks read so far: the answer, and so the
+    /// agent's program, comes after it.
     private func queue(_ told: AgentTurnParams, of agent: AgentKind?, _ call: HostCall) async {
         await withCheckedContinuation { (queued: CheckedContinuation<Void, Never>) in
             let fact = ToldTurnFact(told: told, agent: agent, origin: call.origin) { queued.resume() }

@@ -39,7 +39,14 @@ struct AgentTurns {
         guard let agentID = event.paneID else { return nil }
         var entry = entries[agentID] ?? Entry(kind: event.agent)
         let before = entry.turn
-        guard before.exit == nil, before.owns(event) else { return nil }
+        guard before.owns(event) else { return nil }
+        guard before.exit == nil else {
+            // The window keeps what the reports know of the turn after the exit too: both turns stay one.
+            guard event.subagentID == nil, entries[agentID] != nil else { return nil }
+            entry.turn.followHold(event, now: now)
+            keep(agentID, entry)
+            return nil
+        }
         let reset = (entry.usage.flatMap { $0.hasLimits ? $0 : nil } ?? lastLimits)?.limitReset(now: now)
         entry.turn.apply(event, ask: nil, limitResetsAt: reset, now: now)
         if event.subagentID == nil { entry.turn.followHold(event, now: now) }
