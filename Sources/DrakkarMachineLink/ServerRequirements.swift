@@ -10,14 +10,17 @@ package struct FixCommand: Hashable, Sendable {
     package var words: [String]
     /// The command after `sudo` as it runs, when it differs from what is shown.
     package var runs: [String]
+    /// The line the setup shows when it is more than one command after `sudo`.
+    private var line: String?
 
-    package init(_ words: [String], runs: [String]? = nil) {
+    package init(_ words: [String], runs: [String]? = nil, shown line: String? = nil) {
         self.words = words
         self.runs = runs ?? words
+        self.line = line
     }
 
     /// The line the setup shows: `sudo apk add git`.
-    package var shown: String { "sudo " + words.joined(separator: " ") }
+    package var shown: String { line ?? "sudo " + words.joined(separator: " ") }
 
     /// The command that runs it: sudo reads the password once from stdin, and the command itself gets no stdin, so
     /// the password never reaches it when sudo asks for none.
@@ -30,7 +33,13 @@ package struct FixCommand: Hashable, Sendable {
     package static func install(_ packages: [String], on library: ServerCheck.CLibrary?) -> FixCommand? {
         switch library {
         case .musl: FixCommand(["apk", "add"] + packages)
-        case .glibc: FixCommand(["apt-get", "install", "-y"] + packages)
+        // A fresh image has no package lists: apt-get install alone finds nothing.
+        case .glibc:
+            FixCommand(
+                ["apt-get", "install", "-y"] + packages,
+                runs: ["/bin/sh", "-c", "apt-get update && exec apt-get install -y \"$@\"", "sh"] + packages,
+                shown: "sudo apt-get update && sudo apt-get install -y " + packages.joined(separator: " ")
+            )
         case nil: nil
         }
     }

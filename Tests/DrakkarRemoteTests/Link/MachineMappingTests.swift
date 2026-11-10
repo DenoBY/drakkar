@@ -136,7 +136,7 @@ struct MachineMappingTests {
         #expect(GitHostings.access(.reachable) == .fetchAndPush)
     }
 
-    @Test func theCheckReadsAsRequirementsWithTheirCommands() {
+    @Test func theCheckReadsAsRequirementsWithTheirCommands() throws {
         var alpine = ServerCheck.ready
         alpine.cLibrary = .musl
         alpine.systemName = "Alpine Linux v3.20"
@@ -163,8 +163,11 @@ struct MachineMappingTests {
         ubuntu.tools["gzip"] = nil
         let blocking = ServerRequirements(ubuntu).lines.filter { $0.verdict == .blocking }
         #expect(blocking.map(\.kind) == [.installTools])
-        #expect(blocking.first?.command == "sudo apt-get install -y gzip coreutils")
-        #expect(ServerRequirements(ubuntu).fix(.tools)?.shown == "sudo apt-get install -y curl")
+        #expect(blocking.first?.command == "sudo apt-get update && sudo apt-get install -y gzip coreutils")
+        let curl = try #require(ServerRequirements(ubuntu).fix(.tools))
+        #expect(curl.shown == "sudo apt-get update && sudo apt-get install -y curl")
+        // The package lists come first on a fresh image; the packages are the Mac's words, never the server's.
+        #expect(curl.runs == ["/bin/sh", "-c", "apt-get update && exec apt-get install -y \"$@\"", "sh", "curl"])
 
         var unknown = alpine
         unknown.cLibrary = nil
