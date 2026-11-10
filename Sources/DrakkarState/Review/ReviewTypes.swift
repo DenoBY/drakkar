@@ -749,42 +749,6 @@ package struct ProjectRemoval {
     }
 }
 
-/// One worktree a Delete removes, with what removing it costs.
-package nonisolated struct RemovedWorktree: Sendable, Hashable {
-    package var path: URL
-    package var kind: WorktreeKind
-    package var branch: String?
-    /// The lock git keeps on it; Delete clears it with `git worktree unlock`.
-    package var lock: WorktreeLock?
-    /// True when its folder is already gone: only git's entry is dropped.
-    package var isMissing: Bool
-    /// What keeps it busy; the workspace's own tabs are left out, they close with it.
-    package var busy: [BusyReason]
-    /// Uncommitted files, untracked ones included, nested worktrees left out.
-    package var uncommitted: [String]
-    /// Commits on no other branch and not on origin; for a detached HEAD, the commits not in the main branch.
-    package var uniqueCommits: Int
-    /// True when its branch is in the main branch, so `git branch -d` deletes it.
-    package var mergedIntoBase: Bool
-    /// Tip of its branch, or its HEAD when detached.
-    package var head: String?
-
-    /// Folder name, such as `agent-7c02`.
-    package var name: String { path.lastPathComponent }
-    /// True when something other than an agent's dead lock holds it.
-    package var isBusy: Bool { busy.contains(where: \.needsConfirmation) }
-}
-
-/// What a Delete needs before it runs.
-package nonisolated enum DeleteOutcome: Sendable, Hashable {
-    /// Nothing is lost and nothing is busy: Delete runs as is.
-    case ready
-    /// Work would be lost or a worktree is busy; the summary lists each and the user confirms.
-    case needsConfirmation(RemovalSummary)
-    /// The removal cannot be planned; the text says why.
-    case blocked(String)
-}
-
 /// What the Rollback Changes dialog shows.
 package struct RollbackFacts {
     package var workspace: WorkspaceModel
