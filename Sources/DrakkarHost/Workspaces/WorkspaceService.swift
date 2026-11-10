@@ -80,7 +80,11 @@ struct WorkspaceService: CallService {
             try await deletes.engine().tell(params.dialogs, by: call.origin)
             return .value(Empty())
         case .keepTrashed(let params):
-            let undo = params.undoSeconds.map { Duration.milliseconds(Int64(($0 * 1000).rounded())) }
+            // A client's Undo lasts no longer than the keeper's own, whatever number it sends.
+            let longest = Double(EngineTrash.undoWindow.components.seconds)
+            let undo = params.undoSeconds.map { seconds in
+                Duration.milliseconds(Int64((min(max(seconds, 0), longest) * 1000).rounded()))
+            }
             try await deletes.engine().deleter.trash.keep(params.records, batch: params.batch, undo: undo)
             return .value(Empty())
         case .sweepTrash(let root, let projects):

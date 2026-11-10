@@ -3,6 +3,8 @@ import DrakkarProtocol
 import Foundation
 import Testing
 
+@testable import DrakkarHost
+
 /// The host as the one keeper of its machine's trash: what a client's Delete trashed is kept there while its Undo is
 /// offered and purged by the host after; a client's Undo and purge go through the keeper, which then purges nothing of
 /// theirs.
@@ -97,7 +99,7 @@ extension HostSuites.HostConformanceTests {
     }
 
     @Test(arguments: HostKind.allCases)
-    func anUndoOrAPurgeOfTheClientTakesTheDeleteFromTheHostsTimer(kind: HostKind) async throws {
+    func anUndoOrAPurgeOfTheClientGoesThroughTheHostsKeeper(kind: HostKind) async throws {
         let host = try kind.start()
         let client = client(of: host)
         let (fixture, layout) = try await trashProject(on: host, with: client)
@@ -107,23 +109,45 @@ extension HostSuites.HostConformanceTests {
         let first = try await trashedWorkspace(of: fixture, layout: layout, through: client, batch: undone)
         let purged = UUID()
         let second = try await trashedWorkspace(of: fixture, layout: layout, through: client, batch: purged)
-        // Long enough for the Undo and the purge to reach a host in a container first.
-        try await deletes.keep(first.records, batch: undone, undo: .seconds(3))
-        try await deletes.keep(second.records, batch: purged, undo: .seconds(3))
+        try await deletes.keep(first.records, batch: undone, undo: .seconds(60))
+        try await deletes.keep(second.records, batch: purged, undo: .seconds(60))
 
-        // Undo brings the first back, the client's purge erases the second: neither waits for the host's timer.
+        // Undo brings the first back, the client's purge erases the second, neither told as the host's own purge.
         #expect(await deletes.restore(first.records).isEmpty)
         #expect(try await host.disk.size(of: first.workspace.appending(path: "README.md")) != nil)
         let erased = await deletes.purge(second.records, teardown: .skip)
         #expect(erased.failures.isEmpty && erased.erased.count == second.records.count, "\(erased)")
-        try await Task.sleep(for: .seconds(4))
-
-        // Their timers would have fired by now: the first purge the host tells is a later Delete's.
         let later = UUID()
         let third = try await trashedWorkspace(of: fixture, layout: layout, through: client, batch: later)
         try await deletes.keep(third.records, batch: later, undo: .milliseconds(100))
         #expect(try await Self.nextPurge(of: [undone, purged, later], &deliveries) == [later])
         #expect(try await host.disk.size(of: first.workspace.appending(path: "README.md")) != nil)
+        await client.disconnect()
+    }
+
+    @Test
+    func theKeeperForgetsADeleteOnceAClientUndoesOrPurgesIt() async throws {
+        let host = InProcessHost()
+        let client = client(of: host)
+        let (fixture, layout) = try await trashProject(on: host, with: client)
+        let trash = EngineTrash(remover: HostWorkspaceMaker(client: client), told: { _ in })
+        let undone = UUID()
+        let first = try await trashedWorkspace(of: fixture, layout: layout, through: client, batch: undone)
+        let purged = UUID()
+        let second = try await trashedWorkspace(of: fixture, layout: layout, through: client, batch: purged)
+        await trash.keep(first.records, batch: undone)
+        await trash.keep(second.records, batch: purged)
+        #expect(await trash.keeps(undone))
+        #expect(await trash.offersUndo(of: first.workspace))
+
+        // Its timer then finds nothing to purge: what came back or went stays as it is.
+        #expect(await trash.restore(first.records).isEmpty)
+        #expect(await !trash.keeps(undone))
+        #expect(await !trash.offersUndo(of: first.workspace))
+        let erased = await trash.purge(second.records, teardown: .skip, runs: .inline)
+        #expect(erased.erased.count == second.records.count, "\(erased)")
+        #expect(await !trash.keeps(purged))
+        await trash.stop()
         await client.disconnect()
     }
 }

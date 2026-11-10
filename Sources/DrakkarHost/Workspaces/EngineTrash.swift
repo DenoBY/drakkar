@@ -20,6 +20,8 @@ actor EngineTrash {
     static let teardownLimit = Duration.seconds(600)
     /// How long an entry this run trashed may stay in the trash at most, should its own purge not come.
     static let maxAge: TimeInterval = 600
+    /// How often laying a project out sweeps its trash again.
+    static let sweepInterval: TimeInterval = 300
 
     /// Erases trashed worktrees for good, their teardowns run as parts of a job a stop reaches.
     typealias Purge =
@@ -41,8 +43,8 @@ actor EngineTrash {
     private let launched: Date
     /// The record files a purge or an Undo works on now.
     private var busy: Set<URL> = []
-    /// The projects swept as they were first laid out, with their roots.
-    private var laidOut: Set<String> = []
+    /// When each project laid out, with its root, was last swept.
+    private var laidOut: [String: Date] = [:]
     /// The original folders an Undo is bringing back: they are not gone for good meanwhile.
     private var restoring: [String: Int] = [:]
 
@@ -67,7 +69,7 @@ actor EngineTrash {
     }
 
     /// Purges what an earlier run left in the trash of the projects once its Undo window is over, and what this run
-    /// left past ``maxAge``, as the window's sweep did: an entry whose teardown failed stays for the user.
+    /// left past ``maxAge``: an entry whose teardown failed stays for the user.
     ///
     /// A trash that cannot be read purges nothing: the next sweep reads it again.
     ///
@@ -89,13 +91,14 @@ actor EngineTrash {
         await told(TrashPurge(batches: Array(Set(due.map(\.batch))), result: result))
     }
 
-    /// Sweeps the trash of a project the first time this run lays it out: what an earlier run left there waits for no
-    /// one, and a project is laid out again on each look at its list.
-    func sweepWhenNew(root: URL?, project: URL) async {
-        guard laidOut.insert(PathKey.normalized(project) + "|" + (root.map(PathKey.normalized) ?? "")).inserted else {
-            return
-        }
-        await sweep(root: root, projects: [project])
+    /// Sweeps the trash of a project as it is laid out: the first time this run lays it out, as what an earlier run
+    /// left there waits for no one, then at most once per ``sweepInterval``, as a project is laid out again on each look
+    /// at its list.
+    func sweepOnLayout(root: URL?, project: URL, now: Date = Date()) async {
+        let key = PathKey.normalized(project) + "|" + (root.map(PathKey.normalized) ?? "")
+        if let last = laidOut[key], now.timeIntervalSince(last) < Self.sweepInterval { return }
+        laidOut[key] = now
+        await sweep(root: root, projects: [project], now: now)
     }
 
     /// Keeps what one Delete trashed and purges it once its Undo window closes.

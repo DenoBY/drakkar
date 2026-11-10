@@ -97,7 +97,7 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     /// Keeps what a removal of the client trashed while its Undo is offered, then purges it; the answer is `Empty`.
     case keepTrashed(params: TrashKeepParams)
     /// Purges what the trash under a workspace root and of the repositories holds past its Undo; the answer is
-    /// `Empty`, once it is done.
+    /// `Empty`, once it is done. It carries no `requestKey`: a repeat sweeps again by the same rules, which is harmless.
     case sweepTrash(root: URL?, projects: [URL])
     /// Removes the links to the root's files in the folder of a workspace of several repositories.
     case unlinkRootFiles(root: URL, folder: URL)

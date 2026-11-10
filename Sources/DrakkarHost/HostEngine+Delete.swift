@@ -176,11 +176,11 @@ extension HostEngine {
         }
     }
 
-    /// Sweeps what an earlier run left in the trash of the project laid out, the first time this run lays it out
-    /// (``EngineTrash/sweepWhenNew(root:project:)``).
+    /// Sweeps the trash of the project laid out, the first time this run lays it out and then now and then
+    /// (``EngineTrash/sweepOnLayout(root:project:now:)``): a server has no window that asks.
     nonisolated func sweepTrash(of project: URL, layout: WorktreeLayout) {
         let trash = deleter.trash
-        Task { await trash.sweepWhenNew(root: layout.root, project: project) }
+        Task { await trash.sweepOnLayout(root: layout.root, project: project) }
     }
 
     /// Takes what a purge of the engine's trash did: the last teardown of each project, and the clients are told.
