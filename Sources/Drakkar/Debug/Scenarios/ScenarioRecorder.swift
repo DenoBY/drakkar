@@ -32,7 +32,8 @@ nonisolated struct ScenarioRoot: Sendable {
             + "export HOME=\(quoted)\n"
     }
 
-    /// Empties the root at `path` for a new run: only a folder that is empty or carries ``marker``.
+    /// Prepares the root at `path`: empties it for a run's first launch, only a folder that is empty or carries
+    /// ``marker``; takes it as the launch before left it for a later one.
     ///
     /// - Parameters:
     ///   - path: The root.

@@ -9,6 +9,8 @@
 #        cannot install its host on a server
 #        DRAKKAR_HOST_ARCHS=aarch64 for the host of one CPU only, as the scenarios take it for their Docker server;
 #        both by default
+#        DRAKKAR_BUILD=<build> to stamp the build Scripts/build_name.sh printed before the binaries of
+#        DRAKKAR_HOST_BINARIES were built, so a change to the checkout meanwhile cannot part them
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -16,7 +18,14 @@ CONFIG=${1:-release}
 VERSION=${VERSION:-0.0.0}
 # The one build of the app and the drakkar-host it carries, VERSION+<commit>[.dirty]: a Mac and the host of its
 # servers match it exactly. Taken before anything builds.
-BUILD=$(VERSION=$VERSION sh Scripts/build_name.sh)
+BUILD=${DRAKKAR_BUILD:-$(VERSION=$VERSION sh Scripts/build_name.sh)}
+# A folder name on the server, unquoted in a shell line and in a Swift string, as Scripts/build_name.sh allows.
+case $BUILD in
+    '' | *[!A-Za-z0-9._+-]* | .* | *..*)
+        echo "DRAKKAR_BUILD may hold only letters, digits and . _ + -, and not start with a dot." >&2
+        exit 64
+        ;;
+esac
 HOST_BINARIES=${DRAKKAR_HOST_BINARIES:-}
 HOST_ARCHS=${DRAKKAR_HOST_ARCHS:-aarch64 x86_64}
 for arch in $HOST_ARCHS; do

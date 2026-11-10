@@ -211,11 +211,21 @@ needs() {
 host_binaries=none
 host_archs=""
 host_failure=""
+# Taken once, for the host and the app both: a change to the checkout while the host builds would part them.
+host_build=$(sh Scripts/build_name.sh) || exit 2
 for name in "$@"; do
     [ "$(needs "$name")" = server ] || continue
-    case $(uname -m) in arm64 | aarch64) host_archs=aarch64 ;; *) host_archs=x86_64 ;; esac
+    # The CPU of Docker's own Linux, the server's: a shell under Rosetta would say x86_64 of this Mac.
+    case $(docker version --format '{{.Server.Arch}}' 2>/dev/null) in
+    arm64 | aarch64) host_archs=aarch64 ;;
+    amd64 | x86_64) host_archs=x86_64 ;;
+    *)
+        host_failure="Docker does not run: no server for the scenario"
+        break
+        ;;
+    esac
     printf 'Building drakkar-host for %s… ' "$host_archs"
-    if host_build=$(sh Scripts/build_name.sh) && DRAKKAR_HOST_BUILD=$host_build DRAKKAR_HOST_OUT=build/scenario-host \
+    if DRAKKAR_HOST_BUILD=$host_build DRAKKAR_HOST_OUT=build/scenario-host \
         Scripts/build_host.sh "$host_archs" >build/scenarios-host.log 2>&1; then
         echo ok
         host_binaries=build/scenario-host
@@ -228,7 +238,7 @@ for name in "$@"; do
 done
 
 printf 'Building %s… ' "$app"
-if APP_PATH=$app APP_NAME="Drakkar Scenarios" BUNDLE_ID=dev.drakkar.scenarios \
+if APP_PATH=$app APP_NAME="Drakkar Scenarios" BUNDLE_ID=dev.drakkar.scenarios DRAKKAR_BUILD=$host_build \
     DRAKKAR_HOST_BINARIES=$host_binaries DRAKKAR_HOST_ARCHS=$host_archs \
     Scripts/package_app.sh debug >build/scenarios-build.log 2>&1; then
     echo ok
@@ -364,6 +374,8 @@ for name in "$@"; do
         again=0
         launch=$((launch + 1))
         launch_started=$(date +%s)
+        # The launch's own outcome comes after the lines of the launches before.
+        lines_before=$(wc -l 2>/dev/null <"$out/stdout.log" || echo 0)
         # From /, not a repository: a first launch opens the repository it starts in.
         (cd / && exec env \
             DRAKKAR_HARNESS=scenario \
@@ -396,7 +408,7 @@ for name in "$@"; do
         fi
         # An app that crashed or was killed could not end them itself.
         end_children
-        outcome=$(grep '^SCENARIO ' "$out/stdout.log" | tail -1)
+        outcome=$(tail -n +"$((lines_before + 1))" "$out/stdout.log" | grep '^SCENARIO ' | tail -1)
         if [ "$status" -eq 0 ] && [ "$outcome" = "SCENARIO $name RELAUNCH" ]; then
             # The next launch writes report.json anew.
             cp "$root/report.json" "$out/report-launch-$launch.json" 2>/dev/null

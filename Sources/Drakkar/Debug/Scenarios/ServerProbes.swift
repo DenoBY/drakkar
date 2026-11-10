@@ -42,7 +42,10 @@ struct ScenarioServer {
     /// - Returns: What it printed, without the last line break.
     /// - Throws: ``ScenarioCheckFailure`` when ssh or the command fails.
     func run(_ command: String) async throws -> String {
-        let probeHosts = folder.appending(path: "probe_known_hosts").path(percentEncoded: false)
+        // One token of the config's language: quoted, its `%` kept literal.
+        let probeHosts =
+            "\"" + folder.appending(path: "probe_known_hosts").path(percentEncoded: false).replacing("%", with: "%%")
+            + "\""
         let result = try await SystemProcessRunner().run(
             ProcessRequest(
                 executable: "/usr/bin/ssh",
@@ -98,11 +101,13 @@ enum SavedMachines {
     /// - Throws: ``ScenarioCheckFailure`` when the file does not read.
     static func read(in root: ScenarioRoot) throws(ScenarioCheckFailure) -> MachineList {
         let file = root.url.appending(path: "support/machines.json")
-        guard let data = try? Data(contentsOf: file) else { return MachineList(client: "", servers: []) }
+        guard FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else {
+            return MachineList(client: "", servers: [])
+        }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         do {
-            return try decoder.decode(MachineList.self, from: data)
+            return try decoder.decode(MachineList.self, from: try Data(contentsOf: file))
         } catch {
             throw ScenarioCheckFailure(expected: "machines.json that reads", actual: "\(error)")
         }

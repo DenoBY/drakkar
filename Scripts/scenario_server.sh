@@ -23,12 +23,20 @@ docker=$(command -v docker || true)
 
 # Removes the containers and images of runs whose owner is gone.
 remove_leftovers() {
-    for id in $("$docker" ps -aq --filter "label=$label") $("$docker" images -q --filter "label=$label"); do
-        pid=$("$docker" inspect --format "{{index .Config.Labels \"$owner_key\"}}" "$id" 2>/dev/null || true)
-        case $pid in '' | *[!0-9]*) continue ;; esac
-        kill -0 "$pid" 2>/dev/null && continue
-        "$docker" rm -f "$id" >/dev/null 2>&1 || "$docker" rmi -f "$id" >/dev/null 2>&1 || true
+    for id in $("$docker" ps -aq --filter "label=$label"); do
+        owner_gone "$id" && "$docker" rm -f "$id" >/dev/null 2>&1
     done
+    for id in $("$docker" images -q --filter "label=$label"); do
+        owner_gone "$id" && "$docker" rmi -f "$id" >/dev/null 2>&1
+    done
+    return 0
+}
+
+# Whether the run that made the container or image `$1` is gone.
+owner_gone() {
+    pid=$("$docker" inspect --format "{{index .Config.Labels \"$owner_key\"}}" "$1" 2>/dev/null || true)
+    case $pid in '' | *[!0-9]*) return 1 ;; esac
+    ! kill -0 "$pid" 2>/dev/null
 }
 
 start() {

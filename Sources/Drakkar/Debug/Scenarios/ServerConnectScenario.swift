@@ -153,7 +153,8 @@ enum ServerConnectScenario {
         } expect: {
             let builds = try await server.run("ls ~/.drakkar-host/bin")
             try ScenarioCheckFailure.requireEqual(builds, build, "the one build in ~/.drakkar-host/bin")
-            _ = try await server.run("test -x ~/.drakkar-host/bin/\(build)/drakkar-host")
+            // The build is letters, digits and `. _ + -` (HostBuildName): quoted all the same.
+            _ = try await server.run("test -x ~/.drakkar-host/bin/'\(build)'/drakkar-host")
             let id = try await server.run("head -n 1 ~/.drakkar-host/state/host-id")
             try ScenarioCheckFailure.requireEqual(id, hostId, "the server's host id, the one saved")
         }
