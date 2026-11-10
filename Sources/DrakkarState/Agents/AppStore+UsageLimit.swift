@@ -8,11 +8,12 @@ extension AppStore {
         return usage?.limitReset(now: now())
     }
 
-    /// Makes the agent in `pane`, at the usage limit just now, idle once the limit starts over, with no notice
-    /// and no ring: the user continues it.
+    /// Makes the agent in `pane`, whose turn ended at the usage limit a workspace it created ran into
+    /// (``endTurn(of:)``), idle once the limit starts over, with no notice and no ring: the user continues it.
     ///
-    /// Nothing tells when the limit is over but its time; a limit without one lasts until the agent's next
-    /// event. The check waits until that time, at most ``taskDeadlineCheckInterval``, and stops once the agent
+    /// The agent's own limit is this Mac's host's to watch (`limitEnded`); this one only the window knows, so it
+    /// watches it itself. Nothing tells when the limit is over but its time; a limit without one lasts until the
+    /// agent's next event. The check waits until that time, at most ``limitCheckInterval``, and stops once the agent
     /// is at the limit no more, its tab closes or a newer limit's check takes over.
     func scheduleLimitReset(of pane: PaneModel) {
         guard pane.status.limitResetsAt != nil else { return }
@@ -38,7 +39,7 @@ extension AppStore {
             let resetsAt = agent.pane.status.limitResetsAt
         else { return nil }
         let left = resetsAt.timeIntervalSince(now())
-        if left > 0 { return min(.seconds(left), taskDeadlineCheckInterval) }
+        if left > 0 { return min(.seconds(left), limitCheckInterval) }
         let before = agent.pane.displayStatus
         agent.pane.endLimit()
         statusChanged(of: agent, from: before)

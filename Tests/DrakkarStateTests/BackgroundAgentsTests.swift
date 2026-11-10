@@ -1,3 +1,4 @@
+import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -41,12 +42,12 @@ struct BackgroundAgentsTests {
         var posted: [String] { harness.notifier.posted.withLock { $0.map(\.body) } }
     }
 
-    private func agent() async throws -> Agent {
-        let harness = Harness()
-        harness.store.agentWakeGrace = .milliseconds(50)
+    private func agent(wakeGrace: Duration = .milliseconds(50)) async throws -> Agent {
+        let harness = Harness(turns: .harness(wakeGrace: wakeGrace))
         let project = await harness.open()
         let tab = project.newClaudeTab(session: session)
         let pane = try #require(tab.agentPane)
+        try #require(await eventually { pane.command != nil })
         harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
         project.newTab(.shell)
         harness.store.isActive = false
@@ -100,8 +101,7 @@ struct BackgroundAgentsTests {
 
     @Test("A wait the agent's wake ended does not end a later one early")
     func earlierWaitEndsNothing() async throws {
-        let agent = try await agent()
-        agent.harness.store.agentWakeGrace = .seconds(1)
+        let agent = try await agent(wakeGrace: .seconds(1))
         agent.send(.userPromptSubmit, source: "user")
         agent.send(.subagentStart, subagent: "a1")
         agent.send(.stop)
@@ -404,10 +404,12 @@ struct BackgroundAgentsTests {
         try agent.post(Real.permission(by: "f1"))
         #expect(pane.status == .needsYou)
         // Allowed: the registry says busy before any hook of the subagent.
-        agent.harness.store.adoptRegistry([
-            AgentPresence(pid: 7, sessionID: session, status: .busy, statusUpdatedAt: Date().addingTimeInterval(1))
-        ])
-        #expect(pane.status == .working)
+        #expect(
+            await agent.harness.list([
+                AgentPresence(pid: 7, sessionID: session, status: .busy, statusUpdatedAt: Date().addingTimeInterval(1))
+            ])
+        )
+        #expect(await eventually { pane.status == .working })
         #expect(pane.subagents.asking == nil)
         try agent.post(Real.stop(running: []))
         #expect(pane.status == .done)
@@ -416,10 +418,12 @@ struct BackgroundAgentsTests {
         try agent.post(Real.prompt())
         try agent.post(Real.subagentStart("f2"))
         try agent.post(Real.permission(by: "f2"))
-        agent.harness.store.adoptRegistry([
-            AgentPresence(pid: 7, sessionID: session, status: .idle, statusUpdatedAt: Date().addingTimeInterval(2))
-        ])
-        #expect(pane.status == .idle)
+        #expect(
+            await agent.harness.list([
+                AgentPresence(pid: 7, sessionID: session, status: .idle, statusUpdatedAt: Date().addingTimeInterval(2))
+            ])
+        )
+        #expect(await eventually { pane.status == .idle })
         #expect(pane.subagents.asking == nil)
     }
 
@@ -430,9 +434,12 @@ struct BackgroundAgentsTests {
         try agent.post(Real.subagentStart("a1"))
         try agent.post(Real.stop(running: ["a1"]))
         try agent.post(Real.permission(by: "a1"))
-        agent.harness.store.adoptRegistry([
-            AgentPresence(pid: 7, sessionID: session, status: .idle, statusUpdatedAt: Date().addingTimeInterval(1))
-        ])
+        #expect(
+            await agent.harness.list([
+                AgentPresence(pid: 7, sessionID: session, status: .idle, statusUpdatedAt: Date().addingTimeInterval(1))
+            ])
+        )
+        #expect(await agent.harness.hostTurn(of: agent.pane)?.status == .needsYou)
         #expect(agent.pane.status == .needsYou)
         try agent.post(Real.toolDone(by: "a1"))
         #expect(agent.pane.status == .waiting(agents: 1))

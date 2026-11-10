@@ -1,3 +1,4 @@
+import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -216,8 +217,14 @@ struct AutomationsFixture {
     ///   - root: The project folder; a new empty one by default.
     ///   - ownsJob: Whether this counts as the user's real launch: the job, all pretended, gets synced.
     ///   - repository: What the fake git describes.
+    ///   - turns: How long this Mac's host waits, and how often it checks, for the agents' turns.
     /// - Throws: What making the folders throws.
-    init(root: URL? = nil, ownsJob: Bool = false, repository: FakeRepository = FakeRepository()) throws {
+    init(
+        root: URL? = nil,
+        ownsJob: Bool = false,
+        repository: FakeRepository = FakeRepository(),
+        turns: AgentTurnTimings = .harness()
+    ) throws {
         let base = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-automations-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
@@ -235,7 +242,7 @@ struct AutomationsFixture {
         services.store = HoldingAutomationStore(store: services.store, heldCheck: heldCheck)
         self.base = base
         self.support = support
-        harness = Harness(repository: repository, root: project, automations: services)
+        harness = Harness(repository: repository, root: project, automations: services, turns: turns)
     }
 
     /// Automation services over the data folder `support`, with a job that is only pretended.

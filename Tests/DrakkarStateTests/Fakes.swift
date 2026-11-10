@@ -1018,6 +1018,14 @@ struct Harness {
     let files = FakeFiles()
     let sleepGuard = FakeSleepGuard()
     let sessions = FakeSessions()
+    /// The agents' session registry this Mac's host follows.
+    let registry = FakeRegistry()
+    /// The time of the store and of this Mac's host: the real one until a test sets it.
+    let clock = TaskClock()
+    /// The instant this Mac's host checks shells for servers by: the real one until a test sets it.
+    let probeClock = ProbeClock()
+    /// This Mac's host, which other clients can connect to too.
+    let thisMac: LocalHost
     let root: URL
 
     /// - Parameters:
@@ -1037,6 +1045,8 @@ struct Harness {
     ///   - supportFolder: Drakkar's data folder; none by default.
     ///   - automations: Automations, connections and the Inbox; none by default.
     ///   - terminals: The terminals of this Mac's host; the surface runs the program itself by default.
+    ///   - turns: How long this Mac's host waits, and how often it checks, for the agents' turns; its wake grace is
+    ///     the store's for the reports of workspaces too. Its clocks are ``clock`` and ``probeClock``.
     init(
         repository: FakeRepository = FakeRepository(),
         root: URL? = nil,
@@ -1055,8 +1065,22 @@ struct Harness {
         backlog: (any BacklogStorage)? = nil,
         supportFolder: URL? = nil,
         automations: AutomationServices? = nil,
-        terminals: (any HostTerminals)? = nil
+        terminals: (any HostTerminals)? = nil,
+        turns: AgentTurnTimings = .harness()
     ) {
+        var turns = turns
+        let clock = clock
+        let probeClock = probeClock
+        turns.now = { clock.date }
+        turns.instant = { probeClock.now }
+        let registry = registry
+        thisMac = .inProcess(
+            hooks: hooks,
+            terminals: terminals,
+            turnTimings: turns,
+            serverProbe: probe ?? serverProbe,
+            liveSessions: { registry.updates() }
+        )
         self.root = root ?? URL(filePath: "/projects/\(UUID().uuidString)/project", directoryHint: .isDirectory)
         files.add(self.root, .folder)
         git = FakeGit(root: self.root, repository: repository)
@@ -1090,7 +1114,6 @@ struct Harness {
                 flowCommands: flowCommands,
                 commandLines: commandLines,
                 leftBehind: MachineProcesses.onThisMac(),
-                serverProbe: probe ?? serverProbe,
                 // Real git: the fake one sees no files, and these tools read what git sees on the disk.
                 workspaceFiles: workspaceFiles
                     ?? LocalWorkspaceFileTools(
@@ -1105,10 +1128,12 @@ struct Harness {
                 createFolder: { files.add($0, .folder) },
                 automations: automations
             ),
-            thisMac: .inProcess(hooks: hooks, terminals: terminals)
+            thisMac: thisMac
         )
-        // A shell serves as soon as it is found to listen; the tests of the wait before that set it.
-        store.serverSettle = .zero
+        store.playHooks(into: hooks)
+        store.now = { clock.date }
+        store.agentWakeGrace = turns.wakeGrace
+        store.limitCheckInterval = turns.checkInterval
         // The tests tick the automations by hand and count what a tick does: under load a test outlasts the
         // minute after which the store would tick by itself.
         store.automations.tickEvery = nil
@@ -1125,6 +1150,140 @@ struct Harness {
         store.scratch.show()
         _ = await eventually { store.scratch.pane != nil }
         return store.scratch.pane?.agentID
+    }
+
+    /// Lists `live` in the agents' session registry and waits until this Mac's host read it.
+    ///
+    /// - Returns: False when the host did not read it, as one that knows no agent's turn yet does not follow the
+    ///   registry.
+    func list(_ live: [AgentPresence]) async -> Bool {
+        let listed = registry.list(live)
+        return await eventually { registry.read >= listed }
+    }
+
+    /// The turn of the agent in `pane` as this Mac's host follows it.
+    func hostTurn(of pane: PaneModel) async -> AgentTurn? {
+        await hooks.engine.withLock { $0 }?.turn(ofAgent: pane.agentID)
+    }
+}
+
+extension AgentTurnTimings {
+    /// The timings of a harness: a shell serves as soon as it is found to listen, unless the test waits for that
+    /// with `settle`.
+    static func harness(
+        wakeGrace: Duration? = nil,
+        promptGrace: Duration? = nil,
+        probeInterval: Duration = .seconds(3),
+        bindWindow: Duration = .seconds(60),
+        settle: Duration = .zero,
+        checkInterval: Duration = .seconds(60)
+    ) -> AgentTurnTimings {
+        var timings = AgentTurnTimings(wakeGrace: wakeGrace, promptGrace: promptGrace)
+        timings.serverProbeInterval = probeInterval
+        timings.serverBindWindow = bindWindow
+        timings.serverSettle = settle
+        timings.checkInterval = checkInterval
+        return timings
+    }
+}
+
+/// The time the store and this Mac's host go by: the real one until a test sets it, which it moves on from there.
+nonisolated final class TaskClock: Sendable {
+    private let pinned = Mutex<Date?>(nil)
+
+    var date: Date {
+        get { pinned.withLock { $0 } ?? Date() }
+        set { pinned.withLock { $0 = newValue } }
+    }
+
+    /// Stops the clock at the real time, for the test to move on.
+    @discardableResult
+    func stop() -> TaskClock {
+        date = Date()
+        return self
+    }
+}
+
+/// The instant this Mac's host checks shells for servers by: the real one until a test sets it.
+nonisolated final class ProbeClock: Sendable {
+    private let pinned = Mutex<ContinuousClock.Instant?>(nil)
+
+    var now: ContinuousClock.Instant {
+        get { pinned.withLock { $0 } ?? .now }
+        set { pinned.withLock { $0 = newValue } }
+    }
+
+    /// Stops the clock at the real instant, for the test to move on.
+    @discardableResult
+    func stop() -> ProbeClock {
+        now = .now
+        return self
+    }
+}
+
+/// The agents' session registry as this Mac's host follows it: each list a test makes is told once, and the test
+/// sees when the host read it.
+nonisolated final class FakeRegistry: Sendable {
+    private struct State {
+        var listed: [AgentPresence] = []
+        /// How many lists were made.
+        var made = 0
+        /// The last list the host took whole: it asks for the next one once it did.
+        var read = 0
+        var waiting: [UUID: CheckedContinuation<Void, Never>] = [:]
+    }
+
+    private let state = Mutex(State())
+
+    /// The number of the last list the host read.
+    var read: Int { state.withLock { $0.read } }
+
+    /// Lists `live`.
+    ///
+    /// - Returns: Its number, for ``read``.
+    func list(_ live: [AgentPresence]) -> Int {
+        let (made, waiting) = state.withLock { state in
+            state.listed = live
+            state.made += 1
+            defer { state.waiting = [:] }
+            return (state.made, state.waiting.values)
+        }
+        for waiter in waiting { waiter.resume() }
+        return made
+    }
+
+    /// The lists as they are made, from the last one made before.
+    func updates() -> AsyncStream<[AgentPresence]> {
+        let given = Mutex(0)
+        return AsyncStream(unfolding: { [self] in
+            let last = given.withLock { $0 }
+            // Asked again: the last list is taken whole.
+            state.withLock { $0.read = max($0.read, last) }
+            while !Task.isCancelled {
+                if let next = state.withLock({ $0.made > last ? ($0.made, $0.listed) : nil }) {
+                    given.withLock { $0 = next.0 }
+                    return next.1
+                }
+                await waitForList(after: last)
+            }
+            return nil
+        })
+    }
+
+    private func waitForList(after last: Int) async {
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (waiter: CheckedContinuation<Void, Never>) in
+                let made = state.withLock { state in
+                    if state.made > last || Task.isCancelled { return true }
+                    state.waiting[id] = waiter
+                    return false
+                }
+                if made { waiter.resume() }
+            }
+        } onCancel: {
+            state.withLock { $0.waiting.removeValue(forKey: id) }?.resume()
+        }
     }
 }
 

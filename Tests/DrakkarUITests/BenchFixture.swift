@@ -197,8 +197,7 @@ struct BenchProject {
             ),
             occupancy: MachineProcesses(table: DarwinProcessTable(), probes: probes),
             commandLines: DarwinProcessTable(),
-            leftBehind: MachineProcesses(table: DarwinProcessTable()),
-            serverProbe: DarwinServerProbe()
+            leftBehind: MachineProcesses(table: DarwinProcessTable())
         )
         store = ProjectStore(project: Project(root: root), services: services, app: nil)
     }

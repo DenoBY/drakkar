@@ -138,7 +138,8 @@ struct InProcessHost: HostUnderTest {
         claude: ClaudeFolders = Self.noClaude,
         agents: AgentRegistry = AgentRegistry([]),
         connections: ConnectionStore? = nil,
-        turnTimings: AgentTurnTimings = AgentTurnTimings()
+        turnTimings: AgentTurnTimings = AgentTurnTimings(),
+        liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil
     ) {
         engine = HostEngine(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
@@ -148,7 +149,8 @@ struct InProcessHost: HostUnderTest {
             agents: agents,
             languageServers: .plain(environment: TestProcesses.environment),
             connections: connections,
-            turnTimings: turnTimings
+            turnTimings: turnTimings,
+            liveSessions: liveSessions
         )
     }
 

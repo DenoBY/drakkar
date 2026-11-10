@@ -725,8 +725,7 @@ struct ReviewHarness {
                 inventory: worktrees,
                 occupancy: worktrees,
                 commandLines: DarwinProcessTable(),
-                leftBehind: MachineProcesses.onThisMac(),
-                serverProbe: DarwinServerProbe()
+                leftBehind: MachineProcesses.onThisMac()
             ),
             thisMac: .inProcess()
         )

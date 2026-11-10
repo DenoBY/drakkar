@@ -290,7 +290,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             pool: pool,
             terminalApp: terminalApp,
             coordinator: coordinator,
-            files: filesProvider
+            files: filesProvider,
+            thisMac: thisMacHooks
         )
     }
 
@@ -631,7 +632,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             preferences: HostProjectPreferences(client: client, failed: ThisMacHost.failed),
             commandLines: DarwinProcessTable(),
             leftBehind: HostWorktrees(client: client),
-            serverProbe: DarwinServerProbe(),
             asksFirstWorkspaceSetup: true,
             workspaceRuns: HostWorkspaceRunLog(client: client, failed: ThisMacHost.failed),
             supportFolder: folder.url,

@@ -58,6 +58,10 @@ final class DiskWorkspaces {
     let locator = FakeLocator()
     private(set) var app: AppStore
     private(set) var center: ReviewCenter
+    /// The time of the app and of this Mac's host: the real one until a test sets it.
+    let clock: TaskClock
+    /// How long this Mac's host waits, and how often it checks, for the agents' turns.
+    private let turns: AgentTurnTimings
     /// The descriptions Review asked `gh` to set on pull requests.
     let pullRequestEdits: PullRequestEdits
     /// The services' hook server and sessions, process runner and file watcher; silent fakes, the
@@ -115,6 +119,8 @@ final class DiskWorkspaces {
     ///   - hooks: Hands the hooks of a real hook server to this Mac's in-process host, which then keeps the projects'
     ///     preferences too, as the app's does: the host reads them for an agent's copy. `nil` for none.
     ///   - transport: Stands between the app and this Mac's host on each connection; `nil` leaves them together.
+    ///   - turns: How long this Mac's host waits, and how often it checks, for the agents' turns; its wake grace is
+    ///     the app's for the reports of workspaces too. Its clock is ``clock``.
     /// - Throws: When a folder or a git command fails.
     init(
         repositories: [String] = ["repo"],
@@ -131,8 +137,14 @@ final class DiskWorkspaces {
         hasInbox: Bool = false,
         gitThroughHost: Bool = false,
         hooks: EngineHookRelay? = nil,
-        transport: (@Sendable (any HostTransport) -> any HostTransport)? = nil
+        transport: (@Sendable (any HostTransport) -> any HostTransport)? = nil,
+        turns: AgentTurnTimings = AgentTurnTimings()
     ) async throws {
+        let clock = TaskClock()
+        self.clock = clock
+        var turns = turns
+        turns.now = { clock.date }
+        self.turns = turns
         self.gitThroughHost = gitThroughHost
         let folder = FileManager.default.temporaryDirectory
             .appending(path: "drakkar-e2e-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -152,7 +164,8 @@ final class DiskWorkspaces {
         claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
         self.serviceRunner = serviceRunner ?? runner
         self.fileWatcher = fileWatcher
-        claude = ClaudeDoubles(hookServer: hookServer, sessions: sessions(claudeHome))
+        let doubles = ClaudeDoubles(hookServer: hookServer, sessions: sessions(claudeHome))
+        claude = doubles
         self.mover = mover
         self.portProbe = portProbe
         self.portAllocator = portAllocator
@@ -162,8 +175,16 @@ final class DiskWorkspaces {
             runner: self.serviceRunner,
             home: base
         )
+        // What a test plays straight into the app reaches the host's turns of the agents too.
+        let played = hooks ?? EngineHookRelay()
+        // The host follows the registry the app's sessions read.
+        let registry: @Sendable () -> AsyncStream<[AgentPresence]> = { [sessions = doubles.sessions] in
+            sessions.liveSessionUpdates()
+        }
         let host: LocalHost =
-            gitThroughHost ? .inProcess(processes: self.serviceRunner, hooks: hooks) : .inProcess(hooks: hooks)
+            gitThroughHost
+            ? .inProcess(processes: self.serviceRunner, hooks: played, turnTimings: turns, liveSessions: registry)
+            : .inProcess(hooks: played, turnTimings: turns, liveSessions: registry)
         let thisMac =
             transport.map { wrap in
                 LocalHost(hostId: host.hostId, build: host.build) { wrap(await host.connect()) }
@@ -192,6 +213,7 @@ final class DiskWorkspaces {
         pullRequestEdits = edits
         center = Self.reviewCenter(edits: edits)
         app.reviews = center
+        Self.follow(app, played, clock: clock, turns: turns)
         for name in repositories {
             let repo = base.appending(path: name, directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
@@ -252,7 +274,6 @@ final class DiskWorkspaces {
             flowCommands: runner,
             commandLines: DarwinProcessTable(),
             leftBehind: MachineProcesses.onThisMac(claude: claudeHome),
-            serverProbe: DarwinServerProbe(),
             supportFolder: base.appending(path: "support", directoryHint: .isDirectory)
         )
     }
@@ -303,7 +324,14 @@ final class DiskWorkspaces {
             runner: serviceRunner,
             home: base
         )
-        let thisMac: LocalHost = gitThroughHost ? .inProcess(processes: serviceRunner) : .inProcess()
+        let played = EngineHookRelay()
+        let registry: @Sendable () -> AsyncStream<[AgentPresence]> = { [sessions = claude.sessions] in
+            sessions.liveSessionUpdates()
+        }
+        let thisMac: LocalHost =
+            gitThroughHost
+            ? .inProcess(processes: serviceRunner, hooks: played, turnTimings: turns, liveSessions: registry)
+            : .inProcess(hooks: played, turnTimings: turns, liveSessions: registry)
         app = AppStore(
             services: Self.services(
                 base: base,
@@ -326,7 +354,16 @@ final class DiskWorkspaces {
         )
         center = Self.reviewCenter(edits: pullRequestEdits)
         app.reviews = center
+        Self.follow(app, played, clock: clock, turns: turns)
         await app.start(launchDirectory: nil)
+    }
+
+    /// Has `app` play what it is played into `played` too, and go by `clock` and the wake grace of `turns`.
+    private static func follow(_ app: AppStore, _ played: EngineHookRelay, clock: TaskClock, turns: AgentTurnTimings) {
+        app.playHooks(into: played)
+        app.now = { clock.date }
+        app.agentWakeGrace = turns.wakeGrace
+        app.limitCheckInterval = turns.checkInterval
     }
 
     static func realPath(_ url: URL) -> String {

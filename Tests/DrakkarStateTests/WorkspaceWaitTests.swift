@@ -1,3 +1,4 @@
+import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -47,6 +48,13 @@ struct WorkspaceWaitTests {
             )
         }
 
+        /// Has the agents' session registry list the process `pid` of the agent in `pane`, and waits until the pane
+        /// has it.
+        func listProcess(_ pid: Int32, of pane: PaneModel) async -> Bool {
+            guard await harness.list([AgentPresence(pid: pid, sessionID: pane.hookSession)]) else { return false }
+            return await eventually { pane.processID == pid }
+        }
+
         /// The tabs of the notifications posted so far.
         var notified: [String] {
             harness.notifier.posted.withLock { $0.filter { $0.kind != .workspacesCreated }.compactMap(\.tabID) }
@@ -66,8 +74,8 @@ struct WorkspaceWaitTests {
         }
     }
 
-    private func creator() async throws -> Creator {
-        let harness = Harness()
+    private func creator(turns: AgentTurnTimings = .harness()) async throws -> Creator {
+        let harness = Harness(turns: turns)
         let project = await harness.open()
         let tab = project.newTab(.claude)
         let pane = try #require(tab.agentPane)
@@ -156,16 +164,14 @@ struct WorkspaceWaitTests {
     /// Has the agent in `pane` run into the usage limit, used up until `resetsAt`.
     private func limit(_ creator: Creator, resetsAt: Date, to pane: PaneModel) {
         let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: resetsAt))
-        creator.store.noteUsage(usage, ofAgent: pane.agentID)
+        creator.store.playUsage(usage, ofAgent: pane.agentID)
         creator.send(.stopFailure, error: "rate_limit", to: pane)
     }
 
     @Test("A child at the usage limit lets its waiting creator go at that limit: a grey ring, no notice of its own")
     func childLimitMakesCreatorLimit() async throws {
-        let creator = try await creator()
-        let clock = TaskClock()
-        creator.store.now = { clock.date }
-        creator.store.taskDeadlineCheckInterval = .milliseconds(20)
+        let creator = try await creator(turns: .harness(checkInterval: .milliseconds(20)))
+        let clock = creator.harness.clock.stop()
         let child = try await child(of: creator)
         creator.send(.stop)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
@@ -319,8 +325,7 @@ struct WorkspaceWaitTests {
 
     @Test("A creator still waiting for its subagent when a failed child releases it ends its turn in error")
     func childErrorWhileSubagentRuns() async throws {
-        let creator = try await creator()
-        creator.store.agentWakeGrace = .milliseconds(50)
+        let creator = try await creator(turns: .harness(wakeGrace: .milliseconds(50)))
         creator.sendSubagent(.subagentStart, "a1")
         let child = try await child(of: creator)
         creator.send(.stop)
@@ -353,10 +358,9 @@ struct WorkspaceWaitTests {
 
     @Test("A creator still waiting for a shell when a failed child releases it is an error once the shell serves")
     func childErrorWhileShellRuns() async throws {
-        let creator = try await creator()
-        creator.store.serverProbeInterval = .milliseconds(20)
+        let creator = try await creator(turns: .harness(probeInterval: .milliseconds(20)))
         let child = try await child(of: creator)
-        creator.pane.processID = 4242
+        #expect(await creator.listProcess(4242, of: creator.pane))
         creator.store.handle(
             ClaudeHookEvent(
                 name: .stop,
@@ -455,13 +459,12 @@ struct WorkspaceWaitTests {
 
     @Test("A child whose turn ends with only a server running holds its creator no longer once it is found")
     func childWithServer() async throws {
-        let creator = try await creator()
-        creator.store.serverProbeInterval = .milliseconds(20)
+        let creator = try await creator(turns: .harness(probeInterval: .milliseconds(20)))
         let child = try await child(of: creator)
         creator.send(.stop)
         #expect(await eventually { creator.pane.statusWord == "waiting · 1 workspace" })
 
-        child.processID = 4242
+        #expect(await creator.listProcess(4242, of: child))
         creator.store.handle(
             ClaudeHookEvent(
                 name: .stop,
@@ -546,8 +549,7 @@ struct WorkspaceWaitTests {
 
     @Test("A creator woken by its child's report ends that turn with a ring and no notice; a user prompt is told")
     func reportWakeNotNotified() async throws {
-        let creator = try await creator()
-        creator.store.agentWakeGrace = .seconds(60)
+        let creator = try await creator(turns: .harness(wakeGrace: .seconds(60)))
         let child = try await child(of: creator)
         creator.send(.stop)
         let wait = Task { await creator.store.waitForReports(ofAgent: creator.pane.agentID) }

@@ -304,7 +304,7 @@ enum WorkspaceWaitScenario {
                 + "StopFailure rate_limit)"
         ) {
             let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: reset))
-            s.app.store.noteUsage(usage, ofAgent: child.agentID)
+            s.app.store.playUsage(usage, ofAgent: child.agentID)
             send(.stopFailure, from: child, error: "rate_limit", message: "Half the cart is done.", s: s)
         }
         try await s.step("Look at the creator's tab") {

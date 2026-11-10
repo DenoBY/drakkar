@@ -114,8 +114,7 @@ struct SessionsHarness {
                 occupancy: FakeOccupancy(),
                 preferences: preferences,
                 commandLines: DarwinProcessTable(),
-                leftBehind: MachineProcesses.onThisMac(),
-                serverProbe: DarwinServerProbe()
+                leftBehind: MachineProcesses.onThisMac()
             ),
             thisMac: .inProcess()
         )

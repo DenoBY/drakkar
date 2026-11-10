@@ -154,7 +154,6 @@ final class AppScreensHarness {
                 preferences: HostProjectPreferences(client: thisMac.client),
                 commandLines: DarwinProcessTable(),
                 leftBehind: HostWorktrees(client: thisMac.client),
-                serverProbe: DarwinServerProbe(),
                 automations: connections?.services ?? automations
             ),
             thisMac: thisMac

@@ -86,7 +86,6 @@ final class SessionsHarness {
             preferences: HostProjectPreferences(client: thisMac.client),
             commandLines: DarwinProcessTable(),
             leftBehind: HostWorktrees(client: thisMac.client),
-            serverProbe: DarwinServerProbe(),
         )
         store = AppStore(services: services, thisMac: thisMac)
         hooks.sessions = mode

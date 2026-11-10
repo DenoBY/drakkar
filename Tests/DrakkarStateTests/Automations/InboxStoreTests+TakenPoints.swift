@@ -1,3 +1,4 @@
+import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -59,11 +60,13 @@ struct PointAgent {
         return await arrives(at: .finished)
     }
 
-    /// Tells the registry the agent went idle, later than its last hook: what Esc looks like.
-    func goesIdleInRegistry() {
+    /// Tells the registry of `harness` the agent went idle, later than its last hook: what Esc looks like.
+    ///
+    /// - Returns: False when this Mac's host did not read it.
+    func goesIdleInRegistry(of harness: Harness) async -> Bool {
         let session = pane.sessionID ?? "session"
         let later = Date().addingTimeInterval(1)
-        app.adoptRegistry([AgentPresence(pid: 7, sessionID: session, status: .idle, statusUpdatedAt: later)])
+        return await harness.list([AgentPresence(pid: 7, sessionID: session, status: .idle, statusUpdatedAt: later)])
     }
 
     /// Waits until the following a hook asked for is over: a call still on its way would cover for a missing one.
@@ -310,10 +313,9 @@ extension InboxStoreTests {
         agent.starts()
         agent.send(.userPromptSubmit)
         #expect(await agent.arrives(at: .working))
-        agent.app.taskDeadlineCheckInterval = .milliseconds(20)
         let reset = Date().addingTimeInterval(0.2)
         let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: reset))
-        agent.app.noteUsage(usage, ofAgent: agent.pane.agentID)
+        agent.app.playUsage(usage, ofAgent: agent.pane.agentID)
         agent.send(.stopFailure, error: "rate_limit")
         #expect(agent.pane.displayStatus == .limit(resetsAt: reset))
         #expect(await agent.followedStatus() == .working)
@@ -344,25 +346,23 @@ extension InboxStoreTests {
 
     @Test("Esc: idle after work says Needs you once no end of turn came in time")
     func escapeSaysNeedsYou() async throws {
-        let fixture = try AutomationsFixture()
-        fixture.app.agentWakeGrace = .milliseconds(50)
+        let fixture = try AutomationsFixture(turns: .harness(wakeGrace: .milliseconds(50)))
         let agent = try await agent(in: .mainCheckout, fixture)
         agent.starts()
         #expect(await agent.arrives(at: .working))
-        agent.goesIdleInRegistry()
-        #expect(agent.pane.displayStatus == .idle)
+        #expect(await agent.goesIdleInRegistry(of: fixture.harness))
+        #expect(await eventually { agent.pane.displayStatus == .idle })
         #expect(await agent.arrives(at: .needsYou))
         #expect(agent.pane.idleSettle == nil)
     }
 
     @Test("A turn the registry ends before its Stop goes to Agent finished with no Needs you between")
     func endOfTurnThroughIdleSettle() async throws {
-        let fixture = try AutomationsFixture()
-        fixture.app.agentWakeGrace = .seconds(60)
+        let fixture = try AutomationsFixture(turns: .harness(wakeGrace: .seconds(60)))
         let agent = try await agent(in: .mainCheckout, fixture)
         agent.starts()
-        agent.goesIdleInRegistry()
-        #expect(agent.pane.displayStatus == .idle)
+        #expect(await agent.goesIdleInRegistry(of: fixture.harness))
+        #expect(await eventually { agent.pane.displayStatus == .idle })
         #expect(agent.pane.idleSettle != nil)
         #expect(await agent.followedStatus() == .working)
         agent.send(.stop)

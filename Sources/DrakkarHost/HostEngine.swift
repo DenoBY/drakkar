@@ -101,6 +101,8 @@ package actor HostEngine {
     ///   - awakeReleaseDelay: How long nothing has to work before the machine may sleep again.
     ///   - configuration: The timings of its connections.
     ///   - turnTimings: How long it waits, and how often it checks, for the turns of its agents.
+    ///   - liveSessions: What the agents' session registry tells of their processes, each time it changes; `nil` for
+    ///     the registry in `claude`.
     package init(
         identity: Identity,
         platform: any HostPlatform,
@@ -117,7 +119,8 @@ package actor HostEngine {
         keepAwake: Bool = false,
         awakeReleaseDelay: Duration = HostEngine.awakeReleaseDelay,
         configuration: FrameConnection.Configuration = FrameConnection.Configuration(),
-        turnTimings: AgentTurnTimings = AgentTurnTimings()
+        turnTimings: AgentTurnTimings = AgentTurnTimings(),
+        liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil
     ) {
         self.identity = identity
         notices = NoticeBook(folder: keepsNotices ? storage.folder : nil, log: platform.log)
@@ -195,7 +198,7 @@ package actor HostEngine {
             index: storage.folder.map { SessionIndexFile.inside($0, build: identity.build) },
             isRunning: { ClaudeSessions.isRunning($0, processStart: platform.processStart(of:)) }
         )
-        liveSessionUpdates = { sessions.liveSessionUpdates() }
+        liveSessionUpdates = liveSessions ?? { sessions.liveSessionUpdates() }
         let (toldTurns, turnTold) = AsyncStream.makeStream(of: ToldTurnFact.self)
         var services: [any CallService] = [
             GitService(git: git),
@@ -288,6 +291,21 @@ package actor HostEngine {
     /// before it: a hook read first may make it no longer hold.
     nonisolated func queueTake(_ fact: AgentTurnFact, of agentID: String) {
         _ = hookOrder.enqueue { await self.take(fact, of: agentID, origin: nil) }
+    }
+
+    /// Queues what a client played straight into its own store in place of an agent's hooks, as a test or a
+    /// scenario's stand-in for an agent does, after every hook queued before it: the pane's turn takes an event and the
+    /// engine keeps a status line's usage, as for a hook it read, and tells neither: the client has them already.
+    package nonisolated func queuePlayed(_ notice: AgentNotice) {
+        _ = hookOrder.enqueue { await self.takePlayed(notice) }
+    }
+
+    private func takePlayed(_ notice: AgentNotice) {
+        switch notice {
+        case .event(let event): followTurn(of: event)
+        case .usage(let agentID, let usage): turns.noteUsage(usage, of: agentID)
+        case .turn: break
+        }
     }
 
     /// Queues the end of the start of an agent whose prompt did not come, after every hook queued before it.

@@ -1,6 +1,7 @@
 import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import Foundation
@@ -16,24 +17,42 @@ extension LocalHost {
     ///   - hooks: Hands a hook server's hooks to the engine, as the app's composition root does; `nil` leaves the
     ///     engine without hooks.
     ///   - terminals: The terminals in place of this Mac's, such as a server's sessions; `nil` keeps this Mac's.
+    ///   - turnTimings: How long the host waits, and how often it checks, for the turns of its agents.
+    ///   - serverProbe: Tells which background shells of an agent serve in place of this Mac's check.
+    ///   - liveSessions: The agents' session registry in place of the one of a Claude Code folder with no sessions.
     /// - Returns: The host, for an ``AppStore`` or a ``MachineStore``.
     static func inProcess(
         processes: any ProcessRunner = SystemProcessRunner(),
         trash: @escaping DarwinPlatform.Trash = { _ in throw CocoaError(.featureUnsupported) },
         storage: HostStorage = .inMemory,
         hooks: EngineHookRelay? = nil,
-        terminals: (any HostTerminals)? = nil
+        terminals: (any HostTerminals)? = nil,
+        turnTimings: AgentTurnTimings = AgentTurnTimings(),
+        serverProbe: (any ServerProbe)? = nil,
+        liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil
     ) -> LocalHost {
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test")
         let darwin = DarwinPlatform(processes: processes, trash: trash)
+        let platform: any HostPlatform =
+            if terminals == nil, serverProbe == nil {
+                darwin
+            } else {
+                PartsInPlace(
+                    base: darwin,
+                    terminals: terminals ?? darwin.terminals,
+                    serverProbe: serverProbe ?? darwin.serverProbe
+                )
+            }
         let engine = HostEngine(
             identity: identity,
-            platform: terminals.map { TerminalsInPlace(base: darwin, terminals: $0) as any HostPlatform } ?? darwin,
+            platform: platform,
             storage: storage,
             claude: ClaudeFolders(
                 root: FileManager.default.temporaryDirectory.appending(path: "no-claude-\(UUID().uuidString)")
             ),
-            agents: AgentAdapters.registry
+            agents: AgentAdapters.registry,
+            turnTimings: turnTimings,
+            liveSessions: liveSessions
         )
         hooks?.engine.withLock { $0 = engine }
         return LocalHost(
@@ -44,10 +63,11 @@ extension LocalHost {
     }
 }
 
-/// The macOS platform with other terminals in place of its own.
-private struct TerminalsInPlace: HostPlatform {
+/// The macOS platform with other terminals, or another check of shells for servers, in place of its own.
+private struct PartsInPlace: HostPlatform {
     let base: DarwinPlatform
     let terminals: any HostTerminals
+    let serverProbe: (any ServerProbe)?
 
     var system: HostSystem { base.system }
     var log: any HostLog { base.log }
@@ -66,6 +86,7 @@ private struct TerminalsInPlace: HostPlatform {
     }
     func excludeFromBackup(_ folder: URL) throws { try base.excludeFromBackup(folder) }
     func runningPrograms() -> Set<String>? { base.runningPrograms() }
+    var removesWhatTrashRefuses: Bool { base.removesWhatTrashRefuses }
 }
 
 /// Hands a hook server's hooks to the engine of an in-process host made after the server, keeping every event the
@@ -132,5 +153,11 @@ final class EngineHookRelay: HookReceiver, Sendable {
 
     func fillAgentCopy(_ post: AgentCopyPost) async -> Bool {
         await engine.withLock({ $0 })?.fillAgentCopy(post) ?? false
+    }
+
+    /// Hands the engine what a test played straight into its store in place of an agent's hooks: its turns follow it
+    /// in order with the hooks, and tell what their waits and checks find.
+    func play(_ notice: DrakkarProtocol.AgentNotice) {
+        engine.withLock({ $0 })?.queuePlayed(notice)
     }
 }

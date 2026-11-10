@@ -1,4 +1,5 @@
 import Darwin
+import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarModel
 import DrakkarServices
@@ -29,12 +30,25 @@ struct BackgroundTasksTests {
             harness.store.handle(event)
         }
 
-        /// Gives the store's deadlines of background tasks a clock the test moves on, checked every 20 ms.
+        /// Stops the clock the deadlines of background tasks go by, checked every 20 ms, for the test to move on.
         func moveTime() -> TaskClock {
-            let clock = TaskClock()
-            harness.store.now = { clock.date }
-            harness.store.taskDeadlineCheckInterval = .milliseconds(20)
-            return clock
+            harness.clock.stop()
+        }
+
+        /// Has the agent's session registry list the agent's process `pid`, and waits until the pane has it.
+        func listProcess(_ pid: Int32) async -> Bool {
+            guard await harness.list([AgentPresence(pid: pid, sessionID: session)]) else { return false }
+            return await eventually { pane.processID == pid }
+        }
+
+        /// Whether this Mac's host checks the agent's shells for servers.
+        func checksShells() async -> Bool {
+            await harness.hooks.engine.withLock { $0 }?.checksShells(ofAgent: pane.agentID) ?? false
+        }
+
+        /// The agent's background work as this Mac's host follows it, which alone checks its shells.
+        func hostBackground() async -> AgentBackground? {
+            await harness.hostTurn(of: pane)?.background
         }
 
         /// The bodies of the notifications posted so far.
@@ -42,13 +56,26 @@ struct BackgroundTasksTests {
     }
 
     // `probe` finds servers in place of the fake that takes the commands it is told.
-    private func agent(probe: (any ServerProbe)? = nil) async throws -> Agent {
-        let harness = Harness(probe: probe)
-        harness.store.agentWakeGrace = .milliseconds(50)
-        harness.store.serverProbeInterval = .milliseconds(20)
+    private func agent(
+        probe: (any ServerProbe)? = nil,
+        wakeGrace: Duration = .milliseconds(50),
+        settle: Duration = .zero,
+        bindWindow: Duration = .seconds(60)
+    ) async throws -> Agent {
+        let harness = Harness(
+            probe: probe,
+            turns: .harness(
+                wakeGrace: wakeGrace,
+                probeInterval: .milliseconds(20),
+                bindWindow: bindWindow,
+                settle: settle,
+                checkInterval: .milliseconds(20)
+            )
+        )
         let project = await harness.open()
         let tab = project.newClaudeTab(session: session)
         let pane = try #require(tab.agentPane)
+        try #require(await eventually { pane.command != nil })
         harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: session, agentID: pane.agentID))
         project.newTab(.shell)
         harness.store.isActive = false
@@ -212,9 +239,8 @@ struct BackgroundTasksTests {
         "The agent's own monitor past its deadline waits for the wake; woken, its Stop ends the turn with one Finished"
     )
     func monitorDeadlineWakes() async throws {
-        let agent = try await agent()
         // The wake comes as soon as the test sees the wait; a loaded run may take a minute to look.
-        agent.harness.store.agentWakeGrace = .seconds(3600)
+        let agent = try await agent(wakeGrace: .seconds(3600))
         let clock = agent.moveTime()
         try agent.post(Payload.prompt())
         try agent.post(Payload.monitor("m1", timeoutMs: 600_000), at: clock.date)
@@ -325,7 +351,7 @@ struct BackgroundTasksTests {
     func serverNotWaited() async throws {
         let agent = try await agent()
         agent.harness.serverProbe.serving.withLock { $0 = ["npm run dev"] }
-        agent.pane.processID = 4242
+        #expect(await agent.listProcess(4242))
         try agent.post(Payload.prompt())
         try agent.post(Payload.stop("[\(Payload.shell("b1", "npm run dev"))]"))
         #expect(await eventually { agent.pane.status == .done })
@@ -333,33 +359,32 @@ struct BackgroundTasksTests {
         #expect(await eventually { agent.posted == ["Finished"] })
         #expect(agent.project.unseenEvent(of: agent.tab) == .done)
         #expect(!agent.harness.store.isAnyAgentWorking)
-        #expect(await eventually { agent.harness.store.serverProbedPanes.isEmpty })
+        #expect(await eventually { await !agent.checksShells() })
 
         // The server still runs at the next turn's end: done at once, with nothing left to check.
         try agent.post(Payload.prompt("and the docs"))
         try agent.post(Payload.stop("[\(Payload.shell("b1", "npm run dev"))]"))
         #expect(agent.pane.status == .done)
-        #expect(agent.harness.store.serverProbedPanes.isEmpty)
+        #expect(await eventually { await agent.harness.hostTurn(of: agent.pane)?.status == .done })
+        #expect(await !agent.checksShells())
     }
 
     @Test(
         "A shell serves once it listens through serverSettle; one that listens for a moment, as tests do, is waited for"
     )
     func serverSettles() async throws {
-        let agent = try await agent()
+        let agent = try await agent(settle: .seconds(1))
         // The time the checks go by stands still unless the test moves it: under load a check may come late.
-        let clock = ProbeClock()
-        agent.harness.store.serverProbeNow = { clock.now }
-        agent.harness.store.serverSettle = .seconds(1)
+        let clock = agent.harness.probeClock.stop()
         let probe = agent.harness.serverProbe
         let checks = { probe.asked.withLock { $0.count } }
         probe.serving.withLock { $0 = ["Scripts/check.sh"] }
-        agent.pane.processID = 4242
+        #expect(await agent.listProcess(4242))
         try agent.post(Payload.prompt())
         try agent.post(Payload.stop("[\(Payload.shell("b1", "Scripts/check.sh"))]"))
-        #expect(await eventually { agent.pane.subagents.listeningSince["b1"] != nil })
+        #expect(await eventually { await agent.hostBackground()?.listeningSince["b1"] != nil })
         probe.serving.withLock { $0 = [] }
-        #expect(await eventually { agent.pane.subagents.listeningSince["b1"] == nil })
+        #expect(await eventually { await agent.hostBackground()?.listeningSince["b1"] == nil })
         clock.now += .seconds(2)
         let before = checks()
         #expect(await eventually { checks() >= before + 2 })
@@ -367,7 +392,7 @@ struct BackgroundTasksTests {
         #expect(agent.posted.isEmpty)
 
         probe.serving.withLock { $0 = ["Scripts/check.sh"] }
-        #expect(await eventually { agent.pane.subagents.listeningSince["b1"] != nil })
+        #expect(await eventually { await agent.hostBackground()?.listeningSince["b1"] != nil })
         #expect(agent.pane.statusWord == "waiting · 1 shell")
         clock.now += .seconds(1)
         #expect(await eventually { agent.pane.status == .done })
@@ -376,12 +401,11 @@ struct BackgroundTasksTests {
 
     @Test("A shell that listens on a port of its own while it works, as a check whose tests serve, is waited for")
     func busyListenerIsNoServer() async throws {
-        let agent = try await agent()
-        agent.harness.store.serverSettle = .milliseconds(300)
+        let agent = try await agent(settle: .milliseconds(300))
         let probe = agent.harness.serverProbe
         probe.serving.withLock { $0 = ["Scripts/check.sh"] }
         probe.working.withLock { $0 = ["Scripts/check.sh"] }
-        agent.pane.processID = 4242
+        #expect(await agent.listProcess(4242))
         try agent.post(Payload.prompt())
         try agent.post(Payload.stop("[\(Payload.shell("b1", "Scripts/check.sh"))]"))
         #expect(await eventually { probe.asked.withLock { $0.count } >= 3 })
@@ -400,7 +424,7 @@ struct BackgroundTasksTests {
     func serverAndShell() async throws {
         let agent = try await agent()
         agent.harness.serverProbe.serving.withLock { $0 = ["npm run dev"] }
-        agent.pane.processID = 4242
+        #expect(await agent.listProcess(4242))
         let server = Payload.shell("b1", "npm run dev")
         try agent.post(Payload.prompt())
         try agent.post(Payload.stop("[\(server),\(Payload.shell("b2", "npm test"))]"))
@@ -423,7 +447,7 @@ struct BackgroundTasksTests {
             #"/usr/bin/python3 -c 'import socket, time; s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(); time.sleep(60)'; echo tests"#
         let shell = try Self.runInBackground(tests)
         defer { Self.end(shell.processIdentifier) }
-        agent.pane.processID = getpid()
+        #expect(await agent.listProcess(getpid()))
         try agent.post(Payload.prompt())
         try agent.post(Payload.stop(try Payload.shellList("b1", tests)))
         // Long enough for python to bind and for many checks.
@@ -449,7 +473,7 @@ struct BackgroundTasksTests {
             """
         let shell = try Self.runInBackground(server)
         defer { Self.end(shell.processIdentifier) }
-        agent.pane.processID = getpid()
+        #expect(await agent.listProcess(getpid()))
         try agent.post(Payload.prompt())
         try agent.post(Payload.stop(try Payload.shellList("b1", server)))
         #expect(await eventually { agent.pane.status == .done })
@@ -484,7 +508,7 @@ struct BackgroundTasksTests {
         try await Task.sleep(for: .milliseconds(60))
         // No pid of the agent's process yet: nothing to look under.
         #expect(probe.asked.withLock { $0.isEmpty })
-        agent.pane.processID = 4242
+        #expect(await agent.listProcess(4242))
         #expect(await eventually { probe.asked.withLock { $0.count } >= 2 })
         #expect(agent.pane.statusWord == "waiting · 1 shell")
 
@@ -498,14 +522,14 @@ struct BackgroundTasksTests {
 
     @Test("A shell that binds no port within the bind window is not checked again; a new shell is")
     func probeGivesUp() async throws {
-        let agent = try await agent()
-        agent.harness.store.serverBindWindow = .milliseconds(100)
+        let bindWindow = Duration.milliseconds(100)
+        let agent = try await agent(bindWindow: bindWindow)
         let probe = agent.harness.serverProbe
-        agent.pane.processID = 4242
+        #expect(await agent.listProcess(4242))
         try agent.post(Payload.prompt())
         let tests = Payload.shell("b1", "Scripts/check.sh")
         try agent.post(Payload.stop("[\(tests)]"))
-        #expect(await eventually { agent.harness.store.serverProbedPanes.isEmpty })
+        #expect(await eventually { probe.asked.withLock { !$0.isEmpty } ? await !agent.checksShells() : false })
         // How many checks fit in the window depends on the machine's load; only the ones after it count.
         let checks = probe.asked.withLock { $0.count }
         #expect(checks >= 1)
@@ -518,7 +542,8 @@ struct BackgroundTasksTests {
         try agent.post(Payload.stop("[\(tests),\(Payload.shell("b2", "npm run dev"))]"))
         #expect(await eventually { agent.pane.subagents.servers == ["b2"] })
         #expect(agent.pane.statusWord == "waiting · 1 shell")
-        #expect(agent.pane.subagents.shellsToProbe(at: .now, within: agent.harness.store.serverBindWindow).isEmpty)
+        let background = try #require(await agent.hostBackground())
+        #expect(background.shellsToProbe(at: .now, within: bindWindow).isEmpty)
     }
 
     @Test("The words count each kind; workspaces come last")
@@ -603,18 +628,6 @@ private enum Payload {
             + #"</task-notification>"#
         return prompt(xml)
     }
-}
-
-/// The time the store's deadlines of background tasks go by, moved on by the test.
-@MainActor
-final class TaskClock {
-    var date = Date()
-}
-
-/// The instant the store's checks of background shells for servers go by, moved on by the test.
-@MainActor
-final class ProbeClock {
-    var now = ContinuousClock.now
 }
 
 @MainActor

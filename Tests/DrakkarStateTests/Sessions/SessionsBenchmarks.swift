@@ -48,8 +48,7 @@ struct SessionsBenchmarks {
                 inventory: FakeInventory(worktrees: worktrees),
                 occupancy: FakeOccupancy(),
                 commandLines: DarwinProcessTable(),
-                leftBehind: MachineProcesses.onThisMac(),
-                serverProbe: DarwinServerProbe()
+                leftBehind: MachineProcesses.onThisMac()
             ),
             thisMac: .inProcess()
         )

@@ -58,8 +58,6 @@ package struct StoreServices: Sendable {
     package var commandLines: any ProcessCommandLines
     /// Finds and stops what agents left running in a worktree Delete removes, on its machine.
     package var leftBehind: any LeftBehindProcesses
-    /// Tells which background shells of an agent serve, which it does not wait for.
-    package var serverProbe: any ServerProbe
     /// Carries the edits of the copies' own agent files to and from their bases.
     package var agentFiles: any AgentFilesSyncing
     /// Tells what new workspaces miss and which agent files git ignores, and fills agents' copies.
@@ -107,7 +105,6 @@ package struct StoreServices: Sendable {
         flowCommands: any ProcessRunner = SystemProcessRunner(),
         commandLines: any ProcessCommandLines,
         leftBehind: any LeftBehindProcesses,
-        serverProbe: any ServerProbe,
         workspaceFiles: (any WorkspaceFileTools)? = nil,
         asksFirstWorkspaceSetup: Bool = false,
         workspaceRuns: any WorkspaceRunRecording = WorkspaceRunCache(send: nil),
@@ -146,7 +143,6 @@ package struct StoreServices: Sendable {
         self.flowCommands = flowCommands
         self.commandLines = commandLines
         self.leftBehind = leftBehind
-        self.serverProbe = serverProbe
         self.agentFiles = agentFiles
         self.workspaceFiles =
             workspaceFiles

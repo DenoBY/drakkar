@@ -671,10 +671,17 @@ struct QuitCopiesTests {
         let (_, pane) = try #require(await subagentCopy(harness, id: "a4"))
         start(harness, "a4", in: pane)
         // Esc sends no hook; the registry says the claude is idle.
-        harness.store.adoptRegistry([
-            AgentPresence(pid: 7, sessionID: copySession, status: .idle, statusUpdatedAt: Date().addingTimeInterval(1))
-        ])
-        #expect(!pane.displayStatus.isBusy)
+        #expect(
+            await harness.list([
+                AgentPresence(
+                    pid: 7,
+                    sessionID: copySession,
+                    status: .idle,
+                    statusUpdatedAt: Date().addingTimeInterval(1)
+                )
+            ])
+        )
+        #expect(await eventually { !pane.displayStatus.isBusy })
         #expect(harness.store.workingCopies.isEmpty)
         // The next prompt ends what Esc left running.
         harness.store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: copySession, agentID: pane.agentID))

@@ -150,7 +150,7 @@ package final class PaneModel: Identifiable {
     var isQuietAfterRestore = false
     /// The project's count of focus changes when the pane last got focus; 0 before the first.
     @ObservationIgnored var focusOrder = 0
-    /// The pid of the pane's agent, once the agent's session registry lists its session.
+    /// The pid of the pane's agent, once this Mac's host told that the agent's session registry lists its session.
     @ObservationIgnored var processID: Int32?
     /// How many of the workspaces the agent created are still being made ready or have a busy agent;
     /// ``AppStore/watchWorkspaceHolds()`` keeps it.
@@ -388,13 +388,6 @@ package final class PaneModel: Identifiable {
     /// The share of the context window in use, from the status line; `nil` until the agent reports one.
     package var contextPercent: Int? {
         kind.isAgent ? usage?.context?.percent : nil
-    }
-
-    /// Takes the status the agent reports for its process where its events say nothing
-    /// (``AgentTurn/adopt(_:)``).
-    func adopt(_ live: AgentPresence) {
-        guard kind.isAgent else { return }
-        turn.adopt(live)
     }
 }
 

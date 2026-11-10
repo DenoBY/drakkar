@@ -108,7 +108,6 @@ final class ReviewHarness {
             occupancy: HostWorktrees(client: thisMac.client),
             commandLines: DarwinProcessTable(),
             leftBehind: HostWorktrees(client: thisMac.client),
-            serverProbe: DarwinServerProbe(),
         )
         store = AppStore(services: services, thisMac: thisMac)
         let pool = TerminalPool(app: terminalApp, store: store)

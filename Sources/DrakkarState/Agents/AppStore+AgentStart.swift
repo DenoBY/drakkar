@@ -66,6 +66,8 @@ extension AppStore {
     private func forkingRunningSession(_ start: AgentStart, of pane: PaneModel) async -> AgentStart {
         guard case .resume(let session) = start else { return start }
         let live = await services.sessions.liveSessions()
+        // A pid gone from the registry can come back as another process.
+        stoppedAgentPIDs.formIntersection(live.map(\.pid))
         // Read the panes after the await: one may have started or exited meanwhile.
         let panes = projects.flatMap(\.tabs).flatMap(\.orderedPanes) + panesOutsideTabs
         let inPane = panes.contains { other in

@@ -1,3 +1,4 @@
+import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -65,6 +66,14 @@ struct WorkspaceReportsTests {
             return wait
         }
 
+        /// Has the agents' session registry list the process `pid` of the agent in `pane`, and waits until the pane
+        /// has it.
+        func listProcess(_ pid: Int32, of pane: PaneModel) async throws -> Bool {
+            let session = try #require(pane.sessionID)
+            guard await harness.list([AgentPresence(pid: pid, sessionID: session)]) else { return false }
+            return await eventually { pane.processID == pid }
+        }
+
         /// The text of `answer`, written to the hook as the server writes it.
         func sent(_ answer: WorkspaceReportAnswer?) -> String? {
             answer?.settle(true)
@@ -72,8 +81,8 @@ struct WorkspaceReportsTests {
         }
     }
 
-    private func creator() async throws -> Creator {
-        let harness = Harness()
+    private func creator(turns: AgentTurnTimings = .harness()) async throws -> Creator {
+        let harness = Harness(turns: turns)
         let project = await harness.open()
         let tab = project.newTab(.claude)
         let pane = try #require(tab.agentPane)
@@ -216,8 +225,7 @@ struct WorkspaceReportsTests {
 
     @Test("A pause while the first one's answer is on its way goes out at the next Stop if that one never does")
     func pauseWhileFirstSending() async throws {
-        let creator = try await creator()
-        creator.store.agentWakeGrace = .seconds(60)
+        let creator = try await creator(turns: .harness(wakeGrace: .seconds(60)))
         let child = try await child(of: creator)
         creator.send(.stop)
         let wait = await creator.waitForReports()
@@ -236,8 +244,7 @@ struct WorkspaceReportsTests {
 
     @Test("A child woken twice by each of its three background tasks wakes its creator twice: first pause and end")
     func pausesWakeOnce() async throws {
-        let creator = try await creator()
-        creator.store.agentWakeGrace = .seconds(60)
+        let creator = try await creator(turns: .harness(wakeGrace: .seconds(60)))
         let child = try await child(of: creator)
         creator.send(.stop)
         var wait = await creator.waitForReports()
@@ -299,10 +306,9 @@ struct WorkspaceReportsTests {
 
     @Test("A paused child whose shell turns out to serve finishes without another turn, with a final report")
     func pausedChildServes() async throws {
-        let creator = try await creator()
-        creator.store.serverProbeInterval = .milliseconds(20)
+        let creator = try await creator(turns: .harness(probeInterval: .milliseconds(20)))
         let child = try await child(of: creator)
-        child.pane.processID = 4242
+        #expect(try await creator.listProcess(4242, of: child.pane))
         creator.send(.stop)
         let wait = await creator.waitForReports()
         creator.send(.stop, message: "Paused.", shells: ["b1": "npm run dev"], to: child.pane)
@@ -316,14 +322,11 @@ struct WorkspaceReportsTests {
 
     @Test("A child whose check listens on a port for a moment, as its tests do, still holds its creator")
     func checkWithTestServer() async throws {
-        let creator = try await creator()
-        creator.store.serverProbeInterval = .milliseconds(20)
-        creator.store.serverSettle = .seconds(1)
+        let creator = try await creator(turns: .harness(probeInterval: .milliseconds(20), settle: .seconds(1)))
         // The time the checks go by stands still unless the test moves it: under load a check may come late.
-        let clock = ProbeClock()
-        creator.store.serverProbeNow = { clock.now }
+        let clock = creator.harness.probeClock.stop()
         let child = try await child(of: creator)
-        child.pane.processID = 4242
+        #expect(try await creator.listProcess(4242, of: child.pane))
         creator.send(.stop)
         let wait = await creator.waitForReports()
         let probe = creator.harness.serverProbe
@@ -336,9 +339,11 @@ struct WorkspaceReportsTests {
         )
         #expect(creator.sent(await wait.value) == paused(child, "I'll go on once check.sh ends."))
         let next = await takeUp(creator)
-        #expect(await eventually { child.pane.subagents.listeningSince["b1"] != nil })
+        // Only this Mac's host checks the shells.
+        let listening = { await creator.harness.hostTurn(of: child.pane)?.background.listeningSince["b1"] }
+        #expect(await eventually { await listening() != nil })
         probe.serving.withLock { $0 = [] }
-        #expect(await eventually { child.pane.subagents.listeningSince["b1"] == nil })
+        #expect(await eventually { await listening() == nil })
         clock.now += .seconds(2)
         let checks = probe.asked.withLock { $0.count }
         #expect(await eventually { probe.asked.withLock { $0.count } >= checks + 2 })
@@ -373,8 +378,7 @@ struct WorkspaceReportsTests {
 
     @Test("A workspace the user continues after its creator was let go holds it again and wakes it with its report")
     func continuedChildWakesCreator() async throws {
-        let creator = try await creator()
-        creator.store.agentWakeGrace = .seconds(60)
+        let creator = try await creator(turns: .harness(wakeGrace: .seconds(60)))
         let child = try await child(of: creator)
         creator.send(.stop)
         let wait = await creator.waitForReports()
@@ -410,16 +414,22 @@ struct WorkspaceReportsTests {
 
     @Test("A child the user interrupts reports so and wakes its creator; continued, it holds it again until its result")
     func interruptedChild() async throws {
-        let creator = try await creator()
-        creator.store.agentWakeGrace = .milliseconds(50)
+        let creator = try await creator(turns: .harness(wakeGrace: .milliseconds(50)))
         let child = try await child(of: creator)
         creator.send(.stop)
         let wait = await creator.waitForReports()
         // Esc in the child's tab: the registry makes it idle, and no Stop follows.
         let session = try #require(child.pane.sessionID)
-        creator.store.adoptRegistry([
-            AgentPresence(pid: 4321, sessionID: session, status: .idle, statusUpdatedAt: Date().addingTimeInterval(1))
-        ])
+        #expect(
+            await creator.harness.list([
+                AgentPresence(
+                    pid: 4321,
+                    sessionID: session,
+                    status: .idle,
+                    statusUpdatedAt: Date().addingTimeInterval(1)
+                )
+            ])
+        )
         #expect(
             creator.sent(await wait.value)
                 == report(
@@ -445,10 +455,17 @@ struct WorkspaceReportsTests {
         #expect(await eventually { creator.pane.holdingWorkspaces == 0 })
         // Esc: the registry makes the creator idle mid-turn, with no Stop and so no hook waiting.
         let session = try #require(creator.pane.sessionID)
-        creator.store.adoptRegistry([
-            AgentPresence(pid: 4321, sessionID: session, status: .idle, statusUpdatedAt: Date().addingTimeInterval(1))
-        ])
-        #expect(creator.pane.displayStatus == .idle)
+        #expect(
+            await creator.harness.list([
+                AgentPresence(
+                    pid: 4321,
+                    sessionID: session,
+                    status: .idle,
+                    statusUpdatedAt: Date().addingTimeInterval(1)
+                )
+            ])
+        )
+        #expect(await eventually { creator.pane.displayStatus == .idle })
 
         creator.send(.userPromptSubmit, source: "user", to: child.pane)
         #expect(await eventually { creator.pane.holdingWorkspaces == 1 })
@@ -554,8 +571,7 @@ struct WorkspaceReportsTests {
 
     @Test("A child whose task ends in its turn and that is not woken finishes after the grace")
     func taskEndedInTurnWithoutWake() async throws {
-        let creator = try await creator()
-        creator.store.agentWakeGrace = .milliseconds(100)
+        let creator = try await creator(turns: .harness(wakeGrace: .milliseconds(100)))
         let child = try await child(of: creator)
         creator.send(.stop)
         let wait = await creator.waitForReports()
@@ -595,10 +611,17 @@ struct WorkspaceReportsTests {
         creator.send(.stop)
         let wait = await creator.waitForReports()
         let session = try #require(child.pane.sessionID)
-        creator.store.adoptRegistry([
-            AgentPresence(pid: 4321, sessionID: session, status: .idle, statusUpdatedAt: Date().addingTimeInterval(1))
-        ])
-        #expect(child.pane.status == .idle)
+        #expect(
+            await creator.harness.list([
+                AgentPresence(
+                    pid: 4321,
+                    sessionID: session,
+                    status: .idle,
+                    statusUpdatedAt: Date().addingTimeInterval(1)
+                )
+            ])
+        )
+        #expect(await eventually { child.pane.status == .idle })
         // The count of the idle child, before its Stop.
         try await Task.sleep(for: .milliseconds(100))
         creator.send(.stop, message: "Form built.", to: child.pane)
@@ -607,8 +630,7 @@ struct WorkspaceReportsTests {
 
     @Test("A child whose prompt does not come after its SessionStart stops holding its creator after the grace")
     func promptThatNeverComes() async throws {
-        let creator = try await creator()
-        creator.store.promptGrace = .milliseconds(100)
+        let creator = try await creator(turns: .harness(promptGrace: .milliseconds(100)))
         let agent = try await spawn("form", by: creator.pane, of: creator)
         creator.send(.sessionStart, source: "startup", to: agent)
         #expect(creator.pane.holdingWorkspaces == 1)
@@ -654,8 +676,7 @@ struct WorkspaceReportsTests {
 
     @Test("A creator woken by the report of its child that ended in error ends that turn in error")
     func failureWakeEndsInError() async throws {
-        let creator = try await creator()
-        creator.store.agentWakeGrace = .seconds(60)
+        let creator = try await creator(turns: .harness(wakeGrace: .seconds(60)))
         let child = try await child(of: creator)
         creator.send(.stop)
         let wait = await creator.waitForReports()
@@ -823,7 +844,7 @@ struct WorkspaceReportsTests {
     /// Has the agent of `child` run into the usage limit with `message`, used up until `resetsAt`.
     private func limit(_ creator: Creator, _ child: Child, message: String?, resetsAt: Date) {
         let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: resetsAt))
-        creator.store.noteUsage(usage, ofAgent: child.pane.agentID)
+        creator.store.playUsage(usage, ofAgent: child.pane.agentID)
         creator.send(.stopFailure, message: message, error: "rate_limit", to: child.pane)
     }
 
@@ -1050,8 +1071,7 @@ struct WorkspaceReportsTests {
 
     @Test("Sent its last child's report, the creator waits until the wake makes it working, with no ring")
     func waitsForWake() async throws {
-        let creator = try await creator()
-        creator.store.agentWakeGrace = .seconds(60)
+        let creator = try await creator(turns: .harness(wakeGrace: .seconds(60)))
         let child = try await child(of: creator)
         creator.send(.stop)
         let wait = await creator.waitForReports()
@@ -1069,8 +1089,7 @@ struct WorkspaceReportsTests {
 
     @Test("A wake that does not come leaves the creator done with a ring after the grace; one never sent at once")
     func wakeNeverComes() async throws {
-        let creator = try await creator()
-        creator.store.agentWakeGrace = .milliseconds(50)
+        let creator = try await creator(turns: .harness(wakeGrace: .milliseconds(50)))
         let child = try await child(of: creator)
         creator.send(.stop)
         let wait = await creator.waitForReports()

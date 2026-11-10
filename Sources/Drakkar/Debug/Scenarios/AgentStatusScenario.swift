@@ -34,8 +34,7 @@ enum AgentStatusScenario {
             "Sources/DrakkarModel/Agents/",
             "Sources/DrakkarModel/Hooks/",
             "Sources/DrakkarModel/Project/AbsolutePath.swift",
-            "Sources/DrakkarState/Agents/AppStore+ServerShells.swift",
-            "Sources/DrakkarState/Agents/AppStore+TaskDeadlines.swift",
+            "Sources/DrakkarState/Agents/AppStore+TurnFacts.swift",
             "Sources/DrakkarState/Tabs/PaneModel+Turn.swift",
             "Sources/DrakkarHost/Agents/AgentTurns.swift",
             "Sources/DrakkarHost/HostEngine+Turns.swift",
@@ -548,7 +547,7 @@ enum AgentStatusScenario {
                 + "limit (status line, UserPromptSubmit, StopFailure rate_limit)"
         ) {
             let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: reset))
-            s.app.store.noteUsage(usage, ofAgent: agent.agentID)
+            s.app.store.playUsage(usage, ofAgent: agent.agentID)
             send(.userPromptSubmit, from: agent, s: s)
             send(.stopFailure, error: "rate_limit", from: agent, s: s)
         }
@@ -583,7 +582,7 @@ enum AgentStatusScenario {
                 + "StopFailure rate_limit)"
         ) {
             let usage = AgentUsage(fiveHour: AgentUsage.Limit(percent: 100, resetsAt: soon))
-            s.app.store.noteUsage(usage, ofAgent: agent.agentID)
+            s.app.store.playUsage(usage, ofAgent: agent.agentID)
             send(.stopFailure, error: "rate_limit", from: agent, s: s)
         }
         var told = 0

@@ -16,6 +16,8 @@ struct LaunchedApp {
     let coordinator: WindowCoordinator
     /// The Files mode of every project.
     let files: FilesWorkAreaProvider?
+    /// This Mac's host as the hook server's receiver, whose turns of the agents follow what a scenario plays.
+    let thisMac: EngineHooks
 }
 
 /// The app a scenario drives: the delegate AppKit talks to and what its launch built.
@@ -113,6 +115,8 @@ final class ScenarioRun {
 
     /// Runs the scenario on the launched app, then ends the process.
     func perform(on app: ScenarioApp) async {
+        // The stand-in claude sends no hooks: what the scenario plays reaches the host's turns too.
+        app.store.playHooks(into: app.launched.thisMac.engine)
         watchTheClock()
         keepCountedInFront(app)
         let context = ScenarioContext(app: app, root: root, takesShots: takesShots, recorder: recorder)

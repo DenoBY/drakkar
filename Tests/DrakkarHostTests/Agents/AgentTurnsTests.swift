@@ -158,6 +158,25 @@ struct AgentTurnsTests {
         await client.disconnect()
     }
 
+    @Test("The registry's first word of an agent's process is told though the turn takes nothing of it; again, not")
+    func processTold() async throws {
+        let (registry, list) = AsyncStream.makeStream(of: [AgentPresence].self)
+        let host = InProcessHost(liveSessions: { registry })
+        let client = try await client(of: host)
+        let log = AgentNoticeLog(client, host: host.identity.hostId)
+        await hook("UserPromptSubmit", #","prompt":"hi""#, on: host)
+        let process = AgentPresence(pid: 4242, sessionID: Self.session)
+        list.yield([process])
+        list.yield([process])
+        // The idle of the registry is told as it changes the turn: what came before it is told by then.
+        let idle = AgentPresence(pid: 4242, sessionID: Self.session, status: .idle, statusUpdatedAt: .distantFuture)
+        list.yield([idle])
+        let told = { log.foundFacts.compactMap { if case .registry(let live, _) = $0 { live } else { nil } } }
+        #expect(await eventually { told().count == 2 })
+        #expect(told() == [process, idle])
+        await client.disconnect()
+    }
+
     @Test("A pane's turn takes only its own session's events; a closed pane's turn is gone")
     func ownSessionOnly() async throws {
         let host = InProcessHost()

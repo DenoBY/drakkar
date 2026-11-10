@@ -179,7 +179,7 @@ package final class AppStore {
     @ObservationIgnored private(set) var stateWrite: Task<Void, Never>?
     @ObservationIgnored private var restoring = false
     /// Processes of agents whose panes Drakkar closed, while the registry still lists them.
-    @ObservationIgnored private(set) var stoppedAgentPIDs: Set<Int32> = []
+    @ObservationIgnored var stoppedAgentPIDs: Set<Int32> = []
     @ObservationIgnored let sleepKeeper: SleepKeeper
     /// Deleted worktrees waiting for Undo or the purge.
     @ObservationIgnored let trash: TrashKeeper
@@ -211,40 +211,20 @@ package final class AppStore {
     @ObservationIgnored var reservedWorkspaceNames: Set<String> = []
     /// How many names of ``reservedWorkspaceNames`` were given back.
     @ObservationIgnored var releasedWorkspaceNames = 0
-    /// Replaces every agent's ``AgentTimings/wakeGrace`` when set, for tests and scenarios that need
-    /// another pace; `nil` keeps each agent's own (``wakeGrace(of:)``).
+    /// Replaces every agent's ``AgentTimings/wakeGrace`` for the wake by the reports of its workspaces when set, for
+    /// tests and scenarios that need another pace; `nil` keeps each agent's own (``wakeGrace(of:)``).
     @ObservationIgnored package var agentWakeGrace: Duration?
-    /// Replaces every agent's ``AgentTimings/promptGrace`` when set, for tests; `nil` keeps each agent's own.
-    @ObservationIgnored var promptGrace: Duration?
-    /// How often the background shells of an agent that waits for them are checked for servers.
-    @ObservationIgnored var serverProbeInterval = Duration.seconds(3)
-    /// How long after its first check a background shell may still turn out a server: servers bind within
-    /// seconds, and a long check or a watcher is not checked for ever.
-    @ObservationIgnored var serverBindWindow = Duration.seconds(60)
-    /// How long a background shell listens on a port of its own, its processes quiet, before it counts as a
-    /// server: a check that runs tests listens for a moment, such as for a test of servers, and still ends.
-    @ObservationIgnored package var serverSettle = Duration.seconds(10)
-    /// The share of one processor the processes of a listening background shell may use and still count as
-    /// waiting for requests: a test run that serves on a port of its own works, a server idles.
-    @ObservationIgnored package var serverBusyShare = 0.5
-    /// The current instant that ``serverBindWindow`` and ``serverSettle`` go by; tests move it on instead of
-    /// waiting.
-    @ObservationIgnored var serverProbeNow: () -> ContinuousClock.Instant = { .now }
     /// How often the processes that keep agents' copies and external worktrees busy are checked for
     /// having exited (``ProjectStore/refreshBusy(workRead:)``).
     @ObservationIgnored var busyProcessCheckInterval = Duration.seconds(5)
-    /// The agent panes whose background shells are being checked for servers.
-    @ObservationIgnored var serverProbedPanes: Set<UUID> = []
-    /// The current time for the deadlines of background tasks, the end of the usage limit and when a project
-    /// opens; tests move it on instead of waiting.
-    @ObservationIgnored var now: () -> Date = { Date() }
-    /// The longest wait between checks of the deadlines of an agent's background tasks and of the end of its usage
-    /// limit: the wall clock they go by can jump, such as after the Mac slept.
-    @ObservationIgnored var taskDeadlineCheckInterval = Duration.seconds(60)
-    /// The agent panes whose background tasks' deadlines are being watched.
-    @ObservationIgnored var deadlineWatchedPanes: Set<UUID> = []
-    /// The watch of the end of each agent pane's usage limit, by the pane's id: a newer limit's watch replaces the
-    /// one before, which may sleep past the newer limit's end.
+    /// The current time for the end of a usage limit a workspace brought, when the usage limit of an event starts
+    /// over and when a project opens; tests move it on instead of waiting.
+    @ObservationIgnored package var now: () -> Date = { Date() }
+    /// The longest wait between checks of the end of a usage limit a workspace brought: the wall clock it goes by
+    /// can jump, such as after the Mac slept.
+    @ObservationIgnored package var limitCheckInterval = Duration.seconds(60)
+    /// The watch of the end of the usage limit a workspace brought each agent pane, by the pane's id: a newer
+    /// limit's watch replaces the one before, which may sleep past the newer limit's end.
     @ObservationIgnored var limitWatches: [UUID: UUID] = [:]
     /// The last status-line update of any agent that told of subscription limits: the limits are the account's,
     /// and an agent without updates of its own, such as the Scratch one, goes by it.
@@ -321,16 +301,10 @@ package final class AppStore {
         connectNoticeCenter()
     }
 
-    /// How long the agent of `kind` whose last background subagent stopped, or whose end of turn was sent the
-    /// reports of its workspaces, has to take them up before its turn counts as over.
+    /// How long the agent of `kind` whose end of turn was sent the reports of its workspaces has to take them up
+    /// before its turn counts as over.
     func wakeGrace(of kind: AgentKind) -> Duration {
         agentWakeGrace ?? services.adapters.timings(of: kind).wakeGrace
-    }
-
-    /// How long the agent of `kind` launched with its prompt may start after its session started before that
-    /// prompt is submitted.
-    func promptGrace(of kind: AgentKind) -> Duration {
-        promptGrace ?? services.adapters.timings(of: kind).promptGrace
     }
 
     /// All open projects, window by window.
@@ -403,7 +377,6 @@ package final class AppStore {
         listenForHooks()
         listenForHookOutages()
         listenForUnexpandedHeaders()
-        listenForRegistry()
         listenForSettings()
         listenForNotifications()
         listenForStorageChanges()
@@ -823,16 +796,22 @@ package final class AppStore {
         return nil
     }
 
-    /// Follows what this Mac's host tells of its agents: the events of their hooks and what their status lines
-    /// report, and the last of each agent when the host's journal lost what came between.
+    /// Follows what this Mac's host tells of its agents: the events of their hooks, what their status lines
+    /// report and what its waits and checks found of their turns, and the last of each agent when the host's journal
+    /// lost what came between.
     private func listenForHooks() {
-        let notices = machines.thisMac.client.agentNotices(of: services.thisMacId)
+        let client = machines.thisMac.client
+        let notices = client.agentNotices(of: services.thisMacId)
+        let own = client.connectionID.uuidString
         tasks.append(
             Task { [weak self] in
                 for await delivery in notices {
                     switch delivery {
                     case .notice(.event(let event)): self?.handle(event)
                     case .notice(.usage(let agentID, let usage)): self?.noteUsage(usage, ofAgent: agentID)
+                    // What this window told, its pane has already.
+                    case .notice(.turn(let agentID, let fact, let origin)) where origin != own:
+                        self?.take(fact, ofAgent: agentID)
                     case .notice(.turn): break
                     case .snapshot(let records): self?.adoptAgentRecords(records)
                     case .trouble(let trouble): Self.hookLog.error("\(trouble, privacy: .private)")
@@ -862,63 +841,6 @@ package final class AppStore {
         }
     }
 
-    /// Follows the status the agents write to their session registry, for what their events never tell.
-    private func listenForRegistry() {
-        let updates = services.sessions.liveSessionUpdates()
-        tasks.append(
-            Task { [weak self] in
-                for await live in updates {
-                    self?.adoptRegistry(live)
-                }
-            }
-        )
-    }
-
-    /// Updates the agents in panes from the running agent processes; a session that two processes
-    /// run says nothing about either.
-    func adoptRegistry(_ live: [AgentPresence]) {
-        let bySession = Dictionary(grouping: live, by: \.sessionID)
-        // A pid gone from the registry can come back as another process.
-        stoppedAgentPIDs.formIntersection(live.map(\.pid))
-        for project in projects {
-            for tab in project.tabs {
-                for pane in tab.orderedPanes {
-                    let place = AgentPlace(project: project, tab: tab, pane: pane)
-                    adopt(bySession, in: RunningAgent(pane: pane, place: place))
-                }
-            }
-        }
-        for pane in panesOutsideTabs { adopt(bySession, in: RunningAgent(pane: pane, place: nil)) }
-    }
-
-    /// Updates `agent` from the running agent processes, by session.
-    private func adopt(_ bySession: [String: [AgentPresence]], in agent: RunningAgent) {
-        let pane = agent.pane
-        guard let session = pane.sessionID, let entries = bySession[session], entries.count == 1 else { return }
-        let before = pane.displayStatus
-        // A starting pane may share its session with an agent outside Drakkar for a moment.
-        if !pane.isStarting, pane.exit == nil { pane.processID = entries[0].pid }
-        pane.adopt(entries[0])
-        if pane.status == .idle, before.isBusy { settleIdle(of: pane) }
-        statusChanged(of: agent, from: before)
-    }
-
-    /// Keeps the agent in `pane`, made idle by the registry, holding the agent that created its workspace for
-    /// its ``wakeGrace(of:)``, unless an agent event comes first: the registry may tell of the end of a turn
-    /// before the agent does.
-    private func settleIdle(of pane: PaneModel) {
-        let id = UUID()
-        pane.idleSettle = id
-        let grace = wakeGrace(of: pane.kind)
-        Task { [weak self] in
-            try? await Task.sleep(for: grace)
-            guard pane.idleSettle == id else { return }
-            pane.idleSettle = nil
-            // No end of turn came: the idle is what the agent was stopped at, which the Inbox waited to know.
-            self?.inbox.noteAgentStatusChanged()
-        }
-    }
-
     /// Remembers the processes of agents whose panes closed: until they are gone, their registry
     /// entries do not count as the session running elsewhere.
     func agentsStopped(_ panes: [PaneModel]) {
@@ -937,7 +859,6 @@ package final class AppStore {
             return
         }
         let before = pane.displayStatus
-        let statusBefore = pane.status
         let wasInShell = pane.isInShell
         let sessionBefore = pane.sessionID
         // A hook that comes after the process ended, such as a permission request it never waited
@@ -949,13 +870,8 @@ package final class AppStore {
         // A limit a workspace brought ends the turn as done would: only a failure drops the deferred Delete.
         if let place = agent.place { followInProject(event, of: place, turnFailed: outcome == .error) }
         followSubagentCopies(event)
-        watchServerShells(of: pane)
-        watchTaskDeadlines(of: pane)
         followShell(of: pane, wasInShell: wasInShell)
         statusChanged(of: agent, from: before)
-        if pane.status == .waiting(agents: 0), statusBefore != pane.status { awaitWake(of: pane) }
-        if pane.status.isLimit, statusBefore != pane.status { scheduleLimitReset(of: pane) }
-        if event.startsSession, pane.startsWithPrompt { awaitPrompt(of: pane) }
     }
 
     /// Saves a pane whose agent typed in its shell came or went, and tells this Mac's host of one that went.
@@ -1016,27 +932,6 @@ package final class AppStore {
         }
     }
 
-    /// Ends the start of an agent launched with its prompt when the prompt is not submitted within
-    /// ``promptGrace(of:)`` of its session start, such as one stopped at a question in its terminal: it shows
-    /// idle and holds the agent that created its workspace no more.
-    private func awaitPrompt(of pane: PaneModel) {
-        let agentID = pane.agentID
-        let generation = pane.generation
-        let grace = promptGrace(of: pane.kind)
-        Task { [weak self] in
-            guard let self else { return }
-            try? await Task.sleep(for: grace)
-            // Re-check after the wait: the prompt may have come, the pane relaunched or closed.
-            guard let agent = runningAgent(agentID), agent.pane.generation == generation,
-                agent.pane.startsWithPrompt
-            else { return }
-            let before = agent.pane.displayStatus
-            agent.pane.isStarting = false
-            agent.pane.startsWithPrompt = false
-            statusChanged(of: agent, from: before)
-        }
-    }
-
     /// Deletes a workspace its own agent merged with `delete` once that agent's turn is over.
     ///
     /// The turn is over when it ended or failed with no background subagent or other task it waits for
@@ -1056,8 +951,8 @@ package final class AppStore {
         switch event.kind {
         case .turnEnded where pane.subagents.hasWork, .turnFailed where pane.subagents.hasWork,
             .limitReached where pane.subagents.hasWork:
-            // Deleting the workspace would end them: the last subagent's end ends the turn
-            // (``awaitWake(of:)``), or the agent's next end of turn after it takes up their results.
+            // Deleting the workspace would end them: the last subagent's end ends the turn (the host's
+            // `wakeLapsed`), or the agent's next end of turn after it takes up their results.
             break
         case .turnEnded where pane.holdingWorkspaces > 0:
             // The agent waits for the workspaces it created: the last one's release ends the turn
@@ -1069,33 +964,6 @@ package final class AppStore {
             review.dropDeferredDelete(of: agentID)
         default:
             break
-        }
-    }
-
-    /// Ends the turn of an agent whose last background subagent stopped, unless the agent takes up the
-    /// result within its ``wakeGrace(of:)``: the agent is woken with a prompt of its own, and its next end of
-    /// turn ends it instead, with the one "Finished" — or "Failed" when a workspace it created failed
-    /// meanwhile (``endTurn(of:)``).
-    func awaitWake(of pane: PaneModel) {
-        let agentID = pane.agentID
-        // Every later status of the pane's hooks has a later date: this wait is over then.
-        let since = pane.hookStatusDate
-        let grace = wakeGrace(of: pane.kind)
-        Task { [weak self] in
-            guard let self else { return }
-            try? await Task.sleep(for: grace)
-            // Re-check after the wait: the agent may work again, the tab may have closed.
-            guard let agent = runningAgent(agentID), agent.pane.status == .waiting(agents: 0),
-                agent.pane.hookStatusDate == since
-            else { return }
-            let before = agent.pane.displayStatus
-            agent.pane.finishWaiting()
-            let outcome = endTurn(of: agent.pane)
-            statusChanged(of: agent, from: before)
-            // While workspaces it created hold it, their release ends the turn.
-            if let place = agent.place, agent.pane.holdingWorkspaces == 0 {
-                endDeferredDelete(of: agent.pane, in: place.project, turnFailed: outcome == .error)
-            }
         }
     }
 

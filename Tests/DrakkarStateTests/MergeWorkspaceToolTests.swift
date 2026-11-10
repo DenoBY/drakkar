@@ -1,3 +1,4 @@
+import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -31,8 +32,12 @@ struct MergeWorkspaceToolTests {
 
     /// A repository opened with one workspace that has a commit of its own; `agentFiles` keeps
     /// `.claude/` out of git with a skill on disk first.
-    private func fixture(agentFiles: Bool = false, commit: Bool = true) async throws -> Fixture {
-        let disk = try await DiskWorkspaces()
+    private func fixture(
+        agentFiles: Bool = false,
+        commit: Bool = true,
+        turns: AgentTurnTimings = AgentTurnTimings()
+    ) async throws -> Fixture {
+        let disk = try await DiskWorkspaces(turns: turns)
         let repo = disk.repo()
         if agentFiles {
             try disk.write(".gitignore", ".claude/\n", in: repo)
@@ -414,13 +419,12 @@ struct MergeWorkspaceToolTests {
         "Deleting its own workspace runs when a subagent's task past its deadline ends a turn a child's limit stopped"
     )
     func ownDeleteAfterChildLimitAndDeadline() async throws {
-        let fixture = try await fixture()
-        let app = fixture.disk.app
-        let clock = TaskClock()
-        app.now = { clock.date }
-        app.taskDeadlineCheckInterval = .milliseconds(20)
         // Nothing wakes the agent for a subagent's task: its end ends the turn at once.
-        app.agentWakeGrace = .seconds(60)
+        var turns = AgentTurnTimings(wakeGrace: .seconds(60))
+        turns.checkInterval = .milliseconds(20)
+        let fixture = try await fixture(turns: turns)
+        let app = fixture.disk.app
+        let clock = fixture.disk.clock.stop()
         let child = try await workingChild(fixture)
         let result = await merge(fixture, ["delete": true], by: fixture.ownAgent)
         #expect(result.text.contains("Deleted when this turn ends."), "\(result.text)")
@@ -458,9 +462,8 @@ struct MergeWorkspaceToolTests {
 
     @Test("Deleting its own workspace is dropped when a child failed while its agent waited for its subagent")
     func ownDeleteDroppedAfterChildErrorAndSubagent() async throws {
-        let fixture = try await fixture()
+        let fixture = try await fixture(turns: AgentTurnTimings(wakeGrace: .milliseconds(50)))
         let app = fixture.disk.app
-        app.agentWakeGrace = .milliseconds(50)
         let child = try await workingChild(fixture)
         app.handle(
             ClaudeHookEvent(

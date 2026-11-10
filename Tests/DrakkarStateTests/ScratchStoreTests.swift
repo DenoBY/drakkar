@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -68,9 +69,13 @@ struct ScratchStoreTests {
     ) -> Harness {
         let harness = Harness(
             writeHookSettings: { _ in HookFiles(settings: URL(filePath: "/hooks.json"), cleanSettings: cleanSettings) },
-            supportFolder: Self.support
+            supportFolder: Self.support,
+            turns: .harness(
+                wakeGrace: .milliseconds(50),
+                probeInterval: .milliseconds(20),
+                checkInterval: .milliseconds(20)
+            )
         )
-        harness.store.agentWakeGrace = .milliseconds(50)
         harness.settings.current.withLock { $0.scratch = settings }
         if let saved { harness.appState.saved.withLock { $0 = AppState(scratch: saved) } }
         harness.files.add(Self.notes, .folder)
@@ -884,9 +889,7 @@ struct ScratchStoreTests {
     @Test("A background task past its deadline ends the wait")
     func taskDeadline() async throws {
         let fixture = try await fixture()
-        let clock = TaskClock()
-        fixture.app.now = { clock.date }
-        fixture.app.taskDeadlineCheckInterval = .milliseconds(20)
+        let clock = fixture.harness.clock.stop()
         let pane = try await fixture.openWindow()
         let session = pane.sessionID
         try fixture.post(Hook.prompt(session))
@@ -901,12 +904,12 @@ struct ScratchStoreTests {
     @Test("A background shell found to serve is not waited for, and the turn ends")
     func serverShell() async throws {
         let fixture = try await fixture()
-        fixture.app.serverProbeInterval = .milliseconds(20)
         fixture.harness.serverProbe.serving.withLock { $0 = ["make"] }
         let pane = try await fixture.openWindow()
-        pane.processID = 4242
         let session = pane.sessionID
         try fixture.post(Hook.prompt(session))
+        #expect(await fixture.harness.list([AgentPresence(pid: 4242, sessionID: try #require(session))]))
+        #expect(await eventually { pane.processID == 4242 })
         try fixture.post(Hook.stop(session, tasks: Hook.shells(["b1"])))
         #expect(await eventually { pane.status == .done })
     }
@@ -918,11 +921,18 @@ struct ScratchStoreTests {
         let session = try #require(pane.sessionID)
         try fixture.sessionStarted()
         try fixture.post(Hook.prompt(session))
-        fixture.app.adoptRegistry([
-            AgentPresence(pid: 4242, sessionID: session, status: .idle, statusUpdatedAt: Date().addingTimeInterval(5))
-        ])
-        #expect(pane.processID == 4242)
-        #expect(pane.status == .idle)
+        #expect(
+            await fixture.harness.list([
+                AgentPresence(
+                    pid: 4242,
+                    sessionID: session,
+                    status: .idle,
+                    statusUpdatedAt: Date().addingTimeInterval(5)
+                )
+            ])
+        )
+        #expect(await eventually { pane.processID == 4242 })
+        #expect(await eventually { pane.status == .idle })
     }
 
     @Test("Quit counts a busy agent of the window; an idle one no")

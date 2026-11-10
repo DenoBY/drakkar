@@ -93,8 +93,7 @@ private final class DiskRepository {
                 inventory: DiskWorktreeInventory.onThisMac(git: client, claude: claudeHome, home: base),
                 occupancy: FakeOccupancy(),
                 commandLines: DarwinProcessTable(),
-                leftBehind: MachineProcesses.onThisMac(claude: claudeHome),
-                serverProbe: DarwinServerProbe()
+                leftBehind: MachineProcesses.onThisMac(claude: claudeHome)
             ),
             thisMac: .inProcess()
         )

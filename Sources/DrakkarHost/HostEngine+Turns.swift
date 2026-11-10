@@ -22,8 +22,13 @@ package struct AgentTurnTimings: Sendable {
     package var serverSettle = Duration.seconds(10)
     /// The share of a processor a shell's processes use at most while it listens and counts as quiet.
     package var serverBusyShare = 0.5
-    /// The longest wait between checks of a deadline or of the end of a usage limit.
+    /// The longest wait between checks of a deadline or of the end of a usage limit: the wall clock they go by can
+    /// jump, such as after the machine slept.
     package var checkInterval = Duration.seconds(60)
+    /// The current time the turns take their facts at, the deadlines and the ends of usage limits go by.
+    package var now: @Sendable () -> Date = { Date() }
+    /// The current instant the checks of shells for servers go by.
+    package var instant: @Sendable () -> ContinuousClock.Instant = { .now }
 
     package init(wakeGrace: Duration? = nil, promptGrace: Duration? = nil) {
         self.wakeGrace = wakeGrace
@@ -51,9 +56,14 @@ extension HostEngine {
         turns[agentID]?.turn
     }
 
+    /// Whether the engine checks the background shells of the agent in the pane `agentID` for servers.
+    package func checksShells(ofAgent agentID: String) -> Bool {
+        turnWaits.probing.contains(agentID)
+    }
+
     /// Applies an agent's event to its pane's turn and starts the waits it calls for.
     func followTurn(of event: AgentEvent) {
-        guard let agentID = event.paneID, let change = turns.read(event, now: Date()) else { return }
+        guard let agentID = event.paneID, let change = turns.read(event, now: turnTimings.now()) else { return }
         startWaits(of: agentID, change, startsSession: event.startsSession)
     }
 
@@ -64,13 +74,28 @@ extension HostEngine {
 
     /// Applies `fact` to the turn of the pane `agentID`, tells the subscribers of `agents` when it changed the turn,
     /// with the connection that told it, `nil` for one the engine found, and starts the waits the change calls for.
-    func take(_ fact: AgentTurnFact, of agentID: String, kind: AgentKind? = nil, origin: String?) {
-        guard let change = turns.take(fact, of: agentID, kind: kind, now: Date()) else { return }
+    ///
+    /// - Parameters:
+    ///   - fact: The fact.
+    ///   - agentID: The pane.
+    ///   - kind: The agent of a launch, whose own timings its waits take.
+    ///   - origin: The connection of the client that told it, `nil` for one the engine found.
+    ///   - tellsUnchanged: Tells the fact though it changed nothing, as the registry's first word of the agent's
+    ///     process, which a client keeps for its own.
+    func take(
+        _ fact: AgentTurnFact,
+        of agentID: String,
+        kind: AgentKind? = nil,
+        origin: String?,
+        tellsUnchanged: Bool = false
+    ) {
+        let change = turns.take(fact, of: agentID, kind: kind, now: turnTimings.now())
+        guard change != nil || tellsUnchanged else { return }
         let notice = AgentNotice.turn(agentID: agentID, fact, origin: origin)
         if let payload = try? JSONValue(encoding: notice) {
             publish(.agents, key: agentID, kind: RPCMethod.agentTurn.name, payload: payload)
         }
-        startWaits(of: agentID, change, startsSession: false)
+        if let change { startWaits(of: agentID, change, startsSession: false) }
     }
 
     /// Starts what a change of the turn of the pane `agentID` calls for: the wait for its wake, for the prompt it was
@@ -143,7 +168,7 @@ extension HostEngine {
         guard turnWaits.limits[agentID] == watch, let resetsAt = turns[agentID]?.turn.status.limitResetsAt else {
             return nil
         }
-        let left = resetsAt.timeIntervalSince(Date())
+        let left = resetsAt.timeIntervalSince(turnTimings.now())
         if left > 0 { return min(.seconds(left), turnTimings.checkInterval) }
         take(.limitEnded, of: agentID, origin: nil)
         return nil
@@ -170,7 +195,7 @@ extension HostEngine {
     /// - Returns: How long to wait before the next check; `nil` when there is nothing more to check.
     private func expireTasks(of agentID: String) -> Duration? {
         guard let next = nextDeadline(of: agentID) else { return nil }
-        let now = Date()
+        let now = turnTimings.now()
         let left = next.timeIntervalSince(now)
         if left > 0 { return min(.seconds(left), turnTimings.checkInterval) }
         take(.tasksExpired(at: now), of: agentID, origin: nil)
@@ -214,7 +239,8 @@ extension HostEngine {
         guard !shells.isEmpty else { return false }
         // The registry has not listed the agent's process yet.
         guard let entry = turns[agentID], let pid = entry.processID else { return true }
-        turns.update(agentID) { $0.turn.background.noteProbed(shells.keys, at: .now) }
+        let probedAt = turnTimings.instant()
+        turns.update(agentID) { $0.turn.background.noteProbed(shells.keys, at: probedAt) }
         let activity = await serverProbe.activity(of: shells, under: pid)
         // Re-check after the probe: the agent may work again or start anew, its pane may have closed.
         guard turns[agentID]?.launches == entry.launches else { return false }
@@ -226,7 +252,7 @@ extension HostEngine {
                 entry.turn.background.noteActivity(
                     activity,
                     among: probed,
-                    at: .now,
+                    at: timings.instant(),
                     settle: timings.serverSettle,
                     busyShare: timings.serverBusyShare
                 )
@@ -243,7 +269,7 @@ extension HostEngine {
     /// waits.
     private func shellsToProbe(of agentID: String) -> [String: String] {
         guard let turn = turns[agentID]?.turn, turn.exit == nil, turn.status.isWaiting else { return [:] }
-        return turn.background.shellsToProbe(at: .now, within: turnTimings.serverBindWindow)
+        return turn.background.shellsToProbe(at: turnTimings.instant(), within: turnTimings.serverBindWindow)
     }
 
     // MARK: - Registry
@@ -266,9 +292,10 @@ extension HostEngine {
             guard let session = entry.turn.sessionID, let found = bySession[session], found.count == 1 else { continue }
             let presence = found[0]
             // A starting pane may share its session with an agent outside Drakkar for a moment.
-            if !entry.turn.isStarting, entry.turn.exit == nil { turns.update(agentID) { $0.processID = presence.pid } }
+            let newProcess = !entry.turn.isStarting && entry.turn.exit == nil && entry.processID != presence.pid
+            if newProcess { turns.update(agentID) { $0.processID = presence.pid } }
             let settle = UUID()
-            take(.registry(presence, settle: settle), of: agentID, origin: nil)
+            take(.registry(presence, settle: settle), of: agentID, origin: nil, tellsUnchanged: newProcess)
             if turns[agentID]?.turn.idleSettle == settle { awaitSettle(of: agentID, settle: settle, kind: entry.kind) }
         }
     }

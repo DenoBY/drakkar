@@ -50,10 +50,11 @@ struct PaneStatusTests {
         let project = await harness.open()
         let pane = try #require(await agent(harness, in: project))
         #expect(pane.displayStatus == .working)
-        harness.store.adoptRegistry([registry(.idle, changedIn: -5, of: pane)])
+        #expect(await harness.list([registry(.idle, changedIn: -5, of: pane)]))
+        #expect(await harness.hostTurn(of: pane)?.status == .working)
         #expect(pane.displayStatus == .working)
-        harness.store.adoptRegistry([registry(.idle, changedIn: 1, of: pane)])
-        #expect(pane.displayStatus == .idle)
+        #expect(await harness.list([registry(.idle, changedIn: 1, of: pane)]))
+        #expect(await eventually { pane.displayStatus == .idle })
         #expect(!harness.store.isAnyAgentWorking)
     }
 
@@ -63,8 +64,8 @@ struct PaneStatusTests {
         let project = await harness.open()
         let pane = try #require(await agent(harness, in: project, after: .permissionRequest, tool: "Bash"))
         #expect(pane.displayStatus == .needsYou)
-        harness.store.adoptRegistry([registry(.busy, changedIn: 1, of: pane)])
-        #expect(pane.displayStatus == .working)
+        #expect(await harness.list([registry(.busy, changedIn: 1, of: pane)]))
+        #expect(await eventually { pane.displayStatus == .working })
     }
 
     @Test("An agent the registry finds waiting while hidden is notified; one it finds idle loses its tool")
@@ -73,12 +74,12 @@ struct PaneStatusTests {
         let project = await harness.open()
         harness.store.isActive = false
         let pane = try #require(await agent(harness, in: project, after: .preToolUse, tool: "Bash"))
-        harness.store.adoptRegistry([registry(.waiting, changedIn: 1, of: pane)])
-        #expect(pane.displayStatus == .needsYou)
+        #expect(await harness.list([registry(.waiting, changedIn: 1, of: pane)]))
+        #expect(await eventually { pane.displayStatus == .needsYou })
         #expect(await eventually { harness.notifier.posted.withLock { $0.count } == 1 })
         #expect(harness.notifier.posted.withLock { $0.first?.kind } == .needsYou)
-        harness.store.adoptRegistry([registry(.idle, changedIn: 2, of: pane)])
-        #expect(pane.displayStatus == .idle)
+        #expect(await harness.list([registry(.idle, changedIn: 2, of: pane)]))
+        #expect(await eventually { pane.displayStatus == .idle })
         #expect(pane.statusDetail == nil)
     }
 
@@ -87,14 +88,18 @@ struct PaneStatusTests {
         let harness = Harness()
         let project = await harness.open()
         let done = try #require(await agent(harness, in: project, after: .stop))
-        harness.store.adoptRegistry([registry(.busy, changedIn: 1, of: done)])
+        #expect(await harness.list([registry(.busy, changedIn: 1, of: done)]))
+        #expect(await harness.hostTurn(of: done)?.status == .done)
         #expect(done.displayStatus == .done)
         let working = try #require(await agent(harness, in: project))
-        harness.store.adoptRegistry([registry(.unknown, changedIn: 1, of: working)])
-        harness.store.adoptRegistry([
-            registry(.idle, changedIn: 1, of: working), registry(.idle, changedIn: 1, of: working, pid: 8),
-        ])
-        harness.store.adoptRegistry([AgentPresence(pid: 7, sessionID: working.sessionID ?? "", status: .idle)])
+        #expect(await harness.list([registry(.unknown, changedIn: 1, of: working)]))
+        #expect(
+            await harness.list([
+                registry(.idle, changedIn: 1, of: working), registry(.idle, changedIn: 1, of: working, pid: 8),
+            ])
+        )
+        #expect(await harness.list([AgentPresence(pid: 7, sessionID: working.sessionID ?? "", status: .idle)]))
+        #expect(await harness.hostTurn(of: working)?.status == .working)
         #expect(working.displayStatus == .working)
     }
 
@@ -187,7 +192,8 @@ struct PaneStatusTests {
         let tab = try #require(project.tab(of: pane))
         let session = try #require(pane.sessionID)
         let dying = AgentPresence(pid: 4242, sessionID: session)
-        harness.store.adoptRegistry([dying])
+        #expect(await harness.list([dying]))
+        #expect(await eventually { pane.processID == 4242 })
         harness.sessions.live.withLock { $0 = [dying] }
         project.close(tab, answer: .stop)
         project.reopenClosedTab()
@@ -206,7 +212,7 @@ struct PaneStatusTests {
         #expect(await eventually { pane.command != nil })
         let session = try #require(pane.sessionID)
         #expect(pane.isStarting)
-        harness.store.adoptRegistry([AgentPresence(pid: 77, sessionID: session)])
+        #expect(await harness.list([AgentPresence(pid: 77, sessionID: session)]))
         project.close(tab, answer: .stop)
         #expect(harness.store.stoppedAgentPIDs.isEmpty)
     }
@@ -216,7 +222,8 @@ struct PaneStatusTests {
         let harness = Harness()
         let project = await harness.open()
         let pane = try #require(await agent(harness, in: project))
-        harness.store.adoptRegistry([AgentPresence(pid: 4242, sessionID: try #require(pane.sessionID))])
+        #expect(await harness.list([AgentPresence(pid: 4242, sessionID: try #require(pane.sessionID))]))
+        #expect(await eventually { pane.processID == 4242 })
         project.close()
         #expect(harness.store.stoppedAgentPIDs == [4242])
     }
