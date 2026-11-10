@@ -44,6 +44,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var git: GitFeature?
     /// The servers of the machine list, their screens and their ssh.
     private var servers: ServerWiring?
+    /// Set by a scenario that launches the app again: a quit saves and stops everything as ever, then runs this
+    /// instead of ending the process, which the scenario ends itself once its report is written.
+    var quitFinished: (@MainActor () -> Void)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Before libghostty spawns anything: terminals inherit this process environment.
@@ -221,7 +224,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             environment: environment,
             git: thisMacGit
         ) { card in
-            guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { return }
+            // The app may have gone behind meanwhile, as ssh takes its time: then the card goes over its front
+            // window, where the user finds it on coming back, rather than nowhere.
+            let front = NSApp.orderedWindows.first { $0.isVisible && !($0 is NSPanel) }
+            guard let window = NSApp.keyWindow ?? NSApp.mainWindow ?? front else { return }
             card.show(in: window)
         }
         self.servers = servers
@@ -369,7 +375,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Saves editor tabs and the state, then lets the app quit.
     private func finish(_ sender: NSApplication) {
-        Task { [store, filesProvider, updates, channel, servers] in
+        Task { [store, filesProvider, updates, channel, servers, quitFinished] in
             // Editor tabs first: unsaved edits are saved, or the user says what to do with them.
             if let files = filesProvider, !(await files.prepareToQuit()) {
                 sender.reply(toApplicationShouldTerminate: false)
@@ -381,6 +387,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             updates?.stop()
             await servers?.stop()
             await store?.shutdown()
+            if let quitFinished {
+                quitFinished()
+                return
+            }
             sender.reply(toApplicationShouldTerminate: true)
         }
     }

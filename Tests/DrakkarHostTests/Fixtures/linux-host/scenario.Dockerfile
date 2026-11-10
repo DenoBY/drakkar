@@ -1,0 +1,12 @@
+# The server of the scenarios that connect one (Scripts/scenario_server.sh): alpine.Dockerfile without drakkar-host,
+# which the scenario's app installs itself, and without curl, so Claude Code's install fails at once instead of
+# downloading: the scenarios sign no one in to Claude.
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+RUN apk add --no-cache git openssh-client openssh-server \
+    && git config --system user.name "Test Author" && git config --system user.email author@example.com \
+    && adduser -D -s /bin/sh drakkar
+COPY sshd_config /etc/ssh/sshd_config
+COPY entrypoint.sh /usr/local/bin/
+RUN chmod 755 /usr/local/bin/entrypoint.sh
+EXPOSE 22
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

@@ -7,6 +7,8 @@
 #        DRAKKAR_HOST_BINARIES=<folder> to take drakkar-host-aarch64 and -x86_64 of this build from there
 #        rather than build them with Scripts/build_host.sh (Docker); =none for an app without them, which
 #        cannot install its host on a server
+#        DRAKKAR_HOST_ARCHS=aarch64 for the host of one CPU only, as the scenarios take it for their Docker server;
+#        both by default
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -16,6 +18,16 @@ VERSION=${VERSION:-0.0.0}
 # servers match it exactly. Taken before anything builds.
 BUILD=$(VERSION=$VERSION sh Scripts/build_name.sh)
 HOST_BINARIES=${DRAKKAR_HOST_BINARIES:-}
+HOST_ARCHS=${DRAKKAR_HOST_ARCHS:-aarch64 x86_64}
+for arch in $HOST_ARCHS; do
+    case $arch in
+        aarch64 | x86_64) ;;
+        *)
+            echo "DRAKKAR_HOST_ARCHS holds aarch64, x86_64 or both, not $arch." >&2
+            exit 64
+            ;;
+    esac
+done
 # The check below finds the build in drakkar-host by its bytes, and Swift keeps a string of up to 15 bytes inside
 # the code rather than as bytes of its own.
 if [ "$HOST_BINARIES" != none ] && [ ${#BUILD} -lt 16 ]; then
@@ -55,11 +67,11 @@ cp assets/Drakkar.icns "$APP/Contents/Resources/Drakkar.icns"
 if [ "$HOST_BINARIES" != none ]; then
     if [ -z "$HOST_BINARIES" ]; then
         HOST_BINARIES=build/host-package
-        for arch in aarch64 x86_64; do
+        for arch in $HOST_ARCHS; do
             DRAKKAR_HOST_BUILD=$BUILD DRAKKAR_HOST_OUT=$HOST_BINARIES Scripts/build_host.sh "$arch"
         done
     fi
-    for arch in aarch64 x86_64; do
+    for arch in $HOST_ARCHS; do
         binary=$HOST_BINARIES/drakkar-host-$arch
         # A binary of another build would be installed on every connect and never taken up.
         # A substring match: a clean build also rejects the binary of its .dirty one.

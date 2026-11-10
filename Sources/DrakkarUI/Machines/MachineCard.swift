@@ -84,6 +84,7 @@ package final class MachineCard {
 /// The card's own surface: chrome, the control border, large corners; Esc cancels.
 private final class CardSurface: Surface {
     var onCancel: (() -> Void)?
+    private static let escape: UInt16 = 53
 
     init() {
         super.init(
@@ -100,6 +101,15 @@ private final class CardSurface: Surface {
     }
 
     override var acceptsFirstResponder: Bool { true }
+
+    // Esc of an app that is not active never becomes cancelOperation: the key itself closes the card.
+    override func keyDown(with event: NSEvent) {
+        guard event.keyCode == Self.escape else {
+            super.keyDown(with: event)
+            return
+        }
+        onCancel?()
+    }
 
     override func cancelOperation(_ sender: Any?) {
         onCancel?()

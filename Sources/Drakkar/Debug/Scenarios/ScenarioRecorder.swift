@@ -34,24 +34,19 @@ nonisolated struct ScenarioRoot: Sendable {
 
     /// Empties the root at `path` for a new run: only a folder that is empty or carries ``marker``.
     ///
+    /// - Parameters:
+    ///   - path: The root.
+    ///   - emptying: False for a later launch of the run, which takes the root as the launch before left it.
+    /// - Returns: The root.
     /// - Throws: ``ScenarioSetupError`` when the folder is someone else's or cannot be emptied.
-    static func prepare(_ path: String?) throws(ScenarioSetupError) -> ScenarioRoot {
+    static func prepare(_ path: String?, emptying: Bool = true) throws(ScenarioSetupError) -> ScenarioRoot {
         guard let path, let url = URL(absolutePath: path, isDirectory: true) else { throw .noRoot }
         let socket = url.appending(path: "support/instance.sock").path(percentEncoded: false)
         guard socket.utf8.count <= socketPathLimit else { throw .rootTooLong(path) }
         let manager = FileManager.default
         let markerPath = url.appending(path: marker).path(percentEncoded: false)
-        let contents: [URL]
-        if manager.fileExists(atPath: url.path(percentEncoded: false)) {
-            do {
-                contents = try manager.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)
-            } catch {
-                // Unreadable is not empty: it may hold someone's files.
-                throw .rootNotPrepared("not readable: \(error.localizedDescription)")
-            }
-        } else {
-            contents = []
-        }
+        guard emptying else { return try taken(url, marker: markerPath) }
+        let contents = try contents(of: url)
         guard contents.isEmpty || manager.fileExists(atPath: markerPath) else { throw .notAHarnessFolder(path) }
         // Before the folder goes: a second launch left by a run that crashed would take it anew.
         ScenarioChildren.endLeftBehind(in: url)
@@ -76,6 +71,32 @@ nonisolated struct ScenarioRoot: Sendable {
         } catch {
             throw .rootNotPrepared(String(describing: error))
         }
+    }
+
+    /// What the folder at `url` holds; nothing when there is no folder.
+    ///
+    /// - Throws: ``ScenarioSetupError/rootNotPrepared(_:)`` when it does not read: unreadable is not empty, it may
+    ///   hold someone's files.
+    private static func contents(of url: URL) throws(ScenarioSetupError) -> [URL] {
+        let manager = FileManager.default
+        guard manager.fileExists(atPath: url.path(percentEncoded: false)) else { return [] }
+        do {
+            return try manager.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)
+        } catch {
+            throw .rootNotPrepared("not readable: \(error.localizedDescription)")
+        }
+    }
+
+    /// The root at `url` as the launch before left it, for a later launch of the run.
+    ///
+    /// - Throws: ``ScenarioSetupError/notLeftByLaunch(_:)`` when the folder carries no marker.
+    private static func taken(_ url: URL, marker: String) throws(ScenarioSetupError) -> ScenarioRoot {
+        guard FileManager.default.fileExists(atPath: marker) else {
+            throw .notLeftByLaunch(url.path(percentEncoded: false))
+        }
+        // What the launch before started itself never outlives it, however it ended.
+        ScenarioChildren.endLeftBehind(in: url)
+        return ScenarioRoot(url: url)
     }
 }
 

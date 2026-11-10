@@ -15,6 +15,11 @@ struct Scenario {
     /// The Interface font size the app runs at, `nil` for the default; `Scripts/scenarios.sh` passes
     /// no `DRAKKAR_*` variable through, so a scenario names its size here.
     let interfaceFontSize: Double?
+    /// How many times the app launches on the same root: each launch but the last ends with
+    /// ``ScenarioContext/quitForNextLaunch(from:)``, and the body tells them apart by ``ScenarioContext/launch``.
+    let launches: Int
+    /// Whether it connects a Linux server: `Scripts/scenarios.sh` starts one for it (`Scripts/scenario_server.sh`).
+    let needsServer: Bool
     let body: @MainActor (ScenarioContext) async throws -> Void
 
     /// A scenario of `block` that checks `covers` and the file that declares it.
@@ -23,6 +28,8 @@ struct Scenario {
         covers: ScenarioPaths,
         summary: String,
         interfaceFontSize: Double? = nil,
+        launches: Int = 1,
+        needsServer: Bool = false,
         file: String = #filePath,
         body: @escaping @MainActor (ScenarioContext) async throws -> Void
     ) {
@@ -31,6 +38,8 @@ struct Scenario {
         self.covers = covers.adding(own.map { [$0] } ?? [])
         self.summary = summary
         self.interfaceFontSize = interfaceFontSize
+        self.launches = max(1, launches)
+        self.needsServer = needsServer
         self.body = body
     }
 }
@@ -60,20 +69,25 @@ final class ScenarioContext {
 
     let app: ScenarioApp
     let root: ScenarioRoot
+    /// Which launch of the app on this root this is, from 1 (``Scenario/launches``).
+    let launch: Int
     /// What the user does: the menu bar, the keyboard, the pointer.
     let user: UserInput
     /// What the windows show.
     let ui: UIProbe
     /// What is on disk: git and files.
     let disk: DiskProbe
+    /// Whether the app quit for the next launch (``quitForNextLaunch(from:)``).
+    private(set) var hasQuit = false
     private let recorder: ScenarioRecorder
     /// False unless the run was started with `--shots`: then ``shot(_:of:)`` does nothing.
     private let takesShots: Bool
     private var shots = 0
 
-    init(app: ScenarioApp, root: ScenarioRoot, takesShots: Bool, recorder: ScenarioRecorder) {
+    init(app: ScenarioApp, root: ScenarioRoot, launch: Int = 1, takesShots: Bool, recorder: ScenarioRecorder) {
         self.app = app
         self.root = root
+        self.launch = launch
         self.takesShots = takesShots
         self.recorder = recorder
         user = UserInput(app: app)
@@ -132,6 +146,30 @@ final class ScenarioContext {
         recorder.note(text)
     }
 
+    /// Quits with ⌘Q in `window` as the user does: the last step of every launch but the last.
+    ///
+    /// The app saves and stops everything as ever, and `Scripts/scenarios.sh` launches it again on the same root. The
+    /// process does not end with the quit: the scenario ends it once the report is written.
+    ///
+    /// - Throws: ``ScenarioStepFailed`` when the quit asks something or does not finish.
+    func quitForNextLaunch(from window: NSWindow) async throws {
+        var finished = false
+        app.delegate.quitFinished = { finished = true }
+        var pressed: (any Error)?
+        try await step("Press ⌘Q", within: .seconds(30)) {
+            // After the action returns: the quit waits for its reply in a run loop of its own.
+            RunLoop.main.perform(inModes: [.default]) {
+                MainActor.assumeIsolated {
+                    do { try self.user.press("q", .command, in: window) } catch { pressed = error }
+                }
+            }
+        } expect: {
+            if let pressed { throw pressed }
+            try check(finished, "Drakkar saved its state and stopped its machines", got: "still quitting")
+        }
+        hasQuit = true
+    }
+
     /// Asks `Scripts/scenarios.sh` for a picture of `window` and waits for it; one that does not come
     /// is a note in the report, not a failure.
     ///
@@ -158,7 +196,8 @@ final class ScenarioContext {
 
     private func takePicture(_ name: String, of window: NSWindow?) async {
         shots += 1
-        let stem = ScenarioShot.stem(index: shots, name: name)
+        // The shots of the launch before stay in the root: a later launch's go beside them.
+        let stem = ScenarioShot.stem(index: shots, name: launch > 1 ? "launch \(launch) \(name)" : name)
         let index = recorder.begin("Screenshot \(stem)", kind: .shot)
         guard let window, window.isVisible else {
             recorder.miss(index, message: "no window on screen to take")
