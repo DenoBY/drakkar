@@ -110,9 +110,25 @@ extension HostSuites.HostConformanceTests {
         await family.client.disconnect()
     }
 
+    @Test func workspaceMadeWaitsForItsAgentsStartBeforeItReports() async throws {
+        let family = try await family()
+        let workspace = try await family.child().path(percentEncoded: false)
+        // Made at once, its agent not started yet: no client told its setup, it is still made ready.
+        await family.hook("Stop", agent: "creator", session: Self.firstSession, #","last_assistant_message":"Made""#)
+        #expect(await family.status(of: "creator") == .waiting(agents: 0, workspaces: 1))
+        #expect(await family.host.engine.work.reports.isEmpty)
+        // The client tells it ready, its agent's start gone out: with no agent there, it was stopped.
+        _ = try await family.client.call(.agentChildSetup, AgentChildSetupParams(workspace: workspace, setup: nil))
+        await family.host.engine.waitForQueued()
+        #expect(await family.status(of: "creator") == .done)
+        await family.client.disconnect()
+    }
+
     @Test func agentTypedInAShellPaneIsNoAgentOfItsWorkspace() async throws {
         let family = try await family()
         let workspace = try await family.child().path(percentEncoded: false)
+        // Ready, as the client tells once its agent's start went out.
+        _ = try await family.client.call(.agentChildSetup, AgentChildSetupParams(workspace: workspace, setup: nil))
         // A shell pane whose user typed an agent that works: the window counts no such agent.
         try await family.place("shell", in: workspace, launchedOn: nil)
         await family.hook("UserPromptSubmit", agent: "shell", session: Self.secondSession, #","prompt":"Look""#)

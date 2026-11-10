@@ -29,6 +29,8 @@ struct WorkspaceWorkWaits {
     var reports: [String: ReportWait] = [:]
     /// The setup of each workspace a client prepares, by the key of its folder (`agent.childSetup`).
     var setups: [String: ChildSetupState] = [:]
+    /// The folders whose setup a client told, any: its agent's start is the client's from then on.
+    var toldSetups: Set<String> = []
     /// The Always rules of each project's flow for a starting session of each agent, by the key of the project.
     var rules: [String: [AgentKind: String]] = [:]
     /// The last count of the workspaces that hold their agents.
@@ -79,7 +81,9 @@ extension HostEngine {
     private func takeWork(_ change: ToldWork.Change) {
         switch change {
         case .setup(let workspace, let setup):
-            workWaits.setups[EditScopeFacts.key(URL(filePath: workspace, directoryHint: .isDirectory))] = setup
+            let folder = EditScopeFacts.key(URL(filePath: workspace, directoryHint: .isDirectory))
+            workWaits.setups[folder] = setup
+            workWaits.toldSetups.insert(folder)
         case .placed:
             break
         case .rules(let project, let agent, let rules):
@@ -158,20 +162,23 @@ extension HostEngine {
         agents: [String: [String]]
     ) async -> [WorkspaceWork.Child] {
         var entries = await lists.current(of: project)?.entries ?? []
-        // A creation that just ended made a workspace its list may not have yet: read again, it has it now.
+        // A creation that just ended made a workspace its list may not have yet, or not with its marker: read again.
         if creations.contains(where: { folder, creation in
-            creation.isOver && !entries.contains { EditScopeFacts.key($0.worktree.path) == folder }
+            creation.isOver && !entries.contains { EditScopeFacts.key($0.worktree.path) == folder && $0.marker != nil }
         }) {
             entries = (try? await lists.list(project, origin: Self.workOrigin))?.entries ?? entries
         }
         let names = await editScopes.names(of: project)
+        let awaiting = awaitingStart(creations, in: entries, agents: agents)
         var children: [WorkspaceWork.Child] = []
         var listed: Set<String> = []
         for entry in entries where entry.kind == .workspace || entry.kind == .legacyWorkspace {
             let path = entry.worktree.path
             let folder = EditScopeFacts.key(path)
+            // Listed before its marker is written, it is still the creation's.
+            guard let marker = entry.marker else { continue }
             listed.insert(folder)
-            guard let marker = entry.marker, marker.createdBy == .agent else { continue }
+            guard marker.createdBy == .agent else { continue }
             let setup = workWaits.setups[folder]
             var failure: String?
             if case .failed(let output) = setup { failure = output }
@@ -182,18 +189,13 @@ extension HostEngine {
                     name: EditScopeFacts.toolName(of: EditScopeFacts.copy(of: entry), names: names),
                     pane: marker.paneID,
                     session: marker.sessionID,
-                    isPreparing: setup == .preparing || editScopes.isCreating(path),
+                    isPreparing: setup == .preparing || editScopes.isCreating(path) || awaiting.contains(folder),
                     setupFailure: failure,
                     agents: (agents[folder] ?? []).sorted()
                 )
             )
         }
-        for (folder, creation) in creations.sorted(by: { $0.key < $1.key }) {
-            // Over, it is in the list from now on, or failed and never will be.
-            if creation.isOver {
-                editScopes.forgetCreation(folder)
-                continue
-            }
+        for (folder, creation) in creations.sorted(by: { $0.key < $1.key }) where !creation.isOver {
             // Made just now, and not in the list read before: it holds its agent from the answer that told it so.
             guard creation.createdBy == .agent, !listed.contains(folder) else { continue }
             let copy = EditScopeFacts.Copy(
@@ -217,6 +219,31 @@ extension HostEngine {
             )
         }
         return children
+    }
+
+    /// The folders of the workspaces among `creations` whose creation is over but whose agent did not start yet.
+    ///
+    /// Such a workspace is in the list `entries`, no client told its setup and no agent is placed in it by `agents`,
+    /// while the agent that asked for it is open. It is still made ready: a child gone idle at once would report its
+    /// agent stopped. The creations of the others are forgotten.
+    private func awaitingStart(
+        _ creations: [String: EditScopes.Creation],
+        in entries: [ClassifiedWorktree],
+        agents: [String: [String]]
+    ) -> Set<String> {
+        var awaiting: Set<String> = []
+        for (folder, creation) in creations where creation.isOver {
+            let listed = entries.contains { EditScopeFacts.key($0.worktree.path) == folder && $0.marker != nil }
+            let asker = WorkspaceWork.holder(pane: creation.pane, session: creation.session, among: openTurns)
+            if creation.createdBy == .agent, listed, asker != nil, !workWaits.toldSetups.contains(folder),
+                (agents[folder] ?? []).isEmpty
+            {
+                awaiting.insert(folder)
+            } else {
+                editScopes.forgetCreation(folder)
+            }
+        }
+        return awaiting
     }
 
     /// Keeps where the workspaces of `project` live, as a client's `workspace.layout` does, for an engine made with a

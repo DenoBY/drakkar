@@ -81,6 +81,7 @@ extension HostEngine {
         before.ownStatus != after.ownStatus || before.idleSettle != after.idleSettle || before.hold != after.hold
             || before.isStarting != after.isStarting || before.exit != after.exit
             || before.lastTurnEnd != after.lastTurnEnd || before.sessionID != after.sessionID
+            || before.isRetired != after.isRetired
     }
 
     /// Takes a fact a client told about a pane's turn.
@@ -115,7 +116,9 @@ extension HostEngine {
         }
         guard let change else { return false }
         startWaits(of: agentID, change, startsSession: false)
-        if Self.changesCount(from: change.before, to: change.after) { scheduleCount() }
+        // A launch makes its pane an agent pane, which the count reads too.
+        let launch = if case .launched = fact { true } else { false }
+        if launch || Self.changesCount(from: change.before, to: change.after) { scheduleCount() }
         return true
     }
 

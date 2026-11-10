@@ -8,12 +8,27 @@ extension AppStore {
     /// far each is from its agent's start (`agent.childSetup`), and the Always rules of each open project's flow its
     /// agents' sessions start with (`agent.flowRules`); again whenever what they read changes.
     func tellWorkspaceWork() {
-        let (setups, rules) = withObservationTracking {
-            (childSetups(), flowRules())
+        tellChildSetups()
+        tellFlowRules()
+    }
+
+    /// Tells the setups of the workspaces agents created, again whenever what they read changes.
+    private func tellChildSetups() {
+        let setups = withObservationTracking {
+            childSetups()
         } onChange: { [weak self] in
-            Task { @MainActor in self?.tellWorkspaceWork() }
+            Task { @MainActor in self?.tellChildSetups() }
         }
         agentPlacements.tell(setups: setups)
+    }
+
+    /// Tells the Always rules of the open projects' flows, again whenever the flows or the projects change.
+    private func tellFlowRules() {
+        let rules = withObservationTracking {
+            flowRules()
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.tellFlowRules() }
+        }
         agentPlacements.tell(rules: rules)
     }
 

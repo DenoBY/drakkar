@@ -32,6 +32,8 @@ final class AgentPlacements {
     private var told: [String: AgentWorkspace?] = [:]
     /// The setups of the workspaces agents created the host was told of, by folder.
     private var toldSetups: [String: ChildSetupState] = [:]
+    /// The workspaces whose setup the host did not take: told again, ready included.
+    private var untoldSetups: Set<String> = []
     /// The Always rules the host was told of; `nil` for a flow without any.
     private var toldRules: [RulesKey: String?] = [:]
     private let calls: AsyncStream<Call>.Continuation
@@ -122,10 +124,11 @@ final class AgentPlacements {
         for (folder, setup) in setups.sorted(by: { $0.key < $1.key }) where toldSetups[folder] != setup {
             calls.yield(.childSetup(AgentChildSetupParams(workspace: folder, setup: setup)))
         }
-        for folder in toldSetups.keys.sorted() where setups[folder] == nil {
+        for folder in Set(toldSetups.keys).union(untoldSetups).sorted() where setups[folder] == nil {
             calls.yield(.childSetup(AgentChildSetupParams(workspace: folder, setup: nil)))
         }
         toldSetups = setups
+        untoldSetups = []
     }
 
     /// Tells the host of the Always rules of each project's flow for the sessions of each agent that changed since.
@@ -143,7 +146,9 @@ final class AgentPlacements {
     private func untell(_ call: Call) {
         switch call {
         case .place(let placement): told[placement.agentID] = nil
-        case .childSetup(let params): toldSetups[params.workspace] = nil
+        case .childSetup(let params):
+            toldSetups[params.workspace] = nil
+            untoldSetups.insert(params.workspace)
         case .flowRules(let params): toldRules[RulesKey(project: params.project, agent: params.agent)] = nil
         case .forget, .turn, .start: break
         }
