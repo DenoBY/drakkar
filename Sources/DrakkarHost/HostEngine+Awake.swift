@@ -41,9 +41,6 @@ extension HostEngine {
         settleAwake()
     }
 
-    /// How many releases of the hold came due after their delay, stale ones too.
-    var awakeReleasesDue: Int { awake.releasesDue }
-
     /// Whether the host keeps its machine awake, and why.
     package var awakeStatus: AwakeStatus { awake.status }
 

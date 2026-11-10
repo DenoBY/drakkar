@@ -162,11 +162,19 @@ extension HostSuites.HostConformanceTests {
                     HostSuites.HostDaemonTests.Endpoint.self,
                     from: Data(try await home.run("cat \(home.hooksFile)").output.utf8)
                 )
+                let headers = "X-Drakkar-Token: \(endpoint.token)\\r\\nX-Drakkar-Agent: creator"
+                // curl where the machine has it, bash's /dev/tcp where it has none: either gives up after two
+                // seconds without an answer and closes the connection.
                 let reply = try await home.run(
-                    "curl -s -m 2 -X POST -H 'X-Drakkar-Token: \(endpoint.token)' -H 'X-Drakkar-Agent: creator' "
-                        + "--data-binary '{}' http://127.0.0.1:\(endpoint.port)/reports; echo \" exit $?\""
+                    "if command -v curl >/dev/null; then curl -s -m 2 -X POST "
+                        + "-H 'X-Drakkar-Token: \(endpoint.token)' -H 'X-Drakkar-Agent: creator' --data-binary '{}' "
+                        + "http://127.0.0.1:\(endpoint.port)/reports; [ $? = 28 ] && echo ' gave up'; "
+                        + "else LC_ALL=C bash -c 'exec 3<>/dev/tcp/127.0.0.1/\(endpoint.port) && printf \""
+                        + "POST /reports HTTP/1.1\\r\\nHost: 127.0.0.1\\r\\n\(headers)\\r\\nContent-Length: 2\\r\\n"
+                        + "Connection: close\\r\\n\\r\\n{}\" >&3 && s=0 && while [ $s = 0 ]; do "
+                        + "IFS= read -r -t 2 line <&3; s=$?; done; [ $s -gt 128 ] && echo \" gave up\"'; fi"
                 )
-                #expect(reply.output.contains("exit 28"), "\(reply.output)")
+                #expect(reply.output.contains("gave up"), "\(reply.output)")
             default:
                 Issue.record("No hooks for \(host)")
             }

@@ -177,19 +177,46 @@ struct AwakeTests {
         #expect(!hold.isHeld)
     }
 
+    // A delay far longer than the test: under a loaded run a short one runs out between two hooks.
     @Test("The hold stays a while after the work, and work that comes back keeps it")
     func releaseDelay() async {
         let hold = RecordingSleepHold()
-        let engine = engine(hold, delay: .milliseconds(200))
+        let engine = engine(hold, delay: .seconds(3600))
         await hook(engine, "UserPromptSubmit", agent: "pane-1", session: first)
         await hook(engine, "Stop", agent: "pane-1", session: first)
         #expect(hold.isHeld)
         await hook(engine, "UserPromptSubmit", agent: "pane-1", session: first)
-        // The release asked for before the agent came back comes due stale.
-        #expect(await eventually { await engine.awakeReleasesDue == 1 })
+        await hook(engine, "Stop", agent: "pane-1", session: first)
         #expect(hold.isHeld)
+        #expect(hold.holds == 1)
+    }
+
+    @Test("The hold goes once the delay after the work is over")
+    func releaseAfterDelay() async {
+        let hold = RecordingSleepHold()
+        let engine = engine(hold, delay: .milliseconds(1))
+        await hook(engine, "UserPromptSubmit", agent: "pane-1", session: first)
         await hook(engine, "Stop", agent: "pane-1", session: first)
         #expect(await eventually { !hold.isHeld })
+        #expect(await !engine.awakeStatus.holding)
+    }
+
+    @Test("A release asked for before the work came back does not let the machine go")
+    func staleRelease() throws {
+        let hold = RecordingSleepHold()
+        let keeper = AwakeKeeper(hold: hold, enabled: true, releaseDelay: .seconds(30))
+        keeper.work.run("run-1", running: true)
+        #expect(keeper.settle() == nil)
+        keeper.work.run("run-1", running: false)
+        let stale = try #require(keeper.settle())
+        keeper.work.run("run-1", running: true)
+        #expect(keeper.settle() == nil)
+        #expect(!keeper.release(stale.ticket))
+        #expect(hold.isHeld)
+        keeper.work.run("run-1", running: false)
+        let due = try #require(keeper.settle())
+        #expect(keeper.release(due.ticket))
+        #expect(!hold.isHeld)
         #expect(hold.holds == 1)
     }
 
