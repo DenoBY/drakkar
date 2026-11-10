@@ -64,11 +64,23 @@ extension HostEngine {
     /// Applies an agent's event to its pane's turn and starts the waits it calls for.
     func followTurn(of event: AgentEvent) {
         guard let agentID = event.paneID else { return }
+        if event.subagentID == nil, let entry = turns[agentID], entry.turn.owns(event) {
+            followAnswer(event, of: agentID, hold: entry.turn.hold)
+        }
         // Its turn goes on or another starts: the next end of turn waits for reports again.
         if event.subagentID == nil, event.isPrompt { endReportWait(of: agentID) }
         guard let change = turns.read(event, now: turnTimings.now()) else { return }
         startWaits(of: agentID, change, startsSession: event.startsSession)
-        scheduleCount()
+        if Self.changesCount(from: change.before, to: change.after) { scheduleCount() }
+    }
+
+    /// True when a change of a turn from `before` to `after` changes what a count of the workspaces that hold their
+    /// agents reads of it: most of an agent's hooks, such as each tool it runs, change nothing of it, and the count
+    /// that follows a hook grows with the workspaces of the machine.
+    static func changesCount(from before: AgentTurn, to after: AgentTurn) -> Bool {
+        before.ownStatus != after.ownStatus || before.idleSettle != after.idleSettle || before.hold != after.hold
+            || before.isStarting != after.isStarting || before.exit != after.exit
+            || before.lastTurnEnd != after.lastTurnEnd || before.sessionID != after.sessionID
     }
 
     /// Takes a fact a client told about a pane's turn.
@@ -103,7 +115,7 @@ extension HostEngine {
         }
         guard let change else { return false }
         startWaits(of: agentID, change, startsSession: false)
-        scheduleCount()
+        if Self.changesCount(from: change.before, to: change.after) { scheduleCount() }
         return true
     }
 

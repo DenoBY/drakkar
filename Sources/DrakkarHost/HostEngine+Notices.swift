@@ -9,14 +9,47 @@ import DrakkarProtocol
 
 // The host's notices for clients that were away.
 extension HostEngine {
-    /// Posts and dismisses the notices of an agent's event.
+    /// Posts and dismisses the notices of an agent's event, after its turn took it.
+    ///
+    /// An end of turn while workspaces the agent created hold it is no news: each of them tells of its own end, and
+    /// their release posts nothing either; nor is the end of a turn their reports woke. The answer to the user's
+    /// prompt while they held it is.
     func notify(of event: AgentEvent) {
-        let outcome = AgentNotices.outcome(of: event, at: Date())
+        var outcome = AgentNotices.outcome(of: event, at: Date())
+        // Its turn is over unless it waits for its own background work.
+        if let agentID = event.paneID, event.subagentID == nil, event.endsTurn, let turn = turns[agentID]?.turn,
+            turn.ownStatus == .done || turn.ownStatus == .error || turn.ownStatus.isLimit
+        {
+            let answersUser = workWaits.answeringUser.remove(agentID) != nil
+            let answersReports = workWaits.wokenByReports.remove(agentID) != nil
+            if case .turnEnded = event.kind, !answersUser, turn.displayStatus.isWaiting || answersReports {
+                outcome.posted.removeAll { $0.kind == .done }
+                outcome.dismissed.append(HostNotice.subject(ofAgent: agentID))
+            }
+        }
         for subject in outcome.dismissed {
             if let change = notices.dismiss(subject: subject) { publish(change) }
         }
         for notice in outcome.posted {
             for change in notices.post(notice) { publish(change) }
+        }
+    }
+
+    /// Keeps whose turn the agent in the pane `agentID` answers before its turn takes `event`, its own: a prompt the
+    /// reports of its workspaces woke it with, or the user's while they held it, which `hold` tells.
+    func followAnswer(_ event: AgentEvent, of agentID: String, hold: AgentHold) {
+        if event.endsSession || event.isUserPrompt {
+            if event.isUserPrompt, hold.workspaces > 0 {
+                workWaits.answeringUser.insert(agentID)
+            } else {
+                workWaits.answeringUser.remove(agentID)
+            }
+        }
+        guard event.isPrompt else { return }
+        if event.isUserPrompt {
+            workWaits.wokenByReports.remove(agentID)
+        } else if hold.awaitedWake != nil {
+            workWaits.wokenByReports.insert(agentID)
         }
     }
 

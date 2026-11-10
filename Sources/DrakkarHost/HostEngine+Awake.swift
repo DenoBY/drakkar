@@ -27,6 +27,8 @@ extension HostEngine {
         awake.work.forget(agent: key)
         turns.forget(key)
         endReportWait(of: key)
+        workWaits.wokenByReports.remove(key)
+        workWaits.answeringUser.remove(key)
         settleAwake()
         scheduleCount()
     }

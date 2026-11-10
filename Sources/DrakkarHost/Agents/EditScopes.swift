@@ -22,11 +22,38 @@ final class EditScopes: Sendable {
     private let folderLayouts = Mutex<[String: WorktreeLayout]>([:])
     /// The folders of the workspaces the host's creations are making, how many creations each.
     private let creating = Mutex<[URL: Int]>([:])
+    /// What each workspace the host's creations made is, by the key of its folder, until ``forgetCreation(_:)``.
+    private let creations = Mutex<[String: Creation]>([:])
+    /// Told each time a creation starts or ends making a workspace.
+    private let changed: @Sendable () -> Void
 
-    init(lists: WorkspaceLists, groups: WorkspaceGroupStore, preferences: PreferencesStore) {
+    /// A workspace one of the host's creations makes: the agent that asked for it waits for it before its project's
+    /// list has it.
+    struct Creation: Sendable, Hashable {
+        /// The project's main checkout.
+        var project: URL
+        var folder: URL
+        var branch: String?
+        var createdBy: WorkspaceCreator
+        /// The pane id and the session of the agent that asked for it.
+        var pane: String?
+        var session: String?
+        /// True once its creation ended, made or not: the project's list has it, or never will.
+        var isOver = false
+    }
+
+    /// Reads what `lists`, `groups` and `preferences` keep of the projects; `changed` is told each time a creation
+    /// starts or ends making a workspace.
+    init(
+        lists: WorkspaceLists,
+        groups: WorkspaceGroupStore,
+        preferences: PreferencesStore,
+        changed: @escaping @Sendable () -> Void = {}
+    ) {
         self.lists = lists
         self.groups = groups
         self.preferences = preferences
+        self.changed = changed
     }
 
     /// Keeps where the workspaces of the folder `project`, which is no repository, live.
@@ -35,15 +62,38 @@ final class EditScopes: Sendable {
     }
 
     /// Notes that a creation made the workspace at `folder` and is still making it, until ``created(_:)``.
-    func creating(_ folder: URL) {
+    ///
+    /// - Parameters:
+    ///   - folder: The workspace's folder.
+    ///   - creation: What the workspace is; `nil` for a project of a workspace of several repositories.
+    func creating(_ folder: URL, as creation: Creation? = nil) {
         creating.withLock { $0[folder, default: 0] += 1 }
+        if let creation { creations.withLock { $0[EditScopeFacts.key(folder)] = creation } }
+        changed()
     }
 
     /// Notes that the creation of the workspace at `folder` ended, made or not.
     func created(_ folder: URL) {
-        creating.withLock { creating in
+        let over = creating.withLock { creating in
             let left = (creating[folder] ?? 1) - 1
             creating[folder] = left > 0 ? left : nil
+            return left <= 0
+        }
+        if over { creations.withLock { $0[EditScopeFacts.key(folder)]?.isOver = true } }
+        changed()
+    }
+
+    /// The workspaces the host's creations made, by the keys of their folders: those under way, and those over that
+    /// the reader did not forget yet.
+    func creationsMade() -> [String: Creation] {
+        creations.withLock { $0 }
+    }
+
+    /// Forgets the creation of the workspace whose folder has the key `folder`, once it is over and its project's list
+    /// has the workspace or never will.
+    func forgetCreation(_ folder: String) {
+        creations.withLock { creations in
+            if creations[folder]?.isOver == true { creations[folder] = nil }
         }
     }
 

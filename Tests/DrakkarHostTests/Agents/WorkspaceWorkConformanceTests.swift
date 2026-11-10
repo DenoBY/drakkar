@@ -46,6 +46,13 @@ extension HostSuites.HostConformanceTests {
                 workspace: AgentWorkspace(project: project, folder: workspace.path(percentEncoded: false))
             )
         )
+        // Agents of agent panes, as a client launches them: an agent typed in a shell holds nobody.
+        for (agentID, session) in [("creator", Self.firstSession), ("child", Self.secondSession)] {
+            _ = try await client.call(
+                .agentTurn,
+                AgentTurnParams(agentID: agentID, fact: .launched(withPrompt: false, session: session))
+            )
+        }
         await client.disconnect()
         try await postHook(
             "UserPromptSubmit",

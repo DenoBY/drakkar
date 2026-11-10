@@ -37,6 +37,11 @@ struct WorkspaceWorkWaits {
     var countQueued = false
     /// The projects whose lists the engine follows for its counts, by key.
     var followed: [String: URL] = [:]
+    /// The panes whose agent answers a prompt the reports of its workspaces woke it with: the end of that turn is no
+    /// news of its own.
+    var wokenByReports: Set<String> = []
+    /// The panes whose agent answers the user's prompt while its workspaces held it: the end of that turn is news.
+    var answeringUser: Set<String> = []
 }
 
 // The work of the workspaces the machine's agents created: the engine counts the workspaces that hold their agent, tells
@@ -45,6 +50,25 @@ struct WorkspaceWorkWaits {
 extension HostEngine {
     /// The connection the engine follows its own lists as.
     static let workOrigin = "host:work"
+
+    /// Takes each change of the work of the workspaces the clients `told`, and counts again after each start or end of
+    /// a creation (`creations`): a workspace a creation makes may hold its agent before its list has it.
+    nonisolated func followWork(told: AsyncStream<ToldWork>, creations: AsyncStream<Void>) {
+        Task { [weak self] in
+            for await told in told {
+                guard let self else {
+                    told.queued()
+                    continue
+                }
+                queueWork(told)
+            }
+        }
+        Task { [weak self] in
+            for await _ in creations {
+                await self?.scheduleCount()
+            }
+        }
+    }
 
     /// Takes what a client told of the workspaces its agents created, after the hooks read before it.
     nonisolated func queueWork(_ told: ToldWork) {
@@ -73,9 +97,9 @@ extension HostEngine {
         _ = hookOrder.enqueue { await self.countWork() }
     }
 
-    /// The open agent panes of the machine with their turns: those not retired.
+    /// The open agent panes of the machine with their turns: those a client launched an agent in, not retired.
     private var openTurns: [String: AgentTurn] {
-        turns.entries.compactMapValues { $0.turn.isRetired ? nil : $0.turn }
+        turns.entries.compactMapValues { $0.isAgentPane && !$0.turn.isRetired ? $0.turn : nil }
     }
 
     /// Counts the workspaces that hold each agent, makes the reports of those whose work ended, answers the waits they
@@ -108,34 +132,89 @@ extension HostEngine {
         }
         await follow(projects)
         var byFolder: [String: [String]] = [:]
-        for (agentID, workspace) in placed where turns[agentID] != nil {
+        for (agentID, workspace) in placed where turns[agentID]?.isAgentPane == true {
             byFolder[EditScopeFacts.key(URL(filePath: workspace.folder, directoryHint: .isDirectory)), default: []]
                 .append(agentID)
         }
+        let made = editScopes.creationsMade()
         var children: [WorkspaceWork.Child] = []
         for (root, project) in projects.sorted(by: { $0.key < $1.key }) {
-            guard let inventory = await lists.current(of: project) else { continue }
-            let names = await editScopes.names(of: project)
-            for entry in inventory.entries where entry.kind == .workspace || entry.kind == .legacyWorkspace {
-                guard let marker = entry.marker, marker.createdBy == .agent else { continue }
-                let path = entry.worktree.path
-                let folder = EditScopeFacts.key(path)
-                let setup = workWaits.setups[folder]
-                var failure: String?
-                if case .failed(let output) = setup { failure = output }
-                children.append(
-                    WorkspaceWork.Child(
-                        key: "\(root)/\(path.lastPathComponent)",
-                        folder: folder,
-                        name: EditScopeFacts.toolName(of: EditScopeFacts.copy(of: entry), names: names),
-                        pane: marker.paneID,
-                        session: marker.sessionID,
-                        isPreparing: setup == .preparing || editScopes.isCreating(path),
-                        setupFailure: failure,
-                        agents: (byFolder[folder] ?? []).sorted()
-                    )
+            let creations = made.filter { EditScopeFacts.key($0.value.project) == root }
+            children += await gatherChildren(of: project, root: root, creations: creations, agents: byFolder)
+        }
+        // No agent counts on the ended creations of other projects.
+        for (folder, creation) in made where projects[EditScopeFacts.key(creation.project)] == nil {
+            editScopes.forgetCreation(folder)
+        }
+        return children
+    }
+
+    /// The workspaces agents created in `project`, whose key is `root`: those its list has, and those `creations`, the
+    /// engine's creations there, are making, with the agents placed in each folder by its key.
+    private func gatherChildren(
+        of project: URL,
+        root: String,
+        creations: [String: EditScopes.Creation],
+        agents: [String: [String]]
+    ) async -> [WorkspaceWork.Child] {
+        var entries = await lists.current(of: project)?.entries ?? []
+        // A creation that just ended made a workspace its list may not have yet: read again, it has it now.
+        if creations.contains(where: { folder, creation in
+            creation.isOver && !entries.contains { EditScopeFacts.key($0.worktree.path) == folder }
+        }) {
+            entries = (try? await lists.list(project, origin: Self.workOrigin))?.entries ?? entries
+        }
+        let names = await editScopes.names(of: project)
+        var children: [WorkspaceWork.Child] = []
+        var listed: Set<String> = []
+        for entry in entries where entry.kind == .workspace || entry.kind == .legacyWorkspace {
+            let path = entry.worktree.path
+            let folder = EditScopeFacts.key(path)
+            listed.insert(folder)
+            guard let marker = entry.marker, marker.createdBy == .agent else { continue }
+            let setup = workWaits.setups[folder]
+            var failure: String?
+            if case .failed(let output) = setup { failure = output }
+            children.append(
+                WorkspaceWork.Child(
+                    key: "\(root)/\(path.lastPathComponent)",
+                    folder: folder,
+                    name: EditScopeFacts.toolName(of: EditScopeFacts.copy(of: entry), names: names),
+                    pane: marker.paneID,
+                    session: marker.sessionID,
+                    isPreparing: setup == .preparing || editScopes.isCreating(path),
+                    setupFailure: failure,
+                    agents: (agents[folder] ?? []).sorted()
                 )
+            )
+        }
+        for (folder, creation) in creations.sorted(by: { $0.key < $1.key }) {
+            // Over, it is in the list from now on, or failed and never will be.
+            if creation.isOver {
+                editScopes.forgetCreation(folder)
+                continue
             }
+            // Made just now, and not in the list read before: it holds its agent from the answer that told it so.
+            guard creation.createdBy == .agent, !listed.contains(folder) else { continue }
+            let copy = EditScopeFacts.Copy(
+                path: creation.folder,
+                kind: .workspace,
+                branch: creation.branch,
+                folderName: creation.folder.lastPathComponent,
+                groupID: nil
+            )
+            children.append(
+                WorkspaceWork.Child(
+                    key: "\(root)/\(creation.folder.lastPathComponent)",
+                    folder: folder,
+                    name: EditScopeFacts.toolName(of: copy, names: names),
+                    pane: creation.pane,
+                    session: creation.session,
+                    isPreparing: true,
+                    setupFailure: nil,
+                    agents: (agents[folder] ?? []).sorted()
+                )
+            )
         }
         return children
     }

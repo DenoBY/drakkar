@@ -433,7 +433,17 @@ struct WorkspaceService: CallService {
                 let tell: @Sendable (WorkspaceCreationEvent) -> Void = { event in
                     switch event {
                     case .added(let workspace):
-                        made.add(workspace.path)
+                        // Known as a child of the agent that asked before the answer reaches it, and so before its
+                        // end of turn: the project's list has it only once it is read again.
+                        let creation = EditScopes.Creation(
+                            project: project,
+                            folder: workspace.path,
+                            branch: workspace.branch,
+                            createdBy: options.createdBy,
+                            pane: options.paneID,
+                            session: options.sessionID
+                        )
+                        made.add(workspace.path, as: creation)
                         job.keep(.event(event))
                     case .copied: job.progress(.event(event))
                     }
@@ -510,9 +520,9 @@ private final class MadeFolders: Sendable {
         self.scopes = scopes
     }
 
-    func add(_ folder: URL) {
+    func add(_ folder: URL, as creation: EditScopes.Creation? = nil) {
         folders.withLock { $0.append(folder) }
-        scopes.creating(folder)
+        scopes.creating(folder, as: creation)
     }
 
     /// Ends the creation: none of its folders is being created any more.

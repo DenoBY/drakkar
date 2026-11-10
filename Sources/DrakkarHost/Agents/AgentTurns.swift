@@ -21,6 +21,10 @@ struct AgentTurns {
         var launches = 0
         /// The process of its session, once its registry lists it, for the check of its shells.
         var processID: Int32?
+
+        /// True for the pane of an agent a client launched; false for a shell pane, whose agent the user typed, as
+        /// the window counts it: such an agent holds nobody and is no agent of its workspace, before or after it left.
+        var isAgentPane: Bool { launches > 0 }
     }
 
     private(set) var entries: [String: Entry] = [:]

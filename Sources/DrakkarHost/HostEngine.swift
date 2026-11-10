@@ -171,7 +171,8 @@ package actor HostEngine {
         ) { toldNews.yield($0) }
         self.lists = lists
         let groups = WorkspaceGroupStore(backing: storage.groups)
-        let scopes = EditScopes(lists: lists, groups: groups, preferences: preferences)
+        let (creationNews, toldCreation) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
+        let scopes = EditScopes(lists: lists, groups: groups, preferences: preferences) { toldCreation.yield() }
         editScopes = scopes
         alwaysWritable = EditGuard.writable(in: claude)
         let maker = DiskWorkspaceMaker(
@@ -284,15 +285,7 @@ package actor HostEngine {
                 queueTold(told)
             }
         }
-        Task { [weak self] in
-            for await told in toldWork {
-                guard let self else {
-                    told.queued()
-                    continue
-                }
-                queueWork(told)
-            }
-        }
+        followWork(told: toldWork, creations: creationNews)
     }
 
     deinit {
