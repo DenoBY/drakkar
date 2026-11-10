@@ -107,6 +107,42 @@ struct LinuxServerProbeTests {
         #expect(await Self.listening(probe, ["tests": tests], under: getpid()).isEmpty)
     }
 
+    @Test func aServerOnAPortOfTheAgentsWorkspaceBlockServesThoughTheTemporaryPortsHoldIt() async throws {
+        // Linux's temporary ports hold every workspace block; a block of its own for each run of the test.
+        let temporary = LinuxServerProbe.temporaryPorts()
+        let base = Int.random(in: 4100...4899) * 10
+        try #require(temporary.contains(base))
+        let listen =
+            #"perl -MIO::Socket::INET -e 'for $p ($ENV{DRAKKAR_PORT_BASE} .. $ENV{DRAKKAR_PORT_BASE} + 9) { "#
+            + #"$s = IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => $p, Listen => 5) and last } "#
+            + "$pp = getppid(); sleep 1 while getppid() == $pp'"
+        let block = ["DRAKKAR_PORT_BASE": "\(base)", "DRAKKAR_PORT_COUNT": "10", "PATH": "/usr/bin:/bin"]
+        let agents = try [
+            agent(running: listen, environment: block), agent(running: listen, environment: ["PATH": "/usr/bin:/bin"]),
+        ]
+        defer { for agent in agents { end(agent.processIdentifier) } }
+
+        let probe = LinuxServerProbe()
+        let ownBlock = agents[0].processIdentifier
+        #expect(await eventually { await Self.listening(probe, ["dev": listen], under: ownBlock) == ["dev"] })
+        // Without the block, the same server's port is one of the system's temporary ports: once it listens, no server.
+        let noBlock = agents[1].processIdentifier
+        #expect(await eventually { Self.listensOnATemporaryPort(under: noBlock) })
+        #expect(await Self.listening(probe, ["dev": listen], under: noBlock).isEmpty)
+    }
+
+    /// An agent's process with `environment` that runs `command` in the background, as ``runInBackground(_:)``.
+    private func agent(running command: String, environment: [String: String]) throws -> Process {
+        let quoted = "'" + command.replacing("'", with: #"'"'"'"#) + "'"
+        let script = "eval \(quoted) < /dev/null && pwd -P > /dev/null"
+        let agent = Process()
+        agent.executableURL = URL(filePath: "/bin/sh")
+        agent.arguments = ["-c", #"sh -c "$1" & wait"#, "agent", script]
+        agent.environment = environment
+        try agent.run()
+        return agent
+    }
+
     /// Whether a process under `pid` listens on a port the system gave it, as `ss` would tell.
     private static func listensOnATemporaryPort(under pid: Int32) -> Bool {
         let parents = ProcTable().snapshot().parents

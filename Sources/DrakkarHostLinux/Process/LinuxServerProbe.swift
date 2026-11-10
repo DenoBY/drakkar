@@ -125,6 +125,10 @@ private final class ProcProcesses: ProbedProcesses {
         table.arguments(of: pid)
     }
 
+    func environmentValue(_ name: String, of pid: Int32) -> EnvironmentLookup {
+        table.environmentValue(name, of: pid)
+    }
+
     func listeningPorts(of pid: Int32) -> [Int] {
         // `socket:[<inode>]` for each socket the process holds; another user's descriptors cannot be read.
         let folder = "\(root)/\(pid)/fd"

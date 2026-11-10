@@ -9,6 +9,7 @@ struct ProcessTreeProbeTests {
         var arguments: [Int32: [String]] = [:]
         var ports: [Int32: [Int]] = [:]
         var times: [Int32: Duration] = [:]
+        var environments: [Int32: [String: String]] = [:]
 
         /// Adds process `pid` under `parent`.
         mutating func add(_ pid: Int32, under parent: Int32, _ arguments: [String], ports: [Int] = []) {
@@ -31,6 +32,11 @@ struct ProcessTreeProbeTests {
 
         func processorTime(of pid: Int32) -> Duration {
             times[pid] ?? .zero
+        }
+
+        func environmentValue(_ name: String, of pid: Int32) -> EnvironmentLookup {
+            guard let environment = environments[pid] else { return .unreadable }
+            return environment[name].map { .value($0) } ?? .unset
         }
     }
 
@@ -72,6 +78,26 @@ struct ProcessTreeProbeTests {
         let found = Self.activity(tree, ["tests": "npm test", "serve": "php artisan serve"])
         #expect(found["tests"]?.listens == false)
         #expect(found["serve"]?.listens == true)
+    }
+
+    @Test("A port of the agent's workspace block serves though the system's temporary ports hold it, as on Linux")
+    func workspacePortsServe() {
+        var tree = Tree()
+        tree.add(200, under: Self.agent, Self.shell("npm run dev"), ports: [41232])
+        tree.add(300, under: Self.agent, Self.shell("npm test"), ports: [41300])
+        let commands = ["dev": "npm run dev", "tests": "npm test"]
+        tree.environments[Self.agent] = ["DRAKKAR_PORT_BASE": "41230", "DRAKKAR_PORT_COUNT": "10"]
+        let found = Self.activity(tree, commands)
+        #expect(found["dev"]?.listens == true)
+        // Another workspace's block, or a temporary port: not this agent's server.
+        #expect(found["tests"]?.listens == false)
+
+        for environment in [
+            [:], ["DRAKKAR_PORT_BASE": "41230"], ["DRAKKAR_PORT_BASE": "x", "DRAKKAR_PORT_COUNT": "10"],
+        ] {
+            tree.environments[Self.agent] = environment
+            #expect(Self.activity(tree, commands)["dev"]?.listens == false, "\(environment)")
+        }
     }
 
     @Test("A command does not take the shell of a longer one that holds it; alone, it takes its own")

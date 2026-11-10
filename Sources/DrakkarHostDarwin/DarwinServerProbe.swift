@@ -57,6 +57,10 @@ private struct KernelProcesses: ProbedProcesses {
         commandLines.arguments(of: pid)
     }
 
+    func environmentValue(_ name: String, of pid: Int32) -> EnvironmentLookup {
+        commandLines.environmentValue(name, of: pid)
+    }
+
     func processorTime(of pid: Int32) -> Duration {
         var usage = rusage_info_v2()
         let read = withUnsafeMutablePointer(to: &usage) { pointer in

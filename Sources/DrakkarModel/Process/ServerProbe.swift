@@ -36,6 +36,8 @@ package protocol ProbedProcesses {
     func listeningPorts(of pid: Int32) -> [Int]
     /// The processor time of `pid` and of the children it waited for; zero when it cannot be read.
     func processorTime(of pid: Int32) -> Duration
+    /// The value of the variable `name` in the environment `pid` was started with.
+    func environmentValue(_ name: String, of pid: Int32) -> EnvironmentLookup
 }
 
 /// Finds the processes of an agent's background commands under its process and reads what they do: the rule every
@@ -49,11 +51,14 @@ package protocol ProbedProcesses {
 ///
 /// A server listens on the port it was told (`npm run dev` on 5173, `php artisan serve` on 8000); tests and builds
 /// that serve for a while bind port 0, and the system gives them one of its temporary ports. So only a listening
-/// socket outside that range makes a server.
+/// socket outside that range makes a server, or one on a port of the block of the agent's workspace (its
+/// `DRAKKAR_PORT_BASE` and `DRAKKAR_PORT_COUNT`): Linux's temporary ports, 32768–60999 by default, hold every block.
 package struct ProcessTreeProbe {
     private let processes: any ProbedProcesses
     /// Ports of sockets that serve for a while, not a server's.
     private let temporaryPorts: ClosedRange<Int>
+    /// The ports of the agent's workspace, a server's wherever they are.
+    private var ownPorts: ClosedRange<Int>?
     private var children: [Int32: [Int32]] = [:]
     private var words: [Int32: [String]] = [:]
     private var listening: [Int32: Bool] = [:]
@@ -66,6 +71,9 @@ package struct ProcessTreeProbe {
     /// Reads what the commands of `commands` do under process `pid`, as ``ServerProbe/activity(of:under:)``.
     package mutating func activity(of commands: [String: String], under pid: Int32) -> [String: ShellActivity] {
         guard pid > 0, !commands.isEmpty else { return [:] }
+        let block = Self.portBlock(of: pid, in: processes)
+        if block != ownPorts { listening = [:] }
+        ownPorts = block
         var claimed: Set<Int32> = []
         var found: [String: ShellActivity] = [:]
         let wanted = commands.map { (id: $0.key, words: Self.words($0.value)) }.filter { !$0.words.isEmpty }
@@ -156,8 +164,22 @@ package struct ProcessTreeProbe {
 
     private mutating func listens(_ pid: Int32) -> Bool {
         if let known = listening[pid] { return known }
-        let read = processes.listeningPorts(of: pid).contains { !temporaryPorts.contains($0) }
+        let read = processes.listeningPorts(of: pid).contains {
+            !temporaryPorts.contains($0) || ownPorts?.contains($0) == true
+        }
         listening[pid] = read
         return read
+    }
+
+    /// The workspace's block of ports in the environment of `pid`; `nil` without one.
+    private static func portBlock(of pid: Int32, in processes: any ProbedProcesses) -> ClosedRange<Int>? {
+        func number(_ name: String) -> Int? {
+            guard case .value(let text) = processes.environmentValue(name, of: pid) else { return nil }
+            return Int(text)
+        }
+        guard let base = number(WorkspaceEnvironment.portBase), let count = number(WorkspaceEnvironment.portCount),
+            base > 0, count > 0, base <= 65535 - count + 1
+        else { return nil }
+        return base...(base + count - 1)
     }
 }
