@@ -29,6 +29,13 @@ extension CLIGitClient: GitDetails {
         return name.isEmpty ? nil : name
     }
 
+    package func userEmail(in repository: URL) async throws -> String? {
+        // `config --get` exits with 1 when the key is not set.
+        let result = try await git(["config", "--get", "user.email"], in: repository, accepting: [0, 1])
+        let email = Self.trimmed(result)
+        return email.isEmpty ? nil : email
+    }
+
     package func trackedFiles(in repository: URL) async throws -> [String] {
         GitParser.paths(try await git(["ls-files", "-z"], in: repository).stdoutText)
     }

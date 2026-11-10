@@ -1,0 +1,203 @@
+import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarServices
+import DrakkarState
+import DrakkarUI
+import Foundation
+import Testing
+
+@testable import DrakkarMachineLink
+@testable import DrakkarRemote
+
+/// The machine list over fake ssh and a host in memory: saved servers connect and show their health, what happened
+/// while this Mac was away reaches the bell once, Connect a server adds a server and opens its setup.
+@MainActor
+@Suite(.hangGuard)
+struct ServerMachinesTests {
+    actor MemoryList: MachineListStore {
+        var list: MachineList
+
+        init(_ list: MachineList) {
+            self.list = list
+        }
+
+        func load() -> MachineList { list }
+        func save(_ list: MachineList) { self.list = list }
+    }
+
+    final class Seen {
+        var sessions: [FakeSession] = []
+        var cards: [MachineCard] = []
+        var notified: [AwaySummary] = []
+    }
+
+    let host = ScriptedHost()
+    let thisMac = ScriptedHost()
+    let seen = Seen()
+
+    init() async throws {
+        try await host.answer("claude.auth.status", with: ClaudeAuthStatus(method: .account, signedIn: true))
+        try await host.answer("claude.status", with: ClaudeSetupStatus(installed: []))
+    }
+
+    func machines(
+        _ list: MemoryList,
+        check: ServerCheck = .ready,
+        signIns: [FakeSession.SignIn] = []
+    ) -> (ServerMachines, MachineStore) {
+        let (host, thisMac, seen) = (host, thisMac, seen)
+        let store = MachineStore(
+            thisMac: LocalHost(hostId: HostID(rawValue: "mac"), build: "100") {
+                let (client, hostEnd) = InMemoryTransport.pair()
+                await thisMac.accept(hostEnd)
+                return client
+            }
+        )
+        var kit = ServerKit(
+            build: "100",
+            makeSession: { _, _, prompts in
+                let session = FakeSession(prompts: prompts, check: check, signIns: signIns, host: host)
+                seen.sessions.append(session)
+                return session
+            },
+            makeInstaller: { shell in ShellInstaller(shell: shell) },
+            systemEvents: TestSystemEvents(),
+            sshHosts: { [SSHConfigHosts.Host(name: "dev-4", address: "deploy@dev-4")] },
+            publicKey: { "ssh-ed25519 AAAAmac me@mac" },
+            pickKeyFile: { nil },
+            mac: { MacSide(claudeVersion: nil, instructions: { [] }, settings: { nil }) },
+            show: { seen.cards.append($0) },
+            notify: { seen.notified.append($0) }
+        )
+        kit.awayGathering = .milliseconds(20)
+        kit.connection.backoff = Backoff(first: .milliseconds(10))
+        let machines = ServerMachines(
+            store: store,
+            thisMac: MachineSummary(name: "This Mac", address: "Mac", kind: .thisMac),
+            kit: kit
+        )
+        store.keepServers(in: list) { [weak machines] saved, client in
+            machines?.link(for: saved, client: client) ?? ServerMachines.noLink(named: saved.name)
+        }
+        return (machines, store)
+    }
+
+    static func page(events: Int, waiting: Int, complete: Bool) -> NoticesPage {
+        NoticesPage(
+            position: NoticePosition(journal: journal, seq: 9),
+            complete: complete,
+            more: false,
+            notices: [],
+            dismissed: [],
+            summary: NoticeSummary(events: events, waiting: waiting)
+        )
+    }
+
+    static let journal = UUID()
+
+    @Test func aSavedServerConnectsAndShowsItsHealth() async throws {
+        try await host.answer("notices.list", with: Self.page(events: 0, waiting: 0, complete: true))
+        var saved = SavedServer(name: "dev-1", address: "me@dev-1", setupFinished: true)
+        saved.signInMethod = "account"
+        let list = MemoryList(MachineList(client: "mac-1", servers: [saved]))
+        let (machines, store) = machines(list)
+        store.start()
+        #expect(await eventually { machines.model.servers.first?.health == .online })
+        #expect(store.server(named: "dev-1")?.hostId == "server-1")
+        #expect(store.server(named: "dev-1")?.noticeJournal == Self.journal)
+        #expect(machines.model.details["dev-1"]?.signIn?.method == .account)
+        #expect(seen.notified.isEmpty)
+        await store.stop()
+        #expect(await list.list.servers.first?.hostId == "server-1")
+        #expect(await seen.sessions.first?.closed == 1)
+    }
+
+    @Test func whatHappenedAwayReachesTheBellAndOneNotification() async throws {
+        try await host.answer("notices.list", with: Self.page(events: 3, waiting: 1, complete: false))
+        var saved = SavedServer(name: "dev-1", address: "me@dev-1", setupFinished: true)
+        saved.noticeJournal = Self.journal
+        saved.noticeSeq = 2
+        saved.lastSeen = Date(timeIntervalSinceNow: -3600)
+        let (machines, store) = machines(MemoryList(MachineList(client: "mac-1", servers: [saved])))
+        store.start()
+        #expect(await eventually { seen.notified.count == 1 })
+        #expect(seen.notified.first?.events == 3)
+        #expect(seen.notified.first?.waiting == 1)
+        #expect(machines.bell.away?.machines == ["dev-1"])
+        await store.stop()
+    }
+
+    @Test func aServerWithoutSetupNeedsAttention() async throws {
+        try await host.answer("notices.list", with: Self.page(events: 0, waiting: 0, complete: true))
+        let saved = SavedServer(name: "dev-1", address: "me@dev-1")
+        let (machines, store) = machines(MemoryList(MachineList(client: "mac-1", servers: [saved])))
+        store.start()
+        #expect(await eventually { machines.model.servers.first?.health == .attention(.setupUnfinished) })
+        await store.stop()
+    }
+
+    @Test func quittingWithConnectOpenClosesItsSsh() async throws {
+        let password = AskpassPrompt(kind: .password, text: "deploy@dev-4's password: ")
+        let (machines, store) = machines(
+            MemoryList(MachineList(client: "mac-1")),
+            signIns: [.init(asks: [password])]
+        )
+        store.start()
+        await store.serversLoaded()
+        machines.perform(.connectServer)
+        #expect(await eventually { machines.connecting != nil })
+        let card = try #require(machines.connecting?.card)
+        card.pick(card.hosts[0])
+        #expect(await eventually { card.stage == .question("deploy@dev-4's password: ") })
+        await machines.closeCards()
+        #expect(machines.connecting == nil)
+        #expect(await seen.sessions.first?.closed == 1)
+        #expect(store.servers.isEmpty)
+        await store.stop()
+    }
+
+    @Test func connectAddsTheServerAndOpensItsSetup() async throws {
+        try await host.answer("notices.list", with: Self.page(events: 0, waiting: 0, complete: true))
+        let list = MemoryList(MachineList(client: "mac-1"))
+        let (machines, store) = machines(list)
+        store.start()
+        await store.serversLoaded()
+        machines.perform(.connectServer)
+        #expect(await eventually { machines.connecting != nil })
+        let card = try #require(machines.connecting?.card)
+        card.pick(card.hosts[0])
+        #expect(await eventually { machines.setup != nil })
+        #expect(machines.connecting == nil)
+        #expect(store.servers.map(\.name) == ["dev-4"])
+        #expect(store.servers.first?.configHost == "dev-4")
+        #expect(store.servers.first?.setupFinished == false)
+        #expect(seen.cards.count == 2)
+        #expect(machines.model.servers.map(\.name) == ["dev-4"])
+        // Done with the setup: the sign-in step kept the consents and the setup counts as finished.
+        machines.setup?.setter.keepSync(instructions: false, connections: true)
+        #expect(store.servers.first?.setupFinished == true)
+        #expect(store.servers.first?.syncInstructions == false)
+        machines.perform(.remove("dev-4", RemoveMachineChoice()))
+        #expect(await eventually { store.servers.isEmpty })
+        #expect(machines.setup == nil)
+        await store.stop()
+        #expect(await list.list.servers.isEmpty)
+    }
+}
+
+/// An installer over a fake session that installs nothing.
+actor ShellInstaller: HostInstalling, ServerChecking {
+    let shell: any RemoteShell
+
+    init(shell: any RemoteShell) {
+        self.shell = shell
+    }
+
+    func check() async throws(HostInstallFailure) -> ServerCheck {
+        guard let session = shell as? FakeSession else { return .ready }
+        return await session.check
+    }
+
+    func install() async throws(HostInstallFailure) {}
+}

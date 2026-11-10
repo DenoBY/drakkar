@@ -10,6 +10,7 @@ private final class RecordingConnector: ServerConnecting {
     func answer(_ secret: String) { calls.append("answer \(secret)") }
     func addKey(password: String) { calls.append("addKey \(password)") }
     func useAnotherKey() { calls.append("anotherKey") }
+    func checkPublicKey() { calls.append("checkKey") }
     func cancel() { calls.append("cancel") }
 }
 
@@ -110,6 +111,34 @@ struct ConnectServerModelTests {
         #expect(model.actionTitle == "Connect")
         model.confirm()
         #expect(connector.calls.last == "connect deploy@dev-4.example.net:22")
+    }
+
+    @Test func aWrongPasswordAsksAgainWithTheReason() {
+        let model = model()
+        model.confirm()
+        model.lacksKey()
+        model.confirm()
+        model.secret = "bad"
+        model.confirm()
+        model.keyNotAdded("Permission denied: deploy@dev-4.example.net did not take the password.")
+        #expect(model.stage == .noKey(.password))
+        #expect(model.keyFailure == "Permission denied: deploy@dev-4.example.net did not take the password.")
+        #expect(model.secret.isEmpty)
+        model.secret = "good"
+        model.confirm()
+        #expect(model.keyFailure == nil)
+        #expect(connector.calls.last == "addKey good")
+    }
+
+    @Test func aMissingKeyShowsTheCommandAndRetries() {
+        let model = model()
+        model.confirm()
+        model.lacksPublicKey()
+        #expect(model.actionTitle == "Retry")
+        #expect(model.canConfirm)
+        #expect(model.keygenCommand == "ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519")
+        model.confirm()
+        #expect(connector.calls.last == "checkKey")
     }
 
     @Test func cancelStopsAConnectionUnderWayAndCloses() {

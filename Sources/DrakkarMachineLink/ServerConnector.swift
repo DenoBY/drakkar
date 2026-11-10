@@ -41,6 +41,8 @@ package final class ServerConnector: ServerConnecting {
     private var pending: CheckedContinuation<AskpassAnswer, Never>?
     /// The password Add this Mac's key gives ssh once.
     private var keyPassword: String?
+    /// Whether ssh asked for the password again while Add this Mac's key ran: the one typed was wrong.
+    private var passwordRefused = false
 
     /// Creates the connector of one card.
     ///
@@ -90,6 +92,19 @@ package final class ServerConnector: ServerConnecting {
             connector.model?.reached(.ssh)
             await connector.run(target)
         }
+    }
+
+    package func checkPublicKey() {
+        if hasPublicKey { model?.lacksKey() } else { model?.lacksPublicKey() }
+    }
+
+    /// Stops what runs and closes the ssh of a server not connected yet, and waits for it: the app quits.
+    package func close() async {
+        work?.cancel()
+        work = nil
+        answerPending(.cancel)
+        guard connected == nil else { return }
+        await dropSession()
     }
 
     package func cancel() {
@@ -146,9 +161,14 @@ package final class ServerConnector: ServerConnecting {
         guard !Task.isCancelled else { return }
         switch failure {
         case .cancelled: break
-        case .authenticationFailed: model?.lacksKey()
+        case .authenticationFailed: if hasPublicKey { model?.lacksKey() } else { model?.lacksPublicKey() }
         default: model?.unreachable(failure.words)
         }
+    }
+
+    /// Whether this Mac has the public key Add this Mac's key puts on the server.
+    private var hasPublicKey: Bool {
+        (try? publicKey()).map { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? false
     }
 
     /// Puts this Mac's key on the server after a sign-in with its password, as `ssh-copy-id` does.
@@ -161,17 +181,28 @@ package final class ServerConnector: ServerConnecting {
             return
         }
         keyPassword = password
-        defer { keyPassword = nil }
+        passwordRefused = false
+        defer {
+            keyPassword = nil
+            passwordRefused = false
+        }
         do {
             let session = try await self.session(for: target)
             try await session.ensureSignedIn()
             let run = try await session.run(Self.appendKey, input: Array((key + "\n").utf8), limit: .seconds(30))
             guard run.status == 0 else {
-                model?.unreachable(run.errors.isEmpty ? "The key was not added." : run.errors)
+                model?.keyNotAdded(run.errors.isEmpty ? "The key was not added." : run.errors)
                 return
             }
         } catch let failure as SSHFailure {
-            signInFailed(failure)
+            guard !Task.isCancelled else { return }
+            if passwordRefused || failure == .authenticationFailed {
+                await dropSession()
+                guard !Task.isCancelled else { return }
+                model?.keyNotAdded("Permission denied: \(target.address) did not take the password.")
+            } else {
+                signInFailed(failure)
+            }
             return
         } catch {
             model?.unreachable(String(describing: error))
@@ -221,6 +252,10 @@ package final class ServerConnector: ServerConnecting {
             // Once: a second question means the password was wrong.
             keyPassword = nil
             return .text(password)
+        }
+        if asksPassword, work != nil, model?.stage == .noKey(.password) {
+            passwordRefused = true
+            return .cancel
         }
         switch prompt.kind {
         case .notice: return .text("")

@@ -10,8 +10,9 @@ import os
 ///
 /// States (`DRAKKAR_HARNESS=app`): machines-welcome, -welcome-none (no server yet), -welcome-filter (dev-1's
 /// projects); machines-connect-<pick, empty, connecting, hostkey, code, nokey, nokey-shown, nokey-password,
-/// nokey-added, unreachable, notlinux>; machines-setup-<req, req-block, req-password, req-running, req-fixed,
-/// req-failed, install, signin, signin-signed, signin-token, git, project, done>; settings-machines-<dev, home,
+/// nokey-wrong, nokey-missing, nokey-added, unreachable, notlinux>; machines-setup-<req, req-block, req-password,
+/// req-running, req-fixed, req-failed, install, signin, signin-signed, signin-token, signin-failed, git, project,
+/// done>; settings-machines-<dev, home,
 /// dev2, dev3, mac, empty, remove>. `DRAKKAR_HARNESS=window` with nw-machines, -menu, -dev, -only: New
 /// workspace of a project on this Mac and dev-1.
 @MainActor
@@ -169,6 +170,10 @@ enum MachinesHarnessFixture {
         switch stage {
         case "nokey-shown": model.toggleCommands()
         case "nokey-password": model.confirm()
+        case "nokey-wrong":
+            model.confirm()
+            model.keyNotAdded("Permission denied: deploy@dev-4.example.net did not take the password.")
+        case "nokey-missing": model.lacksPublicKey()
         case "nokey-added": model.keyAdded()
         default: break
         }
@@ -199,7 +204,13 @@ enum MachinesHarnessFixture {
             ServerRequirement(.system, .met, title: "Linux x86_64", detail: "Ubuntu 24.04"),
             ServerRequirement(.disk, .met, title: "Disk space in ~", detail: "41 GB free"),
             blocking
-                ? ServerRequirement(.memory, .blocking, title: "Memory: 2 GB — Claude Code needs 4 GB", detail: "2 GB")
+                ? ServerRequirement(
+                    .memory,
+                    .warning,
+                    title: "Memory: 2 GB — Claude Code needs 4 GB",
+                    detail: "2 GB",
+                    why: ("Memory.", "Claude Code may stop on a server with less.")
+                )
                 : ServerRequirement(.memory, .met, title: "Memory", detail: "8 GB"),
             ServerRequirement(.tools, .met, title: "git, bash, curl", detail: "git 2.43"),
             ServerRequirement(
@@ -221,11 +232,23 @@ enum MachinesHarnessFixture {
                 why: (
                     "bubblewrap", "sandboxes automations that run commands. Without it they don't start; agents work."
                 ),
-                command: "sudo apt install bubblewrap",
+                command: "sudo apt-get update && sudo apt-get install -y bubblewrap",
                 fixedTitle: "bubblewrap is there"
             ),
         ]
-        if blocking { requirements.removeAll { $0.kind == .sandbox } }
+        if blocking {
+            requirements.removeAll { $0.kind == .sandbox }
+            requirements.append(
+                ServerRequirement(
+                    .installTools,
+                    .blocking,
+                    title: "gzip and sha256sum are missing",
+                    detail: "the install runs them",
+                    command: "sudo apt-get update && sudo apt-get install -y gzip coreutils",
+                    fixedTitle: "gzip and sha256sum are there"
+                )
+            )
+        }
         return requirements
     }
 
@@ -281,6 +304,9 @@ enum MachinesHarnessFixture {
                 model.signedIn = ClaudeSignedIn(account: "deno@example.com", method: .account)
             }
             if step == "signin-token" { model.method = .token }
+            if step == "signin-failed" {
+                model.signInFailed("OAuth error: Invalid code. Please make sure the full code was copied.")
+            }
             return
         }
         model.signedIn(ClaudeSignedIn(account: "deno@example.com", method: .account))
@@ -337,6 +363,7 @@ final class SampleConnector: ServerConnecting {
     func answer(_ secret: String) {}
     func addKey(password: String) {}
     func useAnotherKey() {}
+    func checkPublicKey() {}
     func cancel() {}
 }
 

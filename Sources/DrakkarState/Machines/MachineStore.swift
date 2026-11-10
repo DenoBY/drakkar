@@ -1,5 +1,7 @@
+import DrakkarCore
 import DrakkarModel
 import DrakkarProtocol
+import DrakkarServices
 import Observation
 import os
 
@@ -10,12 +12,34 @@ package struct Machine: Identifiable, Sendable {
     package let client: HostClient
 }
 
-/// The machines and the clients of their hosts: this Mac, whose host runs in the app.
+/// The way to a server's host that keeps its client connected: ssh, reconnects, installs of this build's host.
+package protocol ServerLink: Sendable {
+    /// The machine's client: every call to its host goes through it.
+    var client: HostClient { get }
+    /// Starts connecting and keeps the connection up until `stop()`.
+    func start() async
+    /// Tries again now, also after a problem only the user could fix.
+    func reconnectNow() async
+    /// Disconnects for good and stops Drakkar's ssh master.
+    func stop() async
+}
+
+/// The machines and the clients of their hosts: this Mac, whose host runs in the app, and the servers of the
+/// machine list.
 @MainActor
 @Observable
 package final class MachineStore {
     /// This Mac: its host's engine runs in the app, behind the same client as a server's.
     package let thisMac: Machine
+    /// The servers, in the order they were added.
+    package private(set) var servers: [SavedServer] = []
+    /// The id this Mac goes by on the servers' hosts; known once the list is loaded.
+    package private(set) var clientId: String?
+    @ObservationIgnored private var links: [String: any ServerLink] = [:]
+    @ObservationIgnored private var list: (any MachineListStore)?
+    @ObservationIgnored private var makeLink: ((SavedServer, String) -> any ServerLink)?
+    @ObservationIgnored private var loading: Task<Void, Never>?
+    @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private let connectToThisMac: @Sendable () async -> any HostTransport
     @ObservationIgnored private var watch: Task<Void, Never>?
     @ObservationIgnored private var connecting: Task<Void, Never>?
@@ -36,9 +60,24 @@ package final class MachineStore {
         connectToThisMac = host.connect
     }
 
-    /// Connects to this Mac's host, and again whenever the connection ends: this Mac is always online.
-    func start() {
+    /// Gives the store its saved servers and how to reach one; call it before ``start()``, which loads them.
+    ///
+    /// - Parameters:
+    ///   - list: Where the machine list is kept.
+    ///   - makeLink: Makes the link of a saved server, with the id this Mac goes by on its host; it does not start.
+    package func keepServers(
+        in list: any MachineListStore,
+        makeLink: @escaping (SavedServer, _ client: String) -> any ServerLink
+    ) {
+        self.list = list
+        self.makeLink = makeLink
+    }
+
+    /// Connects to this Mac's host, and again whenever the connection ends: this Mac is always online; loads the
+    /// saved servers and starts their links.
+    package func start() {
         guard watch == nil, !isStopped else { return }
+        loadServers()
         // The task holds the client's state changes, not the client: they finish when the client goes.
         let changes = thisMac.client.stateChanges
         watch = Task { [weak self] in
@@ -58,15 +97,114 @@ package final class MachineStore {
         return await withCheckedContinuation { firstAttemptWaiters.append($0) }
     }
 
-    /// Closes the connections, before the app quits.
-    func stop() async {
+    /// Closes the connections and stops Drakkar's ssh masters, before the app quits.
+    package func stop() async {
         isStopped = true
         endFirstAttempt(connected: false)
         watch?.cancel()
         connecting?.cancel()
         watch = nil
         connecting = nil
+        await loading?.value
+        let links = Array(links.values)
+        self.links = [:]
+        await withTaskGroup(of: Void.self) { group in
+            for link in links { group.addTask { await link.stop() } }
+        }
+        await saving?.value
         await thisMac.client.disconnect()
+    }
+
+    // MARK: - Servers
+
+    /// Waits until the saved servers are loaded; at once when there is no list.
+    package func serversLoaded() async {
+        await loading?.value
+    }
+
+    /// The link of the server named `name`.
+    package func link(of name: String) -> (any ServerLink)? {
+        links[name]
+    }
+
+    /// The server named `name`.
+    package func server(named name: String) -> SavedServer? {
+        servers.first { $0.name == name }
+    }
+
+    /// A name for a new server like `name` that no server has yet: `dev-4`, else `dev-4-2` and on.
+    package func freeName(like name: String) -> String {
+        let taken = Set(servers.map(\.name) + [thisMac.client.clientInfo.name])
+        guard taken.contains(name) else { return name }
+        var number = 2
+        while taken.contains("\(name)-\(number)") { number += 1 }
+        return "\(name)-\(number)"
+    }
+
+    /// Adds a server that Connect a server reached, with the link its setup started or will start; a server of the
+    /// same name is replaced.
+    ///
+    /// - Parameters:
+    ///   - server: The server.
+    ///   - link: Its link; the setup starts it.
+    package func add(_ server: SavedServer, link: any ServerLink) {
+        guard !isStopped else { return }
+        if let old = links[server.name] { Task { await old.stop() } }
+        servers.removeAll { $0.name == server.name }
+        servers.append(server)
+        links[server.name] = link
+        save()
+    }
+
+    /// Changes what is kept of the server named `name` and saves it; nothing when there is none.
+    package func update(_ name: String, _ change: (inout SavedServer) -> Void) {
+        guard let index = servers.firstIndex(where: { $0.name == name }) else { return }
+        var server = servers[index]
+        change(&server)
+        // The name keys the list: a change cannot move it.
+        server.name = name
+        guard server != servers[index] else { return }
+        servers[index] = server
+        save()
+    }
+
+    /// Removes the server named `name` from the list and stops its link; nothing on the server is touched.
+    package func remove(_ name: String) async {
+        servers.removeAll { $0.name == name }
+        let link = links.removeValue(forKey: name)
+        save()
+        await link?.stop()
+    }
+
+    private func loadServers() {
+        guard let list, let makeLink else { return }
+        loading = Task { [weak self] in
+            let saved = await list.load()
+            guard let self, !isStopped else { return }
+            clientId = saved.client
+            servers = saved.servers
+            for server in saved.servers {
+                let link = makeLink(server, saved.client)
+                links[server.name] = link
+                Task { await link.start() }
+            }
+            // A new list keeps its client id from the start.
+            save()
+        }
+    }
+
+    /// Writes the list after the writes before it, so the last change is the one on disk.
+    private func save() {
+        guard let list, let clientId else { return }
+        let snapshot = MachineList(client: clientId, servers: servers)
+        saving = Task { [previous = saving] in
+            await previous?.value
+            do throws(PersistenceError) {
+                try await list.save(snapshot)
+            } catch {
+                Self.log.error("machines.json not saved: \(String(describing: error), privacy: .private)")
+            }
+        }
     }
 
     private func follow(_ state: HostClient.State) {

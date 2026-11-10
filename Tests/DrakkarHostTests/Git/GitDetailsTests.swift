@@ -177,6 +177,8 @@ struct GitDetailsTests {
         let repo = try await TempRepository()
         _ = try await repo.git("config", "user.name", "Anna")
         #expect(try await git.userName(in: repo.url) == "Anna")
+        _ = try await repo.git("config", "user.email", "anna@example.com")
+        #expect(try await git.userEmail(in: repo.url) == "anna@example.com")
     }
 
     @Test("Reads at most the asked number of bytes; a missing file gives nil")

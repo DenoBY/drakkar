@@ -2632,6 +2632,7 @@ nonisolated private struct DemoGitDetails: GitDetails {
     func commitMessage(of commit: String, in repository: URL) async throws -> String { "" }
     func branches(containing commit: String, in repository: URL) async throws -> [String] { [] }
     func userName(in repository: URL) async throws -> String? { "Novak.J" }
+    func userEmail(in repository: URL) async throws -> String? { "deno@example.com" }
     func trackedFiles(in repository: URL) async throws -> [String] { [] }
     func numstat(from base: String, to tip: String, in repository: URL) async throws -> [DiffStat] { [] }
     func unpushedChangedFiles(of tip: String, in repository: URL) async throws -> [FileChange]? { [] }
