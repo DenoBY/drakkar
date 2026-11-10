@@ -34,22 +34,25 @@ extension AppStore {
         case .wakeLapsed:
             let outcome = endTurn(of: pane)
             statusChanged(of: agent, from: before)
-            // While workspaces it created hold it, their release ends the turn.
-            if let place = agent.place, pane.holdingWorkspaces == 0 {
-                endDeferredDelete(of: pane, in: place.project, turnFailed: outcome == .error)
+            if let place = agent.place {
+                follow(
+                    pane.turn.deferredDeleteStep(afterWait: fact, outcome: outcome),
+                    ofDeferredDeleteOf: pane,
+                    in: place.project
+                )
             }
         case .idleSettled:
             // No end of turn came: the idle is what the agent was stopped at, which the Inbox waited to know.
             inbox.noteAgentStatusChanged()
         case .tasksExpired:
             log.info("Background tasks past their deadline are over")
-            endTurnAfterWait(of: agent, from: before)
+            endTurnAfterWait(of: agent, after: fact, from: before)
         case .serversFound:
             guard wasWaiting else {
                 statusChanged(of: agent, from: before)
                 return
             }
-            endTurnAfterWait(of: agent, from: before)
+            endTurnAfterWait(of: agent, after: fact, from: before)
         default:
             statusChanged(of: agent, from: before)
         }
@@ -68,12 +71,12 @@ extension AppStore {
         switch change {
         case .heldAgain:
             dropFalseDone(of: pane, in: place.tab, of: project, wakes: wakes)
-        case .released(let outcome?):
+        case .released(_?):
             pane.lastActivity = Date()
             noteUnseen(of: pane, in: place.tab, of: project, from: before)
             // An agent's child that stopped waiting may be merged into its parent already.
             project.scheduleMergeChecks(after: [project.workspace(of: place.tab)])
-            endDeferredDelete(of: pane, in: project, turnFailed: outcome == .error)
+            follow(.after(change), ofDeferredDeleteOf: pane, in: project)
         case .none, .held, .released(nil):
             break
         }
@@ -81,14 +84,16 @@ extension AppStore {
 
     /// Ends the turn of `agent`, which waited for its background work until a check found it over, as a Stop with
     /// nothing running would; at the usage limit or in error the turn is over though the agent is not done.
-    private func endTurnAfterWait(of agent: RunningAgent, from before: AgentStatus) {
+    private func endTurnAfterWait(of agent: RunningAgent, after fact: AgentTurnFact, from before: AgentStatus) {
         let pane = agent.pane
         let outcome = endTurn(of: pane)
         statusChanged(of: agent, from: before)
         guard pane.status == .done || outcome != .goesOn, let place = agent.place else { return }
         place.project.scheduleMergeChecks(after: [place.project.workspace(of: place.tab)])
-        if pane.holdingWorkspaces == 0 {
-            endDeferredDelete(of: pane, in: place.project, turnFailed: outcome == .error)
-        }
+        follow(
+            pane.turn.deferredDeleteStep(afterWait: fact, outcome: outcome),
+            ofDeferredDeleteOf: pane,
+            in: place.project
+        )
     }
 }

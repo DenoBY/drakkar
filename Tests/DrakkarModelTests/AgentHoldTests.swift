@@ -152,4 +152,47 @@ struct AgentHoldTests {
             #expect(decoded == fact)
         }
     }
+
+    @Test("The Delete an agent deferred to the end of its turn runs once the turn is over, and drops at an error")
+    func deferredDeleteFollowsTheEndOfTheTurn() {
+        var turn = ended()
+        let stop = event(.turnEnded(lastMessage: "Merged.", work: nil), at: 1)
+        #expect(turn.deferredDeleteStep(after: stop, outcome: .done) == .runs)
+        // A failed workspace made that end an error: the task is not finished.
+        #expect(turn.deferredDeleteStep(after: stop, outcome: .error) == .drops)
+        // The agent waits for the workspaces it created: their release ends the turn.
+        _ = turn.takeChildren(held(["root/ws-1"]), now: now)
+        #expect(turn.deferredDeleteStep(after: stop, outcome: .goesOn) == .waits)
+        let release = turn.taking(.children(.none), now: now)
+        #expect(release.hold == .released(outcome: .done))
+        #expect(DeferredDeleteStep.after(release.hold) == .runs)
+        #expect(DeferredDeleteStep.after(.released(outcome: .error)) == .drops)
+        #expect(DeferredDeleteStep.after(.released(outcome: nil)) == .waits)
+        // The user's prompt and the end of the session end the turn otherwise.
+        let prompt = event(.promptSubmitted(by: .user, title: nil), at: 2)
+        #expect(turn.deferredDeleteStep(after: prompt, outcome: .goesOn) == .drops)
+        let end = event(.sessionEnded(reason: .exit), at: 2)
+        #expect(turn.deferredDeleteStep(after: end, outcome: .goesOn) == .drops)
+        // A subagent's end is not the agent's.
+        var subagents = stop
+        subagents.subagentID = "a1"
+        #expect(turn.deferredDeleteStep(after: subagents, outcome: .done) == .waits)
+    }
+
+    @Test("Background work the agent waits for keeps its deferred Delete until a check finds the work over")
+    func deferredDeleteWaitsForBackgroundWork() {
+        var turn = AgentTurn()
+        let stop = event(.turnEnded(lastMessage: "Started a subagent.", work: BackgroundWork(agents: ["a1"])), at: 1)
+        for event in [event(.promptSubmitted(by: .user, title: nil)), stop] {
+            turn.apply(event, ask: nil, limitResetsAt: nil, now: now)
+            turn.followHold(event, now: now)
+        }
+        #expect(turn.background.hasWork)
+        #expect(turn.deferredDeleteStep(after: stop, outcome: .goesOn) == .waits)
+        #expect(turn.deferredDeleteStep(afterWait: .wakeLapsed(since: nil), outcome: .done) == .runs)
+        #expect(turn.deferredDeleteStep(afterWait: .wakeLapsed(since: nil), outcome: .error) == .drops)
+        // While workspaces it created hold it, their release ends the turn.
+        _ = turn.takeChildren(held(["root/ws-1"]), now: now)
+        #expect(turn.deferredDeleteStep(afterWait: .wakeLapsed(since: nil), outcome: .done) == .waits)
+    }
 }

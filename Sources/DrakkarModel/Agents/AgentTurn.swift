@@ -143,7 +143,17 @@ package struct AgentTurn: Sendable, Hashable {
     /// - Returns: False when the fact no longer holds and changed nothing, such as a wait that a later event ended.
     @discardableResult
     package mutating func take(_ fact: AgentTurnFact, now: Date) -> Bool {
+        taking(fact, now: now).changed
+    }
+
+    /// Takes a fact besides the agent's events at `now`, as ``take(_:now:)`` does.
+    ///
+    /// - Returns: Whether the fact changed the turn, and what a count of the workspaces the agent created changed of
+    ///   its hold (``takeChildren(_:now:)``), ``ChildHoldsChange/none`` for any other fact: their release may end the
+    ///   turn, which the Delete it deferred follows (``DeferredDeleteStep/after(_:)``).
+    package mutating func taking(_ fact: AgentTurnFact, now: Date) -> (changed: Bool, hold: ChildHoldsChange) {
         let before = self
+        var hold = ChildHoldsChange.none
         switch fact {
         case .launched(let withPrompt, let session):
             launch(withPrompt: withPrompt, session: session)
@@ -159,18 +169,19 @@ package struct AgentTurn: Sendable, Hashable {
             isRetired = true
         case .shellLeft:
             leaveShell()
+        case .children(let children):
+            hold = takeChildren(children, now: now)
         case _ where fact.isOfHold:
-            takeHold(fact, now: now)
+            takeHold(fact)
         default:
             takeFound(fact, now: now)
         }
-        return self != before
+        return (self != before, hold)
     }
 
-    /// Takes what the workspaces the agent created hold of its turn (``AgentHold``).
-    private mutating func takeHold(_ fact: AgentTurnFact, now: Date) {
+    /// Takes what the reports of the workspaces the agent created do to its turn (``AgentHold``).
+    private mutating func takeHold(_ fact: AgentTurnFact) {
         switch fact {
-        case .children(let children): _ = takeChildren(children, now: now)
         case .reportWaitOpened: openReportWait()
         case .reportWaitEnded: endReportWait()
         case .reportWakeClosed: closeReportWake()

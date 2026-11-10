@@ -832,8 +832,7 @@ package final class AppStore {
         if event.subagentID == nil { followTurn(event, of: pane) }
         let outcome = before.isBusy ? endTurn(of: pane) : .goesOn
         if let sessionBefore, pane.sessionID != sessionBefore { followSession(of: pane, from: sessionBefore) }
-        // A limit a workspace brought ends the turn as done would: only a failure drops the deferred Delete.
-        if let place = agent.place { followInProject(event, of: place, turnFailed: outcome == .error) }
+        if let place = agent.place { followInProject(event, of: place, outcome: outcome) }
         followSubagentCopies(event)
         followShell(of: pane, wasInShell: wasInShell)
         statusChanged(of: agent, from: before)
@@ -857,14 +856,14 @@ package final class AppStore {
     }
 
     /// What an agent's `event` means for the project it runs in.
-    private func followInProject(_ event: AgentEvent, of place: AgentPlace, turnFailed: Bool) {
+    private func followInProject(_ event: AgentEvent, of place: AgentPlace, outcome: TurnOutcome) {
         let project = place.project
         // An agent's child that stopped working may be merged into its parent already.
         if case .turnEnded = event.kind { project.scheduleMergeChecks(after: [project.workspace(of: place.tab)]) }
         if event.subagentID == nil, event.endsTurn, !isVisible(place.tab, in: project) {
             place.pane.answeredSinceSeen = true
         }
-        followDeferredDelete(event, of: place.pane, in: project, turnFailed: turnFailed)
+        followDeferredDelete(event, of: place.pane, in: project, outcome: outcome)
     }
 
     /// Keeps what the reports of the workspaces the agent in `pane` created know of its turn, after its own
@@ -881,39 +880,16 @@ package final class AppStore {
         pane.changeTurn { $0.followHold(event, now: Date()) }
     }
 
-    /// Deletes a workspace its own agent merged with `delete` once that agent's turn is over.
-    ///
-    /// The turn is over when it ended or failed with no background subagent or other task it waits for
-    /// running, and after an ended turn once no workspace it created holds it; the user's new prompt or the end
-    /// of the session first means the turn ended otherwise. The prompt that wakes the agent with a background
-    /// task's result continues the turn. A turn that a failed child made an error (``endTurn(of:)``) drops the
-    /// deletion instead.
+    /// Deletes a workspace its own agent merged with `delete` once that agent's turn is over after its own `event`, or
+    /// drops the Delete when the turn ended otherwise (``AgentTurn/deferredDeleteStep(after:outcome:)``).
     private func followDeferredDelete(
         _ event: AgentEvent,
         of pane: PaneModel,
         in project: ProjectStore,
-        turnFailed: Bool
+        outcome: TurnOutcome
     ) {
-        let agentID = pane.agentID
-        guard event.subagentID == nil, let review = project.review, review.deferredDeletes[agentID] != nil
-        else { return }
-        switch event.kind {
-        case .turnEnded where pane.subagents.hasWork, .turnFailed where pane.subagents.hasWork,
-            .limitReached where pane.subagents.hasWork:
-            // Deleting the workspace would end them: the last subagent's end ends the turn (the host's
-            // `wakeLapsed`), or the agent's next end of turn after it takes up their results.
-            break
-        case .turnEnded where pane.holdingWorkspaces > 0:
-            // The agent waits for the workspaces it created: the last one's release ends the turn
-            // (this Mac's host's `children`).
-            break
-        case .turnEnded, .turnFailed, .limitReached:
-            endDeferredDelete(of: pane, in: project, turnFailed: turnFailed)
-        case .promptSubmitted(by: .user, _), .sessionEnded:
-            review.dropDeferredDelete(of: agentID)
-        default:
-            break
-        }
+        guard let review = project.review, review.deferredDeletes[pane.agentID] != nil else { return }
+        follow(pane.turn.deferredDeleteStep(after: event, outcome: outcome), ofDeferredDeleteOf: pane, in: project)
     }
 
     /// Notifies a status that needs it, and rings the dots of an event the user does not see, after a

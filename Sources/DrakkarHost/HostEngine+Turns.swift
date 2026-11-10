@@ -130,7 +130,8 @@ extension HostEngine {
         if let payload = try? JSONValue(encoding: notice) {
             publish(.agents, key: agentID, kind: RPCMethod.agentTurn.name, payload: payload)
         }
-        guard var change = taken else { return false }
+        guard let taken else { return false }
+        var change = (before: taken.before, after: taken.after)
         // A wait for the agent's background work that ends its turn ends it as its Stop would, as the window's does.
         if Self.endsTurn(fact, wasWaiting: wasWaiting), let ended = turns.endTurn(of: agentID, now: now) {
             change.after = ended
