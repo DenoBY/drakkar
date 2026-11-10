@@ -293,6 +293,8 @@ package final class PaneModel: Identifiable {
         if retirement != nil { return .idle }
         if agentMissing != nil { return .notFound }
         if isRefusedAgent { return .error }
+        // Read through the observed parts, so a count that reads it follows them.
+        _ = (status, isStarting, exit)
         return turn.ownStatus
     }
 
