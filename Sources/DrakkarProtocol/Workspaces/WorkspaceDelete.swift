@@ -6,7 +6,7 @@ import DrakkarModel
     import Foundation
 #endif
 
-/// The params of `workspace.delete`: an agent's Delete of its own workspace, which the host runs once the agent's turn
+/// The params of `workspace.deleteAfterTurn`: an agent's Delete of its own workspace, which the host runs once the agent's turn
 /// is over, as the window did.
 ///
 /// Deleting the workspace mid-turn would end the call: the host checks now what the Delete would lose or stop, keeps
@@ -91,7 +91,7 @@ package struct DeleteTold: Codable, Hashable, Sendable {
     }
 }
 
-/// The answer to `workspace.delete`.
+/// The answer to `workspace.deleteAfterTurn`.
 package enum DeleteAnswer: Codable, Hashable, Sendable {
     /// The Delete waits for the end of the caller's turn; `keptBranch` is the branch that stays, as Settings say,
     /// `nil` when it goes with the workspace.
@@ -129,7 +129,7 @@ package struct KeptAgentFiles: Codable, Hashable, Sendable {
 /// What a client tells of a Delete the host runs at the end of an agent's turn, on the topic `workspaces`.
 ///
 /// The host asks before the workspace's folder goes (`retiring`): the client retires the tabs there, or tells what of
-/// its own keeps the workspace, with `workspace.delete.retired`. Then it tells how the Delete ended (`ended`).
+/// its own keeps the workspace, with `workspace.deleteAfterTurn.retired`. Then it tells how the Delete ended (`ended`).
 package enum DeleteNews: Codable, Hashable, Sendable {
     /// The folders are about to go: their tabs retire now, unless what only the client knows keeps the workspace.
     case retiring(DeleteRetiring)
@@ -150,7 +150,7 @@ package enum DeleteNews: Codable, Hashable, Sendable {
 
 /// The folders a Delete is about to remove.
 package struct DeleteRetiring: Codable, Hashable, Sendable {
-    /// Names this ask: the answer `workspace.delete.retired` carries it.
+    /// Names this ask: the answer `workspace.deleteAfterTurn.retired` carries it.
     package var id: UUID
     package var project: URL
     package var workspace: URL
@@ -173,6 +173,7 @@ package struct DeleteRetiring: Codable, Hashable, Sendable {
 
 /// How a Delete the host ran at the end of an agent's turn ended.
 package struct DeleteEnded: Codable, Hashable, Sendable {
+    /// Whether the removal ran.
     package enum Outcome: Codable, Hashable, Sendable {
         /// The removal ran: what it did, the folders it trashed under `batch`; a step that failed may have kept the
         /// workspace.
@@ -201,7 +202,7 @@ package struct DeleteEnded: Codable, Hashable, Sendable {
     }
 }
 
-/// The params of `workspace.delete.retired`: what the client did when the host asked before a Delete
+/// The params of `workspace.deleteAfterTurn.retired`: what the client did when the host asked before a Delete
 /// (``DeleteRetiring``).
 package struct DeleteRetiredParams: Codable, Hashable, Sendable {
     package var id: UUID

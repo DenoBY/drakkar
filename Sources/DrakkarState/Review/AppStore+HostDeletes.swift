@@ -10,6 +10,9 @@ struct DeferredInHost {
     var tabs: Set<UUID>
     /// The branch its Merge goes into, which the notice of a branch that stays names.
     var target: String
+    /// The folders whose tabs the window retired for the Delete, under its trash batch, once it did: they are being
+    /// removed until the outcome comes, and get their agents back if they stay.
+    var retired: (batch: UUID, folders: [URL])?
 }
 
 // This Mac's host runs the Delete an agent asked for of its own workspace once the agent's turn is over
@@ -39,7 +42,9 @@ extension AppStore {
                 for await told in news {
                     guard let self else { return }
                     switch told {
-                    case .delete(.retiring(let retiring)): await self.answer(retiring)
+                    // Answered at once, in its own task: the host waits for it while the outcome of an earlier
+                    // Delete is shown.
+                    case .delete(.retiring(let retiring)): Task { await self.answer(retiring) }
                     case .delete(.ended(let ended)): await self.take(ended)
                     case .purged(let purge): self.trash.took(purge)
                     }
@@ -54,6 +59,12 @@ extension AppStore {
         let kept = keeps(retiring)
         if kept == nil, let project = projectOrMember(at: retiring.project) {
             let keys = Set(retiring.folders.map(PathKey.normalized))
+            // Being removed now: a Merge, Delete or setup of it waits for the outcome (``take(_:)``).
+            if project.review?.deferredInHost[retiring.caller] != nil {
+                project.finishingByUser.insert(PathKey.normalized(retiring.workspace))
+                project.removingWorktrees.formUnion(keys)
+                project.review?.deferredInHost[retiring.caller]?.retired = (retiring.batch, retiring.folders)
+            }
             // Agents must not keep running in folders that are about to disappear; their last screens stay.
             project.retireTabs(at: keys, mergedInto: nil, batch: retiring.batch)
             if let review = project.review {
@@ -84,6 +95,13 @@ extension AppStore {
             merged: false
         )
         if let reason = review.keepsAfterTurn(waiting, paneID: retiring.caller) { return reason }
+        // A tab in a copy inside it is another agent's work, which only the Delete dialog agrees to close.
+        let tabbed = Set(project.tabs.map { PathKey.normalized($0.workspacePath) })
+        if let copy = retiring.folders.first(where: {
+            PathKey.normalized($0) != key && tabbed.contains(PathKey.normalized($0))
+        }) {
+            return "\(copy.lastPathComponent) is open in a tab. Delete it from Review to confirm."
+        }
         let notes = review.notes(of: workspace).count
         if notes > 0 {
             return "It has " + ReviewNaming.plural(notes, "unsent review note", "unsent review notes") + "."
@@ -99,14 +117,21 @@ extension AppStore {
     private func take(_ ended: DeleteEnded) async {
         guard let project = projectOrMember(at: ended.project), let review = project.review else { return }
         let asked = review.deferredInHost.removeValue(forKey: ended.caller)
+        if let retired = asked?.retired {
+            project.finishingByUser.remove(PathKey.normalized(ended.workspace))
+            project.removingWorktrees.subtract(retired.folders.map(PathKey.normalized))
+        }
         let workspace = project.workspace(at: ended.workspace)
         switch ended.outcome {
         case .kept(let refusal):
+            // Kept after its tabs retired: its agents are stopped agents there again.
+            if let retired = asked?.retired { await restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
             // It went meanwhile, or its tab with it: nothing to tell.
             guard workspace != nil else { return }
             review.showKept(ended.name, refusal)
         case .removed(let result, let batch):
             trash.keepElsewhere(result.trashed, batch: batch)
+            project.noteRemoval(result)
             let target = asked?.target ?? project.main.branch ?? "HEAD"
             review.notice = nil
             let gone = review.report(result, name: ended.name, target: target, undo: nil)

@@ -98,7 +98,9 @@ extension HostEngine {
         }
         let request = deferred.request
         let outcome = await deleter.run(deferred, agents: deleteAgents) { folders, batch in
-            await self.askToRetire(request, folders: folders, batch: batch)
+            if let kept = await self.askToRetire(request, folders: folders, batch: batch) { return kept }
+            // Re-check after await: a dialog may have opened about it while the clients answered.
+            return await self.dialog(at: key).map { "It is open in Review's \($0) dialog." }
         }
         tellEnd(of: deferred, outcome)
     }
@@ -106,7 +108,8 @@ extension HostEngine {
     /// Asks the clients that follow the topic `workspaces` to retire the tabs of `folders` before they go, and waits
     /// for each answer up to ``retireWait``.
     ///
-    /// - Returns: Why a client keeps the workspace, `nil` once they retired the tabs or none answered in time.
+    /// - Returns: Why a client keeps the workspace, one that did not answer in time too (its tabs may stay open there);
+    ///   `nil` once they retired the tabs, or when no client follows.
     private func askToRetire(_ request: WorkspaceDeleteRequest, folders: [URL], batch: UUID) async -> String? {
         let waiting = subscribers(of: .workspaces)
         guard !waiting.isEmpty else { return nil }
@@ -124,7 +127,7 @@ extension HostEngine {
             publish(DeleteNews.retiring(retiring), about: request.workspace)
             Task {
                 try? await Task.sleep(for: Self.retireWait)
-                self.endAsk(id)
+                self.endAsk(id, unanswered: Self.unanswered)
             }
         }
     }
@@ -164,9 +167,14 @@ extension HostEngine {
         publish(.workspaces, key: key, kind: TrashPurge.kind, payload: payload)
     }
 
-    private func endAsk(_ id: UUID) {
+    /// Why a Delete keeps the workspace when a client that follows the workspaces did not answer before its folders
+    /// go: an answer that did not come is no agreement to close its tabs.
+    static let unanswered = "Drakkar did not answer whether its tabs there may close. Delete it from Review."
+
+    /// Ends the ask `id`; `unanswered` is the reason it keeps the workspace when a client has not answered yet.
+    private func endAsk(_ id: UUID, unanswered: String? = nil) {
         guard let ask = deletes.asks.removeValue(forKey: id) else { return }
-        ask.answered.resume(returning: ask.kept)
+        ask.answered.resume(returning: ask.kept ?? (ask.waiting.isEmpty ? nil : unanswered))
     }
 
     /// Tells the clients how a deferred Delete ended.
@@ -213,10 +221,16 @@ extension HostEngine {
         }
     }
 
+    /// The normalized paths of the folders panes are placed in.
+    private func placedFolders() -> Set<String> {
+        Set(places.all().values.map { PathKey.normalized(URL(filePath: $0.folder)) })
+    }
+
     /// What the engine's Delete reads of the agents.
     private var deleteAgents: WorkspaceDeleter.Agents {
-        WorkspaceDeleter.Agents { [weak self] folders, besides in
-            await self?.busyStatuses(in: folders, besides: besides) ?? []
-        }
+        WorkspaceDeleter.Agents(
+            busy: { [weak self] folders, besides in await self?.busyStatuses(in: folders, besides: besides) ?? [] },
+            tabFolders: { [weak self] in await self?.placedFolders() ?? [] }
+        )
     }
 }

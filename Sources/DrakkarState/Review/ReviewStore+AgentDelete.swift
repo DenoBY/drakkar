@@ -202,7 +202,7 @@ extension ReviewStore {
     /// Delete as one after a merge and again once the turn is over (``AppStore/listenForHostDeletes()``).
     private func deferInHost(_ workspace: WorkspaceModel, caller: String, report: AgentDelete) async -> AgentDelete {
         var report = report
-        guard let project, let app = project.app else { return report }
+        guard let project, let app = project.app else { return refuse(&report, "\(workspace.name) is gone.") }
         // As a Delete after a merge: agent files carried first, then what the agent has no say over.
         if let reason = await keepsBeforeDelete(workspace, asker: .agent(caller: caller)) {
             return refuse(&report, reason)

@@ -58,8 +58,6 @@ struct DeferredDelete {
     var tabs: Set<UUID>
     /// False for a Delete by itself (`delete_workspace`), not after a merge.
     var merged = true
-    /// How the branch got into its target: at a tip a squash took, the branch goes only at that tip.
-    var way = MergeWay.mergeCommit
 }
 
 /// Whether a Delete after a merge removed the workspace.
@@ -444,7 +442,7 @@ extension ReviewStore {
         // The Delete's notice is rewritten once it ends: only the last take is shown.
         let result = await holdingNotices {
             let result = await deleteAfterMerge(
-                waiting?.way ?? .mergeCommit,
+                .mergeCommit,
                 facts: facts,
                 asker: asker,
                 merged: waiting?.merged ?? true
@@ -547,6 +545,8 @@ extension ReviewStore {
     ///   - paneID: The agent's pane.
     ///   - tells: Shows "Merged; ws kept" with why.
     func dropDeferredDelete(of paneID: String, tells: Bool = true) {
+        // The host drops its own Delete of the pane's workspace too; one whose tabs retired for it waits for its end.
+        if deferredInHost[paneID]?.retired == nil { deferredInHost[paneID] = nil }
         guard let waiting = deferredDeletes.removeValue(forKey: paneID), tells, isCurrent(waiting.workspace)
         else { return }
         notice = .failure(

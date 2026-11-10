@@ -51,7 +51,7 @@ struct WorkspaceService: CallService {
             return try await script(request)
         case .remove, .restore, .purge, .trashed:
             return try await removal(request)
-        case .delete(let asked):
+        case .deleteAfterTurn(let asked):
             return .value(try await deletes.engine().delete(asked))
         case .deleteRetired(let params):
             try await deletes.engine().retired(params, by: call.origin)
@@ -386,7 +386,7 @@ struct WorkspaceService: CallService {
         case .settingsGet, .settingsSave, .excludeGet, .excludeEdit, .copyMatches, .drakkarFolderFiles, .notCopied,
             .visibleToGit, .create, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript,
             .holdsCopiedDrakkarFolder, .removeCopiedDrakkarFolder, .runsLoad, .runsChange, .groupsLoad, .groupsChange,
-            .remove, .delete, .deleteRetired, .dialogs, .restore, .purge,
+            .remove, .deleteAfterTurn, .deleteRetired, .dialogs, .restore, .purge,
             .trashed, .unlinkRootFiles,
             .rootLinks, .provideRootFiles, .linkRootFiles, .refusedRootCopies, .groupFolderEntries,
             .unchangedRootCopies, .removeOwnRootCopies, .removeGroupFolderIfEmpty,
@@ -552,7 +552,7 @@ final class WorkspaceWorkSource: Sendable {
     }
 }
 
-/// The engine as `workspace.delete` and the calls that follow it reach it: it keeps the Deletes, what clients told of
+/// The engine as `workspace.deleteAfterTurn` and the calls that follow it reach it: it keeps the Deletes, what clients told of
 /// their dialogs and their answers.
 final class WorkspaceDeleteSource: Sendable {
     private let reach = Mutex<(@Sendable () -> HostEngine?)?>(nil)

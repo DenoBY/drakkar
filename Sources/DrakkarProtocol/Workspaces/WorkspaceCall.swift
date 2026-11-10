@@ -80,7 +80,7 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     )
     /// An agent's Delete of its own workspace, which runs once the agent's turn is over; the answer is a
     /// ``DeleteAnswer``.
-    case delete(request: WorkspaceDeleteRequest)
+    case deleteAfterTurn(request: WorkspaceDeleteRequest)
     /// What the client did when the host asked before a Delete it runs (``DeleteRetiring``); the answer is `Empty`.
     case deleteRetired(params: DeleteRetiredParams)
     /// The workspaces the client's Review dialogs are open about, in place of those it told before; the answer is
@@ -193,8 +193,8 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
         case .holdsCopiedDrakkarFolder: "workspace.drakkarFolder.isCopied"
         case .removeCopiedDrakkarFolder: "workspace.drakkarFolder.removeCopied"
         case .remove: "workspace.remove"
-        case .delete: "workspace.delete"
-        case .deleteRetired: "workspace.delete.retired"
+        case .deleteAfterTurn: "workspace.deleteAfterTurn"
+        case .deleteRetired: "workspace.deleteAfterTurn.retired"
         case .dialogs: "workspace.dialogs"
         case .restore: "workspace.trash.restore"
         case .purge: "workspace.trash.purge"
@@ -238,7 +238,8 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
             .provideRootFiles,
             .linkRootFiles, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .removeCopiedDrakkarFolder,
             .runsChange, .groupsChange,
-            .remove, .delete, .restore, .purge, .unlinkRootFiles, .removeOwnRootCopies, .removeGroupFolderIfEmpty,
+            .remove, .deleteAfterTurn, .restore, .purge, .unlinkRootFiles, .removeOwnRootCopies,
+            .removeGroupFolderIfEmpty,
             .removeGroupCopyFolderIfOnlyLinks, .agentFilesCheck, .agentFilesCarry, .agentFilesResolve, .agentFilesJoin,
             .agentFilesResolveForMerge, .forgetEntry, .stopProcesses:
             true

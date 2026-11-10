@@ -54,10 +54,12 @@ package struct RemovalSnapshot: Sendable, Hashable, Codable {
         }
     }
 
+    /// The target as the removal reads it.
     package var targetMember: RemovedWorktree? {
         members.first { isTarget($0) }
     }
 
+    /// True when `member` is the worktree the user or the agent deletes.
     package func isTarget(_ member: RemovedWorktree) -> Bool {
         PathKey.normalized(member.path) == PathKey.normalized(target)
     }
@@ -247,6 +249,7 @@ package struct RemovalSnapshot: Sendable, Hashable, Codable {
         return one == other
     }
 
+    /// Why a removal that cannot be planned does not run, for a notice.
     package static func reason(_ error: WorktreeRemovalPlanError) -> String {
         switch error {
         case .unknownTarget: "git no longer lists the worktree."

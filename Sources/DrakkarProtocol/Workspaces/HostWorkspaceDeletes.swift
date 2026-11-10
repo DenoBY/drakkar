@@ -24,12 +24,13 @@ package struct HostWorkspaceDeletes: Sendable {
     ///
     /// - Throws: `HostError` when the host cannot be asked or did not say how it went.
     package func delete(_ request: WorkspaceDeleteRequest) async throws(HostError) -> DeleteAnswer {
-        let call = WorkspaceCall.delete(request: request)
+        let call = WorkspaceCall.deleteAfterTurn(request: request)
         let method = RPCMethod<WorkspaceCall, DeleteAnswer>(call.method, changesState: call.changesState)
         return try await client.call(method, call)
     }
 
-    /// Tells the host what this client did when it asked before a Delete's folders go.
+    /// Tells the host what this client did when it asked before a Delete's folders go; an answer that does not reach
+    /// the host keeps the workspace there, as no answer does.
     package func retired(_ params: DeleteRetiredParams) async {
         let call = WorkspaceCall.deleteRetired(params: params)
         let method = RPCMethod<WorkspaceCall, Empty>(call.method, changesState: call.changesState)

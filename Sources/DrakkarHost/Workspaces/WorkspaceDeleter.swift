@@ -38,6 +38,9 @@ struct WorkspaceDeleter: Sendable {
     struct Agents: Sendable {
         /// Returns the statuses of the agents of the folders that work or wait, the pane named left out.
         var busy: @Sendable (_ folders: Set<String>, _ besides: String?) async -> [AgentStatus]
+        /// Returns the normalized paths of the folders panes are placed in: a client's tab in a copy inside the
+        /// workspace is another agent's work.
+        var tabFolders: @Sendable () async -> Set<String>
     }
 
     /// What a Delete read, and the steps it runs.
@@ -93,7 +96,7 @@ struct WorkspaceDeleter: Sendable {
         // Every commit up to its tip is in the parent's branch or the base: nothing is lost with the branch there.
         let mergedTip = squashed || !told.targetIsMainCheckout ? head : told.mergedTip
         let checked: Checked
-        switch await removal(of: request, mergedTip: mergedTip, agreed: []) {
+        switch await removal(of: request, mergedTip: mergedTip, agreed: [], tabs: await agents.tabFolders()) {
         case .success(let found): checked = found
         case .failure(let refusal): return .failure(refusal)
         }
@@ -126,9 +129,9 @@ struct WorkspaceDeleter: Sendable {
         var mergedTip = squash ? deferred.tip : nil
         do {
             let status = try await git.status(in: request.workspace)
-            let branch = status.branch ?? ""
-            let commits =
-                branch.isEmpty ? 0 : try await git.commitCount("\(told.target)..\(branch)", in: request.project)
+            // Commits on a detached HEAD would be lost with the folder: none can be counted against the target.
+            guard let branch = status.branch else { return keep("\(told.name) has no branch checked out.") }
+            let commits = try await git.commitCount("\(told.target)..\(branch)", in: request.project)
             let changed = RemovalSnapshot.change(
                 tip: squash ? deferred.tip : nil,
                 uncommitted: [],
@@ -148,7 +151,8 @@ struct WorkspaceDeleter: Sendable {
             return keep(Self.message(of: error))
         }
         let checked: Checked
-        switch await removal(of: request, mergedTip: mergedTip, agreed: [], confirmingOwnWork: true) {
+        let tabs = await agents.tabFolders()
+        switch await removal(of: request, mergedTip: mergedTip, agreed: [], tabs: tabs, confirmingOwnWork: true) {
         case .success(let found): checked = found
         case .failure(let refusal): return .kept(refusal)
         }
@@ -166,13 +170,6 @@ struct WorkspaceDeleter: Sendable {
         let request = deferred.request
         let told = request.told
         let snapshot = checked.snapshot
-        // A merged workspace's agent files go to its base before the folder does.
-        _ = await syncAgentFiles(of: request.workspace, told: told)
-        // What agents left running there would run on in the trash.
-        let left = Set(snapshot.leftBehind.map(\.pid))
-        if !left.isEmpty, !told.agentTokens.isEmpty {
-            _ = await processes.stop(left, carrying: DrakkarEnvironment.token, oneOf: Set(told.agentTokens))
-        }
         let folders = snapshot.members.map(\.path)
         let keys = Set(folders.map(PathKey.normalized))
         // No dialog agreed to stop an agent: read right before the tabs retire, as a prompt typed since the checks
@@ -182,6 +179,14 @@ struct WorkspaceDeleter: Sendable {
         }
         let batch = UUID()
         if let kept = await retire(folders, batch) { return .kept(DeleteRefusal(reason: kept)) }
+        // What a client keeps the workspace for was asked first: nothing is carried or stopped for a workspace that
+        // stays. A merged workspace's agent files go to its base before the folder does.
+        _ = await syncAgentFiles(of: request.workspace, told: told)
+        // What agents left running there would run on in the trash.
+        let left = Set(snapshot.leftBehind.map(\.pid))
+        if !left.isEmpty, !told.agentTokens.isEmpty {
+            _ = await processes.stop(left, carrying: DrakkarEnvironment.token, oneOf: Set(told.agentTokens))
+        }
         let verifiedIn = snapshot.forcesVerifiedTip(checked.choice) ? told.target : nil
         var trash = TrashRequest(root: request.layout.root, batch: batch, mergedInto: verifiedIn)
         trash.workspaceName = told.toolName
@@ -231,18 +236,20 @@ struct WorkspaceDeleter: Sendable {
     ///   - request: The Delete.
     ///   - mergedTip: A tip of its branch known to be in its target.
     ///   - agreed: The workspace's uncommitted files the asker agreed to lose.
+    ///   - tabs: The normalized paths of the folders panes are placed in.
     ///   - confirmingOwnWork: Plans with the workspace's own work agreed to, as a Delete after a merge does.
     /// - Returns: What it read with the steps to run, or why it does not run.
     private func removal(
         of request: WorkspaceDeleteRequest,
         mergedTip: String?,
         agreed: [String],
+        tabs: Set<String>,
         confirmingOwnWork: Bool = false
     ) async -> Result<Checked, DeleteRefusal> {
         let told = request.told
         var snapshot: RemovalSnapshot
         do {
-            snapshot = try await read(request, mergedTip: mergedTip)
+            snapshot = try await read(request, mergedTip: mergedTip, tabs: tabs)
         } catch {
             return .failure(DeleteRefusal(reason: Self.removalMessage(error)))
         }
@@ -281,7 +288,9 @@ struct WorkspaceDeleter: Sendable {
     }
 
     /// Reads the worktrees the Delete of the workspace `request` names takes.
-    private func read(_ request: WorkspaceDeleteRequest, mergedTip: String?) async throws -> RemovalSnapshot {
+    private func read(_ request: WorkspaceDeleteRequest, mergedTip: String?, tabs: Set<String>) async throws
+        -> RemovalSnapshot
+    {
         let told = request.told
         let settings = settings
         let agents = agents
@@ -302,6 +311,7 @@ struct WorkspaceDeleter: Sendable {
         reader.runningSetups = told.runningSetups
         reader.runningFullSetups = Set(told.runningFullSetups)
         reader.agentTokens = Set(told.agentTokens)
+        reader.tabPaths = tabs
         return try await reader.snapshot(of: request.workspace, layout: request.layout, mergedTip: mergedTip)
     }
 

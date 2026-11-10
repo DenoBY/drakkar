@@ -4,7 +4,7 @@ import DrakkarProtocol
 import Foundation
 import Testing
 
-/// An agent's Delete of its own workspace (`workspace.delete`): every host keeps it for the end of the agent's turn and
+/// An agent's Delete of its own workspace (`workspace.deleteAfterTurn`): every host keeps it for the end of the agent's turn and
 /// runs it from the hooks alone, a server with no client too; a client that follows the workspaces retires its tabs
 /// first.
 extension HostSuites.HostConformanceTests {
@@ -131,7 +131,7 @@ extension HostSuites.HostConformanceTests {
     func aClientThatFollowsTheWorkspacesRetiresTheirTabsFirst(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
             let client = client(of: host)
-            let (workspace, _, _) = try await ownDeleteAsked(on: host, with: client)
+            let (workspace, fixture, _) = try await ownDeleteAsked(on: host, with: client)
             let deletes = HostWorkspaceDeletes(client: client)
             var news = try await following(through: client)
             try await postHook(
@@ -141,8 +141,9 @@ extension HostSuites.HostConformanceTests {
                 #","last_assistant_message":"Done.""#,
                 to: host
             )
-            guard case .retiring(let retiring)? = try await Self.nextDelete(&news) else {
-                Issue.record("expected the ask before the folders go")
+            let asked = try await Self.nextDelete(&news)
+            guard case .retiring(let retiring)? = asked else {
+                Issue.record("expected the ask before the folders go, got \(String(describing: asked))")
                 return
             }
             #expect(retiring.folders.map(PathKey.normalized) == [PathKey.normalized(workspace)])
@@ -158,6 +159,8 @@ extension HostSuites.HostConformanceTests {
             #expect(!result.trashed.isEmpty)
             #expect(try await host.disk.size(of: workspace.appending(path: "README.md")) == nil)
             await client.disconnect()
+            // The repository goes with its fixture.
+            withExtendedLifetime(fixture) {}
         }
     }
 
@@ -165,7 +168,7 @@ extension HostSuites.HostConformanceTests {
     func whatOnlyTheClientKnowsKeepsTheWorkspace(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
             let client = client(of: host)
-            let (workspace, _, _) = try await ownDeleteAsked(on: host, with: client)
+            let (workspace, fixture, _) = try await ownDeleteAsked(on: host, with: client)
             let deletes = HostWorkspaceDeletes(client: client)
             var news = try await following(through: client)
             try await postHook(
@@ -175,8 +178,9 @@ extension HostSuites.HostConformanceTests {
                 #","last_assistant_message":"Done.""#,
                 to: host
             )
-            guard case .retiring(let retiring)? = try await Self.nextDelete(&news) else {
-                Issue.record("expected the ask before the folders go")
+            let asked = try await Self.nextDelete(&news)
+            guard case .retiring(let retiring)? = asked else {
+                Issue.record("expected the ask before the folders go, got \(String(describing: asked))")
                 return
             }
             await deletes.retired(DeleteRetiredParams(id: retiring.id, kept: "A tab was opened in it after the merge."))
@@ -187,6 +191,8 @@ extension HostSuites.HostConformanceTests {
             #expect(ended.outcome == .kept(DeleteRefusal(reason: "A tab was opened in it after the merge.")))
             #expect(try await host.disk.size(of: workspace.appending(path: "README.md")) != nil)
             await client.disconnect()
+            // The repository goes with its fixture.
+            withExtendedLifetime(fixture) {}
         }
     }
 
@@ -213,7 +219,7 @@ extension HostSuites.HostConformanceTests {
                 dropped.outcome == .kept(DeleteRefusal(reason: RemovalSnapshot.turnEndedUnfinished(agent: .claude)))
             )
             // Asked again, a commit made before the turn's end keeps it.
-            _ = try await deletes.delete(
+            let again = try await deletes.delete(
                 WorkspaceDeleteRequest(
                     project: fixture.repository,
                     layout: try await HostWorkspaceMaker(client: client).layout(
@@ -237,6 +243,7 @@ extension HostSuites.HostConformanceTests {
                     )
                 )
             )
+            #expect(again == .deferred(keptBranch: nil))
             try await host.disk.write([(file: workspace.appending(path: "late.txt"), data: Data("late\n".utf8))])
             _ = try await host.disk.run(["git", "add", "late.txt"], in: workspace)
             _ = try await host.disk.run(
