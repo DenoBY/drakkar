@@ -238,11 +238,9 @@ extension ReviewStore {
         do {
             done = try await app.hostDeletes.merge(params, undo: app.trash.undo)
         } catch {
-            if deleteAfter { _ = await failedInHost(asked.delete, error, name: workspace.name) }
             dismiss(generation)
             let detail = ProjectStore.message(of: error)
-            notice = .failure(title: "Merge failed", detail: detail)
-            await project.refreshGit()
+            await lostMerge(of: workspace, error, delete: deleteAfter ? asked.delete : nil)
             return .stopped(detail)
         }
         if deleteAfter, !done.outcome.wentIn { forget(asked.delete) }
@@ -266,8 +264,8 @@ extension ReviewStore {
         case .syncedChanged(let changed):
             await asked.synced?.changed(changed)
             return .stopped(nil)
-        case .conflicted(let files, let withUncommitted, _):
-            await asked.synced?.written()
+        case .conflicted(let files, let withUncommitted, _, let written):
+            if written { await asked.synced?.written() }
             // Re-check after await: the merge dialog may have been closed meanwhile.
             guard dialogGeneration == generation else { return .stopped(nil) }
             let conflict = Self.conflict(
@@ -309,6 +307,24 @@ extension ReviewStore {
         }
         notice = .failure(title: "Nothing merged", detail: detail)
         return .stopped(detail)
+    }
+
+    /// Shows a merge this Mac's host did not answer: one whose outcome is unknown may have gone in, and its Delete
+    /// after it may have run (``failedInHost(_:_:name:)`` says so); one that never reached the host merged nothing.
+    func lostMerge(of workspace: WorkspaceModel, _ error: HostError, delete: UUID?) async {
+        if let delete { _ = await failedInHost(delete, error, name: workspace.name) }
+        if error == .outcomeUnknown {
+            // The Delete's notice says the workspace may be deleted, which says more.
+            if delete == nil {
+                notice = .failure(
+                    title: "\(workspace.name) may be merged",
+                    detail: HostErrorText.sentence(.outcomeUnknown)
+                )
+            }
+        } else {
+            notice = .failure(title: "Merge failed", detail: ProjectStore.message(of: error))
+        }
+        await project?.refreshGit()
     }
 
     /// Forgets the Delete `id` a merge asked for that did not go in: the host ran none.
@@ -415,13 +431,16 @@ extension ReviewStore {
         return shown.carry.carried.count
     }
 
-    /// Shows how the host's Delete after the merge of `facts` ended, as the window's own did: why the workspace stays,
-    /// or what went, with Undo.
+    /// Ends the Delete `id` after the merge of `facts` and shows how the host ran it; `nil` when it ran none.
     ///
     /// - Returns: Whether the workspace went.
     func takeDelete(_ done: DeleteDone?, delete id: UUID, of facts: MergeFacts) async -> DeleteAfterMerge {
         let retired = answered(id)
-        guard let done else { return .kept(nil) }
+        guard let done else {
+            // No end of it comes: the host ran no Delete.
+            askedInHost.remove(id)
+            return .kept(nil)
+        }
         return await take(done, retired: retired, of: facts)
     }
 
@@ -489,8 +508,7 @@ extension ReviewStore {
         " Your changes stay in stash \(stash.prefix(7))."
     }
 
-    /// Shows how the host's Delete after the merge of `facts` ended, as the window's own did: why the workspace stays,
-    /// or what went, with Undo.
+    /// Shows how the host's Delete after the merge of `facts` ended: why the workspace stays, or what went, with Undo.
     ///
     /// - Returns: Whether the workspace went.
     private func take(_ done: DeleteDone, retired: DeletingInHost.Retired?, of facts: MergeFacts) async

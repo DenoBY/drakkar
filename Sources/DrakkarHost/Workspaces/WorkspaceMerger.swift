@@ -7,8 +7,8 @@ import DrakkarProtocol
     import Foundation
 #endif
 
-/// Reads and runs the Merge of a workspace of one repository on the host's machine, as the window's Merge did: the
-/// user's from the Merge dialog, an agent's `merge_workspace` by the safe side where the dialog would ask.
+/// Reads and runs the Merge of a workspace of one repository on the host's machine: the user's from the Merge dialog,
+/// an agent's `merge_workspace` by the safe side where the dialog would ask.
 ///
 /// What only a client knows comes with the request (``MergeRequest``); what the engine knows of its agents comes with
 /// each run (``Agents``). The Delete after a merge is the engine's own Delete

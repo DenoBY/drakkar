@@ -236,8 +236,9 @@ package enum MergeEnded: Codable, Hashable, Sendable {
     /// git failed the merge itself.
     case failed(MergeFailure)
     /// Nothing merged: git's trial merge or the synced files' check found these conflicts; for an agent, the synced
-    /// files that got the target's lines between conflict markers to settle.
-    case conflicted(files: [ConflictFile], withUncommittedChanges: Bool, markers: MarkedAgentFiles)
+    /// files that got the target's lines between conflict markers to settle. `syncedWritten` is true when git found
+    /// them after the synced choices were written.
+    case conflicted(files: [ConflictFile], withUncommittedChanges: Bool, markers: MarkedAgentFiles, syncedWritten: Bool)
     /// Nothing merged: these synced files changed since their choices were made, which were not written.
     case syncedChanged([String])
     /// The branch went in.

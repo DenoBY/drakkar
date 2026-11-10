@@ -77,6 +77,8 @@ struct AgentMerge {
         case conflict([ConflictFile], withUncommittedChanges: Bool)
         /// Nothing merged, for this reason.
         case refused(String)
+        /// This Mac's host did not say whether the branch went in: it may have.
+        case unknown
 
         /// True when the branch went in now.
         var isMerged: Bool {
@@ -266,11 +268,8 @@ extension ReviewStore {
         do {
             done = try await app.hostDeletes.merge(params, undo: app.trash.undo)
         } catch {
-            if deletes { _ = await failedInHost(id, error, name: workspace.name) }
-            let detail = ProjectStore.message(of: error)
-            notice = .failure(title: "Merge failed", detail: detail)
-            await project.refreshGit()
-            report.outcome = .refused(detail)
+            await lostMerge(of: workspace, error, delete: deletes ? id : nil)
+            report.outcome = error == .outcomeUnknown ? .unknown : .refused(ProjectStore.message(of: error))
             return report
         }
         if deletes, !done.outcome.wentIn {
@@ -316,7 +315,7 @@ extension ReviewStore {
         case .notCarried(let reason):
             project?.notice = .failure(title: "Synced files of \(workspace.name) not carried", detail: reason)
             report.outcome = .refused("Its synced files were not carried: \(reason)")
-        case .conflicted(let files, let withUncommitted, let markers):
+        case .conflicted(let files, let withUncommitted, let markers, _):
             report.outcome = .conflict(files, withUncommittedChanges: withUncommitted)
             report.markers = marked(markers, of: workspace)
             notice = .failure(

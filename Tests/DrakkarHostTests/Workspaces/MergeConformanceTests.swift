@@ -131,12 +131,24 @@ extension HostSuites.HostConformanceTests {
     }
 
     @Test(arguments: HostKind.allCases)
-    func anAgentsSquashWithDeleteTakesTheBranchAtTheTipItSquashedWithNoClient(kind: HostKind) async throws {
+    func aSquashWithDeleteTakesTheBranchAtTheTipItSquashedOnlyTheUserSquashes(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
             let client = client(of: host)
-            let made = try await mergeable(on: host, with: client, caller: "main")
+            var made = try await mergeable(on: host, with: client, caller: "main")
             let deletes = HostWorkspaceDeletes(client: client)
-            let params = MergeParams(request: made.request, way: .squash, deleteAfter: true, delete: UUID())
+            let agents = MergeParams(request: made.request, way: .squash, deleteAfter: true, delete: UUID())
+            let refused = try await deletes.merge(agents, undo: .seconds(60))
+            let reason = "Only the user squashes or rebases, in Review's Merge dialog."
+            #expect(refused.outcome == .stopped(MergeStop(reason: reason)))
+            made.request.caller = ""
+            let shown = try await facts(made.request, from: deletes)
+            let params = MergeParams(
+                request: made.request,
+                way: .squash,
+                deleteAfter: true,
+                delete: UUID(),
+                confirmed: MergeConfirmation(key: shown.key, target: "main", agreed: [])
+            )
             let done = try await deletes.merge(params, undo: .seconds(60))
             guard case .merged(let went) = done.outcome, let deleted = went.deleted,
                 case .removed(let result, _) = deleted.outcome
@@ -148,6 +160,27 @@ extension HostSuites.HostConformanceTests {
             // The host measured the squash itself: the branch goes with `-D` at the purge, only at the squashed tip.
             #expect(result.trashed.map(\.deleteBranch) == [.force])
             #expect(result.trashed.map(\.mergedInto) == ["main"])
+            await client.disconnect()
+            withExtendedLifetime(made.fixture) {}
+        }
+    }
+
+    @Test(arguments: HostKind.allCases)
+    func anAgentsMergeWaitsForAClientsDialogAboutTheWorkspace(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            let client = client(of: host)
+            let made = try await mergeable(on: host, with: client, caller: "main")
+            let deletes = HostWorkspaceDeletes(client: client)
+            try await deletes.tell(dialogs: [PathKey.normalized(made.request.workspace): "Delete"])
+            let params = MergeParams(request: made.request, way: .mergeCommit, deleteAfter: false, delete: UUID())
+            let refused = try await deletes.merge(params, undo: .seconds(60))
+            let reason = "\(made.request.told.name) is open in Review's Delete dialog."
+            #expect(refused.outcome == .stopped(MergeStop(reason: reason)))
+            try await deletes.tell(dialogs: [:])
+            guard case .merged = try await deletes.merge(params, undo: .seconds(60)).outcome else {
+                Issue.record("expected the merge once the dialog closed")
+                return
+            }
             await client.disconnect()
             withExtendedLifetime(made.fixture) {}
         }
@@ -175,7 +208,7 @@ extension HostSuites.HostConformanceTests {
                 in: made.fixture.repository
             )
             let done = try await deletes.merge(params, undo: .seconds(60))
-            guard case .conflicted(let files, let withUncommitted, _) = done.outcome else {
+            guard case .conflicted(let files, let withUncommitted, _, _) = done.outcome else {
                 Issue.record("expected the conflict, got \(done.outcome)")
                 return
             }

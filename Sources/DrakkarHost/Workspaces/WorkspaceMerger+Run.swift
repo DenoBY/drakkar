@@ -54,6 +54,10 @@ extension WorkspaceMerger {
         } else if let reason = await agentRefusal(of: read, request: request) {
             return Ran(done: MergeDone(outcome: .stopped(MergeStop(reason: reason)), facts: facts))
         }
+        if !request.byUser, params.way != .mergeCommit {
+            // Squash and rebase rewrite what the branch's commits become: the user picks them in the Merge dialog.
+            return refuse("Only the user squashes or rebases, in Review's Merge dialog.")
+        }
         if !request.byUser, facts.commits.isEmpty {
             return await carryMerged(read, params: params)
         }
@@ -149,7 +153,8 @@ extension WorkspaceMerger {
             let ended = MergeEnded.conflicted(
                 files: files,
                 withUncommittedChanges: withUncommitted,
-                markers: MarkedAgentFiles()
+                markers: MarkedAgentFiles(),
+                syncedWritten: !params.synced.isEmpty
             )
             return Ran(done: MergeDone(outcome: ended))
         case .merged(_, let uncommitted):
@@ -164,11 +169,18 @@ extension WorkspaceMerger {
         let into = facts.into
         // A rebase gives the branch new commits; the other ways merged the tip the facts read.
         var tip = facts.tip
-        if params.way == .rebase { tip = try? await git.status(in: request.workspace).head }
-        let commit: String? =
-            into.checkout == .inFolder
-            ? try? await git.status(in: into.folder).head
-            : try? await git.revision(into.revision, in: into.folder)
+        var commit: String?
+        do {
+            if params.way == .rebase { tip = try await git.status(in: request.workspace).head }
+            commit =
+                into.checkout == .inFolder
+                ? try await git.status(in: into.folder).head
+                : try await git.revision(into.revision, in: into.folder)
+        } catch {
+            // The merge went in: the window marks it merged at the tip it knows, or not at all.
+            if params.way == .rebase { tip = nil }
+            deleter.log.error("Reading the merged tip failed", detail: String(describing: error))
+        }
         var went = MergeWent(tip: tip, commit: commit)
         if case .keptInStash(let stash) = uncommitted { went.stash = stash }
         if let base = read.destination.agentFilesBase,
@@ -309,7 +321,7 @@ extension WorkspaceMerger {
             }
             return files
         } catch {
-            deleter.log.error("Counting conflicts failed: \(String(describing: error))")
+            deleter.log.error("Counting conflicts failed", detail: String(describing: error))
             return uncounted
         }
     }

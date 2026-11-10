@@ -144,7 +144,12 @@ extension WorkspaceMerger {
             if !request.byUser, code.isEmpty {
                 markers = await merger.join(agentFiles.map(\.path), into: workspace, base: base)
             }
-            return .conflicted(files: code + agentFiles, withUncommittedChanges: false, markers: markers)
+            return .conflicted(
+                files: code + agentFiles,
+                withUncommittedChanges: false,
+                markers: markers,
+                syncedWritten: false
+            )
         }
 
         /// Reads the workspace again right before a rebase, which replays its branch in its own folder.

@@ -57,12 +57,11 @@ extension HostEngine {
             merged: after
         )
         let deleted = await deleteAfterMerge(deleteParams, after, origin: origin)
-        let kept = if case .kept = deleted.outcome { true } else { false }
         switch done.outcome {
         case .merged(var went):
             went.deleted = deleted
-            if kept, !request.byUser, let read = try? await merger.read(request) {
-                went.markers = await merger.markOpenConflicts(of: request.workspace, read: read)
+            if case .kept = deleted.outcome, !request.byUser {
+                went.markers = await marksOpenConflicts(of: request, key: key) ?? went.markers
             }
             done.outcome = .merged(went)
         case .alreadyMerged(var went):
@@ -72,6 +71,18 @@ extension HostEngine {
             break
         }
         return done
+    }
+
+    /// Gives the synced files the carry after an agent's merge left open the target's lines between conflict markers,
+    /// once the Delete after it kept the workspace.
+    ///
+    /// - Returns: The files that got them; `nil` when a Merge or Delete of the workspace runs meanwhile.
+    private func marksOpenConflicts(of request: MergeRequest, key: String) async -> MarkedAgentFiles? {
+        // Written under the claim: a Delete of it meanwhile would remove the folder under the write.
+        guard claimRemoval(of: key) else { return nil }
+        defer { deletes.removing.remove(key) }
+        guard let read = try? await merger.read(request) else { return nil }
+        return await merger.markOpenConflicts(of: request.workspace, read: read)
     }
 
     /// What the engine's Merge reads of the agents.
