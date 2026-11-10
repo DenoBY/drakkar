@@ -105,8 +105,20 @@ enum DrakkarHostCommand {
                 log: platform.log
             ),
             daemon: daemon,
-            configuration: connectionConfiguration()
+            configuration: connectionConfiguration(),
+            retireWait: retireWait()
         )
+    }
+
+    /// How long a Delete waits for the clients to retire the tabs of its folders.
+    ///
+    /// `DRAKKAR_HOST_RETIRE_WAIT_MS` sets it for the tests, whose client reads the disk of a machine under load between
+    /// the ask and its answer.
+    private static func retireWait() -> Duration {
+        guard let raw = ProcessInfo.processInfo.environment["DRAKKAR_HOST_RETIRE_WAIT_MS"], let milliseconds = Int(raw),
+            milliseconds > 0
+        else { return HostEngine.retireWait }
+        return .milliseconds(milliseconds)
     }
 
     /// The timings of the daemon's connections to its clients.

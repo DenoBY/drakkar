@@ -115,6 +115,15 @@ package struct HostWorkspaceDeletes: Sendable {
         return try await client.call(method, call)
     }
 
+    /// Stops the merge `id` names up to right before git: this client no longer waits for it.
+    ///
+    /// A stop that does not reach the host stops nothing.
+    package func stopMerge(_ id: UUID) async {
+        let call = WorkspaceCall.mergeStop(id: id)
+        let method = RPCMethod<WorkspaceCall, Empty>(call.method, changesState: call.changesState)
+        _ = try? await client.call(method, call)
+    }
+
     /// Tells the host what this client did when it asked before a Delete's folders go; an answer that does not reach
     /// the host keeps the workspace there, as no answer does.
     package func retired(_ params: DeleteRetiredParams) async {

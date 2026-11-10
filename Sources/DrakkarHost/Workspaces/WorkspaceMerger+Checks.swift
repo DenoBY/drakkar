@@ -16,6 +16,8 @@ extension WorkspaceMerger {
         /// The target the asker saw, which a stop names.
         let shownTarget: String
         let agents: Agents
+        /// True once the asker stopped the merge.
+        let isStopped: @Sendable () -> Bool
 
         private var git: CLIGitClient { merger.git }
         private var request: MergeRequest { params.request }
@@ -29,25 +31,40 @@ extension WorkspaceMerger {
         ///
         /// The synced files at `pending` count as resolved: their choices are written once this passes.
         func beforeGit(pending: Set<String>) async -> MergeEnded? {
-            do {
-                // The dialog offers neither; an agent's merge refuses them on its own.
-                let refusal =
-                    into.checkout == .inFolder
-                    ? nil : try await merger.refusal(into: into, uncommitted: 0, request: request)?.reason
-                if let reason = refusal ?? (params.way == .rebase ? into.rebaseRefusal : nil) {
-                    return stopped(MergeStop(reason: reason, closesDialog: true))
+            for check in checksBeforeGit(pending: pending) {
+                // Each check reads git: an asker that stopped meanwhile is taken before the next.
+                if isStopped() { return .stopped(WorkspaceMerger.stoppedByAsker) }
+                do {
+                    if let ended = try await check() { return ended }
+                } catch {
+                    return stopped(WorkspaceMerger.stop(error))
                 }
-                if let stop = try await isAsShown() { return stopped(stop) }
-                if into.isParent, let stop = try await parentIsClean() { return stopped(stop) }
-                if let stop = try await addsNoAgentLink() { return stopped(stop) }
-                if let conflicted = await agentFilesMergeCleanly(pending: pending) { return conflicted }
-                // Last before git: an agent that started working meanwhile would see its branch rewritten.
-                if params.way == .rebase, let stop = try await workspaceRebasesSafely() { return stopped(stop) }
-                if into.isMainCheckout, let stop = try await mainAgentKeepsItsFiles() { return stopped(stop) }
-            } catch {
-                return stopped(WorkspaceMerger.stop(error))
             }
             return nil
+        }
+
+        /// The checks right before git, in their order; each returns how the merge stops, `nil` when it passes.
+        private func checksBeforeGit(pending: Set<String>) -> [@Sendable () async throws -> MergeEnded?] {
+            [
+                { try await targetRefusal().map(stopped) },
+                { try await isAsShown().map(stopped) },
+                { into.isParent ? try await parentIsClean().map(stopped) : nil },
+                { try await addsNoAgentLink().map(stopped) },
+                { await agentFilesMergeCleanly(pending: pending) },
+                // Last before git: an agent that started working meanwhile would see its branch rewritten.
+                { params.way == .rebase ? try await workspaceRebasesSafely().map(stopped) : nil },
+                { into.isMainCheckout ? try await mainAgentKeepsItsFiles().map(stopped) : nil },
+            ]
+        }
+
+        /// Why the target refuses the merge now: a branch checked out elsewhere or nowhere, which the dialog does not
+        /// offer and an agent's merge refuses on its own, or a rebase it cannot take.
+        private func targetRefusal() async throws -> MergeStop? {
+            let refusal =
+                into.checkout == .inFolder
+                ? nil : try await merger.refusal(into: into, uncommitted: 0, request: request)?.reason
+            guard let reason = refusal ?? (params.way == .rebase ? into.rebaseRefusal : nil) else { return nil }
+            return MergeStop(reason: reason, closesDialog: true)
         }
 
         /// The stop `stop`, marked as one of the checks right before git.

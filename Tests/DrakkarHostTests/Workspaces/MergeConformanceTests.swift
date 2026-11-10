@@ -1,8 +1,10 @@
-import DrakkarHost
 import DrakkarModel
 import DrakkarProtocol
 import Foundation
+import Synchronization
 import Testing
+
+@testable import DrakkarHost
 
 /// The Merge of a workspace of one repository (`workspace.merge.facts`, `workspace.merge`): every host reads it, checks
 /// it, asks git and runs the Delete after it from what it read itself, a server with no client too.
@@ -163,6 +165,83 @@ extension HostSuites.HostConformanceTests {
             await client.disconnect()
             withExtendedLifetime(made.fixture) {}
         }
+    }
+
+    @Test(arguments: HostKind.allCases)
+    func aMergeItsAskerStoppedMergesNothingAndAStopOfAnotherChangesNothing(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            let client = client(of: host)
+            let made = try await mergeable(on: host, with: client, caller: "")
+            let deletes = HostWorkspaceDeletes(client: client)
+            let shown = try await facts(made.request, from: deletes)
+            let head = try await host.disk.run(["git", "rev-parse", "main"], in: made.fixture.repository).output
+            var params = MergeParams(
+                request: made.request,
+                way: .mergeCommit,
+                message: shown.message,
+                deleteAfter: true,
+                delete: UUID(),
+                confirmed: MergeConfirmation(key: shown.key, target: "main", agreed: []),
+                id: UUID()
+            )
+            // The stop comes before its merge: the two calls go side by side.
+            await deletes.stopMerge(try #require(params.id))
+            let stopped = try await deletes.merge(params, undo: .seconds(60))
+            #expect(stopped.outcome == .stopped(WorkspaceMerger.stoppedByAsker))
+            #expect(
+                try await host.disk.run(["git", "rev-parse", "main"], in: made.fixture.repository).output == head
+            )
+            #expect(try await host.disk.size(of: made.request.workspace.appending(path: "work.txt")) != nil)
+            await deletes.stopMerge(UUID())
+            params.id = UUID()
+            guard case .merged(let went) = try await deletes.merge(params, undo: .seconds(60)).outcome else {
+                Issue.record("expected the merge nobody stopped")
+                return
+            }
+            #expect(went.tip == made.tip)
+            await client.disconnect()
+            withExtendedLifetime(made.fixture) {}
+        }
+    }
+
+    @Test func aStopThatComesWhileTheChecksRunIsTakenRightBeforeGitAndNotAfter() async throws {
+        let host = InProcessHost()
+        let client = client(of: host)
+        let made = try await mergeable(on: host, with: client, caller: "")
+        let deletes = HostWorkspaceDeletes(client: client)
+        let shown = try await facts(made.request, from: deletes)
+        let head = try await host.disk.run(["git", "rev-parse", "main"], in: made.fixture.repository).output
+        let params = MergeParams(
+            request: made.request,
+            way: .mergeCommit,
+            message: shown.message,
+            deleteAfter: false,
+            delete: UUID(),
+            confirmed: MergeConfirmation(key: shown.key, target: "main", agreed: [])
+        )
+        let merger = await host.engine.merger
+        // The last check before git asks whether an agent works in the main checkout: the asker stops meanwhile.
+        let stop = Mutex(false)
+        let stopping = WorkspaceMerger.Agents(busy: { _, _ in
+            stop.withLock { $0 = true }
+            return []
+        })
+        let ran = await merger.run(params, agents: stopping) { stop.withLock { $0 } }
+        #expect(ran.done.outcome == .stopped(WorkspaceMerger.stoppedByAsker))
+        #expect(try await host.disk.run(["git", "rev-parse", "main"], in: made.fixture.repository).output == head)
+        // Past git a stop changes nothing: the merge goes on and tells how it went.
+        let calls = Mutex(0)
+        let late = WorkspaceMerger.Agents(busy: { _, _ in
+            calls.withLock { $0 += 1 }
+            return []
+        })
+        let went = await merger.run(params, agents: late) { calls.withLock { $0 } > 1 }
+        guard case .merged = went.done.outcome else {
+            Issue.record("expected the merge, got \(went.done.outcome)")
+            return
+        }
+        await client.disconnect()
+        withExtendedLifetime(made.fixture) {}
     }
 
     @Test(arguments: HostKind.allCases)

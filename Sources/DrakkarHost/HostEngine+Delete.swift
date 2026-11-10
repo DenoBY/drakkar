@@ -62,7 +62,7 @@ extension HostEngine {
     static let turnSettle = Duration.seconds(1)
     /// How long a Delete waits for the clients to retire the tabs of its folders before they go anyway: renaming a
     /// folder works with live processes in it.
-    static let retireWait = Duration.seconds(10)
+    package static let retireWait = Duration.seconds(10)
 
     /// Checks the Delete an agent asked for of its own workspace and keeps it for the end of the agent's turn.
     func delete(_ request: WorkspaceDeleteRequest) async -> DeleteAnswer {
@@ -299,7 +299,7 @@ extension HostEngine {
             deletes.asks[id] = EngineDeletes.RetireAsk(waiting: waiting, answered: answered)
             publish(DeleteNews.retiring(retiring), about: retiring.workspace)
             Task {
-                try? await Task.sleep(for: Self.retireWait)
+                try? await Task.sleep(for: self.retireWait)
                 self.endAsk(id, unanswered: Self.unanswered)
             }
         }

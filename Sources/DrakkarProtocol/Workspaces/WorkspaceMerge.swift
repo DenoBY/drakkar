@@ -175,6 +175,8 @@ package struct MergeParams: Codable, Hashable, Sendable {
     package var confirmed: MergeConfirmation?
     /// The synced files' choices made in Conflicts, written once every check before git passed.
     package var synced: [AgentFileResolution]
+    /// Names the merge for its asker's stop (`workspace.merge.stop`); `nil` for one nobody stops, as an agent's.
+    package var id: UUID?
 
     package init(
         request: MergeRequest,
@@ -186,7 +188,8 @@ package struct MergeParams: Codable, Hashable, Sendable {
         delete: UUID,
         undoSeconds: Double? = nil,
         confirmed: MergeConfirmation? = nil,
-        synced: [AgentFileResolution] = []
+        synced: [AgentFileResolution] = [],
+        id: UUID? = nil
     ) {
         self.request = request
         self.way = way
@@ -198,6 +201,7 @@ package struct MergeParams: Codable, Hashable, Sendable {
         self.undoSeconds = undoSeconds
         self.confirmed = confirmed
         self.synced = synced
+        self.id = id
     }
 }
 
@@ -264,6 +268,8 @@ package struct MergeStop: Codable, Hashable, Sendable {
     /// True for a stop by the checks right before git, which the asker's own checks passed: the notice says nothing
     /// was merged rather than that the workspace was not.
     package var rightBeforeGit: Bool
+    /// True for a stop its asker asked for (`workspace.merge.stop`), which no longer waits for it: nothing tells of it.
+    package var byAsker: Bool
 
     package init(
         reason: String,
@@ -271,7 +277,8 @@ package struct MergeStop: Codable, Hashable, Sendable {
         refusal: MergeRefusal? = nil,
         uncommittedInTarget: Int? = nil,
         closesDialog: Bool = false,
-        rightBeforeGit: Bool = false
+        rightBeforeGit: Bool = false,
+        byAsker: Bool = false
     ) {
         self.reason = reason
         self.git = git
@@ -279,6 +286,7 @@ package struct MergeStop: Codable, Hashable, Sendable {
         self.uncommittedInTarget = uncommittedInTarget
         self.closesDialog = closesDialog
         self.rightBeforeGit = rightBeforeGit
+        self.byAsker = byAsker
     }
 }
 

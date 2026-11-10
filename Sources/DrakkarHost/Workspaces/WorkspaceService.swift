@@ -50,7 +50,7 @@ struct WorkspaceService: CallService {
             .removeCopiedDrakkarFolder:
             return try await script(request)
         case .remove, .restore, .purge, .trashed, .keepTrashed, .sweepTrash, .deleteAfterTurn, .delete, .deleteFacts,
-            .groupDeleteFacts, .groupDelete, .deleteRetired, .dialogs, .mergeFacts, .merge:
+            .groupDeleteFacts, .groupDelete, .deleteRetired, .dialogs, .mergeFacts, .merge, .mergeStop:
             return try await delete(request, call: call)
         case .provideRootFiles, .linkRootFiles, .refusedRootCopies, .unlinkRootFiles, .rootLinks, .groupFolderEntries,
             .unchangedRootCopies, .removeOwnRootCopies, .removeGroupFolderIfEmpty, .groupCopyProjects,
@@ -81,7 +81,7 @@ struct WorkspaceService: CallService {
             return .value(try await deletes.engine().groupDeleteFacts(asked))
         case .groupDelete(let params):
             return .value(try await deletes.engine().groupDelete(params, origin: call.origin))
-        case .mergeFacts, .merge:
+        case .mergeFacts, .merge, .mergeStop:
             return try await merge(request, call: call)
         case .deleteRetired, .dialogs:
             // The engine answers them itself as their frames come (``HostEngine/answersDeleteWord(_:_:_:of:on:)``).
@@ -105,6 +105,9 @@ struct WorkspaceService: CallService {
             return .value(try await deletes.engine().mergeFacts(asked))
         case .merge(let params):
             return .value(try await deletes.engine().merge(params, origin: call.origin))
+        case .mergeStop(let id):
+            try deletes.engine().mergeStops.stop(id)
+            return .value(Empty())
         default:
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the Merge")
         }
@@ -425,7 +428,7 @@ struct WorkspaceService: CallService {
             .visibleToGit, .create, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript,
             .holdsCopiedDrakkarFolder, .removeCopiedDrakkarFolder, .runsLoad, .runsChange, .groupsLoad, .groupsChange,
             .remove, .deleteAfterTurn, .delete, .deleteFacts, .groupDeleteFacts, .groupDelete, .deleteRetired, .dialogs,
-            .mergeFacts, .merge,
+            .mergeFacts, .merge, .mergeStop,
             .restore, .purge,
             .trashed, .keepTrashed, .sweepTrash, .unlinkRootFiles,
             .rootLinks, .provideRootFiles, .linkRootFiles, .refusedRootCopies, .groupFolderEntries,
