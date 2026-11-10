@@ -144,7 +144,7 @@ extension AgentWorkspaceBroker {
         let isError: Bool =
             switch merge.outcome {
             case .merged, .alreadyMerged: false
-            case .conflict, .refused: true
+            case .conflict, .refused, .unknown: true
             }
         return MCPToolResult(text: Self.text(of: merge), isError: isError)
     }
@@ -161,6 +161,8 @@ extension AgentWorkspaceBroker {
         switch merge.outcome {
         case .refused(let reason):
             return "Not merged: \(reason)"
+        case .unknown:
+            return "Whether \(name) was merged is unknown: Drakkar's host did not say. Check it with list_workspaces."
         case .conflict(let files, let withUncommitted):
             let changed = merge.markers.isEmpty ? "Nothing changed." : "Nothing was merged."
             lines.append("Not merged: \(name) can't merge cleanly into \(target). \(changed)")

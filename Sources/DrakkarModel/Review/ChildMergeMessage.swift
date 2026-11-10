@@ -86,4 +86,17 @@ package struct ChildMergeMessage: Sendable, Hashable {
         guard let line = taskLine(task) else { return message }
         return message + "\n\n" + line
     }
+
+    /// The message of a squash commit: the session title (or the only commit's subject) and the commits.
+    package static func squash(title: String?, commits: [Commit], branch: String) -> String {
+        let subjects = commits.reversed().map(\.subject)
+        let heading = title ?? (subjects.count == 1 ? subjects[0] : "Squash \(branch)")
+        guard subjects.count > 1 || title != nil else { return heading }
+        return heading + "\n\n" + subjects.map { "- \($0)" }.joined(separator: "\n")
+    }
+
+    /// Counts the conflict regions (`<<<<<<<` lines) of a file git wrote with conflict markers.
+    package static func conflictCount(in text: String) -> Int {
+        text.split(separator: "\n", omittingEmptySubsequences: false).count(where: { $0.hasPrefix("<<<<<<<") })
+    }
 }

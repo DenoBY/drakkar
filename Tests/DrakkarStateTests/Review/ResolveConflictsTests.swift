@@ -131,17 +131,38 @@ struct ResolveConflictsTests {
         return Opened(harness: harness, project: project, review: review, workspace: workspace, agentFiles: agentFiles)
     }
 
-    /// Opens Merge for the workspace and runs it `way`, which stops on the conflict.
+    /// Shows Can't merge cleanly for the workspace's Merge `way` as the window shows this Mac's host's answer.
+    ///
+    /// It stops on the synced files both sides changed in the same lines with what git's trial merge stops on, else on
+    /// what git's merge stops on. The host merges on real repositories only (``ReviewMergeOnDiskTests``).
     func mergeIntoConflict(_ opened: Opened, way: MergeWay = .mergeCommit, deleteAfter: Bool = false)
         async throws -> ConflictFacts
     {
-        await opened.review.beginMerge(opened.workspace)
-        await opened.review.runMerge(way, deleteAfter: deleteAfter)
-        guard case .conflict(let facts) = opened.review.dialog else {
-            Issue.record("expected Can't merge cleanly, got \(String(describing: opened.review.dialog))")
+        let repository = opened.harness.git.state.withLock { $0 }
+        let synced = opened.agentFiles.state.withLock { $0.versions }.filter { $0.value.overlaps != nil }.keys.sorted()
+        var files = repository.trialConflicts.map { ConflictFile(path: $0, conflicts: nil) }
+        var withUncommitted = false
+        if !synced.isEmpty {
+            files += synced.map { ConflictFile(path: $0, conflicts: 1, isAgentFile: true) }
+        } else if case .conflicted(let paths, let uncommitted) = repository.mergeOutcome {
+            files = paths.map { ConflictFile(path: $0, conflicts: nil) }
+            withUncommitted = uncommitted
+        } else {
+            Issue.record("expected a merge that stops")
             throw CancellationError()
         }
-        return facts
+        var conflict = ConflictFacts(
+            workspace: opened.workspace,
+            branch: opened.workspace.branch ?? "worktree-fix",
+            target: "main",
+            files: files,
+            withUncommittedChanges: withUncommitted,
+            folder: opened.project.project.root
+        )
+        conflict.way = way
+        conflict.deleteAfter = deleteAfter
+        opened.review.show(.conflict(conflict))
+        return conflict
     }
 
     func conflicts(_ review: ReviewStore) throws -> ConflictsFacts {
@@ -605,158 +626,11 @@ struct ResolveConflictsTests {
         #expect(facts.stage == .rebased)
         #expect(facts.mainAction == .merge)
         #expect(opened.workspace.stoppedOperation == nil)
-        // Only the merge that found the conflict.
-        #expect(opened.harness.git.state.withLock { $0.merges.count } == 1)
-    }
-
-    @Test("Continue and merge into main finishes the rebase and merges by Rebase")
-    func rebaseContinueAndMerge() async throws {
-        let opened = try await open {
-            $0.mergeOutcome = .conflicted(paths: ["a.py"], withUncommittedChanges: false)
-            $0.operationAfterStart = Self.rebaseStop(3, of: 3, ["a.py"])
-        }
-        _ = try await mergeIntoConflict(opened, way: .rebase)
-        await opened.review.resolveMyself()
-        await opened.review.acceptConflicts(.branch, paths: ["a.py"])
-        opened.change { $0.mergeOutcome = .merged(head: "merged", uncommitted: .nothingToRestore) }
-        await opened.review.finishConflicts()
-        #expect(opened.calls.last == "continue")
-        let merges = opened.harness.git.state.withLock { $0.merges }
-        // The merge that found the conflict, then the one after the rebase.
-        #expect(merges.map(\.strategy).dropFirst() == [.rebase(branchWorktree: opened.workspace.path)])
-        #expect(opened.review.dialog == nil)
-        #expect(opened.workspace.isMerged)
-    }
-
-    // MARK: - Commit and merge
-
-    @Test("Commit and merge commits the merge, then merges the way chosen with the dialog's message, and deletes")
-    func commitAndMerge() async throws {
-        let opened = try await open { $0.operationAfterStart = Self.mergeStop(["a.py", "b.py"]) }
-        await opened.review.beginMerge(opened.workspace)
-        opened.review.mergeMessage = "Merge fix: the login form"
-        await opened.review.runMerge(.mergeCommit, deleteAfter: true)
-        await opened.review.resolveMyself()
-        await opened.review.acceptConflicts(.branch, paths: ["a.py", "b.py"])
-        opened.change { $0.mergeOutcome = .merged(head: "merged", uncommitted: .nothingToRestore) }
-        #expect(try conflicts(opened.review).deleteAfter)
-        await opened.review.finishConflicts()
-        #expect(opened.calls.last == "continue")
-        let merges = opened.harness.git.state.withLock { $0.merges }
-        // The merge that found the conflict, then the one after the commit.
-        #expect(merges.map(\.strategy).dropFirst() == [.mergeCommit(message: "Merge fix: the login form")])
-        #expect(opened.review.dialog == nil)
-        #expect(opened.review.conflictsSession(of: opened.workspace) == nil)
+        // No merge: the host's merge that found the conflict ran on its own git.
+        #expect(opened.harness.git.state.withLock { $0.merges.isEmpty })
     }
 
     // MARK: - Synced files
-
-    @Test("Only synced files in conflict: git is not started, and Merge into main writes the choice first")
-    func syncedOnly() async throws {
-        let opened = try await open(synced: ["CLAUDE.md": Self.clashing]) {
-            $0.mergeOutcome = .merged(head: "merged", uncommitted: .nothingToRestore)
-        }
-        let conflict = try await mergeIntoConflict(opened)
-        #expect(conflict.files.map(\.path) == ["CLAUDE.md"])
-        await opened.review.resolveMyself()
-        #expect(opened.calls.isEmpty)
-        var facts = try conflicts(opened.review)
-        #expect(facts.stage == .syncedOnly)
-        #expect(facts.synced.map(\.path) == ["CLAUDE.md"])
-        #expect(facts.mainAction == .merge)
-        #expect(facts.mainActionBlock == "Resolve the file with conflicts first")
-        await opened.review.acceptConflicts(.branch, paths: ["CLAUDE.md"])
-        #expect(opened.agentFiles.state.withLock { $0.written.isEmpty })
-        facts = try conflicts(opened.review)
-        #expect(facts.mainActionBlock == nil)
-        await opened.review.finishConflicts()
-        let written = opened.agentFiles.state.withLock { $0.written }
-        #expect(
-            written == [
-                [
-                    AgentFileResolution(
-                        path: "CLAUDE.md",
-                        contents: Self.clashing.copy,
-                        copy: Self.clashing.copy,
-                        base: Self.clashing.base
-                    )
-                ]
-            ]
-        )
-        #expect(opened.calls.isEmpty)
-        // The check that found the synced conflict merged nothing: this is the only merge.
-        #expect(opened.harness.git.state.withLock { $0.merges.count } == 1)
-        #expect(opened.review.dialog == nil)
-    }
-
-    @Test("A synced file changed since its choice is refused: open again, nothing written, nothing merged")
-    func syncedChangedMeanwhile() async throws {
-        let opened = try await open(synced: ["CLAUDE.md": Self.clashing]) {
-            $0.mergeOutcome = .merged(head: "merged", uncommitted: .nothingToRestore)
-        }
-        _ = try await mergeIntoConflict(opened)
-        await opened.review.resolveMyself()
-        await opened.review.acceptConflicts(.incoming, paths: ["CLAUDE.md"])
-        opened.agentFiles.state.withLock {
-            $0.versions["CLAUDE.md"]?.copy = Data("rules in fix, edited again\n".utf8)
-        }
-        await opened.review.finishConflicts()
-        #expect(
-            opened.review.notice
-                == .failure(title: "Nothing merged", detail: "CLAUDE.md changed since you chose. Resolve it again.")
-        )
-        #expect(opened.agentFiles.state.withLock { $0.written.isEmpty })
-        #expect(opened.harness.git.state.withLock { $0.merges.isEmpty })
-        let facts = try conflicts(opened.review)
-        #expect(facts.open.map(\.path) == ["CLAUDE.md"])
-    }
-
-    @Test("Synced choices are written only once Merge's checks passed: a Rebase refused for its agent writes none")
-    func syncedNotWrittenWhenMergeRefuses() async throws {
-        let opened = try await open(synced: ["CLAUDE.md": Self.clashing]) {
-            $0.mergeOutcome = .merged(head: "merged", uncommitted: .nothingToRestore)
-        }
-        _ = try await mergeIntoConflict(opened, way: .rebase)
-        await opened.review.resolveMyself()
-        await opened.review.acceptConflicts(.branch, paths: ["CLAUDE.md"])
-        _ = opened.project.addTab(in: opened.workspace.path, kind: .claude, start: .new(sessionID: UUID()))
-        await opened.review.finishConflicts()
-        #expect(
-            opened.review.notice
-                == .failure(
-                    title: "Nothing merged",
-                    detail: "Its agent is working — a rebase rewrites the branch under it. Try again when it stops."
-                )
-        )
-        #expect(opened.agentFiles.state.withLock { $0.written.isEmpty })
-        #expect(opened.harness.git.state.withLock { $0.merges.isEmpty })
-        #expect(try conflicts(opened.review).syncedChoices["CLAUDE.md"] != nil)
-    }
-
-    @Test("A merge that fails after the synced choices were written: trying again merges, not calling them changed")
-    func syncedWrittenThenMergeFails() async throws {
-        let opened = try await open(synced: ["CLAUDE.md": Self.clashing]) {
-            $0.mergeOutcome = .merged(head: "merged", uncommitted: .nothingToRestore)
-        }
-        _ = try await mergeIntoConflict(opened)
-        await opened.review.resolveMyself()
-        await opened.review.acceptConflicts(.incoming, paths: ["CLAUDE.md"])
-        opened.change {
-            $0.mergeError = .commandFailed(command: "merge", status: 128, message: "fatal: cannot lock ref", output: "")
-        }
-        await opened.review.finishConflicts()
-        #expect(opened.review.notice == .failure(title: "Merge failed", detail: "fatal: cannot lock ref"))
-        #expect(opened.agentFiles.state.withLock { $0.written.count } == 1)
-        #expect(opened.review.conflictsSession(of: opened.workspace)?.syncedChoices.isEmpty == true)
-
-        opened.change { $0.mergeError = nil }
-        await opened.review.openConflicts(of: opened.workspace)
-        await opened.review.finishConflicts()
-        #expect(opened.agentFiles.state.withLock { $0.written.count } == 1)
-        #expect(opened.harness.git.state.withLock { $0.merges.count } == 1)
-        #expect(opened.review.dialog == nil)
-        #expect(opened.workspace.isMerged)
-    }
 
     @Test("Synced files are written only by Commit and merge: Abort leaves them as they are")
     func syncedNotWrittenByAbort() async throws {
@@ -807,23 +681,6 @@ struct ResolveConflictsTests {
         await opened.project.refreshGit()
         #expect(opened.workspace.stoppedOperation == nil)
         #expect(opened.workspace.mergeBlock != .stopped(stop))
-    }
-
-    @Test("merge_workspace refuses while a stop waits, before it asks to commit what is uncommitted")
-    func agentMergeRefusedWhileStopped() async throws {
-        let opened = try await open {
-            $0.operations["fix"] = Self.mergeStop(["a.py"])
-            $0.uncommitted = [FileChange(path: "a.py", kind: .conflicted)]
-        }
-        let report = await opened.review.mergeForAgent(opened.workspace, deleteAfter: false, title: nil, caller: "x")
-        #expect(
-            report.outcome
-                == .refused(
-                    "A merge of main is stopped halfway in fix: the user finishes or aborts it in Review. "
-                        + "Try again once it is done."
-                )
-        )
-        #expect(opened.harness.git.state.withLock { $0.merges.isEmpty })
     }
 
     @Test("While Conflicts is open an agent can neither merge nor delete the workspace")

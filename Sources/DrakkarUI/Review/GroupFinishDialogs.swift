@@ -1,5 +1,6 @@
 import AppKit
 import DrakkarCore
+import DrakkarModel
 import DrakkarState
 
 /// The rows of a workspace of several repositories in its Merge and Create pull requests dialogs: the

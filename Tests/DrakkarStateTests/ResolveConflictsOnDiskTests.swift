@@ -14,7 +14,7 @@ struct ResolveConflictsOnDiskTests {
         try? String(contentsOf: folder.appending(path: path), encoding: .utf8)
     }
 
-    @Test("Conflict, Resolve myself, Accept, Commit and merge: main gets the merge, the workspace goes")
+    @Test("Conflict, Resolve myself, Accept, Commit and merge: main gets it with the dialog's message, workspace goes")
     func resolveAndMerge() async throws {
         let disk = try await DiskWorkspaces()
         await disk.app.start(launchDirectory: nil)
@@ -29,6 +29,7 @@ struct ResolveConflictsOnDiskTests {
         let review = disk.center.store(for: project)
 
         await review.beginMerge(workspace)
+        review.mergeMessage = "Merge fix: the login form"
         await review.runMerge(.mergeCommit, deleteAfter: true)
         guard case .conflict(let conflict) = review.dialog else {
             Issue.record("expected Can't merge cleanly, got \(String(describing: review.dialog))")
@@ -61,6 +62,8 @@ struct ResolveConflictsOnDiskTests {
         #expect(read("shared.txt", in: repo) == "workspace\n")
         let subject = try await disk.git("log", "-1", "--format=%s", "HEAD^2", in: repo)
         #expect(subject.hasPrefix("Merge branch 'main'"))
+        #expect(try await disk.git("log", "-1", "--format=%s", "HEAD", in: repo) == "Merge fix: the login form")
+        #expect(review.conflictsSession(of: workspace) == nil)
         #expect(!disk.exists(workspace.path))
         #expect(!project.workspaces.contains { $0 === workspace })
     }
