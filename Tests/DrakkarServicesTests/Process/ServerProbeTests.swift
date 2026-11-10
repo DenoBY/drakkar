@@ -125,10 +125,15 @@ struct ServerProbeTests {
 
         let probe = DarwinServerProbe()
         let first = await probe.activity(of: commands, under: getpid())
-        try await Task.sleep(for: .milliseconds(500))
+        // python takes a while to start under load: wait for its work, not for a time.
+        #expect(
+            await eventually {
+                let now = await probe.activity(of: commands, under: getpid())
+                let worked = (now["busy"]?.processorTime ?? .zero) - (first["busy"]?.processorTime ?? .zero)
+                return worked >= .milliseconds(100)
+            }
+        )
         let second = await probe.activity(of: commands, under: getpid())
-        let worked = try #require(second["busy"]).processorTime - (first["busy"]?.processorTime ?? .zero)
-        #expect(worked >= .milliseconds(100))
         #expect(try #require(second["quiet"]).processorTime < .milliseconds(100))
         #expect(second.values.allSatisfy { !$0.listens })
     }
