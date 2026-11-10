@@ -1,0 +1,237 @@
+import DrakkarCore
+import DrakkarHost
+import DrakkarModel
+import DrakkarServices
+import Foundation
+import Testing
+
+@testable import DrakkarState
+
+/// The Delete dialog of a workspace on real repositories: what it shows, what it asks the user to confirm and what the
+/// removal takes once the user agreed.
+@MainActor
+@Suite("Review's Delete dialog on disk", .serialized, .hangGuard)
+struct ReviewDeleteDialogTests {
+    private struct Opened {
+        let disk: DiskWorkspaces
+        let project: ProjectStore
+        let review: ReviewStore
+        let workspace: WorkspaceModel
+        let branch: String
+        /// The agent's copy inside the workspace, `agent-1`, when the test has one.
+        let copy: URL?
+    }
+
+    /// A project with one workspace; `copy` gives it an agent's copy `agent-1` from its branch, `commits` that many
+    /// commits of its own.
+    private func open(copy: Bool = false, commits: Int = 0, mover: WorktreeTrash.Mover? = nil) async throws -> Opened {
+        let disk: DiskWorkspaces
+        if let mover { disk = try await DiskWorkspaces(mover: mover) } else { disk = try await DiskWorkspaces() }
+        let project = await disk.open(disk.repo())
+        let workspace = try await disk.newWorkspace(in: project)
+        let branch = try #require(workspace.branch)
+        for index in 0..<commits {
+            try disk.write("work-\(index).txt", "work\n", in: workspace.path)
+            try await disk.commitAll("work \(index)", in: workspace.path)
+        }
+        let made = copy ? try await disk.addClaudeCopy("agent-1", base: branch, in: workspace.path) : nil
+        await project.refreshGit()
+        return Opened(
+            disk: disk,
+            project: project,
+            review: disk.center.store(for: project),
+            workspace: workspace,
+            branch: branch,
+            copy: made
+        )
+    }
+
+    /// The plans the removals ran, in order.
+    private func plans(_ opened: Opened) -> [[RemovalStep]] {
+        opened.disk.removals.plans.withLock { $0 }
+    }
+
+    /// Folder names of the worktrees each `remove` step took, in order.
+    private func removedFolders(_ opened: Opened) -> [String] {
+        plans(opened).flatMap { steps in
+            steps.compactMap { step -> String? in
+                if case .remove(let url, _, _) = step { url.lastPathComponent } else { nil }
+            }
+        }
+    }
+
+    @Test("Delete of a workspace whose agent's copy holds uncommitted work waits for the user's confirmation")
+    func childWorkNeedsConfirmation() async throws {
+        let opened = try await open(copy: true)
+        let copy = try #require(opened.copy)
+        try opened.disk.write("wip.py", "wip\n", in: copy)
+        await opened.review.beginDelete(opened.workspace)
+        let facts = try opened.review.deleteDialog()
+        #expect(facts.children.map(\.name) == ["agent-1"])
+        #expect(facts.children.first?.uncommitted == ["wip.py"])
+        guard case .needsConfirmation(let summary) = facts.outcome else {
+            Issue.record("expected a confirmation")
+            return
+        }
+        #expect(summary.losesWork)
+        await opened.review.runDelete(choice: facts.defaultChoice)
+        #expect(plans(opened).isEmpty)
+        #expect(opened.project.workspaces.count == 1)
+        var confirmed = facts.defaultChoice
+        confirmed.confirmedLosingWork = true
+        await opened.review.runDelete(choice: confirmed)
+        #expect(removedFolders(opened) == ["agent-1", opened.workspace.path.lastPathComponent])
+        let steps = plans(opened).first ?? []
+        #expect(steps.contains(.remove(facts.children[0].path, force: .dirty, confirmed: ["wip.py"])))
+        #expect(steps.contains(.deleteBranch(opened.branch, force: false)))
+        await opened.project.refreshGit()
+        #expect(opened.project.workspaces.isEmpty)
+    }
+
+    @Test("The first Delete dialog does not let a copy's work go with its Delete button")
+    func legacyDialogKeepsChildWork() async throws {
+        let opened = try await open(copy: true)
+        try opened.disk.write("wip.py", "wip\n", in: try #require(opened.copy))
+        await opened.review.beginDelete(opened.workspace)
+        await opened.review.runDeleteWithOwnWork()
+        #expect(plans(opened).isEmpty)
+    }
+
+    @Test("A busy agent's copy needs its own confirmation, then goes")
+    func busyChild() async throws {
+        let opened = try await open(copy: true)
+        let node = try await opened.disk.startProcess(in: try #require(opened.copy), named: "node")
+        defer { opened.disk.stopProcess(node) }
+        await opened.review.beginDelete(opened.workspace)
+        let facts = try opened.review.deleteDialog()
+        #expect(facts.children.first?.isBusy == true)
+        guard case .needsConfirmation(let summary) = facts.outcome else {
+            Issue.record("expected a confirmation")
+            return
+        }
+        #expect(summary.isBusy)
+        #expect(!summary.losesWork)
+        var confirmed = facts.defaultChoice
+        confirmed.confirmedBusy = true
+        await opened.review.runDelete(choice: confirmed)
+        #expect(removedFolders(opened) == ["agent-1", opened.workspace.path.lastPathComponent])
+    }
+
+    @Test("A failed teardown is reported and the removal goes on")
+    func teardownFails() async throws {
+        // A folder that cannot go to the trash is erased at once: its teardown runs at Delete, not at the purge.
+        let opened = try await open(copy: true, mover: { _, _ in throw POSIXError(.EXDEV) })
+        let teardown = "echo No such container >&2; exit 1"
+        opened.project.updatePreferences { $0.teardownCommand = teardown }
+        await opened.review.beginDelete(opened.workspace)
+        let facts = try opened.review.deleteDialog()
+        #expect(facts.teardown == teardown)
+        #expect(facts.outcome == .ready)
+        await opened.review.runDelete(choice: facts.defaultChoice)
+        let steps = plans(opened).first ?? []
+        #expect(steps.firstIndex(of: .teardown(facts.removed.path)) == 1)
+        #expect(removedFolders(opened) == ["agent-1", opened.workspace.path.lastPathComponent])
+        guard case .deleted(let title, let detail, let teardownFailed, let output, _) = opened.review.notice else {
+            Issue.record("expected a teardown notice, got \(String(describing: opened.review.notice))")
+            return
+        }
+        let name = opened.workspace.name
+        #expect(title == "Deleted \(name) · teardown failed")
+        #expect(teardownFailed)
+        #expect(detail.contains("code 1"))
+        #expect(detail.contains("No such container"))
+        #expect(output == TeardownOutput(workspace: name, text: "No such container"))
+    }
+
+    @Test("An unmerged branch stays unless the user agrees to lose its commits")
+    func unmergedBranchKept() async throws {
+        let opened = try await open(commits: 2)
+        await opened.review.beginDelete(opened.workspace)
+        let facts = try opened.review.deleteDialog()
+        #expect(facts.defaultChoice.deleteBranch == .ifMerged)
+        #expect(facts.lostWithBranch == 2)
+        #expect(facts.outcome == .ready)
+        var force = facts.defaultChoice
+        force.deleteBranch = .force
+        guard case .needsConfirmation(let summary) = facts.outcome(for: force) else {
+            Issue.record("expected a confirmation for -D")
+            return
+        }
+        #expect(summary.entries.last?.lostCommits == 2)
+        await opened.review.runDelete(choice: facts.defaultChoice)
+        let steps = plans(opened).first ?? []
+        #expect(steps.contains(.keepBranch(opened.branch, uniqueCommits: 2)))
+        #expect(!steps.contains { if case .deleteBranch = $0 { true } else { false } })
+        guard case .deleted(let title, _, let teardownFailed, _, _) = opened.review.notice else {
+            Issue.record("expected a kept-branch notice, got \(String(describing: opened.review.notice))")
+            return
+        }
+        #expect(title == "Deleted \(opened.workspace.name); a branch stays")
+        #expect(!teardownFailed)
+    }
+
+    @Test("Work that appears after the dialog opened is not lost with a confirmation given before it")
+    func recheckAfterAwait() async throws {
+        let opened = try await open(copy: true)
+        await opened.review.beginDelete(opened.workspace)
+        let facts = try opened.review.deleteDialog()
+        #expect(facts.outcome == .ready)
+        try opened.disk.write("late.py", "late\n", in: try #require(opened.copy))
+        var confirmed = facts.defaultChoice
+        confirmed.confirmedLosingWork = true
+        await opened.review.runDelete(choice: confirmed)
+        #expect(plans(opened).isEmpty)
+        let fresh = try opened.review.deleteDialog()
+        #expect(fresh.children.first?.uncommitted == ["late.py"])
+        guard case .failure(let title, let detail) = opened.review.notice else {
+            Issue.record("expected a notice that it changed")
+            return
+        }
+        #expect(title == "\(opened.workspace.name) not deleted: it changed")
+        #expect(detail.contains("late.py"))
+    }
+
+    @Test("Delete keeps the workspace's claude with its last screen, removes it with its branch and reviews main")
+    func delete() async throws {
+        let disk = try await DiskWorkspaces()
+        // Inside the repository the dialog shows the folder from the project's root.
+        var settings = Settings()
+        settings.worktreesFolder = ".worktrees"
+        await disk.app.saveSettings(settings)
+        let project = await disk.open(disk.repo())
+        let workspace = try await disk.newWorkspace(in: project)
+        let review = disk.center.store(for: project)
+        // A claude typed in the workspace's shell.
+        let pane = try #require(project.tabs(for: workspace).first?.orderedPanes.first)
+        disk.app.handle(ClaudeHookEvent(name: .sessionStart, sessionID: "ws", agentID: pane.agentID))
+        review.review(workspace)
+        review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "", text: "Note")
+        await review.beginDelete(workspace)
+        let facts = try review.deleteDialog()
+        #expect(facts.folder == ".worktrees/\(workspace.path.lastPathComponent)")
+        #expect(facts.branch == workspace.branch)
+        #expect(facts.unsentNotes == 1)
+        #expect(facts.agent == .claude)
+        await review.runDeleteWithOwnWork()
+        // As Settings say (`ifMerged`): a branch with nothing of its own goes with `-d`.
+        let steps = disk.removals.plans.withLock { $0.first ?? [] }
+        #expect(steps.contains(.deleteBranch(try #require(workspace.branch), force: false)))
+        await project.refreshGit()
+        #expect(project.workspaces.isEmpty)
+        #expect(project.tabs(for: workspace).isEmpty)
+        let tab = try #require(project.tabs.first { $0.workspacePath == workspace.path })
+        #expect(tab.retirement?.title == "\(workspace.name) deleted")
+        #expect(tab.agentPane?.statusWord == "deleted")
+        #expect(review.target === project.main)
+    }
+
+    @Test("Delete does nothing when the workspace changed after the dialog listed what is lost")
+    func deleteChangedWorkspace() async throws {
+        let opened = try await open()
+        await opened.review.beginDelete(opened.workspace)
+        try opened.disk.write("later.py", "later\n", in: opened.workspace.path)
+        await opened.review.runDeleteWithOwnWork()
+        #expect(plans(opened).isEmpty)
+        #expect(opened.project.workspaces.count == 1)
+    }
+}

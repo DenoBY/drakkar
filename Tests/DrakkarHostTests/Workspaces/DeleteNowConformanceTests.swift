@@ -109,6 +109,36 @@ extension HostSuites.HostConformanceTests {
     }
 
     @Test(arguments: HostKind.allCases)
+    func aClientThatLeavesBeforeItAnswersKeepsTheWorkspace(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            let asker = client(of: host)
+            let (request, fixture) = try await workspaceToDelete(on: host, with: asker)
+            let leaving = client(of: host)
+            try await leaving.connect(over: try await host.connect())
+            var left = await leaving.events([.workspaces]).makeAsyncIterator()
+            var news = await asker.events([.workspaces]).makeAsyncIterator()
+            for _ in 0..<2 {
+                guard case .snapshot? = try await (left.next(), news.next()).0 else {
+                    Issue.record("expected the snapshot of the topic first")
+                    return
+                }
+            }
+            async let asked = HostWorkspaceDeletes(client: asker).deleteNow(request, id: UUID(), undo: .seconds(60))
+            let retiring = try #require(try await Self.nextRetiring(&news))
+            // The other client has the ask and leaves without an answer: its tabs there may be open still.
+            _ = try #require(try await Self.nextRetiring(&left))
+            await leaving.disconnect()
+            await HostWorkspaceDeletes(client: asker).retired(DeleteRetiredParams(id: retiring.id, kept: nil))
+            let done = try await asked
+            let reason = "Drakkar did not answer whether its tabs there may close. Delete it from Review."
+            #expect(done.outcome == .kept(DeleteRefusal(reason: reason)))
+            #expect(try await host.disk.size(of: request.workspace.appending(path: "README.md")) != nil)
+            await asker.disconnect()
+            withExtendedLifetime(fixture) {}
+        }
+    }
+
+    @Test(arguments: HostKind.allCases)
     func aWorkspaceGoesToTheTrashNowWithNoClientThatFollows(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
             let client = client(of: host)

@@ -33,6 +33,18 @@ struct DeletingInHost {
     }
 }
 
+/// Another client's Delete the window retired tabs for: one it asked to run now, by its id, or one at the end of its
+/// agent's turn, by the agent's pane, as the host keeps one such Delete per pane.
+enum OthersDelete: Hashable {
+    case now(UUID)
+    case afterTurn(caller: String)
+
+    /// The Delete a client asked to run now as `delete`, else the one `caller`'s agent left to the end of its turn.
+    init(_ delete: UUID?, caller: String) {
+        self = delete.map(Self.now) ?? .afterTurn(caller: caller)
+    }
+}
+
 // This Mac's host runs the Delete an agent asked for of its own workspace once the agent's turn is over, and one of
 // another workspace now (``ReviewStore/deleteForAgent(_:caller:)``). Before the folders go it asks the window, which
 // retires their tabs or keeps the workspace for what only it knows; then it tells how the Delete ended, and the window
@@ -74,7 +86,7 @@ extension AppStore {
 
     /// Answers the host before the folders of a Delete go: retires their tabs, or keeps the workspace for what only
     /// the window knows.
-    private func answer(_ retiring: DeleteRetiring) async {
+    func answer(_ retiring: DeleteRetiring) async {
         if let id = retiring.delete, let review = review(thatAsked: id) {
             // The window's own Delete, wherever its Review is: one that is over keeps the workspace, as its answer
             // went or failed and nothing stands for its tabs any more.
@@ -94,8 +106,11 @@ extension AppStore {
                 project.finishingByUser.insert(PathKey.normalized(retiring.workspace))
                 project.removingWorktrees.formUnion(keys)
                 project.review?.deferredInHost[retiring.caller]?.retired = (retiring.batch, retiring.folders)
+            } else {
+                // Another client's: what retires for it comes back should it keep the workspace.
+                let other = OthersDelete(retiring.delete, caller: retiring.caller)
+                project.review?.retiredForOthers[other] = (retiring.batch, retiring.folders)
             }
-            if let id = retiring.delete { project.review?.retiredForOthers[id] = (retiring.batch, retiring.folders) }
             retire(keys, batch: retiring.batch, in: project)
         }
         await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, kept: kept))
@@ -249,7 +264,8 @@ extension AppStore {
         if await takeOwn(ended) { return }
         guard let project = projectOrMember(at: ended.project), let review = project.review else { return }
         let asked = endDeferred(ended, in: project, review: review)
-        let retired = asked?.retired ?? ended.delete.flatMap { review.retiredForOthers.removeValue(forKey: $0) }
+        let other = review.retiredForOthers.removeValue(forKey: OthersDelete(ended.delete, caller: ended.caller))
+        let retired = asked?.retired ?? other
         let workspace = project.workspace(at: ended.workspace)
         // Carried before the folder went or the workspace stayed, as the window's own Delete carried with its notice.
         if let carried = ended.carried {

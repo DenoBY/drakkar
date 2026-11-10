@@ -212,12 +212,43 @@ extension HostEngine {
         deletes.dialogs[origin] = dialogs.isEmpty ? nil : dialogs
     }
 
-    /// Forgets what a client that left told and stops waiting for its answers.
+    /// Answers what a client tells of its Deletes — its answer to an ask, the dialogs it has open — on the engine as the
+    /// frame comes, before the end of its connection is taken: an answer sent before the client left counts.
+    ///
+    /// - Returns: False for another call.
+    func answersDeleteWord(
+        _ id: RequestID,
+        _ method: String,
+        _ message: [UInt8],
+        of origin: String,
+        on connection: FrameConnection
+    ) -> Bool {
+        guard Self.deleteWords.contains(method) else { return false }
+        do throws(RPCErrorObject) {
+            switch try RPCCoding.decode(RPCRequest<WorkspaceCall>.self, from: message).params {
+            case .deleteRetired(let params): retired(params, by: origin)
+            case .dialogs(let params): tell(params.dialogs, by: origin)
+            default: throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "params of another method")
+            }
+            reply(id, Empty(), on: connection)
+        } catch {
+            send(RPCFailure(id: id, error: error), on: connection)
+        }
+        return true
+    }
+
+    /// The methods ``answersDeleteWord(_:_:_:of:on:)`` answers.
+    private static let deleteWords: Set<String> = [
+        WorkspaceCall.deleteRetired(params: DeleteRetiredParams(id: UUID(), kept: nil)).method,
+        WorkspaceCall.dialogs(params: WorkspaceDialogsParams(dialogs: [:])).method,
+    ]
+
+    /// Forgets what a client that left told; an ask it had not answered keeps the workspace, as its tabs may be open
+    /// there still.
     func deleteClientGone(_ origin: String) {
         deletes.dialogs[origin] = nil
-        for (id, var ask) in deletes.asks where ask.waiting.remove(origin) != nil {
-            deletes.asks[id] = ask
-            if ask.waiting.isEmpty { endAsk(id) }
+        for (id, ask) in deletes.asks where ask.waiting.contains(origin) {
+            endAsk(id, unanswered: Self.unanswered)
         }
     }
 

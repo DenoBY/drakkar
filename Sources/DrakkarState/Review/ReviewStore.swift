@@ -139,9 +139,9 @@ package final class ReviewStore {
     /// The Deletes asked of this Mac's host whose answer was lost, by their id: the end the host tells shows how they
     /// went.
     @ObservationIgnored var unknownInHost: [UUID: DeletingInHost] = [:]
-    /// The folders whose tabs the window retired for another client's Delete now, under its trash batch, by that
-    /// Delete's id: they get their agents back if the workspace stays.
-    @ObservationIgnored var retiredForOthers: [UUID: (batch: UUID, folders: [URL])] = [:]
+    /// The folders whose tabs the window retired for another client's Delete, under its trash batch: they get their
+    /// agents back if the workspace stays.
+    @ObservationIgnored var retiredForOthers: [OthersDelete: (batch: UUID, folders: [URL])] = [:]
     /// The Conflicts dialog of each workspace as it was last shown, by ``key(_:)``: Close keeps what was
     /// resolved, and Resolve… opens it again; the synced files' choices live only here.
     @ObservationIgnored var conflictSessions: [String: ConflictsFacts] = [:]

@@ -31,14 +31,6 @@ struct ReviewFinishTests {
         return Opened(harness: harness, project: project, review: review, workspace: workspace)
     }
 
-    private func deleteFacts(_ review: ReviewStore) throws -> DeleteFacts {
-        guard case .delete(let facts) = review.dialog else {
-            Issue.record("expected the delete dialog")
-            throw CancellationError()
-        }
-        return facts
-    }
-
     /// Folder names of the worktrees each `remove` step took, in order.
     private func removedFolders(_ opened: Opened) -> [String] {
         opened.harness.git.state.withLock { state in
@@ -48,84 +40,6 @@ struct ReviewFinishTests {
                 }
             }
         }
-    }
-
-    @Test("Delete of a workspace whose agent's copy holds uncommitted work waits for the user's confirmation")
-    func childWorkNeedsConfirmation() async throws {
-        let opened = try await open(Self.withChild { $0.untrackedByCopy = ["agent-1": ["wip.py"]] })
-        await opened.review.beginDelete(opened.workspace)
-        let facts = try deleteFacts(opened.review)
-        #expect(facts.children.map(\.name) == ["agent-1"])
-        #expect(facts.children.first?.uncommitted == ["wip.py"])
-        guard case .needsConfirmation(let summary) = facts.outcome else {
-            Issue.record("expected a confirmation")
-            return
-        }
-        #expect(summary.losesWork)
-        await opened.review.runDelete(choice: facts.defaultChoice)
-        #expect(opened.harness.git.state.withLock { $0.plans.isEmpty })
-        #expect(opened.project.workspaces.count == 1)
-        var confirmed = facts.defaultChoice
-        confirmed.confirmedLosingWork = true
-        await opened.review.runDelete(choice: confirmed)
-        #expect(removedFolders(opened) == ["agent-1", "fix"])
-        let steps = opened.harness.git.state.withLock { $0.plans.first ?? [] }
-        #expect(steps.contains(.remove(facts.children[0].path, force: .dirty, confirmed: ["wip.py"])))
-        #expect(steps.contains(.deleteBranch("worktree-fix", force: false)))
-        #expect(opened.project.workspaces.isEmpty)
-    }
-
-    @Test("The first Delete dialog does not let a copy's work go with its Delete button")
-    func legacyDialogKeepsChildWork() async throws {
-        let opened = try await open(Self.withChild { $0.untrackedByCopy = ["agent-1": ["wip.py"]] })
-        await opened.review.beginDelete(opened.workspace)
-        await opened.review.runDeleteWithOwnWork()
-        #expect(opened.harness.git.state.withLock { $0.plans.isEmpty })
-    }
-
-    @Test("A busy agent's copy needs its own confirmation, then goes")
-    func busyChild() async throws {
-        let opened = try await open(Self.withChild { $0.busy = ["agent-1": [.process(pid: 42, name: "node")]] })
-        await opened.review.beginDelete(opened.workspace)
-        let facts = try deleteFacts(opened.review)
-        #expect(facts.children.first?.isBusy == true)
-        guard case .needsConfirmation(let summary) = facts.outcome else {
-            Issue.record("expected a confirmation")
-            return
-        }
-        #expect(summary.isBusy)
-        #expect(!summary.losesWork)
-        var confirmed = facts.defaultChoice
-        confirmed.confirmedBusy = true
-        await opened.review.runDelete(choice: confirmed)
-        #expect(removedFolders(opened) == ["agent-1", "fix"])
-    }
-
-    @Test("A failed teardown is reported and the removal goes on")
-    func teardownFails() async throws {
-        let opened = try await open(
-            Self.withChild {
-                $0.teardown = .finished(ProcessResult(status: 1, stderr: Data("No such container\n".utf8)))
-            }
-        )
-        opened.project.updatePreferences { $0.teardownCommand = "make down" }
-        await opened.review.beginDelete(opened.workspace)
-        let facts = try deleteFacts(opened.review)
-        #expect(facts.teardown == "make down")
-        #expect(facts.outcome == .ready)
-        await opened.review.runDelete(choice: facts.defaultChoice)
-        let steps = opened.harness.git.state.withLock { $0.plans.first ?? [] }
-        #expect(steps.firstIndex(of: .teardown(facts.removed.path)) == 1)
-        #expect(removedFolders(opened) == ["agent-1", "fix"])
-        guard case .deleted(let title, let detail, let teardownFailed, let output, _) = opened.review.notice else {
-            Issue.record("expected a teardown notice")
-            return
-        }
-        #expect(title == "Deleted fix · teardown failed")
-        #expect(teardownFailed)
-        #expect(detail.contains("code 1"))
-        #expect(detail.contains("No such container"))
-        #expect(output == TeardownOutput(workspace: "fix", text: "No such container"))
     }
 
     // Regression: the merged notice replaced the Delete one, so a failed teardown went unreported.
@@ -227,60 +141,6 @@ struct ReviewFinishTests {
             #expect(title == "Merged; fix kept")
             #expect(shown.hasPrefix(detail + " Delete it from Review to confirm."), "\(shown)")
         }
-    }
-
-    @Test("An unmerged branch stays unless the user agrees to lose its commits")
-    func unmergedBranchKept() async throws {
-        let opened = try await open(
-            Self.withChild {
-                $0.agentCopies = []
-                $0.ahead = 2
-                $0.uniqueCommits = ["worktree-fix": 2]
-            }
-        )
-        await opened.review.beginDelete(opened.workspace)
-        let facts = try deleteFacts(opened.review)
-        #expect(facts.defaultChoice.deleteBranch == .ifMerged)
-        #expect(facts.lostWithBranch == 2)
-        #expect(facts.outcome == .ready)
-        var force = facts.defaultChoice
-        force.deleteBranch = .force
-        guard case .needsConfirmation(let summary) = facts.outcome(for: force) else {
-            Issue.record("expected a confirmation for -D")
-            return
-        }
-        #expect(summary.entries.last?.lostCommits == 2)
-        await opened.review.runDelete(choice: facts.defaultChoice)
-        let steps = opened.harness.git.state.withLock { $0.plans.first ?? [] }
-        #expect(steps.contains(.keepBranch("worktree-fix", uniqueCommits: 2)))
-        #expect(!steps.contains { if case .deleteBranch = $0 { true } else { false } })
-        guard case .deleted(let title, _, let teardownFailed, _, _) = opened.review.notice else {
-            Issue.record("expected a kept-branch notice")
-            return
-        }
-        #expect(title == "Deleted fix; a branch stays")
-        #expect(!teardownFailed)
-    }
-
-    @Test("Work that appears after the dialog opened is not lost with a confirmation given before it")
-    func recheckAfterAwait() async throws {
-        let opened = try await open(Self.withChild())
-        await opened.review.beginDelete(opened.workspace)
-        let facts = try deleteFacts(opened.review)
-        #expect(facts.outcome == .ready)
-        opened.harness.git.state.withLock { $0.untrackedByCopy = ["agent-1": ["late.py"]] }
-        var confirmed = facts.defaultChoice
-        confirmed.confirmedLosingWork = true
-        await opened.review.runDelete(choice: confirmed)
-        #expect(opened.harness.git.state.withLock { $0.plans.isEmpty })
-        let fresh = try deleteFacts(opened.review)
-        #expect(fresh.children.first?.uncommitted == ["late.py"])
-        guard case .failure(let title, let detail) = opened.review.notice else {
-            Issue.record("expected a notice that it changed")
-            return
-        }
-        #expect(title == "fix not deleted: it changed")
-        #expect(detail.contains("late.py"))
     }
 
     @Test("Agents' copies have no Merge and no Push")

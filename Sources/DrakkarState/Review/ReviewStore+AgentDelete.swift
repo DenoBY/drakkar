@@ -161,16 +161,17 @@ extension ReviewStore {
 
     /// Ends the Delete `id` the host did not answer: an ask that comes later finds it over and keeps the workspace.
     ///
-    /// A call that never reached the host deleted nothing: the tabs that retired for it come back. One whose outcome
-    /// is unknown may have run: its tabs stay retired and the answer says it is unknown, not that nothing went; the
-    /// end the host tells later shows how it went (``takeLate(_:of:)``).
+    /// A call that never reached the host (cancelled or failed before it went out) deleted nothing and has no end to
+    /// come: the tabs that retired for it come back and its id is forgotten. One whose outcome is unknown may have run:
+    /// its tabs stay retired and the answer says it is unknown, not that nothing went; the end the host tells later
+    /// shows how it went (``takeLate(_:of:)``).
     private func failedInHost(_ id: UUID, _ error: HostError, report: AgentDelete) async -> AgentDelete {
         var report = report
         let asked = deletingInHost.removeValue(forKey: id)
         let retired = asked?.retired
         if let retired { project?.removingWorktrees.subtract(retired.marked) }
         switch error {
-        case .outcomeUnknown, .cancelled:
+        case .outcomeUnknown:
             if let asked, let ended = asked.ended {
                 // The host told every client how it ended before the answer was lost: that is the answer.
                 askedInHost.remove(id)
@@ -186,6 +187,7 @@ extension ReviewStore {
             report.outcome = .unknown
             return report
         default:
+            askedInHost.remove(id)
             if let retired { await project?.app?.restoreRetiredTabs(batch: retired.batch, in: retired.folders) }
             return refuse(&report, ProjectStore.message(of: error))
         }
