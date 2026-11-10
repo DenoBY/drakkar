@@ -355,7 +355,7 @@ package final class ServerMachines {
             Task { await forget(name) }
         case .restartHost, .logs, .showKey, .checkGitAccess, .changeCommitIdentity, .addProject, .retrySync,
             .fixSandbox:
-            Self.log.notice("Machine action not wired yet: \(String(describing: action), privacy: .public)")
+            Self.log.notice("Machine action not wired yet: \(String(describing: action), privacy: .private)")
         }
     }
 }

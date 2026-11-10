@@ -30,16 +30,23 @@ package enum SSHConfigHosts {
         guard let text = try? String(contentsOfFile: file, encoding: .utf8) else { return [] }
         let names = names(in: text)
         return await withTaskGroup(of: (Int, Host?).self) { group in
+            var hosts: [(Int, Host)] = []
+            // A few at a time: a config of many hosts would start an ssh for each at once.
             for (index, name) in names.enumerated() {
+                if index >= Self.resolvedAtOnce, let (done, host) = await group.next(), let host {
+                    hosts.append((done, host))
+                }
                 group.addTask { (index, await resolve(name, options)) }
             }
-            var hosts: [(Int, Host)] = []
             for await (index, host) in group {
                 if let host { hosts.append((index, host)) }
             }
             return hosts.sorted { $0.0 < $1.0 }.map(\.1)
         }
     }
+
+    /// How many `ssh -G` run at once.
+    static let resolvedAtOnce = 8
 
     /// The `Host` names of a config, in order and each once: the patterns (`*`, `?`, `!`) are not hosts.
     ///

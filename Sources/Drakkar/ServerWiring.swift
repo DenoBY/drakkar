@@ -45,7 +45,7 @@ struct ServerWiring {
             )
             askpass = try AskpassServer.start(in: directory)
         } catch {
-            log.error("No servers this run: ssh has no private folder: \(String(describing: error), privacy: .public)")
+            log.error("No servers this run: ssh has no private folder: \(String(describing: error), privacy: .private)")
             return nil
         }
         let options = sshOptions()
@@ -54,8 +54,8 @@ struct ServerWiring {
             return nil
         }
         let binaries = HostBinaries(folder: Bundle.main.resourceURL?.path(percentEncoded: false) ?? "", build: build)
-        let home = NSHomeDirectory()
-        let publicKeyPath = "~/.ssh/id_ed25519.pub"
+        let facts = MacSetupFacts(home: environment.home, runner: SystemProcessRunner())
+        let claude = environment.claudeHome
         var kit = ServerKit(
             build: build,
             makeSession: { target, keyFile, prompts throws(SSHTargetError) in
@@ -71,17 +71,27 @@ struct ServerWiring {
             makeInstaller: { shell in HostInstaller(shell: shell, binaries: binaries) },
             systemEvents: MacSystemEvents(),
             sshHosts: { await SSHConfigHosts.read(options) },
-            // Read only: Drakkar never writes the user's ~/.ssh.
-            publicKey: { try String(contentsOfFile: home + "/.ssh/id_ed25519.pub", encoding: .utf8) },
-            pickKeyFile: { await pickKeyFile(in: home + "/.ssh") },
-            mac: { await macSide(store: store, environment: environment, git: git) },
+            publicKey: { try facts.publicKey() },
+            pickKeyFile: { await pickKeyFile(in: environment.home.appending(path: ".ssh")) },
+            mac: { [weak store] in
+                // git config outside a repository is the user's own, as the commits of a new clone take it.
+                let home = environment.home
+                return MacSide(
+                    claudeVersion: await facts.claudeVersion(),
+                    instructions: { try await claude.instructionFiles() },
+                    settings: { try await claude.settings() },
+                    origins: await store?.projectOrigins() ?? [],
+                    commitName: (try? await git.userName(in: home)) ?? "",
+                    commitEmail: (try? await git.userEmail(in: home)) ?? ""
+                )
+            },
             show: show,
             notify: { [weak store] summary in
                 let (title, body) = summary.systemNotification
                 store?.notifyAway(title: title, body: body, waiting: summary.waiting > 0)
             }
         )
-        kit.publicKeyPath = publicKeyPath
+        kit.publicKeyPath = MacSetupFacts.publicKeyPath
         let machines = ServerMachines(
             store: store.machines,
             thisMac: MachineSummary(
@@ -103,6 +113,12 @@ struct ServerWiring {
         await LeftBehindControls.close(in: directory)
     }
 
+    /// Closes the cards of the machine screens and the ssh of a server not added yet, before the app quits; the
+    /// store's own stop closes the servers' links.
+    func stop() async {
+        await machines.closeCards()
+    }
+
     /// The system ssh with the user's config; a debug build takes another config from `DRAKKAR_SSH_CONFIG`, so a
     /// check against a test server keeps its host keys out of `~/.ssh`.
     private static func sshOptions() -> SSHOptions {
@@ -116,47 +132,15 @@ struct ServerWiring {
     }
 
     /// Asks the user for a key file, starting in `~/.ssh`.
-    private static func pickKeyFile(in folder: String) async -> String? {
+    private static func pickKeyFile(in folder: URL) async -> String? {
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.showsHiddenFiles = true
-        panel.directoryURL = URL(filePath: folder, directoryHint: .isDirectory)
+        panel.directoryURL = folder
         panel.prompt = "Use This Key"
         guard await panel.begin() == .OK else { return nil }
         return panel.url?.path(percentEncoded: false)
-    }
-
-    /// What a setup takes from this Mac: its Claude Code version, its instructions and `settings.json` (read
-    /// only), its projects' origins and its commits' name and email.
-    private static func macSide(store: AppStore, environment: LaunchEnvironment, git: HostGitClient) async -> MacSide {
-        let runner = SystemProcessRunner()
-        let locator = LoginShellClaudeLocator(runner: runner)
-        var version: ClaudeVersion?
-        if case .found(let program) = await locator.locate(configuredPath: nil) {
-            version = await locator.version(of: program).flatMap(ClaudeVersion.init)
-        }
-        var origins: [String] = []
-        for root in Set(store.projects.map(\.project.root)) {
-            if let origin = try? await git.remoteURL(name: "origin", in: root), !origins.contains(origin) {
-                origins.append(origin)
-            }
-        }
-        let claude = environment.claudeHome
-        return MacSide(
-            claudeVersion: version,
-            instructions: { try await claude.instructionFiles() },
-            settings: { try await claude.settings() },
-            origins: origins,
-            commitName: await gitConfig("user.name", runner: runner),
-            commitEmail: await gitConfig("user.email", runner: runner)
-        )
-    }
-
-    private static func gitConfig(_ key: String, runner: SystemProcessRunner) async -> String {
-        let request = ProcessRequest(executable: "/usr/bin/git", arguments: ["config", "--global", "--get", key])
-        guard let result = try? await runner.run(request), result.status == 0 else { return "" }
-        return (String(bytes: result.stdout, encoding: .utf8) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

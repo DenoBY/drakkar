@@ -41,7 +41,11 @@ struct ServerMachinesTests {
         try await host.answer("claude.status", with: ClaudeSetupStatus(installed: []))
     }
 
-    func machines(_ list: MemoryList, check: ServerCheck = .ready) -> (ServerMachines, MachineStore) {
+    func machines(
+        _ list: MemoryList,
+        check: ServerCheck = .ready,
+        signIns: [FakeSession.SignIn] = []
+    ) -> (ServerMachines, MachineStore) {
         let (host, thisMac, seen) = (host, thisMac, seen)
         let store = MachineStore(
             thisMac: LocalHost(hostId: HostID(rawValue: "mac"), build: "100") {
@@ -53,7 +57,7 @@ struct ServerMachinesTests {
         var kit = ServerKit(
             build: "100",
             makeSession: { _, _, prompts in
-                let session = FakeSession(prompts: prompts, check: check, host: host)
+                let session = FakeSession(prompts: prompts, check: check, signIns: signIns, host: host)
                 seen.sessions.append(session)
                 return session
             },
@@ -130,6 +134,26 @@ struct ServerMachinesTests {
         let (machines, store) = machines(MemoryList(MachineList(client: "mac-1", servers: [saved])))
         store.start()
         #expect(await eventually { machines.model.servers.first?.health == .attention(.setupUnfinished) })
+        await store.stop()
+    }
+
+    @Test func quittingWithConnectOpenClosesItsSsh() async throws {
+        let password = AskpassPrompt(kind: .password, text: "deploy@dev-4's password: ")
+        let (machines, store) = machines(
+            MemoryList(MachineList(client: "mac-1")),
+            signIns: [.init(asks: [password])]
+        )
+        store.start()
+        await store.serversLoaded()
+        machines.perform(.connectServer)
+        #expect(await eventually { machines.connecting != nil })
+        let card = try #require(machines.connecting?.card)
+        card.pick(card.hosts[0])
+        #expect(await eventually { card.stage == .question("deploy@dev-4's password: ") })
+        await machines.closeCards()
+        #expect(machines.connecting == nil)
+        #expect(await seen.sessions.first?.closed == 1)
+        #expect(store.servers.isEmpty)
         await store.stop()
     }
 

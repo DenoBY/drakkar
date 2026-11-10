@@ -369,7 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Saves editor tabs and the state, then lets the app quit.
     private func finish(_ sender: NSApplication) {
-        Task { [store, filesProvider, updates, channel] in
+        Task { [store, filesProvider, updates, channel, servers] in
             // Editor tabs first: unsaved edits are saved, or the user says what to do with them.
             if let files = filesProvider, !(await files.prepareToQuit()) {
                 sender.reply(toApplicationShouldTerminate: false)
@@ -379,6 +379,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // it waits for the folder instead.
             channel?.stop()
             updates?.stop()
+            await servers?.stop()
             await store?.shutdown()
             sender.reply(toApplicationShouldTerminate: true)
         }

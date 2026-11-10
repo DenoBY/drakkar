@@ -234,6 +234,8 @@ struct GitService: CallService {
             return .streamed(try await git.branches(containing: commit, in: repository))
         case .userName(let repository):
             return .value(try await git.userName(in: repository))
+        case .userEmail(let repository):
+            return .value(try await git.userEmail(in: repository))
         case .trackedFiles(let repository):
             return .streamed(try await git.trackedFiles(in: repository))
         case .numstatBetween(let base, let tip, let repository):

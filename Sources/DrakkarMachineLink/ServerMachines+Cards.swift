@@ -44,6 +44,16 @@ extension ServerMachines {
         }
     }
 
+    /// Closes the cards before the app quits; the ssh of a server not added yet goes with Connect's.
+    package func closeCards() async {
+        if let open = connecting {
+            connecting = nil
+            open.shown.close()
+            await open.connector.close()
+        }
+        closeSetup(startingLink: false)
+    }
+
     private func closeConnect() {
         connecting?.shown.close()
         connecting = nil
@@ -118,7 +128,11 @@ extension ServerMachines {
             mac: await kit.mac()
         )
         // Re-check after await: a card may have opened, or the server gone.
-        guard setup == nil, connecting == nil, remotes[name] === remote else { return }
+        guard setup == nil, connecting == nil, remotes[name] === remote else {
+            // A server added without its setup still gets its host: the link installs it when it finds none.
+            if remotes[name] === remote { Task { await remote.start() } }
+            return
+        }
         setter.onSignedIn = { [weak self] method, date in
             self?.store.update(name) { saved in
                 saved.signInMethod = method.rawValue
@@ -135,7 +149,7 @@ extension ServerMachines {
             self?.lookAtClaude(name)
         }
         setter.onAddProject = { project in
-            // A place of a project on a server comes with the projects of several machines.
+            // State has no project with places on several machines yet: nothing can put one on a server.
             Self.log.notice("Add to a server is not there yet: \(project, privacy: .private)")
         }
         setter.onNewWorkspace = { [weak self] in self?.closeSetup() }

@@ -2,6 +2,17 @@ import DrakkarCore
 import DrakkarServices
 
 extension AppStore {
+    /// The origins of the open projects, each once: a server's setup offers their hostings for its git key.
+    package func projectOrigins() async -> [String] {
+        var origins: [String] = []
+        for root in Set(projects.map(\.project.root)) {
+            if let origin = try? await services.git.remoteURL(name: "origin", in: root), !origins.contains(origin) {
+                origins.append(origin)
+            }
+        }
+        return origins
+    }
+
     /// Posts the one macOS notification of what the servers did while this Mac was away, as the other notifications
     /// go: only while Drakkar is in the background, and only when Settings › Notifications shows the category's.
     ///

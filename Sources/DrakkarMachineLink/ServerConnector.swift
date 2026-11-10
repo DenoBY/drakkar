@@ -98,6 +98,15 @@ package final class ServerConnector: ServerConnecting {
         if hasPublicKey { model?.lacksKey() } else { model?.lacksPublicKey() }
     }
 
+    /// Stops what runs and closes the ssh of a server not connected yet, and waits for it: the app quits.
+    package func close() async {
+        work?.cancel()
+        work = nil
+        answerPending(.cancel)
+        guard connected == nil else { return }
+        await dropSession()
+    }
+
     package func cancel() {
         work?.cancel()
         work = nil
@@ -189,6 +198,7 @@ package final class ServerConnector: ServerConnecting {
             guard !Task.isCancelled else { return }
             if passwordRefused || failure == .authenticationFailed {
                 await dropSession()
+                guard !Task.isCancelled else { return }
                 model?.keyNotAdded("Permission denied: \(target.address) did not take the password.")
             } else {
                 signInFailed(failure)

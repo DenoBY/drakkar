@@ -20,6 +20,9 @@ package protocol GitDetails: Sendable {
     /// Returns `user.name` from git's config, `nil` when it is not set.
     func userName(in repository: URL) async throws -> String?
 
+    /// Returns `user.email` from git's config, `nil` when it is not set.
+    func userEmail(in repository: URL) async throws -> String?
+
     /// Returns the paths git tracks.
     func trackedFiles(in repository: URL) async throws -> [String]
 

@@ -450,6 +450,10 @@ package struct HostGitClient: GitClient, GitDetails {
         try await perform(.userName(repository: repository), as: String?.self)
     }
 
+    package func userEmail(in repository: URL) async throws -> String? {
+        try await perform(.userEmail(repository: repository), as: String?.self)
+    }
+
     package func trackedFiles(in repository: URL) async throws -> [String] {
         try await perform(.trackedFiles(repository: repository), as: [String].self)
     }
