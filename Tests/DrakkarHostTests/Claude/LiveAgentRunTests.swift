@@ -82,10 +82,16 @@ struct LiveAgentRunTests {
             await client.disconnect()
             return
         }
-        // A folder the user never trusted asks first: the test answers as the user would, in the terminal.
+        // A folder the user never trusted asks first, unless the config trusts it already: the test answers as the user
+        // would, in the terminal. Claude Code 2.1.321 offers "No, exit" first, "Yes, I trust this folder" below it.
         let answering = Task {
-            let asked = await eventually(looks: 600, every: .milliseconds(100)) { screen.text.contains("trust") }
-            if asked { try? screen.type("\r") }
+            for _ in 0..<600 where !Task.isCancelled {
+                if screen.text.contains("trust") {
+                    try? screen.type("\u{1B}[B\r")
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
         }
         var statuses: [AgentStatus] = []
         while !statuses.contains(.done), let delivery = try? await deliveries.next() {

@@ -223,13 +223,14 @@ extension AppStore {
         in project: ProjectStore,
         review: ReviewStore
     ) async {
+        let stores = machineStores(of: project)
         var kept: String?
         let own = review.deletingInHost[id]
         if let own, own.copy {
             // A subagent's copy: its row is current while it stands for the copy; the record stays, so an Add goes on.
             if !project.isGroupCopy(own.workspace) {
                 kept = ReviewStore.changedMeanwhile
-            } else if retiring.folders.contains(where: { folder in allStores.contains { $0.runsCommand(at: folder) } })
+            } else if retiring.folders.contains(where: { folder in stores.all.contains { $0.runsCommand(at: folder) } })
             {
                 kept = ReviewStore.copySetupRuns
             }
@@ -238,10 +239,10 @@ extension AppStore {
         } else if retiring.group.map(project.isAddingProject(to:)) == true {
             // The Add would keep the record of a workspace gone.
             kept = "A project is being added to it. Try again once that is done."
-        } else if retiring.folders.contains(where: { folder in allStores.contains { $0.runsCommand(at: folder) } }) {
+        } else if retiring.folders.contains(where: { folder in stores.all.contains { $0.runsCommand(at: folder) } }) {
             kept = "Its setup is running. Try again once it ends."
         } else if own?.byUser == false,
-            projects.contains(where: { ReviewStore.hasWorkingAgent(in: $0.tabs, at: keys) })
+            stores.tabbed.contains(where: { ReviewStore.hasWorkingAgent(in: $0.tabs, at: keys) })
         {
             // No dialog agreed to stop one: read right before the tabs retire.
             kept = "An agent in it is working."
@@ -252,13 +253,13 @@ extension AppStore {
             let marked = keys.subtracting(project.removingWorktrees)
             project.removingWorktrees.formUnion(marked)
             var retired = DeletingInHost.Retired(batch: retiring.batch, folders: retiring.folders, marked: marked)
-            for store in allStores where store !== project {
+            for store in stores.all where store !== project {
                 let added = keys.subtracting(store.removingWorktrees)
                 store.removingWorktrees.formUnion(added)
                 retired.elsewhere.append((store, added))
             }
             review.deletingInHost[id]?.retired = retired
-            retireGroup(keys, batch: retiring.batch)
+            retireGroup(keys, batch: retiring.batch, in: stores.tabbed)
         }
         await hostDeletes(of: project).retired(DeleteRetiredParams(id: retiring.id, kept: kept))
     }
@@ -266,8 +267,16 @@ extension AppStore {
     /// Retires the tabs of the folders of a workspace of several repositories at the normalized paths `keys` in every
     /// project before they go, under the trash batch `batch`: its agent runs in the folder and writes into every
     /// project; Review forgets the copies there once the folder is gone.
-    func retireGroup(_ keys: Set<String>, batch: UUID) {
-        for store in projects { store.retireTabs(at: keys, mergedInto: nil, batch: batch) }
+    func retireGroup(_ keys: Set<String>, batch: UUID, in stores: [ProjectStore]? = nil) {
+        for store in stores ?? projects { store.retireTabs(at: keys, mergedInto: nil, batch: batch) }
+    }
+
+    /// The stores of the machine `project` is on, which a Delete there touches: every store that reads its projects,
+    /// and those whose tabs show its panes; this Mac's, or the places of one server.
+    private func machineStores(of project: ProjectStore) -> (all: [ProjectStore], tabbed: [ProjectStore]) {
+        guard let host = project.services.server?.id else { return (allStores, projects) }
+        let places = placeStores.filter { $0.services.server?.id == host }
+        return (places, places)
     }
 
     /// Why the window keeps the workspace of its own Delete `own` when the host asks before its folders go, `nil` when

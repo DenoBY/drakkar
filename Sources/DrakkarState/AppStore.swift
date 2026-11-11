@@ -157,6 +157,8 @@ package final class AppStore {
     @ObservationIgnored var serverPlacements: [HostID: (client: HostClient, placements: AgentPlacements)] = [:]
     /// Follows what each server's host tells of its agents, by host, with the client it follows through.
     @ObservationIgnored var serverAgentFollowing: [HostID: (client: HostClient, task: Task<Void, Never>)] = [:]
+    /// Follows what each server's host tells of its Deletes and its trash, by host, with the client it follows through.
+    @ObservationIgnored var serverDeleteFollowing: [HostID: (client: HostClient, task: Task<Void, Never>)] = [:]
     /// The places taken from servers whose Undo still runs, by removal: the client of their host and their purge.
     @ObservationIgnored var placePurges: [UUID: (client: HostClient, purge: Task<Void, Never>)] = [:]
     /// How long a place taken from a server can be put back.

@@ -195,8 +195,8 @@ extension HostEngine {
 
     // MARK: - Delete
 
-    /// `delete_workspace`: the engine's Delete of a workspace of one repository, as an agent asks for one: the caller's
-    /// own once its turn ends, any other now; where the Delete dialog would ask, it refuses.
+    /// `delete_workspace`: the engine's Delete of a workspace, of one repository or several, as an agent asks for one:
+    /// the caller's own once its turn ends, any other now; where the Delete dialog would ask, it refuses.
     func deleteWorkspace(
         _ arguments: [String: JSONValue],
         from caller: ToolWorkspace,

@@ -17,8 +17,9 @@ struct EngineMergedChildren {
     var laidOut: [String: Date] = [:]
     /// The projects whose children the engine checks soon by itself, by normalized path.
     var pending: [String: URL] = [:]
-    /// The tip at which the backlog last noted each merged child, by normalized path: a check that finds it merged at
-    /// the same tip again notes nothing, so a task the user took up again there stays as the user left it.
+    /// The tip at which the backlog last noted each merged child this run, by normalized path: a check that finds it
+    /// merged at the same tip again notes nothing, so a task the user took up again there stays until the host starts
+    /// anew.
     var notedMerged: [String: String] = [:]
     /// The engine's own pass over `pending`, while one runs.
     var running: Task<Void, Never>?
