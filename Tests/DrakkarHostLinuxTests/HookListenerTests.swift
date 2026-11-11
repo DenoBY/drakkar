@@ -67,9 +67,110 @@ struct HookListenerTests {
         await listener.close()
     }
 
-    private static func head(agentID: String, length: Int, token: String) -> [UInt8] {
+    @Test func aRequestWithoutTheTokenIsRefusedOnItsHeadersNotItsBody() async throws {
+        let folder = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let served = Mutex(0)
+        let order = HookOrder()
+        let serve: @Sendable (HookRequest) -> HookOrder.Pending<HookAnswer> = { _ in
+            served.withLock { $0 += 1 }
+            return order.enqueue { HookAnswer.empty }
+        }
+        let file = folder.appending(path: "hooks.json").path
+        let listener = try #require(await HookListener.start(keptIn: file, logger: Logger(label: "test"), serve: serve))
+        let endpoint = listener.endpoint
+
+        // A body that never comes whole: the refusal does not wait for it.
+        let wrong = try RawConnection(port: endpoint.port)
+        wrong.send(Self.head(agentID: "a", length: 1024 * 1024, token: String(repeating: "0", count: 64)) + [0x7B])
+        #expect(wrong.response().hasPrefix("HTTP/1.1 403"))
+        let unknown = try RawConnection(port: endpoint.port)
+        unknown.send(Self.head(agentID: "a", length: 1024 * 1024, token: endpoint.token, path: "/elsewhere") + [0x7B])
+        #expect(unknown.response().hasPrefix("HTTP/1.1 404"))
+        #expect(served.withLock { $0 } == 0)
+        await listener.close()
+    }
+
+    @Test func aRequestNotReadWholeInTimeIsClosedHoweverSteadilyItsBytesCome() async throws {
+        let folder = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let served = Mutex(0)
+        let order = HookOrder()
+        let listener = try #require(
+            await HookListener.start(
+                keptIn: folder.appending(path: "hooks.json").path,
+                logger: Logger(label: "test"),
+                requestTimeout: .seconds(1)
+            ) { _ in
+                served.withLock { $0 += 1 }
+                return order.enqueue { HookAnswer.empty }
+            }
+        )
+        let endpoint = listener.endpoint
+
+        // A byte every 50 ms, far within any idle time, for up to ten times the request's time.
+        let slow = try RawConnection(port: endpoint.port)
+        slow.send(Self.head(agentID: "slow", length: 1024, token: endpoint.token))
+        let started = ContinuousClock.now
+        var closed = false
+        while !closed, ContinuousClock.now - started < .seconds(10) {
+            slow.send([0x20])
+            try await Task.sleep(for: .milliseconds(50))
+            closed = slow.isClosedByPeer
+        }
+        #expect(closed)
+        #expect(served.withLock { $0 } == 0)
+        await listener.close()
+    }
+
+    @Test func toolCallsHaveSlotsOfTheirOwnAndOneTooManyGets503() async throws {
+        let folder = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let (gate, open) = AsyncStream.makeStream(of: Void.self)
+        let served = Mutex(0)
+        let order = HookOrder()
+        let serve: @Sendable (HookRequest) -> HookOrder.Pending<HookAnswer> = { _ in
+            served.withLock { $0 += 1 }
+            return order.enqueue {
+                for await _ in gate {}
+                return HookAnswer.empty
+            }
+        }
+        let file = folder.appending(path: "hooks.json").path
+        let listener = try #require(await HookListener.start(keptIn: file, logger: Logger(label: "test"), serve: serve))
+        let endpoint = listener.endpoint
+        let route = HookRequest.Route.mcp.rawValue
+
+        var calls: [RawConnection] = []
+        for index in 0..<HookListener.mcpCallLimit {
+            let call = try RawConnection(port: endpoint.port)
+            call.send(Self.head(agentID: "a\(index)", length: 2, token: endpoint.token, path: route) + Array("{}".utf8))
+            calls.append(call)
+        }
+        #expect(await eventually { served.withLock { $0 } == HookListener.mcpCallLimit })
+        let tooMany = try RawConnection(port: endpoint.port)
+        tooMany.send(Self.head(agentID: "late", length: 2, token: endpoint.token, path: route) + Array("{}".utf8))
+        #expect(tooMany.response().hasPrefix("HTTP/1.1 503"))
+
+        open.finish()
+        for call in calls { #expect(call.response().hasPrefix("HTTP/1.1 200")) }
+        await listener.close()
+    }
+
+    private static func folder() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "hooks-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    private static func head(
+        agentID: String,
+        length: Int,
+        token: String,
+        path: String = HookRequest.Route.hook.rawValue
+    ) -> [UInt8] {
         let lines = [
-            "POST \(HookRequest.Route.hook.rawValue) HTTP/1.1", "Host: 127.0.0.1", "\(HookHeader.token): \(token)",
+            "POST \(path) HTTP/1.1", "Host: 127.0.0.1", "\(HookHeader.token): \(token)",
             "\(HookHeader.agent): \(agentID)", "Content-Type: application/json", "Content-Length: \(length)",
         ]
         return Array((lines.joined(separator: "\r\n") + "\r\n\r\n").utf8)
@@ -115,6 +216,13 @@ private final class RawConnection {
             guard sent > 0 else { return }
             offset += sent
         }
+    }
+
+    /// True once the listener closed the connection: a read that would wait finds its end instead.
+    var isClosedByPeer: Bool {
+        var byte: UInt8 = 0
+        let count = recv(descriptor, &byte, 1, Int32(MSG_DONTWAIT))
+        return count == 0 || (count < 0 && errno != EAGAIN && errno != EWOULDBLOCK)
     }
 
     /// What the listener answered, read until it closed the connection.

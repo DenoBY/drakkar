@@ -131,11 +131,18 @@ final class AgentWorkspaceBroker: MCPToolHandler {
     }
 
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
-        guard let info = info(forAgent: agentID) else {
-            return .error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
-        }
+        guard let found = info(forAgent: agentID) else { return Self.noPane(agentID) }
         // The agent may have just edited the files of workspace settings: the tools see them as they are now.
-        for project in [info.project] + info.project.members { await project.reloadWorkspaceSettings() }
+        for project in [found.project] + found.project.members { await project.reloadWorkspaceSettings() }
+        // Re-check after await: the pane may have closed or retired meanwhile, or moved to another workspace's tab.
+        guard let info = info(forAgent: agentID) else { return Self.noPane(agentID) }
+        return await run(tool, arguments, for: info, agentID: agentID)
+    }
+
+    /// Runs workspace tool `tool` for the agent in pane `agentID`, found at `info`.
+    private func run(_ tool: String, _ arguments: [String: JSONValue], for info: AgentInfo, agentID: String) async
+        -> MCPToolResult
+    {
         switch tool {
         case DrakkarMCPTools.workspaceInfo:
             return MCPToolResult(text: Self.text(of: await workspaceInfo(info)))
@@ -154,6 +161,11 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         default:
             return .error("Drakkar has no tool \(tool).")
         }
+    }
+
+    /// The answer to a pane Drakkar does not have, or one retired.
+    static func noPane(_ agentID: String) -> MCPToolResult {
+        .error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
     }
 
     // MARK: - Facts

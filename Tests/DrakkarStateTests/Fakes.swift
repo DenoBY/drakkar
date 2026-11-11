@@ -1116,6 +1116,7 @@ struct Harness {
     ///   - turns: How long this Mac's host waits, and how often it checks, for the agents' turns; its wake grace is
     ///     the store's for the reports of workspaces too. Its clocks are ``clock`` and ``probeClock``.
     ///   - transport: Stands between the store and this Mac's host on each connection; `nil` leaves them together.
+    ///   - workspaceSettings: Reads and writes the projects' workspace settings; the disk by default.
     init(
         repository: FakeRepository = FakeRepository(),
         root: URL? = nil,
@@ -1137,7 +1138,8 @@ struct Harness {
         automations: AutomationServices? = nil,
         terminals: (any HostTerminals)? = nil,
         turns: AgentTurnTimings = .harness(),
-        transport: (@Sendable (any HostTransport) -> any HostTransport)? = nil
+        transport: (@Sendable (any HostTransport) -> any HostTransport)? = nil,
+        workspaceSettings: any WorkspaceSettingsStore = WorkspaceSettingsDisk(log: SilentLog())
     ) {
         var turns = turns
         let clock = clock
@@ -1180,7 +1182,7 @@ struct Harness {
                 fileWatcher: fileWatcher,
                 folderWatcher: fileWatcher,
                 files: files,
-                workspaceSettings: WorkspaceSettingsDisk(log: SilentLog()),
+                workspaceSettings: workspaceSettings,
                 agentFiles: AgentFilesSync.onThisMac,
                 environment: [:],
                 shellIntegration: ShellIntegration(folder: AppSupportFolder(url: URL(filePath: "/support/"))),
