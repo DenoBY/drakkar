@@ -160,6 +160,8 @@ final class WindowHarness {
             return
         }
         prepareWorkspaceFiles()
+        // The project read its settings before they were written, and the demo's folder tells it of no change.
+        await drakkar.reloadWorkspaceSettings()
         store.select(drakkar)
         await fillDrakkar(drakkar)
         await settle()
@@ -1321,6 +1323,8 @@ final class WindowHarness {
                 contents: Self.json(settings).map { Data($0.utf8) }
             )
         }
+        // The projects read their settings before these were written, and the demo's folder tells them of no change.
+        for member in ivroshe.members { await member.reloadWorkspaceSettings() }
         let projects = files.map { GroupProject(projectRoot: path("\(DemoMultiRepo.rootName)/\($0.project)")) }
         await ivroshe.newWorkspace(
             NewWorkspaceRequest(branchType: "feature", branchName: "auth", agent: .claude, projects: projects)
