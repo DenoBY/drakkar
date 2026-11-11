@@ -88,6 +88,25 @@ struct WorkspaceCreateToolTests {
         await server.finish()
     }
 
+    @Test("The same call repeated gets the workspaces it made with their status now, not new ones")
+    func repeatedCall() async throws {
+        let server = try await ToolServer()
+        try await server.tell()
+        let tasks = #"[{"task":"Fix it.","name":"fix-it"}]"#
+        let first = await server.create(tasks)
+        #expect(first.text.contains(#""status":"setting_up""#), "\(first.text)")
+        #expect(await eventually { await server.engine.childStarts.started.count == 1 })
+        let again = await server.create(tasks)
+        #expect(!again.isError && again.text.contains(#""workspace":"fix-it""#), "\(again.text)")
+        #expect(again.text.contains(#""status":"created""#), "\(again.text)")
+        #expect(!again.text.contains(WorkspaceCreationWords.inProgressNote), "\(again.text)")
+        #expect(await server.engine.childStarts.started.count == 1)
+        // A call of other tasks is a call of its own: the name is taken.
+        let other = await server.create(#"[{"task":"Fix it.","name":"fix-it","type":"fix"}]"#)
+        #expect(other.isError, "\(other.text)")
+        await server.finish()
+    }
+
     @Test("The agents the engine started and the setups that wait are there again after the daemon restarts")
     func startsSurviveARestart() async throws {
         let config = #"{"setup":"echo ready > setup-ran.txt"}"#

@@ -45,6 +45,10 @@ private enum ChildEntry {
 extension HostEngine {
     /// `create_workspaces`: one child workspace of the caller's per task, all at once, each with an agent that starts
     /// on its task; answers once every worktree is added or its creation failed, with one object per task.
+    ///
+    /// The same call from the same agent in the same workspace while it runs, or within
+    /// ``EngineChildStarts/retryWindow`` after it made a workspace, gets the same workspaces with their status now
+    /// instead of new ones: a retry after a dropped connection makes no duplicates.
     func createWorkspaces(
         _ arguments: [String: JSONValue],
         from caller: ToolWorkspace,
@@ -55,12 +59,41 @@ extension HostEngine {
         let refuse = { (text: String) in AgentToolAnswer(text: text, isError: true) }
         guard let settings = flows.macSettings else { return refuse(WorkspaceCreationWords.settingsNotTold) }
         if let refusal = Self.creationRefusal(by: settings, from: caller, in: project) { return refuse(refusal) }
-        let preferences = settings.preferences(of: project.root) ?? ProjectPreferences(root: project.root)
         let tasks: [WorkspaceTaskArguments]
         switch WorkspaceTaskArguments.parse(arguments) {
         case .success(let parsed): tasks = parsed
         case .failure(let error): return refuse(error.message)
         }
+        childStarts.forgetOldCalls()
+        let key = CreationCallKey(agentID: agentID, parent: caller.key, tasks: tasks)
+        if let earlier = childStarts.calls[key] {
+            let made = await earlier.made.value
+            guard let entries = made.entries else { return made.answer }
+            return Self.answer(await entriesNow(entries), leftBehind: made.leftBehind)
+        }
+        // Kept before the first await: the same call arriving meanwhile joins this one.
+        let call = CreationCall(
+            made: Task { await self.create(tasks, from: caller, in: project, at: place, agentID: agentID) }
+        )
+        childStarts.calls[key] = call
+        let made = await call.made.value
+        call.answered()
+        // A call that made nothing is tried again when repeated, as after a passing failure.
+        if made.entries?.contains(where: { $0["status"] != "failed" }) != true { childStarts.calls[key] = nil }
+        return made.answer
+    }
+
+    /// Makes the children `tasks` ask for, once the call's checks pass.
+    private func create(
+        _ tasks: [WorkspaceTaskArguments],
+        from caller: ToolWorkspace,
+        in project: ToolProject,
+        at place: AgentWorkspace,
+        agentID: String
+    ) async -> CreationMade {
+        let refuse = { (text: String) in CreationMade(answer: AgentToolAnswer(text: text, isError: true)) }
+        guard let settings = flows.macSettings else { return refuse(WorkspaceCreationWords.settingsNotTold) }
+        let preferences = settings.preferences(of: project.root) ?? ProjectPreferences(root: project.root)
         guard let layout = project.layout else { return refuse(Self.notLaidOutForCreation(project)) }
         if let refusal = await backlogRefusal(of: tasks, in: project) { return refuse(refusal) }
         let taken = Set(
@@ -99,14 +132,50 @@ extension HostEngine {
                 entries.append(await makeChild(plan, creation))
             }
         }
-        return Self.answer(entries, leftBehind: leftBehind)
+        return CreationMade(
+            answer: Self.answer(entries, leftBehind: leftBehind),
+            entries: entries,
+            leftBehind: leftBehind
+        )
+    }
+
+    /// The objects of an earlier call's tasks with the status of each workspace now: `created` once its agent started,
+    /// `waiting_for_setup_approval`, `setup_failed`, `setup_stopped`, `setting_up`, or `removed` once it went.
+    private func entriesNow(_ entries: [JSONValue]) async -> [JSONValue] {
+        let runs = await runLog.load()
+        return entries.map { entry in
+            guard case .object(var object) = entry, let path = object["path"]?.stringValue else { return entry }
+            let folder = URL(filePath: path, directoryHint: .isDirectory)
+            let key = PathKey.normalized(folder)
+            let status: String
+            if !FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) {
+                status = "removed"
+            } else if childStarts.waiting[key] != nil {
+                status = "waiting_for_setup_approval"
+            } else if childStarts.started.values.contains(where: {
+                PathKey.normalized(URL(filePath: $0.workspace.folder)) == key
+            }) {
+                status = "created"
+            } else {
+                switch runs.workspaces[key]?.setup?.result {
+                case .failed?, .couldNotStart?, .keptChanges?: status = "setup_failed"
+                case .cancelled?: status = "setup_stopped"
+                case .succeeded?, .notApproved?, nil: status = "setting_up"
+                }
+            }
+            object["status"] = .string(status)
+            return .object(object)
+        }
     }
 
     /// The answer to `create_workspaces`: one object per task in the order given, then the lines on what goes on.
     private static func answer(_ entries: [JSONValue], leftBehind: String?) -> AgentToolAnswer {
         var text = BacklogToolAnswers.text(of: .array(entries))
         let made = entries.contains { $0["status"] != "failed" }
-        if made { text += "\n" + WorkspaceCreationWords.inProgressNote }
+        let inProgress: Set<JSONValue> = ["setting_up", "waiting_for_setup_approval"]
+        if entries.contains(where: { $0["status"].map(inProgress.contains) == true }) {
+            text += "\n" + WorkspaceCreationWords.inProgressNote
+        }
         if made { text += "\n" + WorkspaceCreationWords.reportsNote }
         if made, let leftBehind { text += "\n" + leftBehind }
         return AgentToolAnswer(text: text, isError: !made)
@@ -174,7 +243,9 @@ extension HostEngine {
     ) -> [ChildPlan] {
         let rootKey = PathKey.normalized(project.root)
         let names = Set(([project.main] + project.workspaces + project.others).map { $0.name.lowercased() })
-        let creating = childStarts.reserved
+        // The children made before the project's list shows them hold their names too.
+        childStarts.made = childStarts.made.filter { FileManager.default.fileExists(atPath: $0.value) }
+        let creating = childStarts.reserved.union(childStarts.made.keys)
         let mainBase = project.main.branch ?? "HEAD"
         let parentBase = caller.isMain ? mainBase : caller.branch ?? caller.entry?.worktree.head ?? "HEAD"
         var chosen: Set<String> = []
@@ -349,6 +420,7 @@ extension HostEngine {
             added(ChildEntry.failed(Self.creationFailure(DiskWorkspaceMaker.worktreeError(error))))
             return
         }
+        childStarts.made[rootKey + "\n" + plan.name.lowercased()] = prepared.workspace.path.path(percentEncoded: false)
         made.end()
         let key = PathKey.normalized(prepared.workspace.path)
         if let number = plan.backlogTask {

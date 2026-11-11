@@ -233,6 +233,11 @@ extension WorkspaceSettingsToolBroker {
 
     /// Whether the commands run, for the agent; a refusal says it after "the commands are".
     static func commandsState(of settings: WorkspaceSettingsSnapshot) -> String {
+        commands(of: settings).text
+    }
+
+    /// Whether the commands run, as the tools' words name it.
+    static func commands(of settings: WorkspaceSettingsSnapshot) -> WorkspaceSettingsWords.Commands {
         WorkspaceSettingsWords.Commands(
             hasCommands: settings.setup != nil || settings.fullSetup != nil || settings.teardown != nil,
             isTheUsers: settings.approvable == nil,
@@ -241,6 +246,5 @@ extension WorkspaceSettingsToolBroker {
             isApproved: settings.isApproved,
             changedScripts: settings.changedScripts
         )
-        .text
     }
 }

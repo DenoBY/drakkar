@@ -229,11 +229,8 @@ package actor HostEngine {
         )
         let places = AgentPlaces()
         self.places = places
-        // Only a server's engine starts agents itself; those it started before it restarted keep their place.
-        childStarts = EngineChildStarts(folder: claudeSetup == nil ? nil : storage.folder, log: platform.log)
-        for started in childStarts.started.values {
-            places.place(AgentPlacement(agentID: started.agentID, workspace: started.workspace))
-        }
+        // Only a server's engine starts agents itself.
+        childStarts = .kept(in: claudeSetup == nil ? nil : storage.folder, placing: places, log: platform.log)
         agentCopies = AgentCopyFiller(git: git, platform: platform, agents: agents, preferences: preferences)
         let inventory = DiskWorktreeInventory(
             git: git,

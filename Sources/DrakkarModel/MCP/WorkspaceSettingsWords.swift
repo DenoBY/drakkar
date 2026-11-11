@@ -124,10 +124,12 @@ package enum WorkspaceSettingsWords {
             + "allowed."
     }
 
-    /// The answer when the setup `subject` names outlasted the call's `seconds`.
-    package static func stillRuns(_ subject: String, seconds: Int) -> String {
-        "\(subject) still runs after \(seconds) s; Drakkar shows it on the workspace's row. Call "
-            + "workspace_settings once it ends for its outcome and output."
+    /// The answer when the setup `subject` names outlasted the call's `seconds`; `onRow` when the window shows it
+    /// running on the workspace's row.
+    package static func stillRuns(_ subject: String, seconds: Int, onRow: Bool = true) -> String {
+        let shown = onRow ? "; Drakkar shows it on the workspace's row." : "."
+        return "\(subject) still runs after \(seconds) s\(shown) Call workspace_settings once it ends for its outcome "
+            + "and output."
     }
 
     /// The answer when the trial outlasted the call's `seconds`.

@@ -252,7 +252,9 @@ extension HostEngine {
             return AgentToolAnswer(text: BacklogToolAnswers.text(of: .object(object)))
         case .stillRunning:
             let seconds = Int(settingsRuns.answerLimit.components.seconds)
-            return AgentToolAnswer(text: WorkspaceSettingsWords.stillRuns("\(target.name)'s \(name)", seconds: seconds))
+            return AgentToolAnswer(
+                text: WorkspaceSettingsWords.stillRuns("\(target.name)'s \(name)", seconds: seconds, onRow: false)
+            )
         }
     }
 

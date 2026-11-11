@@ -96,10 +96,7 @@ extension WorkspaceSettingsToolBroker {
             return result
         case .stillRunning:
             let seconds = Int(setupAnswerLimit.components.seconds)
-            return MCPToolResult(
-                text: "The trial still runs after \(seconds) s: call \(WorkspaceSettingsMCPTools.tryWorkspaceSetup) "
-                    + "again for its outcome; it starts no second trial."
-            )
+            return MCPToolResult(text: WorkspaceSettingsWords.trialStillRuns(seconds: seconds))
         }
     }
 
@@ -152,14 +149,8 @@ extension WorkspaceSettingsToolBroker {
     /// Why the project `store` keeps no setup a trial may run, `nil` when it has one the user allowed.
     private static func trialRefusal(of store: ProjectStore, named name: String) -> String? {
         let settings = store.workspaceSettings()
-        guard settings.setup != nil else {
-            return "\(name) has no setup command, so there is nothing to try. Save one with "
-                + "\(WorkspaceSettingsMCPTools.saveWorkspaceSettings) first."
-        }
-        guard settings.runsWithoutAsking else {
-            return "Not tried: \(name)'s commands are \(commandsState(of: settings)). "
-                + "Tell the user; Drakkar tries only commands the user allowed."
-        }
+        guard settings.setup != nil else { return WorkspaceSettingsWords.nothingToTry(name) }
+        guard settings.runsWithoutAsking else { return WorkspaceSettingsWords.notTried(name, commands(of: settings)) }
         return nil
     }
 
@@ -213,9 +204,7 @@ extension WorkspaceSettingsToolBroker {
         guard let review = app?.reviews?.store(for: store) ?? store.review else {
             return "Not deleted: Drakkar's Review is not ready. Ask the user to delete \(name) from Review."
         }
-        let teardown =
-            " Its teardown runs when the trash is emptied, a couple of minutes from now: workspace_settings then "
-            + "shows it as the last teardown of a deleted workspace."
+        let teardown = WorkspaceSettingsWords.trialTeardown
         if store.workspaceGroup(of: model) != nil {
             let deletion = await review.deleteGroupForAgent(model, caller: agentID)
             let text = AgentWorkspaceBroker.text(of: deletion)

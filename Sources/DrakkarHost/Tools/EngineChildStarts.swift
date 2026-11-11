@@ -1,5 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
+import Synchronization
 
 #if canImport(FoundationEssentials)
     import FoundationEssentials
@@ -52,6 +53,40 @@ final class ChildStart: Sendable, Codable {
     }
 }
 
+/// What makes two `create_workspaces` calls the same: the agent that asks, from the same workspace, the same tasks.
+struct CreationCallKey: Hashable {
+    let agentID: String
+    /// The normalized path of the caller's workspace.
+    let parent: String
+    let tasks: [WorkspaceTaskArguments]
+}
+
+/// What a `create_workspaces` call came to: its answer, and the objects of its tasks when it went as far as making them.
+struct CreationMade: Sendable {
+    var answer: AgentToolAnswer
+    /// One object per task, `nil` for a call refused before any was made.
+    var entries: [JSONValue]?
+    /// The line on the uncommitted changes the new workspaces leave behind.
+    var leftBehind: String?
+}
+
+/// One `create_workspaces` call, which a repeat of it joins.
+final class CreationCall: Sendable {
+    let made: Task<CreationMade, Never>
+    private let answeredTime = Mutex<ContinuousClock.Instant?>(nil)
+
+    init(made: Task<CreationMade, Never>) {
+        self.made = made
+    }
+
+    /// When it was answered, `nil` while it runs.
+    var answeredAt: ContinuousClock.Instant? { answeredTime.withLock { $0 } }
+
+    func answered() {
+        answeredTime.withLock { $0 = .now }
+    }
+}
+
 /// A child whose setup waits for the user's "Run this setup?", with what starts its agent after the answer.
 struct WaitingChild: Sendable, Codable {
     var wait: HostSetupWait
@@ -80,6 +115,20 @@ struct EngineChildStarts {
     /// The lowercased tools' names and the branches of the children being created, each after the normalized root of
     /// its project and a newline.
     var reserved: Set<String> = []
+    /// The folders of the children made, by their tools' names lowercased after the normalized root of their project and
+    /// a newline, while the project's list may not show them yet.
+    var made: [String: String] = [:]
+    /// The `create_workspaces` calls running, or answered within ``retryWindow``, which a repeat of the same call gets.
+    var calls: [CreationCallKey: CreationCall] = [:]
+
+    /// How long an answered call is kept, so the same call repeated gets its workspaces back.
+    static let retryWindow = Duration.seconds(600)
+
+    /// Drops the calls answered longer than ``retryWindow`` ago.
+    mutating func forgetOldCalls() {
+        let now = ContinuousClock.now
+        calls = calls.filter { _, call in call.answeredAt.map { now - $0 < Self.retryWindow } ?? true }
+    }
 
     private var files: StateFiles
 
@@ -98,10 +147,19 @@ struct EngineChildStarts {
         let waiting = file.waiting.filter { isThere($0.wait.workspace) }
         // The observers do not run in the initializer.
         self.started = Dictionary(started.map { ($0.agentID, $0) }) { _, last in last }
-        self.waiting = Dictionary(waiting.map { (PathKey.normalized(URL(filePath: $0.wait.workspace)), $0) }) { _, last in
-            last
-        }
+        let byFolder = waiting.map { (PathKey.normalized(URL(filePath: $0.wait.workspace)), $0) }
+        self.waiting = Dictionary(byFolder) { _, last in last }
         if started.count < file.started.count || waiting.count < file.waiting.count { save() }
+    }
+
+    /// What `folder` keeps, with the agents started before the engine restarted placed again in `places`: their tools
+    /// find their workspace.
+    static func kept(in folder: URL?, placing places: AgentPlaces, log: any HostLog) -> Self {
+        let starts = Self(folder: folder, log: log)
+        for started in starts.started.values {
+            places.place(AgentPlacement(agentID: started.agentID, workspace: started.workspace))
+        }
+        return starts
     }
 
     private func save() {
