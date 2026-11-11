@@ -1,8 +1,8 @@
 import DrakkarModel
 import DrakkarProtocol
 import Foundation
-import os
 import Synchronization
+import os
 
 /// Keeps this Mac's host told where the agent of each pane works: the host's registry answers which workspace an
 /// agent's hooks and tools come from, so the window never works that out for it.
