@@ -295,9 +295,6 @@ final class AgentWorkspaceBroker: MCPToolHandler {
     }
 
     static func text(of json: JSONValue) -> String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        // Strings, numbers, arrays and objects only: encoding cannot fail.
-        return (try? encoder.encode(json)).flatMap { String(bytes: $0, encoding: .utf8) } ?? "{}"
+        BacklogToolAnswers.text(of: json)
     }
 }

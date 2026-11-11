@@ -23,6 +23,8 @@ package struct HookRequest: Sendable {
         /// A hook of a flow line, which asks the line's check (``FlowCheckCall``): the hook of a flow plugin, not one
         /// ``HostAgents`` reads.
         case flow = "/flow"
+        /// A message of an agent to Drakkar's MCP server, its tools (``HostEngine/mcpAnswer(_:)``): no hook either.
+        case mcp = "/mcp"
     }
 
     package var route: Route
@@ -260,7 +262,7 @@ struct HostAgents {
             return (try? reader.parse(hook: request.body, agentID: request.agentID)).map { .hook($0, agent: kind) }
         case .statusLine:
             return (try? reader.usage(fromStatusLine: request.body)).map { .statusLine($0, agent: kind) }
-        case .copy, .reports, .flow:
+        case .copy, .reports, .flow, .mcp:
             return nil
         }
     }

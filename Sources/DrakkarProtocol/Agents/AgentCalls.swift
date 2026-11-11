@@ -12,12 +12,21 @@ package struct AgentWorkspace: Codable, Hashable, Sendable {
     /// The folders its agent reads beside `folder` (`--add-dir`), such as the main checkouts a workspace of several
     /// repositories leaves out; `nil` for none, and from a client that tells none.
     package var addedFolders: [String]?
+    /// The project's name as the client lists it, which Drakkar's tools tell the agent; `nil` goes by its folder's.
+    package var projectName: String?
 
-    package init(project: String, folder: String, id: String? = nil, addedFolders: [String]? = nil) {
+    package init(
+        project: String,
+        folder: String,
+        id: String? = nil,
+        addedFolders: [String]? = nil,
+        projectName: String? = nil
+    ) {
         self.project = project
         self.folder = folder
         self.id = id
         self.addedFolders = addedFolders
+        self.projectName = projectName
     }
 }
 

@@ -296,21 +296,33 @@ extension HostEngine {
         mergeChecks.running = nil
     }
 
-    /// Checks every agent's child of one repository `project` has, from the engine's own facts: its preferences, its
-    /// agents' places and turns.
+    /// Checks every agent's child `project` has, of one repository and of several, from the engine's own facts: its
+    /// preferences, its agents' places and turns.
+    ///
+    /// A folder of several repositories without git is never laid out: its workspaces are checked all the same.
     private func checkOwnMergedChildren(of project: URL) async {
-        guard let layout = await lists.layout(of: project), let listed = await listed(project, layout: layout) else {
-            return
+        var children = await ownMergedGroups(of: project)
+        let layout = await lists.layout(of: project)
+        if let layout, let listed = await listed(project, layout: layout) {
+            children += await ownMergedChildren(of: project, listed: listed)
         }
+        guard !children.isEmpty else { return }
+        _ = await mergedChildren(MergedChildrenRequest(project: project, layout: layout, children: children))
+    }
+
+    /// The agents' children of one repository `listed` holds, told from the engine's own facts.
+    private func ownMergedChildren(of project: URL, listed: Inventory) async -> [MergedChildTold] {
         let preferences = await preferences.entry(for: project)
         var children: [MergedChildTold] = []
         for entry in listed.entries where entry.marker?.createdBy == .agent && entry.kind.isWorkspace {
             guard entry.marker?.groupID == nil, let branch = entry.worktree.branch else { continue }
             let path = entry.worktree.path
             // The name Rename gave it, as the window shows it and its teardown's environment says it.
-            let name =
-                preferences.workspaceNames[PathKey.normalized(path)]
-                ?? (entry.kind == .workspace ? BranchName.withoutType(branch) : path.lastPathComponent)
+            let name = WorkspaceTitle.shown(
+                renamed: preferences.workspaceNames[PathKey.normalized(path)],
+                branch: entry.kind == .workspace ? branch : nil,
+                folderName: entry.marker?.name ?? path.lastPathComponent
+            )
             let told = DeleteTold(
                 name: name,
                 toolName: name,
@@ -322,8 +334,72 @@ extension HostEngine {
             let idle = onlyIdleAgentsPlaced(in: [PathKey.normalized(path)])
             children.append(MergedChildTold(workspace: path, told: told, idle: idle))
         }
-        guard !children.isEmpty else { return }
-        _ = await mergedChildren(MergedChildrenRequest(project: project, layout: layout, children: children))
+        return children
+    }
+
+    /// The agents' workspaces of several repositories of the folder `project`, or that `project` is in, told from the
+    /// engine's own facts: the records, the projects' layouts and preferences, the folder's repositories on disk and
+    /// its agents' places and turns.
+    ///
+    /// A project whose layout the engine does not know keeps its workspace: the read refuses it.
+    private func ownMergedGroups(of project: URL) async -> [MergedChildTold] {
+        let key = PathKey.normalized(project)
+        let records = await groups.load().filter { group in
+            group.createdBy == .agent
+                && (PathKey.normalized(group.root) == key
+                    || group.members.contains { PathKey.normalized($0.project) == key })
+        }
+        var children: [MergedChildTold] = []
+        for group in records {
+            let rootPreferences = await preferences.entry(for: group.root)
+            let rootKey = PathKey.normalized(group.root)
+            let rootIsRepository = group.members.contains { PathKey.normalized($0.project) == rootKey }
+            let nested = NestedRepositories.firstLevel(in: group.root).sorted {
+                $0.lastPathComponent < $1.lastPathComponent
+            }
+            // The name Rename gave it, as the window shows it.
+            let name = WorkspaceTitle.shown(
+                renamed: rootPreferences.workspaceNames[PathKey.normalized(group.folder)],
+                branch: group.branch,
+                folderName: group.name
+            )
+            var members: [GroupDeleteTold.Member] = []
+            for member in group.members {
+                members.append(
+                    GroupDeleteTold.Member(
+                        project: member.project,
+                        layout: await lists.layout(of: member.project),
+                        preferences: await preferences.entry(for: member.project),
+                        toolName: name
+                    )
+                )
+            }
+            let told = GroupDeleteTold(
+                name: name,
+                branchChoice: .ifMerged,
+                rootIsRepository: rootIsRepository,
+                rootProjects: (rootIsRepository ? [group.root] : []) + nested,
+                rootPreferences: rootPreferences,
+                members: members
+            )
+            let deleteTold = DeleteTold(
+                name: name,
+                toolName: name,
+                mergedTip: nil,
+                agentFilesBaseName: nil,
+                preferences: rootPreferences,
+                branchChoice: .ifMerged
+            )
+            children.append(
+                MergedChildTold(
+                    workspace: group.folder,
+                    told: deleteTold,
+                    group: GroupDeleteRequest(group: group.id, caller: "", told: told),
+                    idle: onlyIdleAgentsPlaced(in: Self.folders(of: group))
+                )
+            )
+        }
+        return children
     }
 
     // MARK: - Parts

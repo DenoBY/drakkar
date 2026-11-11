@@ -18,6 +18,7 @@ final class AgentPlacements {
         case forget(String)
         case turn(AgentTurnParams)
         case start(AgentStartParams, CheckedContinuation<TerminalLaunch, any Error>)
+        case tool(AgentToolParams, CheckedContinuation<AgentToolAnswer, any Error>)
         case childSetup(AgentChildSetupParams)
         case dialogs([String: String])
     }
@@ -60,6 +61,17 @@ final class AgentPlacements {
                     }
                     continue
                 }
+                // After the placements before it, without holding the ones after it while the tool runs.
+                if case .tool(let params, let answered) = call {
+                    Task {
+                        do {
+                            answered.resume(returning: try await client.call(.agentTool, params))
+                        } catch {
+                            answered.resume(throwing: error)
+                        }
+                    }
+                    continue
+                }
                 do {
                     try await Self.send(call, to: client)
                 } catch {
@@ -78,7 +90,7 @@ final class AgentPlacements {
         case .turn(let told): _ = try await client.call(.agentTurn, told)
         case .childSetup(let told): _ = try await client.call(.agentChildSetup, told)
         case .dialogs(let told): try await HostWorkspaceDeletes(client: client).tell(dialogs: told)
-        case .start: break
+        case .start, .tool: break
         }
     }
 
@@ -115,6 +127,20 @@ final class AgentPlacements {
     func start(_ params: AgentStartParams) async throws -> TerminalLaunch {
         try await withCheckedThrowingContinuation { started in
             if case .terminated = calls.yield(.start(params, started)) { started.resume(throwing: CancellationError()) }
+        }
+    }
+
+    /// Has the host run one of Drakkar's tools for the agent of a pane, after every placement made before: the host
+    /// knows the caller only by where it placed its pane.
+    ///
+    /// - Returns: The host's answer.
+    /// - Throws: `HostError` when the host was not asked or did not answer, `CancellationError` once the window's calls
+    ///   ended.
+    func tool(_ params: AgentToolParams) async throws -> AgentToolAnswer {
+        try await withCheckedThrowingContinuation { answered in
+            if case .terminated = calls.yield(.tool(params, answered)) {
+                answered.resume(throwing: CancellationError())
+            }
         }
     }
 
@@ -164,7 +190,7 @@ final class AgentPlacements {
         case .dialogs:
             toldDialogs = nil
             return
-        case .forget, .turn, .start: return
+        case .forget, .turn, .start, .tool: return
         }
         guard retry == nil else { return }
         retry = Task { [weak self, retryDelay] in
@@ -224,7 +250,8 @@ extension ProjectStore {
             project: project.root.path(percentEncoded: false),
             folder: tab.workspacePath.path(percentEncoded: false),
             id: workspace(of: tab).markerID?.uuidString,
-            addedFolders: added.isEmpty ? nil : added
+            addedFolders: added.isEmpty ? nil : added,
+            projectName: project.name
         )
     }
 }

@@ -139,6 +139,11 @@ package enum MCPProtocol {
         }
     }
 
+    /// The error of a call no pane is named for, from the agent `kind`.
+    package static func noAgent(_ kind: AgentKind) -> String {
+        "Drakkar does not know which agent is calling: this \(kind.name) was not started in a Drakkar pane."
+    }
+
     /// The version to answer `initialize` with: the client's when the server speaks it, the newest otherwise.
     package static func negotiatedVersion(_ requested: String?) -> String {
         if let requested, supportedVersions.contains(requested) {

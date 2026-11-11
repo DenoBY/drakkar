@@ -218,6 +218,8 @@ final class DiskWorkspaces {
                 settings: settings,
                 appState: appState,
                 preferences: hooks == nil ? preferences : HostProjectPreferences(client: thisMac.client, delay: .zero),
+                // This Mac's host keeps the backlogs: its agents' backlog tools change them there.
+                backlog: HostBacklogStorage(client: thisMac.client, delay: .zero),
                 thisMac: gitThroughHost ? thisMac : nil
             )
             .watching(with: fileWatcher)
@@ -260,6 +262,7 @@ final class DiskWorkspaces {
         settings: FakeSettings,
         appState: FakeAppState,
         preferences: any ProjectPreferencesStorage,
+        backlog: any BacklogStorage,
         thisMac: LocalHost?
     ) -> StoreServices {
         let client: any GitClient = thisMac.map { HostGitClient(client: $0.client) } ?? CLIGitClient(runner: runner)
@@ -294,6 +297,7 @@ final class DiskWorkspaces {
             inventory: thisMac.map { HostWorktrees(client: $0.client) as any WorktreeInventory }
                 ?? DiskWorktreeInventory.onThisMac(git: client, claude: claudeHome, home: base),
             occupancy: MachineProcesses.onThisMac(claude: claudeHome),
+            backlog: backlog,
             preferences: preferences,
             commandLines: DarwinProcessTable(),
             leftBehind: MachineProcesses.onThisMac(claude: claudeHome),
@@ -393,6 +397,7 @@ final class DiskWorkspaces {
                 settings: settings,
                 appState: appState,
                 preferences: preferences,
+                backlog: HostBacklogStorage(client: thisMac.client, delay: .zero),
                 thisMac: gitThroughHost ? thisMac : nil
             )
             .watching(with: fileWatcher)

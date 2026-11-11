@@ -1,0 +1,81 @@
+import DrakkarModel
+import DrakkarProtocol
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+// Drakkar's MCP tools the engine answers for the agents of its machine's projects, so a server's agents have them with
+// no Mac: through the hook listener's `/mcp` on a server, and through `agent.tool` for this Mac's window, which answers
+// the rest itself and tells the user what changed. The caller is only the pane `X-Drakkar-Agent` names, as the engine
+// placed it (SEC-5).
+extension HostEngine {
+    /// The tools the engine answers.
+    static let engineToolNames = BacklogMCPTools.names
+
+    /// Runs one of the engine's tools for the agent of the pane `params` names, as the client `origin` asks; `nil` for
+    /// the agent's own call to `/mcp`.
+    ///
+    /// - Returns: The answer; an unknown pane, one outside every project or a tool the engine does not answer gets an
+    ///   error the agent reads.
+    func answerTool(_ params: AgentToolParams, origin: String? = nil) async -> AgentToolAnswer {
+        // A retired pane's agent is stopped, its folder going: it changes nothing.
+        guard let place = places.workspace(of: params.agentID), turns[params.agentID]?.turn.isRetired != true else {
+            return AgentToolAnswer(text: Self.unknownPane(params.agentID), isError: true)
+        }
+        guard Self.engineToolNames.contains(params.tool) else {
+            return AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
+        }
+        return await answerBacklogTool(params, at: place, origin: origin)
+    }
+
+    /// The tools the agent of the pane `agentID` gets from the engine: none for a pane it does not know or one outside
+    /// every project.
+    func tools(forAgent agentID: String) -> [MCPTool] {
+        places.workspace(of: agentID) == nil ? [] : BacklogMCPTools.definitions()
+    }
+
+    /// The error of a call from a pane the engine does not know.
+    static func unknownPane(_ agentID: String) -> String {
+        "Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools."
+    }
+
+    // MARK: - `/mcp`
+
+    /// Answers a POST to the hook listener's `/mcp`: Drakkar's MCP server for the agents of a server.
+    ///
+    /// - Returns: The HTTP answer: 202 for a notification, 400 for a body that is no request, else the JSON-RPC reply.
+    nonisolated func mcpAnswer(_ request: HookRequest) async -> HookAnswer {
+        let agentID = request.agentID.flatMap { $0.isEmpty ? nil : $0 }
+        switch MCPProtocol.step(for: Data(request.body)) {
+        case .accepted:
+            return .accepted
+        case .reply(let body):
+            return .json([UInt8](body))
+        case .rejected(let body):
+            return HookAnswer(status: 400, body: [UInt8](body), contentType: "application/json")
+        case .initialize(let id, let version):
+            let body = MCPProtocol.initializeResponse(
+                id: id,
+                protocolVersion: version,
+                serverVersion: identity.build,
+                instructions: nil
+            )
+            return .json([UInt8](body))
+        case .listTools(let id):
+            var tools: [MCPTool] = []
+            if let agentID { tools = await self.tools(forAgent: agentID) }
+            return .json([UInt8](MCPProtocol.toolsResponse(id: id, tools: tools)))
+        case .callTool(let id, let name, let arguments):
+            let result: MCPToolResult
+            if let agentID {
+                result = await answerTool(AgentToolParams(agentID: agentID, tool: name, arguments: arguments)).result
+            } else {
+                result = .error(MCPProtocol.noAgent(request.agent))
+            }
+            return .json([UInt8](MCPProtocol.callResponse(id: id, result: result)))
+        }
+    }
+}

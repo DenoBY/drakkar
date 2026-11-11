@@ -54,9 +54,9 @@ package struct HookEndpoint: Codable, Hashable, Sendable {
 /// The daemon's listener for the agents' hooks, HTTP/1 on 127.0.0.1.
 ///
 /// `POST /hook`, `POST /statusline`, `POST /copy`, `POST /reports` (an end of turn's wait for the reports of the
-/// workspaces its agent created) and `POST /flow?line=…` (a flow line's check, answered within the line's budget)
-/// with the token go to the engine (`HostEngine.receiveHook`); a request without the token gets 403, any other route
-/// 404 (MCP is not served on a server yet). Any local process can connect, so a connection is closed after
+/// workspaces its agent created), `POST /flow?line=…` (a flow line's check, answered within the line's budget) and
+/// `POST /mcp` (Drakkar's MCP server, the tools the engine answers) with the token go to the engine
+/// (`HostEngine.receiveHook`); a request without the token gets 403, any other route 404. Any local process can connect, so a connection is closed after
 /// ``idleTimeout`` without a byte while its request is read, at most ``connectionLimit`` are open at once besides
 /// ``reportWaitLimit`` waits for reports and ``flowCheckLimit`` flow checks (more of either get 503), headers are limited to ``headerLimit`` bytes and a body to
 /// ``bodyLimit``. An answer that counts only once written, such as reports, is settled by its write; a wait for

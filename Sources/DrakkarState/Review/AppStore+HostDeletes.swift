@@ -34,6 +34,9 @@ struct DeletingInHost {
     var group: WorkspaceGroup?
     /// True for a Delete the user confirmed: no working agent there keeps it, as the user went on.
     var byUser = false
+    /// True for the Delete of a subagent's copy of the workspace of several repositories `group`, shown as the row
+    /// `workspace`: the record stays.
+    var copy = false
     /// The generation of the Delete dialog the user confirmed it in (``ReviewStore/dialogGeneration``); `nil` for an
     /// agent's Delete.
     var dialog: Int?
@@ -212,7 +215,15 @@ extension AppStore {
     ) async {
         var kept: String?
         let own = review.deletingInHost[id]
-        if let own, !review.isCurrent(own.workspace) {
+        if let own, own.copy {
+            // A subagent's copy: its row is current while it stands for the copy; the record stays, so an Add goes on.
+            if !project.isGroupCopy(own.workspace) {
+                kept = ReviewStore.changedMeanwhile
+            } else if retiring.folders.contains(where: { folder in allStores.contains { $0.runsCommand(at: folder) } })
+            {
+                kept = ReviewStore.copySetupRuns
+            }
+        } else if let own, !review.isCurrent(own.workspace) {
             kept = ReviewStore.changedMeanwhile
         } else if retiring.group.map(project.isAddingProject(to:)) == true {
             // The Add would keep the record of a workspace gone.

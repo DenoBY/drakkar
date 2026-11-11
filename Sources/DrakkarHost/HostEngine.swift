@@ -88,6 +88,8 @@ package actor HostEngine {
     nonisolated let mergeStops = MergeStops()
     /// The last runs of the projects' setup and teardown.
     let runLog: WorkspaceRunFile
+    /// The projects' backlogs, which `backlog.*` and the agents' backlog tools change.
+    let backlogFiles: ProjectFileStore<BacklogFile>
     /// How long the engine waits, and how often it checks, for the agents' turns.
     let turnTimings: AgentTurnTimings
     /// How long a Delete waits for the clients to retire the tabs of its folders (``HostEngine/retireWait``).
@@ -254,6 +256,11 @@ package actor HostEngine {
         let deleteSource = WorkspaceDeleteSource()
         let runLog = WorkspaceRunFile(folder: storage.folder, log: platform.log)
         self.runLog = runLog
+        let backlogFiles = ProjectFileStore<BacklogFile>(
+            folder: storage.folder(named: BacklogFile.folderName),
+            log: platform.log
+        )
+        self.backlogFiles = backlogFiles
         let workspaceSettings = WorkspaceSettingsDisk(log: platform.log, git: git)
         let agentFiles = AgentFilesSync(platform: platform, agents: agents)
         let processes = MachineProcesses(table: platform.processTable, probes: probes)
@@ -287,7 +294,8 @@ package actor HostEngine {
                 places: places,
                 forgotten: forgotten,
                 turns: turnTold,
-                work: workTold
+                work: workTold,
+                engine: deleteSource
             ),
             ReviewService(
                 rollbacker: BlockRollbacker(git: git, files: files),
@@ -298,9 +306,7 @@ package actor HostEngine {
                     )
                 )
             ),
-            BacklogService(
-                files: ProjectFileStore(folder: storage.folder(named: BacklogFile.folderName), log: platform.log)
-            ),
+            BacklogService(files: backlogFiles),
             PreferencesService(store: preferences),
             SessionsService(
                 sessions: sessions,
@@ -761,6 +767,8 @@ package actor HostEngine {
             return .now { await self.reportsAnswer(to: request) }
         case .flow:
             return .now { await self.flowCheckAnswer(request) }
+        case .mcp:
+            return .now { await self.mcpAnswer(request) }
         case .hook, .statusLine:
             let read = queueRead(request)
             return .now { await read.value(or: HookReceipt(answer: .empty)).answer }

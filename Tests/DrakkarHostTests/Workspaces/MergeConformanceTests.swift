@@ -144,9 +144,13 @@ extension HostSuites.HostConformanceTests {
             #expect(refused.outcome == .stopped(MergeStop(reason: reason)))
             made.request.caller = ""
             let shown = try await facts(made.request, from: deletes)
+            // A message of its own: the squash of the branch's one commit with that commit's subject, author and second
+            // would be the very same commit, main would then hold the branch and its Delete would rightly take it as
+            // merged.
             let params = MergeParams(
                 request: made.request,
                 way: .squash,
+                squashMessage: "Squash the work",
                 deleteAfter: true,
                 delete: UUID(),
                 confirmed: MergeConfirmation(key: shown.key, target: "main", agreed: [])

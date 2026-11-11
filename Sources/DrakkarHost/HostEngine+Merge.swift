@@ -54,10 +54,25 @@ extension HostEngine {
         // What went in may make the target's other children merged too.
         if ran.mergedTip != nil { scheduleMergedChildren(of: request.project) }
         guard let after = ran.deleteAfter else { return ran.done }
+        return await delete(after: after, ran, params: params, origin: origin)
+    }
+
+    /// Runs the Delete a merge that let the workspace go asked for: the asking agent's own workspace once its turn ends,
+    /// any other now.
+    private func delete(after: AfterMerge, _ ran: WorkspaceMerger.Ran, params: MergeParams, origin: String) async
+        -> MergeDone
+    {
+        let request = params.request
+        let key = PathKey.normalized(request.workspace)
         var done = ran.done
         var delete = request.delete
         // The tip the merge took is merged: its synced files go to the target with the folder.
         delete.told.mergedTip = ran.mergedTip
+        let own = places.workspace(of: request.caller).map { PathKey.normalized(URL(filePath: $0.folder)) } == key
+        if !request.byUser, own {
+            // Deleting its own folder now would end the call: it goes once its turn ends, checked now and then.
+            return await deferAfterMerge(delete, done: done, request: request, key: key)
+        }
         let deleteParams = WorkspaceDeleteParams(request: delete, id: params.delete, undoSeconds: params.undoSeconds)
         let deleted = await deleteAfterMerge(deleteParams, after, origin: origin)
         switch done.outcome {
@@ -69,6 +84,32 @@ extension HostEngine {
             done.outcome = .merged(went)
         case .alreadyMerged(var went):
             went.deleted = deleted
+            done.outcome = .alreadyMerged(went)
+        default:
+            break
+        }
+        return done
+    }
+
+    /// Leaves the asking agent's own workspace, merged, to the end of its turn by the checks of its Delete then
+    /// (``delete(_:)``); one those checks keep gets the target's lines of its synced files the carry left open.
+    private func deferAfterMerge(_ delete: WorkspaceDeleteRequest, done: MergeDone, request: MergeRequest, key: String)
+        async -> MergeDone
+    {
+        let answer = await self.delete(delete)
+        var done = done
+        let marks = { (went: MergeWent) async -> MarkedAgentFiles in
+            guard case .refused = answer else { return went.markers }
+            return await self.marksOpenConflicts(of: request, key: key) ?? went.markers
+        }
+        switch done.outcome {
+        case .merged(var went):
+            went.deferred = answer
+            went.markers = await marks(went)
+            done.outcome = .merged(went)
+        case .alreadyMerged(var went):
+            went.deferred = answer
+            went.markers = await marks(went)
             done.outcome = .alreadyMerged(went)
         default:
             break
