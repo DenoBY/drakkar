@@ -61,6 +61,24 @@ package struct MacAutomationConnections: AutomationConnectionSource {
         }
     }
 
+    package func turnedOff(for automation: Automation) async -> [String] {
+        let snapshot = await connections.snapshot()
+        let turnedOn = Set(
+            automation.tools.compactMap { name -> String? in
+                guard case .mcp(let server, _)? = AgentHeadlessTool(name: name, folders: snapshot.folderNames) else {
+                    return nil
+                }
+                return server
+            }
+        )
+        return snapshot.entries.compactMap { entry -> String? in
+            guard let connection = entry.allowed, connection.kind != .secret, !turnedOn.contains(entry.name) else {
+                return nil
+            }
+            return entry.name
+        }
+    }
+
     package func scriptSecrets(of automation: Automation) async throws(AutomationConnectionRefusal)
         -> AutomationScriptSecrets?
     {

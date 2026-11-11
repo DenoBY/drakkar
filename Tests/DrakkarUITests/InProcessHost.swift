@@ -76,6 +76,10 @@ private struct NoAutomationConnections: AutomationConnectionSource {
     func servers(of automation: Automation, run: UUID) async throws(AutomationConnectionRefusal) -> [AgentMCPServer] {
         []
     }
+    func turnedOff(for automation: Automation) async -> [String] {
+        []
+    }
+
     func scriptSecrets(of automation: Automation) async throws(AutomationConnectionRefusal) -> AutomationScriptSecrets?
     {
         nil

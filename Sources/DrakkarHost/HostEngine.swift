@@ -98,6 +98,10 @@ package actor HostEngine {
     let retireWait: Duration
     /// Tells which background shells of an agent serve, `nil` on a machine that cannot.
     let serverProbe: (any ServerProbe)?
+    /// The machine's automations, which its agents' automation tools reach; `nil` for a host without them.
+    let automationParts: AutomationRunnerParts?
+    /// The copy of the Mac's connections a server keeps, which its agents' `connection_list` reads.
+    let connectionStore: ConnectionStore?
     /// What the agents' session registry tells of their processes, each time it changes.
     let liveSessionUpdates: @Sendable () -> AsyncStream<[AgentPresence]>
 
@@ -181,6 +185,8 @@ package actor HostEngine {
         self.configuration = configuration
         self.turnTimings = turnTimings
         self.retireWait = retireWait
+        automationParts = automations
+        connectionStore = connections
         serverProbe = platform.serverProbe
         let git = CLIGitClient(runner: platform.processes, trash: { try platform.trash($0) }, log: platform.log)
         let files = DiskFiles(runner: platform.processes, trash: { try platform.trash($0) })
