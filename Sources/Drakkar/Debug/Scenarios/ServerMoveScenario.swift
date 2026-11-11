@@ -71,6 +71,11 @@ enum ServerMoveScenario {
             let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
             try s.check(place.workspaceLayout != nil, "its repository read", got: "not yet")
         }
+        try await s.prepare("\(server.name) sets workspaces up with a command of its own") {
+            let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+            let shown = place.workspaceSettings()
+            place.saveWorkspaceSettings(setup: "touch setup-ran", teardown: nil, copy: shown.copy, shown: shown)
+        }
         try await s.prepare("A workspace of this Mac with a shell tab") {
             await project.newWorkspace(NewWorkspaceRequest(branchName: "notes", agent: .shell))
         }
@@ -135,12 +140,17 @@ enum ServerMoveScenario {
             let tab = try s.found(place.tabs.first { $0.workspacePath == moved?.path }, "its tab on \(server.name)")
             let pane = try s.found(tab.orderedPanes.first, "the tab's pane")
             try s.check(pane.serverSession != nil, "a shell in a session on \(server.name)", got: "none yet")
+            // The setup after the move starts no agent of its own: the workspace keeps the tabs it had.
+            let tabs = place.tabs.filter { $0.workspacePath == moved?.path }
+            try s.check(tabs.count == 1, "one tab, its shell", got: "\(tabs.count)")
         }
         try await s.step("Read the file on \(server.name)", within: .seconds(30)) {
         } expect: {
             let path = try s.found(moved?.path, "the workspace on \(server.name)").path(percentEncoded: false)
             let text = try await server.run("cat '\(path)/notes.txt'")
             try ScenarioCheckFailure.requireEqual(text, "moves along", "the uncommitted file there")
+            let ran = try await server.run("test -e '\(path)/setup-ran' && echo ran || echo no")
+            try ScenarioCheckFailure.requireEqual(ran, "ran", "the setup of \(server.name) run there")
         }
         try await s.step("Click Close") {
             try s.user.press(try s.ui.accessibleButton("Close", in: window))

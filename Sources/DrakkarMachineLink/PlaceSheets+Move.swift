@@ -73,8 +73,8 @@ extension PlaceSheets {
         let started = model.onClose
         model.onClose = { [weak self, weak runner] in
             started()
-            // A sheet closed before the move started holds nothing open.
-            if runner?.isRunning != true { self?.moves[workspace.path] = nil }
+            // A sheet closed before the move started, or after it ended, holds nothing open.
+            if runner?.holdsMove != true { self?.moves[workspace.path] = nil }
         }
         moves[workspace.path] = (model, runner)
         Task { [weak model] in
@@ -107,7 +107,13 @@ extension PlaceSheets {
         async
     {
         let counts = await store.moveCounts(of: workspace)
-        let copied = await store.copiedFiles(of: workspace)
+        let copied: [String]
+        do {
+            copied = try await store.copiedFiles(of: workspace)
+        } catch {
+            // git did not tell which files the Copy list matches: the warning names the list's lines, which go.
+            copied = store.workspaceSettings().copy
+        }
         let sessions = await store.movingSessions(of: workspace)
         var facts = model.facts
         if let counts {

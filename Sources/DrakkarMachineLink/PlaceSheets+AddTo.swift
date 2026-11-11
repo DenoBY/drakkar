@@ -46,8 +46,15 @@ extension PlaceSheets {
             }
             app.select(tab)
             tab.showPlace(place)
-            // The project's window, once its tab shows the place, opens the form there.
-            NSApp.sendAction(#selector(ProjectWindowController.newWorkspaceWithOptions(_:)), to: nil, from: nil)
+            // The window of the project's tab, whichever is in front, opens the form on the place it now shows.
+            let controller = NSApp.windows.lazy.compactMap { $0.windowController as? ProjectWindowController }
+                .first { $0.project === place }
+            guard let controller else {
+                Self.log.error("New workspace after Add to: no window shows the project")
+                return
+            }
+            controller.window?.makeKeyAndOrderFront(nil)
+            controller.newWorkspaceWithOptions(nil)
         }
     }
 

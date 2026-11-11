@@ -73,12 +73,14 @@ extension ProjectStore {
     }
 
     /// The files git ignores in `workspace` that its Copy list names: they go along with a move, secrets and all.
-    package func copiedFiles(of workspace: WorkspaceModel) async -> [String] {
+    ///
+    /// - Throws: Why git did not list them.
+    package func copiedFiles(of workspace: WorkspaceModel) async throws -> [String] {
         let patterns = workspaceSettings().copy
         guard !patterns.isEmpty else { return [] }
-        let found = (try? await services.git.untrackedPaths(matching: patterns, in: workspace.path)) ?? []
+        let found = try await services.git.untrackedPaths(matching: patterns, in: workspace.path)
         guard !found.isEmpty else { return [] }
-        return (try? await services.git.ignoredPaths(found, in: workspace.path)) ?? []
+        return try await services.git.ignoredPaths(found, in: workspace.path)
     }
 
     /// Closes the tabs of `workspace` for its move, its agents stopped with them.
@@ -129,27 +131,42 @@ extension ProjectStore {
         return workspace(at: path).flatMap { $0.isMain ? nil : $0 }
     }
 
-    /// The setup this place runs in a workspace a move brings here, as the Move sheet shows it; `nil` for none.
+    /// The setup this place runs in a workspace a move brings here, as the Move sheet shows it; `nil` for none, and
+    /// for one the user chose to skip here.
     package var movedSetup: String? {
-        workspaceSettings().setup.flatMap { $0.isEmpty ? nil : $0 }
+        let settings = workspaceSettings()
+        guard !settings.isSkipped else { return nil }
+        return settings.setup.flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    /// Runs the setup of this place in the workspace a move brought here: the Move the user confirmed with `shown`
-    /// on its sheet is the Allow of those commands on this machine.
+    /// Runs the setup of this place in the workspace a move brought here, the agent already there.
     ///
-    /// - Returns: True when it ran and passed; false when it failed, or the setup is no longer what the sheet showed.
+    /// Move on the sheet that showed `shown` is the Allow of exactly that: only while the setup is all the commands
+    /// there are, read again now, with no new text waiting and no script of `.drakkar/workspace/` changed. Anything
+    /// more asks "Run this setup?" in the window, as a new workspace does.
+    ///
+    /// - Returns: True when it ran and passed; false when it failed, waits for the question, or the setup is no
+    ///   longer what the sheet showed.
     package func runMovedSetup(at path: URL, shown: String, agent: AgentKind) async -> Bool {
+        _ = await reloadWorkspaceSettings()
+        // Re-check after await: the settings were read again.
         let settings = workspaceSettings()
-        guard settings.setup == shown else { return false }
-        if let commands = settings.approvable, !settings.isApproved {
+        guard settings.setup == shown, !settings.isSkipped else { return false }
+        if let commands = settings.approvable, !settings.isApproved, Self.showsAll(settings) {
             updatePreferences { entry in
-                entry.skippedCommands.removeAll { $0 == commands }
                 if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
             }
         }
         guard markSetupRunning(at: path) else { return false }
-        let run = await runSetup(in: path, agent: agent, agentRuns: false)
+        let run = await runSetup(in: path, agent: agent, agentRuns: true)
         return run?.result == .succeeded
+    }
+
+    /// True when the Move sheet's setup line is all `settings` would allow: no teardown, no full setup, no new text
+    /// waiting, no changed script.
+    private static func showsAll(_ settings: WorkspaceSettingsSnapshot) -> Bool {
+        (settings.teardown ?? "").isEmpty && (settings.fullSetup ?? "").isEmpty && !settings.waitsForNewText
+            && settings.changedScripts.isEmpty
     }
 
     /// The session an agent pane's conversation goes on with: only one with a transcript.
