@@ -73,14 +73,16 @@ if [ ! -f "$ARCHIVE" ]; then
   mv "$ARCHIVE.partial" "$ARCHIVE"
 fi
 
-# Assembled next to its final place and renamed: an interrupted build never passes for a finished one.
-rm -rf "$OUT.partial"
+# Assembled next to its final place and renamed: an interrupted build never passes for a finished one. The partial
+# folder is this run's own: builds of the host for two binaries at once, as a test run makes, each run this script.
+PARTIAL=$OUT.partial.$$
+trap 'rm -rf "$PARTIAL"' EXIT
 docker build \
   --build-arg TARGET="$ARCH-linux-$LIBC" \
   --build-arg STATIC="$STATIC" \
   --build-arg ZIG_BUILD_FLAGS="$ZIG_BUILD_FLAGS" \
   --build-arg RUN_CHECK="$([ "$ARCH" = "$NATIVE" ] && [ "$LIBC" = musl ] && echo 1 || echo 0)" \
-  --output type=local,dest="$OUT.partial" \
+  --output type=local,dest="$PARTIAL" \
   -f - "$CONTEXT" <<EOF
 ARG BUILDARCH
 FROM $ALPINE_IMAGE AS zig-arm64
@@ -137,6 +139,10 @@ RUN /zig/zig cc -target \$TARGET \$STATIC -O2 -I/out/include -o /check /check.c 
 FROM scratch
 COPY --from=build /out /
 EOF
-rm -rf "$OUT"
-mv "$OUT.partial" "$OUT"
+# The same library stays where it is: another build may have it mounted into its container right now, and would find
+# the folder empty while it is replaced.
+if ! diff -r "$PARTIAL" "$OUT" >/dev/null 2>&1; then
+  rm -rf "$OUT"
+  mv "$PARTIAL" "$OUT"
+fi
 echo "libghostty-vt $GHOSTTY_VT_COMMIT for $ARCH-linux-$LIBC: $OUT ($(wc -c <"$OUT/lib/libghostty-vt.a" | tr -d ' ') bytes)"
