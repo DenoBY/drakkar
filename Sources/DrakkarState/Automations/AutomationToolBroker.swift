@@ -14,9 +14,6 @@ import Foundation
 final class AutomationToolBroker {
     weak var app: AppStore?
 
-    /// The most of a run's result an answer holds.
-    private static let resultLimit = 50_000
-
     init(app: AppStore) {
         self.app = app
     }
@@ -36,13 +33,7 @@ final class AutomationToolBroker {
     }
 
     /// Why a call does nothing; the message goes to the agent.
-    private struct Refusal: Error {
-        let message: String
-
-        init(_ message: String) {
-            self.message = message
-        }
-    }
+    private typealias Refusal = AutomationToolRefusal
 
     /// Runs tool `tool` for the agent in pane `agentID`.
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
@@ -111,72 +102,22 @@ final class AutomationToolBroker {
 
     /// Finds an automation `caller` reaches by its folder, then its name; others might as well not be there.
     private func entry(_ reference: String?, for caller: Caller) throws(Refusal) -> AutomationEntry {
-        guard let reference, !reference.isEmpty else { throw Refusal("`automation` is required.") }
-        let entries = visible(to: caller)
-        let found =
-            entries.first { $0.slug == reference }
-            ?? entries.first { $0.displayName.caseInsensitiveCompare(reference) == .orderedSame }
-        guard let found else {
-            throw Refusal("No automation \(reference) here; automation_list shows the ones you can reach.")
-        }
-        return found
-    }
-
-    /// Returns the id of the automation of `entry`.
-    ///
-    /// A broken automation has none: it can't be run, nor its runs read.
-    private func automationID(of entry: AutomationEntry) throws(Refusal) -> UUID {
-        guard let id = entry.automation?.id else {
-            throw Refusal("\(entry.slug) can't run: \(entry.brokenReason ?? "its settings can't be read").")
-        }
-        return id
+        try AutomationToolAnswers.entry(reference, among: visible(to: caller))
     }
 
     // MARK: - Reading
 
     private func list(for caller: Caller) -> MCPToolResult {
-        let items = visible(to: caller).map { json(of: $0) }
+        let items = visible(to: caller).map(json(of:))
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: ["automations": .array(items)]))
     }
 
     /// An automation as the tools show it: its settings as its file has them, and how it stands.
     private func json(of entry: AutomationEntry) -> JSONValue {
-        var object: [String: JSONValue] = [
-            "automation": .string(entry.slug),
-            "name": .string(entry.displayName),
-            "folder": .string(entry.folder.path(percentEncoded: false)),
-            "ticked": .bool(entry.isEnabled),
-        ]
-        switch entry.status {
-        case .runnable: object["state"] = "ready"
-        case .waitsForAllow: object["state"] = "waits_for_allow"
-        case .broken(let reason):
-            object["state"] = "broken"
-            object["reason"] = .string(reason)
+        AutomationToolAnswers.json(of: entry) { [app] path in
+            let root = URL(filePath: path, directoryHint: .isDirectory)
+            return app?.knownProject(at: root)?.name ?? root.lastPathComponent
         }
-        if let lastRun = entry.lastRun { object["last_run"] = .string(Self.time(lastRun)) }
-        guard let automation = entry.automation,
-            let settings = try? JSONDecoder().decode(JSONValue.self, from: automation.encoded()).objectValue
-        else { return .object(object) }
-        for key in ["when", "run_first", "run_after", "secret_from", "show_in_inbox", "model", "tools"] {
-            if let value = settings[key] { object[key] = value }
-        }
-        // The file leaves out the default; the list names it.
-        object["tasks_at_once"] = .number(Double(automation.tasksAtOnce))
-        if let path = automation.projectPath {
-            object["project"] = .string(projectName(atPath: path))
-            object["project_folder"] = .string(path)
-        }
-        return .object(object)
-    }
-
-    private func projectName(atPath path: String) -> String {
-        let root = URL(filePath: path, directoryHint: .isDirectory)
-        return app?.knownProject(at: root)?.name ?? root.lastPathComponent
-    }
-
-    private static func time(_ date: Date) -> String {
-        date.formatted(Date.ISO8601FormatStyle(timeZone: .current))
     }
 
     private func guide(_ arguments: [String: JSONValue], for caller: Caller) -> MCPToolResult {
@@ -190,7 +131,7 @@ final class AutomationToolBroker {
 
     private func save(_ arguments: [String: JSONValue], for caller: Caller) async throws(Refusal) -> MCPToolResult {
         guard let automations = app?.automations else { throw Refusal(Self.gone) }
-        try refuseUnknownKeys(of: arguments, for: caller)
+        try AutomationToolAnswers.refuseUnknownKeys(of: arguments, inProject: caller.root != nil)
         let existing = arguments["automation"].map { $0.stringValue ?? "" }
         let shown = try existing.map { reference throws(Refusal) in try entry(reference, for: caller) }
         if let shown, shown.automation == nil {
@@ -198,10 +139,16 @@ final class AutomationToolBroker {
                 "\(shown.slug) can't be read: \(shown.brokenReason ?? "its settings are broken"). Ask the user."
             )
         }
-        let automation = try settings(from: arguments, replacing: shown?.automation, for: caller)
+        let automation = try AutomationToolAnswers.settings(
+            from: arguments,
+            replacing: shown?.automation,
+            projectPath: caller.root.map(AutomationToolAnswers.projectPath(of:)),
+            project: try arguments[AutomationMCPTools.projectKey].map { value throws(Refusal) in try projectValue(value)
+            }
+        )
         try checkReach(of: automation, given: arguments)
         if let problem = automations.nameProblem(automation.name, renaming: shown?.slug) { throw Refusal(problem) }
-        let files = try fileEdits(from: arguments)
+        let files = try AutomationToolAnswers.fileEdits(from: arguments)
         let author = AgentChangeAuthor(agent: caller.author, place: caller.place, savedAt: automations.currentMoment)
         let saved: AutomationEntry
         do throws(AutomationActionError) {
@@ -218,75 +165,14 @@ final class AutomationToolBroker {
         } catch {
             throw Refusal(error.description)
         }
-        return answer(saved, created: shown == nil)
-    }
-
-    private func refuseUnknownKeys(of arguments: [String: JSONValue], for caller: Caller) throws(Refusal) {
-        let isProjectGiven = arguments[AutomationMCPTools.projectKey] != nil
-        if isProjectGiven, caller.root != nil {
-            throw Refusal(
-                "An automation you, the agent, save stays in the project you work in: leave out `project`. "
-                    + "Other projects' automations are for Scratch."
-            )
-        }
-        let keys = AutomationMCPTools.saveKeys.union([AutomationMCPTools.projectKey])
-        if let unknown = arguments.keys.sorted().first(where: { !keys.contains($0) }) {
-            throw Refusal("`\(unknown)` isn't a field of automation_save.")
-        }
-    }
-
-    /// The settings the call asks for: those of `existing` with the fields it gives, checked as if read from the file.
-    private func settings(
-        from arguments: [String: JSONValue],
-        replacing existing: Automation?,
-        for caller: Caller
-    ) throws(Refusal) -> Automation {
-        var object: [String: JSONValue] = [:]
-        if let existing {
-            guard let data = try? existing.encoded(),
-                let read = try? JSONDecoder().decode(JSONValue.self, from: data).objectValue
-            else { throw Refusal(Self.gone) }
-            object = read
-        } else {
-            guard arguments["name"]?.stringValue?.isEmpty == false else {
-                throw Refusal("`name` is required for a new automation.")
-            }
-            guard arguments["prompt"]?.stringValue?.isEmpty == false else {
-                throw Refusal("`prompt` is required for a new automation.")
-            }
-            object["id"] = .string(UUID().uuidString.lowercased())
-            object["when"] = ["kind": "manual"]
-            if let root = caller.root { object["project"] = .string(Self.projectPath(of: root)) }
-        }
-        for key in Self.settingsKeys {
-            if let value = arguments[key] { object[key] = value }
-        }
-        try checkTools(arguments["tools"])
-        if let project = arguments[AutomationMCPTools.projectKey] {
-            object[AutomationMCPTools.projectKey] = try projectValue(project)
-        }
-        do {
-            return try Automation.parse(try JSONEncoder().encode(JSONValue.object(object)))
-        } catch let error as AutomationFileError {
-            throw Refusal(error.description)
-        } catch {
-            throw Refusal("The settings can't be read: \(error.localizedDescription)")
-        }
-    }
-
-    /// Refuses tools the call names that would turn nothing on, or `bash` together with a command of its own.
-    ///
-    /// Only these: the file's own reading lets an automation saved earlier keep running with what it names, and a
-    /// call that leaves `tools` out keeps them.
-    private func checkTools(_ value: JSONValue?) throws(Refusal) {
-        let names = value?.arrayValue?.compactMap(\.stringValue) ?? []
-        if let problem = AutomationToolName.problem(in: names) { throw Refusal(problem) }
+        let answer = AutomationToolAnswers.saved(saved, created: shown == nil, on: AutomationToolMachine.mac.name)
+        return MCPToolResult(text: AgentWorkspaceBroker.text(of: answer))
     }
 
     /// Refuses tools and a `secret_from` the call names of a folder bound to another project than the automation's.
     ///
-    /// Only these, as in ``checkTools(_:)``, unless the call moves it to another project: then all it takes. One saved
-    /// earlier stands with its reason in Settings.
+    /// Only these, as with the tools `AutomationToolAnswers.settings` checks, unless the call moves it to another
+    /// project: then all it takes. One saved earlier stands with its reason in Settings.
     private func checkReach(of automation: Automation, given arguments: [String: JSONValue]) throws(Refusal) {
         guard let snapshot = app?.connections.snapshot else { throw Refusal(Self.gone) }
         let isMoved = arguments[AutomationMCPTools.projectKey] != nil
@@ -301,202 +187,61 @@ final class AutomationToolBroker {
         )
     }
 
-    /// The fields of `automation_save` that go to `automation.json` as they are.
-    private static let settingsKeys: Set<String> = [
-        "name", "when", "missed_within_hours", "run_first", "run_after", "secret_from", "show_in_inbox", "model",
-        "tools", "tasks_at_once",
-    ]
-
     /// What `automation.json` holds for the project Scratch's agent names; null or nothing is no project.
     private func projectValue(_ value: JSONValue) throws(Refusal) -> JSONValue {
         guard let reference = value.stringValue, !reference.isEmpty else { return .null }
         guard let app else { throw Refusal(Self.gone) }
         switch app.listedProject(reference) {
-        case .success(let project): return .string(Self.projectPath(of: project.root))
+        case .success(let project): return .string(AutomationToolAnswers.projectPath(of: project.root))
         case .failure(let refusal): throw Refusal(refusal.message)
         }
     }
 
-    /// The folder of a project as an automation names it, with no `/` at its end.
-    private static func projectPath(of root: URL) -> String {
-        let path = root.path(percentEncoded: false)
-        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
-    }
-
-    /// The changes `files` and `delete_files` ask for, checked before anything is written.
-    private func fileEdits(from arguments: [String: JSONValue]) throws(Refusal) -> [AutomationFolderEdit] {
-        var edits: [AutomationFolderEdit] = []
-        for file in arguments["files"]?.arrayValue ?? [] {
-            guard let path = file["path"]?.stringValue, let text = file["text"]?.stringValue else {
-                throw Refusal("Each of `files` needs its `path` and `text`.")
-            }
-            try checkFile(path)
-            edits.append(.write(path: path, data: Data(text.utf8), executable: file["executable"]?.boolValue))
-        }
-        for path in arguments["delete_files"]?.arrayValue ?? [] {
-            guard let path = path.stringValue else { throw Refusal("`delete_files` is a list of paths.") }
-            try checkFile(path)
-            edits.append(.delete(path: path))
-        }
-        return edits
-    }
-
-    private func checkFile(_ path: String) throws(Refusal) {
-        if let problem = Automation.scriptProblem(path) { throw Refusal("\(path) \(problem).") }
-        if path == Automation.fileName {
-            throw Refusal("\(Automation.fileName) changes only through the fields of automation_save.")
-        }
-    }
-
-    private func answer(_ entry: AutomationEntry, created: Bool) -> MCPToolResult {
-        let where_ = "It is saved in \(entry.folder.path(percentEncoded: false)) on this Mac, not in your branch."
-        let note: String
-        switch entry.status {
-        case .waitsForAllow:
-            note =
-                "\(where_) It waits for the user's Allow and does not run until then: tell the user to click Allow in "
-                + "Settings › Automations, and call automation_run when they come back to you."
-        case .runnable:
-            note = "Nothing changed that needs the user's Allow. \(where_)"
-        case .broken(let reason):
-            note = "\(where_) It can't run: \(reason)"
-        }
-        let json: JSONValue = [
-            "automation": .string(entry.slug),
-            "name": .string(entry.displayName),
-            "created": .bool(created),
-            "waits_for_allow": .bool(entry.allowRequest != nil),
-            "note": .string(note),
-        ]
-        return MCPToolResult(text: AgentWorkspaceBroker.text(of: json))
-    }
-
-    // MARK: - Running
+    // MARK: - Running    // MARK: - Running
 
     private func run(_ arguments: [String: JSONValue], for caller: Caller) async throws(Refusal) -> MCPToolResult {
         guard let automations = app?.automations else { throw Refusal(Self.gone) }
         let entry = try entry(arguments["automation"]?.stringValue, for: caller)
-        let id = try automationID(of: entry)
-        guard automations.runningRuns(of: id).isEmpty else {
-            throw Refusal("\(entry.displayName) is running already; automation_result tells how it goes.")
-        }
+        let id = try AutomationToolAnswers.automationID(of: entry)
+        guard automations.runningRuns(of: id).isEmpty else { throw AutomationToolAnswers.runningAlready(entry) }
         do throws(AutomationActionError) {
             try await automations.runNow(id)
         } catch .waitsForAllow(let name) {
-            throw Refusal(
-                "\(name) waits for the user's Allow, and nothing of it runs until then: tell the user to click Allow "
-                    + "in Settings › Automations, and call again when they come back to you."
-            )
+            throw AutomationToolAnswers.waitsForAllow(name)
         } catch {
             throw Refusal(error.description)
         }
-        let json: JSONValue = [
-            "automation": .string(entry.slug),
-            "started": true,
-            "note": "Drakkar is starting it, which can take a moment; automation_result tells how it goes.",
-        ]
-        return MCPToolResult(text: AgentWorkspaceBroker.text(of: json))
+        return MCPToolResult(text: AgentWorkspaceBroker.text(of: AutomationToolAnswers.started(entry)))
     }
 
     private func result(_ arguments: [String: JSONValue], for caller: Caller) async throws(Refusal) -> MCPToolResult {
         guard let automations = app?.automations else { throw Refusal(Self.gone) }
         let entry = try entry(arguments["automation"]?.stringValue, for: caller)
-        let id = try automationID(of: entry)
+        let id = try AutomationToolAnswers.automationID(of: entry)
         let runs = await automations.runs(of: id)
-        var object: [String: JSONValue] = ["automation": .string(entry.slug), "runs": .number(Double(runs.count))]
-        if let asked = arguments["run"] {
-            guard let reference = asked.stringValue else { throw Refusal("`run` is a run's id from automation_runs.") }
-            guard let runID = UUID(uuidString: reference), let run = runs.first(where: { $0.id == runID }) else {
-                throw Refusal("Drakkar has no run \(reference) of \(entry.slug); automation_runs lists its runs.")
-            }
-            object["run"] = .object(await details(of: run, in: automations))
-            return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(object)))
+        var details: (key: String, fields: [String: JSONValue])?
+        if let (key, run) = try AutomationToolAnswers.resultRun(of: entry, asked: arguments["run"], runs: runs) {
+            let plan = (app?.inbox.items ?? []).filter { $0.runID == run.id }.flatMap(\.planPoints)
+            let result = await automations.result(of: run)
+            details = (key, AutomationToolAnswers.details(of: run, result: result, plan: plan))
         }
-        guard let run = runs.first else {
-            object["note"] = "It has no runs yet; one just asked for can take a moment to start."
-            return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(object)))
-        }
-        object["last_run"] = .object(await details(of: run, in: automations))
-        return MCPToolResult(text: AgentWorkspaceBroker.text(of: .object(object)))
+        let answer = AutomationToolAnswers.result(of: entry, count: runs.count, details: details)
+        return MCPToolResult(text: AgentWorkspaceBroker.text(of: answer))
     }
 
     private func runs(_ arguments: [String: JSONValue], for caller: Caller) async throws(Refusal) -> MCPToolResult {
         guard let automations = app?.automations else { throw Refusal(Self.gone) }
         let entry = try entry(arguments["automation"]?.stringValue, for: caller)
-        var limit = AutomationMCPTools.runsListed
-        if let asked = arguments["limit"] {
-            let most = AutomationMCPTools.mostRunsListed
-            guard let count = asked.intValue, (1...most).contains(count) else {
-                throw Refusal("`limit` is a whole number from 1 to \(most).")
-            }
-            limit = count
-        }
-        let id = try automationID(of: entry)
+        let limit = try AutomationToolAnswers.runsLimit(arguments["limit"])
+        let id = try AutomationToolAnswers.automationID(of: entry)
         let runs = await automations.runs(of: id).prefix(limit)
         var tasks: [UUID: Int] = [:]
         for item in app?.inbox.items ?? [] {
             if let run = item.runID { tasks[run, default: 0] += item.planPoints.count }
         }
-        let items = runs.map { run in
-            var fields = Self.outline(of: run)
-            fields["id"] = .string(run.id.uuidString.lowercased())
-            fields["task_count"] = .number(Double(tasks[run.id] ?? 0))
-            return JSONValue.object(fields)
-        }
-        let json: JSONValue = ["automation": .string(entry.slug), "runs": .array(items)]
-        return MCPToolResult(text: AgentWorkspaceBroker.text(of: json))
-    }
-
-    /// What `automation_runs` and `automation_result` both tell of `run`: how it stands, when, and why it failed.
-    private static func outline(of run: AutomationRun) -> [String: JSONValue] {
-        var fields: [String: JSONValue] = [
-            "status": .string(run.status.rawValue),
-            "started_at": .string(time(run.startedAt)),
-        ]
-        if let finished = run.finishedAt { fields["finished_at"] = .string(time(finished)) }
-        if let summary = run.summary { fields["summary"] = .string(summary) }
-        if let reason = run.reason { fields["reason"] = .string(reason) }
-        return fields
-    }
-
-    /// What `automation_result` tells of `run`, the last one or the one asked for alike.
-    private func details(of run: AutomationRun, in automations: AutomationsStore) async -> [String: JSONValue] {
-        var fields = Self.outline(of: run)
-        if !run.permissionDenials.isEmpty {
-            fields["tools_refused"] = .array(run.permissionDenials.map(JSONValue.string))
-        }
-        if let text = await automations.result(of: run) {
-            fields["result"] = .string(String(text.prefix(Self.resultLimit)))
-            if text.count > Self.resultLimit { fields["result_cut"] = true }
-        }
-        fields.merge(taskFields(of: run)) { _, new in new }
-        return fields
-    }
-
-    /// What `automation_result` tells of the tasks `run` reported; nothing when it has none.
-    private func taskFields(of run: AutomationRun) -> [String: JSONValue] {
-        let plan = (app?.inbox.items ?? []).filter { $0.runID == run.id }.flatMap(\.planPoints)
-        guard !plan.isEmpty else { return [:] }
-        let (tasks, isCut) = Self.tasksJSON(plan)
-        return isCut ? ["tasks": .array(tasks), "tasks_cut": true] : ["tasks": .array(tasks)]
-    }
-
-    /// The tasks of a run, as many as fit in ``resultLimit``.
-    private static func tasksJSON(_ plan: [InboxPlanPoint]) -> (points: [JSONValue], isCut: Bool) {
-        var points: [JSONValue] = []
-        var used = 0
-        for point in plan {
-            let fields: [(String, String?)] = [
-                ("title", point.title), ("group", point.group), ("severity", point.severity?.rawValue),
-                ("tag", point.tag), ("summary", point.summary), ("solution", point.solution),
-                ("detail", point.detail),
-            ]
-            let present = fields.compactMap { key, value in value.map { (key, $0) } }
-            used += present.reduce(0) { $0 + $1.1.count }
-            if used > resultLimit { return (points, true) }
-            points.append(.object(Dictionary(uniqueKeysWithValues: present.map { ($0.0, JSONValue.string($0.1)) })))
-        }
-        return (points, false)
+        return MCPToolResult(
+            text: AgentWorkspaceBroker.text(of: AutomationToolAnswers.runs(of: entry, runs, tasks: tasks))
+        )
     }
 
     // MARK: - Connections

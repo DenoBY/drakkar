@@ -4,6 +4,7 @@ import Foundation
 import Synchronization
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 @Suite("The MCP server of a run")
@@ -30,17 +31,15 @@ struct AutomationRunnerMCPTests {
         }
 
         var responder: MCPStdioResponder {
-            AutomationMCPServer(
+            AutomationRunServer(
                 runID: run.id,
-                folder: fixture.support,
-                catalog: fixture.catalog,
-                connections: fixture.connections,
-                appIsRunning: { [self] in fixture.isAppRunning },
-                wakeApp: { [self] in wakes.withLock { $0 += 1 } },
-                settings: { [self] in settings.withLock { $0 } },
-                projects: { ["Billing", "Site"] },
-                now: { [self] in fixture.clock.now },
-                serverVersion: "1.2.3"
+                parts: fixture.parts(),
+                machine: AutomationRunServer.Machine(
+                    projects: { ["Billing", "Site"] },
+                    canCreateWorkspaces: { [self] in settings.withLock { $0.agentsCanCreateWorkspaces } },
+                    wakeApp: { [self] in wakes.withLock { $0 += 1 } },
+                    serverVersion: "1.2.3"
+                )
             )
             .responder
         }
@@ -393,7 +392,7 @@ struct AutomationRunnerMCPTests {
     /// The app's check of a task's request, over the fixture's runs.
     private func checker(_ fixture: AutomationRunnerFixture) -> AutomationTaskChecker {
         AutomationTaskChecker(catalog: fixture.catalog) { [support = fixture.support] in
-            AutomationRunStore(folder: support).find($0)
+            AutomationRunStore(folder: support.url).find($0)
         }
     }
 
@@ -549,25 +548,19 @@ struct AutomationRunnerMCPTests {
         let fixture = try AutomationRunnerFixture()
         let entry = try await fixture.make()
         let id = try fixture.id(of: entry)
-        let support = fixture.support
-        let catalog = fixture.catalog
-        let connections = fixture.connections
+        let parts = fixture.parts()
         let runs = fixture.runs
         let session = UUID().uuidString
         fixture.agent.plan { _, events in
             events.yield(.started(sessionID: session))
             let run = try #require(runs.running().first { $0.automationID == id })
-            let responder = AutomationMCPServer(
-                runID: run.id,
-                folder: support,
-                catalog: catalog,
-                connections: connections,
-                appIsRunning: { false },
+            let machine = AutomationRunServer.Machine(
+                projects: { [] },
+                canCreateWorkspaces: { true },
                 wakeApp: {},
-                settings: { Settings() },
                 serverVersion: "1"
             )
-            .responder
+            let responder = AutomationRunServer(runID: run.id, parts: parts, machine: machine).responder
             let call: JSONValue = [
                 "jsonrpc": "2.0", "id": 1, "method": "tools/call",
                 "params": ["name": "inbox_report", "arguments": ["title": "Found it"]],
@@ -597,25 +590,5 @@ struct AutomationRunnerMCPTests {
         #expect(item.reasonRows.first?.text == "Agent wasn't allowed to use logs.search")
         #expect(try fixture.records(of: entry).first?.summary == "report in Inbox")
         #expect(fixture.banners.banners.first?.notice == item.id)
-    }
-
-    @Test("Messages travel as lines over pipes, and the server ends when the agent closes them")
-    func stdioLines() async throws {
-        let server = try await Server(fixture: try AutomationRunnerFixture())
-        let input = Pipe()
-        let output = Pipe()
-        let responder = server.responder
-        let serving = Task {
-            await responder.serve(input: input.fileHandleForReading, output: output.fileHandleForWriting)
-        }
-        let list: JSONValue = ["jsonrpc": "2.0", "id": 7, "method": "tools/list"]
-        try input.fileHandleForWriting.write(contentsOf: try JSONEncoder().encode(list) + Data([0x0A]))
-        try input.fileHandleForWriting.close()
-        await serving.value
-        try output.fileHandleForWriting.close()
-        let printed = try output.fileHandleForReading.readToEnd() ?? Data()
-        let answer = try JSONDecoder().decode(JSONValue.self, from: printed)
-        #expect(answer["id"]?.intValue == 7)
-        #expect(answer["result"]?["tools"]?.arrayValue?.count == 2)
     }
 }

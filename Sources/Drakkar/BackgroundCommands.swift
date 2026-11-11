@@ -37,21 +37,24 @@ enum BackgroundCommands {
         case .scheduleRun:
             return await scheduleRun(folder, connections, processes, environment)
         case .mcpRun(let runID):
-            let server = AutomationMCPServer(
-                runID: runID,
+            let settings: @Sendable () async -> Settings = { await FileSettingsStore(folder: folder).load() }
+            let parts = MacAutomationParts.make(
                 folder: folder,
-                catalog: FileAutomationCatalog(folder: folder, watcher: SystemFileWatcher(folders: FSEventsWatcher())),
                 connections: connections,
-                appIsRunning: { InstanceLock.isHeld(folder) },
-                wakeApp: { await wakeApp(processes, environment) },
-                settings: { await FileSettingsStore(folder: folder).load() },
+                trash: FileFlowStore.systemTrash,
+                banners: { _ in },
+                settings: settings
+            )
+            let machine = AutomationRunServer.Machine(
                 projects: {
                     let state = try? await FileAppStateStore(folder: folder).load()
                     return (state ?? nil)?.projects.map(\.name) ?? []
                 },
+                canCreateWorkspaces: { await settings().agentsCanCreateWorkspaces },
+                wakeApp: { await wakeApp(processes, environment) },
                 serverVersion: version
             )
-            await server.responder.serve(input: .standardInput, output: .standardOutput)
+            await DarwinStandardIO.serve(AutomationRunServer(runID: runID, parts: parts, machine: machine).responder)
             return 0
         case .mcpLaunch(let connection):
             return await launch(connection, connections, environment)
@@ -64,8 +67,9 @@ enum BackgroundCommands {
             )
             if let exec { return await runForScript(ssh, connection: connection, command: exec) }
             // Automations run Claude Code only.
-            await ssh.responder(connection: connection, serverVersion: version, agentIdleLimit: MCPConfig.toolIdleLimit)
-                .serve(input: .standardInput, output: .standardOutput)
+            await DarwinStandardIO.serve(
+                ssh.responder(connection: connection, serverVersion: version, agentIdleLimit: MCPConfig.toolIdleLimit)
+            )
             return 0
         }
     }
@@ -152,7 +156,7 @@ enum BackgroundCommands {
             // A click that comes here while this copy lives: the app shows the item.
             for await activation in notifier.activations {
                 guard let notice = activation.notice else { continue }
-                _ = try? AutomationRequestFolder(folder: folder).submit(.showItem(notice), now: Date())
+                _ = try? AutomationRequestFolder(folder: folder.url).submit(.showItem(notice), now: Date())
                 await wakeApp(processes, environment, inBackground: false)
             }
         }

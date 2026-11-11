@@ -216,3 +216,28 @@ package enum AutomationStoreError: Error, Sendable, Hashable, Codable, CustomStr
         }
     }
 }
+
+extension AutomationEntry {
+    /// What the yellow block shows, `nil` when nothing waits.
+    package var allowRequest: AutomationAllowRequest? {
+        if case .waitsForAllow(let request) = status { return request }
+        return nil
+    }
+
+    /// True when the version on disk is the one allowed.
+    package var isRunnable: Bool {
+        if case .runnable = status { return true }
+        return false
+    }
+
+    /// The reason a row stays as it is and Allow would not help, `nil` for one that can run or be allowed.
+    package var brokenReason: String? {
+        if case .broken(let reason) = status { return reason }
+        return nil
+    }
+
+    /// The name the row goes by.
+    package var displayName: String {
+        automation?.name ?? slug
+    }
+}

@@ -40,7 +40,7 @@ package struct SSHKnownHosts: Sendable {
     ///   - folder: Drakkar's Application Support folder.
     ///   - processes: Runs `ssh-keyscan` and `ssh-keygen`.
     package init(folder: AppSupportFolder, processes: any ProcessRunner) {
-        file = AutomationPlaces(folder: folder).ssh.appending(path: "known_hosts", directoryHint: .notDirectory)
+        file = MacAutomationFiles(folder: folder).ssh.appending(path: "known_hosts", directoryHint: .notDirectory)
         self.processes = processes
     }
 
@@ -257,7 +257,7 @@ package struct SSHConnectionRunner: Sendable {
     /// The most of a command's output an agent gets back, its end.
     private static let outputLimit = 1 << 20
 
-    private let places: AutomationPlaces
+    private let places: MacAutomationFiles
     private let connections: ConnectionsConfig
     private let processes: any ProcessRunner
     private let knownHosts: SSHKnownHosts
@@ -276,7 +276,7 @@ package struct SSHConnectionRunner: Sendable {
         processes: any ProcessRunner,
         runLabel: String? = nil
     ) {
-        places = AutomationPlaces(folder: folder)
+        places = MacAutomationFiles(folder: folder)
         self.connections = connections
         self.processes = processes
         knownHosts = SSHKnownHosts(folder: folder, processes: processes)
@@ -284,7 +284,7 @@ package struct SSHConnectionRunner: Sendable {
     }
 
     /// The folder of the private keys of calls under way, and of what gives `ssh` their passphrases.
-    static func keysFolder(in places: AutomationPlaces) -> URL {
+    static func keysFolder(in places: MacAutomationFiles) -> URL {
         places.ssh.appending(path: "keys", directoryHint: .isDirectory)
     }
 

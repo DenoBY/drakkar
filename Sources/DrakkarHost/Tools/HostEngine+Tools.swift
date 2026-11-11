@@ -14,10 +14,11 @@ import DrakkarProtocol
 extension HostEngine {
     /// The tools the engine answers.
     static let engineToolNames = BacklogMCPTools.names.union(FlowMCPTools.names).union(workspaceToolNames)
+        .union(automationToolNames)
 
-    /// The tools the engine answers only for an agent's own call to `/mcp`: the Mac's window answers its agents' flow
-    /// and workspace tools itself.
-    static let agentOnlyToolNames = FlowMCPTools.names.union(workspaceToolNames)
+    /// The tools the engine answers only for an agent's own call to `/mcp`: the Mac's window answers its agents' flow,
+    /// workspace and automation tools itself.
+    static let agentOnlyToolNames = FlowMCPTools.names.union(workspaceToolNames).union(automationToolNames)
 
     /// Runs one of the engine's tools for the agent of the pane `params` names.
     ///
@@ -27,7 +28,7 @@ extension HostEngine {
     ///   - agent: The caller's agent as its call names it, which a flow change names when the engine has not seen the
     ///     pane's agent start or speak.
     /// - Returns: The answer; an unknown pane, one outside every project or a tool the engine does not answer gets an
-    ///   error the agent reads. A client gets no flow or workspace tool: the Mac's window answers its agents' own.
+    ///   error the agent reads. A client gets no flow, workspace or automation tool: the Mac's window answers its agents' own.
     func answerTool(_ params: AgentToolParams, origin: String? = nil, agent: AgentKind = .defaultAgent) async
         -> AgentToolAnswer
     {
@@ -44,6 +45,7 @@ extension HostEngine {
             return await answerFlowTool(params, at: place, agent: turns[params.agentID]?.kind ?? agent)
         }
         if Self.workspaceToolNames.contains(params.tool) { return await answerWorkspaceTool(params, at: place) }
+        if Self.automationToolNames.contains(params.tool) { return await answerAutomationTool(params, at: place) }
         return await answerBacklogTool(params, at: place, origin: origin)
     }
 
@@ -61,7 +63,7 @@ extension HostEngine {
     func tools(forAgent agentID: String) -> [MCPTool] {
         guard places.workspace(of: agentID) != nil else { return [] }
         return Self.workspaceToolDefinitions(agents: deleter.agents) + FlowMCPTools.definitions()
-            + BacklogMCPTools.definitions()
+            + BacklogMCPTools.definitions() + automationToolDefinitions()
     }
 
     /// The error of a call from a pane the engine does not know.

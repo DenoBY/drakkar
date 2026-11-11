@@ -67,6 +67,10 @@ package protocol AutomationConnectionSource: Sendable {
     /// - Throws: ``AutomationConnectionRefusal`` for the first connection that can't be used.
     func servers(of automation: Automation, run: UUID) async throws(AutomationConnectionRefusal) -> [AgentMCPServer]
 
+    /// The connections allowed for every automation that this one did not turn on as tools, plain secrets left out:
+    /// the run's agent is told their names, so it can say what it missed.
+    func turnedOff(for automation: Automation) async -> [String]
+
     /// The secrets of `secret_from` for a script, `nil` when the automation names none.
     ///
     /// - Throws: ``AutomationConnectionRefusal`` when the connection or its secrets can't be had.

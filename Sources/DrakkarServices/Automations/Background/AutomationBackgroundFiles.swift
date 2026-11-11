@@ -1,15 +1,11 @@
 import DrakkarModel
 import Foundation
 
-extension AutomationPlaces {
+extension MacAutomationFiles {
     /// The versions the app told of itself: the program's file has one writer, and it writes while the app is open
     /// without telling anybody.
     var appChangeNotices: AutomationStateFile<AutomationChangeNotices> {
         AutomationStateFile(url: folder.file("automation-app-change-notices.json"), empty: AutomationChangeNotices())
-    }
-
-    var mode: AutomationStateFile<AutomationModeContents> {
-        AutomationStateFile(url: folder.file("automation-mode.json"), empty: AutomationModeContents())
     }
 
     var changeNotices: AutomationStateFile<AutomationChangeNotices> {
@@ -21,61 +17,9 @@ extension AutomationPlaces {
         folder.file("automations-background.lock")
     }
 
-    /// The mark that the failures a good run had already made stale went to Archive once, for every automation.
-    var staleFailuresSwept: URL {
-        folder.file("inbox-stale-failures-swept")
-    }
-
-    /// `automation-requests/`, where anything with a shell can write.
-    var requests: URL {
-        folder.url.appending(path: "automation-requests", directoryHint: .isDirectory)
-    }
-
-    /// `automation-runs/<automation>/<run>/`.
-    var runs: URL {
-        folder.url.appending(path: "automation-runs", directoryHint: .isDirectory)
-    }
-
-    /// `inbox/<item>.json`.
-    var inbox: URL {
-        folder.url.appending(path: "inbox", directoryHint: .isDirectory)
-    }
-
-    /// What a run needs only while it lives, outside every automation's folder: it can hold secrets.
-    var runFiles: URL {
-        folder.url.appending(path: "automation-run-files", directoryHint: .isDirectory)
-    }
-
-    /// The files of one run in ``runFiles``.
-    func runFiles(of run: UUID) -> URL {
-        runFiles.appending(path: run.uuidString.lowercased(), directoryHint: .isDirectory)
-    }
-
     /// Where SSH connections keep their host keys and, for the length of one call, their private key.
     var ssh: URL {
         folder.url.appending(path: "ssh", directoryHint: .isDirectory)
-    }
-}
-
-/// The mode file: the app writes it, the background program reads it afresh at every use.
-package struct AutomationModeStore: Sendable {
-    private let file: AutomationStateFile<AutomationModeContents>
-
-    /// Takes the file in `folder`.
-    package init(folder: AppSupportFolder) {
-        file = AutomationPlaces(folder: folder).mode
-    }
-
-    /// The mode; a missing or unreadable file gives the default.
-    package func read() -> AutomationRunMode {
-        file.read().mode
-    }
-
-    /// Saves the mode the user chose.
-    ///
-    /// - Throws: `PersistenceError.writeFailed`.
-    package func write(_ mode: AutomationRunMode) throws(PersistenceError) {
-        try file.update { $0.mode = mode }
     }
 }
 
@@ -89,7 +33,7 @@ package struct AutomationChangeLog: Sendable {
 
     /// Takes the files in `folder`.
     package init(folder: AppSupportFolder) {
-        let places = AutomationPlaces(folder: folder)
+        let places = MacAutomationFiles(folder: folder)
         program = places.changeNotices
         app = places.appChangeNotices
     }
@@ -134,7 +78,7 @@ package final class AutomationBackgroundLock: Sendable {
     /// - Returns: The lock, held while it lives; `nil` when another copy holds it.
     /// - Throws: `InstanceError.lockFailed` when the file cannot be opened.
     package static func claim(_ folder: AppSupportFolder) throws(InstanceError) -> AutomationBackgroundLock? {
-        let path = AutomationPlaces(folder: folder).backgroundLock.path(percentEncoded: false)
+        let path = MacAutomationFiles(folder: folder).backgroundLock.path(percentEncoded: false)
         do {
             try FileManager.default.createDirectory(at: folder.url, withIntermediateDirectories: true)
         } catch {
@@ -157,7 +101,7 @@ package final class AutomationBackgroundLock: Sendable {
     ///
     /// A copy that starts in the very moment of this read leaves at once, and the next wake starts another.
     package static func isHeld(_ folder: AppSupportFolder) -> Bool {
-        let path = AutomationPlaces(folder: folder).backgroundLock.path(percentEncoded: false)
+        let path = MacAutomationFiles(folder: folder).backgroundLock.path(percentEncoded: false)
         let descriptor = open(path, O_RDONLY | O_CLOEXEC)
         guard descriptor >= 0 else { return false }
         defer { close(descriptor) }

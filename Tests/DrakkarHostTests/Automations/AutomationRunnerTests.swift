@@ -58,6 +58,10 @@ private struct NoConnections: AutomationConnectionSource {
     func servers(of automation: Automation, run: UUID) async throws(AutomationConnectionRefusal) -> [AgentMCPServer] {
         []
     }
+    func turnedOff(for automation: Automation) async -> [String] {
+        []
+    }
+
     func scriptSecrets(of automation: Automation) async throws(AutomationConnectionRefusal) -> AutomationScriptSecrets?
     {
         nil
@@ -479,5 +483,86 @@ struct HostAutomationRunnerTests {
         #expect(await automations.sessionInUse(run: run.id, session: "session") == nil)
         #expect(await automations.running() == nil)
         #expect(await automations.pendingRequests() == nil)
+    }
+
+    /// Calls Drakkar's tool `tool` as the agent of the pane `agent` does on its machine, through `/mcp`.
+    private static func tool(
+        _ tool: String,
+        _ arguments: JSONValue = [:],
+        agent: String = "pane",
+        on host: InProcessHost
+    ) async throws -> (text: String, isError: Bool) {
+        let message: JSONValue = [
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": ["name": .string(tool), "arguments": arguments],
+        ]
+        let body = Array(try JSONEncoder().encode(message))
+        let answer = await host.engine.receiveHook(HookRequest(route: .mcp, agent: .claude, agentID: agent, body: body))
+        let json = try JSONDecoder().decode(JSONValue.self, from: Data(answer.body))
+        let result = try #require(json["result"])
+        return (result["content"]?.arrayValue?.first?["text"]?.stringValue ?? "", result["isError"] == true)
+    }
+
+    @Test("a server's agent reaches its project's automations through /mcp; what it saves waits for Allow")
+    func agentTools() async throws {
+        let fixture = try Fixture()
+        let project = try fixture.temp.folder("project")
+        let path = AutomationToolAnswers.projectPath(of: project)
+        let mine = try await fixture.make("Morning logs") { $0.projectPath = path }
+        _ = try await fixture.make("Other logs") { $0.projectPath = "/elsewhere" }
+        let host = InProcessHost(automations: fixture.parts)
+        let client = try await connect(to: host)
+        let place = AgentWorkspace(project: path, folder: path, projectName: "Site")
+        _ = try await client.call(.agentPlace, AgentPlacement(agentID: "pane", workspace: place))
+        await client.disconnect()
+
+        let list = try await Self.tool(AutomationMCPTools.automationList, on: host)
+        #expect(list.text.contains(#""name":"Morning logs""#) && list.text.contains(#""project":"Site""#))
+        #expect(!list.text.contains("Other logs"), "\(list.text)")
+
+        let saved = try await Self.tool(
+            AutomationMCPTools.automationSave,
+            ["name": "Nightly", "prompt": "Check the build."],
+            on: host
+        )
+        #expect(!saved.isError, "\(saved.text)")
+        #expect(saved.text.contains(#""waits_for_allow":true"#) && saved.text.contains("on this server"))
+        let proposed = try #require(await fixture.parts.store().list().first { $0.displayName == "Nightly" })
+        #expect(proposed.automation?.projectPath == path && proposed.allowRequest != nil)
+
+        let waiting = try await Self.tool(AutomationMCPTools.automationRun, ["automation": "Nightly"], on: host)
+        #expect(waiting.isError && waiting.text.hasPrefix("Nightly waits for the user's Allow"))
+        let started = try await Self.tool(AutomationMCPTools.automationRun, ["automation": "Morning logs"], on: host)
+        #expect(!started.isError && started.text.contains(#""started":true"#), "\(started.text)")
+        let requests = AutomationRequestFolder(places: fixture.places, log: SilentLog()).pending()
+        #expect(requests.map(\.action) == [.runNow(automationID: mine.id)])
+        let result = try await Self.tool(AutomationMCPTools.automationResult, ["automation": "Morning logs"], on: host)
+        #expect(result.text.contains("It has no runs yet"), "\(result.text)")
+        let other = try await Self.tool(AutomationMCPTools.automationRun, ["automation": "Other logs"], on: host)
+        #expect(other.isError && other.text.hasPrefix("No automation Other logs here"))
+
+        let connection = try await Self.tool(AutomationMCPTools.connectionSave, ["name": "logs"], on: host)
+        #expect(connection.isError && connection.text.hasPrefix("Not changed: you run on a server"))
+        let guide = try await Self.tool(AutomationMCPTools.automationGuide, on: host)
+        #expect(!guide.isError && guide.text == AutomationGuide.guide(inScratch: false, on: .server))
+        #expect(!guide.text.contains("this Mac") && guide.text.contains("on this server"))
+        let stranger = try await Self.tool(AutomationMCPTools.automationList, agent: "pane-nowhere", on: host)
+        #expect(stranger.isError)
+    }
+
+    @Test("a daemon's scheduler stays when nothing runs, acts on a request as it comes, and ends with its task")
+    func daemonScheduler() async throws {
+        let fixture = try Fixture()
+        let automation = try await fixture.make("Morning logs") { $0.showInInbox = .always }
+        let runner = fixture.runner()
+        // Nothing runs and nothing is asked when it starts: a background program would end at once; the request
+        // written after that is served only by a scheduler still there.
+        let serving = Task { await runner.serve(interval: .milliseconds(50), untilIdle: false) }
+        try AutomationRequestFolder(places: fixture.places, log: SilentLog())
+            .submit(.runNow(automationID: automation.id), now: fixture.clock.now)
+        #expect(await eventually { !fixture.inbox.all().isEmpty })
+        #expect(fixture.inbox.all().first?.automationID == automation.id)
+        serving.cancel()
+        #expect(await serving.value == 0)
     }
 }

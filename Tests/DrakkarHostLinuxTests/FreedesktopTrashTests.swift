@@ -23,8 +23,9 @@ struct FreedesktopTrashTests {
 
     @Test func itemOfTheHomeVolumeGoesToTheHomeTrashWithWhereItWas() throws {
         let item = try item("notes 1.txt", holding: "kept")
-        try trash.trash(item.path)
+        let place = try trash.trash(item.path)
         let files = home.appending(path: ".local/share/Trash/files")
+        #expect(place == files.appending(path: "notes 1.txt").path)
         #expect(!FileManager.default.fileExists(atPath: item.path))
         #expect(try String(contentsOf: files.appending(path: "notes 1.txt"), encoding: .utf8) == "kept")
         let info = try String(

@@ -1,128 +1,77 @@
-import DrakkarCore
 import DrakkarModel
-import Foundation
 
-/// Answers one stdio MCP server's messages on `MCPProtocol`, one message per line.
-package struct MCPStdioResponder: Sendable {
-    /// The names `tools/call` accepts.
-    var knownTools: Set<String>
-    var serverVersion: String
-    var tools: @Sendable () async -> [MCPTool]
-    var instructions: @Sendable () async -> String?
-    var call: @Sendable (String, [String: JSONValue]) async -> MCPToolResult
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
-    /// Returns the answer to one message, `nil` when it wants none.
-    package func reply(to message: Data) async -> Data? {
-        switch MCPProtocol.step(for: message, knownTools: knownTools) {
-        case .accepted:
-            return nil
-        case .reply(let body), .rejected(let body):
-            return body
-        case .initialize(let id, let version):
-            return MCPProtocol.initializeResponse(
-                id: id,
-                protocolVersion: version,
-                serverVersion: serverVersion,
-                instructions: await instructions()
-            )
-        case .listTools(let id):
-            return MCPProtocol.toolsResponse(id: id, tools: await tools())
-        case .callTool(let id, let name, let arguments):
-            return MCPProtocol.callResponse(id: id, result: await call(name, arguments))
-        }
-    }
-
-    /// Serves standard input and output until the agent closes them.
-    ///
-    /// - Parameters:
-    ///   - input: Where messages come from.
-    ///   - output: Where answers go.
-    package func serve(input: FileHandle, output: FileHandle) async {
-        let lineLimit = 16 * 1024 * 1024
-        var line = Data()
-        var isTooLong = false
-        do {
-            for try await byte in input.bytes {
-                guard byte == 0x0A else {
-                    if line.count < lineLimit { line.append(byte) } else { isTooLong = true }
-                    continue
-                }
-                if !isTooLong, !line.isEmpty, let answer = await reply(to: line) {
-                    try output.write(contentsOf: answer + Data([0x0A]))
-                }
-                line.removeAll(keepingCapacity: true)
-                isTooLong = false
-            }
-        } catch {
-            // The agent went away: there is nobody left to tell.
-        }
-    }
-}
-
-/// The MCP server of one run: `Drakkar mcp:run --run <id>`.
+/// The MCP server of one run, which its agent starts as a program of its machine's: `Drakkar mcp:run --run <id>` on a
+/// Mac, `drakkar-host mcp-run --run <id>` on a server.
 ///
-/// It writes Inbox items and requests atomically and holds nothing between calls: every call reads the run and
-/// the automation afresh.
-package struct AutomationMCPServer: Sendable {
+/// It writes Inbox items and requests atomically and holds nothing between calls: every call reads the run and the
+/// automation afresh.
+package struct AutomationRunServer: Sendable {
+    /// What only the machine knows, which its composition root fills in.
+    package struct Machine: Sendable {
+        /// The names in the machine's list of projects, read afresh.
+        package var projects: @Sendable () async -> [String]
+        /// Whether the user lets agents create workspaces, read afresh.
+        package var canCreateWorkspaces: @Sendable () async -> Bool
+        /// Starts the app in the background, where there is one to start.
+        package var wakeApp: @Sendable () async -> Void
+        /// Drakkar's version.
+        package var serverVersion: String
+
+        package init(
+            projects: @escaping @Sendable () async -> [String],
+            canCreateWorkspaces: @escaping @Sendable () async -> Bool,
+            wakeApp: @escaping @Sendable () async -> Void,
+            serverVersion: String
+        ) {
+            self.projects = projects
+            self.canCreateWorkspaces = canCreateWorkspaces
+            self.wakeApp = wakeApp
+            self.serverVersion = serverVersion
+        }
+    }
+
     private let runID: UUID
     private let catalog: any AutomationCatalog
-    private let connections: ConnectionsConfig
+    private let connections: any AutomationConnectionSource
     private let runs: AutomationRunStore
     private let inbox: InboxFolder
     private let requests: AutomationRequestFolder
     private let modes: AutomationModeStore
     private let appIsRunning: @Sendable () -> Bool
-    private let wakeApp: @Sendable () async -> Void
-    private let settings: @Sendable () async -> Settings
-    private let projects: @Sendable () async -> [String]
+    private let machine: Machine
     private let now: @Sendable () -> Date
-    private let serverVersion: String
 
     /// Creates the server of one run.
     ///
     /// - Parameters:
     ///   - runID: The run, from the command line.
-    ///   - folder: Drakkar's Application Support folder.
-    ///   - catalog: The automations.
-    ///   - connections: The connections, whose names go in the instructions.
-    ///   - appIsRunning: Whether the app holds the data folder.
-    ///   - wakeApp: Starts the app in the background.
-    ///   - settings: The settings on disk, read afresh.
-    ///   - projects: The names in Drakkar's list of projects, read afresh.
-    ///   - now: The current moment.
-    ///   - serverVersion: Drakkar's version.
-    package init(
-        runID: UUID,
-        folder: AppSupportFolder,
-        catalog: any AutomationCatalog,
-        connections: ConnectionsConfig,
-        appIsRunning: @escaping @Sendable () -> Bool,
-        wakeApp: @escaping @Sendable () async -> Void,
-        settings: @escaping @Sendable () async -> Settings,
-        projects: @escaping @Sendable () async -> [String] = { [] },
-        now: @escaping @Sendable () -> Date = { Date() },
-        serverVersion: String
-    ) {
+    ///   - parts: The machine's parts of automations, as its scheduler has them.
+    ///   - machine: What else only the machine knows.
+    package init(runID: UUID, parts: AutomationRunnerParts, machine: Machine) {
         self.runID = runID
-        self.catalog = catalog
-        self.connections = connections
-        runs = AutomationRunStore(folder: folder)
-        inbox = InboxFolder(folder: folder)
-        requests = AutomationRequestFolder(folder: folder)
-        modes = AutomationModeStore(folder: folder)
-        self.appIsRunning = appIsRunning
-        self.wakeApp = wakeApp
-        self.settings = settings
-        self.projects = projects
-        self.now = now
-        self.serverVersion = serverVersion
+        let places = parts.places
+        catalog = parts.store()
+        connections = parts.connections
+        runs = AutomationRunStore(places: places, log: parts.log)
+        inbox = InboxFolder(places: places)
+        requests = AutomationRequestFolder(places: places, log: parts.log)
+        modes = AutomationModeStore(places: places)
+        appIsRunning = parts.appIsRunning
+        self.machine = machine
+        now = parts.now
     }
 
     /// The responder that answers this server's messages.
     package var responder: MCPStdioResponder {
         MCPStdioResponder(
             knownTools: [AutomationInboxTools.report, AutomationInboxTools.ask, AutomationInboxTools.startTask],
-            serverVersion: serverVersion,
+            serverVersion: machine.serverVersion,
             tools: tools,
             instructions: instructions,
             call: call
@@ -160,7 +109,7 @@ package struct AutomationMCPServer: Sendable {
     private func tools() async -> [MCPTool] {
         let context = await allowedAutomation()
         let automation = context?.entry.automation
-        let names = automation?.projectPath == nil ? await projects() : nil
+        let names = automation?.projectPath == nil ? await machine.projects() : nil
         var tools = [Self.reportTool(names: names), Self.askTool]
         if context?.isAllowed == true, automation?.tools.contains(AutomationInboxTools.startTaskName) == true {
             tools.append(Self.startTaskTool(names: names))
@@ -171,21 +120,7 @@ package struct AutomationMCPServer: Sendable {
     /// Names the connections this automation has turned off, only the names, so the agent can say what it missed.
     private func instructions() async -> String? {
         guard let automation = await allowedAutomation()?.entry.automation else { return nil }
-        let snapshot = await connections.snapshot()
-        let turnedOn = Set(
-            automation.tools.compactMap { name -> String? in
-                guard case .mcp(let server, _)? = AgentHeadlessTool(name: name, folders: snapshot.folderNames) else {
-                    return nil
-                }
-                return server
-            }
-        )
-        let turnedOff = snapshot.entries.compactMap { entry -> String? in
-            guard let connection = entry.allowed, connection.kind != .secret, !turnedOn.contains(entry.name) else {
-                return nil
-            }
-            return entry.name
-        }
+        let turnedOff = await connections.turnedOff(for: automation)
         guard !turnedOff.isEmpty else { return nil }
         return "These connections are turned off for this automation, so you can't use them: "
             + turnedOff.joined(separator: ", ")
@@ -400,7 +335,7 @@ package struct AutomationMCPServer: Sendable {
 
     /// Records the result and, unless the automation shows nothing but failures, puts it in the Inbox.
     private func deliver(_ delivery: Delivery, run: AutomationRun, automation: Automation) -> MCPToolResult {
-        do throws(PersistenceError) {
+        do throws(AutomationStoreError) {
             try runs.markReported(run)
             try runs.writeResult("# \(delivery.title)\n\n\(delivery.body)\n", of: run)
             guard automation.showInInbox.showsResult(failed: false, agentReported: true) else {
@@ -434,25 +369,25 @@ package struct AutomationMCPServer: Sendable {
         guard let title = Self.text(arguments["title"]), let prompt = Self.text(arguments["prompt"]) else {
             return .error("title and prompt are required.")
         }
-        guard await settings().agentsCanCreateWorkspaces else {
+        guard await machine.canCreateWorkspaces() else {
             return .error("Agents can't create workspaces: it's turned off in Drakkar's settings.")
         }
         var project: String?
         if automation.projectPath == nil {
-            let names = await projects()
+            let names = await machine.projects()
             let asked = Self.text(arguments["project"])
-            project = names.first { $0.caseInsensitiveCompare(asked ?? "") == .orderedSame }
+            project = names.first { $0.equalsIgnoringCase(asked ?? "") }
             guard project != nil else {
                 return .error("project must be one of Drakkar's projects: \(names.joined(separator: ", ")).")
             }
         }
-        do throws(PersistenceError) {
+        do throws(AutomationStoreError) {
             let task = AutomationTaskRequest(runID: run.id, title: title, prompt: prompt, project: project)
             try requests.submit(.startTask(task), now: now())
         } catch {
             return .error("The task could not be asked for: \(error)")
         }
-        if !appIsRunning(), modes.read() != .whileOpen { await wakeApp() }
+        if !appIsRunning(), modes.read() != .whileOpen { await machine.wakeApp() }
         return MCPToolResult(text: "Drakkar starts this task in a workspace, or queues it while others run.")
     }
 
@@ -463,7 +398,7 @@ package struct AutomationMCPServer: Sendable {
     }()
 
     private static func text(_ value: JSONValue?) -> String? {
-        guard let text = value?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
+        guard let text = value?.stringValue?.trimming(.whitespacesAndNewlines), !text.isEmpty else {
             return nil
         }
         return text

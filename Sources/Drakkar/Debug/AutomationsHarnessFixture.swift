@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarHost
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
@@ -74,8 +75,8 @@ enum AutomationsHarnessFixture {
         for project in projects(in: folder) {
             try FileManager.default.createDirectory(at: project.root, withIntermediateDirectories: true)
         }
-        if state == "settings-automations-open" { try AutomationModeStore(folder: folder).write(.whileOpen) }
-        if state == "settings-automations-off" { try AutomationModeStore(folder: folder).write(.off) }
+        if state == "settings-automations-open" { try AutomationModeStore(folder: folder.url).write(.whileOpen) }
+        if state == "settings-automations-off" { try AutomationModeStore(folder: folder.url).write(.off) }
         guard state != "settings-automations-empty" else { return }
         if state != "settings-automations-no-connections" { try await writeConnections(services, state: state) }
         let store = services.store
@@ -377,7 +378,7 @@ enum AutomationsHarnessFixture {
     // MARK: - Runs
 
     private static func writeRuns(_ state: String, folder: AppSupportFolder) throws {
-        let runs = AutomationRunStore(folder: folder)
+        let runs = AutomationRunStore(folder: folder.url)
         let now = Date()
         func ago(_ hours: Double) -> Date { now.addingTimeInterval(-hours * 3600) }
         func record(
@@ -469,7 +470,7 @@ enum AutomationsHarnessFixture {
         """
 
     private static func writeTasks(folder: AppSupportFolder) throws {
-        let inbox = InboxFolder(folder: folder)
+        let inbox = InboxFolder(folder: folder.url)
         let tasks: [(String, InboxStartedTask.Status)] = [
             ("Fix the 500 on /invoices/export", .working),
             ("Retry the payment webhook after a 429", .needsYou),

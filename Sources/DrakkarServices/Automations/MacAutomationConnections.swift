@@ -61,6 +61,24 @@ package struct MacAutomationConnections: AutomationConnectionSource {
         }
     }
 
+    package func turnedOff(for automation: Automation) async -> [String] {
+        let snapshot = await connections.snapshot()
+        let turnedOn = Set(
+            automation.tools.compactMap { name -> String? in
+                guard case .mcp(let server, _)? = AgentHeadlessTool(name: name, folders: snapshot.folderNames) else {
+                    return nil
+                }
+                return server
+            }
+        )
+        return snapshot.entries.compactMap { entry -> String? in
+            guard let connection = entry.allowed, connection.kind != .secret, !turnedOn.contains(entry.name) else {
+                return nil
+            }
+            return entry.name
+        }
+    }
+
     package func scriptSecrets(of automation: Automation) async throws(AutomationConnectionRefusal)
         -> AutomationScriptSecrets?
     {
@@ -103,13 +121,14 @@ package struct MacAutomationConnections: AutomationConnectionSource {
     }
 
     package func removeLeftovers(olderThan moment: Date) {
-        let cleaner = AutomationStorageCleaner(
-            runs: AutomationRunStore(folder: folder),
-            inbox: InboxFolder(folder: folder)
-        )
-        cleaner.removeLeftovers(
-            in: SSHConnectionRunner.keysFolder(in: AutomationPlaces(folder: folder)),
-            olderThan: moment
-        )
+        // A call's private key lives as long as the call: whatever is older was left by a crash.
+        let keys = SSHConnectionRunner.keysFolder(in: MacAutomationFiles(folder: folder))
+        let manager = FileManager.default
+        for name in (try? manager.contentsOfDirectory(atPath: keys.path(percentEncoded: false))) ?? [] {
+            let item = keys.appending(path: name)
+            let date = try? manager.attributesOfItem(atPath: item.path(percentEncoded: false))[.modificationDate]
+            guard let date = date as? Date, date < moment else { continue }
+            try? manager.removeItem(at: item)
+        }
     }
 }
