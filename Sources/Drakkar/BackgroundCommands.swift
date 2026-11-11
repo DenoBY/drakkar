@@ -77,7 +77,6 @@ enum BackgroundCommands {
         _ environment: [String: String]
     ) async -> Int32 {
         let settings: @Sendable () async -> Settings = { await FileSettingsStore(folder: folder).load() }
-        let locator = LoginShellClaudeLocator(runner: processes)
         // The runs keep this Mac awake through the engine, as the user's setting says when the copy starts.
         let platform = DarwinPlatform(processes: processes, sleepHold: PowerAssertionHold())
         let engine = HostEngine(
@@ -91,30 +90,12 @@ enum BackgroundCommands {
             keepsFlows: false,
             keepAwake: await settings().keepAwakeWhileWorking
         )
-        let parts = AutomationRunnerParts(
-            folder: folder.url,
-            agents: [
-                .claude: ClaudeHeadlessRunner(runner: processes) { await locator.locate(configuredPath: $0) }
-            ],
-            sessions: AgentAdapters.sessionVariables,
-            connections: MacAutomationConnections(folder: folder, connections: connections, program: program),
-            processes: processes,
-            loading: AgentAdapters.flowLoadCommands,
-            hashing: platform.sha256,
-            watcher: SystemFileWatcher(folders: FSEventsWatcher()),
+        let parts = MacAutomationParts.make(
+            folder: folder,
+            connections: connections,
             trash: FileFlowStore.systemTrash,
-            fold: { FlowSlug.folded($0) },
             banners: AutomationBackgroundProgram.banners(banners(folder, processes, environment), settings: settings),
-            leftBehind: MachineProcesses(table: DarwinProcessTable()),
-            allPIDs: { Set(DarwinProcessTable().allPIDs()) },
-            resolveEnvironment: AutomationBackgroundProgram.shellEnvironment(
-                runner: processes,
-                environment: environment
-            ),
-            appIsRunning: { InstanceLock.isHeld(folder) },
-            agentPrograms: { await settings().agentPaths },
-            program: program,
-            log: platform.log
+            settings: settings
         )
         let runner = AutomationRunner(parts: parts, news: engine.automationNews)
         let status = await AutomationBackgroundProgram.run(

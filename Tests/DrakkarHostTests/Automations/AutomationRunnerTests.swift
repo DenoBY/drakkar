@@ -313,4 +313,157 @@ struct HostAutomationRunnerTests {
         #expect(told == 2)
         await client.disconnect()
     }
+
+    /// A host whose trash is a folder of the fixture's, as a machine's.
+    private func trashing(_ fixture: Fixture) throws -> AutomationRunnerParts {
+        var parts = fixture.parts
+        let trash = try fixture.temp.folder("trash")
+        parts.trash = { file in
+            let kept = trash.appending(path: "\(UUID().uuidString)-\(file.lastPathComponent)")
+            try FileManager.default.moveItem(at: file, to: kept)
+            return kept
+        }
+        return parts
+    }
+
+    @Test("an Inbox item and a file of many frames go up and come back whole")
+    func pastTheFrame() async throws {
+        let fixture = try Fixture()
+        let host = InProcessHost(automations: fixture.parts)
+        let client = try await connect(to: host)
+        defer { Task { await client.disconnect() } }
+        let automations = HostAutomations(client: client)
+        let inbox = HostInbox(client: client)
+        // Under the 8 MiB a file of the Inbox or of a folder may have, many frames.
+        let big = String(repeating: "0123456789abcdef", count: 7 << 16)
+        #expect(big.utf8.count > 16 * Frame.maximumRPCBytes)
+
+        let entry = try await automations.create(
+            Automation(id: UUID(), name: "Large", schedule: .everyHour),
+            prompt: "Look at the logs."
+        )
+        try await automations.writeData(Data(big.utf8), path: "data/large.txt", in: entry.slug)
+        #expect(try await automations.read("data/large.txt", in: entry.slug) == Data(big.utf8))
+        let edited = try await automations.edit(
+            entry.slug,
+            shown: entry.hash,
+            edits: [.write(path: "notes.md", data: Data(big.utf8))]
+        )
+        #expect(edited.slug == entry.slug)
+        #expect(try await automations.read("notes.md", in: entry.slug) == Data(big.utf8))
+
+        let item = InboxItem(
+            id: UUID(),
+            automationID: UUID(),
+            automationName: "Large",
+            createdAt: Date(timeIntervalSince1970: 1_800_000_000),
+            title: "A long digest",
+            body: big,
+            kind: .digest
+        )
+        try await inbox.write(item)
+        #expect(await inbox.item(item.id) == item)
+        #expect(await inbox.all() == [item])
+        try await inbox.update(item.id) { $0.isSeen = true }
+        var seen = item
+        seen.isSeen = true
+        #expect(await inbox.item(item.id) == seen)
+    }
+
+    @Test("a deleted automation and Inbox item come back after the host starts again, and nothing else does")
+    func restoreAfterRestart() async throws {
+        let fixture = try Fixture()
+        let parts = try trashing(fixture)
+        let first = InProcessHost(automations: parts)
+        let before = try await connect(to: first)
+        let entry = try await HostAutomations(client: before).create(
+            Automation(id: UUID(), name: "Morning logs", schedule: .everyHour),
+            prompt: "Look at the logs."
+        )
+        let item = InboxItem(
+            id: UUID(),
+            automationID: UUID(),
+            automationName: "Morning logs",
+            createdAt: Date(timeIntervalSince1970: 1_800_000_000),
+            title: "Digest",
+            kind: .digest
+        )
+        try await HostInbox(client: before).write(item)
+        let deletion = try await HostAutomations(client: before).delete(entry.slug)
+        let trashed = try #require(try await HostInbox(client: before).trash(item.id))
+        await before.disconnect()
+
+        let again = InProcessHost(automations: parts)
+        let client = try await connect(to: again)
+        defer { Task { await client.disconnect() } }
+        let automations = HostAutomations(client: client)
+        let inbox = HostInbox(client: client)
+        // Only what the host trashed: not another item's path, nor a folder under another slug.
+        await #expect(throws: AutomationStoreError.self) { try await inbox.restore(UUID(), from: trashed) }
+        var elsewhere = deletion
+        elsewhere.slug = "elsewhere"
+        await #expect(throws: AutomationStoreError.self) { try await automations.restore(elsewhere) }
+
+        try await automations.restore(deletion)
+        #expect(await automations.list().map(\.slug) == [entry.slug])
+        try await inbox.restore(item.id, from: trashed)
+        #expect(await inbox.item(item.id) == item)
+        // Each comes back once.
+        await #expect(throws: AutomationStoreError.self) { try await inbox.restore(item.id, from: trashed) }
+        await #expect(throws: AutomationStoreError.self) { try await automations.restore(deletion) }
+    }
+
+    @Test("a client reads the requests, takes the window's, finds a run, follows its output, asks of its session")
+    func requestsAndRuns() async throws {
+        let fixture = try Fixture()
+        var parts = fixture.parts
+        let alive = Mutex(true)
+        parts.schedulerIsAlive = { alive.withLock { $0 } }
+        let host = InProcessHost(automations: parts)
+        let client = try await connect(to: host)
+        defer { Task { await client.disconnect() } }
+        let automations = HostAutomations(client: client)
+        let item = UUID()
+        let changes = automations.requestChanges()
+        let answer = try await automations.request(.answer(itemID: item, label: "Yes"))
+        let show = try await automations.request(.showItem(item))
+        // Both at the scheduler's same moment: their order is the files'.
+        #expect(Set(await automations.pendingRequests()?.map(\.id) ?? []) == [answer.id, show.id])
+        // The scheduler's are its own to take.
+        #expect(await automations.take(answer.id) == false)
+        #expect(await automations.take(show.id))
+        #expect(await automations.take(show.id) == false)
+        #expect(await automations.pendingRequests()?.map(\.id) == [answer.id])
+        var told = 0
+        for await _ in changes {
+            told += 1
+            if told == 2 { break }
+        }
+        #expect(told == 2)
+
+        let runs = AutomationRunStore(places: fixture.places, log: SilentLog())
+        let run = AutomationRun(
+            id: UUID(),
+            automationID: UUID(),
+            status: .running,
+            startedAt: Date(timeIntervalSince1970: 1_800_000_000),
+            sessionID: "session"
+        )
+        try runs.write(run)
+        try runs.createOutput(of: run)
+        runs.appendOutput(Data("first ".utf8), of: run)
+        #expect(await automations.find(run.id) == run)
+        #expect(await automations.find(UUID()) == nil)
+        #expect(await automations.sessionInUse(run: run.id, session: "session"))
+        alive.withLock { $0 = false }
+        #expect(await automations.sessionInUse(run: run.id, session: "session") == false)
+
+        var printed = Data()
+        for try await data in automations.followOutput(of: run) {
+            printed += data
+            if printed == Data("first ".utf8) { runs.appendOutput(Data("second".utf8), of: run) }
+            if printed.count >= 12 { break }
+        }
+        #expect(printed == Data("first second".utf8))
+    }
 }

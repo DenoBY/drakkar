@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
@@ -6,9 +7,14 @@ import Foundation
 package struct AutomationServices: Sendable {
     /// Drakkar's Application Support folder, where the background program's files are.
     package var folder: AppSupportFolder
+    /// The automations' folders, on this Mac's host.
     package var store: any AutomationStore
+    /// The runs and the scheduler's requests, on this Mac's host.
+    package var host: HostAutomations
+    /// The Inbox, on this Mac's host.
+    package var inbox: HostInbox
     package var connections: ConnectionsConfig
-    /// What the app asks of the background program.
+    /// Starts and wakes the background program, and keeps its launchd job.
     package var background: AutomationBackgroundControl
     /// The launchd job of the background program.
     package var launchAgent: AutomationLaunchAgent
@@ -22,14 +28,14 @@ package struct AutomationServices: Sendable {
     package var processes: any ProcessRunner
     /// The user's home folder, where the agent's own settings are.
     package var home: URL
-    /// Where a deleted Inbox item's file goes: the Finder's Trash, or a test's own folder.
-    package var trash: FlowTrash
     /// The current moment; tests set it.
     package var now: @Sendable () -> Date
 
     package init(
         folder: AppSupportFolder,
-        store: any AutomationStore,
+        host: HostAutomations,
+        inbox: HostInbox,
+        store: (any AutomationStore)? = nil,
         connections: ConnectionsConfig,
         background: AutomationBackgroundControl,
         launchAgent: AutomationLaunchAgent,
@@ -38,11 +44,12 @@ package struct AutomationServices: Sendable {
         client: MCPClient,
         processes: any ProcessRunner,
         home: URL,
-        trash: @escaping FlowTrash,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.folder = folder
-        self.store = store
+        self.host = host
+        self.inbox = inbox
+        self.store = store ?? host
         self.connections = connections
         self.background = background
         self.launchAgent = launchAgent
@@ -51,7 +58,6 @@ package struct AutomationServices: Sendable {
         self.client = client
         self.processes = processes
         self.home = home
-        self.trash = trash
         self.now = now
     }
 }

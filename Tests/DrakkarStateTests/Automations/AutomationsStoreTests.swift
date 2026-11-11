@@ -3,6 +3,7 @@ import DrakkarServices
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarState
 
 @Suite("The automations store", .serialized)
@@ -139,6 +140,18 @@ struct AutomationsStoreTests {
         #expect(fixture.control.calls.contains("bootout"))
     }
 
+    @Test("Off: the mode goes first, then Stop all, then the job goes")
+    func setOff() async throws {
+        let fixture = try AutomationsFixture(ownsJob: true)
+        await fixture.app.start(launchDirectory: nil)
+        let entry = try await fixture.create()
+        try await fixture.automations.setEnabled(true, slug: entry.slug)
+        try await fixture.automations.setMode(.off)
+        #expect(AutomationModeStore(folder: fixture.support).read() == .off)
+        #expect(fixture.requests.pending().map(\.action) == [.stopAll])
+        #expect(fixture.control.calls.last == "bootout")
+    }
+
     @Test("A launch that is not the user's real one neither installs nor removes a job")
     func notOwnedJob() async throws {
         let fixture = try AutomationsFixture(ownsJob: false)
@@ -205,7 +218,7 @@ struct AutomationsStoreTests {
         fixture.automations.showHandled()
         #expect(fixture.automations.automationToShow == nil)
 
-        try fixture.automations.stopAll()
+        try await fixture.automations.stopAll()
         #expect(fixture.requests.pending().contains { $0.action == .stopAll })
 
         var finished = run

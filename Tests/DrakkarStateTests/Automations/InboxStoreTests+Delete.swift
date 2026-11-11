@@ -2,6 +2,7 @@ import DrakkarServices
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarState
 
 extension InboxStoreTests {

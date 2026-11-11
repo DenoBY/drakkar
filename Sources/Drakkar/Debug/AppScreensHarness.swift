@@ -100,8 +100,7 @@ final class AppScreensHarness {
                 state: state,
                 folder: folder,
                 home: homes.home,
-                runner: runner,
-                watcher: watcher
+                runner: runner
             )
             : nil
         self.connections = connections
@@ -109,7 +108,6 @@ final class AppScreensHarness {
             state.hasPrefix("settings-automations")
             ? AutomationsHarnessFixture.services(
                 folder: folder,
-                watcher: watcher,
                 trash: url.appending(path: "Trash", directoryHint: .isDirectory),
                 turnedOff: state == "settings-automations-login-items"
             ) : nil

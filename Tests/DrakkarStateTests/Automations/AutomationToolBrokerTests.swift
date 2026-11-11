@@ -4,6 +4,7 @@ import DrakkarServices
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarState
 
 /// The automation and connection tools for agents of a project, of its workspace and of Scratch, on a real data folder.

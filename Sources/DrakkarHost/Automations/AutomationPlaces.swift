@@ -67,6 +67,11 @@ struct AutomationPlaces: Sendable {
         AutomationStateFile(url: file("automation-app-change-notices.json"), empty: AutomationChangeNotices())
     }
 
+    /// Where the trash holds what the host deleted, for an Undo after it starts again.
+    var trashed: AutomationStateFile<AutomationTrashedFiles> {
+        AutomationStateFile(url: file("automation-trashed.json"), empty: AutomationTrashedFiles())
+    }
+
     /// The mark that the failures a good run had already made stale went to Archive once, for every automation.
     var staleFailuresSwept: URL {
         file("inbox-stale-failures-swept")

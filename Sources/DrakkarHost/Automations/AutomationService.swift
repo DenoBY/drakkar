@@ -13,11 +13,18 @@ import Synchronization
 struct AutomationService: CallService {
     let parts: AutomationRunnerParts
     let store: FileAutomationStore
-    /// The folders this host moved to the trash, which only a restore may bring back.
-    let trashed = TrashedFiles()
+    /// What this host moved to the trash, which only a restore may bring back.
+    let trashed: TrashedFiles
+    /// Follows what a run prints.
+    let follower: any FileFollower
+    /// The follows under way, by the id their client gave.
+    let watches: Watches
 
-    init(parts: AutomationRunnerParts) {
+    init(parts: AutomationRunnerParts, trashed: TrashedFiles, follower: any FileFollower, watches: Watches) {
         self.parts = parts
+        self.trashed = trashed
+        self.follower = follower
+        self.watches = watches
         store = parts.store()
     }
 
@@ -62,33 +69,84 @@ struct AutomationService: CallService {
         case .writeData(let slug, let path, let data): try await store.writeData(data, path: path, in: slug)
         case .delete(let slug):
             let deletion = try await store.delete(slug)
-            trashed.keep(deletion.trashed, as: slug)
+            trashed.keep(deletion.trashed, as: "automations/\(slug)")
             return .value(deletion)
         case .restore(let deletion):
-            guard trashed.take(deletion.trashed, as: deletion.slug) else {
+            guard trashed.take(deletion.trashed, as: "automations/\(deletion.slug)") else {
                 throw .refused(reason: "The Trash no longer holds \(deletion.name).")
             }
             try await store.restore(deletion)
         case .runs(let id): return .streamed(runs.runs(of: id))
         case .running: return .value(runs.running())
+        case .find(let run): return .value(runs.find(run))
+        case .follow(let run, let id): return await follow(runs.outputFile(of: run), id: id)
+        case .stopFollowing(let id): await watches.stop(id)
         case .output(let run): return .streamed(runs.output(of: run))
         case .result(let run): return .streamed(runs.result(of: run))
         case .mode: return .value(AutomationModeStore(places: places).read())
         case .setMode(let mode): try AutomationModeStore(places: places).write(mode)
         case .request(let action):
             return .value(try AutomationRequestFolder(places: places, log: parts.log).submit(action, now: parts.now()))
+        case .requests: return .streamed(AutomationRequestFolder(places: places, log: parts.log).pending())
+        case .take(let id):
+            let requests = AutomationRequestFolder(places: places, log: parts.log)
+            // Only the window's: the scheduler takes its own.
+            guard let request = requests.pending().first(where: { $0.id == id && !$0.action.isForBackgroundProgram })
+            else { return .value(false) }
+            requests.remove(request)
+            return .value(true)
+        case .sessionInUse(let run, let session):
+            return .value(runs.holdsSession(run: run, session: session) && parts.schedulerIsAlive())
         }
         return .value(Empty())
     }
     // swiftlint:enable cyclomatic_complexity
 }
 
+extension AutomationService {
+    /// Sends what `file` holds and what is appended to it, an ``AutomationOutputPiece`` a line, until it goes or the
+    /// follow of `id` is stopped.
+    private func follow(_ file: URL, id: UUID) async -> CallReply {
+        // Known before the answer goes: a stop that comes before the stream starts still stops it.
+        await watches.expect(id)
+        let watches = watches
+        let appends = follower.appends(to: file, from: 0)
+        return .live { stream in
+            let task = Task {
+                var at: UInt64 = 0
+                do {
+                    for try await append in appends {
+                        guard case .appended(let data, _) = append else { continue }
+                        let line = try RPCCoding.encoder.encode(AutomationOutputPiece(at: at, data: data))
+                        try await stream.write(Array(line) + [UInt8(ascii: "\n")])
+                        at += UInt64(data.count)
+                    }
+                } catch {
+                    // The connection ended, or the file can no longer be read: the stream ends either way.
+                }
+                stream.finish()
+            }
+            guard await watches.add(id, task) else {
+                task.cancel()
+                await task.value
+                return
+            }
+            await withTaskCancellationHandler {
+                await task.value
+            } onCancel: {
+                task.cancel()
+            }
+            await watches.remove(id, task)
+        }
+    }
+}
+
 /// The `inbox.*` group: the machine's Inbox, one file per item, changed under the folder's lock as the scheduler
 /// changes it.
 struct InboxService: CallService {
     let parts: AutomationRunnerParts
-    /// The items this host moved to the trash, which only a restore may bring back.
-    let trashed = TrashedFiles()
+    /// What this host moved to the trash, which only a restore may bring back.
+    let trashed: TrashedFiles
 
     var group: String { "inbox" }
 
@@ -102,7 +160,7 @@ struct InboxService: CallService {
         do throws(AutomationStoreError) {
             switch request {
             case .list: return .streamed(inbox.all())
-            case .get(let id): return .value(inbox.item(id))
+            case .get(let id): return .streamed(inbox.item(id))
             case .add(let item):
                 // A new item only: one there already carries what the scheduler or a client changed since.
                 guard inbox.item(item.id) == nil else {
@@ -112,18 +170,18 @@ struct InboxService: CallService {
             case .replace(let expected, let item):
                 // A file that changed meanwhile is not written again: the client changes what it holds now.
                 guard let current = inbox.item(item.id), current == expected else {
-                    return .value(InboxReplacement(replaced: false, current: inbox.item(item.id)))
+                    return .streamed(InboxReplacement(replaced: false, current: inbox.item(item.id)))
                 }
                 let written = try await inbox.update(item.id) { if $0 == expected { $0 = item } }
-                return .value(InboxReplacement(replaced: written == item, current: written))
+                return .streamed(InboxReplacement(replaced: written == item, current: written))
             case .delete(let id):
                 let file = try await inbox.trash(id, with: parts.trash)
-                if let file { trashed.keep(file, as: id.uuidString) }
-                return .value(InboxDeletion(trashed: file?.path(percentEncoded: false)))
+                if let file { trashed.keep(file, as: "inbox/\(id.uuidString)") }
+                return .value(InboxTrashedItem(trashed: file?.path(percentEncoded: false)))
             case .restore(let id, let path):
                 // The path is the client's word: only one this host gave for the item comes back.
                 let file = URL(filePath: path)
-                guard trashed.take(file, as: id.uuidString) else {
+                guard trashed.take(file, as: "inbox/\(id.uuidString)") else {
                     throw AutomationStoreError.refused(reason: "The Trash no longer holds the item.")
                 }
                 try await inbox.restore(id, from: file)
@@ -139,20 +197,56 @@ struct InboxService: CallService {
 /// The files a host moved to the machine's trash, by what they were, until a restore takes one back.
 ///
 /// A restore moves a file from where the trash holds it: a path a client names is taken only when the host gave it.
-/// What the host gave before it started again is not known, so its Undo is over.
+/// What it gave is kept in `automation-trashed.json` as well, so an Undo still works after the host starts again.
 final class TrashedFiles: Sendable {
-    private let files = Mutex<[String: URL]>([:])
+    /// The most kept: an Undo is for what was deleted a moment ago.
+    static let limit = 200
 
-    /// Remembers where the trash holds what `key` named.
-    func keep(_ file: URL, as key: String) {
-        files.withLock { $0[key] = file }
+    private let file: AutomationStateFile<AutomationTrashedFiles>
+    private let log: any HostLog
+    /// Serializes the changes of the file: both groups keep theirs in it.
+    private let lock = Mutex<Void>(())
+
+    init(places: AutomationPlaces, log: any HostLog) {
+        file = places.trashed
+        self.log = log
     }
 
-    /// Forgets `file` of `key` and says whether it was the one kept.
-    func take(_ file: URL, as key: String) -> Bool {
-        files.withLock { files in
-            guard files[key]?.standardizedFileURL == file.standardizedFileURL else { return false }
-            files[key] = nil
+    /// Remembers where the trash holds what `key` named.
+    func keep(_ trashed: URL, as key: String) {
+        let path = Self.path(of: trashed)
+        lock.withLock { _ in
+            // A failed write only ends that Undo: the item is in the trash all the same.
+            try? file.update(log: log) { kept in
+                kept.files = kept.files.filter { FileManager.default.fileExists(atPath: $0.value) }
+                kept.files[key] = path
+                kept.order.removeAll { $0 == key || kept.files[$0] == nil }
+                kept.order.append(key)
+                while kept.order.count > Self.limit { kept.files[kept.order.removeFirst()] = nil }
+            }
+        }
+    }
+
+    /// The path of `url` without a trailing `/`: a folder's URL loses it on the way to the client and back.
+    private static func path(of url: URL) -> String {
+        var path = url.standardizedFileURL.path(percentEncoded: false)
+        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        return path
+    }
+
+    /// Forgets `trashed` of `key` and says whether it was the one kept.
+    func take(_ trashed: URL, as key: String) -> Bool {
+        let path = Self.path(of: trashed)
+        return lock.withLock { _ in
+            guard file.read(log: log).files[key] == path else { return false }
+            do throws(AutomationStoreError) {
+                try file.update(log: log) { kept in
+                    kept.files[key] = nil
+                    kept.order.removeAll { $0 == key }
+                }
+            } catch {
+                return false
+            }
             return true
         }
     }

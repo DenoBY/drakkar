@@ -351,8 +351,11 @@ package actor HostEngine {
         if let gitAccess { services.append(GitAccessService(access: gitAccess)) }
         if let connections { services.append(ConnectionService(store: connections)) }
         if let automations {
-            services.append(AutomationService(parts: automations))
-            services.append(InboxService(parts: automations))
+            let trashed = TrashedFiles(places: automations.places, log: automations.log)
+            services.append(
+                AutomationService(parts: automations, trashed: trashed, follower: platform.follower, watches: Watches())
+            )
+            services.append(InboxService(parts: automations, trashed: trashed))
         }
         if let languageServers {
             services.append(

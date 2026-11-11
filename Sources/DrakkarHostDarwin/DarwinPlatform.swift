@@ -47,7 +47,7 @@ package struct DarwinPlatform: HostPlatform {
     ) {
         self.shell = shell
         system = HostSystem(os: "macos", arch: Self.machine())
-        let log = DarwinLog(logger: Logger(subsystem: "dev.drakkar", category: "host"))
+        let log = Self.log
         self.log = log
         self.processes = processes
         self.watcher = watcher
@@ -92,6 +92,11 @@ package struct DarwinPlatform: HostPlatform {
         }
         return machine == "arm64" ? "aarch64" : machine ?? "unknown"
     }
+}
+
+extension DarwinPlatform {
+    /// The host's log in the system log, for a part of the app built before its platform too.
+    package static let log: any HostLog = DarwinLog(logger: Logger(subsystem: "dev.drakkar", category: "host"))
 }
 
 private struct DarwinLog: HostLog {

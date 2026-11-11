@@ -4,7 +4,10 @@ import DrakkarModel
 
 extension DarwinPlatform {
     /// Hashes with CryptoKit, which runs several times faster than the engine's own SHA-256 on the same files.
-    package var sha256: SHA256Source { { CryptoKitHasher() } }
+    package var sha256: SHA256Source { Self.sha256 }
+
+    /// The same, for a part of the app built before its platform.
+    package static var sha256: SHA256Source { { CryptoKitHasher() } }
 }
 
 /// ``SHA256Hashing`` on CryptoKit's `SHA256`.

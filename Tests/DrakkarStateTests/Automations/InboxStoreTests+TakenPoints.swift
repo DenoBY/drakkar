@@ -1,10 +1,10 @@
-import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import Foundation
 import Synchronization
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarState
 
 private typealias Taken = InboxPlanPoint.Taken
@@ -1199,7 +1199,8 @@ extension InboxStoreTests {
         agent.starts()
         await agent.inbox.followTakenPoints()
         await agent.inbox.writesEnded()
-        let file = try #require(agent.inbox.folder).url
+        let file = try #require(agent.inbox.supportFolder).url
+            .appending(path: "inbox", directoryHint: .isDirectory)
             .appending(path: "\(agent.report.uuidString.lowercased()).json", directoryHint: .notDirectory)
         let long = Date(timeIntervalSince1970: 1_000_000)
         try FileManager.default.setAttributes([.modificationDate: long], ofItemAtPath: file.path(percentEncoded: false))

@@ -1,5 +1,6 @@
 import DrakkarCore
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarUI
@@ -50,7 +51,7 @@ final class ConnectionsHarnessFixture {
     private static let oldFingerprint = "ED25519 SHA256:p9XcQe1LuN6yHs3TgB8vRa0ZmW5oKf2JiD7nYtC4xEg"
 
     /// Takes everything from the harness's folder and home.
-    init(state: String, folder: AppSupportFolder, home: URL, runner: any ProcessRunner, watcher: any FileWatcher) {
+    init(state: String, folder: AppSupportFolder, home: URL, runner: any ProcessRunner) {
         self.state = state
         self.home = home
         config = ConnectionsConfig(folder: folder, keychain: ThrowawayKeychain())
@@ -60,16 +61,16 @@ final class ConnectionsHarnessFixture {
             program: "/usr/bin/false",
             control: NoLaunchControl()
         )
+        let client = HarnessAutomations.client(
+            folder: folder,
+            trash: FileFlowStore.trash(into: home.appending(path: "Trash", directoryHint: .isDirectory))
+        )
         services = AutomationServices(
             folder: folder,
-            store: FileAutomationStore(
-                folder: folder,
-                watcher: watcher,
-                trash: FileFlowStore.trash(into: home.appending(path: "Trash", directoryHint: .isDirectory))
-            ),
+            host: HostAutomations(client: client),
+            inbox: HostInbox(client: client),
             connections: config,
             background: AutomationBackgroundControl(
-                folder: folder,
                 agent: agent,
                 ownsJob: false,
                 processes: runner,
@@ -80,8 +81,7 @@ final class ConnectionsHarnessFixture {
             usesStandardFolder: false,
             client: MCPClient(),
             processes: runner,
-            home: home,
-            trash: FileFlowStore.trash(into: home.appending(path: "Trash", directoryHint: .isDirectory))
+            home: home
         )
     }
 

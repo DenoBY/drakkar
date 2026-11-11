@@ -1,5 +1,6 @@
 import DrakkarCore
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Testing
@@ -44,6 +45,8 @@ private struct PageRig {
     let app: AppStore
     let ui: AutomationsPageUI
     let slug: String
+    /// The host of the automations, which lives as long as the rig: the services keep only its client.
+    let automationHost: LocalHost
 
     var state: AutomationsPageState { ui.state }
     var automations: AutomationsStore { app.automations }
@@ -58,16 +61,20 @@ private struct PageRig {
             control: NoLaunchControl()
         )
         var services = bench.store.services
+        let host = LocalHost.inProcess(
+            automations: .serving(
+                folder,
+                trash: FileFlowStore.trash(into: bench.base.appending(path: "Trash", directoryHint: .isDirectory))
+            )
+        )
+        try await host.client.connect(over: await host.connect())
+        automationHost = host
         services.automations = AutomationServices(
             folder: folder,
-            store: FileAutomationStore(
-                folder: folder,
-                watcher: services.fileWatcher,
-                trash: FileFlowStore.trash(into: bench.base.appending(path: "Trash", directoryHint: .isDirectory))
-            ),
+            host: HostAutomations(client: host.client),
+            inbox: HostInbox(client: host.client),
             connections: ConnectionsConfig(folder: folder, keychain: NoKeychain()),
             background: AutomationBackgroundControl(
-                folder: folder,
                 agent: agent,
                 ownsJob: false,
                 processes: SystemProcessRunner(),
@@ -78,8 +85,7 @@ private struct PageRig {
             usesStandardFolder: false,
             client: MCPClient(),
             processes: SystemProcessRunner(),
-            home: bench.base,
-            trash: FileFlowStore.trash(into: bench.base.appending(path: "Trash", directoryHint: .isDirectory))
+            home: bench.base
         )
         app = AppStore(services: services, thisMac: .inProcess())
         ui = AutomationsPageUI(

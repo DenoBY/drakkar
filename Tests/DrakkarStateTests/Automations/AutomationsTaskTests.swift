@@ -3,6 +3,7 @@ import DrakkarServices
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarState
 
 /// A project folder with a setup from the repository, not allowed yet.
