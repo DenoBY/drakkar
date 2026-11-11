@@ -1,0 +1,277 @@
+import DrakkarModel
+import DrakkarProtocol
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+// `merge_workspace` and `delete_workspace` of a server's agent: the engine's own Merge and Delete, told from what the
+// engine keeps (names, preferences, the branch as Settings say by default), with the checks an agent's Merge and Delete
+// go by, and the answers in the words of the Mac's window (`AgentMerge`, `AgentDelete`). A workspace of several
+// repositories is refused: only the Mac merges and deletes it.
+extension HostEngine {
+    /// Why the engine leaves a workspace of several repositories to the Mac: `merged` for a merge, else a Delete.
+    static func groupRefusal(of name: String, merging: Bool) -> String {
+        "\(name) holds several projects; Drakkar \(merging ? "merges" : "deletes") such a workspace only from the "
+            + "user's Mac. Ask the user to do it in Drakkar's Review."
+    }
+
+    /// The workspace `arguments` name, the caller's own when they name none, once the caller may `action` it: an agent
+    /// in a workspace its own and its child workspaces, the main checkout's agent any workspace of the project.
+    private static func target(
+        of arguments: [String: JSONValue],
+        from caller: ToolWorkspace,
+        in project: ToolProject,
+        to action: WorkspaceToolAction
+    ) -> Result<ToolWorkspace, WorkspaceRefusal> {
+        let name = arguments["workspace"]?.stringValue?.trimming(.whitespaces) ?? ""
+        let workspace: ToolWorkspace
+        if name.isEmpty {
+            guard !caller.isMain else { return .failure(WorkspaceRefusal(message: WorkspaceToolAction.requiredInMain)) }
+            workspace = caller
+        } else {
+            switch lookUp(name, in: project) {
+            case .success(let found): workspace = found
+            case .failure(let refusal): return .failure(refusal)
+            }
+        }
+        guard !workspace.isMain else { return .failure(WorkspaceRefusal(message: action.mainRefusal)) }
+        // A workspace's agent acts on itself and the children that merge into it.
+        guard caller.isMain || workspace.key == caller.key || project.parent(of: workspace).key == caller.key else {
+            return .failure(WorkspaceRefusal(message: action.notYours(from: caller.name)))
+        }
+        return .success(workspace)
+    }
+
+    /// The Delete of `workspace` as the engine tells it with no client: its name, the project's preferences.
+    private func deleteRequest(of workspace: ToolWorkspace, in project: ToolProject, caller: String) async
+        -> WorkspaceDeleteRequest?
+    {
+        guard let layout = project.layout else { return nil }
+        return WorkspaceDeleteRequest(
+            project: project.root,
+            layout: layout,
+            workspace: workspace.path,
+            caller: caller,
+            told: Self.told(name: workspace.name, preferences: await preferences.entry(for: project.root))
+        )
+    }
+
+    /// Why a workspace the engine cannot place in its project's layout stays.
+    private static func notLaidOut(_ project: ToolProject) -> String {
+        "Drakkar has not read the workspaces of \(project.name) since its host started. Try again in a moment."
+    }
+
+    // MARK: - Merge
+
+    /// `merge_workspace`: the engine's Merge of a workspace of one repository by merge commit, with Delete after it when
+    /// asked; where the Merge dialog would ask, it refuses.
+    func mergeWorkspace(
+        _ arguments: [String: JSONValue],
+        from caller: ToolWorkspace,
+        in project: ToolProject,
+        at place: AgentWorkspace,
+        agentID: String
+    ) async -> AgentToolAnswer {
+        let workspace: ToolWorkspace
+        switch Self.target(of: arguments, from: caller, in: project, to: .merge) {
+        case .success(let found): workspace = found
+        case .failure(let refusal): return AgentToolAnswer(text: refusal.message, isError: true)
+        }
+        let title: String?
+        switch ChildMergeMessage.title(from: arguments["title"]) {
+        case .success(let read): title = read
+        case .failure(let problem): return AgentToolAnswer(text: problem.message, isError: true)
+        }
+        let deleteAfter = arguments["delete"]?.boolValue ?? false
+        let parent = project.parent(of: workspace)
+        var report = AgentMerge(
+            outcome: .refused(""),
+            workspace: workspace.name,
+            target: parent.branch ?? "",
+            folder: workspace.path
+        )
+        guard workspace.group == nil else {
+            report.outcome = .refused(Self.groupRefusal(of: workspace.name, merging: true))
+            return Self.answer(report)
+        }
+        // As the window's: an agent's copy or another worktree that is no workspace has nothing to merge.
+        guard workspace.entry?.kind.isWorkspace == true else {
+            report.outcome = .refused("\(workspace.name) is not a workspace: only workspaces merge.")
+            return Self.answer(report)
+        }
+        guard let delete = await deleteRequest(of: workspace, in: project, caller: agentID) else {
+            report.outcome = .refused(Self.notLaidOut(project))
+            return Self.answer(report)
+        }
+        // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
+        guard toolPlace(of: agentID) == place else {
+            return AgentToolAnswer(text: Self.unknownPane(agentID), isError: true)
+        }
+        let request = MergeRequest(
+            project: delete.project,
+            layout: delete.layout,
+            workspace: delete.workspace,
+            caller: agentID,
+            told: delete.told,
+            names: Dictionary(([project.main] + project.workspaces).map { ($0.key, $0.name) }) { first, _ in first },
+            parentName: parent.isMain ? nil : parent.name
+        )
+        let params = MergeParams(
+            request: request,
+            way: .mergeCommit,
+            title: title,
+            deleteAfter: deleteAfter,
+            delete: UUID()
+        )
+        let done = await merge(params, origin: "")
+        if let facts = done.facts { report.target = facts.into.branch }
+        Self.take(done, into: &report)
+        report.deletesByItself =
+            !deleteAfter && workspace.createdBy == .agent && report.outcome.isMerged && !report.deleted
+            && workspace.entry?.marker?.cameBackFromTrash != true
+        return Self.answer(report)
+    }
+
+    /// Words what the engine's Merge did as the window's answer does.
+    private static func take(_ done: MergeDone, into report: inout AgentMerge) {
+        switch done.outcome {
+        case .stopped(let stop):
+            report.outcome = .refused(stop.reason)
+        case .failed(let failure):
+            report.outcome = .refused(failure.reason)
+        case .syncedChanged:
+            report.outcome = .refused("\(report.workspace) changed while the merge started. Try again.")
+        case .notCarried(let reason):
+            report.outcome = .refused("Its synced files were not carried: \(reason)")
+        case .conflicted(let files, let withUncommitted, let markers, _):
+            report.outcome = .conflict(files, withUncommittedChanges: withUncommitted)
+            report.markers = markers.paths
+        case .merged(let went):
+            report.outcome = .merged(commits: done.facts?.commits.count ?? 0, files: done.facts?.fileCount ?? 0)
+            take(went, into: &report)
+        case .alreadyMerged(let went):
+            report.outcome = .alreadyMerged
+            take(went, into: &report)
+        }
+    }
+
+    /// Words what followed a merge that went in, or of a workspace merged already: its synced files, the stash, the
+    /// Delete after it.
+    private static func take(_ went: MergeWent, into report: inout AgentMerge) {
+        if let carry = went.carried?.carry, carry.direction == .toBase {
+            report.carried = carry.carried.count
+            report.notCarried = carry.conflicts
+            if !carry.conflicts.isEmpty { report.markers = went.markers.paths }
+        }
+        report.stash = went.stash
+        switch went.deferred {
+        case .deferred?: report.deletesAfterTurn = true
+        case .refused(let refusal)?: report.kept = refusal.reason
+        case nil: break
+        }
+        switch went.deleted?.outcome {
+        case .removed(let result, _)?:
+            if result.failedToRemove {
+                report.kept = Self.failedRemoval(result)
+            } else {
+                report.deleted = true
+            }
+        case .kept(let refusal)?: report.kept = refusal.reason
+        case nil: break
+        }
+    }
+
+    private static func answer(_ merge: AgentMerge) -> AgentToolAnswer {
+        let isError =
+            switch merge.outcome {
+            case .merged, .alreadyMerged: false
+            case .conflict, .refused, .unknown: true
+            }
+        return AgentToolAnswer(text: merge.answer(undo: EngineTrash.undoWindow), isError: isError)
+    }
+
+    // MARK: - Delete
+
+    /// `delete_workspace`: the engine's Delete of a workspace of one repository, as an agent asks for one: the caller's
+    /// own once its turn ends, any other now; where the Delete dialog would ask, it refuses.
+    func deleteWorkspace(
+        _ arguments: [String: JSONValue],
+        from caller: ToolWorkspace,
+        in project: ToolProject,
+        at place: AgentWorkspace,
+        agentID: String
+    ) async -> AgentToolAnswer {
+        let workspace: ToolWorkspace
+        switch Self.target(of: arguments, from: caller, in: project, to: .delete) {
+        case .success(let found): workspace = found
+        case .failure(let refusal): return AgentToolAnswer(text: refusal.message, isError: true)
+        }
+        var report = AgentDelete(outcome: .refused(""), workspace: workspace.name)
+        guard workspace.group == nil else {
+            report.outcome = .refused(Self.groupRefusal(of: workspace.name, merging: false))
+            return Self.answer(report)
+        }
+        guard workspace.entry?.kind.isWorkspace == true else {
+            report.outcome = .refused("\(workspace.name) is not a workspace: only workspaces are deleted here.")
+            return Self.answer(report)
+        }
+        guard let request = await deleteRequest(of: workspace, in: project, caller: agentID) else {
+            report.outcome = .refused(Self.notLaidOut(project))
+            return Self.answer(report)
+        }
+        // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
+        guard toolPlace(of: agentID) == place else {
+            return AgentToolAnswer(text: Self.unknownPane(agentID), isError: true)
+        }
+        // Deleting its own folder now would end the call: it goes once the caller's turn ends.
+        if workspace.key == caller.key {
+            switch await delete(request) {
+            case .deferred(let keptBranch):
+                report.outcome = .deletesAfterTurn
+                report.keptBranch = keptBranch
+            case .refused(let refusal):
+                report.outcome = .refused(refusal.reason)
+            }
+            return Self.answer(report)
+        }
+        Self.take(await deleteNow(WorkspaceDeleteParams(request: request, id: UUID()), origin: ""), into: &report)
+        return Self.answer(report)
+    }
+
+    /// Words what the engine's Delete of another workspace did as the window's answer does.
+    private static func take(_ done: DeleteDone, into report: inout AgentDelete) {
+        report.keptBranch = done.keptBranch
+        let label = { (process: StoppedProcess) in "\(process.name) (pid \(process.pid))" }
+        report.stopped = done.stopped.filter { !$0.stillRunning }.map(label)
+        report.stillRunning = done.stopped.filter(\.stillRunning).map(label)
+        let stoppedFirst =
+            report.stopped.isEmpty
+            ? "" : " What agents left running there was stopped first: " + report.stopped.joined(separator: ", ") + "."
+        switch done.outcome {
+        case .kept(let refusal):
+            report.outcome = .refused(refusal.reason + stoppedFirst)
+        case .removed(let result, _):
+            report.outcome = result.failedToRemove ? .refused(Self.failedRemoval(result) + stoppedFirst) : .deleted
+        }
+    }
+
+    /// Why a removal that stopped kept the workspace: the step that failed, in its own words.
+    private static func failedRemoval(_ result: RemovalResult) -> String {
+        for done in result.steps {
+            if case .failed(let reason) = done.outcome, !done.step.continuesOnFailure { return reason }
+        }
+        return "It changed while the Delete started. Try again."
+    }
+
+    private static func answer(_ deletion: AgentDelete) -> AgentToolAnswer {
+        let isError =
+            switch deletion.outcome {
+            case .deleted, .deletesAfterTurn: false
+            case .refused, .unknown: true
+            }
+        return AgentToolAnswer(text: deletion.answer(undo: EngineTrash.undoWindow), isError: isError)
+    }
+}

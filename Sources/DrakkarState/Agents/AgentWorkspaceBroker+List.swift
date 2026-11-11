@@ -39,7 +39,7 @@ extension AgentWorkspaceBroker {
     /// its setup's error and its agent's last status.
     func workspaceStatus(_ arguments: [String: JSONValue], for info: AgentInfo) async -> MCPToolResult {
         guard let name = arguments["workspace"]?.stringValue?.trimmingCharacters(in: .whitespaces), !name.isEmpty
-        else { return .error("`workspace` is required: a workspace's name as list_workspaces gives it.") }
+        else { return .error(WorkspaceToolAction.requiredName) }
         let project = info.project
         let workspace: WorkspaceModel
         switch lookUp(name, in: project) {
@@ -54,10 +54,15 @@ extension AgentWorkspaceBroker {
             return .error(Self.notFound(name, in: project))
         }
         var object = await facts(of: workspace, in: project, for: info)
-        let files = workspace.changedFiles == 1 ? "1 file" : "\(workspace.changedFiles) files"
-        object["diff"] = .string("\(files), +\(workspace.additions) -\(workspace.deletions)")
+        object["diff"] = .string(
+            WorkspaceToolFacts.diff(
+                files: workspace.changedFiles,
+                additions: workspace.additions,
+                deletions: workspace.deletions
+            )
+        )
         if case .failed(let failure) = project.setupStatus(at: workspace.path) {
-            object["setup_error"] = .string(Self.lastLines(of: failure.output))
+            object["setup_error"] = .string(WorkspaceToolFacts.lastLines(of: failure.output))
         }
         object["agent_status"] = .string(project.note(for: workspace))
         let detail = project.tabs(for: workspace).compactMap(\.statusPane).compactMap(\.activity).first
@@ -104,7 +109,9 @@ extension AgentWorkspaceBroker {
         if let task = workspace.task { object["task"] = .string(task) }
         if let full = Self.fullSetupState(of: workspace, in: project) { object["full_setup"] = .string(full) }
         if let ports = workspace.ports { object["ports"] = .string(ports.label) }
-        if let resetsAt = Self.limitReset(of: workspace, in: project) { object["resets_at"] = Self.time(resetsAt) }
+        if let resetsAt = Self.limitReset(of: workspace, in: project) {
+            object["resets_at"] = WorkspaceToolFacts.time(resetsAt)
+        }
         if !workspace.isMain, let ahead = workspace.commitsAhead { object["commits_ahead"] = .number(Double(ahead)) }
         if let uncommitted = workspace.isMain ? project.uncommittedCount : workspace.uncommittedCount {
             object["uncommitted_files"] = .number(Double(uncommitted))
@@ -116,7 +123,7 @@ extension AgentWorkspaceBroker {
         }
         // Last, after every fact the models gave at once: only a workspace an agent created has reports.
         if workspace.createdBy == .agent, let report = await app?.readReport(of: workspace, by: info.pane) {
-            object["result"] = Self.result(report)
+            object["result"] = WorkspaceToolFacts.result(report)
         }
         return object
     }
@@ -126,26 +133,8 @@ extension AgentWorkspaceBroker {
     private static func agentState(of workspace: WorkspaceModel, in project: ProjectStore) -> String {
         let panes = project.tabs(for: workspace).flatMap(\.orderedPanes).filter { $0.kind.isAgent }
         // An agent that exited with code 0 shows an idle dot, yet nothing runs.
-        guard panes.contains(where: { $0.exit == nil }) else { return "not running" }
-        switch AgentStatus.rollup(panes.map(\.displayStatus)) {
-        // Its turn is over, but its background subagents or the workspaces it created still work.
-        case .working, .waiting: return "working"
-        case .needsYou: return "waiting"
-        case .done: return "done"
-        case .limit: return "limit"
-        case .idle, .stopped: return "idle"
-        case .error: return "error"
-        case .exited, .notFound: return "not running"
-        }
-    }
-
-    /// `result`: the outcome of a workspace's last report, its text and when its usage limit starts over.
-    private static func result(_ report: WorkspaceReport) -> JSONValue {
-        var result: [String: JSONValue] = [
-            "outcome": .string(report.outcome.rawValue), "report": .string(report.text ?? ""),
-        ]
-        if let resetsAt = report.resetsAt { result["resets_at"] = time(resetsAt) }
-        return .object(result)
+        guard panes.contains(where: { $0.exit == nil }) else { return WorkspaceToolFacts.agentState(nil) }
+        return WorkspaceToolFacts.agentState(AgentStatus.rollup(panes.map(\.displayStatus)))
     }
 
     /// When the usage limit that the agent of the workspace's tabs is at starts over; `nil` unless its state is
@@ -154,11 +143,6 @@ extension AgentWorkspaceBroker {
         let panes = project.tabs(for: workspace).flatMap(\.orderedPanes).filter { $0.kind.isAgent }
         guard panes.contains(where: { $0.exit == nil }) else { return nil }
         return AgentStatus.rollup(panes.map(\.displayStatus)).limitResetsAt
-    }
-
-    /// `2026-11-07T20:20:00+01:00`: a time for the agent, in local time with its offset.
-    private static func time(_ date: Date) -> JSONValue {
-        .string(date.formatted(Date.ISO8601FormatStyle(timeZone: .current)))
     }
 
     /// `waiting_for_approval`, `running`, `failed`, `stopped` (by the user), `skipped`, `not_run` or `ok`.
@@ -183,10 +167,5 @@ extension AgentWorkspaceBroker {
         case .fullSetupStopped(let failure): return failure.isRunning ? "running" : "stopped"
         default: return nil
         }
-    }
-
-    /// The end of a setup's output, enough to see why it failed.
-    static func lastLines(of output: String) -> String {
-        output.split(separator: "\n", omittingEmptySubsequences: false).suffix(20).joined(separator: "\n")
     }
 }

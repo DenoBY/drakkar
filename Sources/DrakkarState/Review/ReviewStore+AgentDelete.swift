@@ -3,29 +3,6 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
-/// What `delete_workspace` did, for the agent's answer.
-struct AgentDelete: Equatable {
-    enum Outcome: Equatable {
-        case deleted
-        /// The caller's own workspace, which goes once the caller's turn ends.
-        case deletesAfterTurn
-        /// Nothing deleted, for this reason.
-        case refused(String)
-        /// The host did not say how the Delete went: it may have run.
-        case unknown
-    }
-
-    var outcome: Outcome
-    /// The workspace's name in Drakkar's tools, such as `login-form`.
-    var workspace: String
-    /// The branch that stays, as Settings say: `nil` when it goes with the workspace.
-    var keptBranch: String?
-    /// The programs agents left running there that Delete stopped first: `ugrep (pid 812)`.
-    var stopped: [String] = []
-    /// Those of them still running after Delete tried to stop them.
-    var stillRunning: [String] = []
-}
-
 extension ReviewStore {
     /// Deletes `workspace` for an agent's `delete_workspace` as Delete in Review does with its defaults:
     /// the folder to the trash with Undo, the branch as Settings say, every agent of its tabs retired.

@@ -51,6 +51,11 @@ extension HostEngine {
         let ran = await merger.run(params, agents: mergeAgents) { stops.isStopped(params.id) }
         mergeStops.end(params.id)
         deletes.removing.remove(key)
+        // A branch that went in now, not one merged already, moves the tasks worked on there, before a Delete after it
+        // sends them back to Todo.
+        if case .merged(let went) = ran.done.outcome, let into = ran.done.facts?.into {
+            await noteMergedInBacklog(of: request, into: into, commit: went.commit ?? went.tip)
+        }
         // What went in may make the target's other children merged too.
         if ran.mergedTip != nil { scheduleMergedChildren(of: request.project) }
         guard let after = ran.deleteAfter else { return ran.done }

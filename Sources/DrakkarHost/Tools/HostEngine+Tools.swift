@@ -13,27 +13,37 @@ import DrakkarProtocol
 // placed it (SEC-5).
 extension HostEngine {
     /// The tools the engine answers.
-    static let engineToolNames = BacklogMCPTools.names.union(FlowMCPTools.names)
+    static let engineToolNames = BacklogMCPTools.names.union(FlowMCPTools.names).union(workspaceToolNames)
+
+    /// The tools the engine answers only for an agent's own call to `/mcp`: the Mac's window answers its agents' flow
+    /// and workspace tools itself.
+    static let agentOnlyToolNames = FlowMCPTools.names.union(workspaceToolNames)
 
     /// Runs one of the engine's tools for the agent of the pane `params` names.
     ///
     /// - Parameters:
     ///   - params: The pane, the tool and its arguments.
     ///   - origin: The client that asks, `nil` for the agent's own call to `/mcp`.
-    ///   - agent: The caller's agent, which a flow change names.
+    ///   - agent: The caller's agent as its call names it, which a flow change names when the engine has not seen the
+    ///     pane's agent start or speak.
     /// - Returns: The answer; an unknown pane, one outside every project or a tool the engine does not answer gets an
-    ///   error the agent reads. A client gets no flow tool: the Mac's window answers its agents' flow tools itself.
+    ///   error the agent reads. A client gets no flow or workspace tool: the Mac's window answers its agents' own.
     func answerTool(_ params: AgentToolParams, origin: String? = nil, agent: AgentKind = .defaultAgent) async
         -> AgentToolAnswer
     {
         guard let place = toolPlace(of: params.agentID) else {
             return AgentToolAnswer(text: Self.unknownPane(params.agentID), isError: true)
         }
-        let flowTool = FlowMCPTools.names.contains(params.tool)
-        guard Self.engineToolNames.contains(params.tool), !(flowTool && origin != nil) else {
+        guard Self.engineToolNames.contains(params.tool),
+            origin == nil || !Self.agentOnlyToolNames.contains(params.tool)
+        else {
             return AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
         }
-        if flowTool { return await answerFlowTool(params, at: place, agent: agent) }
+        if FlowMCPTools.names.contains(params.tool) {
+            // The pane's agent as the engine saw it start or speak.
+            return await answerFlowTool(params, at: place, agent: turns[params.agentID]?.kind ?? agent)
+        }
+        if Self.workspaceToolNames.contains(params.tool) { return await answerWorkspaceTool(params, at: place) }
         return await answerBacklogTool(params, at: place, origin: origin)
     }
 
@@ -49,7 +59,9 @@ extension HostEngine {
     /// The tools the agent of the pane `agentID` gets from the engine: none for a pane it does not know or one outside
     /// every project.
     func tools(forAgent agentID: String) -> [MCPTool] {
-        places.workspace(of: agentID) == nil ? [] : FlowMCPTools.definitions() + BacklogMCPTools.definitions()
+        guard places.workspace(of: agentID) != nil else { return [] }
+        return Self.workspaceToolDefinitions(agents: deleter.agents) + FlowMCPTools.definitions()
+            + BacklogMCPTools.definitions()
     }
 
     /// The error of a call from a pane the engine does not know.
@@ -72,11 +84,13 @@ extension HostEngine {
         case .rejected(let body):
             return HookAnswer(status: 400, body: [UInt8](body), contentType: "application/json")
         case .initialize(let id, let version):
+            var instructions: String?
+            if let agentID { instructions = await self.instructions(forAgent: agentID) }
             let body = MCPProtocol.initializeResponse(
                 id: id,
                 protocolVersion: version,
                 serverVersion: identity.build,
-                instructions: nil
+                instructions: instructions
             )
             return .json([UInt8](body))
         case .listTools(let id):

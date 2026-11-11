@@ -55,64 +55,6 @@ enum DeleteAfterMerge {
     case unknown
 }
 
-extension ConflictFile {
-    /// `src/a.swift (2 conflicts)`, `CLAUDE.md (synced file)`: how the conflict notice and the agent's
-    /// answer list it.
-    var label: String {
-        if isAgentFile { return "\(path) (synced file)" }
-        guard let conflicts else { return path }
-        return "\(path) (" + ReviewNaming.plural(conflicts, "conflict", "conflicts") + ")"
-    }
-}
-
-/// What `merge_workspace` did, for the agent's answer.
-struct AgentMerge {
-    enum Outcome: Equatable {
-        /// The branch went in: its commits, touching `files` files.
-        case merged(commits: Int, files: Int)
-        /// The branch was in the target already; at most its agent files were carried.
-        case alreadyMerged
-        /// Nothing merged: these files conflict; `withUncommittedChanges` when only the target's
-        /// uncommitted changes are in the way.
-        case conflict([ConflictFile], withUncommittedChanges: Bool)
-        /// Nothing merged, for this reason.
-        case refused(String)
-        /// This Mac's host did not say whether the branch went in: it may have.
-        case unknown
-
-        /// True when the branch went in now.
-        var isMerged: Bool {
-            if case .merged = self { return true }
-            return false
-        }
-    }
-
-    var outcome: Outcome
-    /// The workspace's name in Drakkar's tools, such as `login-form`.
-    var workspace: String
-    /// The branch it merges into.
-    var target: String
-    /// The folder of the workspace.
-    var folder: URL
-    /// Agent files carried into the target.
-    var carried = 0
-    /// Agent files left uncarried, with why.
-    var notCarried: [AgentFileConflict] = []
-    /// Agent files that got the target's lines between conflict markers, relative to ``folder``.
-    var markers: [String] = []
-    var deleted = false
-    /// True when the workspace is the caller's own and goes once the caller's turn ends.
-    var deletesAfterTurn = false
-    /// True when Drakkar removes the merged workspace by itself: an agent asked for it and no Delete was.
-    var deletesByItself = false
-    /// Why the workspace stayed although Delete was asked for.
-    var kept: String?
-    /// True when this Mac's host did not say how the Delete asked for went: it may have run.
-    var deleteUnknown = false
-    /// The stash commit the target's uncommitted changes stay in.
-    var stash: String?
-}
-
 extension ReviewStore {
     /// Merges `workspace` for an agent's `merge_workspace` as Merge in Review does with its defaults: a
     /// merge commit with the prefilled message or the agent's title, the same checks before, the agent
