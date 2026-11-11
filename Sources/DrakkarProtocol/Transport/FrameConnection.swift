@@ -346,20 +346,53 @@ package actor FrameConnection {
 
     // MARK: - Writing
 
+    /// DATA posted and not yet absorbed past which it goes into the core's queue at once rather than when the writer
+    /// comes back: one stuck on the transport would let a terminal's output pile up here, past the core's drops.
+    static let outboxDataLimit = 1024 * 1024
+
     private nonisolated func post(_ frame: Frame) throws {
         try frame.validate()
-        let overloaded = try outbox.withLock { outbox throws in
+        let posted = try outbox.withLock { outbox throws -> Posted in
             if let end = outbox.end { throw end }
             outbox.frames.append((frame, .now))
-            if case .data = frame { return false }
+            if case .data(let chunk) = frame {
+                outbox.dataBytes += chunk.bytes.count
+                guard outbox.dataBytes > Self.outboxDataLimit, !outbox.absorbAsked else { return .queued }
+                outbox.absorbAsked = true
+                return .absorbNow
+            }
             outbox.controlBytes += frame.encodedCount
-            return outbox.controlBytes > OutboundQueue.maximumControlBytes
+            return outbox.controlBytes > OutboundQueue.maximumControlBytes ? .overloaded : .queued
         }
-        guard !overloaded else {
+        switch posted {
+        case .queued:
+            break
+        case .absorbNow:
+            Task { [weak self] in await self?.absorbWhileWriting() }
+        case .overloaded:
             Task { await finish(.overloaded) }
             throw End.overloaded
         }
         wake.yield()
+    }
+
+    /// What a post leaves to do.
+    private enum Posted {
+        case queued
+        /// Its DATA outgrew ``outboxDataLimit``.
+        case absorbNow
+        case overloaded
+    }
+
+    /// Moves what senders posted into the core's queue, and drops the terminal streams that fell behind there, while
+    /// the writer may still wait on the transport.
+    private func absorbWhileWriting() {
+        guard end == nil else { return }
+        absorbOutbox()
+        for stream in core.dropLagging(at: elapsed()) {
+            laggingContinuation.yield(stream)
+        }
+        scheduleTickIfNeeded()
     }
 
     /// Moves what senders posted into the core's queue, in the order they posted it.
@@ -368,6 +401,8 @@ package actor FrameConnection {
             defer {
                 outbox.frames = []
                 outbox.controlBytes = 0
+                outbox.dataBytes = 0
+                outbox.absorbAsked = false
             }
             return outbox.frames
         }
@@ -637,6 +672,10 @@ private struct Outbox: Sendable {
     var frames: [(frame: Frame, at: ContinuousClock.Instant)] = []
     /// Bytes of the control frames posted and not yet absorbed.
     var controlBytes = 0
+    /// Bytes of the DATA posted and not yet absorbed.
+    var dataBytes = 0
+    /// Whether a post asked the connection to absorb the outbox, which it has not done yet.
+    var absorbAsked = false
     var end: FrameConnection.End?
 }
 
