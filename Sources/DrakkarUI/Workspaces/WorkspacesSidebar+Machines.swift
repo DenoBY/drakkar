@@ -101,7 +101,7 @@ extension MachineMarks {
     /// reason under them; the menu as it is while the machine answers.
     func offlineEntries(_ entries: [MenuEntry], for thing: MarkedThing, keeping kept: Set<String> = []) -> [MenuEntry] {
         guard isOffline(thing), let machine = machine(of: thing) else { return entries }
-        let greyed: [MenuEntry] = entries.map { entry in
+        var greyed: [MenuEntry] = entries.map { entry in
             guard case .item(var item) = entry, !kept.contains(item.title) else { return entry }
             item.isEnabled = false
             item.submenu = nil
@@ -111,6 +111,8 @@ extension MachineMarks {
         var reason = MenuItem("\(machine.name) is \(machine.health.word)")
         reason.isEnabled = false
         reason.disabledColor = Theme.Color.textMuted
+        // A menu whose list came back empty, as the branch menu's without its machine, ends on a divider already.
+        while case .divider? = greyed.last { greyed.removeLast() }
         return greyed + [.divider, .item(reason)]
     }
 }

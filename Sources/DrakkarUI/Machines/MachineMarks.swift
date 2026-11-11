@@ -244,6 +244,11 @@ package struct OfflineMachine: Hashable, Sendable {
         self.name = name
         self.since = since
     }
+
+    /// Why what changes the place's files waits, as greyed controls tell it: `dev-1 is offline since 14:20`.
+    package var refusal: String {
+        "\(name) is offline since \(since)"
+    }
 }
 
 /// A list with a Machine filter.
