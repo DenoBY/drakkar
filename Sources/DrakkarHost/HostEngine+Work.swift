@@ -361,17 +361,17 @@ extension HostEngine {
         return children
     }
 
-    /// Whether the workspace of several repositories at the folder `folder` that `creation` made awaits its agent.
-    ///
-    /// It does while no client told its setup and no agent is placed in it by `agents`, and the agent that asked for
-    /// it is open: a group gone idle at once would report its agent stopped. Once it no longer awaits, its creation is
-    /// forgotten.
     /// True while the workspace whose folder has the key `folder` waits for the user's "Run this setup?" before the
     /// engine starts its agent: kept with the waits, so it holds its creator after the daemon restarted too.
     private func waitsForSetupAnswer(_ folder: String) -> Bool {
         childStarts.waiting.values.contains { EditScopeFacts.key($0.start.workspace.path) == folder }
     }
 
+    /// Whether the workspace of several repositories at the folder `folder` that `creation` made awaits its agent.
+    ///
+    /// It does while no client told its setup and no agent is placed in it by `agents`, and the agent that asked for
+    /// it is open: a group gone idle at once would report its agent stopped. Once it no longer awaits, its creation is
+    /// forgotten.
     private func awaitsStart(
         _ folder: String,
         _ creation: EditScopes.Creation?,

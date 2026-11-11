@@ -56,6 +56,10 @@ extension HostEngine {
         if delete.copy != nil, params.confirmed == nil { return kept("Only the user deletes an agent's copy.") }
         if params.confirmed == nil, let stop = await agentStop(request, delete) { return stop }
         let folder = PathKey.normalized(delete.folder)
+        // A project an agent adds now would go with the folder and leave its worktree registered in git.
+        if childStarts.adding.contains(where: { $0.hasPrefix(folder + "\n") }) {
+            return kept("A project is being added to it right now. Try again when that is done.")
+        }
         guard claimRemoval(of: folder) else {
             return kept("It is being merged or removed right now. Try again when that is done.")
         }

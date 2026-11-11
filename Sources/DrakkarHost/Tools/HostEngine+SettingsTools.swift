@@ -15,6 +15,9 @@ struct EngineSettingsRuns {
     var answerLimit: Duration = .seconds(100)
     /// How long `save_workspace_settings` waits for the user's Mac to save.
     var saveLimit: Duration = .seconds(100)
+    /// How long one client asked to save may take to answer before the next is asked: one that hangs does not keep the
+    /// others from it.
+    var clientLimit: Duration = .seconds(30)
     /// The setups and full setups the engine runs, by the normalized path of their workspace.
     var running: [String: RunningSetup] = [:]
     /// The setups and full setups clients run through `workspace.script.run`, by the normalized path of their
@@ -631,6 +634,11 @@ extension HostEngine {
         var save = ask.save
         save.client = client
         publish(.agentStarts, key: save.agentID, kind: AgentStartsEventKind.settingsSave, payload: Self.json(save))
+        let limit = settingsRuns.clientLimit
+        Task {
+            try? await Task.sleep(for: limit)
+            self.settingsSaved(AgentSettingsSaved(id: id, answer: nil), by: client)
+        }
     }
 
     /// Takes a client's answer to the save `saved` names: `nil` from one that does not show the agent's pane, and the

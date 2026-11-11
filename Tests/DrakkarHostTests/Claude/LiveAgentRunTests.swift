@@ -224,21 +224,33 @@ struct LiveAgentRunTests {
         _ = try await client.connect(over: try ProcessTransport(proxy))
         var deliveries = await client.events([.agents, .agentStarts]).makeAsyncIterator()
         _ = try await deliveries.next()
-        // A folder that is no repository, with two: its workspaces lie in its own `.worktrees`, which the config trusts.
+        // A folder that is no repository, with two: its workspaces go in a workspace root, as they must.
         let project = "/tmp/drakkar-live-group"
+        let location = URL(filePath: "/tmp/drakkar-live-group-workspaces", directoryHint: .isDirectory)
         let repository = { (name: String) in
             "mkdir -p \(project)/\(name) && cd \(project)/\(name) && git init -q -b main && echo \(name) > README.md "
                 + "&& git add README.md && git -c user.name=t -c user.email=t@t commit -qm First"
         }
-        let made = try run("rm -rf \(project) && \(repository("api")) && \(repository("web")) && echo made")
+        let made = try run(
+            "rm -rf \(project) \(location.path(percentEncoded: false)) && \(repository("api")) && \(repository("web")) "
+                + "&& echo made"
+        )
         #expect(made.output.contains("made"), "\(made.output)")
         let root = URL(filePath: project, directoryHint: .isDirectory)
         let maker = HostWorkspaceMaker(client: client)
-        _ = try await maker.layout(for: root, root: nil, legacyFolder: ".worktrees", isRepository: false)
+        let layout = try await maker.layout(for: root, root: location, legacyFolder: ".worktrees", isRepository: false)
         let members = ["api", "web"].map { root.appending(path: $0, directoryHint: .isDirectory) }
         for member in members {
-            _ = try await maker.layout(for: member, root: nil, legacyFolder: ".worktrees", isRepository: true)
+            _ = try await maker.layout(for: member, root: location, legacyFolder: ".worktrees", isRepository: true)
         }
+        // The config trusts the workspace's folder, so its agent needs no answer.
+        let folder = WorkspaceEnvironment.path(of: layout.workspacesFolder(project: root).appending(path: "live-group"))
+        let config = "\(home)/.drakkar-host/claude/config/.claude.json"
+        let trusted = try run(
+            "sed -i 's#\"projects\":{#\"projects\":{\"\(folder)\":{\"hasTrustDialogAccepted\":true},#' \(config) "
+                + "&& grep -c live-group \(config)"
+        )
+        #expect(trusted.status == 0, "\(trusted.output)")
         _ = try await client.call(
             .agentSettings,
             MacAgentSettings(
@@ -286,7 +298,6 @@ struct LiveAgentRunTests {
             if let child = started, told.paneID == child.agentID, status == .done { childDone = true }
         }
         let child = try #require(started)
-        let folder = project + "/.worktrees/live-group"
         #expect(child.workspace.folder.hasPrefix(folder), "\(child.workspace.folder)")
         let records = await HostWorkspaceGroups(client: client).load() ?? []
         let group = try #require(records.first { $0.root.path(percentEncoded: false).hasPrefix(project) })
