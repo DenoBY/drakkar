@@ -321,6 +321,9 @@ struct MergeWorkspaceToolTests {
         let done =
             #"{"hook_event_name":"Stop","session_id":"\#(workspaceSession)","stop_hook_active":false,"background_tasks":[]}"#
         app.handle(try ClaudeHookEvent(json: Data(done.utf8), agentID: fixture.ownAgent))
+        // The host checks the agents at work itself: the played Stop reaches its turn after the window's.
+        let engine = try #require(fixture.disk.played.engine.withLock { $0 })
+        #expect(await eventually { await engine.turn(ofAgent: fixture.ownAgent)?.displayStatus.isBusy == false })
         let merged = await merge(fixture, ["workspace": .string(fixture.name)])
         #expect(!merged.isError, "\(merged.text)")
     }
