@@ -66,7 +66,7 @@ package struct AutomationCronError: Error, Sendable, Hashable {
 ///
 /// Fields take numbers, `*`, lists, ranges and steps; a weekday is 0 to 7, both ends being Sunday. A day
 /// and a weekday both given mean either of them, as in cron.
-package struct AutomationCron: Sendable, Hashable, Codable {
+package struct AutomationCron: Sendable, Hashable {
     /// The expression as written.
     package let text: String
     private let minutes: Set<Int>
@@ -187,5 +187,22 @@ package struct AutomationCron: Sendable, Hashable, Codable {
         // `5/10` steps from 5 to the end of the field, as in cron.
         let end = ends.count == 1 && parts.count == 2 ? allowed.upperBound : last
         return Array(stride(from: first, through: end, by: step))
+    }
+}
+
+// As its text, so a reader checks it as the user's own: the sets inside it are not a format.
+extension AutomationCron: Codable {
+    package init(from decoder: any Decoder) throws {
+        let text = try decoder.singleValueContainer().decode(String.self)
+        do throws(AutomationCronError) {
+            try self.init(parsing: text)
+        } catch {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: error.message))
+        }
+    }
+
+    package func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(text)
     }
 }

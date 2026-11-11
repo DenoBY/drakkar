@@ -36,11 +36,22 @@ extension HostEngine {
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let changes = watcher.changes(under: folder, latency: Self.automationFilesLatency)
             Task { [weak self] in
-                for await _ in changes {
+                for await events in changes {
                     guard let self else { return }
+                    guard events.contains(where: { Self.matters($0, of: topic, under: folder) }) else { continue }
                     await publish(topic, key: "", kind: "changed")
                 }
             }
+        }
+    }
+
+    /// True for a change a subscriber shows: not a run's output as it prints, and of the folders only what the
+    /// store reads, as its own watch tells (`data/` and the like are not).
+    nonisolated static func matters(_ event: FileEvent, of topic: EventTopic, under folder: URL) -> Bool {
+        switch topic {
+        case .automations: AutomationFolderReader.matters(event, underRoot: folder.path(percentEncoded: false))
+        case .runs: !event.path.hasSuffix("/" + AutomationRunStore.outputName)
+        default: true
         }
     }
 }

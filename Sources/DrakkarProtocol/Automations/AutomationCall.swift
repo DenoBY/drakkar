@@ -25,7 +25,7 @@ package enum AutomationCall: Codable, Hashable, Sendable {
     case allow(slug: String, shown: String)
     /// The tick of an automation.
     case setEnabled(id: UUID, isEnabled: Bool)
-    /// The files of a folder: `[AutomationFileRow]`.
+    /// The files of a folder, on a stream: `[AutomationFileRow]`.
     case files(slug: String)
     /// A file of a folder, on a stream: `Data`.
     case read(slug: String, path: String)
@@ -41,7 +41,7 @@ package enum AutomationCall: Codable, Hashable, Sendable {
     case running
     /// What a run printed, on a stream: `Data`.
     case output(run: AutomationRun)
-    /// The result a run left: `String?`.
+    /// The result a run left, on a stream: `String?`.
     case result(run: AutomationRun)
     /// When the scheduler runs automations: `AutomationRunMode`.
     case mode
@@ -83,10 +83,21 @@ package enum AutomationCall: Codable, Hashable, Sendable {
         }
     }
 
-    /// True for a call answered on a stream: its answer can outgrow a frame.
-    package var isStreamed: Bool {
+    /// The folder the call names, `nil` for a call of none.
+    package var slug: String? {
         switch self {
-        case .list, .read, .runs, .output: true
+        case .check(_, let slug), .edit(let slug, _, _), .allow(let slug, _), .files(let slug), .read(let slug, _),
+            .writeData(let slug, _, _), .delete(let slug):
+            slug
+        case .restore(let deletion): deletion.slug
+        default: nil
+        }
+    }
+
+    /// True for a call answered on a stream: its answer can outgrow a frame.
+    package var streamsAnswer: Bool {
+        switch self {
+        case .list, .files, .read, .runs, .output, .result: true
         default: false
         }
     }
@@ -103,13 +114,13 @@ package enum InboxCall: Codable, Hashable, Sendable {
     case list
     /// One item: `InboxItem?`.
     case get(id: UUID)
-    /// Writes a new item.
+    /// Writes a new item; an item of its id that is there already is refused.
     case add(InboxItem)
     /// Writes `item` over `expected`: `InboxReplacement`.
     case replace(expected: InboxItem, item: InboxItem)
     /// Moves an item's file to the machine's trash: `InboxDeletion`.
     case delete(id: UUID)
-    /// Puts a deleted item back from where `delete` left it.
+    /// Puts a deleted item back from where `delete` left it; the host takes back only a path it gave.
     case restore(id: UUID, trashed: String)
 
     /// The method's name.

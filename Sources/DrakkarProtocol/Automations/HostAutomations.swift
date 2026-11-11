@@ -105,9 +105,9 @@ package struct HostAutomations: AutomationStore {
         (try? await call(.result(run: run), as: String?.self)) ?? nil
     }
 
-    /// When the scheduler runs automations; `.always` (the default of the file) when the host did not answer.
-    package func mode() async -> AutomationRunMode {
-        (try? await call(.mode, as: AutomationRunMode.self)) ?? .always
+    /// When the scheduler runs automations; `nil` when the host did not answer.
+    package func mode() async -> AutomationRunMode? {
+        try? await call(.mode, as: AutomationRunMode.self)
     }
 
     /// Changes when the scheduler runs automations.
@@ -132,7 +132,7 @@ package struct HostAutomations: AutomationStore {
     {
         do throws(HostError) {
             let method = RPCMethod<AutomationCall, StreamedAnswer>(call.method, changesState: call.changesState)
-            guard call.isStreamed else {
+            guard call.streamsAnswer else {
                 return try await client.call(
                     RPCMethod<AutomationCall, Result>(call.method, changesState: call.changesState),
                     call
@@ -206,7 +206,8 @@ package struct HostInbox: Sendable {
     /// Changes an item as its file holds it: `change` runs again on what the host holds while another change came
     /// first.
     package func update(_ id: UUID, _ change: @Sendable (inout InboxItem) -> Void) async throws(AutomationStoreError) {
-        guard var current = await item(id) else { return }
+        // A host that does not answer fails the change: only an item that is gone changes nothing.
+        guard var current = try await call(.get(id: id), as: InboxItem?.self) else { return }
         // Each round loses only to a change made between its read and its write.
         for _ in 0..<8 {
             var changed = current
