@@ -80,6 +80,12 @@ package actor ConnectionStore {
         return secrets.sorted { $0.key < $1.key }
     }
 
+    /// The value of a secret, `nil` when none is kept.
+    func value(of key: SecretKey) throws(HostError) -> String? {
+        guard key.isValid else { return nil }
+        return try read(key)?.value
+    }
+
     /// Keeps a secret's value with its stamp.
     func putSecret(_ key: SecretKey, value: String, stamp: String) throws(HostError) {
         guard key.isValid else { throw .refused(.invalidName) }

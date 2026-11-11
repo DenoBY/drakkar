@@ -37,6 +37,12 @@ package struct LinuxPlatform: HostPlatform {
         try freedesktopTrash.trash(item.path(percentEncoded: false))
     }
 
+    /// Moves the item to the user's trash as ``trash(_:)`` does, and tells where it went: an automation's folder or
+    /// an Inbox item comes back from there on Undo.
+    package func moveToTrash(_ item: URL) throws -> URL {
+        URL(filePath: try freedesktopTrash.trash(item.path(percentEncoded: false)))
+    }
+
     /// A server's user does not go to its trash: what it does not take is removed.
     package var removesWhatTrashRefuses: Bool { true }
 

@@ -78,6 +78,23 @@ package enum Spawn {
         return pid
     }
 
+    /// Replaces this process with the program of `arguments`, found on the `PATH` of `environment`: its standard
+    /// streams stay this process's own.
+    ///
+    /// - Parameters:
+    ///   - arguments: The program, an absolute path or a name, then its arguments.
+    ///   - environment: `NAME=value` entries, all the program gets.
+    /// - Throws: `SystemError` when the program could not be run; it returns only then.
+    package static func become(_ arguments: [String], environment: [String]) throws(SystemError) {
+        guard let name = arguments.first else { throw SystemError("execve", path: nil, reason: "no program") }
+        let path = environment.first { $0.hasPrefix("PATH=") }.map { String($0.dropFirst("PATH=".count)) }
+        let program = name.contains("/") ? name : Executables.find(name, in: path) ?? name
+        let argv = arguments.map { strdup($0) } + [nil]
+        let envp = environment.map { strdup($0) } + [nil]
+        execve(program, argv, envp)
+        throw SystemError("execve", path: program)
+    }
+
     /// Runs a program to its end, its output on `/dev/null`.
     ///
     /// One that runs past `timeout`, or whose caller is cancelled, gets SIGTERM, and SIGKILL a little later.

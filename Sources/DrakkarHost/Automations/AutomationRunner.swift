@@ -83,9 +83,12 @@ package actor AutomationRunner {
 
     /// Lives until nothing runs: picks up what a crashed copy left and sweeps stale failures once, then ticks.
     ///
-    /// - Parameter interval: How often the schedule is read while something runs.
-    /// - Returns: The exit status: 0 when nothing is left to do.
-    package func serve(interval: Duration = AutomationRunner.tickInterval) async -> Int32 {
+    /// - Parameters:
+    ///   - interval: How often the schedule is read while something runs.
+    ///   - untilIdle: True for the Mac's background program, which launchd starts again; false for a server's daemon,
+    ///     whose scheduler lives as long as it does.
+    /// - Returns: The exit status: 0 when nothing is left to do, or once the task is cancelled.
+    package func serve(interval: Duration = AutomationRunner.tickInterval, untilIdle: Bool = true) async -> Int32 {
         await recover()
         await sweepStaleFailures()
         try? FileManager.default.createDirectory(at: requests.url, withIntermediateDirectories: true)
@@ -107,8 +110,9 @@ package actor AutomationRunner {
         var reader = wakes.makeAsyncIterator()
         while true {
             await tick()
-            if active.isEmpty, isDraining || !hasWaitingRequest() { return 0 }
-            _ = await reader.next(isolation: self)
+            if untilIdle || isDraining, active.isEmpty, isDraining || !hasWaitingRequest() { return 0 }
+            // A cancelled task gets no more wakes.
+            guard await reader.next(isolation: self) != nil else { return 0 }
         }
     }
 

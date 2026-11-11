@@ -23,6 +23,8 @@ import DrakkarProtocol
 /// - `session <id> [--detach] [--cwd <folder>] [--size <cols>x<rows>] -- <program> [arguments…]`: one session,
 ///   a program on a pseudo-terminal, which the daemon meets on its socket; `--detach` starts it in the background,
 ///   in a systemd scope of its own where the user's systemd answers.
+/// - `mcp-run --run <id>`: the MCP server of one automation's run, on stdio, which the run's agent starts.
+/// - `mcp-launch <connection>`: becomes a connection's stdio MCP server, with its secrets' values filled in.
 /// - `version`: the build and protocol version, for the Mac to check after installing the binary.
 /// - `check`: what the machine has and lacks for Drakkar.
 @main
@@ -58,10 +60,29 @@ enum DrakkarHostCommand {
             Output.write(usage, to: STDOUT_FILENO)
             status = 0
         default:
-            Output.write(usage, to: STDERR_FILENO)
-            status = 64
+            guard let answered = await automationCommand(arguments) else {
+                Output.write(usage, to: STDERR_FILENO)
+                exit(64)
+            }
+            status = answered
         }
         exit(status)
+    }
+
+    /// Answers `mcp-run --run <id>` and `mcp-launch <connection>`; `nil` for anything else.
+    private static func automationCommand(_ arguments: [String]) async -> Int32? {
+        switch arguments.first {
+        case ServerAutomationConnections.runCommand:
+            guard arguments.count == 3, arguments[1] == "--run", let run = UUID(uuidString: arguments[2]) else {
+                return nil
+            }
+            return await serveRun(run)
+        case ServerAutomationConnections.launchCommand:
+            guard arguments.count == 2 else { return nil }
+            return await launch(arguments[1])
+        default:
+            return nil
+        }
     }
 
     static let usage = """
@@ -74,6 +95,10 @@ enum DrakkarHostCommand {
                           run a program on a terminal as a session the daemon finds; --detach
                           starts it in the background, in a systemd scope of its own where
                           systemd answers (an id is 1 to 36 of a-z, 0-9 and -)
+          mcp-run --run <id>
+                          serve the MCP server of an automation's run on stdin and stdout
+          mcp-launch <connection>
+                          become a connection's MCP server, its secrets filled in
           version         print the build and protocol version as JSON
           check           print what this machine has and lacks for Drakkar as JSON
 
@@ -90,7 +115,14 @@ enum DrakkarHostCommand {
         let home = (try? HostFolder.ofCurrentUser())?.home ?? ProcessInfo.processInfo.environment["HOME"] ?? "/"
         // Claude Code's own updater is off for the agents: the host keeps its versions current itself.
         Task { await setup.installer.keepCurrent(every: claudeUpdateInterval) }
-        return HostEngine(
+        let connections = ConnectionStore(
+            folder: storage.folder?.appending(path: ConnectionStore.folderName, directoryHint: .isDirectory),
+            log: platform.log
+        )
+        let automations = storage.folder.map { folder in
+            automationParts(folder: folder, platform: platform, connections: connections, setup: setup)
+        }
+        let engine = HostEngine(
             identity: HostEngine.Identity(hostId: hostId, build: hostBuild),
             platform: platform,
             storage: storage,
@@ -100,15 +132,120 @@ enum DrakkarHostCommand {
             claudeSetup: setup,
             gitAccess: gitAccess(home: home, platform: platform, proxy: { setup.proxy() }),
             languageServers: languageServers(),
-            connections: ConnectionStore(
-                folder: storage.folder?.appending(path: ConnectionStore.folderName, directoryHint: .isDirectory),
-                log: platform.log
-            ),
+            connections: connections,
+            automations: automations,
             daemon: daemon,
             flowPlugins: flowPlugins(log: platform.log),
             configuration: connectionConfiguration(),
             retireWait: retireWait()
         )
+        if let automations {
+            // The daemon is the server's scheduler: its automations run with no Mac connected.
+            let runner = AutomationRunner(parts: automations, news: engine.automationNews)
+            Task { _ = await runner.serve(untilIdle: false) }
+        }
+        return engine
+    }
+
+    /// What the server's scheduler of automations works with, in the host's data folder `folder`: its runs are this
+    /// binary's programs, each in a systemd scope of its own, and its agents Claude Code as the host keeps it.
+    private static func automationParts(
+        folder: URL,
+        platform: LinuxPlatform,
+        connections: ConnectionStore,
+        setup: ClaudeSetup
+    ) -> AutomationRunnerParts {
+        let program = Spawn.ownProgram ?? CommandLine.arguments[0]
+        let processes = ScopedRunRunner(base: platform.processes, log: platform.log)
+        let table = platform.processTable
+        return AutomationRunnerParts(
+            folder: folder,
+            agents: [
+                .claude: ClaudeHeadlessRunner(runner: processes) { _ in
+                    setup.installer.current().map(AgentLocation.found) ?? .notFound(configuredPath: nil)
+                }
+            ],
+            sessions: [ClaudeAgent.sessionVariables],
+            connections: ServerAutomationConnections(store: connections, program: program),
+            processes: processes,
+            loading: ClaudeLoadCommands(),
+            hashing: platform.sha256,
+            watcher: platform.watcher,
+            trash: { try platform.moveToTrash($0) },
+            fold: { $0.lowercased() },
+            // A server has no banners: what its runs leave reaches the user through the notices' journal.
+            banners: { _ in },
+            leftBehind: MachineProcesses(table: table),
+            allPIDs: { Set(table.allPIDs()) },
+            resolveEnvironment: {
+                ProcessInfo.processInfo.environment.merging(setup.agentEnvironment()) { _, agents in agents }
+            },
+            // No window is ever there on a server: the clients read the journal when they connect.
+            appIsRunning: { false },
+            program: program,
+            log: platform.log
+        )
+    }
+
+    /// The parts of `drakkar-host mcp-run` and `mcp-launch`, which work on the daemon's files without a daemon.
+    private static func commandParts() -> (parts: AutomationRunnerParts, connections: ServerAutomationConnections)? {
+        guard let folder = try? HostFolder.ofCurrentUser(), let state = try? folder.subfolder("state") else {
+            return nil
+        }
+        let platform = LinuxPlatform(logFile: try? folder.logFile(), process: "automation")
+        let data = URL(filePath: state, directoryHint: .isDirectory)
+        let store = ConnectionStore(
+            folder: data.appending(path: ConnectionStore.folderName, directoryHint: .isDirectory),
+            log: platform.log
+        )
+        let parts = automationParts(
+            folder: data,
+            platform: platform,
+            connections: store,
+            setup: claudeSetup(platform: platform)
+        )
+        return (parts, ServerAutomationConnections(store: store, program: Spawn.ownProgram ?? CommandLine.arguments[0]))
+    }
+
+    /// `drakkar-host mcp-run --run <id>`: serves the run's MCP server on stdio until its agent closes it.
+    private static func serveRun(_ run: UUID) async -> Int32 {
+        guard let parts = commandParts()?.parts else {
+            Output.write("drakkar-host: no data folder\n", to: STDERR_FILENO)
+            return 1
+        }
+        let machine = AutomationRunServer.Machine(
+            // A server lists no projects by name: an automation there has its project.
+            projects: { [] },
+            // The Mac's window starts a task only by its user's setting, which it checks as it takes the request.
+            canCreateWorkspaces: { true },
+            wakeApp: {},
+            serverVersion: hostBuild
+        )
+        let server = AutomationRunServer(runID: run, parts: parts, machine: machine)
+        await MCPStdio.serve(server.responder, input: StandardInput.chunks()) { POSIX.writeAll(STDOUT_FILENO, $0) }
+        return 0
+    }
+
+    /// `drakkar-host mcp-launch <connection>`: becomes the connection's stdio server, as `Drakkar mcp:launch` on a Mac.
+    private static func launch(_ connection: String) async -> Int32 {
+        guard let connections = commandParts()?.connections else {
+            Output.write("drakkar-host: no data folder\n", to: STDERR_FILENO)
+            return 1
+        }
+        let server: MCPStdioServer
+        do throws(AutomationConnectionRefusal) {
+            server = try await connections.launch(connection, environment: ProcessInfo.processInfo.environment)
+        } catch {
+            Output.write("drakkar-host: \(error.description)\n", to: STDERR_FILENO)
+            return 1
+        }
+        let variables = server.env.map { "\($0.key)=\($0.value)" }
+        do {
+            try Spawn.become([server.command] + server.args, environment: variables)
+        } catch {
+            Output.write("drakkar-host: \(connection): \(error)\n", to: STDERR_FILENO)
+        }
+        return 1
     }
 
     /// Where the agents' flow plugins are built: this machine's `support/`, as their hooks name its port.

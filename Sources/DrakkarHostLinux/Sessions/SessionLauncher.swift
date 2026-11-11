@@ -65,12 +65,13 @@ package enum SessionLauncher {
         }
     }
 
-    private enum UserSystemd {
+    enum UserSystemd {
         case available(systemdRun: String)
         case unavailable(String)
     }
 
-    private static func userSystemd() async -> UserSystemd {
+    /// Whether the user's systemd answers, and its `systemd-run`.
+    static func userSystemd() async -> UserSystemd {
         guard let systemdRun = Executables.find("systemd-run") else { return .unavailable("no systemd-run") }
         guard let systemctl = Executables.find("systemctl") else { return .unavailable("no systemctl") }
         let answers = (try? await Spawn.run([systemctl, "--user", "show-environment"])) == 0

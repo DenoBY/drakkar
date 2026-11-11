@@ -548,4 +548,24 @@ struct HostAutomationRunnerTests {
         let stranger = try await Self.tool(AutomationMCPTools.automationList, agent: "pane-nowhere", on: host)
         #expect(stranger.isError)
     }
+
+    @Test("a daemon's scheduler stays when nothing runs, acts on a request as it comes, and ends with its task")
+    func daemonScheduler() async throws {
+        let fixture = try Fixture()
+        let automation = try await fixture.make("Morning logs") { $0.showInInbox = .always }
+        let runner = fixture.runner()
+        let serving = Task { await runner.serve(interval: .milliseconds(50), untilIdle: false) }
+        // Nothing runs and nothing is asked: a background program would have ended by now.
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(fixture.inbox.all().isEmpty)
+        try AutomationRequestFolder(places: fixture.places, log: SilentLog())
+            .submit(.runNow(automationID: automation.id), now: fixture.clock.now)
+        let deadline = ContinuousClock.now + .seconds(30)
+        while fixture.inbox.all().isEmpty, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(fixture.inbox.all().first?.automationID == automation.id)
+        serving.cancel()
+        #expect(await serving.value == 0)
+    }
 }

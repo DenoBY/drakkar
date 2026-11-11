@@ -152,7 +152,12 @@ enum Linger {
 enum Executables {
     /// The first executable named `name` in the folders of `PATH`.
     static func find(_ name: String) -> String? {
-        let path = getenv("PATH").map { String(cString: $0) } ?? "/usr/local/bin:/usr/bin:/bin"
+        find(name, in: getenv("PATH").map { String(cString: $0) })
+    }
+
+    /// The first executable named `name` in the folders of `path`, the system's own when it is `nil`.
+    static func find(_ name: String, in path: String?) -> String? {
+        let path = path ?? "/usr/local/bin:/usr/bin:/bin"
         for directory in path.split(separator: ":") where directory.hasPrefix("/") {
             let candidate = directory + "/" + name
             var status = stat()

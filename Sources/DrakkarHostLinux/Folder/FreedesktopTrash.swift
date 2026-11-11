@@ -27,8 +27,10 @@ struct FreedesktopTrash: Sendable {
 
     /// Moves the item at `path`, a file, folder or link, to the trash of its volume.
     ///
+    /// - Returns: Where it went in the trash.
     /// - Throws: ``TrashError`` when the item stays where it is.
-    func trash(_ path: String) throws(TrashError) {
+    @discardableResult
+    func trash(_ path: String) throws(TrashError) -> String {
         // The folder it is in, with every link resolved: the top of its volume is found from there. The item itself,
         // a link too, is what goes.
         let given = Self.plain(path)
@@ -44,15 +46,16 @@ struct FreedesktopTrash: Sendable {
         // The home trash is made first, so a home without one gets it; one that cannot be made leaves the item to
         // the trash of its volume.
         if Self.makeFolders(home), Self.device(of: home) == status.st_dev {
-            try Self.move(item, into: home, top: nil)
-        } else {
-            let top = Self.top(of: item, device: status.st_dev)
-            try Self.move(item, into: try Self.volumeTrash(at: top, for: item), top: top)
+            return try Self.move(item, into: home, top: nil)
         }
+        let top = Self.top(of: item, device: status.st_dev)
+        return try Self.move(item, into: try Self.volumeTrash(at: top, for: item), top: top)
     }
 
     /// Moves `item` into `files/` of `folder` under a name no item there has, its `.trashinfo` written first.
-    private static func move(_ item: String, into folder: String, top: String?) throws(TrashError) {
+    ///
+    /// - Returns: Where it went.
+    private static func move(_ item: String, into folder: String, top: String?) throws(TrashError) -> String {
         let name = item.split(separator: "/").last.map(String.init) ?? item
         let original = top.map { relative(item, to: $0) } ?? item
         let info = "[Trash Info]\nPath=\(escaped(original))\nDeletionDate=\(deletionDate())\n"
@@ -78,7 +81,7 @@ struct FreedesktopTrash: Sendable {
                 unlink(infoFile)
                 throw TrashError(item: item, reason: failure)
             }
-            return
+            return target
         }
         throw TrashError(item: item, reason: "every name for it in \(folder) is taken")
     }
