@@ -9,7 +9,7 @@ import Synchronization
 #endif
 
 /// One task of a `create_workspaces` call, its name checked: what its creation needs, or why it gets no workspace.
-private struct ChildPlan: Sendable {
+struct ChildPlan: Sendable {
     var task: String
     /// Its name in the tools, the folder-safe slug the agent asked for.
     var name: String
@@ -21,7 +21,7 @@ private struct ChildPlan: Sendable {
 }
 
 /// How one task of a `create_workspaces` call got on when the call answers, as its answer's object.
-private enum ChildEntry {
+enum ChildEntry {
     /// Its worktree is there; `waits` when its setup waits for the user.
     static func added(name: String, branch: String, path: URL, waits: Bool) -> JSONValue {
         [
@@ -60,7 +60,7 @@ extension HostEngine {
         guard let settings = flows.macSettings else { return refuse(WorkspaceCreationWords.settingsNotTold) }
         if let refusal = Self.creationRefusal(by: settings, from: caller, in: project) { return refuse(refusal) }
         let tasks: [WorkspaceTaskArguments]
-        switch WorkspaceTaskArguments.parse(arguments) {
+        switch WorkspaceTaskArguments.parse(arguments, rootProjects: project.rootProjects?.map(\.name)) {
         case .success(let parsed): tasks = parsed
         case .failure(let error): return refuse(error.message)
         }
@@ -100,6 +100,9 @@ extension HostEngine {
         }
         guard let layout = project.layout else { return refuse(Self.notLaidOutForCreation(project)) }
         if let refusal = await backlogRefusal(of: tasks, in: project) { return refuse(refusal) }
+        if project.rootProjects != nil {
+            return await createGroups(tasks, from: caller, in: project, at: place, layout: layout, agentID: agentID)
+        }
         let taken = Set(
             ((try? await deleter.git.refs(in: project.root)) ?? []).filter { $0.kind == .local }.map(\.name)
         )
@@ -147,6 +150,7 @@ extension HostEngine {
     /// `waiting_for_setup_approval`, `setup_failed`, `setup_stopped`, `setting_up`, or `removed` once it went.
     private func entriesNow(_ entries: [JSONValue]) async -> [JSONValue] {
         let runs = await runLog.load()
+        let groups = await groups.load()
         return entries.map { entry in
             guard case .object(var object) = entry, let path = object["path"]?.stringValue else { return entry }
             let folder = URL(filePath: path, directoryHint: .isDirectory)
@@ -154,7 +158,9 @@ extension HostEngine {
             let status: String
             if !FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) {
                 status = "removed"
-            } else if childStarts.waiting[key] != nil {
+            } else if childStarts.waiting.contains(where: { waiting, child in
+                waiting == key || PathKey.normalized(child.start.workspace.path) == key
+            }) {
                 status = "waiting_for_setup_approval"
             } else if childStarts.started.values.contains(where: {
                 PathKey.normalized(URL(filePath: $0.workspace.folder)) == key
@@ -162,6 +168,8 @@ extension HostEngine {
                 status = "created"
             } else if settingsRuns.running[key] != nil {
                 status = "setting_up"
+            } else if let group = groups.first(where: { PathKey.normalized($0.folder) == key }) {
+                status = Self.groupStatus(of: group, in: runs)
             } else {
                 // Its agent may have been closed since it started.
                 switch runs.workspaces[key]?.setup?.result {
@@ -177,7 +185,7 @@ extension HostEngine {
     }
 
     /// The answer to `create_workspaces`: one object per task in the order given, then the lines on what goes on.
-    private static func answer(_ entries: [JSONValue], leftBehind: String?) -> AgentToolAnswer {
+    static func answer(_ entries: [JSONValue], leftBehind: String?) -> AgentToolAnswer {
         var text = BacklogToolAnswers.text(of: .array(entries))
         let made = entries.contains { $0["status"] != "failed" }
         let inProgress: Set<JSONValue> = ["setting_up", "waiting_for_setup_approval"]
@@ -190,8 +198,7 @@ extension HostEngine {
     }
 
     /// Why the caller gets no workspace whatever it asks: Settings forbid it, the Mac told nothing of the project's
-    /// settings, the project is a folder of several repositories, the caller works in no workspace, or the project's
-    /// workspaces were not read; `nil` when it may.
+    /// settings, the caller works in no workspace, or the project's workspaces were not read; `nil` when it may.
     private static func creationRefusal(
         by settings: MacAgentSettings,
         from caller: ToolWorkspace,
@@ -202,7 +209,13 @@ extension HostEngine {
         guard settings.preferences(of: project.root) != nil else {
             return WorkspaceCreationWords.projectSettingsNotTold(project.name)
         }
-        guard project.rootProjects == nil else { return severalRepositoriesRefusal(of: project) }
+        if project.rootProjects != nil {
+            // A folder's workspaces are its records: the main checkout's agent and a workspace's of the folder create.
+            guard caller.isMain || caller.group != nil else {
+                return "\(caller.name) is not a workspace of \(project.name)'s projects."
+            }
+            return project.layout == nil ? notLaidOutForCreation(project) : nil
+        }
         guard caller.isMain || caller.entry?.kind.isWorkspace == true else {
             return "\(caller.name) is not a workspace: workspaces are made from the main checkout or a workspace."
         }
@@ -210,13 +223,7 @@ extension HostEngine {
         return nil
     }
 
-    /// Why the engine makes no workspace of a folder of several repositories yet.
-    private static func severalRepositoriesRefusal(of project: ToolProject) -> String {
-        "\(project.name) holds several projects; Drakkar makes its workspaces only from the user's Mac. Ask the user "
-            + "to create them in Drakkar."
-    }
-
-    private static func notLaidOutForCreation(_ project: ToolProject) -> String {
+    static func notLaidOutForCreation(_ project: ToolProject) -> String {
         "Drakkar has not read the workspaces of \(project.name) since its host started. Try again in a moment."
     }
 
@@ -290,7 +297,7 @@ extension HostEngine {
 
     /// The line that says the new workspaces leave the caller's uncommitted changes behind; `nil` when none starts
     /// from it, it has none or git cannot tell.
-    private func uncommittedNote(
+    func uncommittedNote(
         of caller: ToolWorkspace,
         in project: ToolProject,
         tasks: [WorkspaceTaskArguments]
@@ -453,17 +460,11 @@ extension HostEngine {
     }
 
     /// The agent's words for a creation that failed, as the Mac's window words its own.
-    private static func creationFailure(_ error: WorktreeError) -> String {
+    static func creationFailure(_ error: WorktreeError) -> String {
         switch error {
         case .needsFirstCommit: "The repository has no commits yet."
-        case .nameTaken: "A workspace with this name exists. Nothing was created."
-        case .branchTaken(let branch): "A branch named \(branch) exists. Nothing was created."
-        case .invalidBranch(let branch): "\(branch) is not a usable branch name. Nothing was created."
-        case .fileOperationFailed(_, let reason): "The folder could not be made. Nothing was created. \(reason)"
-        // Git's own words say whose the branch or the folder is.
-        case .git(let failure): "Git refused to create it. Nothing was created. \(failure.sentence)"
-        case .notAWorkspace, .syncedFilesNotLinked, .needsWorkspaceRoot, .unanswered:
-            "Git refused to create it. Nothing was created. \(error)"
+        case .git(let failure): CreationFailureWords(error, message: failure.sentence).sentence
+        default: CreationFailureWords(error, message: String(describing: error)).sentence
         }
     }
 
@@ -471,7 +472,8 @@ extension HostEngine {
 
     /// Runs the child's setup as the Mac allowed it, then starts its agent; a setup the user has not approved waits
     /// for the answer, one the user skipped does not run.
-    private func setUp(_ start: ChildStart) async {
+    func setUp(_ start: ChildStart) async {
+        if start.group != nil { return await setUpGroup(start) }
         let key = PathKey.normalized(start.workspace.path)
         let preferences = flows.macSettings?.preferences(of: start.project) ?? ProjectPreferences(root: start.project)
         let settings = await maker.settings(of: start.project, preferences: preferences)
@@ -552,21 +554,29 @@ extension HostEngine {
     private func settleWaitingSetups() {
         guard let settings = flows.macSettings else { return }
         for (key, child) in childStarts.waiting {
-            let preferences =
-                settings.preferences(of: child.start.project) ?? ProjectPreferences(root: child.start.project)
+            // The project whose commands wait: a project of the folder for a workspace of several repositories.
+            let project = URL(filePath: child.wait.project, directoryHint: .isDirectory)
+            let preferences = settings.preferences(of: project) ?? ProjectPreferences(root: project)
             let commands = child.wait.commands
             guard preferences.approvedCommands.contains(commands) || preferences.skippedCommands.contains(commands)
             else { continue }
             // Out of the wait at once: settings told again while its setup runs start nothing more.
             childStarts.waiting[key] = nil
             publish(.agentStarts, key: child.wait.workspace, kind: AgentStartsEventKind.settled)
+            // A workspace of several repositories goes on once none of its projects waits.
+            let folder = child.start.workspace.path
+            if child.start.group != nil,
+                childStarts.waiting.values.contains(where: { $0.start.workspace.path == folder })
+            {
+                continue
+            }
             Task { await self.setUp(child.start) }
         }
     }
 
     /// True while the child's workspace is on disk: a Delete moves it away at once, while the project's list may not
     /// have the workspace yet.
-    private static func isThere(_ start: ChildStart) -> Bool {
+    static func isThere(_ start: ChildStart) -> Bool {
         FileManager.default.fileExists(atPath: start.workspace.path.path(percentEncoded: false))
     }
 
@@ -578,14 +588,20 @@ extension HostEngine {
             PathKey.normalized(URL(filePath: $0.workspace.folder)) == key
         }
         for agent in started { forgetStartedAgent(agent.agentID) }
-        guard let child = childStarts.waiting.removeValue(forKey: key) else { return }
-        publish(.agentStarts, key: child.wait.workspace, kind: AgentStartsEventKind.settled)
+        // The projects of a workspace of several repositories wait by their worktrees.
+        let gone = childStarts.waiting.filter { waiting, child in
+            waiting == key || PathKey.normalized(child.start.workspace.path) == key
+        }
+        for (waiting, child) in gone {
+            childStarts.waiting[waiting] = nil
+            publish(.agentStarts, key: child.wait.workspace, kind: AgentStartsEventKind.settled)
+        }
     }
 
     // MARK: - The agent
 
     /// Starts the child's agent on its task in a session of the machine, placed in its workspace.
-    private func startAgent(_ start: ChildStart) async {
+    func startAgent(_ start: ChildStart) async {
         let folder = start.workspace.path.path(percentEncoded: false)
         let agentID = UUID().uuidString.lowercased()
         let sessionID = UUID().uuidString.lowercased()
@@ -664,6 +680,11 @@ extension HostEngine {
     private static func environment(of start: ChildStart) -> [String: String] {
         var environment = WorkspaceEnvironment.variables(for: start.workspace.path)
             .merging(WorkspaceEnvironment.variables(ports: start.ports)) { _, port in port }
+        if let group = start.group {
+            environment[WorkspaceEnvironment.group] = WorkspaceEnvironment.path(of: start.workspace.path)
+            environment.merge(WorkspaceEnvironment.variables(groupPorts: start.ports)) { _, port in port }
+            environment.merge(WorkspaceEnvironment.variables(projects: group.projects)) { _, names in names }
+        }
         if let name = environment[WorkspaceEnvironment.workspace], let root = start.layout.root {
             let copies = WorktreeLocation.agentsPath(root: root, key: start.layout.repoKey, workspace: name)
             environment[WorkspaceEnvironment.agentWorktrees] = WorkspaceEnvironment.path(of: copies)

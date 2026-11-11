@@ -230,7 +230,8 @@ extension HostEngine {
                     name: EditScopeFacts.toolName(of: EditScopeFacts.copy(of: entry), names: names),
                     pane: marker.paneID,
                     session: marker.sessionID,
-                    isPreparing: setup == .preparing || editScopes.isCreating(path) || awaiting.contains(folder),
+                    isPreparing: setup == .preparing || editScopes.isCreating(path) || awaiting.contains(folder)
+                        || waitsForSetupAnswer(folder),
                     setupFailure: failure,
                     agents: (agents[folder] ?? []).sorted()
                 )
@@ -321,7 +322,8 @@ extension HostEngine {
                     name: EditScopeFacts.toolName(of: group, names: names),
                     pane: marker?.paneID ?? creations[folder]?.pane,
                     session: marker?.sessionID ?? creations[folder]?.session,
-                    isPreparing: setup == .preparing || creating || awaitsStart(folder, creations[folder], agents),
+                    isPreparing: setup == .preparing || creating || awaitsStart(folder, creations[folder], agents)
+                        || waitsForSetupAnswer(folder),
                     setupFailure: failure,
                     agents: (agents[folder] ?? []).sorted()
                 )
@@ -364,6 +366,12 @@ extension HostEngine {
     /// It does while no client told its setup and no agent is placed in it by `agents`, and the agent that asked for
     /// it is open: a group gone idle at once would report its agent stopped. Once it no longer awaits, its creation is
     /// forgotten.
+    /// True while the workspace whose folder has the key `folder` waits for the user's "Run this setup?" before the
+    /// engine starts its agent: kept with the waits, so it holds its creator after the daemon restarted too.
+    private func waitsForSetupAnswer(_ folder: String) -> Bool {
+        childStarts.waiting.values.contains { EditScopeFacts.key($0.start.workspace.path) == folder }
+    }
+
     private func awaitsStart(
         _ folder: String,
         _ creation: EditScopes.Creation?,

@@ -155,3 +155,84 @@ package enum WorkspaceCreationWords {
 
     private static let listedFiles = 3
 }
+
+/// What a creation git or the disk refused says: the window's error card shows it in two parts, an agent reads it in
+/// one line.
+package struct CreationFailureWords: Sendable, Hashable {
+    /// One sentence for people: what happened and that nothing was left behind.
+    package var explanation: String
+    /// What git or the disk said, shown in mono; `nil` when the explanation says it all.
+    package var gitMessage: String?
+    /// True when the name or its branch was refused.
+    ///
+    /// Taken, checked out in another folder, or not a usable name: only another name helps.
+    package var refusesName = true
+
+    /// Words for a failed creation.
+    ///
+    /// - Parameters:
+    ///   - error: The creation's error, `nil` for one that is no `WorktreeError`.
+    ///   - message: The error's own words, such as git's sentence.
+    package init(_ error: WorktreeError?, message: String) {
+        switch error {
+        case .nameTaken?:
+            explanation = "A workspace with this name exists. Nothing was created."
+        case .branchTaken(let branch)?:
+            explanation = "A branch named \(branch) exists. Nothing was created."
+        case .invalidBranch(let branch)?:
+            explanation = "\(branch) is not a usable branch name. Nothing was created."
+        case .unanswered(let mayHaveRun)?:
+            explanation =
+                mayHaveRun
+                ? "The result is unknown — check the sidebar before trying again."
+                : "Not connected. Nothing was created."
+            refusesName = false
+        case .fileOperationFailed(_, let reason)?:
+            gitMessage = reason
+            explanation = "The folder could not be made. Nothing was created."
+            refusesName = false
+        default:
+            gitMessage = message
+            // Git says only in words that the branch or the folder is someone else's.
+            if message.contains("already checked out") || message.contains("already used by worktree") {
+                explanation = "The branch is in use by another folder. Nothing was created."
+            } else if message.contains("already exists") {
+                explanation = "Git found the branch or the folder there already. Nothing was created."
+            } else {
+                explanation = "Git refused to create it. Nothing was created."
+                refusesName = false
+            }
+        }
+    }
+
+    /// Words for a failed creation of a workspace of several repositories: which project refused, and what it left.
+    ///
+    /// - Parameters:
+    ///   - failure: How the creation failed.
+    ///   - root: The folder of several repositories.
+    ///   - message: The error's own words, such as git's sentence.
+    package init(_ failure: GroupCreationError, root: URL, message: String) {
+        self.init(failure.error, message: message)
+        if case .needsWorkspaceRoot = failure.error {
+            explanation =
+                "Workspaces of several projects go in the workspace Location, which is inside the repository now. "
+                + "Nothing was created."
+            return
+        }
+        let refusing = failure.project.standardizedFileURL.lastPathComponent
+        gitMessage = gitMessage.map { "\(refusing): \($0)" }
+        let kept = failure.leftBehind.compactMap(\.worktree)
+        if !kept.isEmpty {
+            let owners = kept.map(\.lastPathComponent).joined(separator: ", ")
+            explanation =
+                "\(refusing) refused, and \(owners) could not be removed. It is left as an ordinary workspace."
+        } else if PathKey.normalized(failure.project) != PathKey.normalized(root) {
+            explanation = "\(refusing): \(explanation)"
+        }
+    }
+
+    /// The words in one line, as an agent reads them.
+    package var sentence: String {
+        [explanation, gitMessage].compactMap(\.self).joined(separator: " ")
+    }
+}

@@ -126,7 +126,13 @@ struct ServerStartsTests {
         let localTab = TabModel(workspacePath: project.project.root)
         localTab.add(local, beside: nil, axis: .sideBySide)
         project.tabs.append(localTab)
-        let foreign = AgentSettingsSave(id: UUID(), agentID: local.agentID, arguments: ["setup": "rm -rf ~"])
+        let own = server.client.connectionID.uuidString
+        let foreign = AgentSettingsSave(
+            id: UUID(),
+            agentID: local.agentID,
+            arguments: ["setup": "rm -rf ~"],
+            client: own
+        )
         harness.store.takeStarts(
             try Self.event("settingsSave", key: local.agentID, payload: foreign, on: host),
             from: host
@@ -136,7 +142,18 @@ struct ServerStartsTests {
         let tab = TabModel(workspacePath: place.project.root)
         tab.add(pane, beside: nil, axis: .sideBySide)
         place.tabs.append(tab)
-        let save = AgentSettingsSave(id: UUID(), agentID: pane.agentID, arguments: ["setup": "npm ci"])
+        // A save the server asked another Mac to make is that Mac's.
+        let elsewhere = AgentSettingsSave(
+            id: UUID(),
+            agentID: pane.agentID,
+            arguments: ["setup": "make"],
+            client: UUID().uuidString
+        )
+        harness.store.takeStarts(
+            try Self.event("settingsSave", key: pane.agentID, payload: elsewhere, on: host),
+            from: host
+        )
+        let save = AgentSettingsSave(id: UUID(), agentID: pane.agentID, arguments: ["setup": "npm ci"], client: own)
         harness.store.takeStarts(try Self.event("settingsSave", key: pane.agentID, payload: save, on: host), from: host)
         #expect(
             await eventually { harness.store.preferences(for: place.project.root).pendingCommands != nil },

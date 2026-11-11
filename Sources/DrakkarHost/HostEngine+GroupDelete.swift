@@ -270,7 +270,7 @@ extension HostEngine {
     }
 
     /// The kind of the event that tells the clients the records of workspaces of several repositories changed.
-    private static let groupsChangeKind = WorkspaceCall.groupsChange(change: WorkspaceGroupsChange()).method
+    static let groupsChangeKind = WorkspaceCall.groupsChange(change: WorkspaceGroupsChange()).method
 
     // MARK: - The end of the turn
 

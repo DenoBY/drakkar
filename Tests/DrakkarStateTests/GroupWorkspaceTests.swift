@@ -421,6 +421,44 @@ struct GroupWorkspaceTests {
         #expect(!disk.app.preferences(for: disk.repo("ivroshe/api")).approvedCommands.contains(shown))
     }
 
+    @Test("A server's waiting projects join one question of the folder; the answer is kept and runs nothing here")
+    func hostAskedQuestion() async throws {
+        let (disk, root) = try await plainRoot()
+        let api = try #require(root.members.first { $0.project.name == "api" })
+        let folder = disk.repo("ivroshe").appending(path: "ws-1", directoryHint: .isDirectory)
+        let commands = WorkspaceCommands(setup: "echo api > api.txt", teardown: nil)
+        let webCommands = WorkspaceCommands(setup: "echo web > web.txt", teardown: nil)
+        root.askHostGroupSetup(
+            at: folder,
+            project: disk.repo("ivroshe/web"),
+            commands: webCommands,
+            origin: .agent(.claude)
+        )
+        root.askHostGroupSetup(
+            at: folder,
+            project: disk.repo("ivroshe/api"),
+            commands: commands,
+            origin: .agent(.claude)
+        )
+        // Told again, as after a reconnect: asked once.
+        root.askHostGroupSetup(
+            at: folder,
+            project: disk.repo("ivroshe/api"),
+            commands: commands,
+            origin: .agent(.claude)
+        )
+        let question = try #require(root.groupSetupApproval)
+        #expect(question.startsOnHost && question.workspace == folder)
+        #expect(question.projects.map(\.name) == ["api", "web"])
+        // The server settled web: it leaves the question.
+        root.settleHostGroupSetup(at: folder, project: disk.repo("ivroshe/web"))
+        #expect(root.groupSetupApproval?.projects.map(\.name) == ["api"])
+        await root.skipGroupSetup(at: folder)
+        #expect(root.app?.preferences(for: api.project.root).skippedCommands.contains(commands) == true)
+        #expect(root.groupSetupApprovals.isEmpty)
+        #expect(root.groupSetup(at: folder) == nil)
+    }
+
     @Test(
         "Run again for a project whose commands wait for Allow asks the folder's Run this setup? first; Run runs them"
     )

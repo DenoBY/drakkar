@@ -145,6 +145,17 @@ struct WorkspaceCreateToolTests {
             )
         )
         _ = try await client.connect(over: await restarted.connectInMemory())
+        // The child that waits still holds its creator, as before the restart.
+        _ = try await HostWorkspaceMaker(client: client).layout(
+            for: server.repository,
+            root: server.root.appending(path: "workspaces", directoryHint: .isDirectory),
+            legacyFolder: ".worktrees",
+            isRepository: true
+        )
+        await restarted.countWork()
+        let folder = EditScopeFacts.key(URL(filePath: waiting.wait.workspace, directoryHint: .isDirectory))
+        let child = await restarted.workWaits.count.children.first { $0.child.folder == folder }
+        #expect(child?.child.isPreparing == true)
         _ = try await client.call(
             .agentSettings,
             MacAgentSettings(canCreateWorkspaces: true, branchTypes: ["feature"], projects: [approved])

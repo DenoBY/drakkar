@@ -47,3 +47,47 @@ package struct AddWorkspaceProjectArguments: Sendable, Hashable {
         )
     }
 }
+
+/// What `add_workspace_project` answers, the same from the Mac's window and from a server's host.
+package enum AddedProjectWords {
+    /// The first line: where the project went and from what.
+    ///
+    /// - Parameters:
+    ///   - project: The project's name.
+    ///   - workspace: The workspace's name in the tools.
+    ///   - worktree: The project's new worktree.
+    ///   - branch: The workspace's branch.
+    ///   - base: What the branch started from there, `nil` when not known.
+    ///   - isCaller: True when the caller works in the workspace.
+    /// - Returns: The line.
+    package static func added(  // swiftlint:disable:this function_parameter_count
+        _ project: String,
+        to workspace: String,
+        at worktree: URL,
+        branch: String,
+        base: String?,
+        isCaller: Bool
+    ) -> String {
+        let from = base.map { " from \($0)" } ?? ""
+        let who = isCaller ? "You" : "Its agent"
+        return "Added \(project) to \(workspace) at \(WorkspaceEnvironment.path(of: worktree)), on branch "
+            + "\(branch)\(from). \(who) may edit it now."
+    }
+
+    /// How the setup of the project just added went: its last run, `nil` when it has no setup.
+    package static func setup(_ run: WorkspaceCommandRun?, project: String) -> String {
+        guard let run else { return "It has no setup." }
+        let tool = WorkspaceSettingsMCPTools.workspaceSettings
+        let fix = run.succeeded ? "" : " \(tool) with project \(project) shows its output."
+        return "Its setup \(run.summary).\(fix)"
+    }
+
+    /// The line naming the workspace's other projects with a setup, which ran before `project` was in it; `nil` when
+    /// there are none.
+    package static func neighbours(_ names: [String], of project: String, in workspace: String) -> String? {
+        guard !names.isEmpty else { return nil }
+        return "The setup of \(WorkspaceTaskArguments.list(names)) ran before \(project) was in \(workspace), and "
+            + "Drakkar does not run it again: if one of them connects to \(project), run its setup again with "
+            + "\(WorkspaceSettingsMCPTools.runWorkspaceSetup) and its name in project."
+    }
+}

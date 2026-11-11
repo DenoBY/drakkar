@@ -48,10 +48,11 @@ private final class OnceAnswer<Value: Sendable>: Sendable {
     }
 }
 
-/// A save of an agent's workspace settings the engine asked its clients to make.
+/// A save of an agent's workspace settings the engine asks its clients to make, one at a time.
 struct SettingsSaveAsk {
-    /// The clients that follow `agentStarts` and have not answered yet.
-    var waiting: Set<String>
+    let save: AgentSettingsSave
+    /// The clients that follow `agentStarts` and were not asked yet, in the order they are asked.
+    var left: [String]
     let answered: CheckedContinuation<AgentToolAnswer?, Never>
 }
 
@@ -566,14 +567,14 @@ extension HostEngine {
         if case .failure(let error) = WorkspaceSettingsArguments.parse(params.arguments) {
             return AgentToolAnswer(text: error.message, isError: true)
         }
-        let waiting = subscribers(of: .agentStarts)
+        let clients = subscribers(of: .agentStarts).sorted()
         let notSaved = AgentToolAnswer(text: Self.savedOnlyOnTheMac(project), isError: true)
-        guard !waiting.isEmpty else { return notSaved }
-        let save = AgentSettingsSave(id: UUID(), agentID: params.agentID, arguments: params.arguments)
+        guard !clients.isEmpty else { return notSaved }
+        let save = AgentSettingsSave(id: UUID(), agentID: params.agentID, arguments: params.arguments, client: "")
         let limit = settingsRuns.saveLimit
         let answer = await withCheckedContinuation { (answered: CheckedContinuation<AgentToolAnswer?, Never>) in
-            settingsRuns.saves[save.id] = SettingsSaveAsk(waiting: waiting, answered: answered)
-            publish(.agentStarts, key: save.agentID, kind: AgentStartsEventKind.settingsSave, payload: Self.json(save))
+            settingsRuns.saves[save.id] = SettingsSaveAsk(save: save, left: clients, answered: answered)
+            askNextClient(save.id)
             Task {
                 try? await Task.sleep(for: limit)
                 self.endSave(save.id, with: nil)
@@ -582,13 +583,29 @@ extension HostEngine {
         return answer ?? notSaved
     }
 
-    /// Takes a client's answer to the save `saved` names: `nil` from one that does not show the agent's pane.
+    /// Asks the next client of the save `id` to make it, or ends it unsaved when none is left.
+    ///
+    /// One client at a time: two Macs that show the agent would each save, and the second save would land on the
+    /// first's.
+    private func askNextClient(_ id: UUID) {
+        guard var ask = settingsRuns.saves[id] else { return }
+        let connected = subscribers(of: .agentStarts)
+        while let next = ask.left.first, !connected.contains(next) { ask.left.removeFirst() }
+        guard let client = ask.left.first else { return endSave(id, with: nil) }
+        settingsRuns.saves[id] = ask
+        var save = ask.save
+        save.client = client
+        publish(.agentStarts, key: save.agentID, kind: AgentStartsEventKind.settingsSave, payload: Self.json(save))
+    }
+
+    /// Takes a client's answer to the save `saved` names: `nil` from one that does not show the agent's pane, and the
+    /// next client is asked.
     func settingsSaved(_ saved: AgentSettingsSaved, by origin: String) {
-        guard var ask = settingsRuns.saves[saved.id] else { return }
+        guard var ask = settingsRuns.saves[saved.id], ask.left.first == origin else { return }
         if let answer = saved.answer { return endSave(saved.id, with: answer) }
-        ask.waiting.remove(origin)
+        ask.left.removeFirst()
         settingsRuns.saves[saved.id] = ask
-        if ask.waiting.isEmpty { endSave(saved.id, with: nil) }
+        askNextClient(saved.id)
     }
 
     /// Ends the save `id` with `answer`, once.
@@ -596,11 +613,13 @@ extension HostEngine {
         settingsRuns.saves.removeValue(forKey: id)?.answered.resume(returning: answer)
     }
 
-    /// Takes a client that left out of the saves it has not answered.
+    /// Asks the next client of each save the client `origin`, gone, was asked to make.
     func settingsClientGone(_ origin: String) {
-        for (id, var ask) in settingsRuns.saves where ask.waiting.remove(origin) != nil {
+        for (id, var ask) in settingsRuns.saves where ask.left.contains(origin) {
+            let wasAsked = ask.left.first == origin
+            ask.left.removeAll { $0 == origin }
             settingsRuns.saves[id] = ask
-            if ask.waiting.isEmpty { endSave(id, with: nil) }
+            if wasAsked { askNextClient(id) }
         }
     }
 

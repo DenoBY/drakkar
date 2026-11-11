@@ -61,8 +61,8 @@ extension AppStore {
     private func take(_ snapshot: AgentStartsSnapshot, from host: HostID) {
         startsFollowing[host]?.unshown = Dictionary(snapshot.started.map { ($0.agentID, $0) }) { _, last in last }
         let waits = Dictionary(snapshot.waiting.map { ($0.workspace, $0) }) { _, last in last }
-        for gone in (startsFollowing[host]?.waits.keys).map(Array.init) ?? [] where waits[gone] == nil {
-            settle(gone, on: host)
+        for (gone, wait) in startsFollowing[host]?.waits ?? [:] where waits[gone] == nil {
+            settle(gone, wait: wait, on: host)
         }
         startsFollowing[host]?.waits = waits
         for wait in waits.values { ask(wait, on: host) }
@@ -83,8 +83,8 @@ extension AppStore {
             startsFollowing[host]?.waits[wait.workspace] = wait
             ask(wait, on: host)
         case AgentStartsEventKind.settled:
-            startsFollowing[host]?.waits[event.key] = nil
-            settle(event.key, on: host)
+            let wait = startsFollowing[host]?.waits.removeValue(forKey: event.key)
+            settle(event.key, wait: wait, on: host)
         case AgentStartsEventKind.settingsSave:
             guard let save = try? event.payload.decode(AgentSettingsSave.self) else { return }
             saveSettings(save, of: host)
@@ -98,7 +98,9 @@ extension AppStore {
     /// The user keeps the settings of the server's projects on this Mac: the window saves them as it saves its own
     /// agents'. A pane the window does not show in a place of that server gets no answer from here.
     private func saveSettings(_ save: AgentSettingsSave, of host: HostID) {
-        guard let client = startsFollowing[host]?.client, startsFollowing[host]?.saves.insert(save.id).inserted == true
+        // Another client asked makes it: two Macs that show the agent must not both save.
+        guard let client = startsFollowing[host]?.client, save.client == client.connectionID.uuidString,
+            startsFollowing[host]?.saves.insert(save.id).inserted == true
         else { return }
         Task { [weak self] in
             var answer: AgentToolAnswer?
@@ -113,6 +115,16 @@ extension AppStore {
             }
             // A server gone meanwhile asks no more: its agent learns that nothing was saved.
             _ = try? await client.call(.agentSettingsSaved, AgentSettingsSaved(id: save.id, answer: answer))
+        }
+    }
+
+    /// The open place of the server `host` that is a folder of several repositories holding the project at `root`,
+    /// `nil` when the window shows none.
+    private func folderPlace(of host: HostID, holding root: URL) -> ProjectStore? {
+        let key = PathKey.normalized(root)
+        return placeStores.first { store in
+            store.services.server?.id == host
+                && store.repository.projects.contains { !$0.isRoot && PathKey.normalized($0.path) == key }
         }
     }
 
@@ -215,6 +227,17 @@ extension AppStore {
     /// Asks "Run this setup?" on the place of the workspace whose setup waits on the server `host`; the server runs it
     /// and starts the agent once the answer reaches it.
     private func ask(_ wait: HostSetupWait, on host: HostID) {
+        if let group = wait.group {
+            // A project of a workspace of several repositories: the folder's place asks for all its waiting projects.
+            let root = URL(filePath: wait.project, directoryHint: .isDirectory)
+            folderPlace(of: host, holding: root)?.askHostGroupSetup(
+                at: URL(filePath: group, directoryHint: .isDirectory),
+                project: root,
+                commands: wait.commands,
+                origin: wait.origin
+            )
+            return
+        }
         guard let store = place(of: host, at: wait.project) else { return }
         let folder = URL(filePath: wait.workspace, directoryHint: .isDirectory)
         guard !store.waitsForApproval(folder) else { return }
@@ -226,9 +249,17 @@ extension AppStore {
         )
     }
 
-    /// Takes the workspace at `folder` out of "Run this setup?" on the places of the server `host`: its setup no
-    /// longer waits there.
-    private func settle(_ folder: String, on host: HostID) {
+    /// Takes the workspace at `folder` out of "Run this setup?" on the places of the server `host`: its setup, `wait`
+    /// when the window knew it, no longer waits there.
+    private func settle(_ folder: String, wait: HostSetupWait?, on host: HostID) {
+        if let wait, let group = wait.group {
+            let root = URL(filePath: wait.project, directoryHint: .isDirectory)
+            folderPlace(of: host, holding: root)?.settleHostGroupSetup(
+                at: URL(filePath: group, directoryHint: .isDirectory),
+                project: root
+            )
+            return
+        }
         let key = PathKey.normalized(URL(filePath: folder, directoryHint: .isDirectory))
         for store in placeStores where store.services.server?.id == host {
             let approvals = store.setupApprovals.compactMap { $0.without(key) }

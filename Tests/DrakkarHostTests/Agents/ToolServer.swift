@@ -68,34 +68,27 @@ struct ToolServer {
     ///   - setupFile: The project's `.drakkar/workspace/workspace.json`, committed; none without.
     ///   - ignored: The lines of the project's `.gitignore`, committed; none without.
     ///   - keepsState: True for an engine that keeps its state in a data folder, as a server's daemon does.
+    ///   - projects: The repositories of a folder of several, each with its `.drakkar/workspace/workspace.json` when
+    ///     given: `shop` is then that folder, no repository itself, and `setupFile` and `ignored` are left out.
     /// - Throws: What making its folders, its repository or its engine's layout threw.
-    init(setupFile: String? = nil, ignored: [String] = [], keepsState: Bool = false) async throws {
+    init(
+        setupFile: String? = nil,
+        ignored: [String] = [],
+        keepsState: Bool = false,
+        projects: [String: String?] = [:]
+    ) async throws {
         root = try LocalDisk().makeFolder(named: "drakkar-create-tool")
         dataFolder = keepsState ? root.appending(path: "data", directoryHint: .isDirectory) : nil
         if let dataFolder { try FileManager.default.createDirectory(at: dataFolder, withIntermediateDirectories: true) }
         repository = root.appending(path: "shop", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: true)
-        try Data("shop\n".utf8).write(to: repository.appending(path: "README.md"))
-        var files = ["README.md"]
-        if !ignored.isEmpty {
-            try Data((ignored.joined(separator: "\n") + "\n").utf8).write(to: repository.appending(path: ".gitignore"))
-            files.append(".gitignore")
-        }
-        if let setupFile {
-            let folder = repository.appending(path: ".drakkar/workspace", directoryHint: .isDirectory)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try Data(setupFile.utf8).write(to: folder.appending(path: "workspace.json"))
-            files.append(".drakkar/workspace/workspace.json")
-        }
-        for line in [["init", "-q", "-b", "main"], ["add"] + files, ["commit", "-qm", "First"]] {
-            let ran = try await runToEnd(
-                [
-                    "/usr/bin/env", "git", "-C", repository.path(percentEncoded: false), "-c", "user.name=t", "-c",
-                    "user.email=t@t",
-                ] + line
+        for (name, setup) in projects.sorted(by: { $0.key < $1.key }) {
+            try await Self.makeRepository(
+                repository.appending(path: name, directoryHint: .isDirectory),
+                setupFile: setup
             )
-            #expect(ran.status == 0, "\(ran.errors)")
         }
+        if projects.isEmpty { try await Self.makeRepository(repository, setupFile: setupFile, ignored: ignored) }
         let platform = RecordingPlatform(terminals: terminals)
         self.platform = platform
         let setup = ClaudeSetup(
@@ -137,17 +130,50 @@ struct ToolServer {
             )
         )
         _ = try await client.connect(over: await engine.connectInMemory())
-        _ = try await HostWorkspaceMaker(client: client).layout(
+        let workspaces = root.appending(path: "workspaces", directoryHint: .isDirectory)
+        let maker = HostWorkspaceMaker(client: client)
+        _ = try await maker.layout(
             for: repository,
-            root: root.appending(path: "workspaces", directoryHint: .isDirectory),
+            root: workspaces,
             legacyFolder: ".worktrees",
-            isRepository: true
+            isRepository: projects.isEmpty
         )
+        // A folder's window lays out each of its projects too.
+        for name in projects.keys {
+            let project = repository.appending(path: name, directoryHint: .isDirectory)
+            _ = try await maker.layout(for: project, root: workspaces, legacyFolder: ".worktrees", isRepository: true)
+        }
         let project = repository.path(percentEncoded: false)
         _ = try await client.call(
             .agentPlace,
             AgentPlacement(agentID: "main", workspace: AgentWorkspace(project: project, folder: project))
         )
+    }
+
+    /// Makes a repository at `folder` with one commit of a README, `.gitignore` and the workspace settings given.
+    private static func makeRepository(_ folder: URL, setupFile: String?, ignored: [String] = []) async throws {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("shop\n".utf8).write(to: folder.appending(path: "README.md"))
+        var files = ["README.md"]
+        if !ignored.isEmpty {
+            try Data((ignored.joined(separator: "\n") + "\n").utf8).write(to: folder.appending(path: ".gitignore"))
+            files.append(".gitignore")
+        }
+        if let setupFile {
+            let settings = folder.appending(path: ".drakkar/workspace", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: settings, withIntermediateDirectories: true)
+            try Data(setupFile.utf8).write(to: settings.appending(path: "workspace.json"))
+            files.append(".drakkar/workspace/workspace.json")
+        }
+        for line in [["init", "-q", "-b", "main"], ["add"] + files, ["commit", "-qm", "First"]] {
+            let ran = try await runToEnd(
+                [
+                    "/usr/bin/env", "git", "-C", folder.path(percentEncoded: false), "-c", "user.name=t", "-c",
+                    "user.email=t@t",
+                ] + line
+            )
+            #expect(ran.status == 0, "\(ran.errors)")
+        }
     }
 
     /// A new engine of the machine, as a daemon that starts again makes: with the same data folder.
@@ -186,13 +212,15 @@ struct ToolServer {
     }
 
     /// Tells the engine the Mac's settings, as a client of the Mac does.
-    func tell(canCreate: Bool = true, preferences: ProjectPreferences? = nil) async throws {
+    func tell(canCreate: Bool = true, preferences: ProjectPreferences? = nil, also: [ProjectPreferences] = [])
+        async throws
+    {
         _ = try await client.call(
             .agentSettings,
             MacAgentSettings(
                 canCreateWorkspaces: canCreate,
                 branchTypes: ["feature", "fix"],
-                projects: [preferences ?? ProjectPreferences(root: repository)]
+                projects: [preferences ?? ProjectPreferences(root: repository)] + also
             )
         )
     }

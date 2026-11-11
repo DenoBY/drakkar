@@ -27,6 +27,9 @@ final class ChildStart: Sendable, Codable {
     let agent: AgentKind
     /// The pane of the agent that created it.
     let requester: String
+    /// The projects of a workspace of several repositories, whose setups run before its agent starts; `nil` for a
+    /// workspace of one.
+    let group: ChildGroup?
 
     init(
         project: URL,
@@ -38,8 +41,10 @@ final class ChildStart: Sendable, Codable {
         markerID: UUID?,
         task: String,
         agent: AgentKind,
-        requester: String
+        requester: String,
+        group: ChildGroup? = nil
     ) {
+        self.group = group
         self.project = project
         self.projectName = projectName
         self.layout = layout
@@ -51,6 +56,27 @@ final class ChildStart: Sendable, Codable {
         self.agent = agent
         self.requester = requester
     }
+}
+
+/// The projects of a workspace of several repositories one of the engine's agents created.
+struct ChildGroup: Sendable, Codable, Hashable {
+    /// A project with a worktree in it.
+    struct Member: Sendable, Codable, Hashable {
+        /// The project's name, its folder's name.
+        var name: String
+        /// The root of the project's main checkout.
+        var project: URL
+        var worktree: URL
+    }
+
+    /// The id of the workspace's record.
+    var id: UUID
+    /// Its projects whose setups run, in the folder's order.
+    ///
+    /// The folder's own root is left out: its setup is its window's.
+    var members: [Member]
+    /// `$DRAKKAR_PROJECTS`: every project it holds, in the folder's order.
+    var projects: [String]
 }
 
 /// What makes two `create_workspaces` calls the same: the agent that asks, from the same workspace, the same tasks.
@@ -120,6 +146,9 @@ struct EngineChildStarts {
     var made: [String: String] = [:]
     /// The `create_workspaces` calls running, or answered within ``retryWindow``, which a repeat of the same call gets.
     var calls: [CreationCallKey: CreationCall] = [:]
+    /// The projects being added to workspaces of several repositories, each the normalized folder of the workspace,
+    /// a newline and the normalized root of the project.
+    var adding: Set<String> = []
 
     /// How long an answered call is kept, so the same call repeated gets its workspaces back.
     static let retryWindow = Duration.seconds(600)

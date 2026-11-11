@@ -108,6 +108,7 @@ extension HostEngine {
     static let workspaceToolNames: Set<String> = [
         DrakkarMCPTools.workspaceInfo, DrakkarMCPTools.listWorkspaces, DrakkarMCPTools.workspaceStatus,
         DrakkarMCPTools.mergeWorkspace, DrakkarMCPTools.deleteWorkspace, DrakkarMCPTools.createWorkspaces,
+        DrakkarMCPTools.addWorkspaceProject,
     ]
 
     /// The definitions of the workspace tools the engine answers.
@@ -142,6 +143,8 @@ extension HostEngine {
                 at: place,
                 agentID: params.agentID
             )
+        case DrakkarMCPTools.addWorkspaceProject:
+            return await addWorkspaceProject(params.arguments, from: caller, in: project)
         case DrakkarMCPTools.deleteWorkspace:
             return await deleteWorkspace(
                 params.arguments,
@@ -214,7 +217,7 @@ extension HostEngine {
         return ToolProject(
             root: root,
             name: place.projectName ?? root.lastPathComponent,
-            layout: await lists.layout(of: root),
+            layout: await lists.layout(of: root) ?? editScopes.folderLayout(of: root),
             listed: listed,
             main: main,
             workspaces: workspaces,
@@ -244,8 +247,6 @@ extension HostEngine {
         )
         // A host without automations does not send the agent to their guide.
         facts.hasAutomationTools = automationParts != nil
-        // The engine makes no workspace of a folder of several repositories.
-        facts.createsWorkspaces = project.rootProjects == nil
         if workspace.isMain {
             facts.mainProjects = project.rootProjects
             return facts.text

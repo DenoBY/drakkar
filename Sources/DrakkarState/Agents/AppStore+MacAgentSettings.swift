@@ -44,7 +44,10 @@ extension AppStore {
 
     /// The settings the agents of the server `host` go by, as the window has them now.
     func macAgentSettings(for host: HostID) -> MacAgentSettings {
-        let roots = placeStores.filter { $0.services.server?.id == host }.map(\.project.root)
+        // A folder of several repositories with each of its projects: each has its own setup and approvals.
+        let roots = placeStores.filter { $0.services.server?.id == host }.flatMap { place in
+            [place.project.root] + place.repository.projects.filter { !$0.isRoot }.map(\.path)
+        }
         return MacAgentSettings(
             canCreateWorkspaces: settings.agentsCanCreateWorkspaces,
             branchTypes: settings.branchTypes,
@@ -86,7 +89,8 @@ extension AppStore {
             _ = settings.agentsCanCreateWorkspaces
             _ = settings.branchTypes
             _ = preferences
-            _ = placeStores.count
+            // A place found to hold several repositories tells its projects' preferences too.
+            for place in placeStores { _ = place.repository }
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self else { return }

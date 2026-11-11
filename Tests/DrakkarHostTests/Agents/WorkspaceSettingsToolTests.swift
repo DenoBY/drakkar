@@ -1,6 +1,7 @@
 import DrakkarModel
 import DrakkarProtocol
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarHost
@@ -147,6 +148,54 @@ struct WorkspaceSettingsToolTests {
         #expect(sent?.agentID == "main" && sent?.arguments["setup"] == "npm ci")
         following.cancel()
         await server.finish()
+    }
+
+    @Test("With two Macs, one is asked at a time: only one saves, the next is asked when one does not show the agent")
+    func savesOnOneMac() async throws {
+        let server = try await ToolServer()
+        try await server.tell()
+        let second = HostClient(
+            identity: HostClient.Identity(
+                build: "test-build",
+                client: ClientInfo(kind: .mac, id: "second", name: "Second"),
+                requiresExactBuild: true
+            )
+        )
+        _ = try await second.connect(over: await server.engine.connectInMemory())
+        let made = AskedClients()
+        let following = [Self.makeSaves(on: server.client, noting: made), Self.makeSaves(on: second, noting: made)]
+        #expect(await eventually { await server.engine.subscribers(of: .agentStarts).count == 2 })
+        let saved = await server.call(WorkspaceSettingsMCPTools.saveWorkspaceSettings, #"{"setup":"npm ci"}"#)
+        let asked = made.asked.withLock { $0 }
+        #expect(asked.count == 2 && Set(asked).count == 2, "\(asked)")
+        #expect(!saved.isError && saved.text == "Saved on \(asked.last ?? "").", "\(saved.text)")
+        for task in following { task.cancel() }
+        await second.disconnect()
+        await server.finish()
+    }
+
+    /// The clients asked to save, in order.
+    private final class AskedClients: Sendable {
+        let asked = Mutex<[String]>([])
+    }
+
+    /// Makes the saves the host names `client` for, as a Mac does, noting each in `made`: the first one asked of all
+    /// shows no such pane and answers `nil`.
+    private static func makeSaves(on client: HostClient, noting made: AskedClients) -> Task<Void, Never> {
+        Task {
+            let own = client.connectionID.uuidString
+            for await delivery in client.follow([.agentStarts], afterLag: .fromSnapshots, retryDelay: .seconds(1)) {
+                guard case .event(let event) = delivery, event.kind == AgentStartsEventKind.settingsSave,
+                    let save = try? event.payload.decode(AgentSettingsSave.self), save.client == own
+                else { continue }
+                let first = made.asked.withLock { asked in
+                    asked.append(own)
+                    return asked.count == 1
+                }
+                let answer = first ? nil : AgentToolAnswer(text: "Saved on \(own).")
+                _ = try? await client.call(.agentSettingsSaved, AgentSettingsSaved(id: save.id, answer: answer))
+            }
+        }
     }
 
     @Test("A save no client shows the agent of is refused")

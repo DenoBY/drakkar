@@ -1,0 +1,769 @@
+import DrakkarModel
+import DrakkarProtocol
+import Synchronization
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// One task of a `create_workspaces` call in a folder of several repositories, its name checked.
+private struct GroupChildPlan: Sendable {
+    var name: String
+    var branch: String
+    var task: String
+    var backlogTask: Int?
+    /// The projects it takes, `nil` with ``refusal``.
+    var options: GroupWorkspaceOptions?
+    /// Why it gets no workspace, `nil` when it goes on.
+    var refusal: String?
+}
+
+/// A project added to a workspace of several repositories.
+struct AddedGroupProject: Sendable {
+    let member: WorkspaceGroup.Member
+    /// The record with the project in it.
+    let group: WorkspaceGroup
+    /// Its setup's run, `nil` for a project without a setup.
+    let setup: WorkspaceCommandRun?
+}
+
+// `create_workspaces` and `add_workspace_project` of a server's agent in a folder of several repositories, as the
+// Mac's window makes them for its own (`ProjectStore+GroupChildren`, `+Groups`, `+GroupSetupApproval`): each workspace
+// is a folder with a worktree of every project its task names on one branch, and a record the engine keeps and tells
+// its clients of. Each project's setup runs in its worktree, in the folder's order, by the Mac's settings of that
+// project; one waiting for "Run this setup?" holds the agent until the user answers on the Mac. The agent starts in the
+// workspace's folder.
+extension HostEngine {
+    /// Makes the children `tasks` ask for in the folder of several repositories `project`.
+    func createGroups(  // swiftlint:disable:this function_parameter_count
+        _ tasks: [WorkspaceTaskArguments],
+        from caller: ToolWorkspace,
+        in project: ToolProject,
+        at place: AgentWorkspace,
+        layout: WorktreeLayout,
+        agentID: String
+    ) async -> CreationMade {
+        let refuse = { (text: String) in CreationMade(answer: AgentToolAnswer(text: text, isError: true)) }
+        guard let settings = flows.macSettings, let rootProjects = project.rootProjects else {
+            return refuse(WorkspaceCreationWords.settingsNotTold)
+        }
+        let leftBehind = await uncommittedNote(of: caller, in: project, tasks: tasks)
+        let joinFailures = await joinParent(caller, projectsOf: tasks, in: project, layout: layout)
+        // Re-check after await: the parent may have gone, and its record changed with the projects joined.
+        var parent: WorkspaceGroup?
+        if let group = caller.group {
+            parent = await groups.load().first { $0.id == group.id }
+            guard parent != nil else { return refuse("\(caller.name) went away meanwhile; nothing was created.") }
+        }
+        guard toolPlace(of: agentID) == place else { return refuse(Self.unknownPane(agentID)) }
+        var taken: [String: Set<String>] = [:]
+        for root in rootProjects {
+            let refs = (try? await deleter.git.refs(in: root.path)) ?? []
+            taken[PathKey.normalized(root.path)] = Set(refs.filter { $0.kind == .local }.map(\.name))
+        }
+        var plans: [GroupChildPlan] = []
+        for task in tasks {
+            plans.append(
+                await plan(
+                    task,
+                    parent: parent,
+                    in: project,
+                    PlanFacts(settings: settings, layout: layout, taken: taken, joinFailures: joinFailures)
+                )
+            )
+        }
+        // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
+        guard toolPlace(of: agentID) == place else { return refuse(Self.unknownPane(agentID)) }
+        name(&plans, in: project, taken: taken)
+        let rootKey = PathKey.normalized(project.root)
+        for plan in plans where plan.refusal == nil {
+            childStarts.reserved.insert(rootKey + "\n" + plan.name.lowercased())
+            childStarts.reserved.insert(rootKey + "\n" + plan.branch)
+        }
+        let creation = GroupChildCreation(
+            project: project,
+            layout: layout,
+            requester: agentID,
+            session: turns[agentID]?.turn.sessionID,
+            parent: caller.isMain ? nil : caller.path
+        )
+        var entries: [JSONValue] = []
+        for plan in plans {
+            if let refusal = plan.refusal {
+                entries.append(ChildEntry.failed(refusal))
+            } else {
+                entries.append(await makeGroupChild(plan, creation))
+            }
+        }
+        return CreationMade(
+            answer: Self.answer(entries, leftBehind: leftBehind),
+            entries: entries,
+            leftBehind: leftBehind
+        )
+    }
+
+    /// Adds to the caller's workspace each project a task starts from its branch that it lacks, once for the call.
+    ///
+    /// - Returns: Why a project could not be added, by its name.
+    private func joinParent(
+        _ caller: ToolWorkspace,
+        projectsOf tasks: [WorkspaceTaskArguments],
+        in project: ToolProject,
+        layout: WorktreeLayout
+    ) async -> [String: String] {
+        guard let group = caller.group, let rootProjects = project.rootProjects else { return [:] }
+        var failures: [String: String] = [:]
+        var joined: Set<String> = []
+        for task in tasks {
+            for asked in task.projects where asked.base == .parent && joined.insert(asked.name).inserted {
+                guard let root = rootProjects.first(where: { $0.name == asked.name }),
+                    PathKey.normalized(root.path) != project.key, group.member(of: root.path) == nil
+                else { continue }
+                let fresh = await groups.load().first { $0.id == group.id } ?? group
+                if case .failure(let refusal) = await addProject(root, to: fresh, named: caller.name, in: project) {
+                    failures[asked.name] = refusal.message
+                }
+            }
+        }
+        return failures
+    }
+
+    /// What every task of a call is planned by.
+    private struct PlanFacts {
+        let settings: MacAgentSettings
+        /// The folder's layout.
+        let layout: WorktreeLayout
+        /// The local branches of each project of the folder, by its normalized root.
+        let taken: [String: Set<String>]
+        /// Why a project could not join the parent, by its name.
+        let joinFailures: [String: String]
+    }
+
+    /// The creation of one task: its projects with their bases, or why it gets none.
+    private func plan(
+        _ task: WorkspaceTaskArguments,
+        parent: WorkspaceGroup?,
+        in project: ToolProject,
+        _ facts: PlanFacts
+    ) async -> GroupChildPlan {
+        let (settings, layout, taken, failures) = (facts.settings, facts.layout, facts.taken, facts.joinFailures)
+        let name = ChildWorkspaceNaming.name(task.name, task: task.task, slug: BranchName.asciiSlug(of:maxLength:))
+        let type = ChildWorkspaceNaming.branchType(task.type, offered: settings.branchTypes)
+        let branch = type.map { "\($0)/\(name)" } ?? name
+        var plan = GroupChildPlan(name: name, branch: branch, task: task.task, backlogTask: task.backlogTask)
+        let rootProjects = project.rootProjects ?? []
+        let named = Dictionary(task.projects.map { ($0.name, $0.base) }) { first, _ in first }
+        var projects: [GroupProjectOptions] = []
+        for root in rootProjects {
+            let isRoot = PathKey.normalized(root.path) == project.key
+            // The root's own repository is in every workspace, from the task's base unless the task names it.
+            guard let asked = named[root.name] ?? (isRoot ? task.base : nil) else { continue }
+            if asked == .parent, let failure = failures[root.name] {
+                plan.refusal = "\(root.name) not added to the parent workspace: \(failure)"
+                return plan
+            }
+            let member = parent?.member(of: root.path)
+            var memberBranch: String?
+            if let member { memberBranch = await checkedOutBranch(of: member) ?? parent?.branch }
+            let main = await mainBranch(of: root.path)
+            let hasMain = taken[PathKey.normalized(root.path)]?.contains("main") == true
+            let base: String =
+                switch asked {
+                case .parent: memberBranch ?? main
+                case .main: main
+                // A project's main checkout's branch by name, and `main` while it has no such branch, start there.
+                case .ref(let ref): ref == main || (ref == "main" && !hasMain) ? main : ref
+                }
+            do {
+                projects.append(
+                    GroupProjectOptions(
+                        project: root.path,
+                        layout: isRoot ? layout : try await memberLayout(of: root.path, folder: layout),
+                        base: base,
+                        preferences: settings.preferences(of: root.path) ?? ProjectPreferences(root: root.path),
+                        parent: member?.worktree,
+                        parentBranch: memberBranch
+                    )
+                )
+            } catch {
+                plan.refusal = "\(root.name): " + Self.creationFailure(DiskWorkspaceMaker.worktreeError(error))
+                return plan
+            }
+        }
+        guard projects.contains(where: { PathKey.normalized($0.project) != project.key }) else {
+            let names = rootProjects.filter { PathKey.normalized($0.path) != project.key }.map(\.name)
+            plan.refusal = "Name the projects the task changes, of \(WorkspaceTaskArguments.list(names))."
+            return plan
+        }
+        plan.options = GroupWorkspaceOptions(
+            name: name,
+            branch: branch,
+            root: project.root,
+            layout: layout,
+            rootPreferences: settings.preferences(of: project.root) ?? ProjectPreferences(root: project.root),
+            projects: projects,
+            allProjects: rootProjects.map(\.path),
+            task: task.task,
+            createdBy: .agent
+        )
+        return plan
+    }
+
+    /// Refuses each plan whose name a workspace of the folder or a creation under way holds, whose branch a chosen
+    /// project has, or which Drakkar gives itself.
+    private func name(_ plans: inout [GroupChildPlan], in project: ToolProject, taken: [String: Set<String>]) {
+        let rootKey = project.key
+        let names = Set(([project.main] + project.workspaces).map { $0.name.lowercased() })
+        childStarts.made = childStarts.made.filter { FileManager.default.fileExists(atPath: $0.value) }
+        let creating = childStarts.reserved.union(childStarts.made.keys)
+        var chosen: Set<String> = []
+        for index in plans.indices where plans[index].refusal == nil {
+            let plan = plans[index]
+            let key = plan.name.lowercased()
+            let holding = plan.options?.projects.first { option in
+                taken[PathKey.normalized(option.project)]?.contains(plan.branch) == true
+            }
+            let conflict: ChildNameConflict? =
+                if key == Self.mainToolName { .mainCheckout } else if ChildWorkspaceNaming.isNumbered(plan.name) {
+                    .numbered
+                } else if chosen.contains(key) {
+                    .sameCall
+                } else if names.contains(key) || creating.contains(rootKey + "\n" + key) {
+                    .workspace(project: project.name)
+                } else if let holding {
+                    .branch(plan.branch, project: holding.project.standardizedFileURL.lastPathComponent)
+                } else if creating.contains(rootKey + "\n" + plan.branch) {
+                    .branch(plan.branch, project: project.name)
+                } else { nil }
+            if let conflict {
+                plans[index].refusal = conflict.message(for: plan.name)
+            } else {
+                chosen.insert(key)
+            }
+        }
+    }
+
+    /// Where the workspaces of the project at `root` of a folder live: as a client laid it out, else as the folder's.
+    private func memberLayout(of root: URL, folder: WorktreeLayout) async throws -> WorktreeLayout {
+        if let known = await lists.layout(of: root) { return known }
+        let layout = try await maker.layout(
+            for: root,
+            root: folder.root,
+            legacyFolder: folder.legacyFolder,
+            isRepository: true
+        )
+        await lists.laidOut(root, as: layout)
+        return layout
+    }
+
+    /// The branch checked out in a project's worktree of a workspace, as its project's list has it.
+    private func checkedOutBranch(of member: WorkspaceGroup.Member) async -> String? {
+        let key = PathKey.normalized(member.worktree)
+        return await lists.current(of: member.project)?.entries.first { PathKey.normalized($0.worktree.path) == key }?
+            .worktree.branch
+    }
+
+    /// The branch of the main checkout of the project at `root`, `HEAD` when it is detached or cannot be read.
+    private func mainBranch(of root: URL) async -> String {
+        let listed = await lists.current(of: root)?.entries.first { $0.kind == .main }?.worktree.branch
+        if let listed { return listed }
+        return (try? await deleter.git.status(in: root))?.branch ?? "HEAD"
+    }
+
+    // MARK: - Making a child
+
+    /// What every child of one call shares.
+    private struct GroupChildCreation: Sendable {
+        let project: ToolProject
+        let layout: WorktreeLayout
+        let requester: String
+        let session: String?
+        /// The caller's workspace, `nil` for the main checkout.
+        let parent: URL?
+    }
+
+    /// Makes one child and answers once its worktrees are added or its creation failed; its copies, setups and agent
+    /// go on after that.
+    private func makeGroupChild(_ plan: GroupChildPlan, _ creation: GroupChildCreation) async -> JSONValue {
+        await withCheckedContinuation { (answered: CheckedContinuation<JSONValue, Never>) in
+            // Answered once: on the add, or with the failure that came before it.
+            let waiting = Mutex<CheckedContinuation<JSONValue, Never>?>(answered)
+            Task {
+                await self.runGroupChild(plan, creation) { entry in
+                    waiting.withLock { $0.take() }?.resume(returning: entry)
+                }
+                waiting.withLock { $0.take() }?.resume(returning: ChildEntry.failed("The workspace was not created."))
+            }
+        }
+    }
+
+    /// Makes one child: its worktrees, its files, its record and backlog task, then its setups and its agent.
+    private func runGroupChild(
+        _ plan: GroupChildPlan,
+        _ creation: GroupChildCreation,
+        added: @escaping @Sendable (JSONValue) -> Void
+    ) async {
+        let project = creation.project
+        let rootKey = project.key
+        defer {
+            childStarts.reserved.remove(rootKey + "\n" + plan.name.lowercased())
+            childStarts.reserved.remove(rootKey + "\n" + plan.branch)
+        }
+        guard var options = plan.options else { return added(ChildEntry.failed(plan.refusal ?? "")) }
+        options.paneID = creation.requester
+        options.sessionID = creation.session
+        let waits = await groupSetupWaits(options.projects.filter { PathKey.normalized($0.project) != rootKey })
+        let made = MadeFolders(scopes: editScopes)
+        let tell: @Sendable (GroupCreationEvent) -> Void = { [weak self] event in
+            guard case .added(let folder) = event else { return }
+            // Known as a child of the agent that asked before the answer reaches it, and so before its end of turn.
+            made.add(
+                folder,
+                as: EditScopes.Creation(
+                    project: project.root,
+                    folder: folder,
+                    createdBy: .agent,
+                    pane: creation.requester,
+                    session: creation.session,
+                    isGroup: true
+                )
+            )
+            // It holds its creator until its agent starts, or a setup fails.
+            self?.queueWork(ToldWork(change: .setup(workspace: folder.path(percentEncoded: false), .preparing)) {})
+            added(ChildEntry.added(name: plan.name, branch: plan.branch, path: folder, waits: waits))
+        }
+        let prepared: PreparedGroup
+        do throws(GroupCreationError) {
+            prepared = try await maker.createGroup(options, events: tell)
+        } catch {
+            made.end()
+            let message =
+                if case .git(let failure) = error.error { failure.sentence } else { String(describing: error.error) }
+            added(ChildEntry.failed(CreationFailureWords(error, root: project.root, message: message).sentence))
+            return
+        }
+        let folder = prepared.folder.resolvingSymlinksInPath()
+        let group = WorkspaceGroup(
+            id: options.id,
+            name: prepared.name,
+            branch: prepared.branch,
+            root: project.root,
+            folder: folder,
+            // Resolved as git prints worktrees, so the projects' lists find them.
+            members: options.orderedProjects.map { option in
+                WorkspaceGroup.Member(
+                    project: option.project,
+                    worktree: WorkspaceGroup.memberFolder(of: option.project, root: project.root, in: folder),
+                    base: option.base
+                )
+            },
+            parent: creation.parent,
+            task: plan.task,
+            createdBy: .agent
+        )
+        await groups.apply(WorkspaceGroupsChange(put: [group]))
+        publish(.workspaces, key: group.id.uuidString, kind: Self.groupsChangeKind)
+        childStarts.made[rootKey + "\n" + plan.name.lowercased()] = folder.path(percentEncoded: false)
+        made.end()
+        let key = PathKey.normalized(folder)
+        if let number = plan.backlogTask {
+            let link = BacklogLink.workspace(BacklogWorkspace(path: key, branch: prepared.branch))
+            let listed = Set(project.workspaces.map(\.key)).union([key])
+            await record(.taken(task: number, link: link), inBacklogOf: rootKey) { listed.contains($0) }
+        }
+        let rootProjects = project.rootProjects?.map(\.path) ?? []
+        let start = ChildStart(
+            project: project.root,
+            projectName: project.name,
+            layout: creation.layout,
+            workspace: Workspace(name: prepared.name, path: folder, branch: prepared.branch, isMain: false),
+            name: plan.name,
+            ports: prepared.ports,
+            markerID: await maker.markerID(of: folder),
+            task: plan.task,
+            agent: .defaultAgent,
+            requester: creation.requester,
+            group: ChildGroup(
+                id: group.id,
+                members: group.members.filter { PathKey.normalized($0.project) != rootKey }.map { member in
+                    ChildGroup.Member(
+                        name: member.project.standardizedFileURL.lastPathComponent,
+                        project: member.project,
+                        worktree: member.worktree
+                    )
+                },
+                projects: group.projectNames(in: rootProjects)
+            )
+        )
+        await setUp(start)
+    }
+
+    /// True when a new workspace's setup of one of `projects` will wait for "Run this setup?".
+    private func groupSetupWaits(_ projects: [GroupProjectOptions]) async -> Bool {
+        for project in projects {
+            let settings = await maker.settings(of: project.project, preferences: project.preferences)
+            guard settings.setup != nil, let commands = settings.commandSource.approvable else { continue }
+            let preferences = project.preferences
+            if !preferences.approvedCommands.contains(commands) && !preferences.skippedCommands.contains(commands) {
+                return true
+            }
+        }
+        return false
+    }
+
+    // MARK: - Setup
+
+    /// Runs the setups of the projects of a new workspace of several repositories one after another, in the folder's
+    /// order, as the Mac allowed them, then starts its agent.
+    ///
+    /// When a project's commands wait for "Run this setup?", none runs: the window asks once for all of them, and the
+    /// answer goes on with all. A project whose setup passed before runs it no more. A failed setup holds the agent and
+    /// is the child's report to its creator, as on the Mac.
+    func setUpGroup(_ start: ChildStart) async {
+        guard let group = start.group else { return }
+        let folder = start.workspace.path
+        let planned = await groupSetupPlan(of: group, in: folder)
+        guard planned.waits.isEmpty else { return waitGroup(start, for: planned.waits) }
+        guard let ran = await runGroupSetups(planned.runs, of: start) else { return }
+        guard ran.failures.isEmpty else {
+            // As on the Mac, its agent does not start: the failed setups are the child's report to its creator.
+            let outputs = ran.failures.map { ($0.name, WorkspaceToolFacts.lastLines(of: $0.run.output)) }
+            let output =
+                outputs.count == 1 ? outputs[0].1 : outputs.map { "\($0.0):\n\($0.1)" }.joined(separator: "\n\n")
+            queueWork(
+                ToldWork(change: .setup(workspace: folder.path(percentEncoded: false), .failed(output: output))) {}
+            )
+            return
+        }
+        guard ran.waits.isEmpty else { return waitGroup(start, for: ran.waits) }
+        await startAgent(start)
+    }
+
+    /// A project's setup a workspace of several repositories runs.
+    private struct MemberSetup {
+        let member: ChildGroup.Member
+        let preferences: ProjectPreferences
+        let command: String
+    }
+
+    /// The setups of a workspace of several repositories: those to run, and those waiting for "Run this setup?".
+    private struct GroupSetupPlan {
+        var runs: [MemberSetup] = []
+        var waits: [HostSetupWait] = []
+    }
+
+    /// How the setups of a workspace of several repositories went.
+    private struct GroupSetupsRan {
+        var failures: [(name: String, run: WorkspaceCommandRun)] = []
+        /// The projects whose commands turned out to wait for "Run this setup?".
+        var waits: [HostSetupWait] = []
+    }
+
+    /// Which setups of `group`, at `folder`, run as the Mac allowed them, and which wait for the user; a project whose
+    /// setup passed there before or that has none is left out, and one whose commands the user skipped is recorded as
+    /// not run.
+    private func groupSetupPlan(of group: ChildGroup, in folder: URL) async -> GroupSetupPlan {
+        let told = flows.macSettings
+        let runs = await runLog.load()
+        var plan = GroupSetupPlan()
+        for member in group.members {
+            let key = PathKey.normalized(member.worktree)
+            guard runs.workspaces[key]?.setup?.result != .succeeded else { continue }
+            let preferences = told?.preferences(of: member.project) ?? ProjectPreferences(root: member.project)
+            let settings = await maker.settings(of: member.project, preferences: preferences)
+            guard let setup = settings.setup else { continue }
+            guard let commands = settings.commandSource.approvable, !preferences.approvedCommands.contains(commands)
+            else {
+                plan.runs.append(MemberSetup(member: member, preferences: preferences, command: setup))
+                continue
+            }
+            let origin = settings.commandSource.origin
+            guard preferences.skippedCommands.contains(commands) else {
+                plan.waits.append(Self.wait(of: member, in: folder, commands, origin))
+                continue
+            }
+            let skipped = WorkspaceCommandRun(
+                .needsApproval(command: setup, commands: commands, origin: origin),
+                command: setup,
+                started: Date(),
+                duration: .zero
+            )
+            await runLog.change(.record(skipped, as: .setup, workspace: key))
+        }
+        return plan
+    }
+
+    /// Runs `setups` one after another in the workspace of `start`, each counted as running, and the workspace too,
+    /// until it ends, and records each run.
+    ///
+    /// - Returns: How they went; `nil` once the workspace went away.
+    private func runGroupSetups(_ setups: [MemberSetup], of start: ChildStart) async -> GroupSetupsRan? {
+        let folder = start.workspace.path
+        let folderKey = PathKey.normalized(folder)
+        let projects = start.group?.projects
+        var ran = GroupSetupsRan()
+        defer { settingsRuns.running[folderKey] = nil }
+        for setup in setups {
+            let key = PathKey.normalized(setup.member.worktree)
+            // Running from now on for the settings tools and Delete: the folder and the project's worktree.
+            settingsRuns.running[folderKey] = RunningSetup(isFull: false, command: setup.command)
+            settingsRuns.running[key] = RunningSetup(isFull: false, command: setup.command)
+            let request = ScriptRequest(
+                script: .setup,
+                workspace: setup.member.worktree,
+                project: setup.member.project,
+                preferences: setup.preferences,
+                variables: .marker(projects: projects)
+            )
+            let result = await maker.run(request, started: { _ in })
+            settingsRuns.running[key] = nil
+            // Re-check after await: the workspace may have been deleted while the setup ran.
+            guard Self.isThere(start) else { return nil }
+            guard let result else { continue }
+            await runLog.change(.record(result.run, as: .setup, workspace: key))
+            switch result.outcome {
+            case .needsApproval(_, let commands, let origin):
+                // The commands or their approval changed since they were read.
+                ran.waits.append(Self.wait(of: setup.member, in: folder, commands, origin))
+            case let outcome where outcome.succeeded:
+                break
+            default:
+                ran.failures.append((setup.member.name, result.run))
+            }
+        }
+        return ran
+    }
+
+    /// What waits for "Run this setup?" of the project `member` of the workspace at `folder`.
+    private static func wait(
+        of member: ChildGroup.Member,
+        in folder: URL,
+        _ commands: WorkspaceCommands,
+        _ origin: SetupOrigin
+    ) -> HostSetupWait {
+        HostSetupWait(
+            workspace: member.worktree.path(percentEncoded: false),
+            project: member.project.path(percentEncoded: false),
+            commands: commands,
+            origin: origin,
+            group: folder.path(percentEncoded: false)
+        )
+    }
+
+    /// Keeps the workspace waiting for "Run this setup?" of each of `waits`, by the project's worktree, and tells the
+    /// clients.
+    private func waitGroup(_ start: ChildStart, for waits: [HostSetupWait]) {
+        for wait in waits {
+            childStarts.waiting[PathKey.normalized(URL(filePath: wait.workspace))] = WaitingChild(
+                wait: wait,
+                start: start
+            )
+            publish(.agentStarts, key: wait.workspace, kind: AgentStartsEventKind.waiting, payload: Self.json(wait))
+        }
+    }
+
+    /// The status `create_workspaces` tells again of a workspace of several repositories whose agent no client shows:
+    /// by its projects' last setups.
+    static func groupStatus(of group: WorkspaceGroup, in runs: WorkspaceRuns) -> String {
+        let results = group.members.compactMap { runs.workspaces[PathKey.normalized($0.worktree)]?.setup?.result }
+        if results.contains(where: { result in
+            switch result {
+            case .failed, .couldNotStart, .keptChanges: true
+            case .succeeded, .notApproved, .cancelled: false
+            }
+        }) {
+            return "setup_failed"
+        }
+        if results.contains(.cancelled) { return "setup_stopped" }
+        return results.isEmpty ? "setting_up" : "created"
+    }
+
+    // MARK: - Adding a project
+
+    /// `add_workspace_project`: one more project of the folder in a workspace of the caller's project, as Add project
+    /// in the workspace row's menu does: an agent in a workspace adds to its own and its children, the main checkout's
+    /// agent to any workspace of the project.
+    func addWorkspaceProject(
+        _ arguments: [String: JSONValue],
+        from caller: ToolWorkspace,
+        in project: ToolProject
+    ) async -> AgentToolAnswer {
+        let refuse = { (text: String) in AgentToolAnswer(text: text, isError: true) }
+        guard let rootProjects = project.rootProjects else {
+            return refuse(
+                "\(DrakkarMCPTools.addWorkspaceProject) is only for a project of several repositories; "
+                    + "\(project.name) is one repository."
+            )
+        }
+        let asked: AddWorkspaceProjectArguments
+        switch AddWorkspaceProjectArguments.parse(arguments, rootProjects: rootProjects.map(\.name)) {
+        case .success(let parsed): asked = parsed
+        case .failure(let error): return refuse(error.message)
+        }
+        let named: [String: JSONValue] = asked.workspace.map { ["workspace": .string($0)] } ?? [:]
+        let workspace: ToolWorkspace
+        switch Self.target(of: named, from: caller, in: project, to: .addProject) {
+        case .success(let found): workspace = found
+        case .failure(let refusal): return refuse(refusal.message)
+        }
+        guard let group = workspace.group, let root = rootProjects.first(where: { $0.name == asked.project }) else {
+            return refuse("\(workspace.name) is not a workspace of \(project.name)'s projects.")
+        }
+        if let member = group.member(of: root.path) {
+            return refuse(
+                "\(asked.project) is in \(workspace.name) already, at \(WorkspaceEnvironment.path(of: member.worktree))."
+            )
+        }
+        switch await addProject(root, to: group, named: workspace.name, in: project) {
+        case .failure(let refusal):
+            return refuse("\(asked.project) not added to \(workspace.name): \(refusal.message)")
+        case .success(let added):
+            var lines = [
+                AddedProjectWords.added(
+                    asked.project,
+                    to: workspace.name,
+                    at: added.member.worktree,
+                    branch: added.group.branch,
+                    base: added.member.base,
+                    isCaller: workspace.key == caller.key
+                ),
+                AddedProjectWords.setup(added.setup, project: root.name),
+            ]
+            let neighbours = await projectsWithSetup(in: added.group, besides: root, of: project)
+            if let line = AddedProjectWords.neighbours(neighbours, of: root.name, in: workspace.name) {
+                lines.append(line)
+            }
+            return AgentToolAnswer(text: lines.joined(separator: "\n"))
+        }
+    }
+
+    /// The projects of `group` with a setup, besides `root` and the folder's own root, in the folder's order.
+    private func projectsWithSetup(
+        in group: WorkspaceGroup,
+        besides root: WorkspaceToolInstructions.Project,
+        of project: ToolProject
+    ) async -> [String] {
+        let settings = flows.macSettings
+        var names: [String] = []
+        for other in project.rootProjects ?? [] where other.path != root.path && group.member(of: other.path) != nil {
+            guard PathKey.normalized(other.path) != project.key else { continue }
+            let preferences = settings?.preferences(of: other.path) ?? ProjectPreferences(root: other.path)
+            if await maker.settings(of: other.path, preferences: preferences).setup != nil { names.append(other.name) }
+        }
+        return names
+    }
+
+    /// Adds the project `root` of the folder to the workspace `group`, called `name` in the tools: a worktree in its
+    /// folder on its branch from the project's main checkout, its ten ports of the workspace's block, its files and its
+    /// setup as the Mac allowed it; then the record names it.
+    func addProject(
+        _ root: WorkspaceToolInstructions.Project,
+        to group: WorkspaceGroup,
+        named name: String,
+        in project: ToolProject
+    ) async -> Result<AddedGroupProject, WorkspaceRefusal> {
+        let refuse = { (text: String) in
+            Result<AddedGroupProject, WorkspaceRefusal>.failure(WorkspaceRefusal(message: text))
+        }
+        guard let settings = flows.macSettings else { return refuse(WorkspaceCreationWords.settingsNotTold) }
+        guard let folderLayout = project.layout else { return refuse(Self.notLaidOutForCreation(project)) }
+        let folderKey = PathKey.normalized(group.folder)
+        // Before the first await: a second Add of the same project, or one into a workspace being merged or deleted,
+        // is refused here.
+        if deletes.removing.contains(folderKey) {
+            return refuse("\(name) is being merged or deleted. Try again when that is done.")
+        }
+        let adding = folderKey + "\n" + PathKey.normalized(root.path)
+        guard childStarts.adding.insert(adding).inserted else {
+            return refuse("\(root.name) is being added to \(name).")
+        }
+        defer { childStarts.adding.remove(adding) }
+        let preferences = settings.preferences(of: root.path) ?? ProjectPreferences(root: root.path)
+        let folderProjects = project.rootProjects?.map(\.path) ?? []
+        let prepared: PreparedWorkspace
+        let base = await mainBranch(of: root.path)
+        do {
+            let options = GroupProjectOptions(
+                project: root.path,
+                layout: try await memberLayout(of: root.path, folder: folderLayout),
+                base: base,
+                preferences: preferences
+            )
+            prepared = try await maker.addGroupProject(
+                options,
+                to: group,
+                place: folderProjects.firstIndex { PathKey.normalized($0) == PathKey.normalized(root.path) }
+                    ?? folderProjects.count
+            )
+        } catch {
+            return refuse(Self.creationFailure(DiskWorkspaceMaker.worktreeError(error)))
+        }
+        let worktree = prepared.workspace.path.resolvingSymlinksInPath()
+        // Re-check after await: the workspace may have gone meanwhile; a record kept now would bring it back.
+        guard var fresh = await groups.load().first(where: { $0.id == group.id }),
+            FileManager.default.fileExists(atPath: group.folder.path(percentEncoded: false))
+        else {
+            try? await maker.changeMarker(of: worktree, .group(nil))
+            return refuse(
+                "\(name) went while \(root.name) was being added. Its worktree \(worktree.lastPathComponent) stays as "
+                    + "an ordinary workspace of \(root.name)."
+            )
+        }
+        let member = WorkspaceGroup.Member(project: root.path, worktree: worktree, base: base)
+        if fresh.member(of: root.path) == nil { fresh.members.append(member) }
+        await groups.apply(WorkspaceGroupsChange(put: [fresh]))
+        publish(.workspaces, key: fresh.id.uuidString, kind: Self.groupsChangeKind)
+        let setup = await runAddedSetup(
+            of: root,
+            at: worktree,
+            preferences: preferences,
+            projects: fresh.projectNames(in: folderProjects)
+        )
+        return .success(AddedGroupProject(member: member, group: fresh, setup: setup))
+    }
+
+    /// Runs the setup of the project just added at `worktree` when the user allowed it, and records it; a setup the
+    /// user did not allow does not run, and its record says so.
+    private func runAddedSetup(
+        of root: WorkspaceToolInstructions.Project,
+        at worktree: URL,
+        preferences: ProjectPreferences,
+        projects: [String]
+    ) async -> WorkspaceCommandRun? {
+        let settings = await maker.settings(of: root.path, preferences: preferences)
+        guard let setup = settings.setup else { return nil }
+        let key = PathKey.normalized(worktree)
+        if let commands = settings.commandSource.approvable,
+            !preferences.approvedCommands.contains(commands)
+                || preferences.skippedCommands.contains(commands)
+        {
+            let notRun = WorkspaceCommandRun(
+                .needsApproval(command: setup, commands: commands, origin: settings.commandSource.origin),
+                command: setup,
+                started: Date(),
+                duration: .zero
+            )
+            await runLog.change(.record(notRun, as: .setup, workspace: key))
+            return notRun
+        }
+        settingsRuns.running[key] = RunningSetup(isFull: false, command: setup)
+        let request = ScriptRequest(
+            script: .setup,
+            workspace: worktree,
+            project: root.path,
+            preferences: preferences,
+            variables: .marker(projects: projects)
+        )
+        let ran = await maker.run(request, started: { _ in })
+        settingsRuns.running[key] = nil
+        guard let ran else { return nil }
+        await runLog.change(.record(ran.run, as: .setup, workspace: key))
+        return ran.run
+    }
+
+    private static func json(_ value: some Encodable) -> JSONValue {
+        (try? JSONValue(encoding: value)) ?? .null
+    }
+}

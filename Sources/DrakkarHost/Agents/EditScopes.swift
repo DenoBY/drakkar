@@ -66,6 +66,11 @@ final class EditScopes: Sendable {
         folderLayouts.withLock { $0[EditScopeFacts.key(project)] = layout }
     }
 
+    /// Where the workspaces of the folder `project`, which is no repository, live; `nil` until a client laid it out.
+    func folderLayout(of project: URL) -> WorktreeLayout? {
+        folderLayouts.withLock { $0[EditScopeFacts.key(project)] }
+    }
+
     /// Notes that a creation made the workspace at `folder` and is still making it, until ``created(_:)``.
     ///
     /// - Parameters:

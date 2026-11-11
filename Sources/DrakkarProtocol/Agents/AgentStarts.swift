@@ -80,6 +80,10 @@ package struct HostSetupWait: Codable, Hashable, Sendable, Identifiable {
     package var commands: WorkspaceCommands
     /// Who wrote them.
     package var origin: SetupOrigin
+    /// The folder of the workspace of several repositories `workspace` is a project's worktree of, `nil` for a
+    /// workspace of one: the window asks one "Run this setup?" for all of the folder's projects that wait, and the
+    /// workspace's agent starts once none waits.
+    package var group: String?
 
     package var id: String { workspace }
 
@@ -87,12 +91,14 @@ package struct HostSetupWait: Codable, Hashable, Sendable, Identifiable {
         workspace: String,
         project: String,
         commands: WorkspaceCommands,
-        origin: SetupOrigin
+        origin: SetupOrigin,
+        group: String? = nil
     ) {
         self.workspace = workspace
         self.project = project
         self.commands = commands
         self.origin = origin
+        self.group = group
     }
 }
 
@@ -104,11 +110,15 @@ package struct AgentSettingsSave: Codable, Hashable, Sendable {
     package var agentID: String
     /// The tool's arguments as the agent gave them.
     package var arguments: [String: JSONValue]
+    /// The connection of the one client asked to make it (`HostClient.connectionID`): the others leave it, so two Macs
+    /// that show the agent do not both save.
+    package var client: String
 
-    package init(id: UUID, agentID: String, arguments: [String: JSONValue]) {
+    package init(id: UUID, agentID: String, arguments: [String: JSONValue], client: String) {
         self.id = id
         self.agentID = agentID
         self.arguments = arguments
+        self.client = client
     }
 }
 
@@ -142,8 +152,9 @@ package enum AgentStartsEventKind {
     package static let settled = "settled"
     /// An agent asks to save its project's workspace settings.
     ///
-    /// A client of the Mac makes the save and answers with `agent.settingsSaved`; the payload is the
-    /// ``AgentSettingsSave``, the key the agent's pane. Not in the state.
+    /// The client the save names makes it and answers with `agent.settingsSaved`; one that does not show the pane
+    /// answers `nil` and the host asks the next. The payload is the ``AgentSettingsSave``, the key the agent's pane.
+    /// Not in the state.
     package static let settingsSave = "settingsSave"
 }
 

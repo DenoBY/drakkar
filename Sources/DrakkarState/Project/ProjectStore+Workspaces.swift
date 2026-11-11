@@ -418,52 +418,16 @@ extension ProjectStore {
         agent: AgentKind,
         request: NewWorkspaceRequest
     ) -> WorkspaceCreationError {
-        let gitMessage: String?
-        let explanation: String
-        var cause = WorkspaceRefusalCause.name
-        switch error {
-        case WorktreeError.nameTaken:
-            gitMessage = nil
-            explanation = "A workspace with this name exists. Nothing was created."
-        case WorktreeError.branchTaken(let branch):
-            gitMessage = nil
-            explanation = "A branch named \(branch) exists. Nothing was created."
-        case WorktreeError.invalidBranch(let branch):
-            gitMessage = nil
-            explanation = "\(branch) is not a usable branch name. Nothing was created."
-        case WorktreeError.unanswered(let mayHaveRun):
-            gitMessage = nil
-            explanation =
-                mayHaveRun
-                ? "The result is unknown — check the sidebar before trying again."
-                : "Not connected. Nothing was created."
-            cause = .other
-        case WorktreeError.fileOperationFailed(_, let reason):
-            gitMessage = reason
-            explanation = "The folder could not be made. Nothing was created."
-            cause = .other
-        default:
-            let message = message(of: error)
-            gitMessage = message
-            // Git says only in words that the branch or the folder is someone else's.
-            if message.contains("already checked out") || message.contains("already used by worktree") {
-                explanation = "The branch is in use by another folder. Nothing was created."
-            } else if message.contains("already exists") {
-                explanation = "Git found the branch or the folder there already. Nothing was created."
-            } else {
-                explanation = "Git refused to create it. Nothing was created."
-                cause = .other
-            }
-        }
+        let words = CreationFailureWords(error as? WorktreeError, message: message(of: error))
         var card = WorkspaceCreationError(
             name: name,
-            explanation: explanation,
-            gitMessage: gitMessage,
+            explanation: words.explanation,
+            gitMessage: words.gitMessage,
             suggestedName: nextName(after: request.branchName ?? name),
             agent: agent,
             request: request
         )
-        card.cause = cause
+        card.cause = words.refusesName ? .name : .other
         return card
     }
 

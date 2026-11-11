@@ -509,22 +509,11 @@ extension ProjectStore {
         request: NewWorkspaceRequest
     ) -> WorkspaceCreationError {
         var card = Self.creationError(failure.error, name: options.name ?? "", agent: request.agent, request: request)
-        if case .needsWorkspaceRoot = failure.error {
-            card.explanation =
-                "Workspaces of several projects go in the workspace Location, which is inside the repository now. Nothing was created."
-            return card
-        }
-        let refusing = failure.project.standardizedFileURL.lastPathComponent
-        card.gitMessage = card.gitMessage.map { "\(refusing): \($0)" }
-        let kept = failure.leftBehind.compactMap(\.worktree)
-        card.leftBehind = kept
-        if !kept.isEmpty {
-            let owners = kept.map(\.lastPathComponent).joined(separator: ", ")
-            card.explanation =
-                "\(refusing) refused, and \(owners) could not be removed. It is left as an ordinary workspace."
-        } else if PathKey.normalized(failure.project) != PathKey.normalized(project.root) {
-            card.explanation = "\(refusing): \(card.explanation)"
-        }
+        let words = CreationFailureWords(failure, root: project.root, message: Self.message(of: failure.error))
+        card.explanation = words.explanation
+        card.gitMessage = words.gitMessage
+        if case .needsWorkspaceRoot = failure.error { return card }
+        card.leftBehind = failure.leftBehind.compactMap(\.worktree)
         return card
     }
 

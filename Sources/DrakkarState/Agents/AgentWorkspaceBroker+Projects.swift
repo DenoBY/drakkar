@@ -51,30 +51,24 @@ extension AgentWorkspaceBroker {
             let member = project.workspaceGroup(of: workspace)?.member(of: root.path)
             let path =
                 member?.worktree ?? WorkspaceGroup.memberFolder(of: root.path, root: group.root, in: group.folder)
-            let base = member.map { " from \($0.base)" } ?? ""
-            let who = workspace === info.workspace ? "You" : "Its agent"
             var lines = [
-                "Added \(asked.project) to \(name) at \(WorkspaceEnvironment.path(of: path)), on branch "
-                    + "\(group.branch)\(base). \(who) may edit it now."
+                AddedProjectWords.added(
+                    asked.project,
+                    to: name,
+                    at: path,
+                    branch: group.branch,
+                    base: member?.base,
+                    isCaller: workspace === info.workspace
+                )
             ]
-            lines.append(Self.addedSetupLine(of: root, at: path, in: project))
+            let run = project.services.workspaceRuns.lastRuns(in: PathKey.normalized(path))?.setup
+            lines.append(AddedProjectWords.setup(run, project: root.name))
             let after = project.workspaceGroup(of: workspace) ?? group
             if let neighbours = Self.neighboursLine(of: root, in: after, named: name, project: project) {
                 lines.append(neighbours)
             }
             return MCPToolResult(text: lines.joined(separator: "\n"))
         }
-    }
-
-    /// How the setup of the project just added at `worktree` went, for the answer of `add_workspace_project`.
-    private static func addedSetupLine(of root: RootProject, at worktree: URL, in project: ProjectStore) -> String {
-        if let run = project.services.workspaceRuns.lastRuns(in: PathKey.normalized(worktree))?.setup {
-            let fix =
-                run.succeeded
-                ? "" : " \(WorkspaceSettingsMCPTools.workspaceSettings) with project \(root.name) shows its output."
-            return "Its setup \(run.summary).\(fix)"
-        }
-        return "It has no setup."
     }
 
     /// The line naming the workspace's other projects whose setup ran before `root` was in it, and how to run
@@ -89,11 +83,7 @@ extension AgentWorkspaceBroker {
             guard !other.isRoot, other.path != root.path, group.member(of: other.path) != nil else { return false }
             return project.projectStore(at: other.path)?.workspaceSettings().setup != nil
         }
-        guard !others.isEmpty else { return nil }
-        let names = WorkspaceTaskArguments.list(others.map(\.name))
-        return "The setup of \(names) ran before \(root.name) was in \(name), and Drakkar does not run it again: if "
-            + "one of them connects to \(root.name), run its setup again with "
-            + "\(WorkspaceSettingsMCPTools.runWorkspaceSetup) and its name in project."
+        return AddedProjectWords.neighbours(others.map(\.name), of: root.name, in: name)
     }
 
     /// Each project of a folder of several repositories with the store that reads its git: the folder's own

@@ -14,7 +14,7 @@ import DrakkarProtocol
 extension HostEngine {
     /// The workspace `arguments` name, the caller's own when they name none, once the caller may `action` it: an agent
     /// in a workspace its own and its child workspaces, the main checkout's agent any workspace of the project.
-    private static func target(
+    static func target(
         of arguments: [String: JSONValue],
         from caller: ToolWorkspace,
         in project: ToolProject,
