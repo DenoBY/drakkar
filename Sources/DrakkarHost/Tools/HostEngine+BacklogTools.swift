@@ -272,7 +272,33 @@ extension HostEngine {
         of caller: BacklogToolCaller,
         _ body: @escaping @Sendable (inout Backlog, (String) -> Bool) throws(BacklogError) -> Value
     ) async -> Result<Value, BacklogError> {
-        let project = caller.project
+        await changeBacklog(
+            of: caller.project,
+            origin: caller.origin,
+            kind: RPCMethod.agentTool.name,
+            listed: { caller.lists($0) },
+            body
+        )
+    }
+
+    /// Changes the backlog kept for the normalized root `project` by `body`, all or nothing, writes it and tells the
+    /// clients.
+    ///
+    /// - Parameters:
+    ///   - project: The backlog's project.
+    ///   - origin: The connection of the client that caused the change, which takes it with its answer; `nil` when no
+    ///     client did.
+    ///   - kind: The kind of the event the clients get.
+    ///   - listed: Whether the project lists the workspace at a normalized path.
+    ///   - body: Changes a copy of the backlog; it gets `listed`.
+    /// - Returns: What `body` returned, or its refusal: nothing changed then.
+    func changeBacklog<Value: Sendable>(
+        of project: String,
+        origin: String?,
+        kind: String,
+        listed: @escaping @Sendable (String) -> Bool,
+        _ body: @escaping @Sendable (inout Backlog, (String) -> Bool) throws(BacklogError) -> Value
+    ) async -> Result<Value, BacklogError> {
         let outcome = Mutex<Result<Value, BacklogError>?>(nil)
         let changed = Mutex(false)
         await backlogFiles.change(project) { file in
@@ -280,7 +306,7 @@ extension HostEngine {
             var after = before
             let result: Result<Value, BacklogError>
             do throws(BacklogError) {
-                result = .success(try body(&after, caller.lists))
+                result = .success(try body(&after, listed))
             } catch {
                 result = .failure(error)
             }
@@ -297,8 +323,8 @@ extension HostEngine {
         }
         // Every other client reads it again: the one that asked takes it with its answer.
         if changed.withLock({ $0 }) {
-            let payload: JSONValue = caller.origin.map { ["origin": .string($0)] } ?? .null
-            publish(.backlog, key: project, kind: RPCMethod.agentTool.name, payload: payload)
+            let payload: JSONValue = origin.map { ["origin": .string($0)] } ?? .null
+            publish(.backlog, key: project, kind: kind, payload: payload)
         }
         return outcome.withLock { $0 } ?? .failure(.notLoaded)
     }
