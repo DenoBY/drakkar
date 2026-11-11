@@ -83,6 +83,27 @@ struct AttachTests {
     }
 
     @Test
+    func brokerTellsWhenAPaneIsAttachedAgain() async throws {
+        try await client.connect(over: await engine.connectInMemory())
+        try await broker.start()
+        let token = await broker.register("pane", AttachBroker.Pane(client: client, session: session))
+        #expect(await !broker.waitAttached("other", within: .seconds(5)))
+        // No helper yet: nothing is attached.
+        #expect(await !broker.waitAttached("pane", within: .milliseconds(100)))
+        let helper = try helper(pane: "pane", token: token)
+        #expect(await broker.waitAttached("pane", within: .seconds(30)))
+        await client.disconnect()
+        #expect(await eventually { await !broker.waitAttached("pane", within: .milliseconds(10)) })
+        // One who waits while the machine is away goes on once the pane attaches again.
+        let waiting = Task { await broker.waitAttached("pane", within: .seconds(30)) }
+        try await client.connect(over: await engine.connectInMemory())
+        #expect(await waiting.value)
+        await terminals.end()
+        #expect(await helper.status() == 0)
+        await broker.stop()
+    }
+
+    @Test
     func helperThatLeavesDetachesTheSession() async throws {
         try await client.connect(over: await engine.connectInMemory())
         try await broker.start()

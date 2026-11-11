@@ -701,6 +701,8 @@ package final class ProjectStore: Identifiable {
         Task { await inventory.unfollow(root) }
         for member in members { member.close() }
         members = []
+        // Notes written while a place's server did not answer would go with its store.
+        app?.keepHeldNotes(of: placeStores)
         for place in placeStores { place.close() }
         placeStores = []
         shownPlace = nil

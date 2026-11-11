@@ -492,6 +492,11 @@ package final class ReviewStore {
             apply(found, lines: lines, facts: facts, keptForNotes: Set(keptForNotes.map(\.change.path)))
         } catch {
             guard !Task.isCancelled, self.target === workspace else { return }
+            if !files.isEmpty, isPlaceOffline || Self.isOffline(error) {
+                // The server does not answer: Review keeps the last known changes until it does.
+                isLoading = false
+                return
+            }
             Self.log.error("Review failed to read changes: \(String(describing: error), privacy: .private)")
             loadError = ProjectStore.message(of: error)
             isLoading = false

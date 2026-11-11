@@ -116,9 +116,14 @@ extension AppStore {
 
 extension AppStore {
     /// Keeps what the open places on the server `id` list now, beside what was kept of its places not open.
-    func keepCache(of id: HostID) {
+    ///
+    /// - Parameters:
+    ///   - id: The server.
+    ///   - closing: Stores of its places that close, which the open projects may no longer list.
+    func keepCache(of id: HostID, closing: [ProjectStore] = []) {
         guard let cache = services.machineCache else { return }
-        let stores = placeStores.filter { $0.services.server?.id == id }
+        let listed = placeStores.filter { store in !closing.contains { $0 === store } }
+        let stores = (listed + closing).filter { $0.services.server?.id == id }
         let snapshots = stores.compactMap { store in store.services.serverHome.map { store.snapshot(home: $0) } }
         let open = Set(snapshots.map(\.root))
         let others = machines.caches[id]?.places.filter { !open.contains($0.root) } ?? []
@@ -132,8 +137,18 @@ extension AppStore {
         guard cacheWrites[id] == nil else { return }
         cacheWrites[id] = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
-            self?.cacheWrites[id] = nil
-            self?.keepCache(of: id)
+            guard !Task.isCancelled, let self else { return }
+            cacheWrites[id] = nil
+            keepCache(of: id)
+        }
+    }
+
+    /// Keeps the notes held for the servers of `places` now, before their stores close.
+    func keepHeldNotes(of places: [ProjectStore]) {
+        let ids = Set(places.filter { $0.review?.heldBase != nil }.compactMap { $0.services.server?.id })
+        for id in ids {
+            cacheWrites.removeValue(forKey: id)?.cancel()
+            keepCache(of: id, closing: places)
         }
     }
 
@@ -142,7 +157,7 @@ extension AppStore {
     func keepPlaceCaches() async {
         guard let cache = services.machineCache else { return }
         for write in cacheWrites.values { write.cancel() }
-        cacheWrites = [:]
+        cacheWrites.removeAll()
         let kept = placeStores.filter { $0.isPlaceLive || $0.review?.heldBase != nil }
         let ids = Set(kept.compactMap { $0.services.server?.id })
         for id in ids {

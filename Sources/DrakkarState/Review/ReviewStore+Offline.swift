@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
@@ -74,23 +75,38 @@ extension ReviewStore {
             keptNotes = copies
             store.keep(copies, project: PathKey.normalized(project.project.root), previous: base)
         }
-        let queued = queuedCopies
-        queuedCopies = []
         heldNotesChanged()
-        guard !queued.isEmpty else { return }
-        // The panes of the place attach to their sessions again as the server answers: typed before, text is lost.
-        try? await Task.sleep(for: Self.attachGrace)
-        for key in queued.sorted() {
-            // Re-check after await: the copy may be gone, or its notes cleared meanwhile.
-            guard project.isPlaceLive,
-                let copy = ([project.main] + project.workspaces).first(where: { Self.key($0) == key })
-            else { continue }
+        for key in queuedCopies.sorted() {
+            // Re-check after await: the server may have gone again, the project closed, the copy gone.
+            guard project.isPlaceLive, !project.isClosed else { return }
+            guard let copy = ([project.main] + project.workspaces).first(where: { Self.key($0) == key }) else {
+                queuedCopies.remove(key)
+                continue
+            }
+            // The agent's pane attaches to its session again as the server answers: text typed before is lost.
+            if let pane = runningAgent(of: copy), pane.serverSession != nil,
+                let terminals = project.services.serverTerminals,
+                await !terminals.waitAttached(pane: pane.id, within: Self.attachLimit)
+            {
+                // Still waiting for the pane: the notes stay queued, Cancel and Send are the user's.
+                Self.log.error("A pane did not attach again in time; queued notes wait")
+                continue
+            }
+            guard project.isPlaceLive, !project.isClosed, queuedCopies.contains(key) else { continue }
+            queuedCopies.remove(key)
             send(notesOf: copy, activating: false)
         }
+        heldNotesChanged()
     }
 
-    /// How long after its server answers again the place's panes get to attach before queued notes are typed in.
-    static let attachGrace: Duration = .seconds(1)
+    /// How long queued notes wait for their agent's pane to attach after its server answers: a protection.
+    static let attachLimit: Duration = .seconds(60)
+
+    /// True for the failure of a call to a server that does not answer.
+    static func isOffline(_ error: any Error) -> Bool {
+        if case HostError.offline = error { return true }
+        return false
+    }
 
     /// Merge of a workspace on `machine`, which does not answer: says why nothing runs, once per click.
     package func refuseMergeOffline(on machine: String) {

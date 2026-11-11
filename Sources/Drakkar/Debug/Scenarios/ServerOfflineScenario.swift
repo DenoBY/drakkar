@@ -7,9 +7,10 @@ import Foundation
 
 /// The place of a project on a server that stops answering, then answers again.
 ///
-/// With the place's uncommitted change open in Review and its tree read in Files, the server refuses the app's key
-/// and drops its connections: Review shows the strip with Reconnect, the branch menu says the machine is offline, a
-/// note written then is kept on this Mac, Files is read-only and a file not open says Can't open. Once the server
+/// With a workspace's uncommitted change there open in Review and its tree read in Files, the server refuses the
+/// app's key and drops its connections: Review shows the strip with Reconnect, the branch menu says the machine is
+/// offline, a click on the greyed Merge says why, a note written then is kept on this Mac, Files is read-only and a
+/// file not open says Can't open. Once the server
 /// lets the key in again, Reconnect of the strip connects: the note is on the server and the file opens.
 enum ServerOfflineScenario {
     static let file = "app.py"
@@ -53,14 +54,13 @@ enum ServerOfflineScenario {
             try await s.disk.commit("Add files", writing: [file: committed, other: "# Notes\n"], in: repo)
             return repo
         }
-        let folder = try await s.prepare("The same sundial on \(server.name), \(file) changed there") {
+        let folder = try await s.prepare("The same sundial on \(server.name)") {
             let bundle = repo.deletingLastPathComponent().appending(path: "sundial.bundle")
             try await s.disk.git(["bundle", "create", "-q", bundle.path(percentEncoded: false), "--all"], in: repo)
             let bytes = try Data(contentsOf: bundle).base64EncodedString()
             return try await server.run(
                 "mkdir -p projects && echo '\(bytes)' | base64 -d > sundial.bundle"
-                    + " && git clone -q -b main sundial.bundle projects/sundial && cd projects/sundial"
-                    + " && printf 'alpha\\nbeta\\n\(changed)\\n' > \(file) && pwd"
+                    + " && git clone -q -b main sundial.bundle projects/sundial && cd projects/sundial && pwd"
             )
         }
         let window = try await s.openProject(repo)
@@ -92,6 +92,30 @@ enum ServerOfflineScenario {
             try s.check(project.shownStore === place, "the tab shows the place on \(server.name)", got: "this Mac's")
         }
         let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+        try await s.prepare("A workspace of sundial on \(server.name) with a shell tab") {
+            await place.newWorkspace(NewWorkspaceRequest(branchName: "notes", agent: .shell))
+        }
+        // The place's first workspace asks about its setup first.
+        let question = "Set up workspaces for sundial?"
+        try await s.step("Look at the question", within: .seconds(30)) {
+        } expect: {
+            _ = try s.ui.requireDialog(question, in: window)
+        }
+        var made: WorkspaceModel?
+        try await s.step("Click Nothing to set up", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog(question, in: window)
+            try s.user.press(try s.ui.button("Nothing to set up", in: window, inside: dialog))
+        } expect: {
+            let workspace = try s.found(place.workspaces.first, "the new workspace on \(server.name)")
+            try s.check(!place.isPreparing(workspace), "it set up", got: "still preparing")
+            try s.check(place.tabs.contains { $0.workspacePath == workspace.path }, "its shell tab", got: "none yet")
+            made = workspace
+        }
+        let workspace = try s.found(made, "the new workspace")
+        try await s.prepare("\(file) changed in \(workspace.name) on \(server.name)") {
+            let path = workspace.path.path(percentEncoded: false)
+            _ = try await server.run("printf 'alpha\\nbeta\\n\(changed)\\n' > '\(path)/\(file)'")
+        }
         try await s.step("Press ⌘5 (Files)", within: .seconds(30)) {
             try s.user.press("5", .command, in: window)
         } expect: {
@@ -149,6 +173,18 @@ enum ServerOfflineScenario {
         } expect: {
             try s.check(menuLabels(in: window, s: s).isEmpty, "the menu closed", got: "still open")
         }
+        try await s.step("Click Merge into main…") {
+            let merge = try footerButton("Merge into main…", in: window, s: s)
+            try s.check(!merge.isEnabled, "Merge off", got: "on")
+            try s.check(!(try footerButton("Delete workspace…", in: window, s: s).isEnabled), "Delete off", got: "on")
+            try s.user.click(
+                at: merge.convert(NSPoint(x: merge.bounds.midX, y: merge.bounds.midY), to: nil),
+                in: window
+            )
+        } expect: {
+            _ = try s.notice("Can't merge: \(server.name) is offline", in: window)
+        }
+        await s.shot("merge-offline", of: window)
 
         try await s.step("Click the line number of \(changed)") {
             let diff = try s.ui.diffView(in: window)
@@ -226,6 +262,13 @@ enum ServerOfflineScenario {
             try s.check(!found.isEmpty, "the note in the notes of \(server.name)", got: "none")
         }
         await s.shot("back-online", of: window)
+    }
+
+    /// The button of Review's footer titled `title`, on screen.
+    private static func footerButton(_ title: String, in window: NSWindow, s: ScenarioContext) throws -> ChromeButton {
+        let button = s.ui.views(in: window).compactMap { $0 as? ChromeButton }
+            .first { $0.title == title && !$0.isHiddenOrHasHiddenAncestor }
+        return try s.found(button, title)
     }
 
     /// The offline strip on screen, `nil` when there is none.

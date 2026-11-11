@@ -79,6 +79,16 @@ package nonisolated protocol ServerTerminals: Sendable {
 
     /// Lets go of the attach of `pane`: its surface is gone or shows another session.
     func release(pane: UUID) async
+
+    /// Returns once the surface of `pane` is attached to its session, so what it types reaches the server.
+    ///
+    /// - Returns: False when it was not within `limit`.
+    func waitAttached(pane: UUID, within limit: Duration) async -> Bool
+}
+
+extension ServerTerminals {
+    /// Surfaces that attach as they start, as in tests: attached at once.
+    package func waitAttached(pane: UUID, within limit: Duration) async -> Bool { true }
 }
 
 extension StoreServices {

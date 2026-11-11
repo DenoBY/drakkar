@@ -120,11 +120,14 @@ struct OfflinePlaceTests {
         }
         #expect(cached)
 
+        let changesBefore = opened.server.notes.changes.withLock { $0 }
         opened.server.answers(opened.harness, opened.result)
-        #expect(await eventually { opened.server.notes.texts(of: key) == ["Seen online", "Written offline"] })
-        // Then the queued notes go to the agent, and leave the copy as Send does.
+        // The note goes to the server first, then the queued notes to the agent, both of them, leaving the copy as
+        // Send does: two changes there.
         #expect(await eventually { typed.texts.count == 1 })
+        #expect(typed.texts.first?.contains("Seen online") == true)
         #expect(typed.texts.first?.contains("Written offline") == true)
+        #expect(await eventually { opened.server.notes.changes.withLock { $0 } == changesBefore + 2 })
         #expect(await eventually { review.notes(of: workspace).isEmpty && !review.isTargetQueued })
         #expect(await eventually { opened.server.notes.texts(of: key).isEmpty })
         #expect(review.heldNotes == nil)
@@ -145,6 +148,26 @@ struct OfflinePlaceTests {
         review.cancelQueuedNotes()
         #expect(!review.isTargetQueued)
         #expect(review.heldNotes?.queued == [])
+        await opened.server.client.disconnect()
+    }
+
+    @Test func notesHeldWhenTheProjectClosesAreKeptAtOnce() async throws {
+        let opened = try await opened()
+        let place = opened.place
+        let review = Self.review(of: place)
+        await review.notesReady()
+        review.review(place.workspaces[0])
+        opened.harness.store.machines.noteUnreached(opened.server.name)
+        // Wait for the write of going offline, then write a note and close before the next one.
+        #expect(await eventually { await opened.server.cache.saved[opened.result.hostId] != nil })
+        review.addNote(path: "a.py", line: 1, onRemovedLine: false, code: "one", text: "Closed at once")
+        let project = try #require(place.home)
+        opened.harness.store.closeProject(project)
+        let kept = await eventually {
+            await opened.server.cache.saved[opened.result.hostId]?.places.first?.heldNotes?.notes.values
+                .flatMap(\.notes).map(\.note.text) == ["Closed at once"]
+        }
+        #expect(kept)
         await opened.server.client.disconnect()
     }
 
