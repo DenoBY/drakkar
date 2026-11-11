@@ -614,6 +614,11 @@ enum AutomationsHarnessFixture {
                 Automation(id: UUID(), name: "Untitled", model: "sonnet"),
                 prompt: "What should the agent do on each run?"
             ) {
+                // As the page's own New does: the entry comes from the host's news, and a name focused before it
+                // came finds no row to take it.
+                for _ in 0..<100 where store.automations.entry(slug: entry.slug) == nil {
+                    try? await Task.sleep(for: .milliseconds(20))
+                }
                 page.expanded.insert(entry.slug)
                 page.select(slug: entry.slug)
                 page.focusesName = true
