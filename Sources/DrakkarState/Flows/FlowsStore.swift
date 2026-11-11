@@ -437,12 +437,6 @@ package final class FlowsStore {
 
     // MARK: - Runnable
 
-    /// The flows as the plugins are built from them: lines that do nothing or wait for Allow are
-    /// off, so their skills, roles and hooks are left out.
-    var runnableFlows: [Flow] {
-        flows.map(runnable(_:))
-    }
-
     /// `flow` with every line that does not run now turned off: lines waiting for Allow, and lines
     /// that do nothing (``Flow/runnable``), such as those of a set that is off or the "when the role
     /// finishes" line of a role that is off or waiting.

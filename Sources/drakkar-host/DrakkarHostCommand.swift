@@ -105,16 +105,23 @@ enum DrakkarHostCommand {
                 log: platform.log
             ),
             daemon: daemon,
-            flowPlugins: flowPlugins(),
+            flowPlugins: flowPlugins(log: platform.log),
             configuration: connectionConfiguration(),
             retireWait: retireWait()
         )
     }
 
     /// Where the agents' flow plugins are built: this machine's `support/`, as their hooks name its port.
-    private static func flowPlugins() -> FlowPluginSetup? {
-        guard let support = try? HostFolder.ofCurrentUser().machineSupportFolder() else { return nil }
-        return FlowPluginSetup(root: ClaudeFlowPlugin.root(in: URL(filePath: support, directoryHint: .isDirectory)))
+    ///
+    /// - Returns: `nil` when the folder cannot be made, which is logged: the agents then start without plugins.
+    private static func flowPlugins(log: any HostLog) -> FlowPluginSetup? {
+        do {
+            let support = try HostFolder.ofCurrentUser().machineSupportFolder()
+            return FlowPluginSetup(root: ClaudeFlowPlugin.root(in: URL(filePath: support, directoryHint: .isDirectory)))
+        } catch {
+            log.error("The flows' plugins are off: no support folder", detail: String(describing: error))
+            return nil
+        }
     }
 
     /// How long a Delete waits for the clients to retire the tabs of its folders.

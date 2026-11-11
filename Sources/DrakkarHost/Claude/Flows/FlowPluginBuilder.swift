@@ -110,6 +110,7 @@ package actor FlowPluginBuilder {
             }
         }
         removeBuilt(except: Set(flows.map(\.slug)))
+        unlinkGone()
         var linked: Set<URL> = []
         for project in projects {
             guard let flow = project.flow, built.contains(flow) else {
@@ -134,7 +135,25 @@ package actor FlowPluginBuilder {
     /// The folder holds only symlinks: `drakkar` and the imported plugins. Anything else in it stays, and so does
     /// the folder.
     package func unlink(_ root: URL) {
-        let folder = projectFolder(forProject: root)
+        unlink(folder: projectFolder(forProject: root))
+    }
+
+    /// Removes the folders of projects whose flow's plugin is gone, the engine knowing them or not, such as those
+    /// linked before the host started again: a folder left behind would hand claude a `drakkar` that leads nowhere.
+    private func unlinkGone() {
+        let root = projectsRoot.path(percentEncoded: false)
+        for key in (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? [] {
+            let folder = projectsRoot.appending(path: key, directoryHint: .isDirectory)
+            let link = folder.appending(path: ClaudeFlowPlugin.pluginName).path(percentEncoded: false)
+            guard let destination = try? FileManager.default.destinationOfSymbolicLink(atPath: link),
+                Self.kind(of: destination) != S_IFDIR
+            else { continue }
+            unlink(folder: folder)
+        }
+    }
+
+    /// Removes the links in a project's folder, then the folder when nothing else is left in it.
+    private func unlink(folder: URL) {
         removeLinks(in: folder, except: [])
         // rmdir(2) removes only an empty folder.
         rmdir(folder.path(percentEncoded: false))

@@ -102,6 +102,7 @@ private struct PartsInPlace: HostPlatform {
     func copy(_ source: String, to destination: String, event: (FileCopyEvent) -> FileCopyStep) -> Int32? {
         base.copy(source, to: destination, event: event)
     }
+    func exchange(_ first: String, _ second: String) -> Int32? { base.exchange(first, second) }
     func excludeFromBackup(_ folder: URL) throws { try base.excludeFromBackup(folder) }
     func runningPrograms() -> Set<String>? { base.runningPrograms() }
     var removesWhatTrashRefuses: Bool { base.removesWhatTrashRefuses }

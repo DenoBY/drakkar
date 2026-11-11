@@ -137,13 +137,9 @@ extension HostPlatform {
         FileTreeCopy.copy(source, to: destination, event: event)
     }
 
-    /// Swaps with `renamex_np(RENAME_SWAP)` on macOS; elsewhere cannot, and a Linux platform swaps itself.
+    /// Cannot swap: the macOS and Linux platforms swap themselves.
     package func exchange(_ first: String, _ second: String) -> Int32? {
-        #if canImport(Darwin)
-            renamex_np(first, second, UInt32(RENAME_SWAP)) == 0 ? nil : errno
-        #else
-            ENOSYS
-        #endif
+        ENOSYS
     }
 
     /// Knows no backups.

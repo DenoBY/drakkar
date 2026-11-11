@@ -61,6 +61,11 @@ package struct DarwinPlatform: HostPlatform {
         try moveToTrash(item)
     }
 
+    /// Swaps with `renamex_np(RENAME_SWAP)`.
+    package func exchange(_ first: String, _ second: String) -> Int32? {
+        renamex_np(first, second, UInt32(RENAME_SWAP)) == 0 ? nil : errno
+    }
+
     package func processStart(of pid: Int32) -> ProcessStart {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)

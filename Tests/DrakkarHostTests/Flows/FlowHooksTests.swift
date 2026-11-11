@@ -221,7 +221,7 @@ struct FlowHooksTests {
         #expect(ClaudeToolFilters.filters("mcp__x: run(a)") == [Filter(matcher: "mcp__x", rule: "mcp__x(run(a))")])
     }
 
-    @Test("hooks.json is written as JSONSerialization wrote it: the same bytes for the same hooks")
+    @Test("hooks.json is laid out as JSONSerialization lays it out: pretty, keys sorted, slashes as they are")
     func layout() throws {
         let text = try #require(FlowHooks.json(for: Self.flow, hookURL: Self.hookURL))
         let object = try JSONSerialization.jsonObject(with: Data(text.utf8))

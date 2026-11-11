@@ -755,7 +755,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             keepsNotices: false,
             // The app sends its flows each launch, and takes its agents' changes of them at once.
             keepsFlows: false,
-            // In the app's data folder, the projects' folders named as they always were.
+            // In the app's data folder, the projects' folders named by the app's FlowSlug, as its windows name them.
             flowPlugins: storage.folder.map {
                 FlowPluginSetup(root: ClaudeFlowPlugin.root(in: $0), name: ClaudeFlowPlugins.folderName)
             }

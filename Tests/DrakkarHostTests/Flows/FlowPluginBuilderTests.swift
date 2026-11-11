@@ -302,7 +302,7 @@ struct FlowPluginBuilderTests {
         #expect(!FileManager.default.fileExists(atPath: folder.path))
     }
 
-    @Test("A project's folder is named by its folder name and a hash of its path, as the app always named it")
+    @Test("A project's folder is named by its folder name and a hash of its path")
     func projectKey() {
         let root = URL(filePath: "/Users/dev/Projects/My App/", directoryHint: .isDirectory)
         // The first 6 bytes of the SHA-256 of the path without its trailing slash.
@@ -315,16 +315,37 @@ struct FlowPluginBuilderTests {
         #expect(named.hasPrefix("proekt-"))
     }
 
-    @Test("A plugin rebuilt over the one there puts the new folder in its place whole")
-    func rebuildSwaps() async throws {
-        let (writer, temp) = try Self.builder()
+    @Test(
+        "A plugin rebuilt over the one there takes its place whole, swapped or, where the machine cannot, stepped aside",
+        arguments: [false, true]
+    )
+    func rebuildSwaps(canSwap: Bool) async throws {
+        let temp = try LocalDisk().makeFolder(named: "flow-plugins")
         defer { try? FileManager.default.removeItem(at: temp) }
+        // A platform of the tests cannot swap on macOS; the system's can.
+        let platform = canSwap ? InProcessHost.systemPlatform : RecordingPlatform()
+        let writer = FlowPluginBuilder(setup: FlowPluginSetup(root: temp), platform: platform)
         var flow = Self.flow
         try await writer.build(flow)
         flow.lines.removeAll { $0.id == "fixer" }
         let folder = try await writer.build(flow)
         #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "agents/fixer.md").path))
+        #expect(FileManager.default.fileExists(atPath: folder.appending(path: "agents/reviewer.md").path))
         // Neither the staging folder nor the old plugin is left beside it.
         #expect(try FileManager.default.contentsOfDirectory(atPath: temp.appending(path: "built").path) == ["work"])
+    }
+
+    @Test("A project whose flow's plugin is gone loses its folder, though the builder was not told of the project")
+    func unlinksGone() async throws {
+        let (writer, temp) = try Self.builder()
+        defer { try? FileManager.default.removeItem(at: temp) }
+        let root = URL(filePath: "/Users/dev/Projects/app", directoryHint: .isDirectory)
+        let folder = writer.projectFolder(forProject: root).path(percentEncoded: false)
+        await writer.sync(flows: [Self.flow], projects: [FlowPluginProject(root: root, flow: "work")])
+        #expect(FileManager.default.fileExists(atPath: folder + "/drakkar/agents/reviewer.md"))
+
+        // As a host started again knows no project: the flow is gone, and so is the folder that pointed at it.
+        await writer.sync(flows: [Flow(slug: "other", name: "Other")], projects: [])
+        #expect(!FileManager.default.fileExists(atPath: folder))
     }
 }

@@ -197,6 +197,7 @@ package enum ClaudeFlowPlugin {
         return (String(bytes: data, encoding: .utf8) ?? "{}") + "\n"
     }
 
+    /// A skill's `SKILL.md`: its name and when to use it in the frontmatter, then its text.
     package static func skillFile(name: String, when: String, body: String) -> String {
         frontmatter([("name", name), ("description", yamlString(when))]) + text(body)
     }

@@ -29,7 +29,7 @@ package struct ClaudeFlowPlugins: FlowPlugins {
 
     /// The readable part of a project's folder name on this Mac: its folder name transliterated to Latin.
     ///
-    /// A project's folder keeps the name it always had; this Mac's host names the folders with it too.
+    /// This Mac's host names the folders with it too, so the window and the host agree on a project's folder.
     package static func folderName(_ name: String) -> String {
         FlowSlug.make(from: name, fallback: "project", reserved: ClaudeFlowPlugin.reservedNames)
     }
