@@ -1,5 +1,6 @@
 import DrakkarCore
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Synchronization
@@ -126,7 +127,11 @@ final class FakeProjectFiles: ProjectFiles, Sendable {
         return modificationDates.withLock { $0[path] } ?? .distantPast
     }
 
+    /// While true, reads fail as on a server that does not answer.
+    let failsSnapshots = Mutex(false)
+
     func snapshot(_ file: URL, readingAtMost limit: Int) async throws -> DiskSnapshot {
+        if failsSnapshots.withLock({ $0 }) { throw HostError.offline }
         let path = file.path(percentEncoded: false)
         if let size = reportedSizes.withLock({ $0[path] }), size > limit { return .tooLarge(bytes: size) }
         guard let data = contents.withLock({ $0[path] }) else { return .missing }

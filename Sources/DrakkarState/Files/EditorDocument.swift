@@ -92,6 +92,8 @@ package final class EditorDocument: Identifiable {
     @ObservationIgnored package internal(set) var buffer = ""
     /// The text last read from or written to disk: the common base of both sides of a conflict.
     @ObservationIgnored var savedText = ""
+    /// The file did not open because its server did not answer: it is read again once the server does.
+    @ObservationIgnored var waitsForMachine = false
     /// The bytes on disk when the file was last read or written; a write goes through only
     /// while the disk still holds them.
     @ObservationIgnored var savedSnapshot: DiskSnapshot = .missing

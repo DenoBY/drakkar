@@ -1,0 +1,246 @@
+import AppKit
+import DrakkarCore
+import DrakkarModel
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+/// The place of a project on a server that stops answering, then answers again.
+///
+/// With the place's uncommitted change open in Review and its tree read in Files, the server refuses the app's key
+/// and drops its connections: Review shows the strip with Reconnect, the branch menu says the machine is offline, a
+/// note written then is kept on this Mac, Files is read-only and a file not open says Can't open. Once the server
+/// lets the key in again, Reconnect of the strip connects: the note is on the server and the file opens.
+enum ServerOfflineScenario {
+    static let file = "app.py"
+    static let other = "notes.md"
+    static let committed = "alpha\nbeta\ngamma\n"
+    static let changed = "gamma(1)"
+    static let text = "Written offline"
+
+    static let scenario = Scenario(
+        block: .machines,
+        covers: ScenarioPaths(
+            "Sources/DrakkarState/Review/ReviewStore+Offline.swift",
+            "Sources/DrakkarState/Machines/ProjectStore+MachineCache.swift",
+            "Sources/DrakkarServices/Persistence/MachineCacheStore.swift",
+            "Sources/DrakkarUI/Machines/OfflineStrip.swift",
+            "Sources/DrakkarUI/Review/QueuedNotesView.swift",
+            "Sources/DrakkarUI/Components/SpinnerView.swift",
+            "Sources/DrakkarUI/Files/FilesWorkArea.swift",
+            "Sources/DrakkarUI/Files/FilesStatusBar.swift",
+            "Sources/DrakkarUI/Files/FilesStatusFit.swift",
+        ),
+        summary:
+            "A project's place on a Docker server that stops answering: Review shows the offline strip and keeps a note "
+            + "written then on this Mac, the branch menu says the server is offline, Files is read-only and a file not "
+            + "open says Can't open; Reconnect once the server answers again puts the note there and opens the file",
+        launches: 2,
+        needsServer: true
+    ) { s in
+        let server = try await s.prepare("Find the run's server") { try ScenarioServer.ofThisRun() }
+        s.ui.exposeSwiftUIAccessibility()
+        switch s.launch {
+        case 1: try await ServerConnectScenario.connect(server, s: s)
+        default: try await goOffline(server, s: s)
+        }
+    }
+
+    private static func goOffline(_ server: ScenarioServer, s: ScenarioContext) async throws {
+        let store = s.app.store
+        let repo = try await s.prepare("sundial on this Mac with \(file) and \(other)") {
+            let repo = try await s.disk.makeGitRepository("sundial")
+            try await s.disk.commit("Add files", writing: [file: committed, other: "# Notes\n"], in: repo)
+            return repo
+        }
+        let folder = try await s.prepare("The same sundial on \(server.name), \(file) changed there") {
+            let bundle = repo.deletingLastPathComponent().appending(path: "sundial.bundle")
+            try await s.disk.git(["bundle", "create", "-q", bundle.path(percentEncoded: false), "--all"], in: repo)
+            let bytes = try Data(contentsOf: bundle).base64EncodedString()
+            return try await server.run(
+                "mkdir -p projects && echo '\(bytes)' | base64 -d > sundial.bundle"
+                    + " && git clone -q -b main sundial.bundle projects/sundial && cd projects/sundial"
+                    + " && printf 'alpha\\nbeta\\n\(changed)\\n' > \(file) && pwd"
+            )
+        }
+        let window = try await s.openProject(repo)
+        var hostId: HostID?
+        try await s.step("Wait for \(server.name) to answer", within: .seconds(60)) {
+        } expect: {
+            hostId = try s.found(store.machines.reached[server.name], "\(server.name) answering").hostId
+        }
+        try await s.prepare("sundial has a place on \(server.name), as Add to leaves it") {
+            let id = try s.found(hostId, "the host id of \(server.name)")
+            store.addPlace(
+                ProjectPlace(hostId: id, path: URL(filePath: folder, directoryHint: .isDirectory)),
+                toProjectAt: repo
+            )
+        }
+        let project = try s.ui.project(at: repo)
+        var placeRow: WorkspaceRowView?
+        try await s.step("Look at the sidebar", within: .seconds(30)) {
+        } expect: {
+            let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+            try s.check(place.workspaceLayout != nil, "its repository read", got: "not yet")
+            placeRow = try ServerPlaceScenario.mainRow(on: server.name, in: window)
+        }
+        try await s.step("Click main on \(server.name)") {
+            let row = try s.found(placeRow, "the row of main on \(server.name)")
+            try s.user.click(at: row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil), in: window)
+        } expect: {
+            let place = try s.found(project.placeStores.first, "the store of the place")
+            try s.check(project.shownStore === place, "the tab shows the place on \(server.name)", got: "this Mac's")
+        }
+        let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+        try await s.step("Press ⌘5 (Files)", within: .seconds(30)) {
+            try s.user.press("5", .command, in: window)
+        } expect: {
+            _ = try s.ui.treeRow(startingWith: other, in: window)
+        }
+        try await s.step("Click \(file) in the tree", within: .seconds(30)) {
+            try s.user.press(try s.ui.treeRow(startingWith: file, in: window))
+        } expect: {
+            let editor = try s.ui.editorText(in: window)
+            try s.check(editor.string.contains(changed), "\(file) in the editor", got: editor.string)
+            try s.check(editor.isEditable, "the editor taking edits", got: "read-only")
+        }
+        try await s.step("Press ⌘4 (Review)", within: .seconds(30)) {
+            try s.user.press("4", .command, in: window)
+        } expect: {
+            _ = try s.ui.changedFileRow(file, in: window)
+        }
+        try await s.step("Click \(file) in CHANGED FILES") {
+            try s.user.press(try s.ui.changedFileRow(file, in: window))
+        } expect: {
+            let diff = try s.ui.diffView(in: window)
+            try s.check(diff.rows.contains { $0.line?.text == changed }, "\(changed) in the diff", got: "not yet")
+        }
+
+        try await s.prepare("\(server.name) stops answering: its connections drop, the app's key is refused") {
+            try await server.goOffline()
+        }
+        try await s.step("Wait for \(server.name) to go offline", within: .seconds(60)) {
+        } expect: {
+            try s.check(store.machines.reached[server.name] == nil, "\(server.name) not answering", got: "answering")
+            let strip = try s.found(strip(in: window), "the offline strip over the diff")
+            try s.check(
+                strip.sentence.hasPrefix("No connection to \(server.name) since"),
+                "the strip naming \(server.name)",
+                got: strip.sentence
+            )
+            let diff = try s.ui.diffView(in: window)
+            try s.check(diff.rows.contains { $0.line?.text == changed }, "the last known diff", got: "gone")
+        }
+        await s.shot("review-offline", of: window)
+
+        try await s.step("Click the branch button") {
+            try s.user.press(try s.ui.titleBranch(in: window).button)
+        } expect: {
+            let labels = menuLabels(in: window, s: s)
+            try s.check(
+                labels.contains { $0.hasPrefix("\(server.name) is offline since") },
+                "the menu saying \(server.name) is offline",
+                got: labels.joined(separator: " | ")
+            )
+        }
+        await s.shot("branch-menu-offline", of: window)
+        try await s.step("Press Esc") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            try s.check(menuLabels(in: window, s: s).isEmpty, "the menu closed", got: "still open")
+        }
+
+        try await s.step("Click the line number of \(changed)") {
+            let diff = try s.ui.diffView(in: window)
+            let scroll = try ReviewWideLineScenario.scrollView(of: diff)
+            let document = try s.found(scroll.documentView, "the diff's rows")
+            let y = try ReviewWideLineScenario.middle(of: changed, in: diff)
+            try s.user.click(at: document.convert(NSPoint(x: 40, y: y), to: nil), in: window)
+        } expect: {
+            let editor = try editor(in: window, s: s)
+            let focused = (window.firstResponder as? NSView)?.isDescendant(of: editor) == true
+            try s.check(focused, "the note editor taking the keyboard", got: "\(s.ui.focus(in: window)) focused")
+            let texts = UIProbe.subtree(editor).compactMap { ($0 as? NSTextField)?.stringValue }
+            try s.check(
+                texts.contains { $0.contains("kept on this Mac until \(server.name) is back") },
+                "the editor saying where the note waits",
+                got: texts.joined(separator: " | ")
+            )
+        }
+        try await s.step("Type “\(text)”") {
+            s.user.type(text, in: window)
+        } expect: {
+            let field = UIProbe.subtree(try editor(in: window, s: s)).lazy.compactMap { $0 as? NSTextView }.first
+            try ScenarioCheckFailure.requireEqual(field?.string, text, "the note's text")
+        }
+        await s.shot("note-offline", of: window)
+        try await s.step("Press Save") {
+            try s.user.press(try s.ui.button("Save", in: window, inside: try editor(in: window, s: s)))
+        } expect: {
+            let review = try s.found(store.reviews?.store(for: place), "the place's review")
+            try s.check(review.notes.map(\.note.text) == [text], "the note in Review", got: "\(review.notes.count)")
+            try s.check(review.heldNotes != nil, "the note held on this Mac", got: "sent")
+        }
+
+        try await s.step("Press ⌘5 (Files)") {
+            try s.user.press("5", .command, in: window)
+        } expect: {
+            let strip = try s.found(strip(in: window), "the offline strip over Files")
+            try s.check(
+                strip.sentence.hasPrefix("Read-only: no connection to \(server.name) since"),
+                "Files read-only",
+                got: strip.sentence
+            )
+            try s.check(!(try s.ui.editorText(in: window).isEditable), "the editor read-only", got: "editable")
+        }
+        try await s.step("Click \(other) in the tree", within: .seconds(30)) {
+            try s.user.press(try s.ui.treeRow(startingWith: other, in: window))
+        } expect: {
+            let files = try s.ui.files(of: place)
+            let shown = try s.found(files.active, "a tab for \(other)")
+            guard case .unreadable(let reason) = shown.content else {
+                throw ScenarioCheckFailure(expected: "\(other) not opened", actual: "\(shown.content)")
+            }
+            try ScenarioCheckFailure.requireEqual(reason, "Can't open: \(server.name) is offline", "why")
+        }
+        await s.shot("files-offline", of: window)
+
+        try await s.prepare("\(server.name) lets the app's key in again") {
+            try await server.comeBack()
+        }
+        try await s.step("Click Reconnect", within: .seconds(60)) {
+            let strip = try s.found(strip(in: window), "the offline strip")
+            let link = UIProbe.subtree(strip).compactMap { $0 as? ChromeButton }.first { $0.title == "Reconnect" }
+            try s.user.press(try s.found(link, "Reconnect in the strip"))
+        } expect: {
+            try s.check(store.machines.reached[server.name] != nil, "\(server.name) answering", got: "not yet")
+            try s.check(strip(in: window) == nil, "the strip gone", got: "still there")
+            let review = try s.found(store.reviews?.store(for: place), "the place's review")
+            try s.check(review.heldNotes == nil, "the note gone to \(server.name)", got: "still held")
+            let shown = try s.found(try s.ui.files(of: place).active, "the tab of \(other)")
+            try s.check(shown.content == .text, "\(other) opened now", got: "\(shown.content)")
+        }
+        try await s.step("Read the notes on \(server.name)", within: .seconds(30)) {
+        } expect: {
+            let found = try await server.run("grep -rl '\(text)' .drakkar-host | head -n 1")
+            try s.check(!found.isEmpty, "the note in the notes of \(server.name)", got: "none")
+        }
+        await s.shot("back-online", of: window)
+    }
+
+    /// The offline strip on screen, `nil` when there is none.
+    private static func strip(in window: NSWindow) -> OfflineStrip? {
+        UIProbe.subtree(window.contentView ?? NSView()).compactMap { $0 as? OfflineStrip }
+            .first { !$0.isHiddenOrHasHiddenAncestor }
+    }
+
+    /// The labels of the items of the menus open in `window`.
+    private static func menuLabels(in window: NSWindow, s: ScenarioContext) -> [String] {
+        s.ui.views(in: window).compactMap { $0 as? PopupMenu }.flatMap { UIProbe.subtree($0) }
+            .filter { $0.accessibilityRole() == .menuItem }.compactMap { $0.accessibilityLabel() }
+    }
+
+    private static func editor(in window: NSWindow, s: ScenarioContext) throws -> NoteEditorView {
+        try s.found(s.ui.views(in: window).lazy.compactMap { $0 as? NoteEditorView }.first, "the note editor")
+    }
+}

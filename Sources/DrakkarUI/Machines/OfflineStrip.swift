@@ -11,7 +11,7 @@ private enum OfflineStripMetrics {
 
 /// The strip over the work of a place whose server does not answer: a grey dot, what the screen shows meanwhile and
 /// Reconnect.
-final class OfflineStrip: Surface {
+package final class OfflineStrip: Surface {
     var onReconnect: (() -> Void)?
     private let dot = StatusDotView(.quiet, diameter: Metrics.dotMedium)
     private let text = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textBody).wraps()
@@ -46,7 +46,7 @@ final class OfflineStrip: Surface {
     }
 
     /// The sentence the strip shows, for a tooltip or a check.
-    var sentence: String { text.stringValue }
+    package var sentence: String { text.stringValue }
 
     private var textX: CGFloat { OfflineStripMetrics.horizontal + Metrics.dotMedium + OfflineStripMetrics.gap }
 
@@ -62,7 +62,7 @@ final class OfflineStrip: Surface {
         return max(OfflineStripMetrics.minimumHeight, ceil(height))
     }
 
-    override func layout() {
+    override package func layout() {
         super.layout()
         let line = DesignTokens.Text.small.lineHeight
         let width = textWidth(in: bounds.width)

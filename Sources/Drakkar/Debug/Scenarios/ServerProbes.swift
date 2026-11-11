@@ -101,6 +101,55 @@ struct ScenarioServer {
         return String(words[1])
     }
 
+    /// Takes the server offline for the app: its key is refused from now on and its connections end.
+    ///
+    /// The app's reconnect fails and the machine waits for Reconnect; its sessions and `drakkar-host` go on.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when Docker does not run the command.
+    func goOffline() async throws {
+        // `sshd[-:]` matches the connections' processes, not the listener nor this shell's own command line.
+        try await asRoot(
+            "mv /home/drakkar/.ssh/authorized_keys /home/drakkar/.ssh/authorized_keys.off"
+                + " && pkill -f 'sshd[-:].*drakkar'; true"
+        )
+    }
+
+    /// Lets the app's key in again; the app connects on Reconnect.
+    ///
+    /// - Throws: ``ScenarioCheckFailure`` when Docker does not run the command.
+    func comeBack() async throws {
+        try await asRoot("mv /home/drakkar/.ssh/authorized_keys.off /home/drakkar/.ssh/authorized_keys")
+    }
+
+    /// Runs `command` as root in the server's container, past its ssh (`docker exec`).
+    private func asRoot(_ command: String) async throws {
+        let container = try String(contentsOf: folder.appending(path: "container"), encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let docker = Self.dockerPaths.first { FileManager.default.isExecutableFile(atPath: $0) }
+        guard let docker, !container.isEmpty else {
+            throw ScenarioCheckFailure(expected: "docker and the server's container", actual: "none")
+        }
+        let result = try await SystemProcessRunner().run(
+            ProcessRequest(
+                executable: docker,
+                arguments: ["exec", container, "sh", "-c", command],
+                timeout: .seconds(20)
+            )
+        )
+        guard result.status == 0 else {
+            let errors = String(bytes: result.stderr, encoding: .utf8) ?? ""
+            throw ScenarioCheckFailure(
+                expected: "`\(command)` in the server's container",
+                actual: "exit \(result.status): \(errors.trimmingCharacters(in: .whitespacesAndNewlines))"
+            )
+        }
+    }
+
+    /// Where Docker's command line is, as `Scripts/scenario_server.sh` finds it: the app's own PATH is short.
+    private static let dockerPaths = [
+        "/usr/local/bin/docker", "/opt/homebrew/bin/docker", "/Applications/Docker.app/Contents/Resources/bin/docker",
+    ]
+
     /// Whether the app's ssh trusted the server's host key: its known_hosts holds it.
     var hostKeyTrusted: Bool {
         let file = folder.appending(path: "known_hosts")

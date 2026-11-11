@@ -199,7 +199,16 @@ struct OfflinePlaceTests {
         store.edited(document, text: "three\n")
         #expect(document.saveState == .offline)
 
+        // A file not open waits too: it opens once the server answers.
+        let other = place.main.path.appending(path: "b.py")
+        files.put(other, "bee\n")
+        files.failsSnapshots.withLock { $0 = true }
+        let unopened = store.open("b.py", in: place.main.path)
+        #expect(await eventually { unopened.content != .loading })
+        files.failsSnapshots.withLock { $0 = false }
+
         opened.server.answers(opened.harness, opened.result)
+        #expect(await eventually { unopened.content == .text && unopened.buffer == "bee\n" })
         #expect(await eventually { files.text(file) == "three\n" })
         #expect(await eventually { document.saveState == .saved && !document.isDirty })
         await opened.server.client.disconnect()

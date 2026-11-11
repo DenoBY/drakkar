@@ -343,9 +343,16 @@ extension FilesStore {
         return project.isServerPlace && !project.isPlaceLive
     }
 
-    /// The place's server answers again: the edits that waited for it are saved there, through the usual check of
-    /// what is on disk.
+    /// The place's server answers again: the files that did not open are read, and the edits that waited for it are
+    /// saved there, through the usual check of what is on disk.
     func placeAnswers() async {
+        for document in tabs where document.waitsForMachine {
+            // Re-check after await: the server may have gone again.
+            guard !isPlaceOffline else { return }
+            document.waitsForMachine = false
+            document.content = .loading
+            await load(document)
+        }
         for document in tabs where document.saveState == .offline && document.isDirty && document.conflict == nil {
             // Re-check after await: the server may have gone again.
             guard !isPlaceOffline else { return }
@@ -626,6 +633,7 @@ extension FilesStore {
         if case HostError.offline = error, let project, project.isServerPlace,
             let machine = project.app?.machines.serverName(of: project.place.hostId)
         {
+            document.waitsForMachine = true
             return "Can't open: \(machine) is offline"
         }
         return "Cannot read \(document.name): \(Self.describe(error))"
