@@ -200,16 +200,28 @@ package final class ServerSetter: MachineSetting {
     private func connect() async -> String? {
         await remote.start()
         if case .needsAttention = await remote.status { await remote.reconnectNow() }
-        let deadline = ContinuousClock.now + Self.onlineLimit
-        while ContinuousClock.now < deadline, !Task.isCancelled {
-            switch await remote.status {
-            case .online: return nil
-            case .needsAttention(let problem): return MachineState.words(of: problem)
-            case .stopped, .connecting, .reconnecting, .offline, .updating:
-                try? await Task.sleep(for: .milliseconds(100))
+        let statuses = await remote.statuses()
+        let watch = Task { () -> String? in
+            for await status in statuses {
+                switch status {
+                case .online: return nil
+                case .needsAttention(let problem): return MachineState.words(of: problem)
+                case .stopped, .connecting, .reconnecting, .offline, .updating: continue
+                }
             }
+            // The limit passed, the client stopped or the setup was cancelled.
+            return "drakkar-host did not answer."
         }
-        return "drakkar-host did not answer."
+        let limit = Task {
+            try? await Task.sleep(for: Self.onlineLimit)
+            watch.cancel()
+        }
+        defer { limit.cancel() }
+        return await withTaskCancellationHandler {
+            await watch.value
+        } onCancel: {
+            watch.cancel()
+        }
     }
 
     /// Installs this Mac's Claude Code version on the server, unless it has it.

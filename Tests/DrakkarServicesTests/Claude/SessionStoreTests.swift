@@ -80,6 +80,11 @@ struct SessionStoreTests {
             ClaudeHome(environment: ["CLAUDE_CONFIG_DIR": "relative"], home: home).root
                 == home.appending(path: ".claude", directoryHint: .isDirectory)
         )
+        // As the hosts' ClaudeFolders reads it: `~/` is the home.
+        let tilde = ClaudeHome(environment: ["CLAUDE_CONFIG_DIR": "~/agents"], home: home)
+        #expect(tilde.root.path(percentEncoded: false) == "/Users/dev/agents/")
+        let file = ClaudeHome.userSettingsFile(environment: ["CLAUDE_CONFIG_DIR": "~/agents"], home: home)
+        #expect(file.path(percentEncoded: false) == "/Users/dev/agents/.claude.json")
     }
 
     @Test("Project folders cover the real path and the path as given")

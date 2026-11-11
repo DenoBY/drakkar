@@ -21,9 +21,8 @@ package struct ClaudeHome: Sendable, Hashable {
         environment: [String: String] = ProcessInfo.processInfo.environment,
         home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) -> URL {
-        let folder = environment["CLAUDE_CONFIG_DIR"].flatMap {
-            URL(absolutePath: ($0 as NSString).expandingTildeInPath, isDirectory: true)
-        }
+        let folder = ClaudeConfigFolder.configured(environment: environment, home: plainPath(of: home))
+            .map { URL(filePath: $0, directoryHint: .isDirectory) }
         return (folder ?? home).appending(path: ".claude.json", directoryHint: .notDirectory)
     }
 
@@ -32,13 +31,15 @@ package struct ClaudeHome: Sendable, Hashable {
         environment: [String: String] = ProcessInfo.processInfo.environment,
         home: URL = FileManager.default.homeDirectoryForCurrentUser
     ) {
-        if let configured = environment["CLAUDE_CONFIG_DIR"],
-            let url = URL(absolutePath: (configured as NSString).expandingTildeInPath, isDirectory: true)
-        {
-            root = url
-        } else {
-            root = home.appending(path: ".claude", directoryHint: .isDirectory)
-        }
+        // The rule of the hosts' `ClaudeFolders`: the Mac and its host find the same folder.
+        let path = ClaudeConfigFolder.path(environment: environment, home: Self.plainPath(of: home))
+        root = URL(filePath: path, directoryHint: .isDirectory)
+    }
+
+    /// The path of the home folder `home` without a trailing `/`.
+    private static func plainPath(of home: URL) -> String {
+        let path = home.path(percentEncoded: false)
+        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
 
     /// Folder with one subfolder of session transcripts per working directory.

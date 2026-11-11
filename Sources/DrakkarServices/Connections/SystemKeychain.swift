@@ -198,14 +198,16 @@ package struct SystemKeychain: KeychainStore {
                     answer.give(.failure(.cannotRefuseDialogs))
                     return
                 }
-                defer {
-                    if refusesDialogs { _ = calls.setInteractionAllowed(true) }
-                }
+                let outcome: Answer
                 do throws(KeychainError) {
-                    answer.give(.success(try call()))
+                    outcome = .success(try call())
                 } catch {
-                    answer.give(.failure(error))
+                    outcome = .failure(error)
                 }
+                // Dialogs are back on before the caller hears the answer: what it does next, and the app's own calls,
+                // find them as they were.
+                if refusesDialogs { _ = calls.setInteractionAllowed(true) }
+                answer.give(outcome)
             }
             if refusesDialogs {
                 DispatchQueue.global().asyncAfter(deadline: .now() + deadline.timeInterval) {

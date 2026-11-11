@@ -227,6 +227,29 @@ struct RemoteHostClientTests {
         #expect(await remote.status == .stopped)
     }
 
+    @Test func severalReadersFollowTheStatusFromWhatItIsNowToTheStop() async throws {
+        let remote = remote()
+        let readers = [await remote.statuses(), await remote.statuses()].map { statuses in
+            Task {
+                var seen: [String] = []
+                for await status in statuses {
+                    if case .online = status { seen.append("online") } else { seen.append("\(status)") }
+                }
+                return seen
+            }
+        }
+        await remote.start()
+        #expect(await eventually { await isOnline(remote) })
+        await remote.stop()
+        for reader in readers {
+            let seen = await reader.value
+            #expect(seen == ["stopped", "connecting", "online", "stopped"])
+        }
+        var late = await remote.statuses().makeAsyncIterator()
+        #expect(await late.next() == .stopped)
+        #expect(await late.next() == nil)
+    }
+
     @Test func unreachableMachineRetriesWithBackoffAndTurnsOffline() async throws {
         await link.fail(.unreachable("Connection refused"), .unreachable("Connection refused"))
         let remote = remote(offlineAfter: .zero)

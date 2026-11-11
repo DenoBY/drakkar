@@ -47,6 +47,9 @@ struct AgentTurnWaits {
     var limits: [String: UUID] = [:]
     /// Follows the agents' session registry, once a turn is known.
     var registry: Task<Void, Never>?
+    /// The registry's last listing, for a pane that stops starting after it: a listing read while it started told it
+    /// nothing, and the registry may not change again.
+    var live: [AgentPresence]?
 }
 
 // The turns of the machine's agents: the engine applies their events and the facts its own waits and checks find, and
@@ -176,6 +179,8 @@ extension HostEngine {
         followRegistry()
         guard let entry = turns[agentID] else { return }
         let (before, after) = change
+        // Its launch may have come after its first hook, and the registry was read while it started.
+        if before.isStarting, !after.isStarting, let live = turnWaits.live { adoptRegistry(live, of: agentID) }
         if after.status == .waiting(agents: 0), before.status != after.status {
             awaitWake(of: agentID, since: after.hookStatusDate, kind: entry.kind)
         }
@@ -353,10 +358,12 @@ extension HostEngine {
         }
     }
 
-    /// Takes what the registry tells of each pane's session; a session two processes run tells nothing.
-    private func adoptRegistry(_ live: [AgentPresence]) {
+    /// Takes what the registry tells of each pane's session, or only of `only`'s; a session two processes run tells
+    /// nothing.
+    private func adoptRegistry(_ live: [AgentPresence], of only: String? = nil) {
+        if only == nil { turnWaits.live = live }
         let bySession = Dictionary(grouping: live, by: \.sessionID)
-        for (agentID, entry) in turns.entries {
+        for (agentID, entry) in turns.entries where only == nil || agentID == only {
             guard let session = entry.turn.sessionID, let found = bySession[session], found.count == 1 else { continue }
             let presence = found[0]
             // A starting pane may share its session with an agent outside Drakkar for a moment.

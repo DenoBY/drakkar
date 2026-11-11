@@ -220,6 +220,22 @@ struct AgentTurnsTests {
         await client.disconnect()
     }
 
+    @Test("A launch told after the agent's first hook leaves its pane starting; the registry it missed then is taken")
+    func registryReadWhileStartingIsTakenOnceStarted() async throws {
+        let (registry, list) = AsyncStream.makeStream(of: [AgentPresence].self)
+        let host = InProcessHost(liveSessions: { registry })
+        await hook("SessionStart", #","source":"startup""#, on: host)
+        // The window's launch came late, by its own queue: the pane starts again until its next event.
+        await host.engine.take(.launched(withPrompt: false, session: Self.session), of: "pane-1", origin: nil)
+        #expect(await host.engine.turns["pane-1"]?.turn.isStarting == true)
+        list.yield([AgentPresence(pid: 4242, sessionID: Self.session)])
+        await host.engine.waitForQueued()
+        #expect(await eventually { await host.engine.turnWaits.live != nil })
+        #expect(await host.engine.turns["pane-1"]?.processID == nil)
+        await hook("UserPromptSubmit", #","prompt":"hi""#, on: host)
+        #expect(await host.engine.turns["pane-1"]?.processID == 4242)
+    }
+
     @Test("A pane's turn takes only its own session's events; a closed pane's turn is gone")
     func ownSessionOnly() async throws {
         let host = InProcessHost()
