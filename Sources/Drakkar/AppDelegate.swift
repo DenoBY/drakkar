@@ -864,13 +864,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return path.hasPrefix(home) ? "~/" + path.dropFirst(home.count) : path
     }
 
-    /// Review's services: GitHub on this Mac, the files of working copies and their rollback on the host of
-    /// their machine.
+    /// Review's services: the files of working copies and their rollback on the host of their machine.
     static func makeReviewServices(thisMac client: HostClient) -> ReviewServices {
         let files = HostProjectFiles(client: client, failed: ThisMacHost.failed)
         let blocks = HostBlockRollbacker(client: client)
         return ReviewServices(
-            github: CLIGitHubClient(runner: SystemProcessRunner()),
             trash: { try await files.trash($0) },
             readFile: { try await files.contents(of: $0) },
             fileSize: { try await files.size(of: $0) },

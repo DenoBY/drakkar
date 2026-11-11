@@ -24,7 +24,6 @@ final class PushBranchDialog {
             name: proposal.name,
             current: proposal.current,
             types: store.project?.app?.settings.branchTypes ?? BranchName.defaultTypes,
-            note: .push,
             noteGap: DesignTokens.Space.s12,
             workspace: workspace,
             store: store

@@ -18,8 +18,8 @@ extension ReviewStore {
         project?.defaultBase(of: workspace) ?? mainBranch
     }
 
-    /// Finds the base of a copy's branch from its pull request (once `gh` told it), the default branch
-    /// (`origin/HEAD`, else `main` or `master`) and the main checkout, in the order of ``ReviewBaseLookup/base(remote:)``.
+    /// Finds the base of a copy's branch from the default branch (`origin/HEAD`, else `main` or `master`) and
+    /// the main checkout, in the order of ``ReviewBaseLookup/base(remote:)``.
     func findBase(of workspace: WorkspaceModel, branch: String?) async -> ReviewBase? {
         guard let project else { return nil }
         let refs = await project.branchRefs()
@@ -34,7 +34,6 @@ extension ReviewStore {
             branch: branch,
             isMain: workspace.isMain,
             parent: await parentOfAgentCopy(workspace),
-            pullRequest: pullRequestBases[Self.key(workspace)],
             defaultBranch: defaultBranch,
             mainBranch: workspace.isMain ? project.main.branch : project.mergeTarget(of: workspace).branch,
             branches: Set(refs.filter { $0.kind != .tag }.map(\.name))
@@ -54,19 +53,6 @@ extension ReviewStore {
         return ReviewBaseLookup.Parent(name: name(of: parent), ref: ref)
     }
 
-    /// Takes the target of a copy's open pull request as its base; the changes are read again when that
-    /// moves the base of the copy under review.
-    func usePullRequestBase(_ request: PullRequest?, of workspace: WorkspaceModel) {
-        let key = Self.key(workspace)
-        let base = request.flatMap {
-            $0.state == .open ? ReviewBase(name: $0.base, source: .pullRequest(number: $0.number)) : nil
-        }
-        guard pullRequestBases[key] != base else { return }
-        pullRequestBases[key] = base
-        guard target === workspace, pickedBases[Self.branchKey(workspace)] == nil else { return }
-        reload()
-    }
-
     /// The branches the base list offers below the found base: local ones, then origin's, without
     /// busy branches (``freeRefs(_:busy:)``), the target's own branch and the found base.
     package func baseChoices() async -> [BaseBranch] {
@@ -84,7 +70,15 @@ extension ReviewStore {
         found: String?,
         busy: BusyBranches = BusyBranches()
     ) -> [BaseBranch] {
-        bases(freeRefs(refs, busy: busy), main: "", excluding: "").filter { $0.name != found && $0.name != branch }
+        bases(freeRefs(refs, busy: busy)).filter { $0.name != found && $0.name != branch }
+    }
+
+    /// The branches of `refs` a base list offers: local ones, then origin's without its `HEAD`.
+    static func bases(_ refs: [BranchRef]) -> [BaseBranch] {
+        let local = refs.filter { $0.kind == .local }
+        let remotes = refs.filter { $0.kind == .remote && !$0.name.hasSuffix("/HEAD") }
+        return local.map { BaseBranch(name: $0.name, isRemote: false) }
+            + remotes.map { BaseBranch(name: $0.name, isRemote: true) }
     }
 
     /// The refs a base list may offer: all but the branches checked out in a workspace or an agent's

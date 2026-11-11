@@ -4,7 +4,7 @@ import DrakkarCore
 /// Interface icons: SVG paths on a 24-point grid, drawn as strokes; a solid one is filled.
 package enum Icon: Sendable, CaseIterable {
     case splitRight, splitDown, plus, minus, chevronDown, chevronRight, terminal, search, more
-    case folder, folderOpen, file, branch, star, commit, sessions, workspaces, review, close, merge, push, pullRequest
+    case folder, folderOpen, file, branch, star, commit, sessions, workspaces, review, close, merge, push
     case currentBranch, currentBranchFavourite
     case pencil, reveal, copy, trash, update, tag, at, newFile, link, code, note, check, rollback, closeOthers
     case locate, expandAll, collapseAll, moveToNewTab, moveToTab, swap, markdownEditor, preview
@@ -54,9 +54,6 @@ package enum Icon: Sendable, CaseIterable {
         case .close: "M6 6l12 12M18 6 6 18"
         case .merge: "M6 3v18M6 8a7 7 0 0 0 7 7h5M15 12l3 3-3 3"
         case .push: "M12 20V8M6 14l6-6 6 6M4 4h16"
-        case .pullRequest:
-            "M6 9v6M18 15V9a3 3 0 0 0-3-3h-4M13 3l-3 3 3 3M9 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0"
-                + "M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0"
         case .pencil: "M4 20h4L19 9l-4-4L4 16zM14 6l4 4"
         case .reveal: "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"
         case .copy: "M9 9h11v11H9zM5 15H4V4h11v1"

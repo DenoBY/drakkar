@@ -50,12 +50,12 @@ struct DialogConfirmKeyTests {
             title: "Apply",
             width: 400,
             body: TextDialogBody([]),
-            hint: [.confirm("apply"), .cancel, .note("uses gh")],
+            hint: [.confirm("apply"), .cancel, .note("last 3 lines")],
             buttons: []
         )
-        #expect(dialog.hintText == "↵ apply · Esc cancel · uses gh")
+        #expect(dialog.hintText == "↵ apply · Esc cancel · last 3 lines")
         dialog.requiresCommandForDefault = true
-        #expect(dialog.hintText == "⌘↵ apply · Esc cancel · uses gh")
+        #expect(dialog.hintText == "⌘↵ apply · Esc cancel · last 3 lines")
         dialog.setFooter(hint: [.confirm("merge…"), .close], buttons: [])
         #expect(dialog.hintText == "⌘↵ merge… · Esc close")
     }

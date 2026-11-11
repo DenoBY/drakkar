@@ -4,10 +4,9 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
-/// Services Review needs beyond the project's: GitHub, reading files of a working copy, moving
-/// them to the Trash, rolling back blocks of changes and keeping notes between launches.
+/// Services Review needs beyond the project's: reading files of a working copy, moving them to the Trash,
+/// rolling back blocks of changes and keeping notes between launches.
 package nonisolated struct ReviewServices: Sendable {
-    package var github: any GitHubClient
     /// Moves a file of a working copy to the Trash.
     package var trash: @Sendable (URL) async throws -> Void
     /// Reads a file of a working copy, `nil` when there is none.
@@ -20,14 +19,12 @@ package nonisolated struct ReviewServices: Sendable {
     package var notes: (any ReviewNotesStore)?
 
     package init(
-        github: any GitHubClient,
         trash: @escaping @Sendable (URL) async throws -> Void,
         readFile: @escaping @Sendable (URL) async throws -> Data?,
         fileSize: @escaping @Sendable (URL) async throws -> Int?,
         rollBackBlocks: @escaping @Sendable (BlockRollbackRequest) async throws -> BlockRollbackOutcome,
         notes: (any ReviewNotesStore)? = nil
     ) {
-        self.github = github
         self.trash = trash
         self.readFile = readFile
         self.fileSize = fileSize
@@ -476,46 +473,6 @@ package nonisolated struct ReviewSelection: Sendable, Hashable {
     package var newFileLines: [String]?
 }
 
-/// A pull request of a workspace branch.
-package nonisolated struct ReviewPullRequest: Sendable, Hashable {
-    package enum State: Sendable, Hashable {
-        case open
-        case draft
-        case closed
-        case merged
-    }
-
-    package var number: Int
-    package var url: URL
-    package var state: State
-
-    package init(number: Int, url: URL, state: State) {
-        self.number = number
-        self.url = url
-        self.state = state
-    }
-
-    /// The word after the number in the chip: `open`, `draft`.
-    package var word: String {
-        switch state {
-        case .open: "open"
-        case .draft: "draft"
-        case .closed: "closed"
-        case .merged: "merged"
-        }
-    }
-}
-
-/// Whether pull requests can be made, as far as Review knows.
-package nonisolated enum GitHubState: Sendable, Hashable {
-    case checking
-    case notInstalled
-    case signedOut
-    case ready
-    /// `gh` could not be asked, such as after a timeout; the text says why.
-    case failed(String)
-}
-
 /// What the Merge dialog shows about a workspace.
 package struct MergeFacts {
     package var workspace: WorkspaceModel
@@ -729,29 +686,10 @@ package struct TrashFacts {
     package var folder: String?
 }
 
-/// A branch a pull request can go into.
+/// A branch the base list offers.
 package nonisolated struct BaseBranch: Sendable, Hashable {
     package var name: String
     package var isRemote: Bool
-    /// The main checkout's branch: the default base.
-    package var isDefault: Bool
-}
-
-/// What the Create pull request dialog starts with.
-package struct PullRequestFacts {
-    package var workspace: WorkspaceModel
-    package var localBranch: String
-    /// Name of the branch on origin: fixed once pushed, otherwise made from the session title.
-    package var remoteBranch: String
-    package var isPushed: Bool
-    package var title: String
-    package var body: String
-    package var bases: [BaseBranch]
-    package var defaultBase: String
-    /// `github.com/owner/repo` of origin, when known.
-    package var repository: String?
-    /// The name offered for a `ws-N` branch that is not pushed yet; `nil` once it has a name.
-    package var proposal: BranchProposal?
 }
 
 /// The name offered for a workspace branch that has none yet (`ws-N`) before its first push.
@@ -809,11 +747,8 @@ package enum ReviewDialog {
     case delete(DeleteFacts)
     case rollback(RollbackFacts)
     case trash(TrashFacts)
-    case pullRequest(PullRequestFacts)
     /// Merge of a workspace of several repositories: every project with commits, all or none.
     case groupMerge(GroupMergeFacts)
-    /// Create pull requests of a workspace of several repositories: one per project with commits.
-    case groupPullRequest(GroupPullRequestFacts)
 }
 
 /// What Undo on a Delete notice brings back.
@@ -843,7 +778,6 @@ package nonisolated struct TeardownOutput: Sendable, Hashable {
 package nonisolated enum ReviewNotice: Sendable, Hashable {
     /// Push branch went through.
     case pushed(remoteBranch: String, localBranch: String, workspace: URL)
-    case pullRequestOpened(number: Int, url: URL, remoteBranch: String, base: String, isDraft: Bool)
     /// A clean merge; `stash` names the stash commit when the uncommitted changes could not come back.
     /// `target` is the branch it went into. `undo` brings back a workspace the merge deleted into the
     /// trash, as Undo of a Delete does; the merge stays. `nil` when nothing was deleted or the folders
@@ -877,7 +811,7 @@ package nonisolated enum ReviewNotice: Sendable, Hashable {
     case rolledBack(title: String, detail: String)
     /// Nothing was rolled back: the file changed on disk since its diff was shown; the diff reloads.
     case changedOnDisk(path: String)
-    /// Merge, Push or pull requests of a workspace of several repositories: a line per project, Retry for
+    /// Merge or Push of a workspace of several repositories: a line per project, Retry for
     /// what failed.
     case groupFinished(GroupFinishReport)
 }

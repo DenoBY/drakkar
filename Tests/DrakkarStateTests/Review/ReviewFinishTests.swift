@@ -153,30 +153,6 @@ struct ReviewFinishTests {
         #expect(state.renames.isEmpty)
         #expect(state.pushes.isEmpty)
     }
-
-    @Test("Create PR for a ws-N branch renames it to the name in the dialog and pushes it under that name")
-    func pullRequestRenames() async throws {
-        let opened = try await open(Self.withChild { $0.branches = ["fix": "ws-4"] })
-        await opened.review.beginPullRequest(opened.workspace)
-        guard case .pullRequest(let facts) = opened.review.dialog else {
-            Issue.record("expected the pull request dialog")
-            return
-        }
-        #expect(facts.proposal?.branch == "feature/ws-4")
-        #expect(facts.remoteBranch == "feature/ws-4")
-        _ = await eventually { opened.review.github == .ready }
-        await opened.review.createPullRequest(
-            remoteBranch: "feature/oauth",
-            title: "OAuth",
-            body: "",
-            base: "main",
-            isDraft: false
-        )
-        let state = opened.harness.git.state.withLock { $0 }
-        #expect(state.renames == ["ws-4 -> feature/oauth"])
-        #expect(state.pushes.map(\.branch) == ["feature/oauth"])
-        #expect(state.pushes.map(\.remoteBranch) == ["feature/oauth"])
-    }
 }
 
 extension ReviewStore {

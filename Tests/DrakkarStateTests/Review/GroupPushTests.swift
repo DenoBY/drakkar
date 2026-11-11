@@ -5,7 +5,7 @@ import Testing
 
 @testable import DrakkarState
 
-/// Push and pull requests of a workspace of several repositories made without a name: its `ws-N` branch takes
+/// Push of a workspace of several repositories made without a name: its `ws-N` branch takes
 /// the name in every project before anything is pushed, all or none.
 @MainActor
 @Suite("Naming the branch of a workspace of several repositories at its first push", .serialized)
@@ -110,58 +110,5 @@ struct GroupPushTests {
         #expect(try await setup.branch(of: "web") == setup.unnamed)
         #expect(setup.disk.app.workspaceGroups.first?.branch == setup.unnamed)
         #expect(try await setup.disk.git("branch", "--list", in: remote).isEmpty)
-    }
-
-    @Test("Create pull requests names a ws-N branch first; Retry links its new pull request into the earlier one")
-    func pullRequestsRenameAndRetryLinks() async throws {
-        let setup = try await setup()
-        let review = setup.review
-        try await setup.addOrigin(to: "api")
-
-        await review.beginGroupPullRequests(setup.model)
-        guard case .groupPullRequest(let facts) = review.dialog else {
-            Issue.record("Create pull requests did not open: \(String(describing: review.notice))")
-            return
-        }
-        #expect(facts.proposal?.current == setup.unnamed)
-        await review.createGroupPullRequests(title: "Login", body: "Both", isDraft: false, branch: "feature/login")
-
-        #expect(try await setup.branch(of: "api") == "feature/login")
-        #expect(try await setup.branch(of: "web") == "feature/login")
-        guard case .groupFinished(let report)? = review.notice else {
-            Issue.record("No notice: \(String(describing: review.notice))")
-            return
-        }
-        #expect(report.retry == .pullRequests(prefixes: ["web/"], title: "Login", body: "Both"))
-        #expect(setup.disk.pullRequestEdits.all.withLock(\.self).isEmpty)
-
-        try await setup.addOrigin(to: "web")
-        // The user edits api's description on GitHub meanwhile: Retry sets only its line of links.
-        #expect(setup.disk.pullRequestEdits.bodies.withLock { $0["api"] } == "Both")
-        setup.disk.pullRequestEdits.bodies.withLock { $0["api"] = "Both, by hand\r\n\r\n- [x] tested\r\n" }
-        review.notice = nil
-        await review.retryGroupPullRequests(setup.model, prefixes: ["web/"], title: "Login", body: "Both")
-
-        let url = "https://github.com/o/r/pull/7"
-        let edits = setup.disk.pullRequestEdits.all.withLock(\.self)
-        let byProject = Dictionary(
-            edits.map { (PathKey.normalized($0.repository), $0.body) },
-            uniquingKeysWith: { _, last in last }
-        )
-        #expect(byProject[PathKey.normalized(setup.worktree("web"))] == "Both\n\nGoes with api#7: \(url)")
-        let api = byProject[PathKey.normalized(setup.worktree("api"))]
-        #expect(api == "Both, by hand\r\n\r\n- [x] tested\n\nGoes with web#7: \(url)")
-    }
-
-    @Test("The line of links replaces the last one where it stands and keeps the rest of the description")
-    func linkLine() {
-        let line = "Goes with web#8: https://github.com/o/r/pull/8"
-        #expect(PullRequestLinks.linking("", line: line) == line)
-        #expect(PullRequestLinks.linking("Both\n\n", line: line) == "Both\n\n" + line)
-        #expect(
-            PullRequestLinks.linking("Both\r\n\r\nGoes with web#7: x\r\n\r\nThanks", line: line)
-                == "Both\r\n\r\n\(line)\r\n\r\nThanks"
-        )
-        #expect(PullRequestLinks.linking("Both\n\nGoes with web#7: x", line: line) == "Both\n\n" + line)
     }
 }

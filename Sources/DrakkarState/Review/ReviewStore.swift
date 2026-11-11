@@ -6,7 +6,7 @@ import Observation
 import os
 
 /// The Review mode of a project: the changes of one working copy, notes on its lines, and the ways a
-/// workspace ends (merge, push, pull request, delete); changed files are rolled back, added to git or
+/// workspace ends (merge, push, delete); changed files are rolled back, added to git or
 /// deleted from CHANGED FILES.
 ///
 /// One review per project; the target picker in its sidebar and ⌘4 point it at another copy.
@@ -34,8 +34,6 @@ package final class ReviewStore {
     @ObservationIgnored var agentDiffs: [String: (diff: FileDiff, lines: [String]?)] = [:]
     /// Branch, upstream and commits of the target.
     package private(set) var targetFacts: CopyFacts?
-    /// Pull requests of workspace branches, by workspace path.
-    package internal(set) var pullRequests: [String: ReviewPullRequest] = [:]
     package internal(set) var dialog: ReviewDialog? {
         // This Mac's host keeps a workspace a dialog is open about from a Delete it runs at an agent's end of turn.
         didSet {
@@ -47,8 +45,6 @@ package final class ReviewStore {
     }
     /// Changes every time another dialog is shown, so the UI knows to replace it.
     package internal(set) var dialogGeneration = 0
-    /// Whether `gh` can make pull requests; checked when the Create PR dialog opens.
-    package internal(set) var github: GitHubState = .checking
     /// The latest outcome, read as the result of the operation that set it; the notice center shows each new
     /// one (``ReviewStore/holdingNotices(_:)``).
     package internal(set) var notice: ReviewNotice? {
@@ -86,8 +82,6 @@ package final class ReviewStore {
     @ObservationIgnored var comparisons: [String: ReviewComparison] = [:]
     /// Bases found per copy, so the switch shows at once when the review comes back to it.
     @ObservationIgnored var foundBases: [String: ReviewBase] = [:]
-    /// Targets of the open pull requests of copies' branches, from `gh`.
-    @ObservationIgnored var pullRequestBases: [String: ReviewBase] = [:]
 
     @ObservationIgnored package private(set) weak var project: ProjectStore?
     @ObservationIgnored weak var center: ReviewCenter?
@@ -112,14 +106,6 @@ package final class ReviewStore {
     @ObservationIgnored private var selectTask: Task<Void, Never>?
     /// The file picked last while its lines are still being read: ``selection`` shows the one before.
     @ObservationIgnored private var pickedFile: String?
-    /// The look-up of the target branch's pull request; `gh` runs until it is cancelled.
-    @ObservationIgnored var pullRequestTask: Task<Void, Never>?
-    /// What the last pull request look-up was for, and when it started.
-    @ObservationIgnored var pullRequestLookup: (of: PullRequestLookup, started: ContinuousClock.Instant)?
-    /// The last pull request look-up of each project of a copy of several repositories, by its folder.
-    @ObservationIgnored var projectPullRequestLookups:
-        [String: (of: PullRequestLookup, started: ContinuousClock.Instant)] =
-            [:]
     /// The file last selected in each copy the review left, by ``key(_:)``.
     @ObservationIgnored private var lastFiles: [String: String] = [:]
     /// A file asked for while the target stays the same; the next load selects it.
@@ -159,7 +145,7 @@ package final class ReviewStore {
     }
 
     /// Drops what the review keeps for the copy at `path`: its notes and drafts, also those kept for the next
-    /// launch, pull request, comparison, bases, last file and the folds of UNVERSIONED and SYNCED FILES.
+    /// launch, comparison, bases, last file and the folds of UNVERSIONED and SYNCED FILES.
     ///
     /// Called when the user deletes the copy and before a new workspace is made at its path: a `ws-N`
     /// path is used again, and the new workspace must not inherit any of it.
@@ -169,7 +155,6 @@ package final class ReviewStore {
         if draftPlaces[key] != nil { draftPlaces[key] = nil }
         draftTexts[key] = nil
         forgetKeptNotes(ofCopy: key)
-        if pullRequests[key] != nil { pullRequests[key] = nil }
         // A detached copy's picked base is kept by its path.
         if pickedBases[key] != nil { pickedBases[key] = nil }
         if unversionedFolds[key] != nil { unversionedFolds[key] = nil }
@@ -178,7 +163,6 @@ package final class ReviewStore {
         if agentFolds != agentFilesFolds { agentFilesFolds = agentFolds }
         comparisons[key] = nil
         foundBases[key] = nil
-        pullRequestBases[key] = nil
         lastFiles[key] = nil
         conflictSessions[key] = nil
     }
@@ -270,11 +254,6 @@ package final class ReviewStore {
     /// The target's notes as one markdown message, `nil` without notes.
     package var notesMarkdown: String? {
         ReviewMarkdown.render(notes)
-    }
-
-    /// The pull request of the target's branch.
-    package var targetPullRequest: ReviewPullRequest? {
-        target.flatMap { pullRequests[Self.key($0)] }
     }
 
     /// True when the target is a workspace merged into the main branch with nothing new since.
@@ -506,8 +485,6 @@ package final class ReviewStore {
             // Before the files show: the diff puts each note under the line it moved to.
             take(anchored, of: workspace)
             apply(found, lines: lines, facts: facts, keptForNotes: Set(keptForNotes.map(\.change.path)))
-            // On the default branch itself there is no pull request to look for.
-            if !workspace.isMain || base?.source != .notPushed { loadPullRequest(of: workspace, facts: facts) }
         } catch {
             guard !Task.isCancelled, self.target === workspace else { return }
             Self.log.error("Review failed to read changes: \(String(describing: error), privacy: .private)")

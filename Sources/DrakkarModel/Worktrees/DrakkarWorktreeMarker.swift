@@ -25,7 +25,7 @@ package struct DrakkarWorktreeMarker: Sendable, Hashable, Codable {
     package var projectRoot: String
     package var name: String
     package var branch: String
-    /// The ref the branch was made from; Review and the PR compare against it.
+    /// The ref the branch was made from; Review compares against it.
     package var base: String
     /// Absolute path of the worktree this one was made from, when it is not the main checkout.
     package var parent: String?

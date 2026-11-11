@@ -16,7 +16,7 @@ package struct WorkspaceGroup: Sendable, Hashable, Codable, Identifiable {
         /// Main checkout of the project: the root itself or a repository on its first level.
         package var project: URL
         package var worktree: URL
-        /// The ref the member's branch was made from; its Review and PR compare against it.
+        /// The ref the member's branch was made from; its Review compares against it.
         package var base: String
 
         package init(project: URL, worktree: URL, base: String) {

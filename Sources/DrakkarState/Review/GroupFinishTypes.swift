@@ -2,7 +2,7 @@ import DrakkarModel
 import DrakkarProtocol
 import Foundation
 
-/// One project of a workspace of several repositories as its Merge, Push or pull request sees it.
+/// One project of a workspace of several repositories as its Merge or Push sees it.
 package struct GroupFinishProject {
     package var place: CopyProject
     /// The project's worktree in the workspace, as the store that reads its repository lists it.
@@ -53,34 +53,15 @@ package struct GroupMergeFacts {
     var group: WorkspaceGroup?
 }
 
-/// What Create pull requests of a workspace of several repositories shows: each project with commits, its
-/// repository and the branch its pull request goes into.
-package struct GroupPullRequestFacts {
-    package var workspace: WorkspaceModel
-    /// The branch every project is on, which is also its name on origin.
-    package var branch: String
-    package var projects: [GroupFinishProject]
-    /// `github.com/owner/repo` of each project's origin, by project name; missing when unknown.
-    package var repositories: [String: String]
-    package var leftOut: [String]
-    package var title: String
-    package var body: String
-    /// The name offered for a `ws-N` branch no project pushed yet, which every project's branch takes before
-    /// the push; `nil` once it has a name.
-    package var proposal: BranchProposal?
-}
-
 /// What Retry of a notice about a workspace of several repositories does again.
 package nonisolated enum GroupRetry: Sendable, Hashable {
     /// Opens the Merge dialog again.
     case merge
     /// Pushes the projects with these prefixes again.
     case push(prefixes: [String])
-    /// Opens the pull requests of the projects with these prefixes again, as the dialog asked.
-    case pullRequests(prefixes: [String], title: String, body: String)
 }
 
-/// The notice after a Merge, Push or pull requests of a workspace of several repositories: a line per
+/// The notice after a Merge or Push of a workspace of several repositories: a line per
 /// project, and Retry for the ones that failed.
 package nonisolated struct GroupFinishReport: Sendable, Hashable {
     package var title: String
@@ -196,8 +177,6 @@ extension GroupProjectEnd {
             return "\(project): not merged"
         case .pushed(let remote):
             return "\(project): pushed \(remote)"
-        case .pullRequest(let number, _):
-            return "\(project) #\(number) → \(target)"
         }
     }
 }
@@ -214,7 +193,7 @@ extension ConflictFacts {
     }
 }
 
-/// How many projects Merge and Push and create PRs of a workspace of several repositories name: those with
+/// How many projects Merge of a workspace of several repositories names: those with
 /// commits, as they are the ones that go; before any, those with changes, which a Commit gives commits;
 /// before those, every project.
 package enum GroupFinishCount {

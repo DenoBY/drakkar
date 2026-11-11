@@ -159,25 +159,6 @@ struct ReviewStoreTests {
         #expect(setup.project.main.gitRevision > main)
     }
 
-    @Test("Reading the changes again asks gh about the pull request again only once the branch on origin moved")
-    func pullRequestLookupKept() async throws {
-        var repository = ReviewRepository()
-        repository.upstream = "origin/worktree-fix"
-        let setup = try #require(await reviewed(repository))
-        let git = setup.harness.git
-        let review = setup.review
-        _ = await eventually { git.state.withLock { $0.pullRequestLookups } == 1 }
-        review.reload()
-        _ = await eventually { !review.isLoading }
-        review.reload()
-        _ = await eventually { !review.isLoading }
-        #expect(git.state.withLock { $0.pullRequestLookups } == 1)
-
-        git.state.withLock { $0.heads["fix"] = "pushed-since" }
-        review.reload()
-        #expect(await eventually { git.state.withLock { $0.pullRequestLookups } == 2 })
-    }
-
     // Regression: every untracked file was read whole before its size was checked.
     @Test("A large new file is listed without its lines and without being read")
     func largeUntrackedNotRead() async throws {
@@ -256,69 +237,6 @@ struct ReviewStoreTests {
         )
     }
 
-    @Test("Create PR offers branches but workspace ones and their upstreams, pushes, then opens it")
-    func pullRequest() async throws {
-        var repository = ReviewRepository()
-        repository.workspaces = ["fix", "other"]
-        repository.refs = [
-            BranchRef(name: "main", fullName: "refs/heads/main", kind: .local, target: "1"),
-            BranchRef(name: "dev", fullName: "refs/heads/dev", kind: .local, target: "2"),
-            BranchRef(name: "worktree-fix", fullName: "refs/heads/worktree-fix", kind: .local, target: "3"),
-            BranchRef(
-                name: "worktree-other",
-                fullName: "refs/heads/worktree-other",
-                kind: .local,
-                target: "5",
-                upstream: "origin/other-pushed"
-            ),
-            BranchRef(name: "origin/HEAD", fullName: "refs/remotes/origin/HEAD", kind: .remote, target: "1"),
-            BranchRef(name: "origin/main", fullName: "refs/remotes/origin/main", kind: .remote, target: "1"),
-            BranchRef(
-                name: "origin/other-pushed",
-                fullName: "refs/remotes/origin/other-pushed",
-                kind: .remote,
-                target: "5"
-            ),
-            BranchRef(
-                name: "origin/worktree-x",
-                fullName: "refs/remotes/origin/worktree-x",
-                kind: .remote,
-                target: "4"
-            ),
-        ]
-        let setup = try #require(await reviewed(repository))
-        let harness = setup.harness
-        let review = setup.review
-        let workspace = setup.workspace
-        await review.beginPullRequest(workspace)
-        guard case .pullRequest(let facts) = review.dialog else {
-            Issue.record("expected the pull request dialog")
-            return
-        }
-        #expect(facts.bases.map(\.name) == ["main", "dev", "origin/main", "origin/worktree-x"])
-        #expect(facts.bases.first?.isDefault == true)
-        #expect(facts.repository == "github.com/o/r")
-        #expect(review.github == .ready)
-        await review.createPullRequest(
-            remoteBranch: "fix-it",
-            title: "Fix it",
-            body: "- fix",
-            base: "origin/main",
-            isDraft: true
-        )
-        #expect(harness.git.state.withLock { $0.pushes.map(\.remoteBranch) } == ["fix-it"])
-        #expect(review.openPullRequest(of: workspace)?.number == 7)
-        #expect(review.openPullRequest(of: workspace)?.state == .draft)
-        guard case .pullRequestOpened(let number, _, let head, let base, let isDraft) = review.notice else {
-            Issue.record("expected the pull request notice")
-            return
-        }
-        #expect(number == 7)
-        #expect(head == "fix-it")
-        #expect(base == "main")
-        #expect(isDraft)
-    }
-
     @Test("Notes are not sent to an exited claude and stay")
     func sendToExitedAgent() async throws {
         let setup = try #require(await reviewed())
@@ -352,27 +270,19 @@ struct ReviewStoreTests {
         #expect(setup.harness.sent.items.withLock { $0.first?.hasPrefix("# Review comments") == true })
     }
 
-    @Test("A first push under a name origin already has is refused and opens Create PR to rename it")
+    @Test("A first push under a name origin already has is refused with why; a free name pushes")
     func pushTakenName() async throws {
         var repository = ReviewRepository()
         repository.remoteBranches = ["worktree-fix"]
         let setup = try #require(await reviewed(repository))
         await setup.review.push(setup.workspace)
         #expect(setup.harness.git.state.withLock { $0.pushes.isEmpty })
-        guard case .pullRequest(let facts) = setup.review.dialog else {
-            Issue.record("expected the pull request dialog")
-            return
-        }
-        #expect(facts.remoteBranch == "worktree-fix")
-        await setup.review.createPullRequest(
-            remoteBranch: "worktree-fix",
-            title: "T",
-            body: "",
-            base: "main",
-            isDraft: false
-        )
+        #expect(setup.review.dialog == nil)
+        let refusal = "origin already has a branch worktree-fix. Pick a name for it."
+        #expect(setup.review.notice == .failure(title: "Not pushed", detail: refusal))
+        #expect(!(await setup.review.renameAndPush(setup.workspace, type: nil, name: "worktree-fix")))
         #expect(setup.harness.git.state.withLock { $0.pushes.isEmpty })
-        await setup.review.createPullRequest(remoteBranch: "fix-2", title: "T", body: "", base: "main", isDraft: false)
+        #expect(await setup.review.renameAndPush(setup.workspace, type: nil, name: "fix-2"))
         #expect(setup.harness.git.state.withLock { $0.pushes.map(\.remoteBranch) } == ["fix-2"])
     }
 }

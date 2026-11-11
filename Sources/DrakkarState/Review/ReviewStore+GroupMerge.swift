@@ -42,8 +42,8 @@ extension ProjectStore {
 /// project with commits into its own target, all of them or none. The window shows the dialog, marks what went in
 /// and tells how it went.
 extension ReviewStore {
-    /// True when `workspace` is a workspace of a folder of several repositories: it merges, pushes and opens
-    /// pull requests project by project.
+    /// True when `workspace` is a workspace of a folder of several repositories: it merges and pushes project
+    /// by project.
     package func isGroup(_ workspace: WorkspaceModel) -> Bool {
         !workspace.isMain && project?.workspaceGroup(of: workspace) != nil
     }
@@ -88,8 +88,8 @@ extension ReviewStore {
         projects.filter { !$0.facts.commits.isEmpty }
     }
 
-    /// How many projects Merge and Push and create PRs of the reviewed workspace of several repositories
-    /// name, as ``GroupFinishCount`` counts them.
+    /// How many projects Merge of the reviewed workspace of several repositories names, as
+    /// ``GroupFinishCount`` counts them.
     package var groupFinishCount: Int {
         GroupFinishCount.of(
             withCommits: projectsWithCommits.count,
@@ -785,7 +785,6 @@ extension ReviewStore {
     private var dialogWorkspace: WorkspaceModel? {
         switch dialog {
         case .groupMerge(let facts): facts.workspace
-        case .groupPullRequest(let facts): facts.workspace
         case .conflict(let facts): facts.group ?? facts.workspace
         default: nil
         }

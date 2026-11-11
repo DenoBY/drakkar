@@ -65,7 +65,6 @@ struct PlaceStoresTests {
                                 files: DiskFiles(runner: SystemProcessRunner())
                             ),
                             review: ReviewServices(
-                                github: ReviewGitHub(edits: PullRequestEdits()),
                                 trash: { _ in },
                                 readFile: { _ in nil },
                                 fileSize: { _ in nil },

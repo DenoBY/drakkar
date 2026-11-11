@@ -11,14 +11,6 @@ import DrakkarState
 /// lasts; the field stays as it is, since the name is fine.
 @MainActor
 final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
-    /// What the note under the field says while the name is fine.
-    enum Note {
-        /// Create pull request: where the name comes from and that the local branch is renamed.
-        case pullRequest(sessionTitle: String?)
-        /// Push branch: the branch has no name yet.
-        case push
-    }
-
     /// Runs when the name, its check or the height changes.
     var onChange: (() -> Void)?
     /// The name field, for the dialog's first focus.
@@ -29,7 +21,6 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
     /// The branch as it is now: `ws-4`.
     private let current: String
     private let types: [String]
-    private let note: Note
     /// The picked branch type, `nil` for none.
     private(set) var type: String?
     private var check: PushNameCheck?
@@ -53,7 +44,6 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
     ///   - name: The rest of the name offered first.
     ///   - current: The branch as it is now.
     ///   - types: Branch types from Settings; without any the type select is left out.
-    ///   - note: What the note under the field says.
     ///   - noteGap: Space between the field and the note.
     ///   - workspace: The workspace whose branch is named.
     ///   - store: Checks the name.
@@ -62,7 +52,6 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
         name: String,
         current: String,
         types: [String],
-        note: Note,
         noteGap: CGFloat,
         workspace: WorkspaceModel,
         store: ReviewStore
@@ -70,7 +59,6 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
         self.type = type
         self.current = current
         self.types = types
-        self.note = note
         self.noteGap = noteGap
         self.workspace = workspace
         self.store = store
@@ -87,20 +75,6 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
         update()
         scheduleCheck()
         refusalLoop = ObservationLoop { [weak self] in self?.followRefusal() }
-    }
-
-    /// Creates the field of Create pull request, offering `proposal`.
-    convenience init(pullRequest proposal: BranchProposal, workspace: WorkspaceModel, store: ReviewStore) {
-        self.init(
-            type: proposal.type,
-            name: proposal.name,
-            current: proposal.current,
-            types: store.project?.app?.settings.branchTypes ?? BranchName.defaultTypes,
-            note: .pullRequest(sessionTitle: proposal.sessionTitle),
-            noteGap: DesignTokens.Space.s4,
-            workspace: workspace,
-            store: store
-        )
     }
 
     @available(*, unavailable)
@@ -207,49 +181,29 @@ final class BranchNameField: FlippedView, DialogBody, NSTextFieldDelegate {
 
     private func update() {
         typeSelect.title = type ?? "none"
-        let small = DesignTokens.Text.small.nsFont
-        let mono = ReviewType.mono12
         let failing = check.flatMap { $0.problem(for: branch) } != nil
         let refused = shownRefusal
         nameBox.isInvalid = failing
         problemLine.show(failing ? check : nil, name: branch, sentence: refused)
         noteLabel.isHidden = failing || refused != nil
-        let body = Theme.Color.textBody
-        let muted = Theme.Color.textMuted
-        let line = RichText()
         // A workspace of several repositories has the branch in every project.
         let isGroup = store?.isGroup(workspace) == true
-        switch note {
-        case .pullRequest(let title):
-            if let title { line.add("From the session title “\(title)”. ", small, muted) }
-            if branch != current {
-                let renames = isGroup ? "Renames the branch in every project too: " : "Renames the local branch too: "
-                line.add(renames, small, muted)
-                    .add(current, mono, body)
-                    .add(" → ", small, muted)
-                    .add(branch.isEmpty ? "…" : branch, mono, body)
-                    .add(" — one name here and on origin.", small, muted)
-            } else {
-                line.add("Pushed as ", small, muted)
-                    .add(branch, mono, body)
-                    .add(" — one name here and on origin.", small, muted)
-            }
-        case .push:
-            let place = isGroup ? "in every project, here and on origin" : "here and on origin"
-            line.add(
+        let place = isGroup ? "in every project, here and on origin" : "here and on origin"
+        noteLabel.attributedStringValue =
+            RichText()
+            .add(
                 "\(current) has no name yet. Push renames it \(place); the workspace keeps its name in the list.",
-                small,
-                muted
+                DesignTokens.Text.small.nsFont,
+                Theme.Color.textMuted
             )
-        }
-        noteLabel.attributedStringValue = line.value
+            .value
         needsLayout = true
         onChange?()
     }
 
     // MARK: - Layout
 
-    private var rowHeight: CGFloat { ReviewMetrics.remoteFieldHeight }
+    private var rowHeight: CGFloat { ReviewMetrics.nameRowHeight }
 
     private var lineHeight: CGFloat { DesignTokens.Text.small.lineHeight }
 

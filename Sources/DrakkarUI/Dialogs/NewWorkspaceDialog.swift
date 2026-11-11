@@ -483,7 +483,7 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         guard let typedName = nameField.typedName else {
             let later = (branchType.map { "\($0)/" } ?? "") + "<session title>"
             return "No name: the branch is \(suggestedName) until its first push; "
-                + "Push and Create PR offer \(later) and rename it."
+                + "Push offers \(later) and renames it."
         }
         let listed = BranchName.slug(from: typedName)
         return "The folder keeps \(suggestedName); the workspace is listed as \(listed). "

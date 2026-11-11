@@ -6,12 +6,10 @@ import DrakkarState
 /// What the Review mode asks of the rest of the window.
 @MainActor
 struct ReviewActions {
-    /// Shows Merge, Push and PR choices above the split button.
+    /// Shows Merge and Push choices above the split button.
     var showEndMenu: (ReviewStore, WorkspaceModel, NSView) -> Void
     /// Opens a file of the reviewed copy in an editor tab, at a one-based line when given.
     var openFile: (URL, Int?) -> Void
-    /// Opens a pull request in the browser.
-    var openURL: (URL) -> Void
     /// Opens the Git log (⌘9) on a branch.
     var showLog: (String?) -> Void
 }
@@ -123,7 +121,6 @@ final class ReviewView: FlippedView, DiffViewDelegate {
             guard let self else { return }
             self.actions.showLog(self.store.target?.branch)
         }
-        header.onPullRequest = { [weak self] url in self?.actions.openURL(url) }
         wireFooter()
         loop = ObservationLoop { [weak self] in self?.render() }
     }
@@ -938,7 +935,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
 
 // MARK: - Header
 
-/// `● fix-reattach [ Uncommitted | vs main ▾ ]  PR #12 · open  +56 −8 · 3 files  2 commits ahead of main
+/// `● fix-reattach [ Uncommitted | vs main ▾ ]  +56 −8 · 3 files  2 commits ahead of main
 /// needs you` and the view switch.
 private final class ReviewHeader: Surface {
     let modes = SegmentedControl(
@@ -954,12 +951,10 @@ private final class ReviewHeader: Surface {
     let status = DottedLink(font: DesignTokens.Text.small.nsFont, color: Theme.Color.textBody)
     /// `2 commits ahead of main`: opens the Git log.
     let commits = DottedLink(font: DesignTokens.Text.small.nsFont, color: Theme.Color.textMuted)
-    var onPullRequest: ((URL) -> Void)?
     private let dot = StatusDotView(.idle, diameter: Metrics.dotLarge)
     private let name = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
     /// `in fix-reattach` after an agent's copy: the copy it was made from.
     private let parent = TextLabel("", style: DesignTokens.Text.small, color: Theme.Color.textMuted)
-    private let pullRequest = PullRequestChip()
     private let stats = TextLabel("", font: ReviewType.mono12, color: Theme.Color.textMuted)
     /// The parts left of the view switch that `show` asks for; `layout` hides what does not fit.
     private var shown: Set<ObjectIdentifier> = []
@@ -967,8 +962,7 @@ private final class ReviewHeader: Surface {
     init() {
         super.init(background: Theme.Color.surfaceChrome)
         dividers = [.bottom]
-        pullRequest.onOpen = { [weak self] url in self?.onPullRequest?(url) }
-        [dot, name, parent, compare, pullRequest, stats, commits, status, modes].forEach(addSubview)
+        [dot, name, parent, compare, stats, commits, status, modes].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -1042,24 +1036,6 @@ private final class ReviewHeader: Surface {
             status.label.color = Theme.Color.statusError
         }
         status.needsDisplay = true
-        if store.showsProjects {
-            // One chip for the projects' pull requests, `api#41 · web#17`; each part opens its own.
-            let parts = store.projectPullRequests.map { project, request in
-                PullRequestChip.Part(
-                    text: "\(project)#\(request.number)",
-                    hint: "\(project): PR #\(request.number) · \(request.word)",
-                    url: request.url
-                )
-            }
-            pullRequest.isHidden = parts.isEmpty
-            pullRequest.show(parts)
-        } else if let request = store.targetPullRequest {
-            pullRequest.isHidden = false
-            pullRequest.show([PullRequestChip.Part(text: "PR #\(request.number) · \(request.word)", url: request.url)])
-        } else {
-            pullRequest.isHidden = true
-            pullRequest.show([])
-        }
         shown = Set(leftViews.filter { !$0.isHidden }.map(ObjectIdentifier.init))
         needsLayout = true
     }
@@ -1113,11 +1089,11 @@ private final class ReviewHeader: Surface {
 
     /// Everything left of the view switch from the left, the dot and the name first.
     private var leftViews: [NSView] {
-        [dot, name, parent, compare, pullRequest, stats, commits, status]
+        [dot, name, parent, compare, stats, commits, status]
     }
 
     /// The shown parts left of the view switch, as wide as they want to be, and how each gives up room:
-    /// the links first from the end, then the counts and the PR chip, the parent, the
+    /// the links first from the end, then the counts, the parent, the
     /// name with its dot, which the target chip of the sidebar repeats; the compare switch, a control,
     /// shortens its words last.
     private func leftParts() -> [(NSView, ReviewHeaderFit.Part)] {
@@ -1132,90 +1108,11 @@ private final class ReviewHeader: Surface {
                 compare,
                 Part(width: compare.fittingSize.width, gap: gap, gives: .shortens(to: compare.minimumWidth), rank: 4)
             ),
-            (pullRequest, Part(width: pullRequest.fittingSize.width, gap: gap, gives: .goes, rank: 1)),
             (stats, Part(width: stats.fittingWidth, gap: gap, gives: .goes, rank: 1)),
             (commits, Part(width: commits.fittingSize.width, gap: gap, gives: text, rank: 0)),
             (status, Part(width: status.fittingSize.width, gap: gap, gives: text, rank: 0)),
         ]
         return all.filter { $0.0 === name || shown.contains(ObjectIdentifier($0.0)) }
-    }
-}
-
-/// `PR #12 · open`, or the pull requests of several projects in one chip, `api#41 · web#17`: a click on a
-/// part opens its pull request in the browser.
-private final class PullRequestChip: Surface {
-    /// One pull request of the chip.
-    struct Part: Equatable {
-        var text: String
-        var hint: String?
-        var url: URL
-    }
-
-    var onOpen: ((URL) -> Void)?
-    private let icon = IconView(.pullRequest, size: ReviewMetrics.prChipIcon, color: Theme.Color.statusWorking)
-    private var parts: [Part] = []
-    private var labels: [TextLabel] = []
-    /// The `·` between the parts.
-    private var dots: [TextLabel] = []
-
-    init() {
-        super.init(border: Theme.Color.borderControl, cornerRadius: DesignTokens.Radius.xs)
-        showsPointingHand = true
-        addSubview(icon)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    /// Shows `parts` in order; the same parts again change nothing.
-    func show(_ parts: [Part]) {
-        guard parts != self.parts else { return }
-        self.parts = parts
-        (labels + dots).forEach { $0.removeFromSuperview() }
-        labels = parts.map { part in
-            let label = TextLabel(part.text, font: ReviewType.mono12, color: Theme.Color.statusWorking)
-            label.toolTip = part.hint
-            return label
-        }
-        dots = parts.dropFirst().map { _ in TextLabel("·", font: ReviewType.mono12, color: Theme.Color.textMuted) }
-        (labels + dots).forEach(addSubview)
-        setAccessibilityLabel(parts.map(\.text).joined(separator: ", "))
-        needsLayout = true
-    }
-
-    override var fittingSize: NSSize {
-        let gap = DesignTokens.Space.s6
-        let texts =
-            (labels + dots).reduce(0) { $0 + $1.fittingWidth } + CGFloat(max(0, labels.count + dots.count - 1)) * gap
-        let width = DesignTokens.Space.s8 * 2 + ReviewMetrics.prChipIcon + gap + texts
-        return NSSize(width: width, height: ReviewMetrics.prChipHeight)
-    }
-
-    override func layout() {
-        super.layout()
-        let gap = DesignTokens.Space.s6
-        var x = DesignTokens.Space.s8
-        place(icon, x: x, height: bounds.height)
-        x += ReviewMetrics.prChipIcon + gap
-        for (index, label) in labels.enumerated() {
-            if index > 0 {
-                let dot = dots[index - 1]
-                place(dot, x: x, height: bounds.height, width: dot.fittingWidth)
-                x += dot.fittingWidth + gap
-            }
-            place(label, x: x, height: bounds.height, width: label.fittingWidth)
-            x += label.fittingWidth + gap
-        }
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        let x = convert(event.locationInWindow, from: nil).x
-        // A click off every part, on the icon or a dot, opens the nearest one before it.
-        let index = labels.lastIndex { $0.frame.minX <= x } ?? 0
-        guard parts.indices.contains(index) else { return }
-        onOpen?(parts[index].url)
     }
 }
 
@@ -1313,7 +1210,7 @@ private final class ReviewFooter: Surface {
             button.textColor = Theme.Color.textPrimary
         }
         more.setAccessibilityLabel("More note actions")
-        split.more.toolTip = "Merge, push or create a PR"
+        split.more.toolTip = "Merge or push"
         [
             notesLabel, send, copy, clear, delete, openTerminal, split, copyMain, more, mergedDot, mergedLabel,
             deleteMerged, stoppedLabel, stoppedDot, resolveMine, askAgent,

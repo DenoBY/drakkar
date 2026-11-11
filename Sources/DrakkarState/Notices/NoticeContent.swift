@@ -177,10 +177,10 @@ package enum NoticeContent: Sendable, Hashable {
 
     private static func awaitsReaction(_ notice: ReviewNotice) -> Bool {
         switch notice {
-        case .pushed, .pullRequestOpened, .merged, .keptAgentFiles: true
+        case .merged, .keptAgentFiles: true
         case .deleted(_, _, let teardownFailed, _, let undo): teardownFailed || undo != nil
         case .groupFinished(let report): !report.succeeded || report.undo != nil
-        case .failure, .done, .rolledBack, .changedOnDisk: false
+        case .pushed, .failure, .done, .rolledBack, .changedOnDisk: false
         }
     }
 

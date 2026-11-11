@@ -2,11 +2,11 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 
-/// Push and pull requests of a workspace of a folder of several repositories: project by project, each with
+/// Push of a workspace of a folder of several repositories: project by project, each with
 /// commits; one that fails leaves the others pushed, and Retry runs only the failed ones again.
 extension ReviewStore {
-    /// Why Push and pull requests of the workspace `workspace` of several repositories are not offered, `nil`
-    /// when they are: a merge or rebase stopped in any project, naming it, then no project with commits.
+    /// Why Push of the workspace `workspace` of several repositories is not offered, `nil` when it is: a merge
+    /// or rebase stopped in any project, naming it, then no project with commits.
     package func groupPushBlock(of workspace: WorkspaceModel) -> FinishBlock? {
         if let stopped = stoppedProject(of: workspace) { return .stoppedIn(stopped.operation, project: stopped.name) }
         guard target === workspace, !projects.isEmpty else { return nil }
@@ -114,96 +114,6 @@ extension ReviewStore {
         }
     }
 
-    // MARK: - Pull requests
-
-    /// Opens Create pull requests for the workspace `workspace` of several repositories and checks whether
-    /// `gh` is ready.
-    package func beginGroupPullRequests(_ workspace: WorkspaceModel) async {
-        guard isGroup(workspace), let project else { return }
-        let projects: [GroupFinishProject]
-        switch await finishingProjects(of: workspace, only: nil) {
-        case .success(let found): projects = found
-        case .failure(let refusal):
-            notice = .failure(title: "No pull request", detail: refusal.reason + ".")
-            return
-        }
-        var repositories: [String: String] = [:]
-        for member in projects {
-            if let name = await originName(in: member.place.folder) { repositories[member.name] = name }
-        }
-        let proposal = await groupBranchProposal(of: workspace)
-        let all = project.groupMembers(of: workspace).map(\.place.name)
-        let commits = projects.flatMap(\.commits)
-        let title =
-            project.tab(for: workspace)?.agentPane?.sessionTitle
-            ?? (commits.count == 1 ? commits[0].subject : workspace.name)
-        // Re-check after await: the workspace may have been deleted meanwhile.
-        guard isCurrent(workspace) else { return }
-        github = .checking
-        let checking = Task { await checkGitHub(in: projects[0].place.folder) }
-        await DialogOpening.wait(for: checking)
-        guard isCurrent(workspace) else { return }
-        show(
-            .groupPullRequest(
-                GroupPullRequestFacts(
-                    workspace: workspace,
-                    branch: projects[0].branch,
-                    projects: projects,
-                    repositories: repositories,
-                    leftOut: all.filter { name in !projects.contains { $0.name == name } },
-                    title: title,
-                    body: ReviewNaming.pullRequestBody(commits: commits),
-                    proposal: proposal
-                )
-            )
-        )
-        await checking.value
-    }
-
-    /// Pushes and opens a pull request in every project of the open Create pull requests dialog, each into
-    /// the branch its Merge goes to, then gives each a line linking the others.
-    ///
-    /// - Parameters:
-    ///   - title: Title of every pull request.
-    ///   - body: Description of every pull request, before the line of links.
-    ///   - isDraft: Opens them as drafts.
-    ///   - branch: The name a `ws-N` branch takes in every project first, all or none; `nil` keeps the name.
-    package func createGroupPullRequests(title: String, body: String, isDraft: Bool, branch: String? = nil) async {
-        guard case .groupPullRequest(let facts) = dialog, github == .ready, !isRunning else { return }
-        guard !title.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        let generation = dialogGeneration
-        var projects = facts.projects
-        if let branch, branch != facts.branch {
-            isRunning = true
-            let named = await nameGroupBranch(of: facts.workspace, to: branch, title: "Pick another name")
-            if named {
-                // The projects are read again: each one's branch has the new name now.
-                let prefixes = facts.projects.map(\.place.prefix)
-                switch await finishingProjects(of: facts.workspace, only: prefixes) {
-                case .success(let found): projects = found
-                case .failure(let refusal):
-                    notice = .failure(title: "No pull request", detail: refusal.reason + ".")
-                    isRunning = false
-                    return
-                }
-                if dialogGeneration == generation, case .groupPullRequest(var shown) = dialog {
-                    shown.branch = branch
-                    shown.projects = projects
-                    shown.proposal = nil
-                    dialog = .groupPullRequest(shown)
-                }
-            }
-            isRunning = false
-            guard named else { return }
-        }
-        await openPullRequests(
-            projects,
-            of: facts.workspace,
-            text: PullRequestText(title: title, body: body, isDraft: isDraft),
-            closing: generation
-        )
-    }
-
     // MARK: - Branch name
 
     /// The name offered for the `ws-N` branch of the workspace `workspace` of several repositories before its
@@ -290,155 +200,9 @@ extension ReviewStore {
         try await project.renameGroupBranch(of: workspace, members: members, from: current, to: name)
         return nil
     }
-
-    /// Retry of a pull requests notice: opens them again in the projects with `prefixes`.
-    package func retryGroupPullRequests(_ workspace: WorkspaceModel, prefixes: [String], title: String, body: String)
-        async
-    {
-        guard isGroup(workspace), !isRunning else { return }
-        let projects: [GroupFinishProject]
-        switch await finishingProjects(of: workspace, only: prefixes) {
-        case .success(let found): projects = found
-        case .failure(let refusal):
-            notice = .failure(title: "No pull request", detail: refusal.reason + ".")
-            return
-        }
-        let text = PullRequestText(title: title, body: body, isDraft: false)
-        await openPullRequests(projects, of: workspace, text: text, closing: nil)
-    }
-
-    /// Pushes and opens a pull request in each of `projects`, then links each new one to every open pull
-    /// request of the workspace's other projects.
-    private func openPullRequests(
-        _ projects: [GroupFinishProject],
-        of workspace: WorkspaceModel,
-        text: PullRequestText,
-        closing generation: Int?
-    ) async {
-        let (title, body) = (text.title, text.body)
-        // Re-checked here, where it is taken: Retry reads the projects first, and another run may start meanwhile.
-        guard let github = services?.github, !isRunning, isCurrent(workspace) else { return }
-        isRunning = true
-        defer { isRunning = false }
-        var ends: [GroupProjectEnd] = []
-        var created: [(member: GroupFinishProject, request: PullRequest)] = []
-        var failed: [String] = []
-        for member in projects {
-            var end = await push(member)
-            if case .pushed(let remote) = end.state {
-                let draft = PullRequestDraft(
-                    base: member.into.branch,
-                    head: remote,
-                    title: title,
-                    body: body,
-                    isDraft: text.isDraft
-                )
-                do {
-                    let request = try await github.createPullRequest(draft, in: member.place.folder)
-                    pullRequests[PathKey.normalized(member.place.folder)] = ReviewPullRequest(request)
-                    created.append((member, request))
-                    end.state = .pullRequest(number: request.number, url: request.url)
-                } catch {
-                    end.state = .failed(Self.gitHubMessage(error))
-                }
-            }
-            if !end.succeeded { failed.append(member.place.prefix) }
-            ends.append(end)
-        }
-        await link(created, in: workspace, body: body)
-        if let generation, failed.count < projects.count { closeDialog(ifStill: generation) }
-        notice = .groupFinished(
-            GroupFinishReport(
-                title: failed.isEmpty
-                    ? "Created " + ReviewNaming.plural(created.count, "pull request", "pull requests")
-                    : "Created \(created.count) of " + ReviewNaming.plural(ends.count, "pull request", "pull requests"),
-                workspace: workspace.path,
-                projects: ends,
-                retry: failed.isEmpty ? nil : .pullRequests(prefixes: failed, title: title, body: body)
-            )
-        )
-        if target === workspace { reload() }
-    }
-
-    /// Ends the description of each pull request just opened with a line linking those of the workspace's
-    /// other projects: `Goes with web#17: https://github.com/…/pull/17`; the open ones made before, by an
-    /// earlier run that Retry follows, get the line again with the new ones in it.
-    ///
-    /// A pull request just opened has `body`. One made before is read from GitHub first and only its line is
-    /// set: the rest of its description may have been edited there since; one that cannot be read stays.
-    private func link(
-        _ created: [(member: GroupFinishProject, request: PullRequest)],
-        in workspace: WorkspaceModel,
-        body: String
-    )
-        async
-    {
-        guard !created.isEmpty, let project, let github = services?.github else { return }
-        // The ones just opened are among them: each was kept as it opened.
-        let all = project.groupMembers(of: workspace).compactMap { member -> OpenPullRequest? in
-            guard let open = pullRequests[PathKey.normalized(member.place.folder)],
-                open.state == .open || open.state == .draft
-            else { return nil }
-            return OpenPullRequest(project: member.place.name, folder: member.place.folder, request: open)
-        }
-        let new = Set(created.map { PathKey.normalized($0.member.place.folder) })
-        for open in all {
-            let others = all.filter { $0.project != open.project }
-            guard !others.isEmpty else { continue }
-            let links = others.map { "\($0.project)#\($0.request.number): \($0.request.url.absoluteString)" }
-                .joined(separator: " · ")
-            do {
-                let current =
-                    new.contains(PathKey.normalized(open.folder))
-                    ? body : try await github.pullRequestBody(open.request.number, in: open.folder)
-                let text = PullRequestLinks.linking(current, line: PullRequestLinks.prefix + links)
-                guard text != current else { continue }
-                try await github.editPullRequestBody(open.request.number, body: text, in: open.folder)
-            } catch {
-                Self.log.error("Linking a pull request failed: \(String(describing: error), privacy: .private)")
-            }
-        }
-    }
 }
 
-/// The line in the description of each pull request of a workspace of several repositories that links the
-/// others: `Goes with web#17: https://github.com/…/pull/17`.
-nonisolated enum PullRequestLinks {
-    static let prefix = "Goes with "
-
-    /// Sets the line of links of `body` to `line`.
-    ///
-    /// The last one is replaced where it stands, else `line` is added at the end after a blank line. The rest
-    /// stays as it is.
-    static func linking(_ body: String, line: String) -> String {
-        var lines = body.components(separatedBy: "\n")
-        if let index = lines.lastIndex(where: { $0.hasPrefix(prefix) }) {
-            // GitHub's editor ends lines with \r\n.
-            lines[index] = line + (lines[index].hasSuffix("\r") ? "\r" : "")
-            return lines.joined(separator: "\n")
-        }
-        let kept = body.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
-        return kept.isEmpty ? line : kept + "\n\n" + line
-    }
-}
-
-/// The open pull request of one project of a workspace of several repositories.
-private struct OpenPullRequest {
-    var project: String
-    /// The project's worktree, where `gh` finds its repository.
-    var folder: URL
-    var request: ReviewPullRequest
-}
-
-/// What every pull request of a workspace of several repositories says.
-private struct PullRequestText {
-    var title: String
-    /// The description, before the line of links.
-    var body: String
-    var isDraft: Bool
-}
-
-/// Why Push or pull requests of a workspace of several repositories did not start.
+/// Why Push of a workspace of several repositories did not start.
 private struct GroupFinishRefusal: Error {
     let reason: String
 

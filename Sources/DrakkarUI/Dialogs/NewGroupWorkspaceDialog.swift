@@ -313,7 +313,7 @@ final class GroupWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelegate {
         let later = (branchType.map { "\($0)/" } ?? "") + "<session title>"
         noName.stringValue =
             "No name: the branch is \(suggestedName) until its first push; "
-            + "Push and Create PR offer \(later) and rename it in every project."
+            + "Push offers \(later) and renames it in every project."
         let problem = branchCheck.problem
         nameField.isInvalid = problem != nil
         noName.isHidden = nameField.typedName != nil || problem != nil

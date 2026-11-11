@@ -6,8 +6,8 @@ import os
 ///
 /// An app started from the Dock gets launchd's environment, without what the user exports in
 /// `.zprofile` or `.zshrc` (`PATH`, tokens). Like kitty and VS Code, Drakkar asks
-/// the shell once at startup and sets the result in its process, so every terminal, `claude`, git,
-/// gh and language server it starts inherits it.
+/// the shell once at startup and sets the result in its process, so every terminal, `claude`, git and
+/// language server it starts inherits it.
 package enum ShellEnvironment {
     private static let log = Logger(subsystem: "dev.drakkar", category: "environment")
 

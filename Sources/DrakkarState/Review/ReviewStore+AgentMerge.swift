@@ -158,7 +158,6 @@ extension ReviewStore {
         case .conflicts(let facts): (facts.workspace, "Conflicts")
         case .delete(let facts): (facts.workspace, "Delete")
         case .groupMerge(let facts): (facts.workspace, "Merge")
-        case .groupPullRequest(let facts): (facts.workspace, "Create pull requests")
         default: nil
         }
     }

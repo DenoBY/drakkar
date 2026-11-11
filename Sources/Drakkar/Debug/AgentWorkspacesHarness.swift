@@ -82,7 +82,6 @@ final class AgentWorkspacesHarness {
         let blocks = HostBlockRollbacker(client: thisMac.client)
         center = ReviewCenter(
             services: ReviewServices(
-                github: HarnessGitHub(mode: "ready"),
                 trash: { try await files.trash($0) },
                 readFile: { try await files.contents(of: $0) },
                 fileSize: { try await files.size(of: $0) },

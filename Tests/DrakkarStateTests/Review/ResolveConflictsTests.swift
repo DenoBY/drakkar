@@ -652,7 +652,7 @@ struct ResolveConflictsTests {
 
     // MARK: - The workspace while it waits
 
-    @Test("A stop in the workspace: yellow row note, Merge, Push and pull request say why not; status stays")
+    @Test("A stop in the workspace: yellow row note, Merge and Push say why not; status stays")
     func workspaceWhileStopped() async throws {
         let opened = try await open()
         let status = opened.project.status(of: opened.workspace)

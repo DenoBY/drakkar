@@ -15,7 +15,6 @@ package enum DialogSizeKey: String, CaseIterable {
     case mergeConflicts
     case mergeEditor
     case conflicts
-    case pullRequest
     case runSetup
     case setupOutput
 }

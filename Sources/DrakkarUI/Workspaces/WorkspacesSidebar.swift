@@ -797,7 +797,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         showMenu(for: workspace, at: row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil))
     }
 
-    /// Disables a Merge, Push or PR row and says why: briefly on the right, in full in the hint.
+    /// Disables a Merge or Push row and says why: briefly on the right, in full in the hint.
     private static func finishItem(_ item: MenuItem, block: FinishBlock?) -> MenuItem {
         guard let block else { return item }
         var item = item
@@ -847,7 +847,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let fullSetup = group == nil ? Self.fullSetupItems(for: path, in: project) : []
         let several = group.flatMap { $0.names.count > 1 ? $0 : nil }
         let mergeTitle = several.map { GroupFinishTitle.merge($0.finishCount) } ?? "Merge into \(mergeInto)…"
-        let pullRequestTitle = GroupFinishTitle.pullRequests(several?.finishCount ?? 1)
         let addProject: [MenuEntry] = group == nil ? [] : [.divider, .item(addProjectItem(to: workspace, in: project))]
         let entries: [MenuEntry] =
             stopSetup + [
@@ -882,15 +881,6 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                         block: workspace.pushBlock
                     )
                 ),
-                .item(
-                    Self.finishItem(
-                        MenuItem(pullRequestTitle, icon: .pullRequest) { [weak project, weak workspace] in
-                            guard let project, let workspace else { return }
-                            hooks.pullRequest?(project, workspace)
-                        },
-                        block: workspace.pushBlock
-                    )
-                ),
             ] + moveItems(for: workspace, in: project) + addProject + [
                 .item(
                     MenuItem(
@@ -915,7 +905,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                     }()
                 ),
             ]
-        // Room for a reason on the right of "Push and create PR…" or "Run full setup".
+        // Room for a reason on the right of "Push branch" or "Run full setup".
         let fullSetupBlocked = !fullSetup.isEmpty && project.fullSetupBlock(at: path) != nil
         let blocked = workspace.mergeBlock != nil || workspace.pushBlock != nil || fullSetupBlocked
         let menu = PopupMenu(

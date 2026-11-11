@@ -63,8 +63,6 @@ package final class WindowHooks {
     package var merge: ((ProjectStore, WorkspaceModel) -> Void)?
     /// Push branch from a workspace row.
     package var pushWorkspace: ((ProjectStore, WorkspaceModel) -> Void)?
-    /// Push and create PR… from a workspace row.
-    package var pullRequest: ((ProjectStore, WorkspaceModel) -> Void)?
     /// Delete workspace… from a workspace row.
     package var deleteWorkspace: ((ProjectStore, WorkspaceModel) -> Void)?
 

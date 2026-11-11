@@ -1,6 +1,6 @@
 import DrakkarModel
 
-/// Why Merge, Push or Create pull request is not offered for a workspace yet.
+/// Why Merge or Push is not offered for a workspace yet.
 ///
 /// One mapping for the workspace context menu and the Review footer, so both say the same.
 package enum FinishBlock: Equatable, Sendable {
@@ -55,8 +55,8 @@ package enum FinishBlock: Equatable, Sendable {
         return hasUncommitted ? .commitFirst : .noCommits
     }
 
-    /// The reason for Push and Create pull request; a merged branch with commits the base lacks (a squash
-    /// merge) can still be pushed, one wholly in the base has nothing for a pull request.
+    /// The reason for Push; a merged branch with commits the base lacks (a squash merge) can still be pushed,
+    /// one wholly in the base has nothing to push.
     package static func push(commitsAhead: Int?, hasUncommitted: Bool, isMerged: Bool) -> FinishBlock? {
         if isMerged, commitsAhead == 0 { return .merged }
         return merge(commitsAhead: commitsAhead, hasUncommitted: hasUncommitted, isMerged: false)
@@ -70,8 +70,8 @@ extension WorkspaceModel {
         return FinishBlock.merge(commitsAhead: commitsAhead, hasUncommitted: hasUncommittedChanges, isMerged: isMerged)
     }
 
-    /// Why Push and Create pull request are not offered, `nil` when they are: a merge or rebase stopped in
-    /// the workspace comes first, as for Merge.
+    /// Why Push is not offered, `nil` when it is: a merge or rebase stopped in the workspace comes first, as
+    /// for Merge.
     package var pushBlock: FinishBlock? {
         if let stoppedOperation { return .stopped(stoppedOperation) }
         return FinishBlock.push(commitsAhead: commitsAhead, hasUncommitted: hasUncommittedChanges, isMerged: isMerged)

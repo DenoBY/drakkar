@@ -64,8 +64,6 @@ final class DiskWorkspaces {
     let clock: TaskClock
     /// How long this Mac's host waits, and how often it checks, for the agents' turns.
     private let turns: AgentTurnTimings
-    /// The descriptions Review asked `gh` to set on pull requests.
-    let pullRequestEdits: PullRequestEdits
     /// The services' hook server and sessions, process runner and file watcher; silent fakes, the
     /// harness's runner and a watcher that never reports unless a test passes its own.
     private let claude: ClaudeDoubles
@@ -234,9 +232,7 @@ final class DiskWorkspaces {
         // The app connects this Mac's host first thing at its start: a test that never starts it reaches the host's
         // keeper of the trash too.
         app.machines.start()
-        let edits = PullRequestEdits()
-        pullRequestEdits = edits
-        center = Self.reviewCenter(edits: edits)
+        center = Self.reviewCenter()
         app.reviews = center
         Self.follow(app, played, clock: clock, turns: turns)
         for name in repositories {
@@ -341,10 +337,9 @@ final class DiskWorkspaces {
         DeleteParts(remover: removals, occupancy: occupancy, leftBehind: leftBehind)
     }
 
-    private static func reviewCenter(edits: PullRequestEdits) -> ReviewCenter {
+    private static func reviewCenter() -> ReviewCenter {
         ReviewCenter(
             services: ReviewServices(
-                github: ReviewGitHub(edits: edits),
                 trash: { _ in },
                 readFile: { _ in nil },
                 fileSize: { _ in nil },
@@ -411,7 +406,7 @@ final class DiskWorkspaces {
             .automating(with: automations),
             thisMac: thisMac
         )
-        center = Self.reviewCenter(edits: pullRequestEdits)
+        center = Self.reviewCenter()
         app.reviews = center
         Self.follow(app, played, clock: clock, turns: turns)
         await app.start(launchDirectory: nil)

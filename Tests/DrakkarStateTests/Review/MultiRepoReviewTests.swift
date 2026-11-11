@@ -78,7 +78,7 @@ struct MultiRepoReviewTests {
         )
     }
 
-    @Test("Merge and PR count the projects with commits; before any, those with changes; before those, all")
+    @Test("Merge counts the projects with commits; before any, those with changes; before those, all")
     func finishCount() async throws {
         let (disk, root) = try await plainRoot(["api", "web", "docs"])
         let model = try await workspace(disk, root, ["api", "web", "docs"])

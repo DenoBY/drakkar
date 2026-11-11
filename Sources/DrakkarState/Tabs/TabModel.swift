@@ -348,7 +348,7 @@ package final class WorkspaceModel: Identifiable {
     /// The merge or rebase stopped halfway in the workspace, as its last count read it; `nil` when none is,
     /// and for any copy other than a workspace.
     ///
-    /// The sidebar row says it in yellow (``ProjectStore/note(for:)``), Merge, Push and pull request wait for
+    /// The sidebar row says it in yellow (``ProjectStore/note(for:)``), Merge and Push wait for
     /// it (``mergeBlock``); the agent's status (``ProjectStore/status(of:)``) does not change for it.
     package internal(set) var stoppedOperation: GitOperation?
     /// Counts the git reads of the copy that a change on disk or a git action asked for.

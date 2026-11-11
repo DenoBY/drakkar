@@ -59,16 +59,6 @@ extension ReviewStore {
         projects.first { $0.project.prefix == prefix }
     }
 
-    /// The pull request of a project's branch, once `gh` told it.
-    package func pullRequest(of slice: ReviewProjectSlice) -> ReviewPullRequest? {
-        pullRequests[PathKey.normalized(slice.project.folder)]
-    }
-
-    /// The pull requests of the target's projects, by project, for the header's chip: `api#41 · web#17`.
-    package var projectPullRequests: [(project: String, request: ReviewPullRequest)] {
-        projects.compactMap { slice in pullRequest(of: slice).map { (slice.project.name, $0) } }
-    }
-
     /// What the `N ahead` of the header holds, a project at a time: `api: 3 ahead of main · web: 1 ahead of
     /// develop`; `nil` when no project is ahead.
     package var projectsAheadHint: String? {
@@ -168,7 +158,7 @@ extension ReviewStore {
     }
 
     /// Finds the base of a project's branch as ``findBase(of:branch:)`` does for a copy of one, from the
-    /// project's own repository: its pull request, the ref its worktree was made from, its main checkout's
+    /// project's own repository: the ref its worktree was made from, its main checkout's
     /// branch and origin's default branch.
     private func findBase(of place: CopyProject, isMain: Bool, branch: String?) async -> ReviewBase? {
         guard let project else { return nil }
@@ -185,7 +175,6 @@ extension ReviewStore {
             branch: branch,
             isMain: isMain,
             parent: nil,
-            pullRequest: pullRequestBases[PathKey.normalized(place.folder)],
             defaultBranch: defaultBranch,
             mainBranch: store?.main.branch,
             workspaceBase: place.base,
@@ -229,7 +218,6 @@ extension ReviewStore {
             if agentFiles != ReviewAgentFiles() { take(nil) }
             take(anchored, of: workspace)
             apply(found, lines: lines, facts: nil, keptForNotes: Set(keptForNotes.map(\.change.path)))
-            if !workspace.isMain { loadPullRequests(of: workspace, slices) }
         } catch {
             guard !Task.isCancelled, self.target === workspace else { return }
             Self.log.error("Review failed to read changes: \(String(describing: error), privacy: .private)")
@@ -294,65 +282,5 @@ extension ReviewStore {
             mergeBranch: mergeBranch
         )
         return ProjectRead(slice: slice, diffs: diffs, lines: lines)
-    }
-
-    // MARK: - Pull requests
-
-    /// Looks up the pull request of each pushed project branch, as ``loadPullRequest(of:facts:)`` does for a
-    /// copy of one; a project's open one becomes its base.
-    private func loadPullRequests(of workspace: WorkspaceModel, _ slices: [ReviewProjectSlice]) {
-        guard let github = services?.github else { return }
-        var due: [(lookup: PullRequestLookup, folder: URL)] = []
-        for slice in slices {
-            let status = slice.facts.status
-            guard let upstream = status.upstream else { continue }
-            let key = PathKey.normalized(slice.project.folder)
-            let lookup = PullRequestLookup(
-                copy: key,
-                branch: ReviewNaming.remoteBranch(fromUpstream: upstream),
-                pushedHead: status.ahead == 0 ? status.head : nil,
-                behind: status.behind
-            )
-            if let last = projectPullRequestLookups[key], last.of == lookup,
-                ContinuousClock.now - last.started < Self.pullRequestEvery
-            {
-                continue
-            }
-            projectPullRequestLookups[key] = (lookup, .now)
-            due.append((lookup, slice.project.folder))
-        }
-        guard !due.isEmpty else { return }
-        Task { [weak self] in
-            for item in due {
-                do {
-                    let found = try await github.pullRequest(
-                        forBranch: item.lookup.branch,
-                        head: item.lookup.behind == 0 ? item.lookup.pushedHead : nil,
-                        in: item.folder
-                    )
-                    guard let self else { return }
-                    if let found { self.pullRequests[item.lookup.copy] = ReviewPullRequest(found) }
-                    self.useProjectPullRequestBase(found, key: item.lookup.copy, of: workspace)
-                } catch {
-                    // No gh, signed out or offline: no PR chip, and the base is found without it.
-                    Self.log.debug("No pull request info: \(String(describing: error), privacy: .private)")
-                }
-            }
-        }
-    }
-
-    /// Takes the target of a project's open pull request as its base; the changes are read again when that
-    /// moves the base of a project under review.
-    private func useProjectPullRequestBase(_ request: PullRequest?, key: String, of workspace: WorkspaceModel) {
-        let base = request.flatMap {
-            $0.state == .open ? ReviewBase(name: $0.base, source: .pullRequest(number: $0.number)) : nil
-        }
-        guard pullRequestBases[key] != base else { return }
-        pullRequestBases[key] = base
-        guard target === workspace,
-            let slice = projects.first(where: { PathKey.normalized($0.project.folder) == key }),
-            pickedBases[Self.branchKey(of: slice.project, branch: slice.facts.branch)] == nil
-        else { return }
-        reload()
     }
 }

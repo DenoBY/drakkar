@@ -4,7 +4,7 @@
     import Foundation
 #endif
 
-/// How one project of a workspace of several repositories came out of a Merge, Push or pull request.
+/// How one project of a workspace of several repositories came out of a Merge or Push.
 package struct GroupProjectEnd: Sendable, Hashable, Codable {
     package enum State: Sendable, Hashable, Codable {
         /// Merged into its target with this many commits.
@@ -15,19 +15,17 @@ package struct GroupProjectEnd: Sendable, Hashable, Codable {
         case kept(String)
         /// Its merge would conflict on these files; nothing of it went in.
         case conflicted([ConflictFile], withUncommittedChanges: Bool)
-        /// Its merge, push or pull request failed: git's or gh's reason.
+        /// Its merge or push failed: git's reason.
         case failed(String)
         /// Nothing was tried: an earlier project stopped the merge.
         case notReached
         /// Pushed to origin as this branch.
         case pushed(remoteBranch: String)
-        /// Its pull request is open.
-        case pullRequest(number: Int, url: URL)
     }
 
     /// The project's name: `web`.
     package var project: String
-    /// The branch it merges or its pull request goes into: `main`.
+    /// The branch it merges into: `main`.
     package var target: String
     package var state: State
     /// The stash commit the target's uncommitted changes stay in when they could not come back.
@@ -42,10 +40,10 @@ package struct GroupProjectEnd: Sendable, Hashable, Codable {
         self.stash = stash
     }
 
-    /// True when the project is as the action wanted: merged, pushed or with its pull request.
+    /// True when the project is as the action wanted: merged or pushed.
     package var succeeded: Bool {
         switch state {
-        case .merged, .pushed, .pullRequest: true
+        case .merged, .pushed: true
         default: false
         }
     }

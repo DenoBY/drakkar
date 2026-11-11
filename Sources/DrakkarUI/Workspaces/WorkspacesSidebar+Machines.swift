@@ -59,7 +59,7 @@ extension WorkspacesSidebar {
         }
     }
 
-    /// Move to › with the project's other machines, after Push and create PR…; none while the project lives on
+    /// Move to › with the project's other machines, after Push branch; none while the project lives on
     /// one machine.
     func moveItems(for workspace: WorkspaceModel, in project: ProjectStore) -> [MenuEntry] {
         guard let sheets = hooks.machineSheets else { return [] }

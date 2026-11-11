@@ -88,8 +88,6 @@ extension NoticeContent {
     private static func words(of notice: ReviewNotice) -> (String, String?) {
         switch notice {
         case .pushed(let remote, let local, _): ("Pushed \(remote) to origin", "from \(local)")
-        case .pullRequestOpened(let number, _, let remote, let base, _):
-            ("Opened PR #\(number) on GitHub", "\(remote) → \(base)")
         case .merged(let name, let target, _, _, _, _, _, _, _): ("Merged \(name) into \(target)", nil)
         case .failure(let title, let detail), .done(let title, let detail), .rolledBack(let title, let detail):
             (title, detail)
