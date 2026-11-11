@@ -74,7 +74,7 @@ extension HostSuites.HostConformanceTests {
             #expect(started.contains("in workspace \(name) of project"), "\(started)")
             #expect(started.contains("Its parent is the main checkout (main) on branch main"), "\(started)")
             // It names no tool the server's agent lacks.
-            for lacking in ["automation_guide", "workspace_setup_guide", "Drakkar's tools create workspaces"] {
+            for lacking in ["automation_guide", "workspace_setup_guide"] {
                 #expect(!started.contains(lacking), "\(started)")
             }
             let listed = try await postMCP(
@@ -83,7 +83,7 @@ extension HostSuites.HostConformanceTests {
                 to: host
             )
             #expect(listed.contains(#""name":"merge_workspace""#), "\(listed)")
-            #expect(!listed.contains(#""name":"create_workspaces""#), "\(listed)")
+            #expect(listed.contains(#""name":"create_workspaces""#), "\(listed)")
 
             let info = try await call(DrakkarMCPTools.workspaceInfo, "{}", "pane-ws")
             #expect(info.text.contains(#""parent":"main""#), "\(info.text)")

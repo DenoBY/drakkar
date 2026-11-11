@@ -157,6 +157,12 @@ package final class AppStore {
     @ObservationIgnored var serverPlacements: [HostID: (client: HostClient, placements: AgentPlacements)] = [:]
     /// Follows what each server's host tells of its agents, by host, with the client it follows through.
     @ObservationIgnored var serverAgentFollowing: [HostID: (client: HostClient, task: Task<Void, Never>)] = [:]
+    /// Tells each server's host the Mac's settings its agents go by, by host.
+    @ObservationIgnored var settingsFollowing: [HostID: FollowedSettingsHost] = [:]
+    /// True once a change of the settings servers' agents go by is told to every followed server.
+    @ObservationIgnored var observesAgentSettings = false
+    /// Follows the agents each server's host starts itself and the setups that wait before it does, by host.
+    @ObservationIgnored var startsFollowing: [HostID: FollowedStartsHost] = [:]
     /// Follows what each server's host tells of its Deletes and its trash, by host, with the client it follows through.
     @ObservationIgnored var serverDeleteFollowing: [HostID: (client: HostClient, task: Task<Void, Never>)] = [:]
     /// The places taken from servers whose Undo still runs, by removal: the client of their host and their purge.

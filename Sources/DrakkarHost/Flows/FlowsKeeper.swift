@@ -7,21 +7,25 @@ import DrakkarProtocol
     import Foundation
 #endif
 
-/// The host's copy of the Mac's flows and the changes its agents asked for, which wait for a client of the Mac.
+/// The host's copy of the Mac's flows and the changes its agents asked for, which wait for a client of the Mac, and
+/// the Mac's settings its agents' tools go by (`agent.settings`).
 ///
-/// A server keeps both in its data folder, 0600, so its checks, plugins and Always rules go on from the last copy the
-/// Mac sent after the daemon restarts, and no proposal is lost:
+/// A server keeps them in its data folder, 0600, so its checks, plugins, Always rules and agents' tools go on from what
+/// the Mac last sent after the daemon restarts, and no proposal is lost:
 ///
 /// - `flows-copy.json`: `{"version": 1, "copy": FlowsCopy}`;
-/// - `flow-proposals.json`: `{"version": 1, "proposals": [FlowProposal]}`, oldest first.
+/// - `flow-proposals.json`: `{"version": 1, "proposals": [FlowProposal]}`, oldest first;
+/// - `mac-settings.json`: `{"version": 1, "settings": MacAgentSettings}`.
 ///
 /// A file from a newer Drakkar is neither read nor written over; one that cannot be read is set aside. This Mac's host
-/// keeps them in memory: the Mac sends its flows again each launch, and takes its agents' proposals at once.
+/// keeps them in memory: the Mac sends its flows again each launch, takes its agents' proposals at once, and its window
+/// answers its own agents' tools.
 struct FlowsKeeper {
     /// Version of the files' layout.
     static let currentVersion = 1
     static let copyFileName = "flows-copy.json"
     static let proposalsFileName = "flow-proposals.json"
+    static let settingsFileName = "mac-settings.json"
     /// The most proposals kept: an agent that asks again and again with no Mac to take them does not grow the file
     /// for ever; the oldest go first.
     static let proposalLimit = 256
@@ -30,6 +34,8 @@ struct FlowsKeeper {
     private(set) var copy: FlowsCopy?
     /// The proposals no client took yet, oldest first.
     private(set) var proposals: [FlowProposal] = []
+    /// The last settings a client told, `nil` before any.
+    private(set) var macSettings: MacAgentSettings?
 
     private let folder: URL?
     private let log: any HostLog
@@ -42,6 +48,17 @@ struct FlowsKeeper {
         self.log = log
         copy = read(CopyFile.self, from: Self.copyFileName)?.copy
         proposals = read(ProposalsFile.self, from: Self.proposalsFileName)?.proposals ?? []
+        macSettings = read(SettingsFile.self, from: Self.settingsFileName)?.settings
+    }
+
+    /// Keeps `settings` in place of the last ones.
+    ///
+    /// - Returns: True when they differ from those kept.
+    mutating func keep(_ settings: MacAgentSettings) -> Bool {
+        guard settings != macSettings else { return false }
+        macSettings = settings
+        write(SettingsFile(settings: settings), to: Self.settingsFileName)
+        return true
     }
 
     /// Keeps `copy` in place of the last one.
@@ -87,6 +104,11 @@ struct FlowsKeeper {
     private struct ProposalsFile: Codable {
         var version = FlowsKeeper.currentVersion
         var proposals: [FlowProposal]
+    }
+
+    private struct SettingsFile: Codable {
+        var version = FlowsKeeper.currentVersion
+        var settings: MacAgentSettings
     }
 
     /// The contents of the file `name`, `nil` when there is none or it cannot be read.

@@ -304,7 +304,7 @@ struct AgentWorkspaceToolsTests {
         let lines = result.text.split(separator: "\n")
         // The line explaining `setting_up` comes in between while the copy goes on.
         #expect(lines.count == (result.text.contains("\"setting_up\"") ? 4 : 3))
-        #expect(lines.contains { $0 == AgentWorkspaceBroker.reportsNote })
+        #expect(lines.contains { $0 == WorkspaceCreationWords.reportsNote })
         await created(fixture)
         #expect(
             lines.last

@@ -67,35 +67,6 @@ package enum ChildWorkspaceFailure: Error {
     }
 }
 
-/// Why a new child workspace cannot have the name its request asks for.
-package enum ChildNameConflict: Sendable, Equatable {
-    /// A workspace of that project goes by it, or one being created.
-    case workspace(project: String)
-    /// Another request of the same batch asks for it.
-    case sameCall
-    /// It is the main checkout's name in Drakkar's tools.
-    case mainCheckout
-    /// It is a `ws-N`, the kind of name Drakkar gives a workspace made without one.
-    case numbered
-    /// The branch it makes exists already in that project.
-    case branch(String, project: String)
-
-    /// One sentence for the agent that asked.
-    func message(for name: String) -> String {
-        switch self {
-        case .workspace(let project):
-            "A workspace named \(name) already exists in \(project), and Drakkar's tools tell workspaces apart by "
-                + "name. Pick another name."
-        case .sameCall: "\(name) is asked for twice in this call; each workspace needs its own name."
-        case .mainCheckout: "\(name) is the main checkout's name in Drakkar's tools. Pick another name."
-        case .numbered:
-            "\(name) is the kind of name Drakkar gives a workspace made without one. Pick a name that says what "
-                + "the task is."
-        case .branch(let branch, let project): "Branch \(branch) already exists in \(project). Pick another name."
-        }
-    }
-}
-
 /// How far a new child workspace's agent has got.
 package enum ChildWorkspaceStage: Sendable, Hashable {
     /// Its agent runs with the task sent.

@@ -91,9 +91,20 @@ struct AgentService: CallService {
         case RPCMethod.agentTurn.name:
             await queue(try call.params(AgentTurnParams.self), of: nil, call)
             return .value(Empty())
+        default:
+            return try await answerByEngine(call)
+        }
+    }
+
+    /// Answers a call the engine answers itself: an agent's tool, the Mac's settings its agents' tools go by.
+    private func answerByEngine(_ call: HostCall) async throws -> CallReply {
+        switch call.method {
         case RPCMethod.agentTool.name:
             let params = try call.params(AgentToolParams.self)
             return .value(await (try engine.engine()).answerTool(params, origin: call.origin))
+        case RPCMethod.agentSettings.name:
+            await (try engine.engine()).keepMacSettings(try call.params(MacAgentSettings.self))
+            return .value(Empty())
         default:
             throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: call.method)
         }

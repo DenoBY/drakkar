@@ -239,7 +239,7 @@ extension InboxStore {
         }
         let title = Self.cantStart(request.title)
         guard app.settings.agentsCanCreateWorkspaces else {
-            fail(id, title: title, reason: AgentWorkspaceBroker.creationOff)
+            fail(id, title: title, reason: WorkspaceCreationWords.creationOff)
             return
         }
         let entry = await services.store.list().first { $0.automation?.id == item.automationID }

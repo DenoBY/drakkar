@@ -541,12 +541,12 @@ struct GroupFinishTests {
 
         let result = await setup.review.mergeGroupForAgent(child, deleteAfter: false, caller: "pane-1")
 
-        #expect(result.isMerged, "\(result.answer)")
+        #expect(result.isMerged, "\(result.answer(undo: TrashKeeper.undoWindow))")
         #expect(result.projects.map(\.line) == ["api → feature/login · 1 commit"])
         #expect(result.leftOut == ["web"])
         #expect(disk.exists(setup.worktree("api").appending(path: "child.txt")))
         #expect(try await head(setup.api, disk) == apiMain)
-        #expect(result.answer.hasPrefix("Merged "))
+        #expect(result.answer(undo: TrashKeeper.undoWindow).hasPrefix("Merged "))
     }
 
     @Test("A merge or rebase stopped in one project blocks Merge and names the project")

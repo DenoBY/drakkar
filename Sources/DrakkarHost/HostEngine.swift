@@ -88,6 +88,10 @@ package actor HostEngine {
     var deletes = EngineDeletes()
     /// The engine's checks of the agents' merged children (``mergedChildren(_:)``).
     var mergeChecks = EngineMergedChildren()
+    /// Makes the workspaces of the machine's projects.
+    let maker: DiskWorkspaceMaker
+    /// The workspaces the agents create and the agents the engine starts in them (`HostEngine+WorkspaceCreate`).
+    var childStarts = EngineChildStarts()
     /// The merges whose askers no longer wait for them.
     nonisolated let mergeStops = MergeStops()
     /// The last runs of the projects' setup and teardown.
@@ -253,6 +257,7 @@ package actor HostEngine {
             agents: agents,
             teardowns: TrashTeardownLedger(folder: storage.folder, log: platform.log)
         )
+        self.maker = maker
         let moves = MoveFolders(
             root: storage.folder(named: MoveFolders.folderName)
                 ?? FileManager.default.temporaryDirectory.appending(
@@ -395,6 +400,7 @@ package actor HostEngine {
         Task { [weak self] in
             for await agentID in forgottenPanes {
                 self?.queueForget(agent: agentID)
+                await self?.forgetStartedAgent(agentID)
             }
         }
         Task { [weak self] in
@@ -1013,7 +1019,10 @@ package actor HostEngine {
     /// Tells the subscribers of `workspaces` that a workspace of a project came, changed or went.
     private func publish(_ news: WorkspaceLists.News) {
         // A workspace that came or went may be a child that holds its agent.
-        if news.kind == .removed { forgetSetup(of: news.event.workspace) }
+        if news.kind == .removed {
+            forgetSetup(of: news.event.workspace)
+            forgetWaitingSetup(at: news.event.workspace)
+        }
         scheduleCount()
         guard let payload = try? JSONValue(encoding: news.event) else { return }
         publish(
@@ -1032,6 +1041,7 @@ package actor HostEngine {
         case .notices: (try? JSONValue(encoding: notices.page(after: nil))) ?? .null
         case .machine: .object([AwakeStatus.eventKey: (try? JSONValue(encoding: awake.status)) ?? .null])
         case .flows: flowsSnapshot()
+        case .agentStarts: agentStartsSnapshot()
         default: .null
         }
     }

@@ -334,4 +334,43 @@ extension HostSuites.HostConformanceTests {
             withExtendedLifetime(fixture) {}
         }
     }
+
+    @Test(arguments: HostKind.allCases)
+    func aServersAgentMergesAWorkspaceOfSeveralRepositoriesWithNoClient(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            let client = client(of: host)
+            let made = try await groupToDelete(on: host, with: client, createdBy: .agent)
+            let (group, fixture) = (made.group, made.fixture)
+            let root = group.root.path(percentEncoded: false)
+            _ = try await client.call(
+                .agentPlace,
+                AgentPlacement(agentID: "main", workspace: AgentWorkspace(project: root, folder: root))
+            )
+            await client.disconnect()
+            // Only api's branch has a commit of its own: web is left out.
+            let api = try #require(group.members.first { $0.project.lastPathComponent == "api" })
+            let identity = ["-c", "user.name=t", "-c", "user.email=t@t"]
+            try await host.disk.write([(file: api.worktree.appending(path: "work.txt"), data: Data("w\n".utf8))])
+            _ = try await host.disk.run(["git", "add", "work.txt"], in: api.worktree)
+            _ = try await host.disk.run(["git"] + identity + ["commit", "-qm", "work"], in: api.worktree)
+            let name = made.request.told.name
+            let merged = try await postMCP(
+                #"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"merge_workspace","#
+                    + #""arguments":{"workspace":"\#(name)","title":"Ship work"}}}"#,
+                agent: "main",
+                to: host
+            )
+            #expect(!merged.contains(#""isError":true"#), "\(merged)")
+            #expect(merged.contains("Merged \(name), every project:"), "\(merged)")
+            #expect(merged.contains("- api → main · 1 commit"), "\(merged)")
+            #expect(merged.contains("No commits, left out: web."), "\(merged)")
+            #expect(merged.contains("Drakkar deletes \(name) on its own once its agents stop working"), "\(merged)")
+            let subject = try await host.disk.run(["git", "log", "-1", "--format=%s", "main"], in: api.project)
+            // Every project's merge commit is titled with what the agent said the branch did.
+            #expect(
+                subject.output.trimmingCharacters(in: .whitespacesAndNewlines) == "Merge \(group.branch): Ship work"
+            )
+            withExtendedLifetime(fixture) {}
+        }
+    }
 }
