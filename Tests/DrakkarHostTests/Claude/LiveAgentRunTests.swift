@@ -206,6 +206,105 @@ struct LiveAgentRunTests {
     }
 
     @Test(
+        "A signed-in agent creates a workspace in a folder of several repositories and adds a project to it",
+        .enabled(if: ProcessInfo.processInfo.environment["DRAKKAR_LIVE_AGENT_RUN_SIGNED_IN"] != nil)
+    )
+    func createsAGroupWorkspace() async throws {
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: "live",
+                client: ClientInfo(kind: .mac, id: "live-group", name: "Live group"),
+                requiresExactBuild: false
+            )
+        )
+        let proxy = [
+            "/usr/local/bin/docker", "exec", "-i", "-u", "dev", "-e", "HOME=\(home)", container, program, "proxy",
+            "--stdio",
+        ]
+        _ = try await client.connect(over: try ProcessTransport(proxy))
+        var deliveries = await client.events([.agents, .agentStarts]).makeAsyncIterator()
+        _ = try await deliveries.next()
+        // A folder that is no repository, with two: its workspaces lie in its own `.worktrees`, which the config trusts.
+        let project = "/tmp/drakkar-live-group"
+        let repository = { (name: String) in
+            "mkdir -p \(project)/\(name) && cd \(project)/\(name) && git init -q -b main && echo \(name) > README.md "
+                + "&& git add README.md && git -c user.name=t -c user.email=t@t commit -qm First"
+        }
+        let made = try run("rm -rf \(project) && \(repository("api")) && \(repository("web")) && echo made")
+        #expect(made.output.contains("made"), "\(made.output)")
+        let root = URL(filePath: project, directoryHint: .isDirectory)
+        let maker = HostWorkspaceMaker(client: client)
+        _ = try await maker.layout(for: root, root: nil, legacyFolder: ".worktrees", isRepository: false)
+        let members = ["api", "web"].map { root.appending(path: $0, directoryHint: .isDirectory) }
+        for member in members {
+            _ = try await maker.layout(for: member, root: nil, legacyFolder: ".worktrees", isRepository: true)
+        }
+        _ = try await client.call(
+            .agentSettings,
+            MacAgentSettings(
+                canCreateWorkspaces: true,
+                branchTypes: ["feature"],
+                projects: ([root] + members).map { ProjectPreferences(root: $0) }
+            )
+        )
+        let prompt =
+            #"Call the create_workspaces tool of the drakkar MCP server once with tasks [{"task": "Reply with the "#
+            + #"single word ok.", "name": "live-group", "projects": ["api"]}]. Then call its add_workspace_project "#
+            + #"tool once with project "web" and workspace "live-group". Then reply with the single word ok."#
+        let launch = try await client.call(
+            .agentRun,
+            AgentRunParams(
+                agent: .claude,
+                session: .request(sessionID: UUID().uuidString.lowercased(), prompt: prompt),
+                cwd: project,
+                environment: [:],
+                size: TerminalSize(cols: 120, rows: 40),
+                placement: AgentPlacement(
+                    agentID: "pane-main",
+                    workspace: AgentWorkspace(project: project, folder: project)
+                )
+            )
+        )
+        guard case .session(let id) = launch else {
+            Issue.record("Not a session: \(launch)")
+            return
+        }
+        var started: HostStartedAgent?
+        var childDone = false
+        var mainDone = false
+        while !(mainDone && childDone), let delivery = try? await deliveries.next() {
+            guard case .event(let event) = delivery else { continue }
+            if event.topic == .agentStarts, event.kind == AgentStartsEventKind.started {
+                started = try? event.payload.decode(HostStartedAgent.self)
+                print("live: started \(String(describing: started))")
+                continue
+            }
+            guard event.topic == .agents, case .event(let told) = try event.payload.decode(AgentNotice.self),
+                let status = told.status
+            else { continue }
+            if told.paneID == "pane-main", status == .done { mainDone = true }
+            if let child = started, told.paneID == child.agentID, status == .done { childDone = true }
+        }
+        let child = try #require(started)
+        let folder = project + "/.worktrees/live-group"
+        #expect(child.workspace.folder.hasPrefix(folder), "\(child.workspace.folder)")
+        let records = await HostWorkspaceGroups(client: client).load() ?? []
+        let group = try #require(records.first { $0.root.path(percentEncoded: false).hasPrefix(project) })
+        print("live: record \(group.members.map(\.worktree.lastPathComponent))")
+        #expect(group.members.map(\.project.lastPathComponent) == ["api", "web"])
+        for name in ["api", "web"] {
+            let branch = try run("git -C \(project)/\(name) branch --list 'feature/live-group'")
+            #expect(branch.output.contains("feature/live-group"), "\(name): \(branch.output)")
+            let worktree = try run("test -d \(folder)/\(name) && echo there")
+            #expect(worktree.output.contains("there"), "\(name)")
+        }
+        for session in [id, child.session] {
+            _ = try? await client.call(.terminalClose, TerminalCloseParams(sessionId: session))
+        }
+        await client.disconnect()
+    }
+
+    @Test(
         "A signed-in agent reads its project's workspace settings through the host",
         .enabled(if: ProcessInfo.processInfo.environment["DRAKKAR_LIVE_AGENT_RUN_SIGNED_IN"] != nil)
     )
