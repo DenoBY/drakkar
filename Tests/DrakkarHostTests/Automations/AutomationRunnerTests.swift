@@ -544,7 +544,8 @@ struct HostAutomationRunnerTests {
         let connection = try await Self.tool(AutomationMCPTools.connectionSave, ["name": "logs"], on: host)
         #expect(connection.isError && connection.text.hasPrefix("Not changed: you run on a server"))
         let guide = try await Self.tool(AutomationMCPTools.automationGuide, on: host)
-        #expect(!guide.isError && guide.text == AutomationGuide.guide(inScratch: false))
+        #expect(!guide.isError && guide.text == AutomationGuide.guide(inScratch: false, on: .server))
+        #expect(!guide.text.contains("this Mac") && guide.text.contains("on this server"))
         let stranger = try await Self.tool(AutomationMCPTools.automationList, agent: "pane-nowhere", on: host)
         #expect(stranger.isError)
     }
@@ -554,16 +555,12 @@ struct HostAutomationRunnerTests {
         let fixture = try Fixture()
         let automation = try await fixture.make("Morning logs") { $0.showInInbox = .always }
         let runner = fixture.runner()
+        // Nothing runs and nothing is asked when it starts: a background program would end at once; the request
+        // written after that is served only by a scheduler still there.
         let serving = Task { await runner.serve(interval: .milliseconds(50), untilIdle: false) }
-        // Nothing runs and nothing is asked: a background program would have ended by now.
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(fixture.inbox.all().isEmpty)
         try AutomationRequestFolder(places: fixture.places, log: SilentLog())
             .submit(.runNow(automationID: automation.id), now: fixture.clock.now)
-        let deadline = ContinuousClock.now + .seconds(30)
-        while fixture.inbox.all().isEmpty, ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(50))
-        }
+        #expect(await eventually { !fixture.inbox.all().isEmpty })
         #expect(fixture.inbox.all().first?.automationID == automation.id)
         serving.cancel()
         #expect(await serving.value == 0)

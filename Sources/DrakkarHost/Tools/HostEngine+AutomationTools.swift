@@ -17,7 +17,7 @@ extension HostEngine {
 
     /// The automation tools the agent gets: none on a machine without automations.
     func automationToolDefinitions() -> [MCPTool] {
-        automationParts == nil ? [] : AutomationMCPTools.definitions()
+        automationParts == nil ? [] : AutomationMCPTools.definitions(on: .server)
     }
 
     /// Runs one of the automation tools for the agent working at `place`.
@@ -30,7 +30,7 @@ extension HostEngine {
                 let text = "`\(unknown)` is not an argument: \(AutomationMCPTools.automationGuide) takes none."
                 return AgentToolAnswer(text: text, isError: true)
             }
-            return AgentToolAnswer(text: AutomationGuide.guide(inScratch: false), isError: false)
+            return AgentToolAnswer(text: AutomationGuide.guide(inScratch: false, on: .server), isError: false)
         }
         do throws(AutomationToolRefusal) {
             let answer = try await automationAnswer(params, at: place, parts: parts)
@@ -46,6 +46,10 @@ extension HostEngine {
         let arguments = params.arguments
         let store = parts.store()
         let entries = await store.list()
+        // The pane may have retired meanwhile: it changes nothing then.
+        guard toolPlace(of: params.agentID) == place else {
+            throw AutomationToolRefusal(Self.unknownPane(params.agentID))
+        }
         let visible = entries.filter { Self.belongs($0, to: place) }
         switch params.tool {
         case AutomationMCPTools.automationList:
@@ -125,7 +129,7 @@ extension HostEngine {
         } catch {
             throw AutomationToolRefusal(error.description)
         }
-        return AutomationToolAnswers.saved(saved, created: shown == nil, on: "this server")
+        return AutomationToolAnswers.saved(saved, created: shown == nil, on: AutomationToolMachine.server.name)
     }
 
     /// Asks the machine's scheduler for a run, as `Run now` does.

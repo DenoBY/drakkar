@@ -28,7 +28,7 @@ extension HostEngine {
     ///   - agent: The caller's agent as its call names it, which a flow change names when the engine has not seen the
     ///     pane's agent start or speak.
     /// - Returns: The answer; an unknown pane, one outside every project or a tool the engine does not answer gets an
-    ///   error the agent reads. A client gets no flow or workspace tool: the Mac's window answers its agents' own.
+    ///   error the agent reads. A client gets no flow, workspace or automation tool: the Mac's window answers its agents' own.
     func answerTool(_ params: AgentToolParams, origin: String? = nil, agent: AgentKind = .defaultAgent) async
         -> AgentToolAnswer
     {

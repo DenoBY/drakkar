@@ -44,7 +44,7 @@ struct ServerAutomationConnectionsTests {
         try await store.putSecret(SecretKey(connection: "logs", name: "TOKEN"), value: "s3cret", stamp: "1")
         try await store.putSecret(SecretKey(connection: "docs", name: "TOKEN"), value: "d0cs", stamp: "1")
         try await store.putSecret(SecretKey(connection: "billing.API_KEY", name: "API_KEY"), value: "k3y", stamp: "1")
-        return (ServerAutomationConnections(store: store, program: program), store)
+        return (ServerAutomationConnections(store: store, program: program, log: SilentLog()), store)
     }
 
     private static func automation(tools: [String] = [], secretFrom: String? = nil) -> Automation {
@@ -83,10 +83,12 @@ struct ServerAutomationConnectionsTests {
         await #expect(throws: AutomationConnectionRefusal("other.db is bound to another project")) {
             try await source.checkReach(of: bound)
         }
+        let ssh = Self.automation(tools: ["prod.exec"])
+        #expect(await source.stands(ssh))
         await #expect(
             throws: AutomationConnectionRefusal("prod is an SSH connection, which Drakkar reaches only from the Mac.")
         ) {
-            _ = try await source.servers(of: Self.automation(tools: ["prod.exec"]), run: UUID())
+            try await source.checkReach(of: ssh)
         }
         #expect(await !source.stands(Self.automation(tools: ["logs.search"])))
     }

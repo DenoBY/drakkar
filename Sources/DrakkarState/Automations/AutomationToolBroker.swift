@@ -165,7 +165,7 @@ final class AutomationToolBroker {
         } catch {
             throw Refusal(error.description)
         }
-        let answer = AutomationToolAnswers.saved(saved, created: shown == nil, on: "this Mac")
+        let answer = AutomationToolAnswers.saved(saved, created: shown == nil, on: AutomationToolMachine.mac.name)
         return MCPToolResult(text: AgentWorkspaceBroker.text(of: answer))
     }
 

@@ -1,12 +1,46 @@
+/// The machine whose automations an agent's tools reach, as their words name it.
+package enum AutomationToolMachine: Sendable, Hashable {
+    /// This Mac: its window answers its agents.
+    case mac
+    /// A server: its engine answers its agents.
+    case server
+
+    /// Where what the agent saves is written: `this Mac`, `this server`.
+    package var name: String {
+        switch self {
+        case .mac: "this Mac"
+        case .server: "this server"
+        }
+    }
+
+    /// Why a firing was missed, as `missed_within_hours` counts from it.
+    package var missedFiring: String {
+        switch self {
+        case .mac: "the Mac slept through it"
+        case .server: "the server was off through it"
+        }
+    }
+
+    /// The same, for the schema's word on `missed_within_hours`.
+    package var asleep: String {
+        switch self {
+        case .mac: "the Mac was asleep"
+        case .server: "the server was off"
+        }
+    }
+}
+
 /// How Drakkar wants automations written: the guide the `automation_guide` tool gives an agent before it saves
 /// one.
 package enum AutomationGuide {
     /// Returns the guide, by section: what an automation is, the prompt, the report, the schedule, tasks at once,
     /// Allow, reading runs.
     ///
-    /// - Parameter inScratch: Whether the caller is the agent of Scratch, which names an automation's project.
+    /// - Parameters:
+    ///   - inScratch: Whether the caller is the agent of Scratch, which names an automation's project.
+    ///   - machine: The machine whose automations the agent reaches.
     /// - Returns: The guide.
-    package static func guide(inScratch: Bool) -> String {
+    package static func guide(inScratch: Bool, on machine: AutomationToolMachine = .mac) -> String {
         let save = AutomationMCPTools.automationSave
         let result = AutomationMCPTools.automationResult
         let runs = AutomationMCPTools.automationRuns
@@ -45,14 +79,14 @@ package enum AutomationGuide {
             + "on without.\n"
             + "\nThe schedule\n"
             + "- `when` is manual by default; the user ticks an automation to put it on its schedule. "
-            + "`missed_within_hours` is how long after a firing the Mac slept through it may still run.\n"
+            + "`missed_within_hours` is how long after a firing \(machine.missedFiring) it may still run.\n"
             + "\nTasks at once\n"
             + "- With drakkar.start_task in its tools, a run starts tasks in workspaces of their own. "
             + "`tasks_at_once` is how many of one automation's tasks run at once, \(range.lowerBound) to "
             + "\(range.upperBound), \(Automation.defaultTasksAtOnce) by default; the others wait in the Inbox "
             + "in order.\n"
             + "\nAllow\n"
-            + "- What you save is written in a folder on this Mac, not in your branch or the repository, and "
+            + "- What you save is written in a folder on \(machine.name), not in your branch or the repository, and "
             + "neither its new nor its old version runs until the user clicks Allow in Settings › Automations; "
             + "that goes for `tasks_at_once` too.\n"
             + "- You, the agent, can't allow it: name where to allow it and stop. Call automation_run when the "

@@ -166,7 +166,7 @@ enum DrakkarHostCommand {
                 }
             ],
             sessions: [ClaudeAgent.sessionVariables],
-            connections: ServerAutomationConnections(store: connections, program: program),
+            connections: ServerAutomationConnections(store: connections, program: program, log: platform.log),
             processes: processes,
             loading: ClaudeLoadCommands(),
             hashing: platform.sha256,
@@ -187,32 +187,37 @@ enum DrakkarHostCommand {
         )
     }
 
-    /// The parts of `drakkar-host mcp-run` and `mcp-launch`, which work on the daemon's files without a daemon.
-    private static func commandParts() -> (parts: AutomationRunnerParts, connections: ServerAutomationConnections)? {
-        guard let folder = try? HostFolder.ofCurrentUser(), let state = try? folder.subfolder("state") else {
-            return nil
+    /// What `drakkar-host mcp-run` and `mcp-launch` work on: the daemon's files, without a daemon.
+    private struct CommandSetup {
+        let data: URL
+        let platform: LinuxPlatform
+        let connections: ConnectionStore
+
+        init?() {
+            guard let folder = try? HostFolder.ofCurrentUser(), let state = try? folder.subfolder("state") else {
+                return nil
+            }
+            platform = LinuxPlatform(logFile: try? folder.logFile(), process: "automation")
+            data = URL(filePath: state, directoryHint: .isDirectory)
+            connections = ConnectionStore(
+                folder: data.appending(path: ConnectionStore.folderName, directoryHint: .isDirectory),
+                log: platform.log
+            )
         }
-        let platform = LinuxPlatform(logFile: try? folder.logFile(), process: "automation")
-        let data = URL(filePath: state, directoryHint: .isDirectory)
-        let store = ConnectionStore(
-            folder: data.appending(path: ConnectionStore.folderName, directoryHint: .isDirectory),
-            log: platform.log
-        )
-        let parts = automationParts(
-            folder: data,
-            platform: platform,
-            connections: store,
-            setup: claudeSetup(platform: platform)
-        )
-        return (parts, ServerAutomationConnections(store: store, program: Spawn.ownProgram ?? CommandLine.arguments[0]))
     }
 
     /// `drakkar-host mcp-run --run <id>`: serves the run's MCP server on stdio until its agent closes it.
     private static func serveRun(_ run: UUID) async -> Int32 {
-        guard let parts = commandParts()?.parts else {
+        guard let setup = CommandSetup() else {
             Output.write("drakkar-host: no data folder\n", to: STDERR_FILENO)
             return 1
         }
+        let parts = automationParts(
+            folder: setup.data,
+            platform: setup.platform,
+            connections: setup.connections,
+            setup: claudeSetup(platform: setup.platform)
+        )
         let machine = AutomationRunServer.Machine(
             // A server lists no projects by name: an automation there has its project.
             projects: { [] },
@@ -228,10 +233,15 @@ enum DrakkarHostCommand {
 
     /// `drakkar-host mcp-launch <connection>`: becomes the connection's stdio server, as `Drakkar mcp:launch` on a Mac.
     private static func launch(_ connection: String) async -> Int32 {
-        guard let connections = commandParts()?.connections else {
+        guard let setup = CommandSetup() else {
             Output.write("drakkar-host: no data folder\n", to: STDERR_FILENO)
             return 1
         }
+        let connections = ServerAutomationConnections(
+            store: setup.connections,
+            program: Spawn.ownProgram ?? CommandLine.arguments[0],
+            log: setup.platform.log
+        )
         let server: MCPStdioServer
         do throws(AutomationConnectionRefusal) {
             server = try await connections.launch(connection, environment: ProcessInfo.processInfo.environment)

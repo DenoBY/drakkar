@@ -58,16 +58,18 @@ package enum AutomationMCPTools {
 
     /// Returns the tool definitions for `tools/list`.
     ///
-    /// - Parameter inScratch: Whether the caller is the agent of Scratch, which has no project of its own.
+    /// - Parameters:
+    ///   - inScratch: Whether the caller is the agent of Scratch, which has no project of its own.
+    ///   - machine: The machine whose automations the agent reaches.
     /// - Returns: The definitions.
-    package static func definitions(inScratch: Bool = false) -> [MCPTool] {
-        let whose = inScratch ? "all the automations of this Mac" : "the automations of this project"
+    package static func definitions(inScratch: Bool = false, on machine: AutomationToolMachine = .mac) -> [MCPTool] {
+        let whose = inScratch ? "all the automations of \(machine.name)" : "the automations of this project"
         return [
             MCPTool(
                 name: automationSave,
                 description: "Create or change a Drakkar automation, which waits for the user's Allow; only when the "
                     + "user asks." + readGuide,
-                inputSchema: saveSchema(inScratch: inScratch)
+                inputSchema: saveSchema(inScratch: inScratch, on: machine)
             ),
             MCPTool(
                 name: automationList,
@@ -134,7 +136,7 @@ package enum AutomationMCPTools {
                 description: "Propose a connection for automations: an MCP server, an SSH host or a named secret. "
                     + "Connections are shared by every project, but for a folder the user bound to one project, so it "
                     + "is only a proposal: it is saved in a file on "
-                    + "this Mac and neither its new nor its old version changes anything until the user clicks Allow "
+                    + "\(machine.name) and neither its new nor its old version changes anything until the user clicks Allow "
                     + "in Settings › Connections. A secret's value never goes through you, the agent: write "
                     + "${NAME} in its place and ask the user to set the value there; anything else in `env` or "
                     + "`headers`, and what reads as a secret in `args` or `server.url`, is refused. A secret belongs "
@@ -180,7 +182,7 @@ package enum AutomationMCPTools {
         ]
     }
 
-    private static func saveSchema(inScratch: Bool) -> JSONValue {
+    private static func saveSchema(inScratch: Bool, on machine: AutomationToolMachine) -> JSONValue {
         let path: JSONValue = ["type": "string", "description": "A path inside the automation's folder."]
         let scriptPath = "A script's path inside the automation's folder, not in data/."
         let scriptGets =
@@ -207,7 +209,7 @@ package enum AutomationMCPTools {
             "missed_within_hours": [
                 "type": "integer",
                 "minimum": 1,
-                "description": "How long after a firing the Mac was asleep for it may still run.",
+                "description": .string("How long after a firing \(machine.asleep) for it may still run."),
             ],
             "run_first": [
                 "type": ["string", "null"],
@@ -242,7 +244,7 @@ package enum AutomationMCPTools {
                 "items": ["type": "string"],
                 "description": .string(
                     "The whole list of tools it gets besides reading files and writing its data folder: bash for "
-                        + "any command on this Mac, bash(<command>) for one command with any arguments, such as "
+                        + "any command on \(machine.name), bash(<command>) for one command with any arguments, such as "
                         + "bash(git log), each one a name of its own and never with bash; web-search; web-fetch; "
                         + "subagents, which get the same tools; <connection>.<tool>, such as logs.search, or "
                         + "primrose.logs.search for a connection in the folder primrose. "

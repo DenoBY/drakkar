@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 
 #if canImport(FoundationEssentials)
     import FoundationEssentials
@@ -20,16 +21,22 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
 
     private let store: ConnectionStore
     private let program: String
+    private let log: any HostLog
 
     /// Creates the source.
     ///
     /// - Parameters:
     ///   - store: The connections the server keeps.
     ///   - program: The path of `drakkar-host`, which a run's servers start from.
-    package init(store: ConnectionStore, program: String) {
+    ///   - log: Where a store that does not read is told.
+    package init(store: ConnectionStore, program: String, log: any HostLog) {
         self.store = store
         self.program = program
+        self.log = log
     }
+
+    /// Why a run is refused when the server's connections do not read.
+    private static let unreadable = AutomationConnectionRefusal("Drakkar could not read this server's connections.")
 
     /// A kept connection as a run uses it.
     private struct Kept {
@@ -102,9 +109,17 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         }
     }
 
-    private func kept() async -> [String: Kept] {
-        let list = (try? await store.list()) ?? []
-        return Dictionary(list.compactMap(Kept.init).map { ($0.name, $0) }) { first, _ in first }
+    /// The connections kept, by name.
+    ///
+    /// - Throws: ``AutomationConnectionRefusal`` when the store does not read, which the log tells.
+    private func kept() async throws(AutomationConnectionRefusal) -> [String: Kept] {
+        do throws(HostError) {
+            let list = try await store.list()
+            return Dictionary(list.compactMap(Kept.init).map { ($0.name, $0) }) { first, _ in first }
+        } catch {
+            log.error("The connections of a run do not read", detail: "\(error)")
+            throw Self.unreadable
+        }
     }
 
     /// The connections the automation has tools of, each once, Drakkar's own left out.
@@ -122,7 +137,8 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         Set(kept.values.compactMap(\.folder))
     }
 
-    /// The first connection the automation names that it cannot have: gone, or of a folder bound to another project.
+    /// The first connection the automation names that it cannot have: gone, of a folder bound to another project, or
+    /// SSH, which only the Mac reaches.
     private func refusal(of automation: Automation, in kept: [String: Kept]) -> AutomationConnectionRefusal? {
         var names = Self.serverNames(of: automation, folders: Self.folders(of: kept))
         if let secret = automation.secretFrom { names.append(secret) }
@@ -133,20 +149,25 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
             guard connection.reaches(automation.projectPath) else {
                 return AutomationConnectionRefusal("\(name) is bound to another project")
             }
+            if case .ssh = connection.kind { return Self.sshOnTheMac(name) }
         }
         return nil
     }
 
     package func stands(_ automation: Automation) async -> Bool {
-        refusal(of: automation, in: await kept()) != nil
+        guard let kept = try? await kept() else {
+            // Unread connections stand only what names one: the rest runs.
+            return automation.secretFrom != nil || !Self.serverNames(of: automation, folders: []).isEmpty
+        }
+        return refusal(of: automation, in: kept) != nil
     }
 
     package func checkReach(of automation: Automation) async throws(AutomationConnectionRefusal) {
-        if let refusal = refusal(of: automation, in: await kept()) { throw refusal }
+        if let refusal = refusal(of: automation, in: try await kept()) { throw refusal }
     }
 
     package func tools(of automation: Automation) async -> [AgentHeadlessTool] {
-        let folders = Self.folders(of: await kept())
+        let folders = Self.folders(of: (try? await kept()) ?? [:])
         return AutomationInboxTools.always
             + automation.tools.compactMap { AgentHeadlessTool(name: $0, folders: folders) }
     }
@@ -154,7 +175,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
     package func servers(of automation: Automation, run: UUID) async throws(AutomationConnectionRefusal)
         -> [AgentMCPServer]
     {
-        let kept = await kept()
+        let kept = try await kept()
         if let refusal = refusal(of: automation, in: kept) { throw refusal }
         let own = MCPStdioServer(command: program, args: [Self.runCommand, "--run", run.uuidString.lowercased()])
         var servers = [AgentMCPServer(name: AutomationInboxTools.serverName, transport: .stdio(own))]
@@ -181,7 +202,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
     }
 
     package func turnedOff(for automation: Automation) async -> [String] {
-        let kept = await kept()
+        let kept = (try? await kept()) ?? [:]
         let turnedOn = Set(Self.serverNames(of: automation, folders: Self.folders(of: kept)))
         return kept.values.filter { connection in
             if case .secret = connection.kind { return false }
@@ -194,7 +215,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         -> AutomationScriptSecrets?
     {
         guard let name = automation.secretFrom else { return nil }
-        let kept = await kept()
+        let kept = try await kept()
         guard let connection = kept[name] else {
             throw AutomationConnectionRefusal("There is no connection \(name). Add it in Settings > Connections.")
         }
@@ -214,7 +235,14 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         var values: [String: String] = [:]
         for secret in connection.secretNames {
             let key = SecretKey(connection: connection.name, name: secret)
-            guard let value = try? await store.value(of: key) else {
+            let value: String?
+            do throws(HostError) {
+                value = try await store.value(of: key)
+            } catch {
+                log.error("A secret of a run does not read", detail: "\(connection.name): \(error)")
+                throw Self.unreadable
+            }
+            guard let value else {
                 throw AutomationConnectionRefusal(
                     "\(connection.name): \(secret) has no value yet. Set it in Settings > Connections."
                 )
@@ -245,7 +273,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
     package func launch(_ name: String, environment: [String: String]) async throws(AutomationConnectionRefusal)
         -> MCPStdioServer
     {
-        guard let connection = await kept()[name], case .stdio(let server) = connection.kind else {
+        guard let connection = try await kept()[name], case .stdio(let server) = connection.kind else {
             throw AutomationConnectionRefusal("There is no connection \(name) with a server to start.")
         }
         let values = try await values(of: connection)

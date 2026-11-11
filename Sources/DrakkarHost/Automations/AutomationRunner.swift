@@ -81,7 +81,8 @@ package actor AutomationRunner {
 
     // MARK: - The copy's life
 
-    /// Lives until nothing runs: picks up what a crashed copy left and sweeps stale failures once, then ticks.
+    /// Picks up what a crashed copy left and sweeps stale failures once, then ticks until nothing runs, or for its
+    /// task's life with `untilIdle: false`.
     ///
     /// - Parameters:
     ///   - interval: How often the schedule is read while something runs.
