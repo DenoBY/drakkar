@@ -7,6 +7,7 @@ import DrakkarRemote
 import DrakkarServices
 import DrakkarState
 import DrakkarUI
+import SystemConfiguration
 import os
 
 /// The servers of the machine list as the app builds them: the system ssh with the app's private folder and
@@ -95,7 +96,9 @@ struct ServerWiring {
             store: store.machines,
             thisMac: MachineSummary(
                 name: "This Mac",
-                address: Host.current().localizedName ?? "Mac",
+                // The name in Sharing settings, from the configuration store: `Host.current()` resolves the Mac's
+                // names and addresses too, which may wait on the network, on the main actor.
+                address: SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Mac",
                 kind: .thisMac
             ),
             kit: kit
