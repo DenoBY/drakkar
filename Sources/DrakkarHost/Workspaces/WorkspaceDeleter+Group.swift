@@ -18,6 +18,25 @@ extension WorkspaceDeleter {
         /// Where each project's workspaces live, as the host knows it, by normalized project path: for a project the
         /// client told none of.
         var layouts: [String: WorktreeLayout]
+        /// The subagent's copy of the workspace the Delete takes instead of it; `nil` for the workspace.
+        var copy: Copy?
+
+        /// A subagent's copy of a workspace of several repositories: one folder with a copy of each project, which goes
+        /// as a whole, the record staying.
+        struct Copy: Sendable {
+            /// The copy's folder, where its subagent works.
+            var folder: URL
+            /// The copy of each project git lists, measured against the branch of the worktree it was made from.
+            var members: [WorkspaceGroup.Member]
+            /// The worktree each project's copy was made from, by normalized project path: `branch -d` asks its
+            /// branch, as Clean up does.
+            var madeFrom: [String: URL]
+        }
+
+        /// The worktrees the Delete takes: the projects' copies, or the workspace's own.
+        var members: [WorkspaceGroup.Member] { copy?.members ?? group.members }
+        /// The folder the Delete takes.
+        var folder: URL { copy?.folder ?? group.folder }
     }
 
     /// What the removals of a Delete of a workspace of several repositories did.
@@ -43,7 +62,7 @@ extension WorkspaceDeleter {
         var members: [GroupRemovalPart] = []
         var root: GroupRemovalPart?
         do {
-            for member in group.members {
+            for member in delete.members {
                 let told = delete.told.member(of: member.project)
                 guard let layout = told?.layout ?? delete.layouts[PathKey.normalized(member.project)] else {
                     let name = member.project.standardizedFileURL.lastPathComponent
@@ -61,7 +80,8 @@ extension WorkspaceDeleter {
             return .failure(DeleteRefusal(reason: Self.removalMessage(error)))
         }
         let keptFiles: [String]
-        if delete.told.rootIsRepository {
+        // A copy's folder holds only the projects' copies and links to the root's files.
+        if delete.told.rootIsRepository || delete.copy != nil {
             keptFiles = []
         } else {
             do {
@@ -105,7 +125,8 @@ extension WorkspaceDeleter {
         reader.runningSetups = told?.runningSetups ?? [:]
         reader.runningFullSetups = Set(told?.runningFullSetups ?? [])
         reader.agentTokens = Set(delete.told.agentTokens)
-        let mergedTip = told?.mergedTip
+        // A squash took the workspace's tip, never a copy's.
+        let mergedTip = delete.copy == nil ? told?.mergedTip : nil
         var snapshot: RemovalSnapshot
         do {
             snapshot = try await reader.snapshot(of: member.worktree, layout: layout, mergedTip: mergedTip)
@@ -119,8 +140,9 @@ extension WorkspaceDeleter {
         // on, or squashed at its tip, goes with `-D` at the tip that base holds, as a workspace's branch does.
         let squashed = mergedTip != nil && removed.head == mergedTip
         let main = snapshot.worktrees.first { $0.kind == .main }?.worktree.branch
-        if let main, member.base != main || squashed, removed.mergedIntoBase, removed.uniqueCommits == 0,
-            let branch = removed.branch
+        // A copy's work is measured against the worktree it was made from, whose branch `-d` asks (``Copy/madeFrom``).
+        if delete.copy == nil, let main, member.base != main || squashed, removed.mergedIntoBase,
+            removed.uniqueCommits == 0, let branch = removed.branch
         {
             snapshot.squashedAtTip = try await git.commitCount("\(main)..\(branch)", in: project) > 0
         }

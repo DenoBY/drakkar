@@ -227,10 +227,7 @@ extension ReviewStore {
         guard let project, let app = project.app else { return Self.changedMeanwhile }
         let workspace = late.workspace
         if let group = late.group, let removal = ended.group {
-            await show(removal, of: workspace, group: group, retired: late.retired?.folders)
-            guard removal.folderStays else { return nil }
-            if case .failure(_, let detail)? = notice { return detail }
-            return Self.changedMeanwhile
+            return await takeLate(removal, of: late, group: group, folder: ended.workspace)
         }
         if let carried = ended.carried {
             project.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base)
@@ -249,6 +246,24 @@ extension ReviewStore {
             if self.target != nil { reload() }
             return reason
         }
+    }
+
+    /// Shows what the host removed of a workspace of several repositories, or of a subagent's copy of one, for a Delete
+    /// whose answer was lost.
+    ///
+    /// - Returns: Why it stays, `nil` once its folder went.
+    private func takeLate(_ removal: GroupRemoval, of late: DeletingInHost, group: WorkspaceGroup, folder: URL) async
+        -> String?
+    {
+        let retired = late.retired?.folders
+        if late.copy {
+            await showCopy(removal, of: late.workspace, folder: folder, retired: retired)
+        } else {
+            await show(removal, of: late.workspace, group: group, retired: retired)
+        }
+        guard removal.folderStays else { return nil }
+        if case .failure(_, let detail)? = notice { return detail }
+        return Self.changedMeanwhile
     }
 
     /// What the host stopped of what agents left running, each as `ugrep (pid 812)`: those that went and those that

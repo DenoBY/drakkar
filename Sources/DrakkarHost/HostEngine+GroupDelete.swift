@@ -17,18 +17,29 @@ extension HostEngine {
         guard let delete = await groupDelete(of: request) else {
             return .refused(DeleteRefusal(reason: Self.groupGone(request)))
         }
-        switch await deleter.groupRead(delete, agents: deleteAgents) {
+        switch await readGroup(delete) {
         case .success(let read):
             return .facts(
-                GroupDeleteDialogFacts(
-                    read: read,
-                    group: delete.group,
-                    defaultChoice: RemovalChoice(deleteBranch: request.told.branchChoice)
-                )
+                GroupDeleteDialogFacts(read: read, group: delete.group, defaultChoice: Self.defaultChoice(delete))
             )
         case .failure(let refusal):
             return .refused(refusal)
         }
+    }
+
+    /// Reads what the Delete takes; a copy none of whose projects' copies git lists is nothing to delete.
+    private func readGroup(_ delete: WorkspaceDeleter.GroupDelete) async -> Result<GroupRemovalRead, DeleteRefusal> {
+        let read = await deleter.groupRead(delete, agents: deleteAgents)
+        if delete.copy != nil, case .success(let found) = read, found.removals.isEmpty {
+            return .failure(DeleteRefusal(reason: "No project's copy is listed in it."))
+        }
+        return read
+    }
+
+    /// What the Delete does unless the user picks otherwise: the branches as Settings say; a copy's, which Drakkar's
+    /// hook made, go once merged, as they are no branches of the user's.
+    private static func defaultChoice(_ delete: WorkspaceDeleter.GroupDelete) -> RemovalChoice {
+        RemovalChoice(deleteBranch: delete.copy == nil ? delete.told.branchChoice : .ifMerged)
     }
 
     /// Deletes a workspace of several repositories as the client `origin` asks: as the user confirmed it, the Delete
@@ -40,14 +51,16 @@ extension HostEngine {
         let request = params.request
         let kept = { (reason: String) in GroupDeleteDone(outcome: .kept(DeleteRefusal(reason: reason))) }
         guard let delete = await groupDelete(of: request) else { return kept(Self.groupGone(request)) }
+        // Only the user deletes a subagent's copy, in the Delete dialog.
+        if delete.copy != nil, params.confirmed == nil { return kept("Only the user deletes an agent's copy.") }
         if params.confirmed == nil, let stop = await agentStop(request, delete) { return stop }
-        let folder = PathKey.normalized(delete.group.folder)
+        let folder = PathKey.normalized(delete.folder)
         guard claimRemoval(of: folder) else {
             return kept("It is being merged or removed right now. Try again when that is done.")
         }
         defer { deletes.removing.remove(folder) }
         let read: GroupRemovalRead
-        switch await deleter.groupRead(delete, agents: deleteAgents) {
+        switch await readGroup(delete) {
         case .success(let found): read = found
         case .failure(let refusal): return GroupDeleteDone(outcome: .kept(refusal))
         }
@@ -112,11 +125,7 @@ extension HostEngine {
         guard let change = read.change(since: confirmed.read, choice: confirmed.choice) else {
             return .success(confirmed.choice)
         }
-        let facts = GroupDeleteDialogFacts(
-            read: read,
-            group: delete.group,
-            defaultChoice: RemovalChoice(deleteBranch: delete.told.branchChoice)
-        )
+        let facts = GroupDeleteDialogFacts(read: read, group: delete.group, defaultChoice: defaultChoice(delete))
         let done = GroupDeleteDone(
             outcome: .kept(DeleteRefusal(reason: change)),
             approval: GroupDeleteApproval(facts: facts, change: change)
@@ -147,7 +156,7 @@ extension HostEngine {
         case .failure(let refusal): return GroupDeleteDone(outcome: .kept(refusal), keptBranch: keptBranch)
         }
         let group = delete.group
-        let folder = PathKey.normalized(group.folder)
+        let folder = PathKey.normalized(delete.folder)
         let undo = params?.undoSeconds.map(EngineTrash.clientUndo(seconds:))
         // One at the end of its turn counts its own agent as any other.
         let besides = params == nil ? nil : request.caller
@@ -162,7 +171,7 @@ extension HostEngine {
             let retiring = DeleteRetiring(
                 id: UUID(),
                 project: group.root,
-                workspace: group.folder,
+                workspace: delete.folder,
                 caller: request.caller,
                 folders: folders,
                 batch: batch,
@@ -183,13 +192,15 @@ extension HostEngine {
             let open = await self.dialog(at: folder, besides: byAgent ? nil : origin)
             return open.map { "It is open in Review's \($0) dialog." }
         }
-        let ran = await deleter.runGroup(delete, read: read, plans: plans, choice: choice, undo: undo, retire: retire)
+        let ran = await runRemovals(delete, read: read, plans: plans, choice: choice, undo: undo, retire: retire)
         let done: GroupDeleteDone
         switch ran {
         case .failure(let refusal):
             done = GroupDeleteDone(outcome: .kept(refusal), keptBranch: keptBranch)
         case .success(let removed):
-            let record = await keepRecord(of: group, read: read, after: removed.ran)
+            // A copy's Delete leaves the workspace's record as it is.
+            var record: WorkspaceGroup? = group
+            if delete.copy == nil { record = await keepRecord(of: group, read: read, after: removed.ran) }
             let removal = GroupRemoval(
                 batch: removed.batch,
                 parts: removed.ran.parts,
@@ -200,8 +211,31 @@ extension HostEngine {
             )
             done = GroupDeleteDone(outcome: .removed(removal), keptBranch: keptBranch)
         }
-        tellEnd(of: request, group, done, delete: params?.id, mergedInto: mergedInto)
+        tellEnd(of: request, group, done, delete: params?.id, mergedInto: mergedInto, folder: delete.folder)
         return done
+    }
+
+    /// Runs the removals of a checked Delete of a workspace of several repositories, or of a subagent's copy of it.
+    private func runRemovals(  // swiftlint:disable:this function_parameter_count
+        _ delete: WorkspaceDeleter.GroupDelete,
+        read: GroupRemovalRead,
+        plans: [[RemovalStep]],
+        choice: RemovalChoice,
+        undo: Duration?,
+        retire: @Sendable ([URL], UUID) async -> String?
+    ) async -> Result<(ran: WorkspaceDeleter.GroupRan, batch: UUID), DeleteRefusal> {
+        guard let copy = delete.copy else {
+            return await deleter.runGroup(delete, read: read, plans: plans, choice: choice, undo: undo, retire: retire)
+        }
+        return await deleter.runGroupCopy(
+            delete,
+            copy: copy,
+            read: read,
+            plans: plans,
+            choice: choice,
+            undo: undo,
+            retire: retire
+        )
     }
 
     /// Keeps the record of a workspace of several repositories whose folder stayed with the projects that did not go,
@@ -319,7 +353,17 @@ extension HostEngine {
                 layouts[PathKey.normalized(member.project)] = layout
             }
         }
-        return WorkspaceDeleter.GroupDelete(group: group, told: request.told, layouts: layouts)
+        var delete = WorkspaceDeleter.GroupDelete(group: group, told: request.told, layouts: layouts)
+        if let folder = request.copy {
+            var known = layouts
+            for member in request.told.members {
+                if let layout = member.layout { known[PathKey.normalized(member.project)] = layout }
+            }
+            // A copy whose projects git cannot read has none to delete: the read says so.
+            let copy = try? await deleter.groupCopy(at: folder, of: group, layouts: known)
+            delete.copy = copy ?? WorkspaceDeleter.GroupDelete.Copy(folder: folder, members: [], madeFrom: [:])
+        }
+        return delete
     }
 
     /// The normalized paths of the folder of `group` and its projects' worktrees.
@@ -338,8 +382,10 @@ extension HostEngine {
         _ group: WorkspaceGroup,
         _ done: GroupDeleteDone,
         delete: UUID?,
-        mergedInto: MergeTarget? = nil
+        mergedInto: MergeTarget? = nil,
+        folder: URL? = nil
     ) {
+        let folder = folder ?? group.folder
         let outcome: DeleteEnded.Outcome
         var removal: GroupRemoval?
         var folders: [URL] = []
@@ -348,7 +394,7 @@ extension HostEngine {
             removal = removed
             let combined = removed.combined
             outcome = .removed(result: combined, batch: removed.batch)
-            folders = combined.folders + [group.folder]
+            folders = combined.folders + [folder]
         case .kept(let refusal):
             outcome = .kept(refusal)
         case .deferred:
@@ -356,7 +402,7 @@ extension HostEngine {
         }
         let ended = DeleteEnded(
             project: group.root,
-            workspace: group.folder,
+            workspace: folder,
             name: request.told.name,
             caller: request.caller,
             folders: folders,
@@ -365,6 +411,6 @@ extension HostEngine {
             group: removal,
             mergedInto: mergedInto
         )
-        publish(DeleteNews.ended(ended), about: group.folder)
+        publish(DeleteNews.ended(ended), about: folder)
     }
 }

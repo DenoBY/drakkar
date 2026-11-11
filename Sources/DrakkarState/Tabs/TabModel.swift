@@ -373,16 +373,12 @@ package final class WorkspaceModel: Identifiable {
     /// A workspace in the workspace root goes by its branch without the type, `login-redirect` for
     /// `feature/login-redirect`: after Push renames `ws-4` to `type/slug` the folder keeps its old name.
     package var name: String {
-        displayName ?? branchTitle ?? folderName
-    }
-
-    private var branchTitle: String? {
         // A rebase stopped in it detaches HEAD: the name stays the branch it replays.
-        guard kind == .workspace, let branch = workingBranch, let slash = branch.firstIndex(of: "/") else {
-            return nil
-        }
-        let title = branch[branch.index(after: slash)...]
-        return title.isEmpty ? nil : String(title)
+        WorkspaceTitle.shown(
+            renamed: displayName,
+            branch: kind == .workspace ? workingBranch : nil,
+            folderName: folderName
+        )
     }
 
     /// True when something other than an agent's dead lock keeps the worktree busy; false until checked.

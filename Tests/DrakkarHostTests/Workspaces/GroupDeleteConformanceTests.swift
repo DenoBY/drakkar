@@ -17,9 +17,12 @@ private struct GroupToDelete {
 extension HostSuites.HostConformanceTests {
     /// A folder without git holding the repositories `api` and `web`, and a workspace of both made by `client` and
     /// kept among the host's records, with what a Delete of it asked by `caller` needs.
-    private func groupToDelete(on host: any HostUnderTest, with client: HostClient, caller: String = "")
-        async throws -> GroupToDelete
-    {
+    private func groupToDelete(
+        on host: any HostUnderTest,
+        with client: HostClient,
+        caller: String = "",
+        createdBy: WorkspaceCreator = .user
+    ) async throws -> GroupToDelete {
         try await client.connect(over: try await host.connect())
         let git = HostGitClient(client: client)
         let fixture = try await GitFixture(on: host.disk)
@@ -50,22 +53,25 @@ extension HostSuites.HostConformanceTests {
                 )
             )
         }
-        let options = GroupWorkspaceOptions(
+        var options = GroupWorkspaceOptions(
             root: root,
             layout: try await maker.layout(for: root, root: location, legacyFolder: ".worktrees", isRepository: false),
             rootPreferences: ProjectPreferences(root: root),
             projects: projects,
             allProjects: projects.map(\.project)
         )
+        options.createdBy = createdBy
         let made = try await maker.createGroup(options, events: { _ in })
         let group = WorkspaceGroup(
+            id: options.id,
             name: made.name,
             branch: made.branch,
             root: root,
             folder: made.folder,
             members: zip(projects, made.members).map { project, member in
                 WorkspaceGroup.Member(project: project.project, worktree: member.workspace.path, base: "main")
-            }
+            },
+            createdBy: createdBy
         )
         let records = HostWorkspaceGroups(client: client)
         records.keep(group)
@@ -213,6 +219,66 @@ extension HostSuites.HostConformanceTests {
             let again = self.client(of: host)
             try await again.connect(over: try await host.connect())
             // The record goes once the folder did, after the projects.
+            let records = HostWorkspaceGroups(client: again)
+            #expect(await eventually { await records.load()?.contains { $0.id == group.id } == false })
+            await again.disconnect()
+            withExtendedLifetime(fixture) {}
+        }
+    }
+
+    @Test(arguments: HostKind.allCases)
+    func anAgentsMergedWorkspaceOfSeveralRepositoriesGoesByItselfOnceItsAgentIdlesWithNoClient(kind: HostKind)
+        async throws
+    {
+        try await kind.withFreshHost { host, _ in
+            let client = client(of: host)
+            let made = try await groupToDelete(on: host, with: client, createdBy: .agent)
+            let (group, fixture) = (made.group, made.fixture)
+            _ = try await client.call(
+                .agentPlace,
+                AgentPlacement(
+                    agentID: "own",
+                    workspace: AgentWorkspace(
+                        project: group.root.path(percentEncoded: false),
+                        folder: group.folder.path(percentEncoded: false)
+                    )
+                )
+            )
+            _ = try await client.call(
+                .agentTurn,
+                AgentTurnParams(agentID: "own", fact: .launched(withPrompt: false, session: Self.firstSession))
+            )
+            try await postHook(
+                "UserPromptSubmit",
+                agent: "own",
+                session: Self.firstSession,
+                #","prompt":"Go""#,
+                to: host
+            )
+            // Every project's branch gets a commit of its own, merged into main.
+            let identity = ["-c", "user.name=t", "-c", "user.email=t@t"]
+            for member in group.members {
+                try await host.disk.write([(file: member.worktree.appending(path: "work.txt"), data: Data("w\n".utf8))])
+                _ = try await host.disk.run(["git", "add", "work.txt"], in: member.worktree)
+                _ = try await host.disk.run(["git"] + identity + ["commit", "-qm", "work"], in: member.worktree)
+                _ = try await host.disk.run(
+                    ["git"] + identity + ["merge", "--no-ff", "-qm", "Merge work", group.branch],
+                    in: member.project
+                )
+            }
+            await client.disconnect()
+            let readme = group.folder.appending(path: "api/README.md")
+            #expect(try await host.disk.size(of: readme) != nil)
+            try await postHook(
+                "Stop",
+                agent: "own",
+                session: Self.firstSession,
+                #","last_assistant_message":"Done.""#,
+                to: host
+            )
+            #expect(await eventually { (try? await host.disk.size(of: readme)) == .some(nil) })
+            let again = self.client(of: host)
+            try await again.connect(over: try await host.connect())
             let records = HostWorkspaceGroups(client: again)
             #expect(await eventually { await records.load()?.contains { $0.id == group.id } == false })
             await again.disconnect()

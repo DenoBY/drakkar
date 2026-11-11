@@ -304,6 +304,9 @@ package struct MergeWent: Codable, Hashable, Sendable {
     package var markers: MarkedAgentFiles
     /// The Delete after the merge; `nil` when none was asked for, or it is the asking agent's own workspace.
     package var deleted: DeleteDone?
+    /// The Delete after the merge of the asking agent's own workspace, which waits for the end of its turn, checked
+    /// now; `nil` when none was asked for, or it is another workspace.
+    package var deferred: DeleteAnswer?
 
     package init(
         tip: String?,
@@ -311,7 +314,8 @@ package struct MergeWent: Codable, Hashable, Sendable {
         carried: CarriedAgentFiles? = nil,
         stash: String? = nil,
         markers: MarkedAgentFiles = MarkedAgentFiles(),
-        deleted: DeleteDone? = nil
+        deleted: DeleteDone? = nil,
+        deferred: DeleteAnswer? = nil
     ) {
         self.tip = tip
         self.commit = commit
@@ -319,6 +323,7 @@ package struct MergeWent: Codable, Hashable, Sendable {
         self.stash = stash
         self.markers = markers
         self.deleted = deleted
+        self.deferred = deferred
     }
 }
 

@@ -15,11 +15,17 @@ package struct GroupDeleteRequest: Codable, Hashable, Sendable {
     package var caller: String
     /// What only the client knows of the workspace and its projects.
     package var told: GroupDeleteTold
+    /// The folder of a subagent's copy of the workspace, which the Delete takes in its place; `nil` for the workspace.
+    ///
+    /// The copy of every project in it goes, each measured against the worktree it was made from, and the record
+    /// stays. Only the user deletes a copy.
+    package var copy: URL?
 
-    package init(group: UUID, caller: String, told: GroupDeleteTold) {
+    package init(group: UUID, caller: String, told: GroupDeleteTold, copy: URL? = nil) {
         self.group = group
         self.caller = caller
         self.told = told
+        self.copy = copy
     }
 }
 
