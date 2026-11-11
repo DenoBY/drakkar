@@ -370,7 +370,8 @@ struct SessionStoreTests {
         var updates = store.followTranscript(at: file).makeAsyncIterator()
 
         #expect(try await updates.next()?.count == 1)
-        #expect(fixture.watcher.follows.map(\.1) == [UInt64(first.utf8.count)])
+        // The existing part is given before the follow starts: an append sent sooner would reach no stream.
+        #expect(await eventually { fixture.watcher.follows.map(\.1) == [UInt64(first.utf8.count)] })
         let reply = Lines.assistant("a1", parent: "u1", "Hi", cwd: fixture.rootPath) + "\n"
         fixture.watcher.send(.appended(Data(reply.utf8), offset: UInt64(first.utf8.count)))
         #expect(try await updates.next()?.last == .answer(markdown: "Hi"))
