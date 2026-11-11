@@ -1,5 +1,4 @@
 import DrakkarModel
-import DrakkarServices
 import Foundation
 
 extension ProjectStore {
@@ -9,11 +8,11 @@ extension ProjectStore {
     package var sharedDatabaseWarning: Bool {
         let preferences = app?.preferences(for: project.root) ?? ProjectPreferences(root: project.root)
         let settings = workspaceSettings()
-        // `.env` files are a few lines; reading them where the form is built is cheap.
+        // The machine reads the root's `.env` files with the workspace settings, again when one of them changes.
         return SharedDatabaseWarning.applies(
             hasSetup: settings.setup != nil,
             copy: settings.copy,
-            envFiles: ProjectEnvFiles.read(in: project.root),
+            envFiles: workspaceSettingsFiles.envFiles,
             dismissed: preferences.hideSharedDatabaseWarning
         )
     }
