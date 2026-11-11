@@ -1,0 +1,209 @@
+import DrakkarModel
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
+#endif
+
+/// Where a host keeps its automations and what they leave, in its data folder; the layout the Mac's files have
+/// always had.
+struct AutomationPlaces: Sendable {
+    /// Name of the folder that holds a folder per automation.
+    static let folderName = "automations"
+
+    /// The host's data folder.
+    let folder: URL
+
+    /// `automations/`.
+    var root: URL {
+        folder.appending(path: Self.folderName, directoryHint: .isDirectory)
+    }
+
+    /// The folder of the automation `slug`.
+    func automation(_ slug: String) -> URL {
+        root.appending(path: slug, directoryHint: .isDirectory)
+    }
+
+    /// A file of the data folder.
+    func file(_ name: String) -> URL {
+        folder.appending(path: name, directoryHint: .notDirectory)
+    }
+
+    /// The ticks, written only on the user's word.
+    var ticks: AutomationStateFile<AutomationTicks> {
+        AutomationStateFile(url: file("automation-enabled.json"), empty: AutomationTicks())
+    }
+
+    /// The approvals, written only on the user's word.
+    var approvals: AutomationStateFile<AutomationApprovals> {
+        AutomationStateFile(url: file("automation-approvals.json"), empty: AutomationApprovals())
+    }
+
+    /// The times, written only by the scheduler.
+    var schedule: AutomationStateFile<AutomationScheduleTimes> {
+        AutomationStateFile(url: file("automation-schedule.json"), empty: AutomationScheduleTimes())
+    }
+
+    /// The mode the user chose.
+    var mode: AutomationStateFile<AutomationModeContents> {
+        AutomationStateFile(url: file("automation-mode.json"), empty: AutomationModeContents())
+    }
+
+    /// The versions the scheduler told of, while no window was there to tell them.
+    var changeNotices: AutomationStateFile<AutomationChangeNotices> {
+        AutomationStateFile(url: file("automation-change-notices.json"), empty: AutomationChangeNotices())
+    }
+
+    /// The versions the window told of itself: the scheduler's file has one writer.
+    var appChangeNotices: AutomationStateFile<AutomationChangeNotices> {
+        AutomationStateFile(url: file("automation-app-change-notices.json"), empty: AutomationChangeNotices())
+    }
+
+    /// The mark that the failures a good run had already made stale went to Archive once, for every automation.
+    var staleFailuresSwept: URL {
+        file("inbox-stale-failures-swept")
+    }
+
+    /// `automation-requests/`, where anything with a shell can write.
+    var requests: URL {
+        folder.appending(path: "automation-requests", directoryHint: .isDirectory)
+    }
+
+    /// `automation-runs/<automation>/<run>/`.
+    var runs: URL {
+        folder.appending(path: "automation-runs", directoryHint: .isDirectory)
+    }
+
+    /// `inbox/<item>.json`.
+    var inbox: URL {
+        folder.appending(path: "inbox", directoryHint: .isDirectory)
+    }
+
+    /// What a run needs only while it lives, outside every automation's folder: it can hold secrets.
+    var runFiles: URL {
+        folder.appending(path: "automation-run-files", directoryHint: .isDirectory)
+    }
+
+    /// The files of one run in ``runFiles``.
+    func runFiles(of run: UUID) -> URL {
+        runFiles.appending(path: run.uuidString.lowercased(), directoryHint: .isDirectory)
+    }
+}
+
+/// One small JSON file of the host's automation state, with a single writer.
+///
+/// Each file is read fresh on every use and written by one process only, so a write from one process has nothing of
+/// another's to lose.
+struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
+    let url: URL
+    /// What the file holds before anything was written to it.
+    let empty: Value
+
+    /// The file's value; a missing or unreadable file gives the empty one.
+    ///
+    /// Losing any of this only asks again: nothing is allowed or ticked, and the schedule counts from now.
+    func read(log: any HostLog = SilentLog()) -> Value {
+        readStored(log: log) ?? empty
+    }
+
+    /// Changes the value and writes it in one step.
+    ///
+    /// An unreadable file is set aside first, so it can still be fixed by hand.
+    ///
+    /// - Throws: `AutomationStoreError.writeFailed`.
+    func update(log: any HostLog = SilentLog(), _ change: (inout Value) -> Void) throws(AutomationStoreError) {
+        var value = empty
+        if let stored = readStored(log: log) {
+            value = stored
+        } else if FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) {
+            _ = StoredFile.setAside(url)
+        }
+        change(&value)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        encoder.dateEncodingStrategy = .iso8601
+        let data: Data
+        do {
+            data = try encoder.encode(value)
+        } catch {
+            throw .writeFailed(path: url.path(percentEncoded: false), reason: String(describing: error))
+        }
+        // The process's umask decides its mode, as it always did: these files hold no secret.
+        try AutomationDisk.write(data, to: url, mode: nil)
+    }
+
+    private func readStored(log: any HostLog) -> Value? {
+        do {
+            guard let data = try StoredFile.read(url) else { return nil }
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            return try decoder.decode(Value.self, from: data)
+        } catch {
+            log.error("Unreadable automation state", detail: "\(url.lastPathComponent): \(error)")
+            return nil
+        }
+    }
+}
+
+/// The disk operations of automations, with their failures in the store's words.
+enum AutomationDisk {
+    /// Replaces `file` with `data` in one step.
+    ///
+    /// - Parameters:
+    ///   - data: The new content.
+    ///   - file: The file.
+    ///   - mode: Its mode from its creation on; `nil` for what the process's umask gives.
+    ///   - temporaryFolder: Where the temporary file goes, on the same volume; `nil` for next to `file`.
+    /// - Throws: `AutomationStoreError.writeFailed`.
+    static func write(
+        _ data: Data,
+        to file: URL,
+        mode: mode_t?,
+        temporaryFolder: URL? = nil
+    ) throws(AutomationStoreError) {
+        do {
+            try StoredFile.write(data, to: file, mode: mode, temporaryFolder: temporaryFolder)
+        } catch {
+            throw .writeFailed(path: file.path(percentEncoded: false), reason: error.reason)
+        }
+    }
+
+    /// Reads a file that is plain and small enough, following no link and waiting on no pipe.
+    static func readRegularFile(atPath path: String, limit: Int) -> Data? {
+        let descriptor = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else { return nil }
+        let file = Descriptor(descriptor)
+        var info = stat()
+        guard fstat(descriptor, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size <= limit else { return nil }
+        return try? file.rest()
+    }
+
+    /// The kind of what is at `url` without following a link, `nil` when nothing is there.
+    static func mode(of url: URL) -> mode_t? {
+        // Without the trailing `/` of a folder's URL: with it, `lstat` follows a link and reports its target.
+        var path = url.path(percentEncoded: false)
+        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        var info = stat()
+        guard lstat(path, &info) == 0 else { return nil }
+        return info.st_mode & S_IFMT
+    }
+
+    /// Whether `path` is a folder, following links.
+    static func isFolder(_ path: String) -> Bool {
+        var info = stat()
+        return stat(path, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR
+    }
+
+    /// The names in a folder, none when it cannot be read.
+    static func names(in folder: URL) -> [String] {
+        (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+    }
+}

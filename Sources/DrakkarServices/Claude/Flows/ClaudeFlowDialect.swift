@@ -35,7 +35,7 @@ package struct ClaudeFlowDialect: FlowDialect {
 
     /// Each ` ```! ` block and `` !`command` `` Claude Code runs as it loads a skill.
     package func loadCommands(in text: String) -> [String] {
-        ClaudeSkillMarkdown.commands(in: text)
+        ClaudeLoadCommands.commands(in: text)
     }
 
     // MARK: - Words
