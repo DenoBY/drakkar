@@ -1,6 +1,8 @@
-import DrakkarCore
-import DrakkarModel
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// An MCP server a run without a terminal gets; the agent's adapter puts it in that agent's format.
 ///

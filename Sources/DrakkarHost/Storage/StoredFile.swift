@@ -41,10 +41,18 @@ enum StoredFile {
     /// The data goes to a new temporary file next to it, which `rename(2)` then puts in its place: a crash
     /// mid-write leaves the old file whole.
     ///
+    /// - Parameters:
+    ///   - data: The new content.
+    ///   - file: The file.
+    ///   - mode: Its mode; `nil` for what the process's umask gives.
+    ///   - temporaryFolder: Where the temporary file goes instead, on the same volume, such as out of a folder
+    ///     another process checks.
     /// - Throws: ``Failure``.
-    static func write(_ data: Data, to file: URL, mode: mode_t? = 0o600) throws(Failure) {
+    static func write(_ data: Data, to file: URL, mode: mode_t? = 0o600, temporaryFolder: URL? = nil) throws(Failure) {
         let folder = file.deletingLastPathComponent()
-        let temporary = folder.appending(path: ".\(file.lastPathComponent).\(UUID().uuidString).tmp")
+        let temporary = (temporaryFolder ?? folder).appending(
+            path: ".\(file.lastPathComponent).\(UUID().uuidString).tmp"
+        )
         let path = temporary.path(percentEncoded: false)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

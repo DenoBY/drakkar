@@ -75,33 +75,49 @@ enum BackgroundCommands {
         _ processes: SystemProcessRunner,
         _ environment: [String: String]
     ) async -> Int32 {
-        let watcher = SystemFileWatcher(folders: FSEventsWatcher())
+        let settings: @Sendable () async -> Settings = { await FileSettingsStore(folder: folder).load() }
         let locator = LoginShellClaudeLocator(runner: processes)
-        let adapters = AgentAdapterSet([
-            ClaudeAdapter(
-                locator: locator,
-                writeHookFiles: { _ in throw PersistenceError.writeFailed(path: "", reason: "no panes here") },
-                statusLineCommand: { nil },
-                runner: processes
-            )
-        ])
-        let services = AutomationRunnerServices(
-            folder: folder,
-            catalog: FileAutomationCatalog(folder: folder, watcher: watcher),
-            schedule: FileAutomationScheduleStore(folder: folder),
-            adapters: adapters,
-            connections: connections,
+        // The runs keep this Mac awake through the engine, as the user's setting says when the copy starts.
+        let platform = DarwinPlatform(processes: processes, sleepHold: PowerAssertionHold())
+        let engine = HostEngine(
+            identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: HostBuildName.app()),
+            platform: platform,
+            storage: .inMemory,
+            claude: ClaudeFolders(environment: environment, home: NSHomeDirectory()),
+            agents: AgentAdapters.registry,
+            // The app shows what the runs left as it reads the Inbox: a journal on disk would be read by no one.
+            keepsNotices: false,
+            keepsFlows: false,
+            keepAwake: await settings().keepAwakeWhileWorking
+        )
+        let parts = AutomationRunnerParts(
+            folder: folder.url,
+            agents: [
+                .claude: ClaudeHeadlessRunner(runner: processes) { await locator.locate(configuredPath: $0) }
+            ],
+            connections: MacAutomationConnections(folder: folder, connections: connections, program: program),
             processes: processes,
-            banners: banners(folder, processes, environment),
-            sleepGuard: SystemSleepGuard(),
+            loading: AgentAdapters.flowLoadCommands,
+            hashing: platform.sha256,
+            watcher: SystemFileWatcher(folders: FSEventsWatcher()),
+            trash: FileFlowStore.systemTrash,
+            fold: { FlowSlug.folded($0) },
+            banners: AutomationBackgroundProgram.banners(banners(folder, processes, environment), settings: settings),
             leftBehind: MachineProcesses(table: DarwinProcessTable()),
             allPIDs: { Set(DarwinProcessTable().allPIDs()) },
-            resolveEnvironment: AutomationRunnerServices.shellEnvironment(runner: processes, environment: environment),
+            resolveEnvironment: AutomationBackgroundProgram.shellEnvironment(runner: processes, environment: environment),
             appIsRunning: { InstanceLock.isHeld(folder) },
-            settings: { await FileSettingsStore(folder: folder).load() },
-            program: program
+            agentPrograms: { await settings().agentPaths },
+            program: program,
+            log: platform.log
         )
-        return await AutomationBackgroundProgram.run(services: services, watcher: watcher)
+        let runner = AutomationRunner(parts: parts, news: engine.automationNews)
+        let status = await AutomationBackgroundProgram.run(
+            folder: folder,
+            serve: { await runner.serve() },
+            terminate: { await runner.receivedTermination() }
+        )
+        return withExtendedLifetime(engine) { status }
     }
 
     private static func launch(

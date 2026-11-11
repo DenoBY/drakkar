@@ -2,28 +2,6 @@ import DrakkarCore
 import DrakkarModel
 import Foundation
 
-/// The names around the server a run's agent reports through.
-///
-/// One server with the name of Drakkar's own: an automation turns on `drakkar.start_task` by that name, and an agent
-/// sees all of a run's Drakkar tools under one prefix.
-package enum AutomationInboxTools {
-    /// The server's name in the agent's MCP config.
-    package static let serverName = MCPProtocol.serverName
-    /// The tool that reports a result.
-    package static let report = "inbox_report"
-    /// The tool that asks the user.
-    package static let ask = "inbox_ask"
-    /// The tool that starts a task in a workspace.
-    package static let startTask = "start_task"
-    /// The name of ``startTask`` among an automation's tools.
-    package static let startTaskName = "\(serverName).\(startTask)"
-
-    /// The tools every run has.
-    static let always: [AgentHeadlessTool] = [
-        .mcp(server: serverName, tool: report), .mcp(server: serverName, tool: ask),
-    ]
-}
-
 /// Answers one stdio MCP server's messages on `MCPProtocol`, one message per line.
 package struct MCPStdioResponder: Sendable {
     /// The names `tools/call` accepts.

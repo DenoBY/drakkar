@@ -1,25 +1,6 @@
 import DrakkarModel
 import Foundation
 
-/// What `automation-mode.json` holds, written only by the app.
-struct AutomationModeContents: Codable, Sendable {
-    var version = 1
-    var mode = AutomationRunMode.always
-}
-
-/// What `automation-change-notices.json` holds, written only by the background program: the version of each
-/// automation a banner already told of, so that one change gives one banner.
-struct AutomationChangeNotices: Codable, Sendable {
-    var version = 1
-    /// The hash told of, by the automation's id in lowercase.
-    var hashes: [String: String] = [:]
-
-    subscript(id: UUID) -> String? {
-        get { hashes[id.uuidString.lowercased()] }
-        set { hashes[id.uuidString.lowercased()] = newValue }
-    }
-}
-
 extension AutomationPlaces {
     /// The versions the app told of itself: the program's file has one writer, and it writes while the app is open
     /// without telling anybody.

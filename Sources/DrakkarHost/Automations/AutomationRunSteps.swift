@@ -1,6 +1,10 @@
-import DrakkarCore
 import DrakkarModel
-import Foundation
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// Why a run of an automation starts.
 enum AutomationRunTrigger: Sendable, Hashable {
@@ -51,32 +55,13 @@ struct AutomationRunOutcome: Sendable {
     var environment: [String: String]?
 }
 
-/// The scripts' side of a run's environment.
-enum AutomationScriptEnvironment {
-    /// The variable that tells a script when the automation last ran, empty for never.
-    static let lastRun = "LAST_RUN"
-    /// The variable that names the one folder a script may write.
-    static let dataFolder = "DRAKKAR_DATA"
-    /// The variable that names the file with the result, for `Run after`.
-    static let result = "DRAKKAR_RESULT"
-
-    /// Returns what a script gets of `environment`: the user's own, without Drakkar's variables, a session's, and
-    /// what reads as a secret: a script gets secrets only by name, from its connection.
-    static func variables(from environment: [String: String]) -> [String: String] {
-        SessionEnvironment.cleaned(environment).filter { name, _ in
-            !name.hasPrefix("DRAKKAR_")
-                && !ShellEnvironment.appNames.contains(name)
-                && !ShellEnvironment.appPrefixes.contains { name.hasPrefix($0) }
-                && !SecretVariableName.matches(name)
-        }
-    }
-}
-
 /// The steps of one run: `Run first`, the agent, `Run after`, each after its own check of the folder.
 struct AutomationRunSteps: Sendable {
     /// How much of a run's output is kept to show with a failure.
     private static let tailLimit = 4096
     private static let bytecodeVariable = "PYTHONDONTWRITEBYTECODE"
+    /// The variable a script's `PATH` starts with, for the `ssh` of its connections.
+    private static let sshFolderName = "bin"
 
     private enum StepEnd: Error {
         case nothingToDo
@@ -98,7 +83,8 @@ struct AutomationRunSteps: Sendable {
         var resumeSessionID: String?
     }
 
-    let services: AutomationRunnerServices
+    let parts: AutomationRunnerParts
+    let catalog: any AutomationCatalog
     let places: AutomationPlaces
     let runs: AutomationRunStore
     let inbox: InboxFolder
@@ -140,7 +126,7 @@ struct AutomationRunSteps: Sendable {
         if case .resume(let session, let prompt) = context.trigger { resume = (session, prompt) }
 
         let data = try await dataFolder(of: context)
-        guard let shell = await services.resolveEnvironment() else {
+        guard let shell = await parts.resolveEnvironment() else {
             throw StepEnd.failed(
                 "Your shell's environment could not be read in time, so the run has no PATH. "
                     + "Check that your shell starts in under 5 seconds."
@@ -181,7 +167,7 @@ struct AutomationRunSteps: Sendable {
         before step: String,
         into outcome: inout AutomationRunOutcome
     ) async throws -> Automation {
-        switch await services.catalog.check(context.run.automationID, inFolder: context.slug) {
+        switch await catalog.check(context.run.automationID, inFolder: context.slug) {
         case .ready(let automation, _, _):
             outcome.automation = automation
             return automation
@@ -194,8 +180,8 @@ struct AutomationRunSteps: Sendable {
 
     /// Refuses the run when it takes a connection of a folder bound to another project: nothing of it starts.
     private func checkReach(of automation: Automation) async throws {
-        do throws(ConnectionRefusal) {
-            try await AutomationAgentServers.checkReach(of: automation, connections: services.connections)
+        do throws(AutomationConnectionRefusal) {
+            try await parts.connections.checkReach(of: automation)
         } catch {
             throw StepEnd.failed(error.description)
         }
@@ -203,7 +189,7 @@ struct AutomationRunSteps: Sendable {
 
     private func dataFolder(of context: AutomationRunContext) async throws -> URL {
         do throws(AutomationStoreError) {
-            return try await services.catalog.dataFolder(of: context.slug)
+            return try await catalog.dataFolder(of: context.slug)
         } catch {
             throw StepEnd.failed(error.description)
         }
@@ -213,9 +199,9 @@ struct AutomationRunSteps: Sendable {
         let text = context.previousRun.map(Self.isoText) ?? ""
         let file = data.appending(path: "last-run.txt", directoryHint: .notDirectory)
         do {
-            try JSONFile.write(Data(text.utf8), to: file, permissions: 0o644)
+            try StoredFile.write(Data(text.utf8), to: file, mode: 0o644)
         } catch {
-            throw StepEnd.failed("\(file.path(percentEncoded: false)) can't be written: \(error)")
+            throw StepEnd.failed("\(file.path(percentEncoded: false)) can't be written: \(error.reason)")
         }
     }
 
@@ -238,15 +224,14 @@ struct AutomationRunSteps: Sendable {
         _ automation: Automation,
         into outcome: inout AutomationRunOutcome
     ) async throws -> String {
-        var sshNames = await sshNames(of: automation)
-        let secrets = try await scriptSecrets(of: automation, step: "Run first", sshNames: &sshNames)
-        let extra = try await scriptVariables(place, sshNames: sshNames)
+        let secrets = try await scriptSecrets(of: automation, step: "Run first")
+        let extra = try await scriptVariables(place, sshNames: await sshNames(of: automation, secrets: secrets))
         let result = try await runScript(
             script,
             place.context,
             environment: AutomationScriptEnvironment.variables(from: place.environment)
                 .merging(extra) { _, new in new }
-                .merging(Self.scriptValues(of: secrets)) { _, secret in secret },
+                .merging(secrets?.variables ?? [:]) { _, secret in secret },
             hiding: secrets,
             into: &outcome
         )
@@ -256,7 +241,7 @@ struct AutomationRunSteps: Sendable {
         // What it prints goes into the agent's prompt, so a value it printed by mistake stays out.
         let printed = result.stdout.lossyUTF8
         let text = secrets?.hiding(in: printed) ?? printed
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw StepEnd.nothingToDo }
+        guard !text.trimming(ScalarSet.whitespacesAndNewlines).isEmpty else { throw StepEnd.nothingToDo }
         return text
     }
 
@@ -266,16 +251,14 @@ struct AutomationRunSteps: Sendable {
         _ automation: Automation,
         into outcome: inout AutomationRunOutcome
     ) async throws {
-        var sshNames = await sshNames(of: automation)
-        let secrets = try await scriptSecrets(of: automation, step: "Run after", sshNames: &sshNames)
-        var extra = try await scriptVariables(place, sshNames: sshNames)
+        let secrets = try await scriptSecrets(of: automation, step: "Run after")
+        var extra = try await scriptVariables(place, sshNames: await sshNames(of: automation, secrets: secrets))
         extra[AutomationScriptEnvironment.result] = runs.resultFile(of: place.context.run).path(percentEncoded: false)
-        let values = Self.scriptValues(of: secrets)
         let variables = AutomationScriptEnvironment.variables(from: place.environment).merging(extra) { _, new in new }
         let result = try await runScript(
             script,
             place.context,
-            environment: variables.merging(values) { _, secret in secret },
+            environment: variables.merging(secrets?.variables ?? [:]) { _, secret in secret },
             hiding: secrets,
             into: &outcome
         )
@@ -284,46 +267,19 @@ struct AutomationRunSteps: Sendable {
         }
     }
 
-    /// Reads the secrets of `secret_from` for a script; an SSH connection named there joins `sshNames`.
-    private func scriptSecrets(
-        of automation: Automation,
-        step: String,
-        sshNames: inout [String]
-    ) async throws -> ConnectionSecretSet? {
-        guard let name = automation.secretFrom else { return nil }
-        do throws(ConnectionRefusal) {
-            let connection = try await services.connections.allowedConnection(named: name)
-            let secrets = try await services.connections.secrets.select(for: connection)
-            if case .ssh = connection.kind, !sshNames.contains(name) { sshNames.append(name) }
-            // A plain secret in a folder reaches scripts under its folder's env name, not its own.
-            if connection.kind == .secret, let value = secrets.values[connection.shortName] {
-                return ConnectionSecretSet(values: [ConnectionName.envName(of: connection.name): value])
-            }
-            return secrets
+    /// Reads the secrets of `secret_from` for a script.
+    private func scriptSecrets(of automation: Automation, step: String) async throws -> AutomationScriptSecrets? {
+        do throws(AutomationConnectionRefusal) {
+            return try await parts.connections.scriptSecrets(of: automation)
         } catch {
             throw StepEnd.failed("\(step): \(error)")
         }
     }
 
-    /// What a script gets as env: the key of an SSH connection stays with Drakkar, the `ssh` in PATH uses it for it.
-    private static func scriptValues(of secrets: ConnectionSecretSet?) -> [String: String] {
-        (secrets?.values ?? [:]).filter { $0.key != ConnectionSecrets.sshKeyName }
-    }
-
-    /// The SSH connections turned on for the automation, which its scripts can reach through `ssh`.
-    private func sshNames(of automation: Automation) async -> [String] {
-        var names: [String] = []
-        let folders = await services.connections.snapshot().folderNames
-        for tool in automation.tools.compactMap({ AgentHeadlessTool(name: $0, folders: folders) }) {
-            guard case .mcp(let server, _) = tool, server != AutomationInboxTools.serverName,
-                !names.contains(server)
-            else { continue }
-            if let connection = try? await services.connections.allowedConnection(named: server),
-                case .ssh = connection.kind
-            {
-                names.append(server)
-            }
-        }
+    /// The SSH connections a script reaches through `ssh`: those turned on as tools, and the one of `secret_from`.
+    private func sshNames(of automation: Automation, secrets: AutomationScriptSecrets?) async -> [String] {
+        var names = await parts.connections.sshNames(of: automation)
+        if let name = secrets?.sshName, !names.contains(name) { names.append(name) }
         return names
     }
 
@@ -331,22 +287,17 @@ struct AutomationRunSteps: Sendable {
         let run = place.context.run
         var variables = [
             AutomationScriptEnvironment.lastRun: place.context.previousRun.map(Self.isoText) ?? "",
-            AutomationScriptEnvironment.dataFolder: FilePaths.plainPath(of: place.data),
+            AutomationScriptEnvironment.dataFolder: Self.plainPath(of: place.data),
             DrakkarEnvironment.automationRun: run.id.uuidString.lowercased(),
         ]
         guard !sshNames.isEmpty else { return variables }
-        let bin = places.runFiles(of: run.id).appending(path: "bin", directoryHint: .isDirectory)
+        let bin = places.runFiles(of: run.id).appending(path: Self.sshFolderName, directoryHint: .isDirectory)
         do {
-            try SSHScriptWrapper.write(
-                in: bin,
-                connections: sshNames,
-                program: services.program,
-                supportFolder: places.folder
-            )
+            try parts.connections.writeSSHCommand(for: sshNames, in: bin)
         } catch {
             throw StepEnd.failed("The ssh command for scripts could not be written: \(error)")
         }
-        variables[SSHScriptWrapper.pathPrefixVariable] = FilePaths.plainPath(of: bin)
+        variables[AutomationScriptEnvironment.pathPrefix] = Self.plainPath(of: bin)
         return variables
     }
 
@@ -355,11 +306,11 @@ struct AutomationRunSteps: Sendable {
         _ script: String,
         _ context: AutomationRunContext,
         environment: [String: String],
-        hiding secrets: ConnectionSecretSet?,
+        hiding secrets: AutomationScriptSecrets?,
         into outcome: inout AutomationRunOutcome
     ) async throws -> ProcessResult {
         var variables = environment
-        if let bin = variables.removeValue(forKey: SSHScriptWrapper.pathPrefixVariable) {
+        if let bin = variables.removeValue(forKey: AutomationScriptEnvironment.pathPrefix) {
             variables["PATH"] = [bin, variables["PATH"]].compactMap { $0 }.joined(separator: ":")
         }
         let folder = places.automation(context.slug)
@@ -373,7 +324,7 @@ struct AutomationRunSteps: Sendable {
 
         var result = ProcessResult(status: -1)
         do {
-            for try await event in services.processes.stream(request) {
+            for try await event in parts.processes.stream(request) {
                 switch event {
                 case .stdout(let chunk):
                     result.stdout.append(chunk)
@@ -435,7 +386,7 @@ struct AutomationRunSteps: Sendable {
         if let resume { return resume }
         let file = places.automation(context.slug)
             .appending(path: AutomationFolderReader.promptFile, directoryHint: .notDirectory)
-        let data = AutomationRequestFolder.readRegularFile(atPath: file.path(percentEncoded: false), limit: 8 << 20)
+        let data = AutomationDisk.readRegularFile(atPath: file.path(percentEncoded: false), limit: 8 << 20)
         guard let data, let prompt = String(bytes: data, encoding: .utf8) else {
             throw StepEnd.failed("\(AutomationFolderReader.promptFile) can't be read.")
         }
@@ -447,7 +398,6 @@ struct AutomationRunSteps: Sendable {
         -> AgentHeadlessRequest
     {
         let run = place.context.run
-        let folders = await services.connections.snapshot().folderNames
         return AgentHeadlessRequest(
             folder: places.automation(place.context.slug),
             dataFolder: place.data,
@@ -455,10 +405,10 @@ struct AutomationRunSteps: Sendable {
             prompt: turn.prompt,
             resumeSessionID: turn.resumeSessionID,
             mcpServers: try await servers(of: automation, run: run),
-            tools: AutomationAgentServers.tools(of: automation, folders: folders),
+            tools: await parts.connections.tools(of: automation),
             project: automation.projectPath.map { URL(filePath: $0, directoryHint: .isDirectory) },
             model: automation.model,
-            configuredProgram: await services.settings().agentPaths[automation.agent],
+            configuredProgram: await parts.agentPrograms()[automation.agent],
             environment: place.environment,
             marks: [DrakkarEnvironment.automationRun: run.id.uuidString.lowercased()],
             timeout: remainingTime(of: run)
@@ -472,13 +422,13 @@ struct AutomationRunSteps: Sendable {
         into outcome: inout AutomationRunOutcome,
         onSession: @escaping @Sendable (String) async -> Void
     ) async throws {
-        guard let adapter = services.adapters[automation.agent] else {
+        guard let agent = parts.agents[automation.agent] else {
             throw StepEnd.failed("\(automation.agent.name) can't run automations in this version of Drakkar.")
         }
         let request = try await agentRequest(place, automation, turn)
         var final: AgentHeadlessResult?
         do {
-            for try await event in adapter.runHeadless(request) {
+            for try await event in agent.runHeadless(request) {
                 switch event {
                 case .started(let session):
                     outcome.sessionID = session
@@ -525,27 +475,21 @@ struct AutomationRunSteps: Sendable {
     }
 
     private func servers(of automation: Automation, run: AutomationRun) async throws -> [AgentMCPServer] {
-        do throws(ConnectionRefusal) {
-            let servers = try await AutomationAgentServers.servers(
-                of: automation,
-                run: run.id,
-                folder: places.folder,
-                connections: services.connections,
-                program: services.program
-            )
-            return AutomationAgentServers.labeling(
-                servers,
-                run: run.id.uuidString.lowercased(),
-                program: services.program
-            )
+        do throws(AutomationConnectionRefusal) {
+            return try await parts.connections.servers(of: automation, run: run.id)
         } catch {
             throw StepEnd.failed(error.description)
         }
     }
 
     private func remainingTime(of run: AutomationRun) -> Duration {
-        let spent = services.now().timeIntervalSince(run.startedAt)
+        let spent = parts.now().timeIntervalSince(run.startedAt)
         return max(.seconds(1), AutomationRunner.runLimit - .seconds(spent))
+    }
+
+    private static func plainPath(of folder: URL) -> String {
+        let path = folder.path(percentEncoded: false)
+        return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
     }
 
     /// Why a run was stopped at its limit.
