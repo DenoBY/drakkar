@@ -31,9 +31,9 @@ package struct AutomationRunItem: Sendable, Hashable, Codable {
 }
 
 /// A file that differs from the version last allowed.
-package struct AutomationFileChange: Sendable, Hashable {
+package struct AutomationFileChange: Sendable, Hashable, Codable {
     /// How it differs.
-    package enum Kind: Sendable, Hashable {
+    package enum Kind: Sendable, Hashable, Codable {
         case added
         /// Its content or its execute bit.
         case changed
@@ -50,9 +50,9 @@ package struct AutomationFileChange: Sendable, Hashable {
 }
 
 /// What an automation waiting for Allow asks to run.
-package struct AutomationAllowRequest: Sendable, Hashable {
+package struct AutomationAllowRequest: Sendable, Hashable, Codable {
     /// One line of what will run.
-    package struct Run: Sendable, Hashable {
+    package struct Run: Sendable, Hashable, Codable {
         package var item: AutomationRunItem
         /// The version last allowed did not have it.
         package var isNew: Bool
@@ -90,7 +90,7 @@ package struct AutomationAllowRequest: Sendable, Hashable {
 }
 
 /// Whether an automation can run.
-package enum AutomationStatus: Sendable, Hashable {
+package enum AutomationStatus: Sendable, Hashable, Codable {
     /// It can run: the version on disk is the one allowed.
     case runnable
     /// Neither the old nor the new version runs until the user gives Allow.
@@ -100,7 +100,7 @@ package enum AutomationStatus: Sendable, Hashable {
 }
 
 /// One folder under `automations/`, as its row in the list shows it.
-package struct AutomationEntry: Sendable, Hashable {
+package struct AutomationEntry: Sendable, Hashable, Codable {
     /// The folder's name, which identifies the row even when `automation.json` cannot be read.
     package var slug: String
     package var folder: URL
@@ -143,7 +143,7 @@ package struct AutomationEntry: Sendable, Hashable {
 }
 
 /// What a check right before a step says.
-package enum AutomationCheck: Sendable, Hashable {
+package enum AutomationCheck: Sendable, Hashable, Codable {
     /// The step may go, with these settings, read from the bytes `hash` covers.
     case ready(automation: Automation, folder: URL, hash: String)
     /// The folder changed: this step does not go, and the automation waits for Allow.
@@ -153,7 +153,7 @@ package enum AutomationCheck: Sendable, Hashable {
 }
 
 /// A change a Settings form makes to an automation's folder.
-package enum AutomationFolderEdit: Sendable, Hashable {
+package enum AutomationFolderEdit: Sendable, Hashable, Codable {
     /// Writes `automation.json`; its `id` stays what it was.
     case settings(Automation)
     /// Writes the file `path`, with `executable` as asked or, for `nil`, as it was.
@@ -163,7 +163,7 @@ package enum AutomationFolderEdit: Sendable, Hashable {
 }
 
 /// One file of an automation's folder, as the tree lists it.
-package struct AutomationFileRow: Sendable, Hashable {
+package struct AutomationFileRow: Sendable, Hashable, Codable {
     /// Its path in the folder.
     package var path: String
     package var isExecutable: Bool
@@ -180,7 +180,7 @@ package struct AutomationFileRow: Sendable, Hashable {
 }
 
 /// An automation moved to the Trash, to bring back.
-package struct AutomationDeletion: Sendable, Hashable {
+package struct AutomationDeletion: Sendable, Hashable, Codable {
     /// The folder it had.
     package var slug: String
     /// The name it went by.
@@ -196,7 +196,7 @@ package struct AutomationDeletion: Sendable, Hashable {
 }
 
 /// Why a change to an automation was not made.
-package enum AutomationStoreError: Error, Sendable, Hashable, CustomStringConvertible {
+package enum AutomationStoreError: Error, Sendable, Hashable, Codable, CustomStringConvertible {
     case noSuchFolder(slug: String)
     /// The folder is no longer what the user was shown.
     case changedSince(slug: String)

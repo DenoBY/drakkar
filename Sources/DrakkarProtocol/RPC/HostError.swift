@@ -45,6 +45,8 @@ package enum HostError: Error, Hashable, Sendable {
     case claude(ClaudeSetupFailure)
     /// A step of moving a workspace between machines was refused, as `MoveRefusal` tells.
     case move(MoveRefusal)
+    /// The automations' store refused a change or a read, as `AutomationStoreError` tells.
+    case automation(AutomationStoreError)
 
     /// The kind on the wire.
     package var kind: String {
@@ -69,6 +71,7 @@ package enum HostError: Error, Hashable, Sendable {
         case .agentFiles: "agentFiles"
         case .claude: "claude"
         case .move: "move"
+        case .automation: "automation"
         }
     }
 
@@ -95,6 +98,7 @@ package enum HostError: Error, Hashable, Sendable {
         case .agentFiles: -32017
         case .claude: -32018
         case .move: -32019
+        case .automation: -32020
         }
     }
 }
@@ -102,6 +106,7 @@ package enum HostError: Error, Hashable, Sendable {
 extension HostError: Codable {
     private enum CodingKeys: String, CodingKey {
         case kind, reason, git, files, rollback, sessions, workspaceFiles, worktree, agentFiles, claude, move
+        case automation
     }
 
     package init(from decoder: any Decoder) throws {
@@ -121,6 +126,7 @@ extension HostError: Codable {
         }
     }
 
+    // swiftlint:disable cyclomatic_complexity
     /// The failure of a layer of the host that `kind` names, as `container` carries it; `nil` for any other kind.
     private static func failure(_ kind: String, in container: KeyedDecodingContainer<CodingKeys>) throws -> HostError? {
         switch kind {
@@ -133,9 +139,11 @@ extension HostError: Codable {
         case "agentFiles": .agentFiles(try container.decode(AgentFilesError.self, forKey: .agentFiles))
         case "claude": .claude(try container.decode(ClaudeSetupFailure.self, forKey: .claude))
         case "move": .move(try container.decode(MoveRefusal.self, forKey: .move))
+        case "automation": .automation(try container.decode(AutomationStoreError.self, forKey: .automation))
         default: nil
         }
     }
+    // swiftlint:enable cyclomatic_complexity
 
     private static let withoutFields: [HostError] = [
         .notFound, .conflict, .needsApproval, .offline, .versionMismatch, .unauthorized, .cancelled, .internal,
@@ -152,6 +160,7 @@ extension HostError: Codable {
         }
     }
 
+    // swiftlint:disable cyclomatic_complexity
     /// Writes the failure of a layer of the host that the case carries; nothing for any other case.
     private func encodeFailure(into container: inout KeyedEncodingContainer<CodingKeys>) throws {
         switch self {
@@ -164,9 +173,11 @@ extension HostError: Codable {
         case .agentFiles(let error): try container.encode(error, forKey: .agentFiles)
         case .claude(let failure): try container.encode(failure, forKey: .claude)
         case .move(let refusal): try container.encode(refusal, forKey: .move)
+        case .automation(let error): try container.encode(error, forKey: .automation)
         default: break
         }
     }
+    // swiftlint:enable cyclomatic_complexity
 }
 
 // Nested, so they do not clash with the model's `BusyReason` of a worktree in a file that imports both.

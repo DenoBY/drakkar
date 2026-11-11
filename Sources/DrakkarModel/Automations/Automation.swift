@@ -8,7 +8,7 @@
 ///
 /// The folder around the file holds `PROMPT.md`, skills and scripts; whether it is checked and allowed
 /// is kept on this Mac, outside the folder.
-package struct Automation: Sendable, Hashable {
+package struct Automation: Sendable, Hashable, Codable {
     /// How many hours a missed firing may still run when nothing else was chosen.
     package static let defaultMissedWithinHours = 12
     /// How many of its tasks run at once when nothing else was chosen.
@@ -103,7 +103,7 @@ package struct Automation: Sendable, Hashable {
 }
 
 /// When a run's result gets an Inbox item.
-package enum AutomationInboxRule: String, Sendable, Hashable, CaseIterable {
+package enum AutomationInboxRule: String, Sendable, Hashable, Codable, CaseIterable {
     case always
     case whenSomethingToDo = "something_to_do"
     case never

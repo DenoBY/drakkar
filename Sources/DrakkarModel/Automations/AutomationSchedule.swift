@@ -5,7 +5,7 @@
 #endif
 
 /// A time of day on the clock of this Mac.
-package struct AutomationTime: Sendable, Hashable {
+package struct AutomationTime: Sendable, Hashable, Codable {
     package var hour: Int
     package var minute: Int
 
@@ -32,7 +32,7 @@ package struct AutomationTime: Sendable, Hashable {
 }
 
 /// When an automation fires by itself.
-package enum AutomationSchedule: Sendable, Hashable {
+package enum AutomationSchedule: Sendable, Hashable, Codable {
     /// Only with Run now.
     case manual
     case everyTenMinutes
@@ -66,7 +66,7 @@ package struct AutomationCronError: Error, Sendable, Hashable {
 ///
 /// Fields take numbers, `*`, lists, ranges and steps; a weekday is 0 to 7, both ends being Sunday. A day
 /// and a weekday both given mean either of them, as in cron.
-package struct AutomationCron: Sendable, Hashable {
+package struct AutomationCron: Sendable, Hashable, Codable {
     /// The expression as written.
     package let text: String
     private let minutes: Set<Int>

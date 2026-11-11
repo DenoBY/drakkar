@@ -241,4 +241,76 @@ struct HostAutomationRunnerTests {
         }
         #expect(answer == "Yes")
     }
+
+    /// A client of an engine that serves the fixture's automations, connected in memory.
+    private func connect(to host: InProcessHost) async throws -> HostClient {
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: host.identity.build,
+                client: ClientInfo(kind: .mac, id: "mac", name: "mac"),
+                requiresExactBuild: true
+            )
+        )
+        try await client.connect(over: await host.connect())
+        return client
+    }
+
+    @Test("through automation.* and inbox.* a client makes, runs and reads an automation, and changes its Inbox")
+    func calls() async throws {
+        let fixture = try Fixture()
+        var parts = fixture.parts
+        let trash = try fixture.temp.folder("trash")
+        parts.trash = { file in
+            let kept = trash.appending(path: file.lastPathComponent)
+            try FileManager.default.moveItem(at: file, to: kept)
+            return kept
+        }
+        let host = InProcessHost(automations: parts)
+        let client = try await connect(to: host)
+        let automations = HostAutomations(client: client)
+        let inbox = HostInbox(client: client)
+        var automation = Automation(id: UUID(), name: "Morning logs", schedule: .everyHour)
+        automation.showInInbox = .always
+        let entry = try await automations.create(automation, prompt: "Look at the logs.")
+        #expect(await automations.list().map(\.slug) == [entry.slug])
+        guard case .ready = await automations.check(automation.id, inFolder: entry.slug) else {
+            Issue.record("the automation does not run")
+            return
+        }
+        #expect(try await automations.files(of: entry.slug).contains { $0.path == "PROMPT.md" })
+        #expect(try await automations.read("PROMPT.md", in: entry.slug) == Data("Look at the logs.".utf8))
+        await #expect(throws: AutomationStoreError.noSuchFolder(slug: "gone")) {
+            _ = try await automations.edit("gone", shown: nil, edits: [])
+        }
+        try await automations.setMode(.whileOpen)
+        #expect(await automations.mode() == .whileOpen)
+
+        _ = try await automations.request(.runNow(automationID: automation.id))
+        let runner = fixture.runner()
+        await runner.tick()
+        await runner.waitForRuns()
+        let run = try #require(await automations.runs(of: automation.id).first)
+        #expect(run.status == .done)
+        #expect(await automations.running().isEmpty)
+        #expect(await automations.result(of: run) == "All done")
+
+        let item = try #require(await inbox.all()?.first)
+        #expect(item.automationID == automation.id)
+        let changes = inbox.changes()
+        try await inbox.update(item.id) { $0.isSeen = true }
+        #expect(await inbox.item(item.id)?.isSeen == true)
+        let trashed = try #require(try await inbox.trash(item.id))
+        #expect(await inbox.item(item.id) == nil)
+        try await inbox.restore(item.id, from: trashed)
+        #expect(await inbox.item(item.id)?.isSeen == true)
+        await #expect(throws: AutomationStoreError.self) { try await inbox.restore(item.id, from: "/etc/passwd") }
+        // The subscription's start, then the changes of the folder.
+        var told = 0
+        for await _ in changes {
+            told += 1
+            if told == 2 { break }
+        }
+        #expect(told == 2)
+        await client.disconnect()
+    }
 }

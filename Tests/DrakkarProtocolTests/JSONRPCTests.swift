@@ -87,6 +87,8 @@ struct JSONRPCTests {
         .refused(.init(rawValue: "liveAgents")), .offline, .versionMismatch, .unauthorized, .cancelled,
         .internal, .outcomeUnknown, .files(.alreadyExists("a.txt")),
         .rollback(.missingBase(path: "a.txt", revision: "HEAD")),
+        .automation(.noSuchFolder(slug: "morning-logs")),
+        .automation(.writeFailed(path: "inbox/a.json", reason: "No space left on device")),
         .sessions(.readFailed(path: "s.jsonl", reason: "Permission denied")), .sessions(.emptyTitle),
         .worktree(.nameTaken("ws-1")),
         .worktree(.git(.commandFailed(command: "worktree add", status: 128, message: "m"))),

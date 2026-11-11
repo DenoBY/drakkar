@@ -158,6 +158,7 @@ struct InProcessHost: HostUnderTest {
         claude: ClaudeFolders = Self.noClaude,
         agents: AgentRegistry = AgentRegistry([]),
         connections: ConnectionStore? = nil,
+        automations: AutomationRunnerParts? = nil,
         turnTimings: AgentTurnTimings = AgentTurnTimings(),
         liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil,
         flowPlugins: URL? = nil
@@ -171,6 +172,7 @@ struct InProcessHost: HostUnderTest {
             agents: agents,
             languageServers: .plain(environment: TestProcesses.environment),
             connections: connections,
+            automations: automations,
             flowPlugins: flowPlugins.map { FlowPluginSetup(root: $0) },
             turnTimings: turnTimings,
             liveSessions: liveSessions

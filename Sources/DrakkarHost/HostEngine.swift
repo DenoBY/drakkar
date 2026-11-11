@@ -122,6 +122,8 @@ package actor HostEngine {
     ///     host that runs none, as in a test of something else.
     ///   - connections: The copy of the Mac's connections the host keeps, which `connection.*` serves; `nil` where they
     ///     come from, on a Mac.
+    ///   - automations: The machine's automations, which `automation.*` and `inbox.*` serve and the topics
+    ///     `automations`, `runs` and `inbox` follow; `nil` for a host without them, as in a test of something else.
     ///   - daemon: The daemon the engine runs in, `nil` inside the app.
     ///   - keepsNotices: Whether the journal of notices goes to the data folder: not for this Mac's host, whose
     ///     notices no client reads after a restart yet.
@@ -152,6 +154,7 @@ package actor HostEngine {
         gitAccess: GitAccess? = nil,
         languageServers: LanguageServerSetup? = nil,
         connections: ConnectionStore? = nil,
+        automations: AutomationRunnerParts? = nil,
         daemon: (any HostDaemonControl)? = nil,
         keepsNotices: Bool = true,
         keepsFlows: Bool = true,
@@ -347,12 +350,17 @@ package actor HostEngine {
         if let claudeSetup { services.append(ClaudeService(setup: claudeSetup, watches: Watches())) }
         if let gitAccess { services.append(GitAccessService(access: gitAccess)) }
         if let connections { services.append(ConnectionService(store: connections)) }
+        if let automations {
+            services.append(AutomationService(parts: automations))
+            services.append(InboxService(parts: automations))
+        }
         if let languageServers {
             services.append(
                 LanguageServerService(setup: languageServers, processes: platform.processes, runs: LanguageServerRuns())
             )
         }
         self.services = Dictionary(uniqueKeysWithValues: services.map { ($0.group, $0) })
+        if let automations, let watcher = platform.watcher { followAutomationFiles(automations, watcher: watcher) }
         Task { [weak self] in
             for await news in listNews {
                 await self?.publish(news)
