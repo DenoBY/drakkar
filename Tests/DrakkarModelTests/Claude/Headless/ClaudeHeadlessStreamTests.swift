@@ -1,9 +1,6 @@
-import DrakkarCore
 import DrakkarModel
 import Foundation
 import Testing
-
-@testable import DrakkarServices
 
 @Suite("Claude headless stream")
 struct ClaudeHeadlessStreamTests {
@@ -222,13 +219,13 @@ struct ClaudeHeadlessStreamTests {
         var parser = ClaudeStreamParser(servers: ["primrose.landing"])
         #expect(parser.consume(Data((refused + "\n").utf8)) == [.toolRefused(name: "primrose.landing.exec")])
 
-        let config = try ClaudeHeadlessFiles.mcpConfigJSON(for: [
+        let config = try ClaudeHeadlessFileContents.mcpConfigJSON(for: [
             AgentMCPServer(name: "primrose.landing", transport: .http(MCPHTTPServer(url: "https://x")))
         ])
         let block = try JSONDecoder().decode(JSONValue.self, from: config)["mcpServers"]
         #expect(block?["primrose_landing"] != nil && block?["primrose.landing"] == nil)
         #expect(throws: MCPServerNameClash.self) {
-            try ClaudeHeadlessFiles.mcpConfigJSON(for: [
+            try ClaudeHeadlessFileContents.mcpConfigJSON(for: [
                 AgentMCPServer(name: "primrose.landing", transport: .http(MCPHTTPServer(url: "https://x"))),
                 AgentMCPServer(name: "primrose_landing", transport: .http(MCPHTTPServer(url: "https://y"))),
             ])

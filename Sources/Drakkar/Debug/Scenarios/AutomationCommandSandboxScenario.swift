@@ -25,7 +25,9 @@ enum AutomationCommandSandboxScenario {
         block: .settings,
         covers: ScenarioPaths(
             "Sources/DrakkarServices/Claude/Headless/",
-            "Sources/DrakkarServices/Claude/ClaudeSettingsEnvironment.swift",
+            "Sources/DrakkarModel/Claude/Headless/",
+            "Sources/DrakkarServices/Claude/ClaudeSettingsEnvironment+Read.swift",
+            "Sources/DrakkarModel/Claude/ClaudeSettingsEnvironment.swift",
             "Sources/DrakkarServices/AgentHeadless.swift",
             "Sources/DrakkarServices/Automations/Background/AutomationRunSteps.swift",
             "Sources/Drakkar/BackgroundCommands.swift",

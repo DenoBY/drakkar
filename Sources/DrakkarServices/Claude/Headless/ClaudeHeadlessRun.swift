@@ -3,11 +3,6 @@ import Foundation
 
 /// Runs `claude` once without a terminal.
 struct ClaudeHeadlessRun: Sendable {
-    /// The first version with the settings that block reading and writing outside the folders of a run, and with
-    /// every sandbox setting of a run with commands.
-    static let minimumVersion = "2.1.314"
-    private static let programName = "claude"
-
     let locator: any AgentLocator
     let runner: any ProcessRunner
     /// How long `claude --version` may take before the run is refused.
@@ -30,7 +25,11 @@ struct ClaudeHeadlessRun: Sendable {
 
     private func run(_ request: AgentHeadlessRequest, emit: @Sendable (AgentHeadlessEvent) -> Void) async throws {
         let settings = ClaudeSettingsEnvironment.variables(environment: request.environment)
-        let variables = ClaudeHeadlessEnvironment.variables(of: request, settings: settings)
+        let variables = ClaudeHeadlessEnvironment.variables(
+            of: request,
+            sessions: AgentAdapters.sessionVariables,
+            settings: settings
+        )
         let program = try await findProgram(for: request, variables: variables)
         try await checkVersion(of: program, variables: variables)
         let place = try ClaudeHeadlessPlace(request)
@@ -41,8 +40,9 @@ struct ClaudeHeadlessRun: Sendable {
             arguments: try ClaudeHeadlessCommand.arguments(
                 for: request,
                 place: place,
-                mcpConfig: files.mcpConfig,
-                plugin: files.plugin
+                folderEntries: try? FileManager.default.contentsOfDirectory(atPath: place.folder),
+                mcpConfig: FilePaths.plainPath(of: files.mcpConfig),
+                plugin: files.plugin.map(FilePaths.plainPath(of:))
             ),
             currentDirectory: URL(filePath: place.folder, directoryHint: .isDirectory),
             environment: variables,
@@ -77,25 +77,20 @@ struct ClaudeHeadlessRun: Sendable {
         variables: [String: String]
     ) async throws(AgentHeadlessRefusal) -> URL {
         let configured = request.configuredProgram.flatMap { $0.isEmpty ? nil : $0 }
-        if configured == nil, let found = Self.search(path: variables["PATH"]) { return found }
+        if configured == nil,
+            let found = ClaudeHeadlessProgram.search(
+                path: variables["PATH"],
+                isExecutable: LoginShellClaudeLocator.isExecutableFile
+            )
+        {
+            return URL(filePath: found)
+        }
         switch await locator.locate(configuredPath: configured) {
         case .found(let program):
             return program
         case .notFound(let configuredPath):
-            let problem = configuredPath.map { "\($0) is not a program" } ?? "\(Self.programName) was not found"
-            throw AgentHeadlessRefusal(
-                cause: .programNotFound,
-                description: "Claude Code can't start: \(problem). Check Settings or install it."
-            )
+            throw ClaudeHeadlessProgram.notFound(configuredPath: configuredPath)
         }
-    }
-
-    private static func search(path: String?) -> URL? {
-        for folder in (path ?? "").split(separator: ":") {
-            let candidate = (String(folder) as NSString).appendingPathComponent(programName)
-            if LoginShellClaudeLocator.isExecutableFile(candidate) { return URL(filePath: candidate) }
-        }
-        return nil
     }
 
     /// Refuses a `claude` that cannot keep the agent in its folders, or that does not say what it is.
@@ -111,25 +106,8 @@ struct ClaudeHeadlessRun: Sendable {
         )
         request.inheritsEnvironment = false
         let output = try? await runner.run(request)
-        let version = output.flatMap { $0.succeeded ? LoginShellClaudeLocator.version(in: $0.stdoutText) : nil }
-        guard let version else {
-            throw AgentHeadlessRefusal(
-                cause: .versionUnknown,
-                description: "Claude Code did not tell its version, and automations need "
-                    + "\(Self.minimumVersion) or newer. Check that \(Self.programName) --version works."
-            )
-        }
-        guard Self.isSupported(version) else {
-            throw AgentHeadlessRefusal(
-                cause: .versionTooOld,
-                description: "Claude Code \(version) is too old: automations need \(Self.minimumVersion) or newer. "
-                    + "Update it and run again."
-            )
-        }
-    }
-
-    /// Whether `version`, such as `2.1.317`, is at least ``minimumVersion``, number by number.
-    static func isSupported(_ version: String) -> Bool {
-        version.compare(minimumVersion, options: .numeric) != .orderedAscending
+        try ClaudeHeadlessProgram.check(
+            version: output.flatMap { $0.succeeded ? ClaudeHeadlessProgram.version(in: $0.stdoutText) : nil }
+        )
     }
 }

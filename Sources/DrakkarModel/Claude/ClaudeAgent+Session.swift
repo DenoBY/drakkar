@@ -1,5 +1,3 @@
-import DrakkarModel
-
 extension ClaudeAgent {
     /// The variables a Claude Code session sets for what it runs, which Drakkar drops from what it
     /// inherits: passed on, `CLAUDE_CODE_CHILD_SESSION` makes every `claude` Drakkar starts switch

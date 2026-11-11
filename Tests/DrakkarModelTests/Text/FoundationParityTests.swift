@@ -18,6 +18,38 @@ struct FoundationParityTests {
         }
     }
 
+    @Test("Control characters are the Cc and Cf scalars, a path's line breaks and invisible marks among them")
+    func controlCharacters() {
+        let held: [Unicode.Scalar] = [
+            "\n", "\r", "\u{0}", "\u{7F}", "\u{85}", "\u{AD}", "\u{200E}", "\u{FEFF}", "\u{E0001}",
+        ]
+        for scalar in held {
+            #expect(ScalarSet.controlCharacters.contains(scalar), "\(scalar.value)")
+        }
+        for scalar: Unicode.Scalar in [" ", "a", "*", "\u{2028}", "\u{A0}", "й"] {
+            #expect(!ScalarSet.controlCharacters.contains(scalar), "\(scalar.value)")
+        }
+    }
+
+    #if os(macOS)
+        @Test("The control characters are those of CharacterSet, and a path holds one where Foundation finds one")
+        func controlCharactersAsFoundation() {
+            let differing = (UInt32(0)...0x10FFFF).compactMap(Unicode.Scalar.init).filter {
+                ScalarSet.controlCharacters.contains($0) != CharacterSet.controlCharacters.contains($0)
+            }
+            #expect(differing.isEmpty, "\(differing.prefix(5).map(\.value))")
+            let unusable = ScalarSet(charactersIn: "*?[]{}\"\\").union(.controlCharacters)
+            let foundation = CharacterSet(charactersIn: "*?[]{}\"\\").union(.controlCharacters)
+            for path in ["/a/b", "/a/b[1]", "/a/\nb", "/a/\u{E0001}b", "/a/\u{1D173}", "/a/й", "/a/\"b", "/a/{b}"] {
+                #expect(
+                    path.unicodeScalars.contains(where: unusable.contains)
+                        == (path.rangeOfCharacter(from: foundation) != nil),
+                    "\(path.debugDescription)"
+                )
+            }
+        }
+    #endif
+
     @Test("Letters, marks and digits of the common scripts are alphanumerics, as in CharacterSet")
     func alphanumerics() {
         let ranges: [ClosedRange<UInt32>] = [0...0x24F, 0x370...0x52F, 0x3040...0x30FF, 0x4E00...0x4FFF]
@@ -192,6 +224,65 @@ struct FoundationParityTests {
             for value in [Double(count) / 1000, Double(count) / 1_000_000] {
                 #expect(value.onePlace == String(format: "%.1f", value), "\(value)")
             }
+        }
+    }
+
+    @Test("A text's lines split at each line feed as components(separatedBy:) split them, a CR before it kept")
+    func lines() {
+        for text in ["", "a", "a\nb", "\n", "a\n\nb\n", "a\r\nb", "é\u{301}\nx", "\r\n\r\n"] {
+            let lines = text.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
+                .map { String(Substring($0)) }
+            #expect(lines == text.components(separatedBy: "\n"), "\(text.debugDescription)")
+        }
+    }
+
+    @Test("Paths join and part as NSString's path methods do on macOS")
+    func paths() {
+        let joined = [
+            "/usr/bin": "/usr/bin/claude", "/usr/bin/": "/usr/bin/claude", "/": "/claude", "//": "/claude",
+            "a//b//": "a/b/claude", "bin": "bin/claude", ".": "./claude", "~": "~/claude", "a/": "a/claude",
+            "": "claude",
+        ]
+        for (folder, path) in joined {
+            #expect(PathText.appending("claude", to: folder) == path, "\(folder)")
+            #if canImport(Darwin)
+                #expect((folder as NSString).appendingPathComponent("claude") == path, "\(folder)")
+            #endif
+        }
+        // A path, its parent and its last part.
+        let parts = [
+            ["/a/b", "/a", "b"], ["/a", "/", "a"], ["/", "/", "/"], ["/a/b/", "/a", "b"], ["a", "", "a"],
+            ["/a//b", "/a", "b"], ["//a", "/", "a"], ["/a/b//", "/a", "b"], ["", "", ""],
+            ["/a/b c/d.e", "/a/b c", "d.e"],
+        ]
+        for part in parts {
+            let (path, parent, last) = (part[0], part[1], part[2])
+            #expect(PathText.parent(of: path) == parent, "\(path)")
+            #expect(PathText.lastPart(of: path) == last, "\(path)")
+            #if canImport(Darwin)
+                #expect((path as NSString).deletingLastPathComponent == parent, "\(path)")
+                #expect((path as NSString).lastPathComponent == last, "\(path)")
+            #endif
+        }
+    }
+
+    @Test("Versions order number by number as compare(_:options: .numeric) orders them on macOS")
+    func numericOrder() {
+        let earlier = [
+            ("2.1.313", "2.1.314"), ("2.1", "2.1.314"), ("2.1.0", "2.1.314"), ("2.001.313", "2.1.314"),
+            ("2.1.0314", "2.1.314.0"), ("2.0.999", "2.1.314"), ("", "2.1.314"),
+        ]
+        let notEarlier = [
+            ("2.1.314", "2.1.314"), ("2.1.315", "2.1.314"), ("2.1.314.1", "2.1.314"), ("2.01.314", "2.1.314"),
+            ("2.1.0314", "2.1.314"), ("02.1.314", "2.1.314"), ("10.0.0", "2.1.314"), ("2.1.3140", "2.1.314"),
+            ("2.2", "2.1.314"), ("2.1.314.0", "2.1.314"), ("2.1.99999999999999999999999", "2.1.314"),
+            ("3", "2.1.314"), ("2.1.314", "2.1.0314"), ("2.1.1000", "2.1.314"), ("2.1.314", ""),
+        ]
+        for ((left, right), precedes) in earlier.map({ ($0, true) }) + notEarlier.map({ ($0, false) }) {
+            #expect(left.numericallyPrecedes(right) == precedes, "\(left) \(right)")
+            #if canImport(Darwin)
+                #expect((left.compare(right, options: .numeric) == .orderedAscending) == precedes, "\(left) \(right)")
+            #endif
         }
     }
 
