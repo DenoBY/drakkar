@@ -131,7 +131,6 @@ extension HostError: Codable {
         }
     }
 
-    // swiftlint:disable cyclomatic_complexity
     /// The failure of a layer of the host that `kind` names, as `container` carries it; `nil` for any other kind.
     private static func failure(_ kind: String, in container: KeyedDecodingContainer<CodingKeys>) throws -> HostError? {
         switch kind {
@@ -156,7 +155,6 @@ extension HostError: Codable {
         default: nil
         }
     }
-    // swiftlint:enable cyclomatic_complexity
 
     private static let withoutFields: [HostError] = [
         .notFound, .conflict, .needsApproval, .offline, .versionMismatch, .unauthorized, .cancelled, .internal,
@@ -173,7 +171,6 @@ extension HostError: Codable {
         }
     }
 
-    // swiftlint:disable cyclomatic_complexity
     /// Writes the failure of a layer of the host that the case carries; nothing for any other case.
     private func encodeFailure(into container: inout KeyedEncodingContainer<CodingKeys>) throws {
         switch self {
@@ -198,7 +195,6 @@ extension HostError: Codable {
         default: break
         }
     }
-    // swiftlint:enable cyclomatic_complexity
 }
 
 // Nested, so they do not clash with the model's `BusyReason` of a worktree in a file that imports both.
