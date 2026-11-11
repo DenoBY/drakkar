@@ -23,24 +23,6 @@ extension BranchName {
     package static func slug(from title: String, maxLength: Int = maxSlugLength) -> String {
         let latin = title.applyingTransform(.toLatin, reverse: false) ?? title
         let ascii = latin.applyingTransform(.stripDiacritics, reverse: false) ?? latin
-        var slug = ""
-        for character in ascii.lowercased() {
-            if character.isASCII, character.isLetter || character.isNumber {
-                slug.append(character)
-            } else if !slug.isEmpty, !slug.hasSuffix("-") {
-                slug.append("-")
-            }
-        }
-        if slug.count > maxLength {
-            slug = String(slug.prefix(maxLength))
-            // Cut at the last word boundary, unless that loses most of the slug.
-            if let dash = slug.lastIndex(of: "-"), slug.distance(from: slug.startIndex, to: dash) >= maxLength / 2 {
-                slug = String(slug[..<dash])
-            }
-        }
-        while slug.hasSuffix("-") {
-            slug.removeLast()
-        }
-        return slug
+        return asciiSlug(of: ascii, maxLength: maxLength)
     }
 }

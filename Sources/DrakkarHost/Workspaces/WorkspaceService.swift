@@ -627,7 +627,7 @@ final class WorkspaceDeleteSource: Sendable {
 }
 
 /// The folders one creation made, which the edit scopes count as being created until the creation ends.
-private final class MadeFolders: Sendable {
+final class MadeFolders: Sendable {
     private let scopes: EditScopes
     private let folders = Mutex<[URL]>([])
 

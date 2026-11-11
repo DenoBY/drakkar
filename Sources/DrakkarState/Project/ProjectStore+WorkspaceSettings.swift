@@ -80,6 +80,9 @@ package struct SetupWaiter: Sendable, Hashable {
     package var startsAgent = true
     /// What Run runs there: the setup, or the full setup for Run full setup; never the teardown.
     package var runs: PendingWorkspaceCommands.Command = .setup
+    /// True for a workspace whose machine runs the setup and starts the agent itself once the answer reaches it with
+    /// the Mac's settings, as a server's agent's child: the window runs and starts nothing there.
+    package var startsOnHost = false
 }
 
 /// A setup the user did not type waiting for "Run this setup?", with every workspace that waits for the answer.
@@ -97,6 +100,8 @@ package struct SetupApproval: Sendable, Hashable {
     package var startsAgent = true
     /// What Run runs in ``workspace``: the setup, or the full setup for Run full setup.
     package var runs: PendingWorkspaceCommands.Command = .setup
+    /// True when the machine of ``workspace`` runs the setup and starts the agent itself (``SetupWaiter/startsOnHost``).
+    package var startsOnHost = false
     /// Who wrote the commands: the repository's file, an agent, the file they were moved from, or the
     /// user who allowed them on this Mac.
     package var origin: SetupOrigin = .repository
@@ -111,7 +116,15 @@ package struct SetupApproval: Sendable, Hashable {
 
     /// Every workspace the answer covers, the first one first.
     package var waiting: [SetupWaiter] {
-        [SetupWaiter(workspace: workspace, agent: agent, startsAgent: startsAgent, runs: runs)] + alsoWaiting
+        [
+            SetupWaiter(
+                workspace: workspace,
+                agent: agent,
+                startsAgent: startsAgent,
+                runs: runs,
+                startsOnHost: startsOnHost
+            )
+        ] + alsoWaiting
     }
 
     /// How many workspaces the answer covers.
@@ -129,6 +142,7 @@ package struct SetupApproval: Sendable, Hashable {
         approval.agent = next.agent
         approval.startsAgent = next.startsAgent
         approval.runs = next.runs
+        approval.startsOnHost = next.startsOnHost
         return approval
     }
 }
@@ -704,7 +718,8 @@ extension ProjectStore {
     /// Starts what each workspace that waited on a "Run this setup?" asked for, side by side.
     private func startWaiters(_ waiters: [SetupWaiter]) async {
         await withTaskGroup(of: Void.self) { group in
-            for waiter in waiters {
+            // The machine of a workspace whose agent it starts itself goes on once the Mac's settings reach it.
+            for waiter in waiters where !waiter.startsOnHost {
                 // Marked before the task starts: a removal or a second run may have begun while the question waited.
                 let marked =
                     waiter.runs == .fullSetup
@@ -737,7 +752,7 @@ extension ProjectStore {
         }
         for waiter in setups {
             setSetupStatus(.skipped(SkippedSetup(command: pending.command)), at: waiter.workspace)
-            if waiter.startsAgent { startAgent(in: waiter.workspace, agent: waiter.agent) }
+            if waiter.startsAgent, !waiter.startsOnHost { startAgent(in: waiter.workspace, agent: waiter.agent) }
         }
     }
 

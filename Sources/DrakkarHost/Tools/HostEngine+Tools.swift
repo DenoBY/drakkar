@@ -62,7 +62,9 @@ extension HostEngine {
     /// every project.
     func tools(forAgent agentID: String) -> [MCPTool] {
         guard places.workspace(of: agentID) != nil else { return [] }
-        return Self.workspaceToolDefinitions(agents: deleter.agents) + FlowMCPTools.definitions()
+        let branchTypes = flows.macSettings?.branchTypes ?? BranchName.defaultTypes
+        return Self.workspaceToolDefinitions(agents: deleter.agents, branchTypes: branchTypes)
+            + FlowMCPTools.definitions()
             + BacklogMCPTools.definitions() + automationToolDefinitions()
     }
 

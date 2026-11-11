@@ -115,6 +115,92 @@ struct LiveAgentRunTests {
         await client.disconnect()
     }
 
+    @Test(
+        "A signed-in agent creates a workspace: the host makes it and starts its agent on its task",
+        .enabled(if: ProcessInfo.processInfo.environment["DRAKKAR_LIVE_AGENT_RUN_SIGNED_IN"] != nil)
+    )
+    func createsAWorkspace() async throws {
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: "live",
+                client: ClientInfo(kind: .mac, id: "live-create", name: "Live create"),
+                requiresExactBuild: false
+            )
+        )
+        let proxy = [
+            "/usr/local/bin/docker", "exec", "-i", "-u", "dev", "-e", "HOME=\(home)", container, program, "proxy",
+            "--stdio",
+        ]
+        _ = try await client.connect(over: try ProcessTransport(proxy))
+        var deliveries = await client.events([.agents, .agentStarts]).makeAsyncIterator()
+        _ = try await deliveries.next()
+        // The workspaces lie inside the folder the config trusts, so their agents need no answer.
+        let project = "/tmp/drakkar-live-run"
+        let made = try run(
+            "rm -rf \(project) && mkdir -p \(project) && cd \(project) && git init -q -b main && echo live > README.md "
+                + "&& git add README.md && git -c user.name=t -c user.email=t@t commit -qm First && echo made"
+        )
+        #expect(made.output.contains("made"), "\(made.output)")
+        let root = URL(filePath: project, directoryHint: .isDirectory)
+        _ = try await HostWorkspaceMaker(client: client).layout(
+            for: root,
+            root: nil,
+            legacyFolder: ".worktrees",
+            isRepository: true
+        )
+        _ = try await client.call(
+            .agentSettings,
+            MacAgentSettings(canCreateWorkspaces: true, branchTypes: ["feature"], projects: [])
+        )
+        let prompt =
+            #"Call the create_workspaces tool of the drakkar MCP server once with tasks [{"task": "Reply with the "#
+            + #"single word ok.", "name": "live-child"}], then reply with the single word ok."#
+        let launch = try await client.call(
+            .agentRun,
+            AgentRunParams(
+                agent: .claude,
+                session: .request(sessionID: UUID().uuidString.lowercased(), prompt: prompt),
+                cwd: project,
+                environment: [:],
+                size: TerminalSize(cols: 120, rows: 40),
+                placement: AgentPlacement(
+                    agentID: "pane-main",
+                    workspace: AgentWorkspace(project: project, folder: project)
+                )
+            )
+        )
+        guard case .session(let id) = launch else {
+            Issue.record("Not a session: \(launch)")
+            return
+        }
+        var started: HostStartedAgent?
+        var childStatuses: [AgentStatus] = []
+        var mainDone = false
+        while !(mainDone && childStatuses.contains(.done)), let delivery = try? await deliveries.next() {
+            guard case .event(let event) = delivery else { continue }
+            if event.topic == .agentStarts, event.kind == AgentStartsEventKind.started {
+                started = try? event.payload.decode(HostStartedAgent.self)
+                print("live: started \(String(describing: started))")
+                continue
+            }
+            guard event.topic == .agents, case .event(let told) = try event.payload.decode(AgentNotice.self),
+                let status = told.status
+            else { continue }
+            if told.paneID == "pane-main", status == .done { mainDone = true }
+            if let child = started, told.paneID == child.agentID { childStatuses.append(status) }
+        }
+        print("live: child statuses \(childStatuses)")
+        let child = try #require(started)
+        #expect(child.workspace.folder.hasPrefix(project + "/.worktrees/"))
+        #expect(childStatuses.contains(.working) && childStatuses.contains(.done))
+        let branch = try run("git -C \(project) branch --list 'feature/live-child'")
+        #expect(branch.output.contains("feature/live-child"), "\(branch.output)")
+        for session in [id, child.session] {
+            _ = try? await client.call(.terminalClose, TerminalCloseParams(sessionId: session))
+        }
+        await client.disconnect()
+    }
+
     /// Runs `script` in the container as `dev`, returning what it printed.
     private func run(_ script: String) throws -> (status: Int32, output: String) {
         let process = Process()

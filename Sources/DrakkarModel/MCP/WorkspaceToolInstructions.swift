@@ -84,10 +84,11 @@ package struct WorkspaceToolInstructions: Sendable, Hashable {
     /// The projects of a folder of several repositories, each at its main checkout, told in its main checkout; `nil`
     /// elsewhere.
     package var mainProjects: [Project]?
-    /// True when the agent has every tool the lines name.
-    ///
-    /// Those of workspace settings, of creating workspaces and of automations; without, the lines on them are left out.
+    /// True when the agent has the tools of workspace settings and of automations; without, the lines on them are left
+    /// out.
     package var hasEveryTool = true
+    /// True when the agent creates workspaces with Drakkar's tools; without, the line on them is left out.
+    package var createsWorkspaces = true
 
     package init(
         project: String,
@@ -166,9 +167,11 @@ package struct WorkspaceToolInstructions: Sendable, Hashable {
         if workspace.isMain, let mainProjects {
             lines.append(Self.projectsLine(mainProjects, readOnly: []))
         }
-        guard hasEveryTool else { return lines.joined(separator: "\n") }
-        lines.append(Self.guideLine)
-        lines.append(Self.automationGuideLine)
+        if hasEveryTool {
+            lines.append(Self.guideLine)
+            lines.append(Self.automationGuideLine)
+        }
+        guard createsWorkspaces else { return lines.joined(separator: "\n") }
         lines.append(
             "Drakkar's tools create workspaces, each with its own agent, when the user asks to split work or hand a "
                 + "task off, and show how each one gets on. Once your turn ends, each workspace you created reports "

@@ -222,6 +222,7 @@ extension ProjectStore {
                     agent: waiter.agent,
                     startsAgent: waiter.startsAgent,
                     runs: waiter.runs,
+                    startsOnHost: waiter.startsOnHost,
                     origin: origin,
                     changedFiles: changedFiles(of: commands)
                 )

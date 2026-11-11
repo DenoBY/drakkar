@@ -1,0 +1,587 @@
+import DrakkarModel
+import DrakkarProtocol
+import Synchronization
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// One task of a `create_workspaces` call, its name checked: what its creation needs, or why it gets no workspace.
+private struct ChildPlan: Sendable {
+    var task: String
+    /// Its name in the tools, the folder-safe slug the agent asked for.
+    var name: String
+    var branch: String
+    var base = ""
+    var backlogTask: Int?
+    /// Why its name is refused, `nil` when it goes on.
+    var refusal: String?
+}
+
+/// How one task of a `create_workspaces` call got on when the call answers.
+private enum ChildEntry: Sendable {
+    /// Its worktree is there; `waits` when its setup waits for the user.
+    case added(name: String, branch: String, path: URL, waits: Bool)
+    case failed(String)
+
+    var json: JSONValue {
+        switch self {
+        case .added(let name, let branch, let path, let waits):
+            [
+                "workspace": .string(name),
+                "branch": .string(branch),
+                "path": .string(WorkspaceEnvironment.path(of: path)),
+                "status": .string(waits ? "waiting_for_setup_approval" : "setting_up"),
+            ]
+        case .failed(let message):
+            ["status": "failed", "error": .string(message)]
+        }
+    }
+
+    var isMade: Bool {
+        if case .added = self { return true }
+        return false
+    }
+}
+
+// `create_workspaces` of a server's agent: the engine makes each child workspace of the caller's, runs its setup as
+// the Mac allowed it, and starts the child's agent on its task itself, with no Mac; a client of the Mac shows that agent
+// as a tab of the workspace (`agentStarts`). Whether agents may create workspaces, the branch types and the project's
+// setup and its approvals are the Mac's, as it last told them (`agent.settings`). A setup the user has not approved
+// waits for "Run this setup?" on the Mac: the agent starts once the Mac tells the answer.
+extension HostEngine {
+    /// `create_workspaces`: one child workspace of the caller's per task, all at once, each with an agent that starts
+    /// on its task; answers once every worktree is added or its creation failed, with one object per task.
+    func createWorkspaces(
+        _ arguments: [String: JSONValue],
+        from caller: ToolWorkspace,
+        in project: ToolProject,
+        at place: AgentWorkspace,
+        agentID: String
+    ) async -> AgentToolAnswer {
+        let refuse = { (text: String) in AgentToolAnswer(text: text, isError: true) }
+        guard let settings = flows.macSettings else { return refuse(WorkspaceCreationWords.settingsNotTold) }
+        if let refusal = Self.creationRefusal(by: settings, from: caller, in: project) { return refuse(refusal) }
+        let tasks: [WorkspaceTaskArguments]
+        switch WorkspaceTaskArguments.parse(arguments) {
+        case .success(let parsed): tasks = parsed
+        case .failure(let error): return refuse(error.message)
+        }
+        guard let layout = project.layout else { return refuse(Self.notLaidOutForCreation(project)) }
+        if let refusal = await backlogRefusal(of: tasks, in: project) { return refuse(refusal) }
+        let taken = Set(
+            ((try? await deleter.git.refs(in: project.root)) ?? []).filter { $0.kind == .local }.map(\.name)
+        )
+        let leftBehind = await uncommittedNote(of: caller, in: project, tasks: tasks)
+        // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
+        guard toolPlace(of: agentID) == place else { return refuse(Self.unknownPane(agentID)) }
+        let plans = plan(tasks, from: caller, in: project, branchTypes: settings.branchTypes, taken: taken)
+        let rootKey = PathKey.normalized(project.root)
+        let reserved = plans.filter { $0.refusal == nil }
+        childStarts.names[rootKey, default: []].formUnion(reserved.map { $0.name.lowercased() })
+        childStarts.branches[rootKey, default: []].formUnion(reserved.map(\.branch))
+        let preferences = await creationPreferences(of: project.root)
+        let waits = await setupWaits(in: project.root, preferences: preferences)
+        let creation = ChildCreation(
+            project: project.root,
+            projectName: project.name,
+            listed: Set(project.workspaces.map(\.key)),
+            layout: layout,
+            parent: caller.isMain ? nil : caller.path,
+            parentBranch: caller.isMain ? project.main.branch : caller.branch,
+            requester: agentID,
+            session: turns[agentID]?.turn.sessionID,
+            preferences: preferences,
+            waits: waits
+        )
+        // One after another up to its worktree, as the maker adds worktrees one at a time; the copies, setups and
+        // agents go on side by side.
+        var entries: [ChildEntry] = []
+        for plan in plans {
+            if let refusal = plan.refusal {
+                entries.append(.failed(refusal))
+            } else {
+                entries.append(await makeChild(plan, creation))
+            }
+        }
+        return Self.answer(entries, leftBehind: leftBehind)
+    }
+
+    /// The answer to `create_workspaces`: one object per task in the order given, then the lines on what goes on.
+    private static func answer(_ entries: [ChildEntry], leftBehind: String?) -> AgentToolAnswer {
+        var text = BacklogToolAnswers.text(of: .array(entries.map(\.json)))
+        let made = entries.contains(where: \.isMade)
+        if made { text += "\n" + WorkspaceCreationWords.inProgressNote }
+        if made { text += "\n" + WorkspaceCreationWords.reportsNote }
+        if made, let leftBehind { text += "\n" + leftBehind }
+        return AgentToolAnswer(text: text, isError: !made)
+    }
+
+    /// Why the caller gets no workspace whatever it asks: Settings forbid it, the project is a folder of several
+    /// repositories, the caller works in no workspace, or the project's workspaces were not read; `nil` when it may.
+    private static func creationRefusal(
+        by settings: MacAgentSettings,
+        from caller: ToolWorkspace,
+        in project: ToolProject
+    ) -> String? {
+        guard settings.canCreateWorkspaces else { return WorkspaceCreationWords.creationOff }
+        guard project.rootProjects == nil else { return severalRepositoriesRefusal(of: project) }
+        guard caller.isMain || caller.entry?.kind.isWorkspace == true else {
+            return "\(caller.name) is not a workspace: workspaces are made from the main checkout or a workspace."
+        }
+        guard project.layout != nil, project.listed != nil else { return notLaidOutForCreation(project) }
+        return nil
+    }
+
+    /// Why the engine makes no workspace of a folder of several repositories yet.
+    private static func severalRepositoriesRefusal(of project: ToolProject) -> String {
+        "\(project.name) holds several projects; Drakkar makes its workspaces only from the user's Mac. Ask the user "
+            + "to create them in Drakkar."
+    }
+
+    private static func notLaidOutForCreation(_ project: ToolProject) -> String {
+        "Drakkar has not read the workspaces of \(project.name) since its host started. Try again in a moment."
+    }
+
+    // MARK: - Checks
+
+    /// Why the backlog tasks the tasks name cannot go in progress: a number with no task, a task in progress in
+    /// another workspace, or one named twice; `nil` when every one can.
+    private func backlogRefusal(of tasks: [WorkspaceTaskArguments], in project: ToolProject) async -> String? {
+        let numbers = tasks.compactMap(\.backlogTask)
+        guard !numbers.isEmpty else { return nil }
+        let backlog = await backlogFiles.content(of: PathKey.normalized(project.root)).replica.backlog
+        let listed = Set(project.workspaces.map(\.key))
+        var seen: Set<Int> = []
+        for number in numbers {
+            guard seen.insert(number).inserted else { return "Task #\(number) is named by two tasks; give it to one." }
+            guard let task = backlog.task(number) else { return BacklogToolAnswers.message(.noTask(number)) }
+            if task.isHeld(listed: listed.contains), let workspace = task.link?.workspace {
+                return BacklogToolAnswers.message(.heldByWorkspace(workspace))
+            }
+        }
+        return nil
+    }
+
+    /// Each task's creation, or why its name is refused: taken in the project, by a creation under way, by the call
+    /// itself, or a name Drakkar gives itself.
+    private func plan(
+        _ tasks: [WorkspaceTaskArguments],
+        from caller: ToolWorkspace,
+        in project: ToolProject,
+        branchTypes: [String],
+        taken: Set<String>
+    ) -> [ChildPlan] {
+        let rootKey = PathKey.normalized(project.root)
+        let names = Set(([project.main] + project.workspaces + project.others).map { $0.name.lowercased() })
+            .union(childStarts.names[rootKey] ?? [])
+        let branches = taken.union(childStarts.branches[rootKey] ?? [])
+        let mainBase = project.main.branch ?? "HEAD"
+        let parentBase = caller.isMain ? mainBase : caller.branch ?? caller.entry?.worktree.head ?? "HEAD"
+        var chosen: Set<String> = []
+        return tasks.map { task in
+            let name = ChildWorkspaceNaming.name(task.name, task: task.task, slug: BranchName.asciiSlug(of:maxLength:))
+            let type = ChildWorkspaceNaming.branchType(task.type, offered: branchTypes)
+            let branch = type.map { "\($0)/\(name)" } ?? name
+            let key = name.lowercased()
+            let conflict: ChildNameConflict? =
+                if key == Self.mainToolName { .mainCheckout } else if ChildWorkspaceNaming.isNumbered(name) {
+                    .numbered
+                } else if chosen.contains(key) { .sameCall } else if names.contains(key) {
+                    .workspace(project: project.name)
+                } else if branches.contains(branch) { .branch(branch, project: project.name) } else { nil }
+            if let conflict {
+                return ChildPlan(task: task.task, name: name, branch: branch, refusal: conflict.message(for: name))
+            }
+            chosen.insert(key)
+            let base: String =
+                switch task.base {
+                case .parent: parentBase
+                case .main: mainBase
+                // The main checkout's branch by name, and `main` while no branch has that name, start where it is.
+                case .ref(let ref):
+                    ref == project.main.branch || (ref == "main" && !taken.contains(ref)) ? mainBase : ref
+                }
+            return ChildPlan(task: task.task, name: name, branch: branch, base: base, backlogTask: task.backlogTask)
+        }
+    }
+
+    /// The line that says the new workspaces leave the caller's uncommitted changes behind; `nil` when none starts
+    /// from it, it has none or git cannot tell.
+    private func uncommittedNote(
+        of caller: ToolWorkspace,
+        in project: ToolProject,
+        tasks: [WorkspaceTaskArguments]
+    ) async -> String? {
+        guard tasks.contains(where: { $0.base == .parent }) else { return nil }
+        let nested = project.listed?.nestedByCopy.first { PathKey.normalized($0.key) == caller.key }?.value ?? []
+        guard let status = try? await deleter.git.status(in: caller.path).excluding(nested: nested),
+            !status.changes.isEmpty, let head = status.head
+        else { return nil }
+        return WorkspaceCreationWords.leftBehind(caller.name, paths: status.changes.map(\.path), head: head)
+    }
+
+    /// The preferences a new workspace of the project at `root` goes by: the Mac's, as it told them, else the
+    /// machine's own.
+    private func creationPreferences(of root: URL) async -> ProjectPreferences {
+        if let told = flows.macSettings?.preferences(of: root) { return told }
+        return await preferences.entry(for: root)
+    }
+
+    /// True when a new workspace's setup will wait for "Run this setup?": one the user did not type, neither approved
+    /// as it is now nor skipped.
+    private func setupWaits(in project: URL, preferences: ProjectPreferences) async -> Bool {
+        let settings = await maker.settings(of: project, preferences: preferences)
+        guard settings.setup != nil, let commands = settings.commandSource.approvable else { return false }
+        return !preferences.approvedCommands.contains(commands) && !preferences.skippedCommands.contains(commands)
+    }
+
+    // MARK: - Making a child
+
+    /// What every child of one call shares.
+    private final class ChildCreation: Sendable {
+        /// The root of the project's main checkout.
+        let project: URL
+        let projectName: String
+        /// The normalized paths of the workspaces the project lists.
+        let listed: Set<String>
+        let layout: WorktreeLayout
+        /// The caller's workspace, `nil` for the main checkout.
+        let parent: URL?
+        let parentBranch: String?
+        /// The caller's pane and session.
+        let requester: String
+        let session: String?
+        let preferences: ProjectPreferences
+        /// True when the children's setup waits for "Run this setup?".
+        let waits: Bool
+        /// Names the call.
+        let batch = UUID()
+
+        init(
+            project: URL,
+            projectName: String,
+            listed: Set<String>,
+            layout: WorktreeLayout,
+            parent: URL?,
+            parentBranch: String?,
+            requester: String,
+            session: String?,
+            preferences: ProjectPreferences,
+            waits: Bool
+        ) {
+            self.project = project
+            self.projectName = projectName
+            self.listed = listed
+            self.layout = layout
+            self.parent = parent
+            self.parentBranch = parentBranch
+            self.requester = requester
+            self.session = session
+            self.preferences = preferences
+            self.waits = waits
+        }
+    }
+
+    /// Makes one child and answers once its worktree is added or its creation failed; its copy, setup and agent go
+    /// on after that.
+    private func makeChild(_ plan: ChildPlan, _ creation: ChildCreation) async -> ChildEntry {
+        await withCheckedContinuation { (answered: CheckedContinuation<ChildEntry, Never>) in
+            // Answered once: on the add, or with the failure that came before it.
+            let waiting = Mutex<CheckedContinuation<ChildEntry, Never>?>(answered)
+            Task {
+                await self.runChild(plan, creation) { entry in waiting.withLock { $0.take() }?.resume(returning: entry)
+                }
+                waiting.withLock { $0.take() }?.resume(returning: .failed("The workspace was not created."))
+            }
+        }
+    }
+
+    /// Makes one child: its worktree, its files, its backlog task, then its setup and its agent.
+    private func runChild(
+        _ plan: ChildPlan,
+        _ creation: ChildCreation,
+        added: @escaping @Sendable (ChildEntry) -> Void
+    ) async {
+        let rootKey = PathKey.normalized(creation.project)
+        defer {
+            childStarts.names[rootKey]?.remove(plan.name.lowercased())
+            childStarts.branches[rootKey]?.remove(plan.branch)
+        }
+        let options = WorkspaceOptions(
+            base: plan.base,
+            branch: plan.branch,
+            parent: creation.parent,
+            parentBranch: creation.parentBranch,
+            task: plan.task,
+            createdBy: .agent,
+            paneID: creation.requester,
+            sessionID: creation.session
+        )
+        let made = MadeFolders(scopes: editScopes)
+        let tell: @Sendable (WorkspaceCreationEvent) -> Void = { [weak self] event in
+            guard case .added(let workspace) = event else { return }
+            // Known as a child of the agent that asked before the answer reaches it, and so before its end of turn.
+            made.add(
+                workspace.path,
+                as: EditScopes.Creation(
+                    project: creation.project,
+                    folder: workspace.path,
+                    branch: workspace.branch,
+                    createdBy: .agent,
+                    pane: creation.requester,
+                    session: creation.session
+                )
+            )
+            // It holds its creator until its agent starts, or its setup fails.
+            self?.queueWork(
+                ToldWork(change: .setup(workspace: workspace.path.path(percentEncoded: false), .preparing)) {}
+            )
+            added(.added(name: plan.name, branch: plan.branch, path: workspace.path, waits: creation.waits))
+        }
+        let prepared: PreparedWorkspace
+        do {
+            prepared = try await maker.create(
+                options,
+                in: creation.project,
+                layout: creation.layout,
+                preferences: creation.preferences,
+                events: tell
+            )
+        } catch {
+            made.end()
+            added(.failed(Self.creationFailure(DiskWorkspaceMaker.worktreeError(error))))
+            return
+        }
+        made.end()
+        let key = PathKey.normalized(prepared.workspace.path)
+        if let number = plan.backlogTask {
+            let link = BacklogLink.workspace(BacklogWorkspace(path: key, branch: prepared.workspace.branch))
+            let listed = creation.listed.union([key])
+            await record(.taken(task: number, link: link), inBacklogOf: rootKey) { listed.contains($0) }
+        }
+        let markerID = await maker.markerID(of: prepared.workspace.path)
+        let start = ChildStart(
+            project: creation.project,
+            projectName: creation.projectName,
+            layout: creation.layout,
+            workspace: prepared.workspace,
+            name: plan.name,
+            ports: prepared.ports,
+            markerID: markerID,
+            task: plan.task,
+            agent: .defaultAgent,
+            requester: creation.requester
+        )
+        await setUp(start)
+    }
+
+    /// The agent's words for a creation that failed, as the Mac's window words its own.
+    private static func creationFailure(_ error: WorktreeError) -> String {
+        switch error {
+        case .needsFirstCommit: "The repository has no commits yet."
+        case .nameTaken: "A workspace with this name exists. Nothing was created."
+        case .branchTaken(let branch): "A branch named \(branch) exists. Nothing was created."
+        case .invalidBranch(let branch): "\(branch) is not a usable branch name. Nothing was created."
+        case .fileOperationFailed(_, let reason): "The folder could not be made. Nothing was created. \(reason)"
+        // Git's own words say whose the branch or the folder is.
+        case .git(let failure): "Git refused to create it. Nothing was created. \(failure.sentence)"
+        case .notAWorkspace, .syncedFilesNotLinked, .needsWorkspaceRoot, .unanswered:
+            "Git refused to create it. Nothing was created. \(error)"
+        }
+    }
+
+    // MARK: - Setup
+
+    /// Runs the child's setup as the Mac allowed it, then starts its agent; a setup the user has not approved waits
+    /// for the answer, one the user skipped does not run.
+    private func setUp(_ start: ChildStart) async {
+        let key = PathKey.normalized(start.workspace.path)
+        let preferences = await creationPreferences(of: start.project)
+        let settings = await maker.settings(of: start.project, preferences: preferences)
+        if let commands = settings.commandSource.approvable, let setup = settings.setup,
+            !preferences.approvedCommands.contains(commands)
+        {
+            guard preferences.skippedCommands.contains(commands) else {
+                wait(start, commands: commands, origin: settings.commandSource.origin)
+                return
+            }
+            let skipped = WorkspaceCommandRun(
+                .needsApproval(command: setup, commands: commands, origin: settings.commandSource.origin),
+                command: setup,
+                started: Date(),
+                duration: .zero
+            )
+            await runLog.change(.record(skipped, as: .setup, workspace: key))
+            await startAgent(start)
+            return
+        }
+        let request = ScriptRequest(
+            script: .setup,
+            workspace: start.workspace.path,
+            project: start.project,
+            preferences: preferences,
+            variables: .marker(projects: nil)
+        )
+        guard let ran = await maker.run(request, started: { _ in }) else {
+            await startAgent(start)
+            return
+        }
+        await runLog.change(.record(ran.run, as: .setup, workspace: key))
+        switch ran.outcome {
+        case .needsApproval(_, let commands, let origin):
+            // The commands or their approval changed since they were read.
+            wait(start, commands: commands, origin: origin)
+        case let outcome where outcome.succeeded:
+            await startAgent(start)
+        default:
+            // As on the Mac, its agent does not start: the failed setup is the child's report to its creator.
+            let output = WorkspaceToolFacts.lastLines(of: ran.run.output)
+            queueWork(
+                ToldWork(
+                    change: .setup(workspace: start.workspace.path.path(percentEncoded: false), .failed(output: output))
+                ) {}
+            )
+        }
+    }
+
+    /// Keeps the child waiting for "Run this setup?" and tells the clients.
+    private func wait(_ start: ChildStart, commands: WorkspaceCommands, origin: SetupOrigin) {
+        let key = PathKey.normalized(start.workspace.path)
+        let wait = HostSetupWait(
+            workspace: start.workspace.path.path(percentEncoded: false),
+            project: start.project.path(percentEncoded: false),
+            commands: commands,
+            origin: origin
+        )
+        childStarts.waiting[key] = WaitingChild(wait: wait, start: start)
+        publish(.agentStarts, key: wait.workspace, kind: AgentStartsEventKind.waiting, payload: Self.json(wait))
+    }
+
+    /// Keeps the Mac's settings a client told in place of the last ones (`agent.settings`), and goes on with the
+    /// children whose setup the user answered since.
+    func keepMacSettings(_ settings: MacAgentSettings) {
+        guard flows.keep(settings) else { return }
+        settleWaitingSetups()
+    }
+
+    /// Goes on with the children whose setup waits, after the Mac told its settings again: each whose commands the
+    /// user approved or skipped since runs its setup or goes without, and its agent starts.
+    private func settleWaitingSetups() {
+        guard let settings = flows.macSettings else { return }
+        for (key, child) in childStarts.waiting {
+            let preferences =
+                settings.preferences(of: child.start.project) ?? ProjectPreferences(root: child.start.project)
+            let commands = child.wait.commands
+            guard preferences.approvedCommands.contains(commands) || preferences.skippedCommands.contains(commands)
+            else { continue }
+            // Out of the wait at once: settings told again while its setup runs start nothing more.
+            childStarts.waiting[key] = nil
+            publish(.agentStarts, key: child.wait.workspace, kind: AgentStartsEventKind.settled)
+            Task { await self.setUp(child.start) }
+        }
+    }
+
+    /// Forgets the child at `folder` whose setup waits, as when its workspace went.
+    func forgetWaitingSetup(at folder: URL) {
+        let key = PathKey.normalized(folder)
+        guard let child = childStarts.waiting.removeValue(forKey: key) else { return }
+        publish(.agentStarts, key: child.wait.workspace, kind: AgentStartsEventKind.settled)
+    }
+
+    // MARK: - The agent
+
+    /// Starts the child's agent on its task in a session of the machine, placed in its workspace.
+    private func startAgent(_ start: ChildStart) async {
+        let folder = start.workspace.path.path(percentEncoded: false)
+        let agentID = UUID().uuidString.lowercased()
+        let sessionID = UUID().uuidString.lowercased()
+        let placement = AgentPlacement(
+            agentID: agentID,
+            workspace: AgentWorkspace(
+                project: start.project.path(percentEncoded: false),
+                folder: folder,
+                id: start.markerID?.uuidString,
+                projectName: start.projectName
+            )
+        )
+        let params = AgentRunParams(
+            agent: start.agent,
+            session: .request(sessionID: sessionID, prompt: start.task),
+            cwd: folder,
+            environment: Self.environment(of: start),
+            size: Self.backgroundSize,
+            placement: placement
+        )
+        let session: TerminalSessionID
+        do {
+            let terminal = try await agentTerminal(for: params)
+            places.place(placement)
+            await queueLaunch(of: agentID, agent: start.agent, session: sessionID)
+            guard case .session(let opened) = try await platform.terminals.open(terminal) else {
+                throw HostError.refused(.notOnThisMachine)
+            }
+            session = opened
+        } catch {
+            platform.log.error("The agent of a new workspace did not start", detail: String(describing: error))
+            places.forget(agentID)
+            queueWork(ToldWork(change: .setup(workspace: folder, .failed(output: "Its agent did not start."))) {})
+            return
+        }
+        // Ready: its agent runs, and holds its creator from now on as any agent does.
+        queueWork(ToldWork(change: .setup(workspace: folder, nil)) {})
+        let started = HostStartedAgent(
+            agentID: agentID,
+            agent: start.agent,
+            workspace: placement.workspace ?? AgentWorkspace(project: "", folder: folder),
+            session: session,
+            sessionID: sessionID,
+            requester: start.requester
+        )
+        childStarts.started[agentID] = started
+        publish(.agentStarts, key: agentID, kind: AgentStartsEventKind.started, payload: Self.json(started))
+    }
+
+    /// Hands the launch of the agent of `agentID` to its turn, and waits until it is queued after the hooks read so
+    /// far: its first hook comes after it.
+    private func queueLaunch(of agentID: String, agent: AgentKind, session: String) async {
+        let told = AgentTurnParams(agentID: agentID, fact: .launched(withPrompt: true, session: session))
+        await withCheckedContinuation { (queued: CheckedContinuation<Void, Never>) in
+            queueTold(ToldTurnFact(told: told, agent: agent, origin: "") { queued.resume() })
+        }
+    }
+
+    /// Forgets the agent the engine started in the pane `agentID`, whose pane a client closed.
+    func forgetStartedAgent(_ agentID: String) {
+        guard childStarts.started.removeValue(forKey: agentID) != nil else { return }
+        publish(.agentStarts, key: agentID, kind: AgentStartsEventKind.forgotten)
+    }
+
+    /// The topic's state.
+    func agentStartsSnapshot() -> JSONValue {
+        [
+            "started": Self.json(Array(childStarts.started.values)),
+            "waiting": Self.json(childStarts.waiting.values.map(\.wait)),
+        ]
+    }
+
+    /// The variables of the child's workspace its agent gets, as a pane of it on the Mac does.
+    private static func environment(of start: ChildStart) -> [String: String] {
+        var environment = WorkspaceEnvironment.variables(for: start.workspace.path)
+            .merging(WorkspaceEnvironment.variables(ports: start.ports)) { _, port in port }
+        if let name = environment[WorkspaceEnvironment.workspace], let root = start.layout.root {
+            let copies = WorktreeLocation.agentsPath(root: root, key: start.layout.repoKey, workspace: name)
+            environment[WorkspaceEnvironment.agentWorktrees] = WorkspaceEnvironment.path(of: copies)
+        }
+        return environment
+    }
+
+    /// The size the session of an agent no surface shows yet starts at; a client that shows it sets its own.
+    private static let backgroundSize = TerminalSize(cols: 120, rows: 40)
+
+    private static func json(_ value: some Encodable) -> JSONValue {
+        (try? JSONValue(encoding: value)) ?? .null
+    }
+}

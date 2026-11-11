@@ -1,0 +1,116 @@
+import DrakkarModel
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// What a server's agents' tools go by of the Mac's settings, as a client of the Mac last told the host
+/// (`agent.settings`): the host keeps it, so its agents' tools go by it with no Mac connected.
+package struct MacAgentSettings: Codable, Hashable, Sendable {
+    /// Whether agents may create workspaces (`create_workspaces`, `add_workspace_project`).
+    package var canCreateWorkspaces: Bool
+    /// The branch types Settings offer, in their order: a new workspace's branch starts with one.
+    package var branchTypes: [String]
+    /// The Mac's preferences of the host's projects it shows, each under its root on the host: their setup, copy
+    /// list and the commands the user approved or skipped.
+    package var projects: [ProjectPreferences]
+
+    package init(canCreateWorkspaces: Bool, branchTypes: [String], projects: [ProjectPreferences]) {
+        self.canCreateWorkspaces = canCreateWorkspaces
+        self.branchTypes = branchTypes
+        self.projects = projects
+    }
+
+    /// The preferences of the project at `root`, `nil` for one the Mac told none of.
+    package func preferences(of root: URL) -> ProjectPreferences? {
+        let key = PathKey.normalized(root)
+        return projects.last { PathKey.normalized($0.root) == key }
+    }
+}
+
+extension RPCMethod where Params == MacAgentSettings, Result == Empty {
+    /// Gives the host the Mac's settings its agents' tools go by, in place of the copy it keeps.
+    package static var agentSettings: Self { Self("agent.settings", changesState: true) }
+}
+
+/// An agent the host started itself in a workspace one of its agents created, for a client to show as a tab of the
+/// workspace.
+package struct HostStartedAgent: Codable, Hashable, Sendable, Identifiable {
+    /// Its pane, as `X-Drakkar-Agent` names it: a client shows it in a pane of this id.
+    package var agentID: String
+    package var agent: AgentKind
+    /// Where it works.
+    package var workspace: AgentWorkspace
+    /// The terminal session it runs in, which the client attaches to.
+    package var session: TerminalSessionID
+    /// The agent's own session, which a restart resumes.
+    package var sessionID: String
+    /// The pane of the agent that created the workspace: the workspaces it created are told together.
+    package var requester: String?
+
+    package var id: String { agentID }
+
+    package init(
+        agentID: String,
+        agent: AgentKind,
+        workspace: AgentWorkspace,
+        session: TerminalSessionID,
+        sessionID: String,
+        requester: String?
+    ) {
+        self.agentID = agentID
+        self.agent = agent
+        self.workspace = workspace
+        self.session = session
+        self.sessionID = sessionID
+        self.requester = requester
+    }
+}
+
+/// A workspace one of the host's agents created whose setup waits for the user's "Run this setup?": its agent starts
+/// once a client of the Mac tells the host the commands are approved or skipped (`agent.settings`).
+package struct HostSetupWait: Codable, Hashable, Sendable, Identifiable {
+    /// The workspace's folder.
+    package var workspace: String
+    /// The root of its project's main checkout.
+    package var project: String
+    /// The commands an answer approves or skips, with the fingerprints of `.drakkar/workspace/`: their setup waits.
+    package var commands: WorkspaceCommands
+    /// Who wrote them.
+    package var origin: SetupOrigin
+
+    package var id: String { workspace }
+
+    package init(
+        workspace: String,
+        project: String,
+        commands: WorkspaceCommands,
+        origin: SetupOrigin
+    ) {
+        self.workspace = workspace
+        self.project = project
+        self.commands = commands
+        self.origin = origin
+    }
+}
+
+/// The kinds of the events of the `agentStarts` topic, whose state is `{"started": [HostStartedAgent], "waiting":
+/// [HostSetupWait]}`: the agents the host started that no client closed, and the setups that wait for the user.
+package enum AgentStartsEventKind {
+    /// The host started an agent; the payload is the ``HostStartedAgent``, the key its pane.
+    package static let started = "started"
+    /// A client closed the pane of an agent the host started; the key is its pane.
+    package static let forgotten = "forgotten"
+    /// A setup waits for the user; the payload is the ``HostSetupWait``, the key its workspace.
+    package static let waiting = "waiting"
+    /// A setup no longer waits: it was answered, or its workspace went; the key is its workspace.
+    package static let settled = "settled"
+}
+
+extension EventTopic {
+    /// The agents a host started itself in the workspaces its agents created, and the setups that wait before it does
+    /// (``AgentStartsEventKind``).
+    package static let agentStarts = EventTopic(rawValue: "agentStarts")
+}

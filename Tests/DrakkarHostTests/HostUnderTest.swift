@@ -220,10 +220,15 @@ final class RecordingPlatform: HostPlatform {
     let watcher: (any FolderWatcher)? = PollingWatcher()
     /// Runs setup and teardown without the user's login files.
     let shell = "/bin/sh"
+    let terminals: any HostTerminals
     private let lines = Lines()
 
-    init(processes: any ProcessRunner = TestProcesses()) {
+    /// - Parameters:
+    ///   - processes: Runs the engine's programs.
+    ///   - terminals: Opens the engine's terminals; by default the surface runs them itself, as on a Mac.
+    init(processes: any ProcessRunner = TestProcesses(), terminals: any HostTerminals = DirectTerminals()) {
         self.processes = processes
+        self.terminals = terminals
     }
 
     var log: any HostLog { lines }

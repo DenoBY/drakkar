@@ -142,6 +142,8 @@ extension ProjectStore {
     func followPlaceList() {
         guard let (host, client) = services.server else { return }
         app?.followServerDeletes(of: host, client: client)
+        app?.followAgentSettings(of: host, client: client)
+        app?.followServerStarts(of: host, client: client)
         let changes = HostWorkspaceLists(client: client).changes()
         let key = PathKey.normalized(project.root)
         placeListWatch.forEach { $0.cancel() }

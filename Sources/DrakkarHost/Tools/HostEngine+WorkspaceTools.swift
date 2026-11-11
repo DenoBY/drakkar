@@ -104,12 +104,12 @@ extension HostEngine {
     /// The workspace tools the engine answers.
     static let workspaceToolNames: Set<String> = [
         DrakkarMCPTools.workspaceInfo, DrakkarMCPTools.listWorkspaces, DrakkarMCPTools.workspaceStatus,
-        DrakkarMCPTools.mergeWorkspace, DrakkarMCPTools.deleteWorkspace,
+        DrakkarMCPTools.mergeWorkspace, DrakkarMCPTools.deleteWorkspace, DrakkarMCPTools.createWorkspaces,
     ]
 
     /// The definitions of the workspace tools the engine answers.
-    static func workspaceToolDefinitions(agents: AgentRegistry) -> [MCPTool] {
-        DrakkarMCPTools.definitions(branchTypes: BranchName.defaultTypes, agents: agents).filter {
+    static func workspaceToolDefinitions(agents: AgentRegistry, branchTypes: [String]) -> [MCPTool] {
+        DrakkarMCPTools.definitions(branchTypes: branchTypes, agents: agents).filter {
             workspaceToolNames.contains($0.name)
         }
     }
@@ -131,6 +131,14 @@ extension HostEngine {
             return await workspaceStatus(params.arguments, in: project, agentID: params.agentID)
         case DrakkarMCPTools.mergeWorkspace:
             return await mergeWorkspace(params.arguments, from: caller, in: project, at: place, agentID: params.agentID)
+        case DrakkarMCPTools.createWorkspaces:
+            return await createWorkspaces(
+                params.arguments,
+                from: caller,
+                in: project,
+                at: place,
+                agentID: params.agentID
+            )
         case DrakkarMCPTools.deleteWorkspace:
             return await deleteWorkspace(
                 params.arguments,
@@ -231,7 +239,7 @@ extension HostEngine {
             presetExamples: deleter.agents.presetExamples,
             ports: workspace.ports
         )
-        // A server's agent has no tools of workspace settings, of creating workspaces or of automations.
+        // A server's agent has no tools of workspace settings or automations' guide.
         facts.hasEveryTool = false
         if workspace.isMain {
             facts.mainProjects = project.rootProjects

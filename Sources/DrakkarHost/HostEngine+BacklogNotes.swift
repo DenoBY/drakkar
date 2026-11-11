@@ -78,11 +78,21 @@ extension HostEngine {
     /// the normalized root `project` and tells the clients; a backlog the event does not change, a project's that has
     /// none among them, is not written.
     private func record(_ event: BacklogEvent, inBacklogOf project: String) async {
+        await record(event, inBacklogOf: project) { _ in false }
+    }
+
+    /// Applies `event` to the backlog kept for the normalized root `project` and tells the clients, `listed` telling
+    /// which workspaces the project lists; a backlog the event does not change is not written.
+    func record(
+        _ event: BacklogEvent,
+        inBacklogOf project: String,
+        listed: @escaping @Sendable (String) -> Bool
+    ) async {
         var backlog = await backlogFiles.content(of: project).replica.backlog
-        guard backlog.apply(event) else { return }
+        guard backlog.apply(event, listed: listed) else { return }
         let apply: @Sendable (inout Backlog, (String) -> Bool) -> Void = { backlog, listed in
             _ = backlog.apply(event, listed: listed)
         }
-        _ = await changeBacklog(of: project, origin: nil, kind: Self.workspaceNoteKind, listed: { _ in false }, apply)
+        _ = await changeBacklog(of: project, origin: nil, kind: Self.workspaceNoteKind, listed: listed, apply)
     }
 }
