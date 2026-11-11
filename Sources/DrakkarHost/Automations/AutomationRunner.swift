@@ -1,102 +1,23 @@
-import DrakkarCore
 import DrakkarModel
-import Foundation
-import os
+import DrakkarProtocol
 
-private let runnerLog = Logger(subsystem: "dev.drakkar", category: "automations")
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
-/// What the background program works with; the composition root and tests fill it in.
-package struct AutomationRunnerServices: Sendable {
-    package var folder: AppSupportFolder
-    package var catalog: any AutomationCatalog
-    package var schedule: any AutomationScheduleStore
-    package var adapters: AgentAdapterSet
-    package var connections: ConnectionsConfig
-    package var processes: any ProcessRunner
-    package var banners: any AutomationBanners
-    package var sleepGuard: any SleepGuard
-    package var leftBehind: any LeftBehindProcesses
-    /// Every process of this Mac, to look for what a crashed copy left.
-    package var allPIDs: @Sendable () -> Set<Int32>
-    /// The user's environment, read only when there is something to run; `nil` when the shell gave none.
-    package var resolveEnvironment: @Sendable () async -> [String: String]?
-    /// Whether the app holds this data folder, by a read that never claims it.
-    package var appIsRunning: @Sendable () -> Bool
-    /// The settings on disk, read afresh.
-    package var settings: @Sendable () async -> Settings
-    package var now: @Sendable () -> Date
-    /// The path of Drakkar's own binary, which the agent's subcommands start from.
-    package var program: String
-    package var calendar: Calendar
-    package var timeZone: TimeZone
-
-    package init(
-        folder: AppSupportFolder,
-        catalog: any AutomationCatalog,
-        schedule: any AutomationScheduleStore,
-        adapters: AgentAdapterSet,
-        connections: ConnectionsConfig,
-        processes: any ProcessRunner,
-        banners: any AutomationBanners,
-        sleepGuard: any SleepGuard,
-        leftBehind: any LeftBehindProcesses,
-        allPIDs: @escaping @Sendable () -> Set<Int32>,
-        resolveEnvironment: @escaping @Sendable () async -> [String: String]?,
-        appIsRunning: @escaping @Sendable () -> Bool,
-        settings: @escaping @Sendable () async -> Settings,
-        now: @escaping @Sendable () -> Date = { Date() },
-        program: String,
-        calendar: Calendar = Calendar(identifier: .gregorian),
-        timeZone: TimeZone = .current
-    ) {
-        self.folder = folder
-        self.catalog = catalog
-        self.schedule = schedule
-        self.adapters = adapters
-        self.connections = connections
-        self.processes = processes
-        self.banners = banners
-        self.sleepGuard = sleepGuard
-        self.leftBehind = leftBehind
-        self.allPIDs = allPIDs
-        self.resolveEnvironment = resolveEnvironment
-        self.appIsRunning = appIsRunning
-        self.settings = settings
-        self.now = now
-        self.program = program
-        self.calendar = calendar
-        self.timeZone = timeZone
-    }
-}
-
-extension AutomationRunnerServices {
-    /// Reads the user's environment the way the app does, into a value: nothing is set on this process, whose
-    /// children are already running.
-    ///
-    /// - Parameters:
-    ///   - runner: Runs the shell.
-    ///   - environment: This process's environment.
-    /// - Returns: What ``resolveEnvironment`` calls.
-    package static func shellEnvironment(
-        runner: any ProcessRunner,
-        environment: [String: String]
-    ) -> @Sendable () async -> [String: String]? {
-        {
-            let shell = environment["SHELL"].flatMap { $0.isEmpty ? nil : $0 } ?? "/bin/zsh"
-            guard let variables = await ShellEnvironment.resolve(runner: runner, shell: shell) else { return nil }
-            return ShellEnvironment.merged(app: SessionEnvironment.cleaned(environment), shell: variables)
-        }
-    }
-}
-
-/// The background program's work: the tick, the requests, the runs and everything they leave.
+/// The scheduler's work on a host: the tick, the requests, the runs and everything they leave.
 ///
-/// One copy lives per data folder (``AutomationBackgroundLock``), and it lives only while something runs.
+/// On a Mac one copy lives per data folder, in the background program, and only while something runs; on a server the
+/// daemon keeps it.
 package actor AutomationRunner {
     /// The longest a run may take, its steps together.
     package static let runLimit = Duration.seconds(3600)
     /// How often the schedule is read while something runs.
     package static let tickInterval = Duration.seconds(60)
+    /// Why a run was stopped at its limit.
+    package static let timeoutReason = AutomationRunSteps.timeoutReason
     /// A `Run now` this old is not acted on: the moment it was meant for has passed.
     private static let requestLifetime: TimeInterval = 3600
     /// Longer than a call to a server may take.
@@ -116,7 +37,10 @@ package actor AutomationRunner {
         var stopCause: StopCause?
     }
 
-    private let services: AutomationRunnerServices
+    private let parts: AutomationRunnerParts
+    private let news: AutomationRunnerNews
+    private let catalog: any AutomationCatalog
+    private let schedule: any AutomationScheduleStore
     private let places: AutomationPlaces
     private let runs: AutomationRunStore
     private let inbox: InboxFolder
@@ -130,15 +54,23 @@ package actor AutomationRunner {
     private var isDraining = false
 
     /// Creates the runner; nothing runs until asked.
-    package init(services: AutomationRunnerServices) {
-        self.services = services
-        places = AutomationPlaces(folder: services.folder)
-        runs = AutomationRunStore(folder: services.folder)
-        inbox = InboxFolder(folder: services.folder)
-        requests = AutomationRequestFolder(folder: services.folder)
+    ///
+    /// - Parameters:
+    ///   - parts: What it works with.
+    ///   - news: What it tells the engine of its runs.
+    package init(parts: AutomationRunnerParts, news: AutomationRunnerNews = .none) {
+        self.parts = parts
+        self.news = news
+        let places = parts.places
+        self.places = places
+        catalog = parts.store()
+        schedule = FileAutomationScheduleStore(places: places)
+        runs = AutomationRunStore(places: places, log: parts.log)
+        inbox = InboxFolder(places: places)
+        requests = AutomationRequestFolder(places: places, log: parts.log)
         cleaner = AutomationStorageCleaner(runs: runs, inbox: inbox)
-        modes = AutomationModeStore(folder: services.folder)
-        steps = AutomationRunSteps(services: services, places: places, runs: runs, inbox: inbox)
+        modes = AutomationModeStore(places: places)
+        steps = AutomationRunSteps(parts: parts, catalog: catalog, places: places, runs: runs, inbox: inbox)
         (wakes, wake) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
     }
 
@@ -151,11 +83,9 @@ package actor AutomationRunner {
 
     /// Lives until nothing runs: picks up what a crashed copy left and sweeps stale failures once, then ticks.
     ///
-    /// - Parameters:
-    ///   - watcher: Watches the folder of requests.
-    ///   - interval: How often the schedule is read while something runs.
+    /// - Parameter interval: How often the schedule is read while something runs.
     /// - Returns: The exit status: 0 when nothing is left to do.
-    package func serve(watcher: any FileWatcher, interval: Duration = AutomationRunner.tickInterval) async -> Int32 {
+    package func serve(interval: Duration = AutomationRunner.tickInterval) async -> Int32 {
         await recover()
         await sweepStaleFailures()
         try? FileManager.default.createDirectory(at: requests.url, withIntermediateDirectories: true)
@@ -165,8 +95,9 @@ package actor AutomationRunner {
                 wake.yield()
             }
         }
-        let events = watcher.changes(under: requests.url, latency: Self.watchLatency)
+        let events = parts.watcher?.changes(under: requests.url, latency: Self.watchLatency)
         let watch = Task { [wake] in
+            guard let events else { return }
             for await _ in events { wake.yield() }
         }
         defer {
@@ -185,10 +116,10 @@ package actor AutomationRunner {
         requests.pending().contains { $0.action.isForBackgroundProgram }
     }
 
-    /// Acts on SIGTERM by the mode: launchd sends it for `bootout`, a logout and a shutdown alike.
+    /// Acts on a termination by the mode: launchd sends SIGTERM for `bootout`, a logout and a shutdown alike.
     ///
-    /// While Drakkar is open the running ones finish, as the app quit or the user only changed the mode; `Off`
-    /// wants them stopped, and at a logout or shutdown nothing else would stop them cleanly in time.
+    /// While Drakkar is open the running ones finish, as the app quit or the user only changed the mode; `Off` wants
+    /// them stopped, and at a logout or shutdown nothing else would stop them cleanly in time.
     package func receivedTermination() {
         isDraining = true
         switch modes.read() {
@@ -216,15 +147,11 @@ package actor AutomationRunner {
         let stale = runs.running().filter { active[$0.id] == nil }
         let marks = Set(stale.map { $0.id.uuidString.lowercased() })
         if !marks.isEmpty {
-            _ = await services.leftBehind.stop(
-                services.allPIDs(),
-                carrying: DrakkarEnvironment.automationRun,
-                oneOf: marks
-            )
+            _ = await parts.leftBehind.stop(parts.allPIDs(), carrying: DrakkarEnvironment.automationRun, oneOf: marks)
         }
-        let entries = await services.catalog.list()
+        let entries = await catalog.list()
         for var run in stale {
-            let now = services.now()
+            let now = parts.now()
             let reason = "Drakkar's background program stopped during this run."
             run.status = .failed
             run.finishedAt = now
@@ -242,10 +169,7 @@ package actor AutomationRunner {
             await publish([item])
         }
         cleaner.removeLeftovers(in: places.runFiles, olderThan: nil)
-        cleaner.removeLeftovers(
-            in: SSHConnectionRunner.keysFolder(in: places),
-            olderThan: services.now().addingTimeInterval(-Self.leftoverKeyAge)
-        )
+        parts.connections.removeLeftovers(olderThan: parts.now().addingTimeInterval(-Self.leftoverKeyAge))
     }
 
     // MARK: - The tick
@@ -255,17 +179,17 @@ package actor AutomationRunner {
         await handleRequests()
         stopOverdueRuns()
         guard !isDraining else { return }
-        guard await scheduleApplies() else { return }
-        for entry in await services.catalog.list() where entry.isEnabled {
+        guard scheduleApplies() else { return }
+        for entry in await catalog.list() where entry.isEnabled {
             await consider(entry)
         }
     }
 
     /// `Off` runs nothing by a schedule; `While Drakkar is open` only while it is.
-    private func scheduleApplies() async -> Bool {
+    private func scheduleApplies() -> Bool {
         switch modes.read() {
         case .always: true
-        case .whileOpen: services.appIsRunning()
+        case .whileOpen: parts.appIsRunning()
         case .off: false
         }
     }
@@ -276,18 +200,18 @@ package actor AutomationRunner {
             await tellOfChange(automation, hash: request.hash)
         }
         guard automation.schedule != .manual else { return }
-        let now = services.now()
+        let now = parts.now()
         let firing: AutomationFiring
         do throws(AutomationStoreError) {
-            let since = try await services.schedule.since(of: automation.id, now: now)
+            let since = try await schedule.since(of: automation.id, now: now)
             firing = automation.firing(
                 since: max(since, entry.enabledAt ?? since),
                 now: now,
-                calendar: services.calendar,
-                timeZone: services.timeZone
+                calendar: parts.calendar,
+                timeZone: parts.timeZone
             )
         } catch {
-            runnerLog.error("The schedule's file failed: \(String(describing: error), privacy: .private)")
+            parts.log.error("The schedule's file failed", detail: error.description)
             return
         }
         switch firing {
@@ -298,7 +222,7 @@ package actor AutomationRunner {
             await saveMissed(of: automation.id, firing: moment)
         case .run(let moment):
             // Due until it ran: one that came during a run starts after it ends, if still within its limit.
-            guard !isActive(automation.id), await !standsWithoutConnection(automation) else { return }
+            guard !isActive(automation.id), await !parts.connections.stands(automation) else { return }
             await fire(entry, automation, firing: moment)
         }
     }
@@ -317,31 +241,15 @@ package actor AutomationRunner {
         }
     }
 
-    /// Returns whether an automation stands because its connection was deleted or bound to another project.
-    ///
-    /// Settings › Automations says why, so its firings skip without a record each. Undo or a change of its tools lets
-    /// it go on.
-    private func standsWithoutConnection(_ automation: Automation) async -> Bool {
-        let snapshot = await services.connections.snapshot()
-        if snapshot.missingConnection(ofTools: automation.tools) != nil { return true }
-        let unreachable = snapshot.unreachable(
-            tools: automation.tools,
-            secretFrom: automation.secretFrom,
-            projectPath: automation.projectPath
-        )
-        if unreachable != nil { return true }
-        return automation.secretFrom.map { snapshot.entry(named: $0) == nil } ?? false
-    }
-
     private func isActive(_ automation: UUID) -> Bool {
         active.values.contains { $0.context.run.automationID == automation }
     }
 
     private func saveMissed(of id: UUID, firing: Date) async {
         do throws(AutomationStoreError) {
-            try await services.schedule.recordMissed(of: id, firing: firing)
+            try await schedule.recordMissed(of: id, firing: firing)
         } catch {
-            runnerLog.error("The schedule's file failed: \(String(describing: error), privacy: .private)")
+            parts.log.error("The schedule's file failed", detail: error.description)
         }
     }
 
@@ -354,7 +262,7 @@ package actor AutomationRunner {
     /// Adds a row to Runs for a firing that did not start anything.
     @discardableResult
     private func record(_ automation: Automation, status: AutomationRun.Status, reason: String) -> AutomationRun {
-        let now = services.now()
+        let now = parts.now()
         var run = AutomationRun(id: UUID(), automationID: automation.id, status: status, startedAt: now)
         run.finishedAt = now
         run.reason = reason
@@ -362,18 +270,27 @@ package actor AutomationRunner {
         return run
     }
 
-    /// Tells once of each changed version, unless the app is there to tell it.
+    /// Tells once of each changed version, unless a window is there to tell it.
     private func tellOfChange(_ automation: Automation, hash: String) async {
         guard places.changeNotices.read()[automation.id] != hash else { return }
-        do throws(PersistenceError) {
+        do throws(AutomationStoreError) {
             try places.changeNotices.update { $0[automation.id] = hash }
         } catch {
-            runnerLog.error("The notices' file failed: \(ErrorKind.of(error), privacy: .public)")
+            parts.log.error("The notices' file failed", detail: error.description)
             return
         }
-        guard !services.appIsRunning() else { return }
-        await post(
-            BannerNotification(
+        await news.post(
+            HostNotice(
+                at: Timestamp(parts.now()),
+                kind: .approval,
+                subject: HostNotice.subject(ofAutomation: automation.id),
+                title: "\(automation.name) changed",
+                body: "It waits for Allow."
+            )
+        )
+        guard !parts.appIsRunning() else { return }
+        await parts.banners(
+            AutomationBanner(
                 category: .needsYou,
                 title: "\(automation.name) changed",
                 body: "It waits for Allow.",
@@ -394,7 +311,7 @@ package actor AutomationRunner {
             switch request.action {
             case .runNow(let automationID):
                 requests.remove(request)
-                let age = services.now().timeIntervalSince(request.createdAt)
+                let age = parts.now().timeIntervalSince(request.createdAt)
                 if age <= Self.requestLifetime { await runNow(automationID) }
             case .answer(let itemID, let label):
                 // It stays on disk: this copy takes it when the run ends, or the next one does.
@@ -423,11 +340,11 @@ package actor AutomationRunner {
     }
 
     private func runNow(_ id: UUID) async {
-        guard !isActive(id), let entry = await services.catalog.list().first(where: { $0.automation?.id == id }),
+        guard !isActive(id), let entry = await catalog.list().first(where: { $0.automation?.id == id }),
             let automation = entry.automation
         else { return }
         guard case .runnable = entry.status else {
-            runnerLog.notice("A Run now of an automation that may not run was refused")
+            parts.log.info("A Run now of an automation that may not run was refused")
             return
         }
         await start(entry, automation, trigger: .runNow)
@@ -450,13 +367,13 @@ package actor AutomationRunner {
         guard let item = inbox.item(itemID), case .question(let options, nil) = item.kind,
             let option = options.first(where: { $0.label == label })
         else {
-            runnerLog.notice("An answer that fits no open question was refused")
+            parts.log.info("An answer that fits no open question was refused")
             return
         }
         let session = item.sessionID ?? item.runID.flatMap { runs.find($0)?.sessionID }
-        let entry = await services.catalog.list().first { $0.automation?.id == item.automationID }
+        let entry = await catalog.list().first { $0.automation?.id == item.automationID }
         guard let session, let entry, let automation = entry.automation else {
-            runnerLog.notice("An answer whose session or automation is gone was refused")
+            parts.log.info("An answer whose session or automation is gone was refused")
             return
         }
         switch entry.status {
@@ -473,12 +390,13 @@ package actor AutomationRunner {
             record(automation, status: .failed, reason: reason)
             return
         }
-        do throws(PersistenceError) {
+        do throws(AutomationStoreError) {
             try await inbox.update(itemID) { $0.kind = .question(options: options, answer: label) }
         } catch {
-            runnerLog.error("An answer was not saved: \(ErrorKind.of(error), privacy: .public)")
+            parts.log.error("An answer was not saved", detail: error.description)
             return
         }
+        await news.dismiss(HostNotice.subject(ofInboxItem: itemID))
         let prompt = "The user answered your question \"\(item.title)\": \(option.label). \(option.outcome)"
         await start(entry, automation, trigger: .resume(sessionID: session, prompt: prompt))
     }
@@ -486,25 +404,25 @@ package actor AutomationRunner {
     // MARK: - Starting and stopping
 
     private func start(_ entry: AutomationEntry, _ automation: Automation, trigger: AutomationRunTrigger) async {
-        let now = services.now()
+        let now = parts.now()
         var run = AutomationRun(id: UUID(), automationID: automation.id, status: .running, startedAt: now)
         if case .resume(let session, _) = trigger { run.sessionID = session }
-        do throws(PersistenceError) {
+        do throws(AutomationStoreError) {
             // Before the record: whoever sees the run follows this file at once, and it may print nothing for long.
             try runs.createOutput(of: run)
             try runs.write(run)
         } catch {
-            runnerLog.error("A run's record was not written: \(ErrorKind.of(error), privacy: .public)")
+            parts.log.error("A run's record was not written", detail: error.description)
             return
         }
         if case .resume = trigger {
             // An answer is not a start of the schedule's: the firing it counts from stays.
         } else {
             do throws(AutomationStoreError) {
-                try await services.schedule.recordRun(of: automation.id, at: now)
+                try await schedule.recordRun(of: automation.id, at: now)
             } catch {
                 // Not started: without the record the same firing would start again at every tick.
-                runnerLog.error("The schedule's file failed: \(String(describing: error), privacy: .private)")
+                parts.log.error("The schedule's file failed", detail: error.description)
                 await finish(
                     AutomationRunContext(run: run, slug: entry.slug, name: automation.name, trigger: trigger),
                     outcome: failedToRecord(error, automation),
@@ -529,7 +447,7 @@ package actor AutomationRunner {
             }
             await self.runEnded(id, outcome: outcome)
         }
-        await updateSleepGuard()
+        await news.running(id, true)
     }
 
     private func failedToRecord(_ error: AutomationStoreError, _ automation: Automation) -> AutomationRunOutcome {
@@ -557,19 +475,10 @@ package actor AutomationRunner {
     }
 
     private func stopOverdueRuns() {
-        let now = services.now()
+        let now = parts.now()
         let limit = TimeInterval(Self.runLimit.components.seconds)
         for (id, entry) in active where now.timeIntervalSince(entry.context.run.startedAt) >= limit {
             stop(id, .timeout)
-        }
-    }
-
-    private func updateSleepGuard() async {
-        let keepsAwake = await services.settings().keepAwakeWhileWorking
-        if !active.isEmpty, keepsAwake {
-            services.sleepGuard.hold()
-        } else {
-            services.sleepGuard.release()
         }
     }
 
@@ -579,7 +488,7 @@ package actor AutomationRunner {
         guard let entry = active[id] else { return }
         await finish(entry.context, outcome: outcome, stopCause: entry.stopCause)
         active[id] = nil
-        await updateSleepGuard()
+        await news.running(id, false)
         wake.yield()
     }
 
@@ -589,7 +498,7 @@ package actor AutomationRunner {
         stopCause: StopCause?
     ) async {
         var run = active[context.run.id]?.context.run ?? context.run
-        let now = services.now()
+        let now = parts.now()
         run.finishedAt = now
         run.tokens = outcome.tokens
         run.isError = outcome.isError
@@ -660,15 +569,15 @@ package actor AutomationRunner {
         let stale = inbox.all().filter {
             $0.automationID == automation && $0.archivedAt == nil && $0.isRunFailure && $0.createdAt < moment
         }
-        let now = services.now()
+        let now = parts.now()
         var isWritten = true
         for item in stale {
-            do throws(PersistenceError) {
+            do throws(AutomationStoreError) {
                 try await inbox.update(item.id) { stored in
                     if stored.archivedAt == nil { stored.archivedAt = now }
                 }
             } catch {
-                runnerLog.error("A stale failure was not archived: \(ErrorKind.of(error), privacy: .public)")
+                parts.log.error("A stale failure was not archived", detail: error.description)
                 isWritten = false
             }
         }
@@ -682,17 +591,17 @@ package actor AutomationRunner {
         let marker = places.staleFailuresSwept
         guard !FileManager.default.fileExists(atPath: marker.path(percentEncoded: false)) else { return }
         var isClean = true
-        for entry in await services.catalog.list() {
+        for entry in await catalog.list() {
             guard let id = entry.automation?.id,
                 let last = runs.runs(of: id).first(where: { $0.status == .done || $0.status == .nothingToDo })
             else { continue }
             if await !archiveFailures(of: id, before: last.startedAt) { isClean = false }
         }
         guard isClean else { return }
-        do throws(PersistenceError) {
-            try JSONFile.write(Data(), to: marker, permissions: 0o600)
+        do throws(AutomationStoreError) {
+            try AutomationDisk.write(Data(), to: marker, mode: 0o600)
         } catch {
-            runnerLog.error("The sweep's mark was not written: \(ErrorKind.of(error), privacy: .public)")
+            parts.log.error("The sweep's mark was not written", detail: error.description)
         }
     }
 
@@ -753,11 +662,11 @@ package actor AutomationRunner {
         }
     }
 
-    /// Writes items and tells of them, unless the app is there to do that.
+    /// Writes items and tells of them: the journal of notices always, a banner unless a window is there to do that.
     private func publish(_ items: [InboxItem]) async {
-        let isAppRunning = services.appIsRunning()
+        let isAppRunning = parts.appIsRunning()
         for item in items {
-            do throws(PersistenceError) {
+            do throws(AutomationStoreError) {
                 if inbox.item(item.id) != nil {
                     let filled = item
                     try await inbox.update(item.id) { stored in
@@ -770,27 +679,31 @@ package actor AutomationRunner {
                     try inbox.write(item)
                 }
             } catch {
-                runnerLog.error("An Inbox item was not written: \(ErrorKind.of(error), privacy: .public)")
+                parts.log.error("An Inbox item was not written", detail: error.description)
                 continue
             }
-            guard !isAppRunning else { continue }
-            var category = NoticeCategory.finished
+            var category = AutomationBanner.Category.finished
             var body = item.title
             switch item.kind {
             case .question: category = .needsYou
             case .failure(let reason, _, _): body = reason
             case .report, .digest, .started: break
             }
-            await post(BannerNotification(category: category, title: item.automationName, body: body, notice: item.id))
+            await news.post(
+                HostNotice(
+                    at: Timestamp(parts.now()),
+                    kind: .automation,
+                    subject: HostNotice.subject(ofInboxItem: item.id),
+                    title: item.automationName,
+                    body: body,
+                    inboxItem: item.id
+                )
+            )
+            guard !isAppRunning else { continue }
+            await parts.banners(
+                AutomationBanner(category: category, title: item.automationName, body: body, notice: item.id)
+            )
         }
-    }
-
-    private func post(_ banner: BannerNotification) async {
-        let choice = await services.settings().notifications[banner.category]
-        guard choice.macOS else { return }
-        var banner = banner
-        banner.sound = choice.sound
-        await services.banners.post(banner)
     }
 
     private func failureItem(
@@ -817,8 +730,8 @@ package actor AutomationRunner {
     private func stopWhatItLeft(_ run: AutomationRun, end: AutomationRunOutcome.End) async {
         switch end {
         case .cancelled, .failed:
-            _ = await services.leftBehind.stop(
-                services.allPIDs(),
+            _ = await parts.leftBehind.stop(
+                parts.allPIDs(),
                 carrying: DrakkarEnvironment.automationRun,
                 oneOf: [run.id.uuidString.lowercased()]
             )
@@ -830,57 +743,18 @@ package actor AutomationRunner {
     private func prune(_ run: AutomationRun, context: AutomationRunContext, outcome: AutomationRunOutcome) async {
         let gone = cleaner.prune(run.automationID)
         guard !gone.isEmpty else { return }
-        let adapter = services.adapters[outcome.automation?.agent ?? .defaultAgent]
+        let agent = parts.agents[outcome.automation?.agent ?? .defaultAgent]
         let environment = outcome.environment ?? ProcessInfo.processInfo.environment
         for session in gone {
-            await adapter?.removeHeadlessSession(
-                session,
-                ranIn: places.automation(context.slug),
-                environment: environment
-            )
+            await agent?.removeHeadlessSession(session, ranIn: places.automation(context.slug), environment: environment)
         }
     }
 
     private func write(_ run: AutomationRun) {
-        do throws(PersistenceError) {
+        do throws(AutomationStoreError) {
             try runs.write(run)
         } catch {
-            runnerLog.error("A run's record was not written: \(ErrorKind.of(error), privacy: .public)")
+            parts.log.error("A run's record was not written", detail: error.description)
         }
-    }
-}
-
-/// The background program as launchd or the app starts it: `schedule:run`.
-package enum AutomationBackgroundProgram {
-    /// Runs one copy to its end, or leaves at once when another copy lives.
-    ///
-    /// launchd sends SIGTERM for a `bootout`, and a process that does not take it dies with its group.
-    ///
-    /// - Parameters:
-    ///   - services: What it works with.
-    ///   - watcher: Watches the folder of requests.
-    /// - Returns: The exit status.
-    package static func run(services: AutomationRunnerServices, watcher: any FileWatcher) async -> Int32 {
-        let lock: AutomationBackgroundLock?
-        do throws(InstanceError) {
-            lock = try AutomationBackgroundLock.claim(services.folder)
-        } catch {
-            runnerLog.error("The background lock failed: \(String(describing: error), privacy: .private)")
-            return 1
-        }
-        guard let lock else { return 0 }
-        let runner = AutomationRunner(services: services)
-        // A handler rather than SIG_IGN: an ignored signal stays ignored in the programs started later, and Stop
-        // would have to wait for SIGKILL.
-        signal(SIGTERM) { _ in }
-        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .global())
-        source.setEventHandler {
-            Task { await runner.receivedTermination() }
-        }
-        source.resume()
-        let status = await runner.serve(watcher: watcher)
-        source.cancel()
-        signal(SIGTERM, SIG_DFL)
-        return withExtendedLifetime(lock) { status }
     }
 }

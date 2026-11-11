@@ -1,0 +1,231 @@
+import DrakkarModel
+import DrakkarProtocol
+import Foundation
+import Synchronization
+import Testing
+
+@testable import DrakkarHost
+
+/// An agent whose runs do what the test says, and which starts no program.
+private final class ScriptedAgent: AgentHeadlessRunning {
+    typealias Run =
+        @Sendable (AgentHeadlessRequest, AsyncThrowingStream<AgentHeadlessEvent, any Error>.Continuation)
+        async throws -> Void
+
+    private let state = Mutex<(requests: [AgentHeadlessRequest], plan: [Run])>(([], []))
+
+    var requests: [AgentHeadlessRequest] { state.withLock { $0.requests } }
+
+    func plan(_ runs: Run...) {
+        state.withLock { $0.plan.append(contentsOf: runs) }
+    }
+
+    static func finishing(text: String, session: String = UUID().uuidString) -> Run {
+        { _, events in
+            events.yield(.started(sessionID: session))
+            events.yield(.finished(AgentHeadlessResult(sessionID: session, isError: false, lastText: text, exitStatus: 0)))
+        }
+    }
+
+    func runHeadless(_ request: AgentHeadlessRequest) -> AsyncThrowingStream<AgentHeadlessEvent, any Error> {
+        let run = state.withLock { state -> Run in
+            state.requests.append(request)
+            return state.plan.isEmpty ? Self.finishing(text: "All done") : state.plan.removeFirst()
+        }
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                do {
+                    try await run(request, continuation)
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    func removeHeadlessSession(_ sessionID: String, ranIn folder: URL, environment: [String: String]) async {}
+}
+
+/// A machine whose automations reach no connection.
+private struct NoConnections: AutomationConnectionSource {
+    func stands(_ automation: Automation) async -> Bool { false }
+    func checkReach(of automation: Automation) async throws(AutomationConnectionRefusal) {}
+    func tools(of automation: Automation) async -> [AgentHeadlessTool] { AutomationInboxTools.always }
+    func servers(of automation: Automation, run: UUID) async throws(AutomationConnectionRefusal) -> [AgentMCPServer] {
+        []
+    }
+    func scriptSecrets(of automation: Automation) async throws(AutomationConnectionRefusal) -> AutomationScriptSecrets? {
+        nil
+    }
+    func sshNames(of automation: Automation) async -> [String] { [] }
+    func writeSSHCommand(for names: [String], in folder: URL) throws {}
+    func removeLeftovers(olderThan moment: Date) {}
+}
+
+/// What a runner told: its runs going and the notices it posted and dismissed.
+private final class NewsRecord: Sendable {
+    private let state = Mutex<(running: Set<UUID>, ran: Int, posted: [HostNotice], dismissed: [String])>(
+        ([], 0, [], [])
+    )
+
+    var news: AutomationRunnerNews {
+        AutomationRunnerNews(
+            running: { run, isRunning in
+                self.state.withLock { state in
+                    if isRunning {
+                        state.running.insert(run)
+                        state.ran += 1
+                    } else {
+                        state.running.remove(run)
+                    }
+                }
+            },
+            post: { notice in self.state.withLock { $0.posted.append(notice) } },
+            dismiss: { subject in self.state.withLock { $0.dismissed.append(subject) } }
+        )
+    }
+
+    var running: Set<UUID> { state.withLock { $0.running } }
+    var ran: Int { state.withLock { $0.ran } }
+    var posted: [HostNotice] { state.withLock { $0.posted } }
+    var dismissed: [String] { state.withLock { $0.dismissed } }
+}
+
+@Suite("The host's scheduler of automations", .hangGuard)
+struct HostAutomationRunnerTests {
+    private final class Clock: Sendable {
+        private let moment: Mutex<Date>
+        init(_ start: Date) { moment = Mutex(start) }
+        var now: Date { moment.withLock { $0 } }
+        func move(by interval: TimeInterval) { moment.withLock { $0 += interval } }
+    }
+
+    private struct Fixture {
+        let temp: TempFolder
+        let clock: Clock
+        let agent = ScriptedAgent()
+        let record = NewsRecord()
+
+        init() throws {
+            temp = try TempFolder()
+            // On a whole hour in the future of the moments ticks are written at.
+            let hour = 3600.0
+            clock = Clock(Date(timeIntervalSince1970: (Date().timeIntervalSince1970 / hour).rounded(.up) * hour + 86400))
+        }
+
+        var parts: AutomationRunnerParts {
+            AutomationRunnerParts(
+                folder: temp.url,
+                agents: [.claude: agent],
+                connections: NoConnections(),
+                processes: InProcessHost.systemPlatform.processes,
+                loading: ClaudeLoadCommands(),
+                hashing: { SHA256Digest.Hasher() },
+                watcher: nil,
+                trash: { $0 },
+                fold: { $0.lowercased() },
+                banners: { _ in },
+                leftBehind: MachineProcesses(table: UnknownProcessTable(), probes: [:]),
+                allPIDs: { [] },
+                resolveEnvironment: { ["PATH": "/usr/bin:/bin", "HOME": "/tmp"] },
+                appIsRunning: { false },
+                program: "/usr/bin/false",
+                now: { [clock] in clock.now },
+                timeZone: TimeZone(identifier: "UTC") ?? .current,
+                log: SilentLog()
+            )
+        }
+
+        var places: AutomationPlaces { AutomationPlaces(folder: temp.url) }
+        var inbox: InboxFolder { InboxFolder(places: places) }
+
+        func runner() -> AutomationRunner {
+            AutomationRunner(parts: parts, news: record.news)
+        }
+
+        /// An automation made as the form makes it, allowed and ticked.
+        func make(_ name: String, change: (inout Automation) -> Void = { _ in }) async throws -> Automation {
+            var automation = Automation(id: UUID(), name: name, schedule: .everyHour)
+            change(&automation)
+            let store = parts.store()
+            try await store.create(automation, prompt: "Look at the logs.")
+            try await store.setEnabled(true, for: automation.id)
+            return automation
+        }
+
+        /// Ticks at a whole hour after the start, past its first firing: the first tick only remembers the moment.
+        func tickUntilFiring(_ runner: AutomationRunner) async {
+            await runner.tick()
+            clock.move(by: 3660)
+            await runner.tick()
+        }
+    }
+
+    @Test("a scheduled run with no window there leaves its digest in the Inbox and its notice in the journal")
+    func scheduledRun() async throws {
+        let fixture = try Fixture()
+        let automation = try await fixture.make("Morning logs") { $0.showInInbox = .always }
+        let runner = fixture.runner()
+        await fixture.tickUntilFiring(runner)
+        await runner.waitForRuns()
+
+        let item = try #require(fixture.inbox.all().first)
+        #expect(item.automationID == automation.id && item.body == "All done")
+        #expect(fixture.record.ran == 1 && fixture.record.running.isEmpty)
+        let notice = try #require(fixture.record.posted.last)
+        #expect(notice.kind == .automation && notice.inboxItem == item.id)
+        #expect(notice.subject == HostNotice.subject(ofInboxItem: item.id) && notice.title == "Morning logs")
+        let request = try #require(fixture.agent.requests.first)
+        #expect(request.prompt == "Look at the logs.")
+        #expect(request.tools == AutomationInboxTools.always)
+    }
+
+    @Test("a question waits for its answer, which resumes the session and dismisses the notice")
+    func questionWaits() async throws {
+        let fixture = try Fixture()
+        let automation = try await fixture.make("Deploy check")
+        let session = UUID().uuidString
+        let inbox = fixture.inbox
+        let clock = fixture.clock
+        fixture.agent.plan { request, events in
+            events.yield(.started(sessionID: session))
+            // The run's Inbox tool writes the question while the agent runs.
+            let runID = try #require(request.marks[DrakkarEnvironment.automationRun].flatMap(UUID.init(uuidString:)))
+            try inbox.write(
+                InboxItem(
+                    id: UUID(),
+                    automationID: automation.id,
+                    automationName: automation.name,
+                    runID: runID,
+                    createdAt: clock.now,
+                    title: "Deploy now?",
+                    kind: .question(options: [InboxOption(label: "Yes", outcome: "Deploy.")], answer: nil)
+                )
+            )
+            events.yield(.finished(AgentHeadlessResult(sessionID: session, isError: false, lastText: "", exitStatus: 0)))
+        }
+        let runner = fixture.runner()
+        await fixture.tickUntilFiring(runner)
+        await runner.waitForRuns()
+        let question = try #require(inbox.all().first)
+        #expect(fixture.record.posted.contains { $0.inboxItem == question.id })
+        // Nobody answered: the question waits, and nothing else starts.
+        await runner.tick()
+        #expect(fixture.agent.requests.count == 1)
+
+        try AutomationRequestFolder(places: fixture.places, log: SilentLog())
+            .submit(.answer(itemID: question.id, label: "Yes"), now: clock.now)
+        await runner.tick()
+        await runner.waitForRuns()
+        #expect(fixture.agent.requests.count == 2)
+        #expect(fixture.agent.requests.last?.resumeSessionID == session)
+        #expect(fixture.record.dismissed == [HostNotice.subject(ofInboxItem: question.id)])
+        guard case .question(_, let answer) = inbox.item(question.id)?.kind else {
+            Issue.record("the question is gone")
+            return
+        }
+        #expect(answer == "Yes")
+    }
+}

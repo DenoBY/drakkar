@@ -108,6 +108,9 @@ package struct HostNotice: Codable, Hashable, Sendable {
 
     /// The subject of an Inbox record.
     package static func subject(ofInboxItem id: UUID) -> String { "inbox:\(id.uuidString.lowercased())" }
+
+    /// The subject of an automation that waits for Allow.
+    package static func subject(ofAutomation id: UUID) -> String { "automation:\(id.uuidString.lowercased())" }
 }
 
 /// What a machine needs of the user before its agents can work; a trouble this build does not know still decodes.

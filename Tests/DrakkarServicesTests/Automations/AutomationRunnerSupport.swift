@@ -1,4 +1,6 @@
 import DrakkarCore
+import DrakkarHost
+import DrakkarHostDarwin
 import DrakkarModel
 import Foundation
 import Synchronization
@@ -26,7 +28,7 @@ final class FakeBackgroundClock: Sendable {
 }
 
 /// An agent whose every run does what the test says, and which starts no program.
-final class FakeHeadlessAgent: AgentAdapter {
+final class FakeHeadlessAgent: AgentHeadlessRunning {
     /// What one run does, given its request and a way to emit events.
     typealias Run =
         @Sendable (AgentHeadlessRequest, AsyncThrowingStream<AgentHeadlessEvent, any Error>.Continuation)
@@ -37,12 +39,6 @@ final class FakeHeadlessAgent: AgentAdapter {
         var plan: [Run] = []
         var removedSessions: [String] = []
     }
-
-    let kind = AgentKind.claude
-    let locator: any AgentLocator = LoginShellClaudeLocator(runner: FakeProcessRunner())
-    let flowDialect: any FlowDialect = ClaudeFlowDialect()
-    let timings = AgentTimings.claude
-    let hookDialect: any AgentHookDialect = ClaudeHookDialect()
 
     private let state = Mutex(State())
 
@@ -94,10 +90,6 @@ final class FakeHeadlessAgent: AgentAdapter {
         try await Task.sleep(for: .seconds(3600))
     }
 
-    func launcher(for endpoint: HookEndpoint, environment: [String: String]) throws -> any AgentLauncher {
-        throw PersistenceError.writeFailed(path: "", reason: "not used")
-    }
-
     func runHeadless(_ request: AgentHeadlessRequest) -> AsyncThrowingStream<AgentHeadlessEvent, any Error> {
         let run = state.withLock { state -> Run in
             state.requests.append(request)
@@ -131,21 +123,25 @@ final class FakeBanners: AutomationBanners {
     }
 }
 
-final class FakeSleepGuard: SleepGuard {
-    private let held = Mutex(false)
-    private let holds = Mutex(0)
+/// A hold that keeps what the engine asked of it.
+final class RecordingSleepHold: SleepHold {
+    private let state = Mutex<(isHeld: Bool, holds: Int)>((false, 0))
 
-    var isHeld: Bool { held.withLock { $0 } }
-    var holdCount: Int { holds.withLock { $0 } }
-
-    func hold() {
-        held.withLock { $0 = true }
-        holds.withLock { $0 += 1 }
+    func hold(reason: String) -> Bool {
+        state.withLock { state in
+            if !state.isHeld { state.holds += 1 }
+            state.isHeld = true
+            return true
+        }
     }
 
     func release() {
-        held.withLock { $0 = false }
+        state.withLock { $0.isHeld = false }
     }
+
+    var isHeld: Bool { state.withLock { $0.isHeld } }
+    /// How many times the hold was taken from released.
+    var holdCount: Int { state.withLock { $0.holds } }
 }
 
 /// Remembers what it was asked to stop; nothing is signalled.
@@ -229,7 +225,9 @@ final class AutomationRunnerFixture: Sendable {
     let clock: FakeBackgroundClock
     let agent = FakeHeadlessAgent()
     let banners = FakeBanners()
-    let sleepGuard = FakeSleepGuard()
+    let hold = RecordingSleepHold()
+    /// The engines of the runners, which live as long as the fixture.
+    private let engines = Mutex<[HostEngine]>([])
     let leftBehind = FakeLeftBehind()
     let keychain = FakeKeychain()
     let watcher = FakeFileWatcher()
@@ -277,33 +275,68 @@ final class AutomationRunnerFixture: Sendable {
         settingsValue.withLock { change(&$0) }
     }
 
-    func services(
+    /// What the host's scheduler works with on this Mac, as the background program fills it in.
+    func parts(
         leftBehind: (any LeftBehindProcesses)? = nil,
         allPIDs: Set<Int32> = [],
-        adapter: (any AgentAdapter)? = nil
-    ) -> AutomationRunnerServices {
-        AutomationRunnerServices(
-            folder: support,
-            catalog: catalog,
-            schedule: FileAutomationScheduleStore(folder: support),
-            adapters: AgentAdapterSet([adapter ?? agent]),
-            connections: connections,
+        agent: (any AgentHeadlessRunning)? = nil
+    ) -> AutomationRunnerParts {
+        let program = "/Applications/Drakkar.app/Contents/MacOS/Drakkar"
+        return AutomationRunnerParts(
+            folder: support.url,
+            agents: [.claude: agent ?? self.agent],
+            connections: MacAutomationConnections(folder: support, connections: connections, program: program),
             processes: SystemProcessRunner(),
-            banners: banners,
-            sleepGuard: sleepGuard,
+            loading: AgentAdapters.flowLoadCommands,
+            hashing: { SHA256Digest.Hasher() },
+            watcher: watcher,
+            trash: FileFlowStore.trash(into: temp.url),
+            fold: { FlowSlug.folded($0) },
+            banners: AutomationBackgroundProgram.banners(banners) { [self] in settingsValue.withLock { $0 } },
             leftBehind: leftBehind ?? self.leftBehind,
             allPIDs: { allPIDs },
             resolveEnvironment: { [self] in environment.withLock { $0 } },
             appIsRunning: { [self] in appRunning.withLock { $0 } },
-            settings: { [self] in settingsValue.withLock { $0 } },
+            agentPrograms: { [self] in settingsValue.withLock { $0.agentPaths } },
+            program: program,
             now: { [self] in clock.now },
-            program: "/Applications/Drakkar.app/Contents/MacOS/Drakkar",
-            timeZone: TimeZone(identifier: "UTC") ?? .current
+            timeZone: TimeZone(identifier: "UTC") ?? .current,
+            log: SilentLog()
         )
     }
 
-    func runner(leftBehind: (any LeftBehindProcesses)? = nil, allPIDs: Set<Int32> = []) -> AutomationRunner {
-        AutomationRunner(services: services(leftBehind: leftBehind, allPIDs: allPIDs))
+    /// The real runner on an engine of this Mac, which holds `hold` while a run goes on when the settings say so.
+    func runner(
+        leftBehind: (any LeftBehindProcesses)? = nil,
+        allPIDs: Set<Int32> = [],
+        agent: (any AgentHeadlessRunning)? = nil
+    ) -> AutomationRunner {
+        let engine = HostEngine(
+            identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
+            platform: DarwinPlatform(processes: SystemProcessRunner(), sleepHold: hold),
+            storage: .inMemory,
+            claude: ClaudeFolders(root: temp.url.appending(path: "claude", directoryHint: .isDirectory)),
+            agents: AgentRegistry([]),
+            keepsNotices: false,
+            keepsFlows: false,
+            keepAwake: settingsValue.withLock { $0.keepAwakeWhileWorking },
+            awakeReleaseDelay: .zero
+        )
+        engines.withLock { $0.append(engine) }
+        return AutomationRunner(
+            parts: parts(leftBehind: leftBehind, allPIDs: allPIDs, agent: agent),
+            news: engine.automationNews
+        )
+    }
+
+    /// Runs the background program as `schedule:run` does, with its lock on the data folder.
+    func backgroundProgram() async -> Int32 {
+        let runner = runner()
+        return await AutomationBackgroundProgram.run(
+            folder: support,
+            serve: { await runner.serve() },
+            terminate: { await runner.receivedTermination() }
+        )
     }
 
     /// Creates an automation through the form, so it is allowed, and ticks it.
