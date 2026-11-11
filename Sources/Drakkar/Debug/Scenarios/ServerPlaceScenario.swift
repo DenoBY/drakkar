@@ -15,7 +15,9 @@ enum ServerPlaceScenario {
         covers: ScenarioPaths(
             "Sources/Drakkar/ServerPlaces.swift",
             "Sources/DrakkarState/Machines/AppStore+PlaceStores.swift",
-            "Sources/DrakkarState/Machines/MachineCache.swift",
+            "Sources/DrakkarState/Machines/ProjectStore+MachineCache.swift",
+            "Sources/DrakkarServices/Persistence/MachineCacheStore.swift",
+            "Sources/DrakkarState/Agents/AppStore+ServerAgents.swift",
             "Sources/DrakkarState/Machines/ServerPlaceServices.swift",
             "Sources/DrakkarState/Project/ProjectStore+Places.swift",
             "Sources/DrakkarState/Project/ProjectStore+ServerTerminals.swift",
