@@ -108,17 +108,14 @@ struct HookListenerTests {
         )
         let endpoint = listener.endpoint
 
-        // A byte every 50 ms, far within any idle time, for up to ten times the request's time.
+        // A byte every 50 ms, far within any idle time, of a body that would take a minute: the hang guard fails a
+        // listener that never closes it.
         let slow = try RawConnection(port: endpoint.port)
-        slow.send(Self.head(agentID: "slow", length: 1024, token: endpoint.token))
-        let started = ContinuousClock.now
-        var closed = false
-        while !closed, ContinuousClock.now - started < .seconds(10) {
+        slow.send(Self.head(agentID: "slow", length: 1200, token: endpoint.token))
+        while !slow.isClosedByPeer {
             slow.send([0x20])
             try await Task.sleep(for: .milliseconds(50))
-            closed = slow.isClosedByPeer
         }
-        #expect(closed)
         #expect(served.withLock { $0 } == 0)
         await listener.close()
     }

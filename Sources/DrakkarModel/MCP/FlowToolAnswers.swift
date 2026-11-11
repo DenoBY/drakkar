@@ -19,8 +19,9 @@ package struct FlowToolAnswers: Sendable {
     package var awaiting: Set<FlowLineRef>
     /// The words no line id or set id may start with.
     package var reserved: [String]
-    /// The names of the projects that chose a flow, by its slug.
-    package var chosenBy: [String: [String]]
+    /// The names of the projects that chose a flow, by its slug; `nil` where they are unknown, which the answers leave
+    /// out.
+    package var chosenBy: [String: [String]]?
     /// A title lowercased and folded to Latin as far as the machine can, for the id of a new line or set
     /// (``FlowSlug/make(fromFolded:taken:fallback:reserved:)``).
     package var fold: @Sendable (String) -> String
@@ -32,7 +33,7 @@ package struct FlowToolAnswers: Sendable {
         inScratch: Bool,
         awaiting: Set<FlowLineRef>,
         reserved: [String],
-        chosenBy: [String: [String]],
+        chosenBy: [String: [String]]?,
         fold: @escaping @Sendable (String) -> String
     ) {
         self.flows = flows
@@ -54,6 +55,10 @@ package struct FlowToolAnswers: Sendable {
 
     package static let noFlows = "Drakkar has no flows to change."
 
+    /// The answer of a flow tool on a machine the Mac has not sent its flows to yet.
+    package static let noCopyYet =
+        "Drakkar's flows have not reached this server yet: the user's Mac sends them once it connects. Try again then."
+
     /// The answer of a change a machine with no Mac keeps for the Mac: nothing changed yet.
     package static let waitsForMac =
         "Not changed yet: you run on a server, and Drakkar changes flows only on the user's Mac. The change waits "
@@ -64,17 +69,21 @@ package struct FlowToolAnswers: Sendable {
     /// `flows_list`: every flow, the default and the caller's project's marked; `project` names that project.
     package func list(project: String?) -> JSONValue {
         let items: [JSONValue] = flows.map { flow in
-            [
-                "flow": .string(flow.slug),
-                "name": .string(flow.name),
-                "default": .bool(flow.slug == defaultFlow?.slug),
-                "this_project": .bool(flow.slug == projectFlow?.slug),
-                "lines": .number(Double(flow.lines.count)),
-                "sets": .array(
-                    flow.sets.map { ["set": .string($0.id), "name": .string($0.name), "enabled": .bool($0.enabled)] }
-                ),
-                "chosen_by": .array((chosenBy[flow.slug] ?? []).map(JSONValue.string)),
-            ]
+            withChoices(
+                [
+                    "flow": .string(flow.slug),
+                    "name": .string(flow.name),
+                    "default": .bool(flow.slug == defaultFlow?.slug),
+                    "this_project": .bool(flow.slug == projectFlow?.slug),
+                    "lines": .number(Double(flow.lines.count)),
+                    "sets": .array(
+                        flow.sets.map {
+                            ["set": .string($0.id), "name": .string($0.name), "enabled": .bool($0.enabled)]
+                        }
+                    ),
+                ],
+                of: flow
+            )
         }
         var list: [String: JSONValue] = ["flows": .array(items), "note": .string(Self.choiceNote)]
         if let project { list["project"] = .string(project) }
@@ -105,15 +114,22 @@ package struct FlowToolAnswers: Sendable {
                 "enabled": .bool(set.enabled),
             ]
         }
-        return [
+        let answer: JSONValue = [
             "flow": .string(flow.slug),
             "name": .string(flow.name),
             "default": .bool(flow.slug == defaultFlow?.slug),
             "this_project": .bool(flow.slug == projectFlow?.slug),
-            "chosen_by": .array((chosenBy[flow.slug] ?? []).map(JSONValue.string)),
             "sets": .array(sets),
             "lines": .array(lines),
         ]
+        return withChoices(answer, of: flow)
+    }
+
+    /// `object` with `chosen_by`, the projects that chose `flow`, where they are known.
+    private func withChoices(_ object: JSONValue, of flow: Flow) -> JSONValue {
+        guard let chosenBy, var fields = object.objectValue else { return object }
+        fields["chosen_by"] = .array((chosenBy[flow.slug] ?? []).map(JSONValue.string))
+        return .object(fields)
     }
 
     // MARK: - Checks

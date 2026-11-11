@@ -20,23 +20,30 @@ extension HostEngine {
     /// - Parameters:
     ///   - params: The pane, the tool and its arguments.
     ///   - origin: The client that asks, `nil` for the agent's own call to `/mcp`.
-    ///   - agent: The caller's agent, which a flow change names; a client asks only for tools that name none.
+    ///   - agent: The caller's agent, which a flow change names.
     /// - Returns: The answer; an unknown pane, one outside every project or a tool the engine does not answer gets an
-    ///   error the agent reads.
+    ///   error the agent reads. A client gets no flow tool: the Mac's window answers its agents' flow tools itself.
     func answerTool(_ params: AgentToolParams, origin: String? = nil, agent: AgentKind = .defaultAgent) async
         -> AgentToolAnswer
     {
-        // A retired pane's agent is stopped, its folder going: it changes nothing.
-        guard let place = places.workspace(of: params.agentID), turns[params.agentID]?.turn.isRetired != true else {
+        guard let place = toolPlace(of: params.agentID) else {
             return AgentToolAnswer(text: Self.unknownPane(params.agentID), isError: true)
         }
-        guard Self.engineToolNames.contains(params.tool) else {
+        let flowTool = FlowMCPTools.names.contains(params.tool)
+        guard Self.engineToolNames.contains(params.tool), !(flowTool && origin != nil) else {
             return AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
         }
-        if FlowMCPTools.names.contains(params.tool) {
-            return await answerFlowTool(params, at: place, agent: agent)
-        }
+        if flowTool { return await answerFlowTool(params, at: place, agent: agent) }
         return await answerBacklogTool(params, at: place, origin: origin)
+    }
+
+    /// Where the pane `agentID` works, as the engine placed it, looked up again after each await of a tool.
+    ///
+    /// `nil` for a pane the engine does not know, one outside every project, or a retired one: its agent is stopped, its
+    /// folder going, and it changes nothing.
+    func toolPlace(of agentID: String) -> AgentWorkspace? {
+        guard turns[agentID]?.turn.isRetired != true else { return nil }
+        return places.workspace(of: agentID)
     }
 
     /// The tools the agent of the pane `agentID` gets from the engine: none for a pane it does not know or one outside

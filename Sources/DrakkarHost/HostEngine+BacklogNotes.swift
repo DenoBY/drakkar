@@ -11,9 +11,16 @@ extension HostEngine {
     /// Notes in the backlog of the project of `ended` that the Delete took its workspace.
     ///
     /// The tasks worked on there go back to Todo, with the Delete's batch while its Undo is offered. A Delete that kept
-    /// the workspace, or stopped before it went, notes nothing.
+    /// the workspace, stopped before it went, or left the folder of a workspace of several repositories notes nothing,
+    /// as the window's.
     func noteInBacklog(_ ended: DeleteEnded) {
-        guard case .removed(let result, let batch) = ended.outcome, !result.failedToRemove else { return }
+        guard case .removed(let result, let batch) = ended.outcome else { return }
+        // A workspace of several repositories went only with its folder, which stays when a part did not go.
+        if let group = ended.group {
+            guard !group.folderStays else { return }
+        } else {
+            guard !result.failedToRemove else { return }
+        }
         let project = PathKey.normalized(ended.project)
         let workspace = PathKey.normalized(ended.workspace)
         let trash = deleter.trash

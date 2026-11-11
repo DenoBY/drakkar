@@ -79,6 +79,10 @@ extension HostEngine {
             return AgentToolAnswer(text: BacklogToolAnswers.ownBacklogOnly, isError: true)
         }
         var caller = await backlogToolCaller(params.agentID, at: place)
+        // Re-check after await: the pane may have been forgotten or retired meanwhile.
+        guard toolPlace(of: params.agentID) == place else {
+            return AgentToolAnswer(text: Self.unknownPane(params.agentID), isError: true)
+        }
         caller.origin = origin
         switch params.tool {
         case BacklogMCPTools.backlogList: return await listBacklog(arguments, for: caller)

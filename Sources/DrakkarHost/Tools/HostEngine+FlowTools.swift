@@ -26,8 +26,22 @@ extension HostEngine {
     {
         let root = URL(filePath: place.project, directoryHint: .isDirectory)
         let assigned = await preferences.entry(for: root).flow
-        // Read after the await: a copy the Mac sent meanwhile is the one to check by.
-        let answers = flowToolAnswers(assigned: assigned)
+        // Re-check after await: the pane may have been forgotten or retired meanwhile, and a copy the Mac sent meanwhile
+        // is the one to check by.
+        guard toolPlace(of: params.agentID) == place else {
+            return AgentToolAnswer(text: Self.unknownPane(params.agentID), isError: true)
+        }
+        guard let copy = flows.copy else { return AgentToolAnswer(text: FlowToolAnswers.noCopyYet, isError: true) }
+        return runFlowTool(params, by: Self.flowToolAnswers(copy, assigned: assigned), at: place, agent: agent)
+    }
+
+    /// Runs flow tool `params.tool` by `answers` for the agent `agent` placed in `place`.
+    private func runFlowTool(
+        _ params: AgentToolParams,
+        by answers: FlowToolAnswers,
+        at place: AgentWorkspace,
+        agent: AgentKind
+    ) -> AgentToolAnswer {
         let arguments = params.arguments
         do throws(FlowToolArgumentError) {
             let ask: FlowAsk
@@ -57,19 +71,18 @@ extension HostEngine {
         }
     }
 
-    /// What the flow tools answer and check by: the engine's copy of the Mac's flows as it is now, a project's flow
-    /// being the one it names, `assigned`.
-    private func flowToolAnswers(assigned: String?) -> FlowToolAnswers {
-        let copy = flows.copy ?? .empty
-        return FlowToolAnswers(
+    /// What the flow tools answer and check by: the engine's copy of the Mac's flows, a project's flow being the one it
+    /// names, `assigned`.
+    private static func flowToolAnswers(_ copy: FlowsCopy, assigned: String?) -> FlowToolAnswers {
+        FlowToolAnswers(
             flows: copy.flows,
             defaultFlow: copy.flow(assigned: nil),
             projectFlow: copy.flow(assigned: assigned),
             inScratch: false,
             awaiting: Set(copy.awaiting),
             reserved: FlowChecks.reservedNames,
-            // The engine knows the choices only of the projects it keeps: the Mac's list is the whole one.
-            chosenBy: [:],
+            // The engine knows the choices only of the projects it keeps: which projects chose a flow is unknown.
+            chosenBy: nil,
             // Without the transliteration of full Foundation, which a server's build lacks: the Mac's id of a title
             // in another script may differ.
             fold: { $0.lowercased() }
