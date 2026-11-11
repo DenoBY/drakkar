@@ -73,15 +73,14 @@ extension HostSuites.HostConformanceTests {
             )
             #expect(started.contains("in workspace \(name) of project"), "\(started)")
             #expect(started.contains("Its parent is the main checkout (main) on branch main"), "\(started)")
-            // It names no tool the server's agent lacks.
-            for lacking in ["automation_guide", "workspace_setup_guide"] {
-                #expect(!started.contains(lacking), "\(started)")
-            }
             let listed = try await postMCP(
                 #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
                 agent: "pane-ws",
                 to: host
             )
+            // It sends the agent to the guides of the tools it has, and names none it lacks.
+            #expect(started.contains("workspace_setup_guide") && listed.contains(#""name":"workspace_setup_guide""#))
+            #expect(started.contains("automation_guide") == listed.contains(#""name":"automation_guide""#), "\(started)")
             #expect(listed.contains(#""name":"merge_workspace""#), "\(listed)")
             #expect(listed.contains(#""name":"create_workspaces""#), "\(listed)")
 
