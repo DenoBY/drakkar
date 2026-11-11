@@ -78,6 +78,14 @@ struct ClaudeHookTranslatorTests {
                 == .turnFailed(error: "server_error", details: "500", lastMessage: nil, work: nil)
         )
         #expect(try kind("StopFailure", #""error":"rate_limit""#) == .limitReached(lastMessage: nil, work: nil))
+        let signedOut = AgentEvent.Kind.turnFailed(
+            error: "authentication_failed",
+            details: nil,
+            lastMessage: nil,
+            work: nil,
+            signedOut: true
+        )
+        #expect(try kind("StopFailure", #""error":"authentication_failed""#) == signedOut)
         #expect(try kind("Notification") == nil)
         let launched = #""tool_name":"Agent","tool_response":{"status":"async_launched","agentId":"a1"}"#
         #expect(try kind("PostToolUse", launched) == .helperLaunched(HelperLaunch(subagent: "a1", run: .background)))

@@ -28,8 +28,15 @@ package struct AgentEvent: Sendable, Hashable, Codable {
         /// The agent's turn ended; `work` is what still runs in the background, `nil` when the event does not
         /// tell.
         case turnEnded(lastMessage: String?, work: BackgroundWork?)
-        /// The agent's turn ended in an error, such as a server error.
-        case turnFailed(error: String?, details: String?, lastMessage: String?, work: BackgroundWork?)
+        /// The agent's turn ended in an error, such as a server error; `signedOut` when the agent is not signed in,
+        /// the machine's trouble rather than the agent's.
+        case turnFailed(
+            error: String?,
+            details: String?,
+            lastMessage: String?,
+            work: BackgroundWork?,
+            signedOut: Bool = false
+        )
         /// The agent's turn ended at the usage limit of the user's subscription: it works on once the limit
         /// starts over.
         case limitReached(lastMessage: String?, work: BackgroundWork?)
@@ -84,7 +91,7 @@ package struct AgentEvent: Sendable, Hashable, Codable {
     /// The background work the event lists, `nil` when it lists none.
     package var work: BackgroundWork? {
         switch kind {
-        case .turnEnded(_, let work), .turnFailed(_, _, _, let work), .limitReached(_, let work),
+        case .turnEnded(_, let work), .turnFailed(_, _, _, let work, _), .limitReached(_, let work),
             .subagentEnded(let work, _):
             work
         default: nil

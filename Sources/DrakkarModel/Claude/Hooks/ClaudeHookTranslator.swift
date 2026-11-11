@@ -168,7 +168,8 @@ package struct ClaudeHookTranslator: Sendable {
                 error: event.error,
                 details: event.errorDetails,
                 lastMessage: event.lastAssistantMessage,
-                work: main ? work(of: event) : nil
+                work: main ? work(of: event) : nil,
+                signedOut: event.error == Self.signedOutError
             )
         case .subagentStart:
             return .subagentStarted
@@ -198,6 +199,8 @@ package struct ClaudeHookTranslator: Sendable {
 
     /// The error class of a `StopFailure` at the usage limit of the user's subscription.
     private static let usageLimitError = "rate_limit"
+    /// The error class of a `StopFailure` whose agent is not signed in.
+    private static let signedOutError = "authentication_failed"
 
     /// The tools whose call runs a subagent.
     private static let subagentTools: Set<String> = ["Agent", "Task"]
