@@ -29,10 +29,15 @@ package final class MachineSheets {
 
     /// Shows Add to <machine> of `model` over `window`.
     package static func present(_ model: AddToMachineModel, over window: NSWindow) {
+        card(of: model).show(in: window)
+    }
+
+    /// The card of Add to <machine> of `model`: Cancel and Close take it down.
+    package static func card(of model: AddToMachineModel) -> MachineCard {
         let card = MachineCard(width: AddToMachineMetrics.width) { AnyView(AddToMachineView(model: model)) }
         card.onCancel = { model.cancel() }
         model.onClose = { [weak card] in card?.close() }
-        card.show(in: window)
+        return card
     }
 
     /// Shows Remove from <machine> of `model` over `window`.

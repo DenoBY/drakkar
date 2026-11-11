@@ -15,6 +15,8 @@ import os
 @MainActor
 struct ServerWiring {
     let machines: ServerMachines
+    /// Add <project> to <server>.
+    let places: PlaceSheets
     /// The folder of Drakkar's own control sockets and askpass.
     let directory: PrivateDirectory
     let askpass: AskpassServer
@@ -76,11 +78,14 @@ struct ServerWiring {
             mac: { [weak store] in
                 // git config outside a repository is the user's own, as the commits of a new clone take it.
                 let home = environment.home
+                var projects: [SetupProjectChoice] = []
+                if let store { projects = await PlaceSheets.setupChoices(of: store) }
                 return MacSide(
                     claudeVersion: await facts.claudeVersion(),
                     instructions: { try await claude.instructionFiles() },
                     settings: { try await claude.settings() },
                     origins: await store?.projectOrigins() ?? [],
+                    projects: projects,
                     commitName: (try? await git.userName(in: home)) ?? "",
                     commitEmail: (try? await git.userEmail(in: home)) ?? ""
                 )
@@ -106,7 +111,12 @@ struct ServerWiring {
         store.machines.keepServers(in: FileMachineList(folder: folder)) { [weak machines] saved, client in
             machines?.link(for: saved, client: client) ?? ServerMachines.noLink(named: saved.name)
         }
-        return ServerWiring(machines: machines, directory: directory, askpass: askpass)
+        return ServerWiring(
+            machines: machines,
+            places: PlaceSheets(app: store, machines: machines),
+            directory: directory,
+            askpass: askpass
+        )
     }
 
     /// The private folder of ssh for the data folder `folder`: one per data folder, so a scenario's launch never

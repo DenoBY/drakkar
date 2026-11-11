@@ -29,6 +29,7 @@ enum ServerConnectScenario {
             "Sources/DrakkarUI/Machines/MachineParts.swift",
             "Sources/DrakkarUI/Machines/MachineSetupModel.swift",
             "Sources/DrakkarUI/Machines/MachineSetupView.swift",
+            "Sources/DrakkarUI/Machines/MachineSheets.swift",
             "Sources/DrakkarUI/Settings/SettingsMachinesPage.swift",
             "Sources/DrakkarUI/Welcome/WelcomeSidebar.swift",
             "Sources/DrakkarUI/Welcome/WelcomeWindowController.swift",
