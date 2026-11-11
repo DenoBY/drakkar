@@ -87,8 +87,8 @@ nonisolated struct ReviewBaseLookup {
 
     /// Finds the base: an agent's copy or a child workspace takes its parent's branch.
     ///
-    /// A workspace takes the branch Merge goes into, and the repository's default branch last; your branch takes the default branch before the main checkout's. On the base itself,
-    /// its copy on `remote`.
+    /// A workspace takes the branch Merge goes into, and the repository's default branch last; your branch
+    /// takes the default branch before the main checkout's. On the base itself, its copy on `remote`.
     ///
     /// - Parameter remote: The remote the default branch and the copies come from.
     /// - Returns: The base, `nil` when the branch is its own base and has no copy on the remote.

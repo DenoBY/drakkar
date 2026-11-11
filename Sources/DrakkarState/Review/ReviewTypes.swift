@@ -777,7 +777,7 @@ package nonisolated struct TeardownOutput: Sendable, Hashable {
 /// A notice Review shows at the bottom right of the window.
 package nonisolated enum ReviewNotice: Sendable, Hashable {
     /// Push branch went through.
-    case pushed(remoteBranch: String, localBranch: String, workspace: URL)
+    case pushed(remoteBranch: String, localBranch: String)
     /// A clean merge; `stash` names the stash commit when the uncommitted changes could not come back.
     /// `target` is the branch it went into. `undo` brings back a workspace the merge deleted into the
     /// trash, as Undo of a Delete does; the merge stays. `nil` when nothing was deleted or the folders

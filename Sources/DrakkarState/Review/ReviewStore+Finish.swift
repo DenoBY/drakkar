@@ -284,11 +284,7 @@ extension ReviewStore {
                 break
             }
             try await pushBranch(newName, as: newName, in: workspace)
-            notice = .pushed(
-                remoteBranch: newName,
-                localBranch: newName,
-                workspace: workspace.path
-            )
+            notice = .pushed(remoteBranch: newName, localBranch: newName)
             if target === workspace { reload() }
             return true
         } catch {
@@ -300,7 +296,7 @@ extension ReviewStore {
     /// Pushes a workspace branch to origin under its own name and sets the upstream.
     ///
     /// A first push of a `ws-N` branch, or under a name origin already uses, does not run: its notice says
-    /// why.
+    /// why and where to rename the branch.
     package func push(_ workspace: WorkspaceModel) async {
         guard canPush(workspace), !isRunning else { return }
         if isGroup(workspace) {
@@ -326,17 +322,16 @@ extension ReviewStore {
                     ? "\(branch) has no name yet." : await branchNameProblem(remote, for: workspace)
                 if let problem {
                     isRunning = false
-                    notice = .failure(title: "Not pushed", detail: problem + " Pick a name for it.")
+                    notice = .failure(
+                        title: "Not pushed",
+                        detail: problem + " Rename the branch in the Git log, then push again."
+                    )
                     return
                 }
             }
             try await pushBranch(branch, as: remote, in: workspace)
             isRunning = false
-            notice = .pushed(
-                remoteBranch: remote,
-                localBranch: branch,
-                workspace: workspace.path
-            )
+            notice = .pushed(remoteBranch: remote, localBranch: branch)
             if target === workspace { reload() }
         } catch {
             isRunning = false

@@ -113,7 +113,7 @@ extension NoticePresenter {
         var actions: [NoticeAction] = []
         let face: NoticeFace
         switch outcome {
-        case .pushed(let remote, let local, _):
+        case .pushed(let remote, let local):
             face = NoticeFace(
                 mark: .dot(.done),
                 title: "Pushed \(remote) to origin",

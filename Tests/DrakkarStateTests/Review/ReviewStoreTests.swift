@@ -227,14 +227,7 @@ struct ReviewStoreTests {
         await review.push(workspace)
         let pushes = harness.git.state.withLock { $0.pushes }
         #expect(pushes == [PushRequest(branch: "worktree-fix", remoteBranch: "worktree-fix", setUpstream: true)])
-        #expect(
-            review.notice
-                == .pushed(
-                    remoteBranch: "worktree-fix",
-                    localBranch: "worktree-fix",
-                    workspace: workspace.path
-                )
-        )
+        #expect(review.notice == .pushed(remoteBranch: "worktree-fix", localBranch: "worktree-fix"))
     }
 
     @Test("Notes are not sent to an exited claude and stay")
@@ -278,7 +271,7 @@ struct ReviewStoreTests {
         await setup.review.push(setup.workspace)
         #expect(setup.harness.git.state.withLock { $0.pushes.isEmpty })
         #expect(setup.review.dialog == nil)
-        let refusal = "origin already has a branch worktree-fix. Pick a name for it."
+        let refusal = "origin already has a branch worktree-fix. Rename the branch in the Git log, then push again."
         #expect(setup.review.notice == .failure(title: "Not pushed", detail: refusal))
         #expect(!(await setup.review.renameAndPush(setup.workspace, type: nil, name: "worktree-fix")))
         #expect(setup.harness.git.state.withLock { $0.pushes.isEmpty })
