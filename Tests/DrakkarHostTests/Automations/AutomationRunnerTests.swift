@@ -23,7 +23,9 @@ private final class ScriptedAgent: AgentHeadlessRunning {
     static func finishing(text: String, session: String = UUID().uuidString) -> Run {
         { _, events in
             events.yield(.started(sessionID: session))
-            events.yield(.finished(AgentHeadlessResult(sessionID: session, isError: false, lastText: text, exitStatus: 0)))
+            events.yield(
+                .finished(AgentHeadlessResult(sessionID: session, isError: false, lastText: text, exitStatus: 0))
+            )
         }
     }
 
@@ -56,7 +58,8 @@ private struct NoConnections: AutomationConnectionSource {
     func servers(of automation: Automation, run: UUID) async throws(AutomationConnectionRefusal) -> [AgentMCPServer] {
         []
     }
-    func scriptSecrets(of automation: Automation) async throws(AutomationConnectionRefusal) -> AutomationScriptSecrets? {
+    func scriptSecrets(of automation: Automation) async throws(AutomationConnectionRefusal) -> AutomationScriptSecrets?
+    {
         nil
     }
     func sshNames(of automation: Automation) async -> [String] { [] }
@@ -66,9 +69,14 @@ private struct NoConnections: AutomationConnectionSource {
 
 /// What a runner told: its runs going and the notices it posted and dismissed.
 private final class NewsRecord: Sendable {
-    private let state = Mutex<(running: Set<UUID>, ran: Int, posted: [HostNotice], dismissed: [String])>(
-        ([], 0, [], [])
-    )
+    private struct Told {
+        var running: Set<UUID> = []
+        var ran = 0
+        var posted: [HostNotice] = []
+        var dismissed: [String] = []
+    }
+
+    private let state = Mutex(Told())
 
     var news: AutomationRunnerNews {
         AutomationRunnerNews(
@@ -112,13 +120,16 @@ struct HostAutomationRunnerTests {
             temp = try TempFolder()
             // On a whole hour in the future of the moments ticks are written at.
             let hour = 3600.0
-            clock = Clock(Date(timeIntervalSince1970: (Date().timeIntervalSince1970 / hour).rounded(.up) * hour + 86400))
+            clock = Clock(
+                Date(timeIntervalSince1970: (Date().timeIntervalSince1970 / hour).rounded(.up) * hour + 86400)
+            )
         }
 
         var parts: AutomationRunnerParts {
             AutomationRunnerParts(
                 folder: temp.url,
                 agents: [.claude: agent],
+                sessions: [ClaudeAgent.sessionVariables],
                 connections: NoConnections(),
                 processes: InProcessHost.systemPlatform.processes,
                 loading: ClaudeLoadCommands(),
@@ -204,7 +215,9 @@ struct HostAutomationRunnerTests {
                     kind: .question(options: [InboxOption(label: "Yes", outcome: "Deploy.")], answer: nil)
                 )
             )
-            events.yield(.finished(AgentHeadlessResult(sessionID: session, isError: false, lastText: "", exitStatus: 0)))
+            events.yield(
+                .finished(AgentHeadlessResult(sessionID: session, isError: false, lastText: "", exitStatus: 0))
+            )
         }
         let runner = fixture.runner()
         await fixture.tickUntilFiring(runner)

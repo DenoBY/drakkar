@@ -3,6 +3,7 @@ import DrakkarCore
 import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarModel
+import DrakkarRemote
 import DrakkarServices
 import Foundation
 
@@ -95,6 +96,7 @@ enum BackgroundCommands {
             agents: [
                 .claude: ClaudeHeadlessRunner(runner: processes) { await locator.locate(configuredPath: $0) }
             ],
+            sessions: AgentAdapters.sessionVariables,
             connections: MacAutomationConnections(folder: folder, connections: connections, program: program),
             processes: processes,
             loading: AgentAdapters.flowLoadCommands,
@@ -105,7 +107,10 @@ enum BackgroundCommands {
             banners: AutomationBackgroundProgram.banners(banners(folder, processes, environment), settings: settings),
             leftBehind: MachineProcesses(table: DarwinProcessTable()),
             allPIDs: { Set(DarwinProcessTable().allPIDs()) },
-            resolveEnvironment: AutomationBackgroundProgram.shellEnvironment(runner: processes, environment: environment),
+            resolveEnvironment: AutomationBackgroundProgram.shellEnvironment(
+                runner: processes,
+                environment: environment
+            ),
             appIsRunning: { InstanceLock.isHeld(folder) },
             agentPrograms: { await settings().agentPaths },
             program: program,

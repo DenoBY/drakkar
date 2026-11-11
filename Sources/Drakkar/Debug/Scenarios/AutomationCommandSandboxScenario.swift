@@ -28,8 +28,11 @@ enum AutomationCommandSandboxScenario {
             "Sources/DrakkarModel/Claude/Headless/",
             "Sources/DrakkarServices/Claude/ClaudeSettingsEnvironment+Read.swift",
             "Sources/DrakkarModel/Claude/ClaudeSettingsEnvironment.swift",
-            "Sources/DrakkarServices/AgentHeadless.swift",
-            "Sources/DrakkarServices/Automations/Background/AutomationRunSteps.swift",
+            "Sources/DrakkarHost/Claude/Headless/",
+            "Sources/DrakkarModel/Agents/AgentHeadless.swift",
+            "Sources/DrakkarHost/Automations/AutomationRunSteps.swift",
+            "Sources/DrakkarHost/Automations/AutomationScriptEnvironment.swift",
+            "Sources/DrakkarModel/Process/SessionVariables.swift",
             "Sources/Drakkar/BackgroundCommands.swift",
         ),
         summary: "An automation with bash and a project: Run now, its commands write only to data/, not to the "

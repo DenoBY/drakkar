@@ -746,7 +746,11 @@ package actor AutomationRunner {
         let agent = parts.agents[outcome.automation?.agent ?? .defaultAgent]
         let environment = outcome.environment ?? ProcessInfo.processInfo.environment
         for session in gone {
-            await agent?.removeHeadlessSession(session, ranIn: places.automation(context.slug), environment: environment)
+            await agent?.removeHeadlessSession(
+                session,
+                ranIn: places.automation(context.slug),
+                environment: environment
+            )
         }
     }
 

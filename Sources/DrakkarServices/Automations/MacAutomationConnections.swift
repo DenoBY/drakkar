@@ -103,7 +103,13 @@ package struct MacAutomationConnections: AutomationConnectionSource {
     }
 
     package func removeLeftovers(olderThan moment: Date) {
-        let cleaner = AutomationStorageCleaner(runs: AutomationRunStore(folder: folder), inbox: InboxFolder(folder: folder))
-        cleaner.removeLeftovers(in: SSHConnectionRunner.keysFolder(in: AutomationPlaces(folder: folder)), olderThan: moment)
+        let cleaner = AutomationStorageCleaner(
+            runs: AutomationRunStore(folder: folder),
+            inbox: InboxFolder(folder: folder)
+        )
+        cleaner.removeLeftovers(
+            in: SSHConnectionRunner.keysFolder(in: AutomationPlaces(folder: folder)),
+            olderThan: moment
+        )
     }
 }

@@ -229,7 +229,7 @@ struct AutomationRunSteps: Sendable {
         let result = try await runScript(
             script,
             place.context,
-            environment: AutomationScriptEnvironment.variables(from: place.environment)
+            environment: AutomationScriptEnvironment.variables(from: place.environment, sessions: parts.sessions)
                 .merging(extra) { _, new in new }
                 .merging(secrets?.variables ?? [:]) { _, secret in secret },
             hiding: secrets,
@@ -254,7 +254,8 @@ struct AutomationRunSteps: Sendable {
         let secrets = try await scriptSecrets(of: automation, step: "Run after")
         var extra = try await scriptVariables(place, sshNames: await sshNames(of: automation, secrets: secrets))
         extra[AutomationScriptEnvironment.result] = runs.resultFile(of: place.context.run).path(percentEncoded: false)
-        let variables = AutomationScriptEnvironment.variables(from: place.environment).merging(extra) { _, new in new }
+        let variables = AutomationScriptEnvironment.variables(from: place.environment, sessions: parts.sessions)
+            .merging(extra) { _, new in new }
         let result = try await runScript(
             script,
             place.context,

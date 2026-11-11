@@ -14,6 +14,8 @@ package struct AutomationRunnerParts: Sendable {
     package var folder: URL
     /// How each agent runs without a terminal.
     package var agents: [AgentKind: any AgentHeadlessRunning]
+    /// The variables each agent's session sets, which a script does not inherit.
+    package var sessions: [SessionVariables]
     /// The connections the runs reach, and their secrets.
     package var connections: any AutomationConnectionSource
     /// Runs the scripts.
@@ -50,6 +52,7 @@ package struct AutomationRunnerParts: Sendable {
     package init(
         folder: URL,
         agents: [AgentKind: any AgentHeadlessRunning],
+        sessions: [SessionVariables],
         connections: any AutomationConnectionSource,
         processes: any ProcessRunner,
         loading: any FlowLoadCommands,
@@ -71,6 +74,7 @@ package struct AutomationRunnerParts: Sendable {
     ) {
         self.folder = folder
         self.agents = agents
+        self.sessions = sessions
         self.connections = connections
         self.processes = processes
         self.loading = loading

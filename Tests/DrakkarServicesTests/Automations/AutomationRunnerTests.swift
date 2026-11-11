@@ -706,15 +706,13 @@ struct AutomationRunnerTests {
         .appending(path: "Scripts/fake-claude.sh")
         .path(percentEncoded: false)
 
-    private func realAdapter() -> ClaudeAdapter {
-        ClaudeAdapter(
-            locator: LoginShellClaudeLocator(runner: FakeProcessRunner()),
-            writeHookFiles: { _ in throw PersistenceError.writeFailed(path: "", reason: "not used") },
-            statusLineCommand: { nil },
-            runner: SystemProcessRunner(),
-            // The fake `claude` is a script, slower to start under a loaded parallel run than the real one.
-            versionTimeout: .seconds(600)
-        )
+    /// Claude without a terminal as the background program runs it, which finds `claude` as the app does.
+    private func realAgent() -> ClaudeHeadlessRunner {
+        let locator = LoginShellClaudeLocator(runner: FakeProcessRunner())
+        // The fake `claude` is a script, slower to start under a loaded parallel run than the real one.
+        return ClaudeHeadlessRunner(runner: SystemProcessRunner(), versionTimeout: .seconds(600)) {
+            await locator.locate(configuredPath: $0)
+        }
     }
 
     @Test("Through the adapter a run's tools go under Drakkar's server name, its files stay outside the folder and go")

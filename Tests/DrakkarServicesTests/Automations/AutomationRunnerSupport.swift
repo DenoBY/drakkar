@@ -285,6 +285,7 @@ final class AutomationRunnerFixture: Sendable {
         return AutomationRunnerParts(
             folder: support.url,
             agents: [.claude: agent ?? self.agent],
+            sessions: AgentAdapters.sessionVariables,
             connections: MacAutomationConnections(folder: support, connections: connections, program: program),
             processes: SystemProcessRunner(),
             loading: AgentAdapters.flowLoadCommands,
