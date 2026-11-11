@@ -1,11 +1,14 @@
-import DrakkarModel
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// Reads the output of `claude -p --output-format stream-json`, one JSON object a line.
 ///
 /// The format is not stable: an unknown line or field is skipped, as in transcripts. Only the `result` line
 /// tells how a run ended, and its `is_error` rules: a failed run can come as `subtype: success` and exit 0.
-struct ClaudeStreamParser: Sendable {
+package struct ClaudeStreamParser: Sendable {
     /// How much of what the program wrote to stderr a failure quotes.
     private static let errorQuoteLength = 500
     /// The `startup_failure_reason` of a run that needs its sandbox and can't start it.
@@ -38,7 +41,7 @@ struct ClaudeStreamParser: Sendable {
     private var ending: Ending?
 
     /// Reads the output of a run with `servers`, the connections' full names.
-    init(servers: some Sequence<String> = []) {
+    package init(servers: some Sequence<String> = []) {
         self.servers = ClaudeHeadlessCommand.serverNames(of: servers)
     }
 
@@ -49,7 +52,7 @@ struct ClaudeStreamParser: Sendable {
     ///   - line: The line.
     ///   - servers: The connections there are, by full name.
     /// - Returns: The lines; in an API error that names its code, the status and the code are the error.
-    static func readableLines(of line: Data, servers: Set<String> = []) -> [RunOutputLine] {
+    package static func readableLines(of line: Data, servers: Set<String> = []) -> [RunOutputLine] {
         guard let object = try? JSONDecoder().decode(JSONValue.self, from: line), object["type"] != nil else {
             return [RunOutputLine(line.lossyUTF8)]
         }
@@ -57,7 +60,9 @@ struct ClaudeStreamParser: Sendable {
         var parser = ClaudeStreamParser(servers: servers)
         return parser.read(line: line).flatMap { event -> [String] in
             switch event {
-            case .text(let text): text.components(separatedBy: "\n")
+            case .text(let text):
+                text.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
+                    .map { String(Substring($0)) }
             case .toolUse("Skill", let detail?): ["⏺ Loading skill \(detail)"]
             case .toolUse(let name, let detail): ["⏺ \(name)\(detail.map { "  \($0)" } ?? "")"]
             case .toolRefused(let name): ["  ⎿ \(name) refused"]
@@ -106,7 +111,7 @@ struct ClaudeStreamParser: Sendable {
 
     /// `512 tokens`, `18.4k tokens`.
     private static func tokensText(_ count: Int) -> String {
-        count < 1000 ? "\(count) tokens" : "\(String(format: "%.1f", Double(count) / 1000))k tokens"
+        count < 1000 ? "\(count) tokens" : "\((Double(count) / 1000).onePlace)k tokens"
     }
 
     /// Whether a `result` line tells a failure: no verdict counts as one, and so does a kind of end that names
@@ -120,7 +125,7 @@ struct ClaudeStreamParser: Sendable {
     ///
     /// - Parameter chunk: The bytes as they came.
     /// - Returns: What the lines it completes tell.
-    mutating func consume(_ chunk: Data) -> [AgentHeadlessEvent] {
+    package mutating func consume(_ chunk: Data) -> [AgentHeadlessEvent] {
         pending.append(chunk)
         var events: [AgentHeadlessEvent] = []
         var start = pending.startIndex
@@ -138,7 +143,7 @@ struct ClaudeStreamParser: Sendable {
     ///   - exitStatus: The program's exit code.
     ///   - errorOutput: What it wrote to stderr.
     /// - Returns: How the run ended.
-    mutating func finish(exitStatus: Int32, errorOutput: Data = Data()) -> AgentHeadlessResult {
+    package mutating func finish(exitStatus: Int32, errorOutput: Data = Data()) -> AgentHeadlessResult {
         // A program that was cut off may have left its last line without a newline.
         _ = read(line: pending)
         pending = Data()
@@ -167,12 +172,12 @@ struct ClaudeStreamParser: Sendable {
             return Self.sandboxFailure(detail: ending?.errors.first ?? errorText)
         }
         if let ending, ending.isError {
-            let text = (ending.text ?? ending.errors.first)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let text = (ending.text ?? ending.errors.first)?.trimming(.whitespacesAndNewlines) ?? ""
             if !text.isEmpty { return text }
             return "The agent reported a failure\(ending.terminalReason.map { ": \($0)." } ?? ".")"
         }
         if exitStatus != 0 {
-            let output = errorText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let output = errorText.trimming(.whitespacesAndNewlines)
             let quote = String(output.suffix(Self.errorQuoteLength))
             return "The agent ended with status \(exitStatus)\(quote.isEmpty ? "." : ": \(quote)")"
         }
@@ -184,10 +189,11 @@ struct ClaudeStreamParser: Sendable {
     /// It keeps the reason `claude` gives, not its advice to run without the sandbox.
     private static func sandboxFailure(detail: String) -> String {
         var reason = ""
-        if let start = detail.range(of: "\(sandboxUnavailableText): ") {
+        if let start = detail.firstRange(of: "\(sandboxUnavailableText): ") {
             let rest = detail[start.upperBound...].prefix { $0 != "\n" }
-            reason = String(rest.components(separatedBy: ". Set sandbox.").first ?? "")
-                .trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: ".")))
+            let advice = rest.firstRange(of: ". Set sandbox.")
+            reason = rest[..<(advice?.lowerBound ?? rest.endIndex)]
+                .trimming(ScalarSet.whitespaces.union(ScalarSet(charactersIn: ".")))
         }
         return "Claude Code can't start its sandbox, and the automation's commands run only inside it, so the agent "
             + "did not start\(reason.isEmpty ? "" : ": \(reason)"). Run /sandbox in claude to see why, or turn the "

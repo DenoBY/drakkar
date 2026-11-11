@@ -1,19 +1,8 @@
 import DrakkarModel
 import Foundation
 
-/// The files of a run without a terminal, in its `filesFolder`.
-///
-///     <filesFolder>/mcp.json                                 the MCP config, owner-only
-///     <filesFolder>/automation/.claude-plugin/plugin.json    the plugin of the skills
-///     <filesFolder>/automation/skills/<name>/...             a copy of the automation's `skills/`
-///
-/// The plugin holds a copy of `skills/` and nothing else, so that `hooks/`, `.mcp.json` or `agents/` beside it
-/// never load as parts of a plugin.
+/// The files of a run without a terminal, in its `filesFolder`, as ``ClaudeHeadlessFileContents`` lays them out.
 struct ClaudeHeadlessFiles: Sendable, Hashable {
-    /// The name of the plugin and its folder: `claude` names the skills `automation:<name>`.
-    static let pluginName = "automation"
-    private static let mcpConfigName = "mcp.json"
-
     /// The file for `--mcp-config`.
     let mcpConfig: URL
     /// The folder for `--plugin-dir`, `nil` when there are no skills.
@@ -43,18 +32,22 @@ struct ClaudeHeadlessFiles: Sendable, Hashable {
 
     private init(servers: [AgentMCPServer], automation: String, files: String) throws(AgentHeadlessRefusal) {
         let folder = URL(filePath: files, directoryHint: .isDirectory)
-        mcpConfig = folder.appending(path: Self.mcpConfigName, directoryHint: .notDirectory)
+        mcpConfig = folder.appending(path: ClaudeHeadlessFileContents.mcpConfigName, directoryHint: .notDirectory)
         do {
             try FileManager.default.createDirectory(
                 at: folder,
                 withIntermediateDirectories: true,
                 attributes: [.posixPermissions: 0o700]
             )
-            try JSONFile.write(try Self.mcpConfigJSON(for: servers), to: mcpConfig, permissions: 0o600)
+            try JSONFile.write(
+                try ClaudeHeadlessFileContents.mcpConfigJSON(for: servers),
+                to: mcpConfig,
+                permissions: 0o600
+            )
         } catch {
             throw AgentHeadlessRefusal(
                 cause: .filesNotWritten,
-                description: "The run's files could not be written: \(error.localizedDescription)"
+                description: "The run's files could not be written: \(Self.reason(of: error))"
             )
         }
         let skills = URL(filePath: automation, directoryHint: .isDirectory)
@@ -62,41 +55,9 @@ struct ClaudeHeadlessFiles: Sendable, Hashable {
         plugin = try Self.buildPlugin(from: skills, in: folder)
     }
 
-    /// Returns `servers` in the format `--mcp-config` reads, each named as its tools' names spell it.
-    ///
-    /// - Throws: ``MCPServerNameClash`` for two servers spelled alike, which one entry can't hold; `EncodingError`
-    ///   from `JSONEncoder`.
-    static func mcpConfigJSON(for servers: [AgentMCPServer]) throws -> Data {
-        var block: [String: JSONValue] = [:]
-        var names: [String: String] = [:]
-        for server in servers {
-            let key = ClaudeHeadlessCommand.mcpNamePart(server.name)
-            if let other = names[key] { throw MCPServerNameClash(names: [other, server.name], spelled: key) }
-            names[key] = server.name
-            block[key] = entry(of: server.transport)
-        }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        return try encoder.encode(JSONValue.object(["mcpServers": .object(block)]))
-    }
-
-    private static func entry(of transport: AgentMCPServer.Transport) -> JSONValue {
-        func strings(_ map: [String: String]) -> JSONValue { .object(map.mapValues(JSONValue.string)) }
-        switch transport {
-        case .stdio(let server):
-            return .object([
-                "type": .string("stdio"),
-                "command": .string(server.command),
-                "args": .array(server.args.map(JSONValue.string)),
-                "env": strings(server.env),
-            ])
-        case .http(let server):
-            return .object([
-                "type": .string("http"),
-                "url": .string(server.url),
-                "headers": strings(server.headers),
-            ])
-        }
+    /// Why writing failed, in words for the person.
+    private static func reason(of error: any Error) -> String {
+        (error as? MCPServerNameClash)?.description ?? error.localizedDescription
     }
 
     /// Copies `skills` into a new plugin in `folder`.
@@ -106,13 +67,13 @@ struct ClaudeHeadlessFiles: Sendable, Hashable {
         let fileManager = FileManager.default
         let listing = try? fileManager.contentsOfDirectory(atPath: skills.path(percentEncoded: false))
         guard let listing, !listing.isEmpty else { return nil }
-        let plugin = folder.appending(path: pluginName, directoryHint: .isDirectory)
+        let plugin = folder.appending(path: ClaudeHeadlessFileContents.pluginName, directoryHint: .isDirectory)
         do {
             let target = plugin.appending(path: AgentHeadlessRequest.skillsFolderName, directoryHint: .isDirectory)
             try fileManager.createDirectory(at: target, withIntermediateDirectories: true)
             try copyFolder(skills, to: target)
-            let manifest = plugin.appending(path: ".claude-plugin/plugin.json", directoryHint: .notDirectory)
-            try JSONFile.write(try manifestJSON(), to: manifest)
+            let manifest = plugin.appending(path: ClaudeHeadlessFileContents.manifestPath, directoryHint: .notDirectory)
+            try JSONFile.write(try ClaudeHeadlessFileContents.manifestJSON(), to: manifest)
         } catch let refusal as AgentHeadlessRefusal {
             throw refusal
         } catch {
@@ -144,26 +105,5 @@ struct ClaudeHeadlessFiles: Sendable, Hashable {
                 )
             }
         }
-    }
-
-    private static func manifestJSON() throws -> Data {
-        try JSONEncoder().encode(
-            JSONValue.object([
-                "name": .string(pluginName),
-                "version": .string("1.0.0"),
-                "description": .string("The skills of one automation."),
-                "author": .object(["name": .string("Drakkar")]),
-            ])
-        )
-    }
-}
-
-/// Two servers `claude` would know by one name: one entry of `--mcp-config` can't hold both.
-struct MCPServerNameClash: LocalizedError {
-    var names: [String]
-    var spelled: String
-
-    var errorDescription: String? {
-        "\(names.joined(separator: " and ")) are both \(spelled) for claude: rename one of them."
     }
 }

@@ -12,17 +12,13 @@ package enum ShellEnvironment {
     private static let log = Logger(subsystem: "dev.drakkar", category: "environment")
 
     /// Set for the resolving shell, so an rc file can skip slow or interactive parts.
-    package static let resolvingVariable = "DRAKKAR_RESOLVING_ENVIRONMENT"
+    package static let resolvingVariable = AppProcessVariables.resolving
 
-    /// Variables that describe the app's process, not the user's setup; the shell's values are dropped.
-    ///
-    /// `PWD`, `OLDPWD`, `SHLVL` and `_` are the resolving shell's own state. `TERM*` and
-    /// `COLORTERM` would claim a terminal the app does not have; libghostty sets its own for panes.
-    /// `XPC_*` and `__CF*` are launchd's and CoreFoundation's per-process values.
-    package static let appNames: Set<String> = [
-        "PWD", "OLDPWD", "SHLVL", "_", "COLORTERM", resolvingVariable,
-    ]
-    package static let appPrefixes = ["TERM", "XPC_", "__CF"]
+    /// Variables that describe the app's process, not the user's setup (``AppProcessVariables``); the shell's
+    /// values are dropped. libghostty sets its own `TERM*` for panes.
+    package static let appNames = AppProcessVariables.names
+    /// The prefixes of the rest of those variables.
+    package static let appPrefixes = AppProcessVariables.prefixes
 
     /// The variables printed between two `marker`s by `env -0`.
     ///

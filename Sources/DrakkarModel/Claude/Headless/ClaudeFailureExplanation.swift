@@ -1,17 +1,20 @@
-import DrakkarModel
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// What the `api_error` codes of `claude` mean for the person, for the codes worth more than the error's text.
-enum ClaudeFailureExplanation {
+package enum ClaudeFailureExplanation {
     /// The code of a request that the network in front of the API refused for where it came from.
-    static let networkEdgeBlocked = "network_edge_blocked"
+    package static let networkEdgeBlocked = "network_edge_blocked"
     /// The code of a request refused by the account's usage limit or spend cap.
-    static let usageLimitReached = "usage_limit_reached"
+    package static let usageLimitReached = "usage_limit_reached"
     /// The code of a request for a model that runs on usage credits the account doesn't have.
-    static let modelRequiresUsageCredits = "model_requires_usage_credits"
+    package static let modelRequiresUsageCredits = "model_requires_usage_credits"
 
     /// Returns the explanation of `code`, `nil` for one shown by the error's own text.
-    static func of(_ code: String) -> RunFailureExplanation? {
+    package static func of(_ code: String) -> RunFailureExplanation? {
         switch code {
         case networkEdgeBlocked:
             RunFailureExplanation(

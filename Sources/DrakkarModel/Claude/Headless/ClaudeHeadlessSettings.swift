@@ -1,33 +1,40 @@
-import DrakkarCore
-import DrakkarModel
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
-/// The `--settings` of a run without a terminal, which `ClaudeHeadlessRun.minimumVersion` is the first version
-/// to know whole.
+/// The `--settings` of a run without a terminal, which ``ClaudeHeadlessProgram/minimumVersion`` is the first
+/// version to know whole.
 ///
 /// Permission rules hold `claude`'s own file tools, not what a command writes: `echo > <project>/f`, or
 /// `git log --output=<path>` under the rule of `git log`, goes anywhere. So a run with commands also runs them in
 /// `claude`'s sandbox, which lets them write only in the data folder and temporary folders.
-enum ClaudeHeadlessSettings {
+package enum ClaudeHeadlessSettings {
     /// What `claude` may read from its working directory, which a command must not create mid-run either.
     private static let claudeOwnNames = ["CLAUDE.md", ".claude"]
     /// Characters a sandbox path does not keep as they are: glob characters make it a pattern that may not match
     /// itself, and quotes or line breaks go into the sandbox's profile.
-    private static let unusableCharacters = CharacterSet(charactersIn: "*?[]{}\"\\").union(.controlCharacters)
+    private static let unusableCharacters = ScalarSet(charactersIn: "*?[]{}\"\\").union(.controlCharacters)
 
     /// Returns the settings of `request` as JSON text.
     ///
     /// - Parameters:
     ///   - request: What the agent gets.
     ///   - place: The folders of `request`.
+    ///   - folderEntries: The names in `place.folder`, `nil` when it can't be read.
     /// - Returns: The text for `--settings`.
     /// - Throws: ``AgentHeadlessRefusal`` with `.unusableFolder` when commands are on and the folders can't be
     ///   named to the sandbox exactly.
-    static func text(for request: AgentHeadlessRequest, place: ClaudeHeadlessPlace) throws(AgentHeadlessRefusal)
-        -> String
-    {
+    package static func text(
+        for request: AgentHeadlessRequest,
+        place: ClaudeHeadlessPlace,
+        folderEntries: [String]?
+    ) throws(AgentHeadlessRefusal) -> String {
         var settings = Settings()
-        if request.tools.contains(where: runsCommands) { settings.sandbox = try sandbox(of: place) }
+        if request.tools.contains(where: runsCommands) {
+            settings.sandbox = try sandbox(of: place, folderEntries: folderEntries)
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         guard let data = try? encoder.encode(settings), let text = String(bytes: data, encoding: .utf8) else {
@@ -49,26 +56,23 @@ enum ClaudeHeadlessSettings {
     /// names each entry but the data folder, and the automation's own files even before they exist, which the next
     /// run would read. Another new file at the folder's root stays writable; it changes the folder's hash, so the
     /// next step waits for Allow.
-    private static func sandbox(of place: ClaudeHeadlessPlace) throws(AgentHeadlessRefusal) -> Sandbox {
-        guard (place.data as NSString).deletingLastPathComponent == place.folder else {
+    private static func sandbox(of place: ClaudeHeadlessPlace, folderEntries: [String]?) throws(AgentHeadlessRefusal)
+        -> Sandbox
+    {
+        guard PathText.parent(of: place.data) == place.folder else {
             throw refusal(
                 "The agent's commands can't be limited to its data folder: it is not right inside the folder."
             )
         }
-        let dataName = (place.data as NSString).lastPathComponent
+        let dataName = PathText.lastPart(of: place.data)
         let reserved = [Automation.fileName, Automation.promptFileName, AgentHeadlessRequest.skillsFolderName]
-        let names: [String]
-        do {
-            names = try FileManager.default.contentsOfDirectory(atPath: place.folder)
-        } catch {
-            throw refusal("The automation's folder can't be read.")
-        }
+        guard let names = folderEntries else { throw refusal("The automation's folder can't be read.") }
         var denied = Set(names + reserved + claudeOwnNames)
         denied.remove(dataName)
         var deniedPaths = denied.sorted { Array($0.utf8).lexicographicallyPrecedes(Array($1.utf8)) }
-            .map { (place.folder as NSString).appendingPathComponent($0) }
+            .map { PathText.appending($0, to: place.folder) }
         if let project = place.project { deniedPaths.append(project) }
-        for path in deniedPaths + [place.data] where path.rangeOfCharacter(from: unusableCharacters) != nil {
+        for path in deniedPaths + [place.data] where path.unicodeScalars.contains(where: unusableCharacters.contains) {
             throw refusal(
                 "The agent's commands can't be limited to its data folder: this path has one of * ? [ ] { } \" \\ "
                     + "or a line break: \(path)"

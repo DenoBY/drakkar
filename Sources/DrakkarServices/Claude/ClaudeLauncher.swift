@@ -30,7 +30,7 @@ package struct ClaudeLauncher: AgentLauncher {
     static let pluginDirOption = ClaudeCommandLine.pluginDirOption
 
     /// The option that sets the permission mode of one session.
-    static let permissionModeOption = "--permission-mode"
+    static let permissionModeOption = ClaudeCommandLine.permissionModeOption
 
     /// The option that lets tools run without asking, for one session.
     static let allowedToolsOption = "--allowedTools"
@@ -70,17 +70,6 @@ package struct ClaudeLauncher: AgentLauncher {
         secretVariables = environment.keys
             .filter { !$0.hasPrefix("DRAKKAR_") && ClaudeHeadlessEnvironment.holdsSecret($0) }
             .sorted()
-    }
-
-    /// The user's proxy exceptions with `hosts` added, without duplicates.
-    static func noProxy(adding hosts: [String], to values: [String?]) -> String {
-        var entries: [String] = []
-        let existing = values.compactMap(\.self).flatMap { $0.split(separator: ",") }
-        for entry in existing.map({ $0.trimmingCharacters(in: .whitespaces) }) + hosts
-        where !entry.isEmpty && !entries.contains(entry) {
-            entries.append(entry)
-        }
-        return entries.joined(separator: ",")
     }
 
     package func launch(
@@ -132,7 +121,7 @@ package struct ClaudeLauncher: AgentLauncher {
         var settingsVariables: [String: String] = [:]
         if case .automationSession(_, let files, _) = place.profile { settingsVariables = files.environment }
         // `claude` puts its settings' `env` over its own: a spelling there replaces the pane's.
-        let noProxy = Self.noProxy(
+        let noProxy = ClaudeCommandLine.noProxy(
             adding: Self.loopbackHosts,
             to: Self.noProxyNames.map { settingsVariables[$0] ?? paneNoProxy[$0] }
         )

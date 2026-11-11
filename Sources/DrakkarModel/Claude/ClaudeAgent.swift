@@ -5,7 +5,7 @@
 #endif
 
 /// What Claude Code's adapter tells general code, on the Mac and on a server's host alike: its files, where its
-/// copies go and how it locks them; the variables of its sessions are the Mac's (`DrakkarServices`).
+/// copies go, how it locks them and the variables of its sessions.
 package enum ClaudeAgent {
     /// Claude Code's files: `CLAUDE.md`, `.claude/` and `CLAUDE.local.md`, without the per-workspace
     /// `settings.local.json` and the runtime state Claude Code keeps there.

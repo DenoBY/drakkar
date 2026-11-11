@@ -28,6 +28,14 @@ package struct ScalarSet: Sendable {
     /// ``whitespaces`` and ``newlines``.
     package static let whitespacesAndNewlines = whitespaces.union(newlines)
 
+    /// Control and format characters: Unicode categories Cc and Cf, by the Unicode version of the Swift runtime.
+    package static let controlCharacters = ScalarSet { scalar in
+        switch scalar.properties.generalCategory {
+        case .control, .format: true
+        default: false
+        }
+    }
+
     /// Letters, marks and numbers: Unicode categories L*, M* and N*, by the Unicode version of the Swift runtime.
     package static let alphanumerics = ScalarSet { scalar in
         switch scalar.properties.generalCategory {
