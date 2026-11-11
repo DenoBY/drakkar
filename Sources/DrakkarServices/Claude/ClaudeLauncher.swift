@@ -94,25 +94,10 @@ package struct ClaudeLauncher: AgentLauncher {
     ) -> AgentLaunch {
         let directory = place.directory
         let additionalDirectories = place.additionalDirectories
-        let sessionArguments: [String]
-        let sessionID: String
-        var prompt: String?
-        switch start {
-        case .new(let id):
-            sessionID = id.uuidString.lowercased()
-            sessionArguments = ["--session-id", id.uuidString.lowercased()]
-        case .request(let id, let text):
-            sessionID = id.uuidString.lowercased()
-            sessionArguments = ["--session-id", id.uuidString.lowercased()]
-            prompt = text
-        case .resume(let id):
-            sessionID = id
-            sessionArguments = ["--resume", id]
-        case .fork(let id, let newID):
-            // Claude Code accepts --session-id next to --resume only together with --fork-session.
-            sessionID = newID.uuidString.lowercased()
-            sessionArguments = ["--resume", id, "--fork-session", "--session-id", newID.uuidString.lowercased()]
-        }
+        let session = start.session
+        let sessionArguments = ClaudeCommandLine.sessionArguments(for: session)
+        let sessionID = session.runningSession
+        let prompt = session.prompt
         // `--add-dir` takes several values: each goes before another option, never before a prompt.
         let directoryArguments = additionalDirectories.flatMap {
             [Self.addDirOption, $0.path(percentEncoded: false)]

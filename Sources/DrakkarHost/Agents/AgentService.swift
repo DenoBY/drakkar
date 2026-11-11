@@ -54,6 +54,17 @@ struct AgentService: CallService {
                 await queue(AgentTurnParams(agentID: placement.agentID, fact: launched), of: params.agent, call)
             }
             return .value(try await terminals.open(params.terminal))
+        case RPCMethod.agentRun.name:
+            let params = try call.params(AgentRunParams.self)
+            let terminal = try await (try engine.engine()).agentTerminal(for: params)
+            let placement = params.placement
+            places.place(placement)
+            let launched = AgentTurnFact.launched(
+                withPrompt: params.session.prompt != nil,
+                session: params.session.runningSession
+            )
+            await queue(AgentTurnParams(agentID: placement.agentID, fact: launched), of: params.agent, call)
+            return .value(try await terminals.open(terminal))
         case RPCMethod.agentPlace.name:
             places.place(try call.params(AgentPlacement.self))
             await queue(.placed)

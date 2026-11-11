@@ -97,6 +97,8 @@ extension AppStore {
             if let (id, _) = store.services.server { keepCache(of: id) }
             return
         }
+        // Its agents' hooks drive its panes from now on; the following asks again across the server's absences.
+        if let (id, client) = store.services.server { followServerAgents(of: id, client: client) }
         Task { [weak store] in
             // Re-check after await: the machine may have gone again, or the project closed.
             guard let store, store.isPlaceLive, !store.isClosed else { return }

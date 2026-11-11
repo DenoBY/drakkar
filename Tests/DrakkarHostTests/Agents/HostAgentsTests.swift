@@ -201,6 +201,10 @@ func agentSupport() throws {
         json["hooks"]?["Stop"]?.arrayValue?.first?["hooks"]?.arrayValue?.first?["url"] == "http://127.0.0.1:4100/hook"
     )
     #expect(json["statusLine"]?["command"]?.stringValue?.hasSuffix("/statusline'") == true)
+    // Drakkar's tools run without asking, at the host's own MCP server.
+    #expect(json.value(atPath: "permissions.allow")?.arrayValue?.contains("mcp__drakkar") == true)
+    let mcp = try JSONDecoder().decode(JSONValue.self, from: Data(contentsOf: try #require(written.mcpConfig)))
+    #expect(mcp.value(atPath: "mcpServers.drakkar.url") == "http://127.0.0.1:4100/mcp")
     let script = try String(contentsOf: root.appending(path: "statusline"), encoding: .utf8)
     #expect(script.contains(#"own='echo it'\''s mine'"#))
 }

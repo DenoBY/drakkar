@@ -98,6 +98,10 @@ package actor HostEngine {
     let turnTimings: AgentTurnTimings
     /// How long a Delete waits for the clients to retire the tabs of its folders (``HostEngine/retireWait``).
     let retireWait: Duration
+    /// The Claude Code a server's host installs for its agents, which `agent.run` launches; `nil` on this Mac.
+    let claudeSetup: ClaudeSetup?
+    /// The files the agents `agent.run` launches start with, from the daemon once its hooks listen.
+    var agentFiles: AgentLaunchFiles?
     /// Tells which background shells of an agent serve, `nil` on a machine that cannot.
     let serverProbe: (any ServerProbe)?
     /// What the agents' session registry tells of their processes, each time it changes.
@@ -185,6 +189,7 @@ package actor HostEngine {
         self.configuration = configuration
         self.turnTimings = turnTimings
         self.retireWait = retireWait
+        self.claudeSetup = claudeSetup
         serverProbe = platform.serverProbe
         let git = CLIGitClient(runner: platform.processes, trash: { try platform.trash($0) }, log: platform.log)
         let files = DiskFiles(runner: platform.processes, trash: { try platform.trash($0) })

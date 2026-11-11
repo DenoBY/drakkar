@@ -58,9 +58,17 @@ package enum ClaudeAgentSupport {
             )
         }
 
-        /// A server's: the status hooks and the status line, with the user's own `statusLine` command there.
+        /// A server's: Drakkar's tools and the status line, with the user's own `statusLine` command there; no
+        /// worktree hooks and no shim.
         package static func server(own: String?) -> Profile {
-            Profile(statusLine: .server(own: own), tools: false, worktreeHooks: false)
+            Profile(statusLine: .server(own: own), tools: true, worktreeHooks: false)
+        }
+
+        /// The permissions of the files: a server's are its own, 0600 as every file of its host; this Mac's what
+        /// the umask gives, as the app always wrote them.
+        var fileMode: mode_t? {
+            if case .server = statusLine { return 0o600 }
+            return nil
         }
     }
 
@@ -131,11 +139,10 @@ package enum ClaudeAgentSupport {
         guard profile.tools else {
             // Only the status hooks: the settings of a clean start, under the settings' own name.
             let settings = folder.appending(path: HookSettings.fileName, directoryHint: .notDirectory)
-            // A server's own: 0600, as every file of its host.
             try AgentFileFailure.write(
                 HookSettings.cleanJSON(for: address, statusLine: statusLine),
                 to: settings,
-                mode: 0o600
+                mode: profile.fileMode
             )
             return Written(settings: settings, leftOut: leftOut)
         }
@@ -143,11 +150,17 @@ package enum ClaudeAgentSupport {
             for: address,
             in: folder,
             worktreeHooks: worktreeHooks,
-            statusLine: statusLine
+            statusLine: statusLine,
+            mode: profile.fileMode
         )
         var written = Written(settings: settings, leftOut: leftOut)
         do {
-            written.cleanSettings = try HookSettings.writeClean(for: address, in: folder, statusLine: statusLine)
+            written.cleanSettings = try HookSettings.writeClean(
+                for: address,
+                in: folder,
+                statusLine: statusLine,
+                mode: profile.fileMode
+            )
         } catch {
             written.leftOut.append(error)
         }
@@ -175,7 +188,7 @@ package enum ClaudeAgentSupport {
     /// Writes a server's files into `support`.
     ///
     /// - Parameters:
-    ///   - hookURL: Where the hooks post, `http://127.0.0.1:<port>/hook`.
+    ///   - hookURL: Where the hooks post, `http://127.0.0.1:<port>/hook`; Drakkar's MCP server is its `/mcp`.
     ///   - support: The host's `support/` folder.
     ///   - user: The user's own Claude Code on the server, found as it finds itself: a `statusLine` command in its
     ///     `settings.json` is what the line runs, as Mine does on the Mac; without one it prints Drakkar's line.
@@ -185,8 +198,9 @@ package enum ClaudeAgentSupport {
         -> Written
     {
         let own = (try? StoredFile.read(user.settings)).flatMap { $0 }.flatMap(Self.statusLineCommand(in:))
-        // A server's files hold no token and no MCP server yet: its agents get the token from their environment.
-        let address = HookAddress(hookURL: hookURL, mcpURL: "", token: "")
+        // A server's files hold no token: its agents get it from their environment, which the host launches them with.
+        let mcpURL = String(hookURL.dropLast(HookRequest.Route.hook.rawValue.count)) + HookRequest.Route.mcp.rawValue
+        let address = HookAddress(hookURL: hookURL, mcpURL: mcpURL, token: "")
         return try write(for: address, profile: .server(own: own), in: support)
     }
 

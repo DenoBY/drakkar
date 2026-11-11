@@ -124,20 +124,22 @@ package enum HookSettings {
     ///   - folder: The folder of the agents' files.
     ///   - worktreeHooks: The worktree hook scripts; `nil` leaves Claude Code's own worktrees.
     ///   - statusLine: The status line proxy; `nil` leaves the user's own line.
+    ///   - mode: The file's permissions; `nil`, as the app always wrote it, gives what the umask gives: the token is
+    ///     in the agents' environment only.
     /// - Returns: The path to pass to `claude --settings`.
     /// - Throws: ``AgentFileFailure`` when the file cannot be written.
     package static func write(
         for address: HookAddress,
         in folder: URL,
         worktreeHooks: WorktreeHooks.Paths? = nil,
-        statusLine: URL? = nil
+        statusLine: URL? = nil,
+        mode: mode_t? = nil
     ) throws(AgentFileFailure) -> URL {
         let file = folder.appending(path: fileName, directoryHint: .notDirectory)
         try AgentFileFailure.write(
             json(for: address, worktreeHooks: worktreeHooks, statusLine: statusLine),
             to: file,
-            // As the app always wrote it: what the umask gives, the token being in the MCP config only.
-            mode: nil
+            mode: mode
         )
         return file
     }
@@ -148,15 +150,17 @@ package enum HookSettings {
     ///   - address: The hook server.
     ///   - folder: The folder of the agents' files.
     ///   - statusLine: The status line proxy; `nil` leaves the user's own line.
+    ///   - mode: The file's permissions; `nil` gives what the umask gives.
     /// - Returns: The path to pass to `claude --settings`.
     /// - Throws: ``AgentFileFailure`` when the file cannot be written.
     package static func writeClean(
         for address: HookAddress,
         in folder: URL,
-        statusLine: URL? = nil
+        statusLine: URL? = nil,
+        mode: mode_t? = nil
     ) throws(AgentFileFailure) -> URL {
         let file = folder.appending(path: cleanFileName, directoryHint: .notDirectory)
-        try AgentFileFailure.write(cleanJSON(for: address, statusLine: statusLine), to: file, mode: nil)
+        try AgentFileFailure.write(cleanJSON(for: address, statusLine: statusLine), to: file, mode: mode)
         return file
     }
 

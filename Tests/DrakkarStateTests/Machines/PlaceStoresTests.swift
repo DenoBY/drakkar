@@ -193,10 +193,11 @@ struct PlaceStoresTests {
         #expect(await eventually { server.terminals.closed.withLock { $0 } == [TerminalSessionID(rawValue: "s-1")] })
         #expect(await eventually { await server.attached.released == [pane.id] })
 
-        // An agent there does not start on this Mac in the server's folder: its start fails, nothing opens there.
+        // An agent there starts only as its server's host launches it (`agent.run`), never on this Mac in the server's
+        // folder: this host launches none, so its start fails and nothing opens there.
         let agentTab = place.addTab(in: place.workspaces[0].path, kind: .defaultAgent, start: .new(sessionID: UUID()))
         let agent = try #require(agentTab.orderedPanes.first)
-        #expect(agent.status == .error)
+        #expect(await eventually { agent.status == .error })
         #expect(agent.command == nil)
         #expect(server.terminals.opened.withLock { $0.count } == 1)
         await server.client.disconnect()

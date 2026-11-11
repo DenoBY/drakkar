@@ -180,6 +180,49 @@ extension RPCMethod where Params == AgentStartParams, Result == TerminalLaunch {
     package static var agentStart: Self { Self("agent.start", changesState: true) }
 }
 
+/// The params of `agent.run`: an agent the host launches itself, with its own program, the files its agents start
+/// with and their environment, in a session of its machine.
+///
+/// A server's agent needs what only its host knows (where its Claude Code is, its hook port and token, its flow
+/// plugins); the client tells the session, the folder and the pane.
+package struct AgentRunParams: Codable, Hashable, Sendable {
+    /// The agent.
+    package var agent: AgentKind
+    /// The session it starts, resumes or forks.
+    package var session: AgentSessionStart
+    /// The folder it starts in.
+    package var cwd: String
+    /// Variables of the pane's workspace, such as its ports, on top of the host's own for its agents.
+    package var environment: [String: String]
+    /// The size of the surface that shows it.
+    package var size: TerminalSize
+    /// Its pane and workspace, which the host keeps until `agent.forget`: the folders the agent reads beside `cwd`
+    /// and the project whose flows it loads come from it.
+    package var placement: AgentPlacement
+
+    package init(
+        agent: AgentKind,
+        session: AgentSessionStart,
+        cwd: String,
+        environment: [String: String],
+        size: TerminalSize,
+        placement: AgentPlacement
+    ) {
+        self.agent = agent
+        self.session = session
+        self.cwd = cwd
+        self.environment = environment
+        self.size = size
+        self.placement = placement
+    }
+}
+
+extension RPCMethod where Params == AgentRunParams, Result == TerminalLaunch {
+    /// Launches an agent with the host's own program and files in a session of its machine, which the client attaches
+    /// to; a host that launches no agents of its own answers `notOnThisMachine`.
+    package static var agentRun: Self { Self("agent.run", changesState: true) }
+}
+
 extension RPCMethod where Params == AgentPlacement, Result == Empty {
     /// Places an agent a pane may run without a start of its own, such as one typed in a shell pane whose surface
     /// runs its shell itself; a pane placed again moves to the workspace it names.

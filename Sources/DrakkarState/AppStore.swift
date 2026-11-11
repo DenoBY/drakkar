@@ -153,6 +153,10 @@ package final class AppStore {
     package let machines: MachineStore
     /// Tells this Mac's host where the agent of each pane works.
     let agentPlacements: AgentPlacements
+    /// Tells each server's host where the agents of its places' panes work, by host.
+    @ObservationIgnored var serverPlacements: [HostID: AgentPlacements] = [:]
+    /// Follows what each server's host tells of its agents, by host.
+    @ObservationIgnored var serverAgentFollowing: [HostID: Task<Void, Never>] = [:]
     /// The workspaces of several repositories this Mac's host keeps: ``workspaceGroups`` is what it last told.
     let groupRecords: HostWorkspaceGroups
 
@@ -753,7 +757,7 @@ package final class AppStore {
     }
 
     func place(ofAgent agentID: String) -> AgentPlace? {
-        for project in projects {
+        for project in projects + placeStores {
             for tab in project.tabs {
                 if let pane = tab.orderedPanes.first(where: { $0.agentID == agentID }) {
                     return AgentPlace(project: project, tab: tab, pane: pane)
@@ -767,25 +771,27 @@ package final class AppStore {
     /// report and what its waits and checks found of their turns, and the last of each agent when the host's journal
     /// lost what came between.
     private func listenForHooks() {
-        let client = machines.thisMac.client
-        let notices = client.agentNotices(of: services.thisMacId)
+        tasks.append(followAgents(of: services.thisMacId, client: machines.thisMac.client))
+    }
+
+    /// Follows what the host `host` tells of its agents, into the panes that run them.
+    func followAgents(of host: HostID, client: HostClient) -> Task<Void, Never> {
+        let notices = client.agentNotices(of: host)
         let own = client.connectionID.uuidString
-        tasks.append(
-            Task { [weak self] in
-                for await delivery in notices {
-                    switch delivery {
-                    case .notice(.event(let event)): self?.handle(event)
-                    case .notice(.usage(let agentID, let usage)): self?.noteUsage(usage, ofAgent: agentID)
-                    // What this window told, its pane has already.
-                    case .notice(.turn(let agentID, let fact, let origin)) where origin != own:
-                        self?.take(fact, ofAgent: agentID)
-                    case .notice(.turn): break
-                    case .snapshot(let records): self?.adoptAgentRecords(records)
-                    case .trouble(let trouble): Self.hookLog.error("\(trouble, privacy: .private)")
-                    }
+        return Task { [weak self] in
+            for await delivery in notices {
+                switch delivery {
+                case .notice(.event(let event)): self?.handle(event)
+                case .notice(.usage(let agentID, let usage)): self?.noteUsage(usage, ofAgent: agentID)
+                // What this window told, its pane has already.
+                case .notice(.turn(let agentID, let fact, let origin)) where origin != own:
+                    self?.take(fact, ofAgent: agentID)
+                case .notice(.turn): break
+                case .snapshot(let records): self?.adoptAgentRecords(records)
+                case .trouble(let trouble): Self.hookLog.error("\(trouble, privacy: .private)")
                 }
             }
-        )
+        }
     }
 
     private static let hookLog = Logger(subsystem: "dev.drakkar", category: "hooks")

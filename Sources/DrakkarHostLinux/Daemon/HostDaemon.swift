@@ -200,7 +200,7 @@ package actor HostDaemon: HostDaemonControl {
         } catch {
             logger.error("The hook endpoint cannot be kept: \(error)")
         }
-        writeAgentSupport()
+        if let files = writeAgentSupport() { await engine.useAgentFiles(files) }
         // The flows' plugins name the hook port too: rebuilt for it before a client meets the daemon.
         if let hooks { await engine.useFlowHookURL(hooks.endpoint.hookURL) }
         // The daemon given way to ends a moment after the handover: until then its version still runs.
@@ -248,8 +248,11 @@ package actor HostDaemon: HostDaemonControl {
 
     /// Writes the files the agents start with for the hook endpoint now: the port is this machine's, so they are in
     /// its own folder, `machines/<key>/support/`.
-    private func writeAgentSupport() {
-        guard let hooks else { return }
+    ///
+    /// - Returns: What the agents the engine launches start with; `nil` when the hooks do not listen or the settings
+    ///   file cannot be written, which is logged.
+    private func writeAgentSupport() -> AgentLaunchFiles? {
+        guard let hooks else { return nil }
         do {
             let support = try folder.machineSupportFolder()
             let written = try ClaudeAgentSupport.write(
@@ -261,8 +264,15 @@ package actor HostDaemon: HostDaemonControl {
             for failure in written.leftOut {
                 logger.error("Not written: \(failure.path): \(failure.reason)")
             }
+            return AgentLaunchFiles(
+                hookURL: hooks.endpoint.hookURL,
+                token: hooks.endpoint.token,
+                settings: written.settings,
+                mcpConfig: written.mcpConfig
+            )
         } catch {
             logger.error("The agents' settings file cannot be written: \(error)")
+            return nil
         }
     }
 
