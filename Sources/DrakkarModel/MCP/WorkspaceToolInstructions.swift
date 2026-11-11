@@ -87,6 +87,8 @@ package struct WorkspaceToolInstructions: Sendable, Hashable {
     /// True when the agent has the tools of workspace settings and of automations; without, the lines on them are left
     /// out.
     package var hasEveryTool = true
+    /// True when the agent has the automation tools; without, the line on their guide is left out.
+    package var hasAutomationTools = true
     /// True when the agent creates workspaces with Drakkar's tools; without, the line on them is left out.
     package var createsWorkspaces = true
 
@@ -169,7 +171,7 @@ package struct WorkspaceToolInstructions: Sendable, Hashable {
         }
         if hasEveryTool {
             lines.append(Self.guideLine)
-            lines.append(Self.automationGuideLine)
+            if hasAutomationTools { lines.append(Self.automationGuideLine) }
         }
         guard createsWorkspaces else { return lines.joined(separator: "\n") }
         lines.append(

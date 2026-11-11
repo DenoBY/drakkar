@@ -93,7 +93,11 @@ extension HostEngine {
     ) async -> CreationMade {
         let refuse = { (text: String) in CreationMade(answer: AgentToolAnswer(text: text, isError: true)) }
         guard let settings = flows.macSettings else { return refuse(WorkspaceCreationWords.settingsNotTold) }
-        let preferences = settings.preferences(of: project.root) ?? ProjectPreferences(root: project.root)
+        // Re-check after the call joined: the Mac may have told settings that forbid it or leave the project out.
+        if let refusal = Self.creationRefusal(by: settings, from: caller, in: project) { return refuse(refusal) }
+        guard let preferences = settings.preferences(of: project.root) else {
+            return refuse(WorkspaceCreationWords.projectSettingsNotTold(project.name))
+        }
         guard let layout = project.layout else { return refuse(Self.notLaidOutForCreation(project)) }
         if let refusal = await backlogRefusal(of: tasks, in: project) { return refuse(refusal) }
         let taken = Set(
@@ -156,11 +160,15 @@ extension HostEngine {
                 PathKey.normalized(URL(filePath: $0.workspace.folder)) == key
             }) {
                 status = "created"
+            } else if settingsRuns.running[key] != nil {
+                status = "setting_up"
             } else {
+                // Its agent may have been closed since it started.
                 switch runs.workspaces[key]?.setup?.result {
                 case .failed?, .couldNotStart?, .keptChanges?: status = "setup_failed"
                 case .cancelled?: status = "setup_stopped"
-                case .succeeded?, .notApproved?, nil: status = "setting_up"
+                case .succeeded?, .notApproved?: status = "created"
+                case nil: status = "setting_up"
                 }
             }
             object["status"] = .string(status)
@@ -491,7 +499,10 @@ extension HostEngine {
             preferences: preferences,
             variables: .marker(projects: nil)
         )
+        // Running from now on for the settings tools: no second setup starts there meanwhile.
+        settingsRuns.running[key] = RunningSetup(isFull: false, command: settings.setup ?? "")
         let ran = await maker.run(request, started: { _ in })
+        settingsRuns.running[key] = nil
         // Re-check after await: the workspace may have been deleted while its setup ran.
         guard Self.isThere(start) else { return }
         guard let ran else {

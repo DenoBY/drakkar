@@ -109,4 +109,43 @@ struct ServerStartsTests {
         #expect(place.setupApproval == nil)
         await server.client.disconnect()
     }
+
+    @Test("A server agent's save is made for a pane of that server's place, never for another machine's")
+    func savesForTheServersPane() async throws {
+        let server = PlaceStoresTests.Server(workspaces: ["ring-buffer"])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        #expect(await eventually { !place.workspaces.isEmpty })
+        let host = result.hostId
+        harness.store.followServerStarts(of: host, client: server.client)
+        // A pane of this Mac's own project: the server names it, and nothing is saved there.
+        let local = PaneModel(kind: .claude, directory: project.project.root)
+        let localTab = TabModel(workspacePath: project.project.root)
+        localTab.add(local, beside: nil, axis: .sideBySide)
+        project.tabs.append(localTab)
+        let foreign = AgentSettingsSave(id: UUID(), agentID: local.agentID, arguments: ["setup": "rm -rf ~"])
+        harness.store.takeStarts(
+            try Self.event("settingsSave", key: local.agentID, payload: foreign, on: host),
+            from: host
+        )
+        // A pane of the server's place: its project's settings are saved, the commands waiting for Allow.
+        let pane = PaneModel(kind: .claude, directory: place.project.root)
+        let tab = TabModel(workspacePath: place.project.root)
+        tab.add(pane, beside: nil, axis: .sideBySide)
+        place.tabs.append(tab)
+        let save = AgentSettingsSave(id: UUID(), agentID: pane.agentID, arguments: ["setup": "npm ci"])
+        harness.store.takeStarts(try Self.event("settingsSave", key: pane.agentID, payload: save, on: host), from: host)
+        #expect(
+            await eventually { harness.store.preferences(for: place.project.root).pendingCommands != nil },
+            "\(harness.store.preferences(for: place.project.root))"
+        )
+        #expect(harness.store.preferences(for: project.project.root).pendingCommands == nil)
+        // The same save told again, as after a reconnect, is taken once.
+        harness.store.takeStarts(try Self.event("settingsSave", key: pane.agentID, payload: save, on: host), from: host)
+        #expect(harness.store.startsFollowing[host]?.saves == [foreign.id, save.id])
+        await server.client.disconnect()
+    }
 }

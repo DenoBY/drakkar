@@ -14,13 +14,25 @@ struct EngineSettingsRuns {
     /// runs: within the MCP request's two minutes.
     var answerLimit: Duration = .seconds(100)
     /// How long `save_workspace_settings` waits for the user's Mac to save.
-    var saveLimit: Duration = .seconds(30)
-    /// The setups and full setups running, by the normalized path of their workspace: true for a full setup.
-    var running: [String: Bool] = [:]
+    var saveLimit: Duration = .seconds(100)
+    /// The setups and full setups the engine runs, by the normalized path of their workspace.
+    var running: [String: RunningSetup] = [:]
     /// The trials running, or ended with no call told the outcome yet, by the normalized root of their project.
     var trials: [String: Task<AgentToolAnswer, Never>] = [:]
     /// The saves sent to the clients, by id, until one answers.
     var saves: [UUID: SettingsSaveAsk] = [:]
+}
+
+/// A setup or full setup the engine runs in a workspace.
+struct RunningSetup: Sendable {
+    var isFull: Bool
+    /// Its command's first line, as a Delete's refusal names it.
+    var command: String
+
+    init(isFull: Bool, command: String) {
+        self.isFull = isFull
+        self.command = String(command.split(whereSeparator: \.isNewline).first ?? "")
+    }
 }
 
 /// A continuation resumed once, by whichever of its resumers comes first.
@@ -186,7 +198,7 @@ extension HostEngine {
         ]
         if let full = runs?.fullSetup { object["full_setup"] = .object(WorkspaceSettingsWords.setupRun(full)) }
         if let teardown = runs?.teardown { object["teardown"] = .object(WorkspaceSettingsWords.run(teardown)) }
-        switch settingsRuns.running[workspace.key] {
+        switch settingsRuns.running[workspace.key]?.isFull {
         case true?: object["now"] = "the full setup is running"
         case false?: object["now"] = "a setup or teardown is running"
         case nil: break
@@ -224,7 +236,8 @@ extension HostEngine {
             lastSetup: await runLog.load().workspaces[target.key]?.setup
         )
         if let refusal = setupRefusal(target, of: project.name, facts, full: full) { return refuse(refusal) }
-        let running = startSetup(full ? .fullSetup : .setup, in: target, of: project, preferences)
+        let command = (full ? facts.settings.fullSetup : facts.settings.setup) ?? ""
+        let running = startSetup(full ? .fullSetup : .setup, command, in: target, of: project, preferences)
         return await answer(await wait(for: running), of: target, full: full, in: project, preferences)
     }
 
@@ -338,8 +351,10 @@ extension HostEngine {
         let id = workspace.name
         if deletes.removing.contains(workspace.key) { return "\(id) is being deleted, so its setup does not run." }
         if childStarts.waiting[workspace.key] != nil { return WorkspaceSettingsWords.waitsForAnswer(id) }
-        if let runsFull = settingsRuns.running[workspace.key] {
-            return WorkspaceSettingsWords.alreadyRunning(id, full: runsFull)
+        if let running = settingsRuns.running[workspace.key] {
+            // A full setup waits for the setup running there to pass.
+            if full, !running.isFull { return WorkspaceSettingsWords.fullSetupRefusal(id, .setupRunning) }
+            return WorkspaceSettingsWords.alreadyRunning(id, full: running.isFull)
         }
         guard (full ? facts.settings.fullSetup : facts.settings.setup) != nil else {
             return WorkspaceSettingsWords.nothingToRun(project, full: full)
@@ -357,12 +372,13 @@ extension HostEngine {
     /// - Returns: The run, `nil` when the workspace went away or the project has no such command.
     private func startSetup(
         _ script: WorkspaceScript,
+        _ command: String,
         in workspace: ToolWorkspace,
         of project: ToolProject,
         _ preferences: ProjectPreferences
     ) -> Task<WorkspaceCommandRun?, Never> {
         let key = workspace.key
-        settingsRuns.running[key] = script == .fullSetup
+        settingsRuns.running[key] = RunningSetup(isFull: script == .fullSetup, command: command)
         let request = ScriptRequest(
             script: script,
             workspace: workspace.path,
@@ -505,7 +521,8 @@ extension HostEngine {
             return AgentToolAnswer(text: "The trial workspace \(name) was not made: \(failure)", isError: true)
         }
         let trial = ToolWorkspace(name: name, path: prepared.workspace.path, isMain: false, branch: branch)
-        let ran = await startSetup(.setup, in: trial, of: project, preferences).value
+        let command = await maker.settings(of: project.root, preferences: preferences).setup ?? ""
+        let ran = await startSetup(.setup, command, in: trial, of: project, preferences).value
         var object: [String: JSONValue] = [
             "workspace": .string(name),
             "setup": ran.map { .object(WorkspaceSettingsWords.setupRun($0)) } ?? "no run recorded",

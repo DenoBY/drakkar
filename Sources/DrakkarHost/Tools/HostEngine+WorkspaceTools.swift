@@ -242,6 +242,8 @@ extension HostEngine {
             presetExamples: deleter.agents.presetExamples,
             ports: workspace.ports
         )
+        // A host without automations does not send the agent to their guide.
+        facts.hasAutomationTools = automationParts != nil
         // The engine makes no workspace of a folder of several repositories.
         facts.createsWorkspaces = project.rootProjects == nil
         if workspace.isMain {

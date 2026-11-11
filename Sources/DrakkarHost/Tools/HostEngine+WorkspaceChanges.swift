@@ -44,12 +44,16 @@ extension HostEngine {
         -> WorkspaceDeleteRequest?
     {
         guard let layout = project.layout else { return nil }
+        var told = Self.told(name: workspace.name, preferences: await preferences.entry(for: project.root))
+        // The engine's own setups count as the window's would: the Delete refuses, naming them.
+        told.runningSetups = settingsRuns.running.mapValues(\.command)
+        told.runningFullSetups = settingsRuns.running.filter(\.value.isFull).map(\.key)
         return WorkspaceDeleteRequest(
             project: project.root,
             layout: layout,
             workspace: workspace.path,
             caller: caller,
-            told: Self.told(name: workspace.name, preferences: await preferences.entry(for: project.root))
+            told: told
         )
     }
 
