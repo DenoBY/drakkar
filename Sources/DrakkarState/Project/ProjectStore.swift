@@ -34,7 +34,7 @@ package final class ProjectStore: Identifiable {
     /// True while this store of a server's place follows its machine: its host answers and it read the place since.
     @ObservationIgnored var isPlaceLive = false
     /// Follows the server's word on the place's list of workspaces, such as one its agent made.
-    @ObservationIgnored var placeListWatch: Task<Void, Never>?
+    @ObservationIgnored var placeListWatch: [Task<Void, Never>] = []
     /// The project's own checkout: YOUR BRANCH, or YOUR FOLDER without git.
     package let main: WorkspaceModel
     /// Workspaces of the project, in the workspace root and the old in-repository folder, in creation
@@ -654,8 +654,8 @@ package final class ProjectStore: Identifiable {
         repositoryRetry = nil
         projectsCheck?.cancel()
         projectsCheck = nil
-        placeListWatch?.cancel()
-        placeListWatch = nil
+        placeListWatch.forEach { $0.cancel() }
+        placeListWatch = []
         folderWatchTasks.values.forEach { $0.cancel() }
         folderWatchTasks = [:]
         watchTask = nil

@@ -1,5 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
+import DrakkarServices
 import Foundation
 
 /// The stores of the projects' places on servers: one per place whose machine answered this run, made over that
@@ -131,17 +132,34 @@ extension AppStore {
 }
 
 extension ProjectStore {
-    /// Reads the place's workspaces again whenever its server tells that their list changed.
+    /// Reads the place's workspaces again whenever its server tells that their list changed, and answers the
+    /// server before the folders of a Delete there go.
+    ///
+    /// A client that follows the lists is asked by the server's Deletes: one that never answered would hold each of
+    /// them for the server's whole wait.
     func followPlaceList() {
         guard let (_, client) = services.server else { return }
         let changes = HostWorkspaceLists(client: client).changes()
+        let deletes = HostWorkspaceDeletes(client: client)
+        let news = deletes.news()
         let key = PathKey.normalized(project.root)
-        placeListWatch?.cancel()
-        placeListWatch = Task { [weak self] in
+        placeListWatch.forEach { $0.cancel() }
+        let lists = Task { [weak self] in
             for await changed in changes {
                 guard let self else { return }
                 if changed == nil || changed.map(PathKey.normalized) == key { self.scheduleRefresh() }
             }
         }
+        let asks = Task { [weak self] in
+            for await told in news {
+                guard case .delete(.retiring(let retiring)) = told else { continue }
+                // Re-check after await: the place may have closed meanwhile; the server waits all the same.
+                if let self, PathKey.normalized(retiring.project) == key {
+                    self.app?.retire(Set(retiring.folders.map(PathKey.normalized)), batch: retiring.batch, in: self)
+                }
+                await deletes.retired(DeleteRetiredParams(id: retiring.id, kept: nil))
+            }
+        }
+        placeListWatch = [lists, asks]
     }
 }

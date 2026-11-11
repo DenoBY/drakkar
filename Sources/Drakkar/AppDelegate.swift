@@ -2,6 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarHost
 import DrakkarHostDarwin
+import DrakkarMachineLink
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarRemote

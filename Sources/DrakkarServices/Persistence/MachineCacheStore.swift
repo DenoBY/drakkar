@@ -1,11 +1,12 @@
 import DrakkarModel
 import Foundation
+import os
 
 /// What this Mac last knew of a server, for while it does not answer: the places of its projects with their
 /// workspaces, as the sidebar listed them.
 ///
 /// Never taken for the truth: the server's own answer replaces it as soon as it answers.
-package nonisolated struct MachineCache: Codable, Sendable, Hashable {
+package struct MachineCache: Codable, Sendable, Hashable {
     package var places: [PlaceSnapshot]
 
     package init(places: [PlaceSnapshot] = []) {
@@ -14,7 +15,7 @@ package nonisolated struct MachineCache: Codable, Sendable, Hashable {
 }
 
 /// A project's place on a server as its store last read it.
-package nonisolated struct PlaceSnapshot: Codable, Sendable, Hashable {
+package struct PlaceSnapshot: Codable, Sendable, Hashable {
     /// The place's folder there.
     package var root: String
     /// The server's home folder then, which a Location starting with `~/` names there.
@@ -44,7 +45,7 @@ package nonisolated struct PlaceSnapshot: Codable, Sendable, Hashable {
 }
 
 /// A workspace of a place as its row last showed it.
-package nonisolated struct CopySnapshot: Codable, Sendable, Hashable {
+package struct CopySnapshot: Codable, Sendable, Hashable {
     package var path: String
     package var folderName: String
     package var branch: String?
@@ -61,50 +62,54 @@ package nonisolated struct CopySnapshot: Codable, Sendable, Hashable {
 }
 
 /// Where this Mac keeps what it last knew of each server.
-package nonisolated protocol MachineCacheStoring: Sendable {
+package protocol MachineCacheStoring: Sendable {
     /// Returns what was kept of the server `host`; `nil` when nothing was, or it does not read.
     func load(_ host: HostID) async -> MachineCache?
     /// Keeps `cache` for the server `host` in place of what was.
     func save(_ cache: MachineCache, for host: HostID) async
 }
 
-extension ProjectStore {
-    /// This store of a server's place as its sidebar lists it now.
-    func snapshot(home: URL) -> PlaceSnapshot {
-        PlaceSnapshot(
-            root: project.root.path(percentEncoded: false),
-            home: home.path(percentEncoded: false),
-            branch: main.branch,
-            additions: main.additions,
-            deletions: main.deletions,
-            workspaces: workspaces.map { copy in
-                CopySnapshot(
-                    path: copy.path.path(percentEncoded: false),
-                    folderName: copy.folderName,
-                    branch: copy.branch,
-                    additions: copy.additions,
-                    deletions: copy.deletions
-                )
-            }
-        )
+/// What this Mac last knew of each server, in `machines/<host id>/cache.json` of the data folder.
+package actor FileMachineCache: MachineCacheStoring {
+    private let folder: URL
+    private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
+
+    /// - Parameter folder: Drakkar's data folder.
+    package init(folder: AppSupportFolder) {
+        self.folder = folder.url.appending(path: "machines", directoryHint: .isDirectory)
     }
 
-    /// Lists what `snapshot` kept of the place, before its server answers.
-    func showCached(_ snapshot: PlaceSnapshot) {
-        main.branch = snapshot.branch
-        main.additions = snapshot.additions
-        main.deletions = snapshot.deletions
-        workspaces = snapshot.workspaces.map { copy in
-            let model = WorkspaceModel(
-                path: URL(filePath: copy.path, directoryHint: .isDirectory),
-                isMain: false,
-                branch: copy.branch,
-                folderName: copy.folderName
-            )
-            model.additions = copy.additions
-            model.deletions = copy.deletions
-            return model
+    package func load(_ host: HostID) -> MachineCache? {
+        guard let url = url(of: host), let data = try? Data(contentsOf: url) else { return nil }
+        do {
+            return try JSONDecoder().decode(MachineCache.self, from: data)
+        } catch {
+            // Only a copy: the server's answer makes a new one.
+            Self.log.error("A server's cache does not read: \(String(describing: error), privacy: .private)")
+            return nil
         }
-        repository = .git(hasCommits: true)
+    }
+
+    package func save(_ cache: MachineCache, for host: HostID) {
+        guard let url = url(of: host) else { return }
+        do {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            let data = try encoder.encode(cache)
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try data.write(to: url, options: .atomic)
+        } catch {
+            Self.log.error("A server's cache not written: \(String(describing: error), privacy: .private)")
+        }
+    }
+
+    /// The cache of `host`; `nil` for an id that is no plain folder name.
+    private func url(of host: HostID) -> URL? {
+        let name = host.rawValue
+        guard !name.isEmpty, !name.hasPrefix("."), !name.contains("/") else { return nil }
+        return folder.appending(path: name, directoryHint: .isDirectory).appending(path: "cache.json")
     }
 }

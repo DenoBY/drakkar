@@ -52,7 +52,7 @@ extension PlaceSheets {
         case .connectServer:
             machines?.perform(.connectServer)
         case .push(let branch, let from):
-            // Push of a branch on the machine that has it: its own Push window, there.
+            // Shows the machine that has the branch; its Push of that branch is not offered from here yet.
             guard let store = store(on: from, of: project) else { return }
             store.showPlace(store)
             Self.log.info("New workspace: push \(branch, privacy: .private) on \(from, privacy: .private)")
