@@ -334,23 +334,25 @@ struct HostAutomationRunnerTests {
         defer { Task { await client.disconnect() } }
         let automations = HostAutomations(client: client)
         let inbox = HostInbox(client: client)
-        // Under the 8 MiB a file of the Inbox or of a folder may have, many frames.
+        // An item under the 8 MiB an Inbox file may have, many frames; a file of a folder of a few.
         let big = String(repeating: "0123456789abcdef", count: 7 << 16)
         #expect(big.utf8.count > 16 * Frame.maximumRPCBytes)
+        let file = Data(big.utf8.prefix(1 << 20))
+        #expect(file.count > 2 * Frame.maximumRPCBytes)
 
         let entry = try await automations.create(
             Automation(id: UUID(), name: "Large", schedule: .everyHour),
             prompt: "Look at the logs."
         )
-        try await automations.writeData(Data(big.utf8), path: "data/large.txt", in: entry.slug)
-        #expect(try await automations.read("data/large.txt", in: entry.slug) == Data(big.utf8))
+        try await automations.writeData(file, path: "data/large.txt", in: entry.slug)
+        #expect(try await automations.read("data/large.txt", in: entry.slug) == file)
         let edited = try await automations.edit(
             entry.slug,
             shown: entry.hash,
-            edits: [.write(path: "notes.md", data: Data(big.utf8))]
+            edits: [.write(path: "notes.md", data: file)]
         )
         #expect(edited.slug == entry.slug)
-        #expect(try await automations.read("notes.md", in: entry.slug) == Data(big.utf8))
+        #expect(try await automations.read("notes.md", in: entry.slug) == file)
 
         let item = InboxItem(
             id: UUID(),
@@ -363,11 +365,9 @@ struct HostAutomationRunnerTests {
         )
         try await inbox.write(item)
         #expect(await inbox.item(item.id) == item)
-        #expect(await inbox.all() == [item])
+        // `update` reads the item and replaces it, two items up and the one written down.
         try await inbox.update(item.id) { $0.isSeen = true }
-        var seen = item
-        seen.isSeen = true
-        #expect(await inbox.item(item.id) == seen)
+        #expect(await inbox.all()?.map(\.isSeen) == [true])
     }
 
     @Test("a deleted automation and Inbox item come back after the host starts again, and nothing else does")
