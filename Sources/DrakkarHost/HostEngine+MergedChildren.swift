@@ -12,12 +12,18 @@ struct EngineMergedChildren {
     /// Normalized paths of the worktrees a check saw ahead of where they merge: a fast-forward merge of one is its own
     /// work.
     var seenAhead: Set<String> = []
+    /// When the engine last checked each project by itself on its layout, by normalized path: a layout comes with every
+    /// read of the list.
+    var laidOut: [String: Date] = [:]
     /// The projects whose children the engine checks soon by itself, by normalized path.
     var pending: [String: URL] = [:]
     /// The engine's own pass over `pending`, while one runs.
     var running: Task<Void, Never>?
     /// Lets one check run at a time: a second of the same child waits and finds it gone.
     let gate = TurnGate()
+
+    /// How long a project's layout does not start another check of its children.
+    static let layoutEvery: TimeInterval = 5 * 60
 
     /// The most worktrees ``seenAhead`` keeps; past it, it starts over.
     static let seenAheadLimit = 1024
@@ -137,7 +143,9 @@ extension HostEngine {
             return onlyIdleAgentsPlaced(in: keys) ? nil : Self.notIdle
         }
         if let kept = await askToRetire(retiring) { return kept }
-        // Re-check after await: a dialog may have opened about it while the clients answered.
+        // Re-check after await: a dialog may have opened about it, or an agent another client holds started there, while
+        // the clients answered.
+        if !busyStatuses(in: keys, besides: nil).isEmpty { return "An agent in it is working." }
         return dialog(at: PathKey.normalized(retiring.workspace)).map { "It is open in Review's \($0) dialog." }
     }
 
@@ -162,9 +170,11 @@ extension HostEngine {
     /// is merged, clean and on its own branch: one project's worktree removed alone would leave it without that project.
     private func checkMergedGroup(_ child: MergedChildTold, request: GroupDeleteRequest) async -> MergedChildrenAnswer {
         var answer = MergedChildrenAnswer()
-        guard !isClaimed(PathKey.normalized(child.workspace)), let delete = await groupDelete(of: request) else {
-            return answer
-        }
+        // Only an agent's workspace goes by itself (SEC-5's exception to GIT-3), as its record and each project's marker
+        // say.
+        guard !isClaimed(PathKey.normalized(child.workspace)), let delete = await groupDelete(of: request),
+            delete.group.createdBy == .agent
+        else { return answer }
         var reads: [WorkspaceDeleter.MergedRead] = []
         var ownWork = false
         var cameBack = false
@@ -174,7 +184,7 @@ extension HostEngine {
             let told = request.told.members.first { PathKey.normalized($0.project) == project }
             guard let layout = told?.layout ?? delete.layouts[project],
                 let entry = await listedEntry(member.worktree, of: member.project, layout: layout),
-                !entry.worktree.isPrunable, let branch = entry.worktree.branch
+                entry.marker?.groupID == delete.group.id, !entry.worktree.isPrunable, let branch = entry.worktree.branch
             else { return answer }
             let key = PathKey.normalized(member.worktree)
             let deleteMember = WorkspaceDeleteRequest(
@@ -250,9 +260,22 @@ extension HostEngine {
     /// Checks soon, by itself, the agents' children of `project`, once no client follows the workspaces: a client that
     /// does asks for the checks its own refreshes and agents call for.
     func scheduleMergedChildren(of project: URL) {
+        guard subscribers(of: .workspaces).isEmpty else { return }
         mergeChecks.pending[PathKey.normalized(project)] = project
         guard mergeChecks.running == nil else { return }
         mergeChecks.running = Task { await self.runPendingMergedChildren() }
+    }
+
+    /// Checks the children of `project` once it is laid out, the first time this run and then now and then
+    /// (``EngineMergedChildren/layoutEvery``): a layout comes with every read of its list.
+    func scheduleMergedChildren(laidOut project: URL, now: Date = Date()) {
+        let key = PathKey.normalized(project)
+        if let last = mergeChecks.laidOut[key], now.timeIntervalSince(last) < EngineMergedChildren.layoutEvery {
+            return
+        }
+        guard subscribers(of: .workspaces).isEmpty else { return }
+        mergeChecks.laidOut[key] = now
+        scheduleMergedChildren(of: project)
     }
 
     /// Checks the children of the agent's project in the pane `agentID` once its turn ended: it may have merged one, or
@@ -284,7 +307,10 @@ extension HostEngine {
         for entry in listed.entries where entry.marker?.createdBy == .agent && entry.kind.isWorkspace {
             guard entry.marker?.groupID == nil, let branch = entry.worktree.branch else { continue }
             let path = entry.worktree.path
-            let name = entry.kind == .workspace ? BranchName.withoutType(branch) : path.lastPathComponent
+            // The name Rename gave it, as the window shows it and its teardown's environment says it.
+            let name =
+                preferences.workspaceNames[PathKey.normalized(path)]
+                ?? (entry.kind == .workspace ? BranchName.withoutType(branch) : path.lastPathComponent)
             let told = DeleteTold(
                 name: name,
                 toolName: name,

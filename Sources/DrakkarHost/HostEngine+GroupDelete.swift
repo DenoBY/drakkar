@@ -170,6 +170,12 @@ extension HostEngine {
                 group: group.id,
                 mergedInto: mergedInto
             )
+            // A merged child with no client to ask goes only while what the engine places there is idle agents.
+            if mergedInto != nil, await self.subscribers(of: .workspaces).isEmpty,
+                await !self.onlyIdleAgentsPlaced(in: Set(folders.map(PathKey.normalized) + [folder]))
+            {
+                return Self.notIdle
+            }
             if let kept = await self.askToRetire(retiring) { return kept }
             // Re-check after await: an agent may have started there, or a dialog opened about it, while the clients
             // answered; the dialog of the user's own Delete closed as it started.

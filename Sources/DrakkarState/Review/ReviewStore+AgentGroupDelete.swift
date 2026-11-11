@@ -125,32 +125,6 @@ extension ReviewStore {
         return report
     }
 
-    /// Why an agent's Delete of a workspace of several repositories does not run.
-    struct GroupDeleteStop: Error {
-        var reason: String
-        /// True when Review's notice tells it already, with more than the reason.
-        var told = false
-    }
-
-    /// Reads what an agent's Delete of a workspace of several repositories removes, through this Mac's host, and
-    /// checks that nothing would be lost, run or asked about.
-    func checkedGroupDelete(of workspace: WorkspaceModel) async -> Result<GroupDeleteFacts, GroupDeleteStop> {
-        guard let project, let group = project.workspaceGroup(of: workspace) else {
-            return .failure(GroupDeleteStop(reason: "\(workspace.name) is not a workspace of several repositories."))
-        }
-        if let running = Self.groupCommandRefusal(of: workspace, group: group, in: project) {
-            return .failure(GroupDeleteStop(reason: running))
-        }
-        // Its notice is read as the reason it stopped: an older one must not pass for it.
-        notice = nil
-        guard let facts = await freshGroupDeleteFacts(of: workspace) else {
-            if case .failure(_, let detail)? = notice { return .failure(GroupDeleteStop(reason: detail, told: true)) }
-            return .failure(GroupDeleteStop(reason: "\(workspace.name) is gone."))
-        }
-        if let reason = await Self.keeps(facts, in: project) { return .failure(GroupDeleteStop(reason: reason)) }
-        return .success(facts)
-    }
-
     /// Leaves the caller's own workspace of several repositories, which it merged, to this Mac's host: the host checks
     /// the Delete as an agent's now and again once the turn is over, then deletes it.
     ///
@@ -199,17 +173,6 @@ extension ReviewStore {
             }
         }
         return nil
-    }
-
-    /// Why the Delete of `facts` would lose work or need the user; `nil` when it can run as is.
-    private static func keeps(_ facts: GroupDeleteFacts, in project: ProjectStore) async -> String? {
-        if let reason = facts.read.agentRefusal(facts.defaultChoice) { return reason }
-        let folders = [facts.group.folder] + facts.group.members.map(\.worktree)
-        var edits: [AgentFileEdits] = []
-        for folder in Set(folders.map(\.standardizedFileURL)) {
-            edits.append(await ProjectStore.uncarriedAgentFiles(at: folder, in: project.services.agentFiles))
-        }
-        return GroupRemovalRead.agentFilesRefusal(edits)
     }
 
     /// What the Delete of a workspace of several repositories did, read from the record that stays and Review's

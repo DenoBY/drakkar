@@ -87,8 +87,7 @@ extension ProjectStore {
     /// Checks `copy` now and carries its agent files when its branch was merged into its base or took
     /// its base in.
     ///
-    /// A removal calls it first; the removal of a merged child keeps it on what it finds
-    /// (``agentFilesKeep(_:)``).
+    /// A removal calls it first.
     ///
     /// - Returns: The conflicts left open; empty when there are none, the copy is not synced or the
     ///   check failed.
@@ -96,18 +95,6 @@ extension ProjectStore {
     func syncAgentFiles(of copy: WorkspaceModel) async -> [AgentFileConflict] {
         guard let check = await checkAgentFiles(of: copy), check != .failed else { return [] }
         return copy.agentFileConflicts
-    }
-
-    /// Returns true when removing `copy` would lose agent-file edits once its merged ones are carried: a
-    /// conflict the carry left, edits not carried or unread, or a check that failed or found its files
-    /// belong to another base, which carries nothing.
-    func agentFilesKeep(_ copy: WorkspaceModel) async -> Bool {
-        switch await checkAgentFiles(of: copy) {
-        case .failed?, .elsewhere?: return true
-        default: break
-        }
-        guard copy.agentFileConflicts.isEmpty else { return true }
-        return await uncarriedAgentFiles(of: copy).keepsCopy
     }
 
     /// Checks `copy` as ``syncAgentFiles(of:)`` does and returns what the check found; `nil` when the copy

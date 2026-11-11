@@ -256,10 +256,12 @@ extension AppStore {
     /// Answers the host before the folders of a merged child go: retires their tabs, or keeps it for what only the
     /// window knows.
     func answerMergedChild(_ retiring: DeleteRetiring, into: MergeTarget) async {
+        // A project the window has not open holds no tab of it.
+        guard let project = projectOrMember(at: retiring.project) else {
+            return await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, kept: nil))
+        }
         var kept: String? = "It is no longer listed."
-        if let project = projectOrMember(at: retiring.project),
-            let workspace = project.workspace(at: retiring.workspace)
-        {
+        if let workspace = project.workspace(at: retiring.workspace) {
             kept = project.keepsMergedChild(workspace, retiring, into: into)
             if kept == nil {
                 let key = PathKey.normalized(workspace.path)

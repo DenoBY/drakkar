@@ -457,7 +457,7 @@ struct WorkspaceService: CallService {
                 await lists.laidOut(project, as: layout)
                 let engine = try? deletes.engine()
                 engine?.sweepTrash(of: project, layout: layout)
-                await engine?.scheduleMergedChildren(of: project)
+                await engine?.scheduleMergedChildren(laidOut: project)
             } else {
                 scopes.laidOut(folder: project, as: layout)
             }

@@ -660,12 +660,6 @@ package struct DeleteFacts {
         snapshot.outcome(choice)
     }
 
-    /// Returns the agent-file edits these facts lose that `old`, the facts the dialog showed, did not,
-    /// `nil` when there are none: the user has not agreed to lose them.
-    func agentFilesChange(since old: DeleteFacts) -> String? {
-        LostAgentFiles.change(lostAgentFiles, since: old.lostAgentFiles)
-    }
-
     /// Returns `choice` agreeing to lose the workspace's own uncommitted files when the worktrees inside
     /// it lose nothing: the Merge dialog and the first Delete dialog list those files and nothing else.
     func confirmingOwnWork(_ choice: RemovalChoice) -> RemovalChoice {
