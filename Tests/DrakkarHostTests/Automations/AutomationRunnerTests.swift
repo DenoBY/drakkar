@@ -300,7 +300,10 @@ struct HostAutomationRunnerTests {
 
         let item = try #require(await inbox.all()?.first)
         #expect(item.automationID == automation.id)
-        let changes = inbox.changes()
+        // The subscription's start first: the stream keeps only the newest, so a start and changes that all came
+        // before the test looked would read as one.
+        var changes = inbox.changes().makeAsyncIterator()
+        #expect(await changes.next() != nil)
         try await inbox.update(item.id) { $0.isSeen = true }
         #expect(await inbox.item(item.id)?.isSeen == true)
         let trashed = try #require(try await inbox.trash(item.id))
@@ -308,13 +311,8 @@ struct HostAutomationRunnerTests {
         try await inbox.restore(item.id, from: trashed)
         #expect(await inbox.item(item.id)?.isSeen == true)
         await #expect(throws: AutomationStoreError.self) { try await inbox.restore(item.id, from: "/etc/passwd") }
-        // The subscription's start, then the changes of the folder.
-        var told = 0
-        for await _ in changes {
-            told += 1
-            if told == 2 { break }
-        }
-        #expect(told == 2)
+        // The changes of the folder, after the start.
+        #expect(await changes.next() != nil)
         await client.disconnect()
     }
 
@@ -433,7 +431,10 @@ struct HostAutomationRunnerTests {
         defer { Task { await client.disconnect() } }
         let automations = HostAutomations(client: client)
         let item = UUID()
-        let changes = automations.requestChanges()
+        // The subscription's start first: the stream keeps only the newest, so a start and changes that all came
+        // before the test looked would read as one.
+        var changes = automations.requestChanges().makeAsyncIterator()
+        #expect(await changes.next() != nil)
         let answer = try await automations.request(.answer(itemID: item, label: "Yes"))
         let show = try await automations.request(.showItem(item))
         // Both at the scheduler's same moment: their order is the files'.
@@ -446,12 +447,8 @@ struct HostAutomationRunnerTests {
         #expect([await first, await second].filter { $0 } == [true])
         #expect(await automations.take(show.id) == false)
         #expect(await automations.pendingRequests()?.map(\.id) == [answer.id])
-        var told = 0
-        for await _ in changes {
-            told += 1
-            if told == 2 { break }
-        }
-        #expect(told == 2)
+        // The requests' writes and takes, after the start.
+        #expect(await changes.next() != nil)
 
         let runs = AutomationRunStore(places: fixture.places, log: SilentLog())
         let run = AutomationRun(
