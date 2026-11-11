@@ -1,0 +1,204 @@
+import DrakkarModel
+import DrakkarProtocol
+import Foundation
+import Synchronization
+import Testing
+
+@testable import DrakkarHost
+
+/// What `read` comes to give within the looks of ``eventually(looks:every:_:)``, `nil` when it gives nothing.
+func eventuallyRead<Value>(_ read: () async -> Value?) async -> Value? {
+    var found: Value?
+    _ = await eventually {
+        found = await read()
+        return found != nil
+    }
+    return found
+}
+
+/// Terminals of a server that run each program in a session of their own, kept so a test sees what started.
+final class ServerSessionTerminals: HostTerminals {
+    let opened = Mutex<[TerminalOpenParams]>([])
+
+    func open(_ params: TerminalOpenParams) async throws(HostError) -> TerminalLaunch {
+        let count = opened.withLock { opened in
+            opened.append(params)
+            return opened.count
+        }
+        return .session(TerminalSessionID(rawValue: "session-\(count)"))
+    }
+
+    func attach(_ params: TerminalAttachParams, input: InboundStream) async throws(HostError) -> any TerminalFeed {
+        throw .notFound
+    }
+
+    func resize(_ params: TerminalResizeParams) async throws(HostError) {}
+    func close(_ session: TerminalSessionID) async throws(HostError) {}
+    func list() async -> [TerminalSessionInfo] { [] }
+    func signal(_ params: TerminalSignalParams) async throws(HostError) {}
+
+    func foreground(of session: TerminalSessionID) async throws(HostError) -> TerminalForeground {
+        throw .notFound
+    }
+
+    func paste(_ bytes: [UInt8], named name: String, into session: TerminalSessionID) async throws(HostError)
+        -> String
+    {
+        throw .notFound
+    }
+}
+
+/// A server with Claude Code installed and a project of one repository laid out, its main checkout's agent placed, for
+/// the tests of the tools the engine answers its agents.
+struct ToolServer {
+    let root: URL
+    let repository: URL
+    let engine: HostEngine
+    let terminals = ServerSessionTerminals()
+    let client: HostClient
+    /// What a restarted engine of the same machine is made of.
+    private let platform: RecordingPlatform
+    private let setup: ClaudeSetup
+    /// The engine's data folder, `nil` for one that keeps its state in memory.
+    let dataFolder: URL?
+
+    /// Makes the server.
+    ///
+    /// - Parameters:
+    ///   - setupFile: The project's `.drakkar/workspace/workspace.json`, committed; none without.
+    ///   - ignored: The lines of the project's `.gitignore`, committed; none without.
+    ///   - keepsState: True for an engine that keeps its state in a data folder, as a server's daemon does.
+    /// - Throws: What making its folders, its repository or its engine's layout threw.
+    init(setupFile: String? = nil, ignored: [String] = [], keepsState: Bool = false) async throws {
+        root = try LocalDisk().makeFolder(named: "drakkar-create-tool")
+        dataFolder = keepsState ? root.appending(path: "data", directoryHint: .isDirectory) : nil
+        if let dataFolder { try FileManager.default.createDirectory(at: dataFolder, withIntermediateDirectories: true) }
+        repository = root.appending(path: "shop", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: repository, withIntermediateDirectories: true)
+        try Data("shop\n".utf8).write(to: repository.appending(path: "README.md"))
+        var files = ["README.md"]
+        if !ignored.isEmpty {
+            try Data((ignored.joined(separator: "\n") + "\n").utf8).write(to: repository.appending(path: ".gitignore"))
+            files.append(".gitignore")
+        }
+        if let setupFile {
+            let folder = repository.appending(path: ".drakkar/workspace", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data(setupFile.utf8).write(to: folder.appending(path: "workspace.json"))
+            files.append(".drakkar/workspace/workspace.json")
+        }
+        for line in [["init", "-q", "-b", "main"], ["add"] + files, ["commit", "-qm", "First"]] {
+            let ran = try await runToEnd(
+                [
+                    "/usr/bin/env", "git", "-C", repository.path(percentEncoded: false), "-c", "user.name=t", "-c",
+                    "user.email=t@t",
+                ] + line
+            )
+            #expect(ran.status == 0, "\(ran.errors)")
+        }
+        let platform = RecordingPlatform(terminals: terminals)
+        self.platform = platform
+        let setup = ClaudeSetup(
+            folders: ClaudeSetupFolders(
+                root: root.appending(path: "claude", directoryHint: .isDirectory),
+                secrets: root.appending(path: "secrets", directoryHint: .isDirectory),
+                home: root.path(percentEncoded: false),
+                machine: "m1"
+            ),
+            platform: platform,
+            hostEnvironment: [:]
+        )
+        let platformName = try #require(setup.installer.platformName)
+        let program = setup.folders.root.appending(path: "versions/2.1.319/\(platformName)/claude")
+        try FileManager.default.createDirectory(
+            at: program.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        _ = FileManager.default.createFile(
+            atPath: program.path(percentEncoded: false),
+            contents: Data("#!/bin/sh\n".utf8),
+            attributes: [.posixPermissions: 0o755]
+        )
+        self.setup = setup
+        engine = Self.engine(platform: platform, setup: setup, dataFolder: dataFolder)
+        await engine.useAgentFiles(
+            AgentLaunchFiles(
+                hookURL: "http://127.0.0.1:4100/hook",
+                token: "secret-token",
+                settings: root.appending(path: "support/claude-hooks.json"),
+                mcpConfig: nil
+            )
+        )
+        client = HostClient(
+            identity: HostClient.Identity(
+                build: "test-build",
+                client: ClientInfo(kind: .mac, id: "create", name: "Create"),
+                requiresExactBuild: true
+            )
+        )
+        _ = try await client.connect(over: await engine.connectInMemory())
+        _ = try await HostWorkspaceMaker(client: client).layout(
+            for: repository,
+            root: root.appending(path: "workspaces", directoryHint: .isDirectory),
+            legacyFolder: ".worktrees",
+            isRepository: true
+        )
+        let project = repository.path(percentEncoded: false)
+        _ = try await client.call(
+            .agentPlace,
+            AgentPlacement(agentID: "main", workspace: AgentWorkspace(project: project, folder: project))
+        )
+    }
+
+    /// A new engine of the machine, as a daemon that starts again makes: with the same data folder.
+    func restartedEngine() -> HostEngine {
+        Self.engine(platform: platform, setup: setup, dataFolder: dataFolder)
+    }
+
+    private static func engine(platform: RecordingPlatform, setup: ClaudeSetup, dataFolder: URL?) -> HostEngine {
+        HostEngine(
+            identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
+            platform: platform,
+            storage: dataFolder.map { HostStorage.inFolder($0, log: platform.log) } ?? .inMemory,
+            claude: setup.folders.claudeFolders,
+            agents: AgentRegistry([ClaudeAgent.profile]),
+            claudeSetup: setup
+        )
+    }
+
+    /// Calls `create_workspaces` as the main checkout's agent does, through `/mcp`.
+    func create(_ tasks: String) async -> (text: String, isError: Bool) {
+        await call("create_workspaces", #"{"tasks":\#(tasks)}"#)
+    }
+
+    /// Calls Drakkar's tool `tool` as the agent of the pane `agentID` does, through `/mcp`.
+    func call(_ tool: String, _ arguments: String = "{}", as agentID: String = "main") async -> (
+        text: String, isError: Bool
+    ) {
+        let body =
+            #"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"\#(tool)","arguments":\#(arguments)}}"#
+        let answer = await engine.receiveHook(
+            HookRequest(route: .mcp, agent: .claude, agentID: agentID, body: Array(body.utf8))
+        )
+        let json = (try? JSONDecoder().decode(JSONValue.self, from: Data(answer.body))) ?? .null
+        let result = json["result"]
+        return (result?["content"]?.arrayValue?.first?["text"]?.stringValue ?? "", result?["isError"] == true)
+    }
+
+    /// Tells the engine the Mac's settings, as a client of the Mac does.
+    func tell(canCreate: Bool = true, preferences: ProjectPreferences? = nil) async throws {
+        _ = try await client.call(
+            .agentSettings,
+            MacAgentSettings(
+                canCreateWorkspaces: canCreate,
+                branchTypes: ["feature", "fix"],
+                projects: [preferences ?? ProjectPreferences(root: repository)]
+            )
+        )
+    }
+
+    func finish() async {
+        await client.disconnect()
+        try? FileManager.default.removeItem(at: root)
+    }
+}

@@ -96,7 +96,8 @@ struct AgentService: CallService {
         }
     }
 
-    /// Answers a call the engine answers itself: an agent's tool, the Mac's settings its agents' tools go by.
+    /// Answers a call the engine answers itself: an agent's tool, the Mac's settings its agents' tools go by, a save of
+    /// an agent's settings the Mac made.
     private func answerByEngine(_ call: HostCall) async throws -> CallReply {
         switch call.method {
         case RPCMethod.agentTool.name:
@@ -104,6 +105,9 @@ struct AgentService: CallService {
             return .value(await (try engine.engine()).answerTool(params, origin: call.origin))
         case RPCMethod.agentSettings.name:
             await (try engine.engine()).keepMacSettings(try call.params(MacAgentSettings.self))
+            return .value(Empty())
+        case RPCMethod.agentSettingsSaved.name:
+            await (try engine.engine()).settingsSaved(try call.params(AgentSettingsSaved.self), by: call.origin)
             return .value(Empty())
         default:
             throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: call.method)

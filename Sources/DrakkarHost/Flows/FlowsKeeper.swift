@@ -37,18 +37,14 @@ struct FlowsKeeper {
     /// The last settings a client told, `nil` before any.
     private(set) var macSettings: MacAgentSettings?
 
-    private let folder: URL?
-    private let log: any HostLog
-    /// A file this run must not write over: unreadable and not set aside, or from a newer Drakkar.
-    private var keptAsIs: Set<String> = []
+    private var files: StateFiles
 
     /// Reads what `folder` keeps; `nil` keeps everything in memory.
     init(folder: URL?, log: any HostLog) {
-        self.folder = folder
-        self.log = log
-        copy = read(CopyFile.self, from: Self.copyFileName)?.copy
-        proposals = read(ProposalsFile.self, from: Self.proposalsFileName)?.proposals ?? []
-        macSettings = read(SettingsFile.self, from: Self.settingsFileName)?.settings
+        files = StateFiles(folder: folder, version: Self.currentVersion, log: log)
+        copy = files.read(CopyFile.self, from: Self.copyFileName)?.copy
+        proposals = files.read(ProposalsFile.self, from: Self.proposalsFileName)?.proposals ?? []
+        macSettings = files.read(SettingsFile.self, from: Self.settingsFileName)?.settings
     }
 
     /// Keeps `settings` in place of the last ones.
@@ -57,7 +53,7 @@ struct FlowsKeeper {
     mutating func keep(_ settings: MacAgentSettings) -> Bool {
         guard settings != macSettings else { return false }
         macSettings = settings
-        write(SettingsFile(settings: settings), to: Self.settingsFileName)
+        files.write(SettingsFile(settings: settings), to: Self.settingsFileName)
         return true
     }
 
@@ -65,7 +61,7 @@ struct FlowsKeeper {
     mutating func keep(_ copy: FlowsCopy) {
         guard copy != self.copy else { return }
         self.copy = copy
-        write(CopyFile(copy: copy), to: Self.copyFileName)
+        files.write(CopyFile(copy: copy), to: Self.copyFileName)
     }
 
     /// Keeps `proposal` after the others; the oldest go when there are more than ``proposalLimit``.
@@ -91,7 +87,7 @@ struct FlowsKeeper {
     }
 
     private mutating func saveProposals() {
-        write(ProposalsFile(proposals: proposals), to: Self.proposalsFileName)
+        files.write(ProposalsFile(proposals: proposals), to: Self.proposalsFileName)
     }
 
     // MARK: - Files
@@ -109,43 +105,5 @@ struct FlowsKeeper {
     private struct SettingsFile: Codable {
         var version = FlowsKeeper.currentVersion
         var settings: MacAgentSettings
-    }
-
-    /// The contents of the file `name`, `nil` when there is none or it cannot be read.
-    private mutating func read<Content: Decodable>(_ type: Content.Type, from name: String) -> Content? {
-        guard let file = folder?.appending(path: name, directoryHint: .notDirectory) else { return nil }
-        let data: Data
-        do {
-            guard let read = try StoredFile.read(file) else { return nil }
-            data = read
-        } catch {
-            log.error("\(name) not read", detail: error.reason)
-            keptAsIs.insert(name)
-            return nil
-        }
-        // Reading a newer layout could drop what this version does not know, and the next write would erase it.
-        if let version = StoredFile.version(of: data), version > Self.currentVersion {
-            log.error("\(name) comes from a newer Drakkar (version \(version)); left as it is")
-            keptAsIs.insert(name)
-            return nil
-        }
-        guard let content = try? JSONDecoder().decode(Content.self, from: data) else {
-            log.error("\(name) is broken; set aside")
-            if !StoredFile.setAside(file) { keptAsIs.insert(name) }
-            return nil
-        }
-        return content
-    }
-
-    private func write(_ content: some Encodable, to name: String) {
-        guard let file = folder?.appending(path: name, directoryHint: .notDirectory), !keptAsIs.contains(name) else {
-            return
-        }
-        do throws(StoredFile.Failure) {
-            guard let data = try? StoredFile.encode(content) else { return log.error("\(name) not written: no JSON") }
-            try StoredFile.write(data, to: file)
-        } catch {
-            log.error("\(name) not written", detail: error.reason)
-        }
     }
 }

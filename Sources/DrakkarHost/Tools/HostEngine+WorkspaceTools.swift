@@ -58,6 +58,9 @@ struct ToolProject: Sendable {
     /// True when the root is a repository itself.
     var rootIsRepository: Bool
 
+    /// The normalized path of the root.
+    var key: String { PathKey.normalized(root) }
+
     /// The projects of a folder of several repositories, the root first when it is one; `nil` for one repository.
     var rootProjects: [WorkspaceToolInstructions.Project]? {
         guard !nested.isEmpty else { return nil }
@@ -239,8 +242,6 @@ extension HostEngine {
             presetExamples: deleter.agents.presetExamples,
             ports: workspace.ports
         )
-        // A server's agent has no tools of workspace settings or automations' guide.
-        facts.hasEveryTool = false
         // The engine makes no workspace of a folder of several repositories.
         facts.createsWorkspaces = project.rootProjects == nil
         if workspace.isMain {
@@ -250,6 +251,12 @@ extension HostEngine {
         facts.parent = Self.instructionsPlace(of: project.parent(of: workspace))
         if let group = workspace.group { facts.group = Self.instructionsGroup(group, in: project) }
         let runs = await runLog.load()
+        if workspace.group == nil, let full = await allowedFullSetup(of: project) {
+            facts.fullSetup = WorkspaceToolInstructions.FullSetup(
+                summary: full,
+                lastRun: runs.workspaces[workspace.key]?.fullSetup
+            )
+        }
         let places =
             workspace.group.map { group in group.members.map { ($0.project.lastPathComponent, $0.worktree) } }
             ?? [(project.name, workspace.path)]
@@ -260,6 +267,17 @@ extension HostEngine {
             return name
         }
         return facts.text
+    }
+
+    /// The project's full setup on one line when it runs without asking, as the Mac last told its settings; `nil`
+    /// without one, or while it waits for the user.
+    private func allowedFullSetup(of project: ToolProject) async -> String? {
+        guard let preferences = flows.macSettings?.preferences(of: project.root) else { return nil }
+        let settings = await maker.settings(of: project.root, preferences: preferences)
+        guard let full = settings.fullSetup,
+            WorkspaceSettingsWords.Commands(settings: settings, preferences: preferences).runsWithoutAsking
+        else { return nil }
+        return WorkspaceSettingsWords.summary(of: full)
     }
 
     private static func instructionsPlace(of workspace: ToolWorkspace) -> WorkspaceToolInstructions.Place {

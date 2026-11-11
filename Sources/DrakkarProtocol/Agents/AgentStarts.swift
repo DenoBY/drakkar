@@ -96,6 +96,39 @@ package struct HostSetupWait: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
+/// An agent's `save_workspace_settings` the host asks the Mac to make: the user keeps the project's settings there.
+package struct AgentSettingsSave: Codable, Hashable, Sendable {
+    /// Names the save in the answer.
+    package var id: UUID
+    /// The pane of the agent that called the tool.
+    package var agentID: String
+    /// The tool's arguments as the agent gave them.
+    package var arguments: [String: JSONValue]
+
+    package init(id: UUID, agentID: String, arguments: [String: JSONValue]) {
+        self.id = id
+        self.agentID = agentID
+        self.arguments = arguments
+    }
+}
+
+/// A client's answer to an ``AgentSettingsSave``.
+package struct AgentSettingsSaved: Codable, Hashable, Sendable {
+    package var id: UUID
+    /// The tool's answer for the agent; `nil` from a client that does not show the agent's pane.
+    package var answer: AgentToolAnswer?
+
+    package init(id: UUID, answer: AgentToolAnswer?) {
+        self.id = id
+        self.answer = answer
+    }
+}
+
+extension RPCMethod where Params == AgentSettingsSaved, Result == Empty {
+    /// Tells the host how a client made the save it asked for (``AgentStartsEventKind/settingsSave``).
+    package static var agentSettingsSaved: Self { Self("agent.settingsSaved", changesState: true) }
+}
+
 /// The kinds of the events of the `agentStarts` topic, whose state is `{"started": [HostStartedAgent], "waiting":
 /// [HostSetupWait]}`: the agents the host started that no client closed, and the setups that wait for the user.
 package enum AgentStartsEventKind {
@@ -107,6 +140,11 @@ package enum AgentStartsEventKind {
     package static let waiting = "waiting"
     /// A setup no longer waits: it was answered, or its workspace went; the key is its workspace.
     package static let settled = "settled"
+    /// An agent asks to save its project's workspace settings.
+    ///
+    /// A client of the Mac makes the save and answers with `agent.settingsSaved`; the payload is the
+    /// ``AgentSettingsSave``, the key the agent's pane. Not in the state.
+    package static let settingsSave = "settingsSave"
 }
 
 extension EventTopic {

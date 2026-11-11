@@ -453,7 +453,7 @@ extension HostEngine {
             commands: commands,
             origin: origin
         )
-        childStarts.waiting[key] = (wait, start)
+        childStarts.waiting[key] = WaitingChild(wait: wait, start: start)
         publish(.agentStarts, key: wait.workspace, kind: AgentStartsEventKind.waiting, payload: Self.json(wait))
     }
 
