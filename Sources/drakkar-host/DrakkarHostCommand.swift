@@ -495,6 +495,7 @@ private struct SchedulingDaemon: HostDaemonControl {
 
     func handOver(to build: String) async throws(HostError) {
         try await daemon.handOver(to: build)
+        // Before the answer: the next daemon looks for the runs once it has it.
         await scheduler.runner?.retire()
     }
 

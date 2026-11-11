@@ -7,10 +7,15 @@ import DrakkarModel
 #endif
 
 /// Why a run's steps were cancelled.
-enum AutomationRunStopCause: Sendable {
+package enum AutomationRunStopCause: Sendable {
+    /// The user's Stop.
     case user
+    /// The run's limit.
     case timeout
+    /// The Mac logged out or shut down.
     case shutdown
+    /// The system stopped the run's own process, as at a server's shutdown.
+    case processStopped
 }
 
 /// The end of a run: its record, what it leaves in the Inbox, and what of it goes.
@@ -60,6 +65,7 @@ struct AutomationRunEnd: Sendable {
             case .user, nil: end = .cancelled
             case .timeout: end = .failed(reason: AutomationRunSteps.timeoutReason, code: RunFailureCode.timeout)
             case .shutdown: end = .failed(reason: "The Mac logged out or shut down during this run.")
+            case .processStopped: end = .failed(reason: "The system stopped this run's process.")
             }
         }
         await stopWhatItLeft(run, end: end)

@@ -571,7 +571,7 @@ struct HostAutomationRunnerTests {
 private final class TaskProcesses: AutomationRunProcesses {
     private struct Process {
         var end: Task<Void, Never>
-        var stop: AsyncStream<Void>.Continuation
+        var stop: AsyncStream<AutomationRunStopCause>.Continuation
         var hasEnded = false
     }
 
@@ -589,7 +589,7 @@ private final class TaskProcesses: AutomationRunProcesses {
     }
 
     func start(_ run: UUID) async throws(AutomationRunStartFailure) {
-        let (stops, stop) = AsyncStream.makeStream(of: Void.self)
+        let (stops, stop) = AsyncStream.makeStream(of: AutomationRunStopCause.self)
         let supervisor = AutomationRunSupervisor(parts: parts)
         let isKilled = isKilled
         let end = Task {
@@ -609,7 +609,7 @@ private final class TaskProcesses: AutomationRunProcesses {
     }
 
     func stop(_ run: UUID) {
-        _ = processes.withLock { $0[run]?.stop.yield() }
+        _ = processes.withLock { $0[run]?.stop.yield(.user) }
     }
 
     func waitForEnd(of run: UUID) async {
@@ -753,5 +753,40 @@ extension HostAutomationRunnerTests {
         // The next scheduler finds nothing left of it.
         await fixture.runner().recover()
         #expect(fixture.inbox.all().count == 1)
+    }
+}
+
+/// Processes of runs that end, their runs settled, just as a scheduler takes them.
+private struct EndingProcesses: AutomationRunProcesses {
+    let runs: AutomationRunStore
+
+    func start(_ run: UUID) async throws(AutomationRunStartFailure) {}
+
+    func claim(_ run: UUID) async -> AutomationRunClaim? {
+        if var record = runs.find(run) {
+            record.status = .done
+            try? runs.write(record)
+        }
+        return .free
+    }
+
+    func claimAtEnd(_ run: UUID) async -> AutomationRunClaim { .free }
+
+    func stop(_ run: UUID) {}
+}
+
+extension HostAutomationRunnerTests {
+    @Test("a run whose process settles it as the next scheduler looks keeps its result")
+    func processEndsAsTheSchedulerLooks() async throws {
+        let fixture = try Fixture()
+        let automation = try await fixture.make("Night build")
+        let runs = AutomationRunStore(places: fixture.places, log: SilentLog())
+        let run = AutomationRun(id: UUID(), automationID: automation.id, status: .running, startedAt: fixture.clock.now)
+        try runs.write(run)
+        var parts = fixture.parts
+        parts.runProcesses = EndingProcesses(runs: runs)
+        await AutomationRunner(parts: parts, news: fixture.record.news).recover()
+        #expect(runs.find(run.id)?.status == .done)
+        #expect(fixture.inbox.all().isEmpty && fixture.record.posted.isEmpty)
     }
 }

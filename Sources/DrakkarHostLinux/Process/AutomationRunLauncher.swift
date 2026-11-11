@@ -30,6 +30,8 @@ package final class AutomationRunLauncher: AutomationRunProcesses {
     private let systemd: SystemdLookup
     /// The runs' processes this daemon started, its children until they end.
     private let children = Mutex<[UUID: (pid: pid_t, end: Task<Int32, Never>)]>([:])
+    /// The runs this daemon holds, settling what their processes left: their lock files name no live process.
+    private let held = Mutex<Set<UUID>>([])
 
     /// - Parameters:
     ///   - program: This binary, which the run's process is.
@@ -71,7 +73,7 @@ package final class AutomationRunLauncher: AutomationRunProcesses {
         let path = lock.path(percentEncoded: false)
         do {
             guard let descriptor = try HostFolder.tryLock(path) else { return nil }
-            return Self.claim(descriptor)
+            return claim(run, descriptor)
         } catch {
             log.error("A run's lock does not open", detail: String(describing: error))
             return .free
@@ -79,10 +81,11 @@ package final class AutomationRunLauncher: AutomationRunProcesses {
     }
 
     package func claimAtEnd(_ run: UUID) async -> AutomationRunClaim {
-        if let child = children.withLock({ $0.removeValue(forKey: run) }) {
+        if let child = children.withLock({ $0[run] }) {
             _ = await child.end.value
+            children.withLock { _ = $0.removeValue(forKey: run) }
         } else if let descriptor = await Self.waitForLock(lockPath(of: run)) {
-            return Self.claim(descriptor)
+            return claim(run, descriptor)
         }
         // Another daemon may hold it a moment, as it settles what the process could not.
         while true {
@@ -94,9 +97,11 @@ package final class AutomationRunLauncher: AutomationRunProcesses {
 
     package func stop(_ run: UUID) {
         if let pid = children.withLock({ $0[run]?.pid }) {
-            kill(pid, SIGTERM)
+            kill(pid, AutomationRunCommand.stopSignal)
             return
         }
+        // A lock this daemon holds names a process that ended.
+        guard !held.withLock({ $0.contains(run) }) else { return }
         let path = lockPath(of: run)
         guard let bytes = try? POSIX.readAll(path),
             let line = String(bytes: bytes.prefix { $0 != UInt8(ascii: "\n") }, encoding: .utf8),
@@ -107,7 +112,7 @@ package final class AutomationRunLauncher: AutomationRunProcesses {
             if let descriptor = try HostFolder.tryLock(path) {
                 POSIX.closeDescriptor(descriptor)
             } else {
-                kill(pid, SIGTERM)
+                kill(pid, AutomationRunCommand.stopSignal)
             }
         } catch {
             log.error("A run's lock does not open", detail: String(describing: error))
@@ -125,8 +130,12 @@ package final class AutomationRunLauncher: AutomationRunProcesses {
             && status.st_mode & S_IFMT == S_IFDIR
     }
 
-    private static func claim(_ descriptor: Int32) -> AutomationRunClaim {
-        AutomationRunClaim { POSIX.closeDescriptor(descriptor) }
+    private func claim(_ run: UUID, _ descriptor: Int32) -> AutomationRunClaim {
+        held.withLock { _ = $0.insert(run) }
+        return AutomationRunClaim {
+            self.held.withLock { _ = $0.remove(run) }
+            POSIX.closeDescriptor(descriptor)
+        }
     }
 
     /// Waits on a thread of its own until nothing else holds the lock at `path`, then holds it.
@@ -154,6 +163,8 @@ package final class AutomationRunLauncher: AutomationRunProcesses {
 package enum AutomationRunCommand {
     /// The subcommand's name.
     package static let name = "automation-run"
+    /// The signal of the user's Stop, which the daemon sends: a SIGTERM or SIGINT comes from the system.
+    static let stopSignal = SIGUSR1
 
     /// Runs the run to its end, holding its lock for the process's life, its pid written in it.
     ///
@@ -163,9 +174,11 @@ package enum AutomationRunCommand {
     /// - Returns: The exit status: 0 once the run is settled or no longer waits for this process, 1 when its lock
     ///   cannot be had.
     package static func run(_ run: UUID, parts: AutomationRunnerParts) async -> Int32 {
-        // The user's Stop, from the daemon; from here on, before the run starts.
-        let (stops, stop) = AsyncStream.makeStream(of: Void.self)
-        Signals.handle([SIGTERM, SIGINT]) { _ in stop.yield() }
+        // The user's Stop, from the daemon, and the system's; from here on, before the run starts.
+        let (stops, stop) = AsyncStream.makeStream(of: AutomationRunStopCause.self)
+        Signals.handle([stopSignal, SIGTERM, SIGINT]) { signal in
+            stop.yield(signal == stopSignal ? .user : .processStopped)
+        }
         signal(SIGPIPE, SIG_IGN)
         signal(SIGHUP, SIG_IGN)
         setsid()

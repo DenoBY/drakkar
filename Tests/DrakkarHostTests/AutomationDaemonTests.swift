@@ -81,7 +81,24 @@ extension HostSuites {
                 #expect(kept.status == .done, "\(machine) \(kept.reason ?? "")")
                 let secondItem = try await Self.item(of: second, on: last)
                 #expect(await Self.tells(of: secondItem, on: last), "\(machine)")
+
+                // The user's Stop reaches a run the daemon took over from another.
+                try await home.hold(true)
+                _ = try await HostAutomations(client: last).request(.runNow(automationID: automation.id))
+                let third = try await Self.running(automation, on: last, after: second)
                 await last.disconnect()
+                try await home.signal("TERM", to: try await home.processes(of: new, running: "daemon"))
+                #expect(
+                    await eventually { (try? await home.processes(of: new, running: "daemon"))?.isEmpty == true },
+                    "\(machine)"
+                )
+                let stopper = home.client()
+                _ = try await stopper.connect(over: try home.proxy(program: new))
+                _ = try await HostAutomations(client: stopper).request(.stop(runID: third.id))
+                let stopped = try await Self.ended(third, on: stopper)
+                #expect(stopped.status == .stopped && stopped.reason == "You stopped it.", "\(machine)")
+                try await home.hold(false)
+                await stopper.disconnect()
                 await home.remove()
             }
         }

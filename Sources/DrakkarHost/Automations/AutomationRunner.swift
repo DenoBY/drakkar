@@ -54,6 +54,9 @@ package actor AutomationRunner {
     private var isDraining = false
     /// The daemon gave way: the next one schedules, and follows the runs under way.
     private var isRetired = false
+    /// The ticks under way, and who waits for them to end.
+    private var ticks = 0
+    private var tickWaiters: [CheckedContinuation<Void, Never>] = []
 
     /// Creates the runner; nothing runs until asked.
     ///
@@ -144,13 +147,19 @@ package actor AutomationRunner {
 
     /// Stops scheduling for a daemon that gives way: the next one starts the runs, and follows those under way in
     /// their processes, which this copy leaves to it.
-    package func retire() {
+    ///
+    /// Returns once the tick under way ended: a run it starts has its record and its process before the next daemon
+    /// looks for them.
+    package func retire() async {
         isRetired = true
         for (id, entry) in active where entry.hasOwnProcess {
             entry.task?.cancel()
             active[id] = nil
         }
         wake.yield()
+        while ticks > 0 {
+            await withCheckedContinuation { tickWaiters.append($0) }
+        }
     }
 
     /// Waits for the runs under way, for tests and whoever owns the copy.
@@ -172,12 +181,17 @@ package actor AutomationRunner {
                 stale.append(run)
                 continue
             }
-            if let claim = await processes.claim(run.id) {
-                stale.append(run)
-                claims.append(claim)
-            } else {
+            guard let claim = await processes.claim(run.id) else {
                 await follow(run, of: processes)
+                continue
             }
+            // Its process may have settled it meanwhile, and gone.
+            guard runs.find(run.id)?.status == .running else {
+                claim.release()
+                continue
+            }
+            stale.append(run)
+            claims.append(claim)
         }
         let marks = Set(stale.map { $0.id.uuidString.lowercased() })
         if !marks.isEmpty {
@@ -214,6 +228,8 @@ package actor AutomationRunner {
 
     /// Follows a run that goes in its own process to its end.
     private func follow(_ run: AutomationRun, of processes: any AutomationRunProcesses) async {
+        // A run a retired copy's last tick started is the next daemon's to follow.
+        guard !isRetired else { return }
         // Only what it needs as it goes: its own process settles it.
         let context =
             AutomationRunStart.read(places.runStart(of: run.id))
@@ -265,6 +281,16 @@ package actor AutomationRunner {
     /// One pass: requests first, then limits, then the schedule.
     package func tick() async {
         guard !isRetired else { return }
+        ticks += 1
+        await pass()
+        ticks -= 1
+        guard ticks == 0 else { return }
+        let waiters = tickWaiters
+        tickWaiters = []
+        for waiter in waiters { waiter.resume() }
+    }
+
+    private func pass() async {
         await handleRequests()
         stopOverdueRuns()
         guard !isDraining else { return }

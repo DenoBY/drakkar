@@ -33,13 +33,13 @@ package struct AutomationRunSupervisor: Sendable {
 
     /// Runs the run to its end and settles it: its record, its Inbox items, and the notices of them for a scheduler.
     ///
-    /// The run stops at its limit as in the scheduler's process; each element of `stops` stops it as the user's Stop.
+    /// The run stops at its limit as in the scheduler's process, and at the first element of `stops`, for its cause.
     ///
     /// - Parameters:
     ///   - id: The run.
-    ///   - stops: The user's Stop of it.
+    ///   - stops: The user's Stop of it, or the system's.
     /// - Returns: False when the run waits for no process: its record ended, or its start file is gone.
-    package func run(_ id: UUID, stops: AsyncStream<Void>) async -> Bool {
+    package func run(_ id: UUID, stops: AsyncStream<AutomationRunStopCause>) async -> Bool {
         guard let context = AutomationRunStart.read(places.runStart(of: id)) else {
             parts.log.info("A run's process found no start of its run")
             return false
@@ -58,8 +58,8 @@ package struct AutomationRunSupervisor: Sendable {
             }
         }
         let stopping = Task {
-            for await _ in stops {
-                state.stop(.user)
+            for await cause in stops {
+                state.stop(cause)
                 work.cancel()
                 return
             }
