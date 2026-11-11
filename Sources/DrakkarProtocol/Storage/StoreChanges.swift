@@ -117,29 +117,17 @@ final class StoreChanges<Call: Codable & Sendable, Answer: Codable & Sendable>: 
         let (stream, continuation) = AsyncStream<String?>.makeStream()
         rereads.withLock { $0[id] = continuation }
         let task = Task {
-            var position: EventPosition?
-            while !Task.isCancelled {
-                do {
-                    for try await delivery in await client.events([topic], after: position) {
-                        switch delivery {
-                        case .snapshot:
-                            // A change made before the subscription, or in a gap of the journal, is not told.
-                            continuation.yield(nil)
-                        case .event(let event):
-                            let origin = try? JSONDecoder().decode(
-                                StorageEventPayload.self,
-                                from: JSONEncoder().encode(event.payload)
-                            ).origin
-                            if origin != own, let key = keyOf(event) { continuation.yield(key) }
-                        }
-                        position = delivery.position
-                    }
-                    break
-                } catch let lagged as SubscriptionLagged {
-                    position = lagged.position
-                } catch {
-                    // The host refused: it keeps no such topic.
-                    break
+            for await delivery in client.follow([topic], afterLag: .whereItStopped) {
+                switch delivery {
+                case .snapshot:
+                    // A change made before the subscription, or in a gap of the journal, is not told.
+                    continuation.yield(nil)
+                case .event(let event):
+                    let origin = try? JSONDecoder().decode(
+                        StorageEventPayload.self,
+                        from: JSONEncoder().encode(event.payload)
+                    ).origin
+                    if origin != own, let key = keyOf(event) { continuation.yield(key) }
                 }
             }
             continuation.finish()
