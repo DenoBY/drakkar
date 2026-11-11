@@ -127,7 +127,9 @@ package actor FrameConnection {
                         do {
                             try await transport.send(batch)
                         } catch {
-                            await self?.finish(.transportClosed)
+                            // The peer closed after it sent its last bytes, which may still wait to be read: the
+                            // reading ends the connection once it read them. Ending it here lost a stream's tail
+                            // whenever a confirmation of an earlier chunk met the closed transport first.
                             return
                         }
                     }

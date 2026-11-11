@@ -49,6 +49,26 @@ actor Taken {
 
 private struct Stop: Error {}
 
+/// The client's end of a pair that can no longer write, as when the peer closed its side first: what the peer sent
+/// before still comes in.
+private final class ReadOnlyTransport: HostTransport {
+    private let inner: InMemoryTransport
+
+    init(_ inner: InMemoryTransport) {
+        self.inner = inner
+    }
+
+    var incoming: AsyncStream<[UInt8]> { inner.incoming }
+
+    func send(_ bytes: [UInt8]) async throws(TransportClosed) {
+        throw TransportClosed()
+    }
+
+    func close() async {
+        inner.close()
+    }
+}
+
 @Suite(.hangGuard)
 struct FrameConnectionTests {
     @Test func consumerCancelledMidStreamConfirmsWhatItHeld() async throws {
@@ -155,6 +175,24 @@ struct FrameConnectionTests {
         await host.close(flushingWithin: .seconds(30))
         #expect(try await reading.value == 64 * 32 * 1024)
         #expect(await host.ended() == .closed)
+    }
+
+    @Test func whatThePeerSentIsReadToItsEndThoughThisSideCannotWrite() async throws {
+        let (clientEnd, hostEnd) = InMemoryTransport.pair()
+        let host = FrameConnection(transport: hostEnd, role: .host)
+        let client = FrameConnection(transport: ReadOnlyTransport(clientEnd), role: .client)
+        await host.start()
+        // Its first PING already meets the closed side.
+        await client.start()
+        let stream = await client.inboundStream(1)
+        let reading = Task { try await readAll(stream) }
+        // Within the first window: the host sends it all without a credit, which this side cannot send.
+        for index in 0..<4 {
+            try host.send(chunk(1, index, kibibytes: 8, flags: index == 3 ? .end : []))
+        }
+        await host.close(flushingWithin: .seconds(30))
+        #expect(try await reading.value == 4 * 8 * 1024)
+        #expect(await client.ended() == .transportClosed)
     }
 
     @Test func streamedAnswerCancelledBeforeItsEndIsCancelled() async throws {
