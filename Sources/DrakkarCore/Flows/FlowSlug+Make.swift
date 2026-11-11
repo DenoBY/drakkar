@@ -2,9 +2,6 @@ import DrakkarModel
 import Foundation
 
 extension FlowSlug {
-    /// The longest slug `make` returns, leaving room for a `-N` suffix within the 64 characters of a name.
-    package static let maxLength = 48
-
     /// Makes a slug from `title` that is not in `taken`.
     ///
     /// Letters are transliterated to Latin and lowercased, anything else becomes `-`; a reserved
@@ -22,33 +19,13 @@ extension FlowSlug {
         fallback: String = "line",
         reserved: [String]
     ) -> String {
-        let latin = title.applyingTransform(.toLatin, reverse: false) ?? title
-        let folded = latin.folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: nil)
-        var slug = ""
-        for scalar in folded.unicodeScalars {
-            if ("a"..."z").contains(scalar) || ("0"..."9").contains(scalar) {
-                slug.unicodeScalars.append(scalar)
-            } else if !slug.isEmpty, !slug.hasSuffix("-") {
-                slug += "-"
-            }
-        }
-        slug = trimmed(slug)
-        while let word = reserved.first(where: { slug == $0 || slug.hasPrefix("\($0)-") }) {
-            slug = trimmed(String(slug.dropFirst(word.count)))
-        }
-        slug = trimmed(String(slug.prefix(maxLength)))
-        if slug.isEmpty {
-            slug = fallback
-        }
-        guard taken.contains(slug) else { return slug }
-        var number = 2
-        while taken.contains("\(slug)-\(number)") {
-            number += 1
-        }
-        return "\(slug)-\(number)"
+        make(fromFolded: folded(title), taken: taken, fallback: fallback, reserved: reserved)
     }
 
-    private static func trimmed(_ slug: String) -> String {
-        slug.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+    /// `title` transliterated to Latin, lowercased and without diacritics, as ``make(from:taken:fallback:reserved:)``
+    /// reads it.
+    package static func folded(_ title: String) -> String {
+        let latin = title.applyingTransform(.toLatin, reverse: false) ?? title
+        return latin.folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: nil)
     }
 }
