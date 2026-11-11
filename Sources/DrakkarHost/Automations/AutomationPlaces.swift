@@ -101,6 +101,26 @@ struct AutomationPlaces: Sendable {
     func runFiles(of run: UUID) -> URL {
         runFiles.appending(path: run.uuidString.lowercased(), directoryHint: .isDirectory)
     }
+
+    /// What a run in a process of its own starts from, which the scheduler writes before it starts the process.
+    func runStart(of run: UUID) -> URL {
+        runFiles(of: run).appending(path: "start.json", directoryHint: .notDirectory)
+    }
+
+    /// The lock a run's process holds for its life, with its pid: whoever holds it settles the run.
+    func runLock(of run: UUID) -> URL {
+        runFiles(of: run).appending(path: "process.lock", directoryHint: .notDirectory)
+    }
+
+    /// `automation-run-notices/<run>.json`: the Inbox items a run's process left for a scheduler to tell of.
+    var runNotices: URL {
+        folder.appending(path: "automation-run-notices", directoryHint: .isDirectory)
+    }
+
+    /// The items one run's process left to tell of, in ``runNotices``.
+    func runNotices(of run: UUID) -> URL {
+        runNotices.appending(path: run.uuidString.lowercased() + ".json", directoryHint: .notDirectory)
+    }
 }
 
 /// One small JSON file of the host's automation state, with a single writer.

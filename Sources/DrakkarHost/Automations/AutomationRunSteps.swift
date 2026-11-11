@@ -7,15 +7,15 @@ import DrakkarModel
 #endif
 
 /// Why a run of an automation starts.
-enum AutomationRunTrigger: Sendable, Hashable {
+enum AutomationRunTrigger: Sendable, Hashable, Codable {
     case schedule(firing: Date)
     case runNow
     /// The user answered its question: the session goes on with `prompt`.
     case resume(sessionID: String, prompt: String)
 }
 
-/// What one run starts from.
-struct AutomationRunContext: Sendable {
+/// What one run starts from; a run in a process of its own reads it from its start file (`AutomationRunStart`).
+struct AutomationRunContext: Sendable, Codable {
     var run: AutomationRun
     var slug: String
     var name: String
@@ -91,6 +91,8 @@ struct AutomationRunSteps: Sendable {
 
     /// Runs the steps; cancelling the task stops the one under way.
     ///
+    /// The run's files stay: whoever settles the run removes them after its record (`AutomationRunEnd.removeFiles`).
+    ///
     /// - Parameters:
     ///   - context: What the run starts from.
     ///   - onSession: Told the agent's session as soon as it is known.
@@ -111,7 +113,6 @@ struct AutomationRunSteps: Sendable {
         } catch {
             outcome.end = .cancelled
         }
-        try? FileManager.default.removeItem(at: places.runFiles(of: context.run.id))
         return outcome
     }
 
