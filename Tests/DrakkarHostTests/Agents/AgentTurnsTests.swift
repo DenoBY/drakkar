@@ -136,7 +136,14 @@ struct AgentTurnsTests {
 
     @Test("Tasks past their deadlines end one after another; the agent then waits for its wake and is done")
     func deadlinesOneAfterAnother() async throws {
-        let host = InProcessHost(turnTimings: AgentTurnTimings(wakeGrace: .milliseconds(50)))
+        // The deadlines go by the engine's clock, which the test moves: by the wall clock, a loaded run may check the
+        // first deadline only after the second passed too, and end both tasks at once.
+        let start = Date()
+        let clock = TurnClock(start)
+        var timings = AgentTurnTimings(wakeGrace: .milliseconds(50))
+        timings.now = { clock.date }
+        timings.checkInterval = .milliseconds(20)
+        let host = InProcessHost(turnTimings: timings)
         let client = try await client(of: host)
         let log = AgentNoticeLog(client, host: host.identity.hostId)
         await hook("UserPromptSubmit", #","prompt":"watch""#, on: host)
@@ -150,10 +157,14 @@ struct AgentTurnsTests {
         }
         let tasks = ["m1", "m2"].map { #"{"id":"\#($0)","type":"shell","status":"running","command":"tail"}"# }
         await hook("Stop", #","background_tasks":[\#(tasks.joined(separator: ","))]"#, on: host)
-        // Each monitor's deadline is a margin past its limit: the second comes a moment after the first.
-        #expect(
-            await eventually { log.foundFacts.filter { if case .tasksExpired = $0 { true } else { false } }.count == 2 }
-        )
+        // Each monitor's deadline is a margin past its limit: the second comes 1.5 s after the first.
+        let expired = { log.foundFacts.filter { if case .tasksExpired = $0 { true } else { false } }.count }
+        let margin = ClaudeHookTranslator.deadlineMargin.timeInterval
+        clock.date = start.addingTimeInterval(margin + 0.5)
+        #expect(await eventually { expired() == 1 })
+        #expect(try await snapshotStatus(of: host) != .done)
+        clock.date = start.addingTimeInterval(margin + 2)
+        #expect(await eventually { expired() == 2 })
         #expect(await eventually { (try? await snapshotStatus(of: host)) == .done })
         await client.disconnect()
     }
