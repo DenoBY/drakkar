@@ -96,6 +96,8 @@ extension ReviewStore {
         notice = nil
         let done: DeleteDone
         do {
+            // The host reads the Review dialogs open now, not those the window told before the user closed one.
+            await app.agentPlacements.sent()
             done = try await app.hostDeletes(of: project).deleteNow(request, id: id, undo: app.trash.undo)
         } catch {
             return answer(await failedInHost(id, error, name: report.workspace), report: report)
@@ -377,6 +379,8 @@ extension ReviewStore {
         )
         let answer: DeleteAnswer
         do {
+            // The host reads the Review dialogs open now, not those the window told before the user closed one.
+            await app.agentPlacements.sent()
             answer = try await app.hostDeletes(of: project).delete(request)
         } catch .outcomeUnknown {
             // The host may keep it for the end of the turn: its end tells how it went.

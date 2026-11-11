@@ -95,7 +95,12 @@ extension ProjectStore {
             )
             if entry.kind == .workspace || entry.kind == .legacyWorkspace { model.rename(savedNames[key]) }
         }
-        if availability == .missing, tabs(for: model).isEmpty { return nil }
+        // A missing row stays while a tab or an Inbox point needs it: only its Forget lets the point go.
+        if availability == .missing, tabs(for: model).isEmpty,
+            (owner ?? self).app?.inbox.takesPoint(workspace: key) != true
+        {
+            return nil
+        }
         model.update(from: entry, parent: parent, availability: availability)
         return model
     }

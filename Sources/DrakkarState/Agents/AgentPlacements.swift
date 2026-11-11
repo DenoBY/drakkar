@@ -2,6 +2,7 @@ import DrakkarModel
 import DrakkarProtocol
 import Foundation
 import os
+import Synchronization
 
 /// Keeps this Mac's host told where the agent of each pane works: the host's registry answers which workspace an
 /// agent's hooks and tools come from, so the window never works that out for it.
@@ -21,6 +22,7 @@ final class AgentPlacements {
         case tool(AgentToolParams, CheckedContinuation<AgentToolAnswer, any Error>)
         case childSetup(AgentChildSetupParams)
         case dialogs([String: String])
+        case sent(SentMark)
     }
 
     /// The panes the host was told of, by agent id, with their workspaces.
@@ -61,6 +63,10 @@ final class AgentPlacements {
                     }
                     continue
                 }
+                if case .sent(let mark) = call {
+                    mark.reached()
+                    continue
+                }
                 // After the placements before it, without holding the ones after it while the tool runs.
                 if case .tool(let params, let answered) = call {
                     Task {
@@ -90,7 +96,7 @@ final class AgentPlacements {
         case .turn(let told): _ = try await client.call(.agentTurn, told)
         case .childSetup(let told): _ = try await client.call(.agentChildSetup, told)
         case .dialogs(let told): try await HostWorkspaceDeletes(client: client).tell(dialogs: told)
-        case .start, .tool: break
+        case .start, .tool, .sent: break
         }
     }
 
@@ -144,6 +150,22 @@ final class AgentPlacements {
         }
     }
 
+    /// Waits until every call made before has gone to the host, such as the dialogs the user just closed, which a
+    /// Delete the host runs next reads.
+    ///
+    /// A cancelled caller stops waiting: its own call to the host fails cancelled next.
+    func sent() async {
+        let mark = SentMark()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                mark.wait(continuation)
+                if case .terminated = calls.yield(.sent(mark)) { mark.reached() }
+            }
+        } onCancel: {
+            mark.reached()
+        }
+    }
+
     /// Notes a placement an agent's start carried to the host.
     func started(_ placement: AgentPlacement) {
         told[placement.agentID] = .some(placement.workspace)
@@ -190,7 +212,7 @@ final class AgentPlacements {
         case .dialogs:
             toldDialogs = nil
             return
-        case .forget, .turn, .start, .tool: return
+        case .forget, .turn, .start, .tool, .sent: return
         }
         guard retry == nil else { return }
         retry = Task { [weak self, retryDelay] in
@@ -254,5 +276,28 @@ extension ProjectStore {
             addedFolders: added.isEmpty ? nil : added,
             projectName: project.name
         )
+    }
+}
+
+/// The point of the queue a ``AgentPlacements/sent()`` waits for: reached once its call is next, or given up once the
+/// waiter is cancelled, whichever comes first.
+private nonisolated final class SentMark: Sendable {
+    private let state = Mutex<(waiter: CheckedContinuation<Void, Never>?, isReached: Bool)>((nil, false))
+
+    func wait(_ continuation: CheckedContinuation<Void, Never>) {
+        let reachedAlready = state.withLock { state in
+            if !state.isReached { state.waiter = continuation }
+            return state.isReached
+        }
+        if reachedAlready { continuation.resume() }
+    }
+
+    func reached() {
+        let waiter = state.withLock { state in
+            state.isReached = true
+            defer { state.waiter = nil }
+            return state.waiter
+        }
+        waiter?.resume()
     }
 }

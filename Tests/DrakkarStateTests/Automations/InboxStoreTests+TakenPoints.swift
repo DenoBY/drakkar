@@ -878,11 +878,9 @@ extension InboxStoreTests {
 
     // MARK: - Deletes
 
-    @Test("A row whose folder went missing: its live agent goes on; its pane closed, the point stays until Forget")
+    @Test("A row whose folder went missing: its live agent goes on; its pane closed, row and point stay until Forget")
     func missingRow() async throws {
-        // Without the host's watch: its refresh after the pane closed would drop the missing row, which has no tab
-        // left, before the Forget.
-        let disk = try await DiskWorkspaces(hasInbox: true, hostWatchesFolders: false)
+        let disk = try await DiskWorkspaces(hasInbox: true)
         await disk.app.start(launchDirectory: nil)
         let project = await disk.open(disk.repo())
         let id = try await report(in: disk, root: disk.repo())
@@ -896,9 +894,14 @@ extension InboxStoreTests {
 
         agent.project.close(try #require(agent.tab), answer: .stop)
         #expect(await agent.followedStatus() == .needsYou)
+        // Without a tab the row is kept for its point: Forget is what lets the point go.
+        await project.refreshGit()
+        #expect(project.workspaces.contains { $0 === workspace })
 
         await project.forgetMissing(workspace)
         #expect(agent.taken == nil)
+        await project.refreshGit()
+        #expect(!project.workspaces.contains { $0.path == workspace.path })
     }
 
     @Test("While a Delete holds a workspace its point is left alone")

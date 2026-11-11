@@ -118,11 +118,11 @@ final class AgentWorkspaceBroker: MCPToolHandler {
     }
 
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
-        guard let found = info(forAgent: agentID) else { return Self.noPane(agentID) }
+        guard let found = info(forAgent: agentID) else { return refusal(forAgent: agentID) }
         // The agent may have just edited the files of workspace settings: the tools see them as they are now.
         for project in [found.project] + found.project.members { await project.reloadWorkspaceSettings() }
         // Re-check after await: the pane may have closed or retired meanwhile, or moved to another workspace's tab.
-        guard let info = info(forAgent: agentID) else { return Self.noPane(agentID) }
+        guard let info = info(forAgent: agentID) else { return refusal(forAgent: agentID) }
         return await run(tool, arguments, for: info, agentID: agentID)
     }
 
@@ -155,6 +155,18 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         .error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
     }
 
+    /// The answer to an agent ``info(forAgent:)`` finds no place for: its pane is gone, or its tab is in a folder
+    /// that is no copy the project lists.
+    private func refusal(forAgent agentID: String) -> MCPToolResult {
+        guard let place = app?.place(ofAgent: agentID), place.pane.retirement == nil else {
+            return Self.noPane(agentID)
+        }
+        return .error(
+            "This agent runs in \(WorkspaceEnvironment.path(of: place.tab.workspacePath)), which is no workspace "
+                + "\(place.project.project.name) lists any more: it cannot use Drakkar's workspace tools."
+        )
+    }
+
     // MARK: - Facts
 
     /// Where an agent runs, as the tools describe it.
@@ -176,6 +188,12 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         // A retired agent's workspace is gone: it may not act, as main's agent least of all.
         guard let app, let place = app.place(ofAgent: agentID), place.pane.retirement == nil else { return nil }
         let workspace = place.project.workspace(of: place.tab)
+        // `workspace(of:)` falls back to main for a tab in no listed copy, such as one of a workspace that went
+        // outside Drakkar: its agent acts on nothing, with main's rights least of all.
+        if workspace.isMain, PathKey.normalized(place.tab.workspacePath) != PathKey.normalized(place.project.main.path)
+        {
+            return nil
+        }
         let environment = place.project.workspaceEnvironment(of: place.tab)
         let name = place.project.toolName(of: workspace)
         return AgentInfo(

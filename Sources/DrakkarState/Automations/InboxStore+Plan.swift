@@ -178,6 +178,13 @@ extension InboxStore {
         events.forEach(record)
     }
 
+    /// True when a point of a plan is taken by the workspace whose path's key is `key`.
+    func takesPoint(workspace key: String) -> Bool {
+        items.lazy.flatMap(\.planPoints).contains { point in
+            point.taken?.workspacePath.map(Self.pathKey) == key
+        }
+    }
+
     /// Frees what no event tells: a point whose workspace went while no Delete was there to say so, and the release
     /// of a Delete whose Undo ended.
     func reconcileTakenPoints() async {
