@@ -286,7 +286,7 @@ extension AgentWorkspaceBroker {
         await backlog.load()
         var seen: Set<Int> = []
         for number in numbers {
-            guard seen.insert(number).inserted else { return "Task #\(number) is named by two tasks; give it to one." }
+            guard seen.insert(number).inserted else { return WorkspaceCreationWords.namedTwice(number) }
             guard let task = backlog.task(number) else { return BacklogToolBroker.message(.noTask(number)) }
             if backlog.isHeld(task), let workspace = task.link?.workspace {
                 return BacklogToolBroker.message(.heldByWorkspace(workspace))

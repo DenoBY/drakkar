@@ -241,6 +241,8 @@ extension HostEngine {
         )
         // A server's agent has no tools of workspace settings or automations' guide.
         facts.hasEveryTool = false
+        // The engine makes no workspace of a folder of several repositories.
+        facts.createsWorkspaces = project.rootProjects == nil
         if workspace.isMain {
             facts.mainProjects = project.rootProjects
             return facts.text

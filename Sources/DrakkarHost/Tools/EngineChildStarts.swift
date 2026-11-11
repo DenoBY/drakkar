@@ -53,10 +53,7 @@ final class ChildStart: Sendable {
 }
 
 /// A child whose setup waits for the user's "Run this setup?", with what starts its agent after the answer.
-struct WaitingChild: Sendable {
-    let wait: HostSetupWait
-    let start: ChildStart
-}
+typealias WaitingChild = (wait: HostSetupWait, start: ChildStart)
 
 /// The workspaces the engine's agents create and the agents the engine starts in them (`HostEngine+WorkspaceCreate`).
 struct EngineChildStarts {
@@ -64,9 +61,8 @@ struct EngineChildStarts {
     var started: [String: HostStartedAgent] = [:]
     /// The children whose setup waits for the user, by the normalized path of the workspace.
     var waiting: [String: WaitingChild] = [:]
-    /// The lowercased tools' names of the children being created, by the normalized root of their project.
-    var names: [String: Set<String>] = [:]
-    /// The branches of the children being created, by the normalized root of their project.
-    var branches: [String: Set<String>] = [:]
+    /// The lowercased tools' names and the branches of the children being created, each after the normalized root of
+    /// its project and a newline.
+    var reserved: Set<String> = []
 
 }

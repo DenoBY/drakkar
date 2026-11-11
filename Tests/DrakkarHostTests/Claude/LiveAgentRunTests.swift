@@ -150,7 +150,11 @@ struct LiveAgentRunTests {
         )
         _ = try await client.call(
             .agentSettings,
-            MacAgentSettings(canCreateWorkspaces: true, branchTypes: ["feature"], projects: [])
+            MacAgentSettings(
+                canCreateWorkspaces: true,
+                branchTypes: ["feature"],
+                projects: [ProjectPreferences(root: root)]
+            )
         )
         let prompt =
             #"Call the create_workspaces tool of the drakkar MCP server once with tasks [{"task": "Reply with the "#

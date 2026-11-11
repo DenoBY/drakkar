@@ -20,29 +20,20 @@ private struct ChildPlan: Sendable {
     var refusal: String?
 }
 
-/// How one task of a `create_workspaces` call got on when the call answers.
-private enum ChildEntry: Sendable {
+/// How one task of a `create_workspaces` call got on when the call answers, as its answer's object.
+private enum ChildEntry {
     /// Its worktree is there; `waits` when its setup waits for the user.
-    case added(name: String, branch: String, path: URL, waits: Bool)
-    case failed(String)
-
-    var json: JSONValue {
-        switch self {
-        case .added(let name, let branch, let path, let waits):
-            [
-                "workspace": .string(name),
-                "branch": .string(branch),
-                "path": .string(WorkspaceEnvironment.path(of: path)),
-                "status": .string(waits ? "waiting_for_setup_approval" : "setting_up"),
-            ]
-        case .failed(let message):
-            ["status": "failed", "error": .string(message)]
-        }
+    static func added(name: String, branch: String, path: URL, waits: Bool) -> JSONValue {
+        [
+            "workspace": .string(name),
+            "branch": .string(branch),
+            "path": .string(WorkspaceEnvironment.path(of: path)),
+            "status": .string(waits ? "waiting_for_setup_approval" : "setting_up"),
+        ]
     }
 
-    var isMade: Bool {
-        if case .added = self { return true }
-        return false
+    static func failed(_ message: String) -> JSONValue {
+        ["status": "failed", "error": .string(message)]
     }
 }
 
@@ -64,6 +55,7 @@ extension HostEngine {
         let refuse = { (text: String) in AgentToolAnswer(text: text, isError: true) }
         guard let settings = flows.macSettings else { return refuse(WorkspaceCreationWords.settingsNotTold) }
         if let refusal = Self.creationRefusal(by: settings, from: caller, in: project) { return refuse(refusal) }
+        let preferences = settings.preferences(of: project.root) ?? ProjectPreferences(root: project.root)
         let tasks: [WorkspaceTaskArguments]
         switch WorkspaceTaskArguments.parse(arguments) {
         case .success(let parsed): tasks = parsed
@@ -75,15 +67,16 @@ extension HostEngine {
             ((try? await deleter.git.refs(in: project.root)) ?? []).filter { $0.kind == .local }.map(\.name)
         )
         let leftBehind = await uncommittedNote(of: caller, in: project, tasks: tasks)
+        let waits = await setupWaits(in: project.root, preferences: preferences)
         // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
         guard toolPlace(of: agentID) == place else { return refuse(Self.unknownPane(agentID)) }
         let plans = plan(tasks, from: caller, in: project, branchTypes: settings.branchTypes, taken: taken)
         let rootKey = PathKey.normalized(project.root)
         let reserved = plans.filter { $0.refusal == nil }
-        childStarts.names[rootKey, default: []].formUnion(reserved.map { $0.name.lowercased() })
-        childStarts.branches[rootKey, default: []].formUnion(reserved.map(\.branch))
-        let preferences = await creationPreferences(of: project.root)
-        let waits = await setupWaits(in: project.root, preferences: preferences)
+        for plan in reserved {
+            childStarts.reserved.insert(rootKey + "\n" + plan.name.lowercased())
+            childStarts.reserved.insert(rootKey + "\n" + plan.branch)
+        }
         let creation = ChildCreation(
             project: project.root,
             projectName: project.name,
@@ -98,10 +91,10 @@ extension HostEngine {
         )
         // One after another up to its worktree, as the maker adds worktrees one at a time; the copies, setups and
         // agents go on side by side.
-        var entries: [ChildEntry] = []
+        var entries: [JSONValue] = []
         for plan in plans {
             if let refusal = plan.refusal {
-                entries.append(.failed(refusal))
+                entries.append(ChildEntry.failed(refusal))
             } else {
                 entries.append(await makeChild(plan, creation))
             }
@@ -110,23 +103,28 @@ extension HostEngine {
     }
 
     /// The answer to `create_workspaces`: one object per task in the order given, then the lines on what goes on.
-    private static func answer(_ entries: [ChildEntry], leftBehind: String?) -> AgentToolAnswer {
-        var text = BacklogToolAnswers.text(of: .array(entries.map(\.json)))
-        let made = entries.contains(where: \.isMade)
+    private static func answer(_ entries: [JSONValue], leftBehind: String?) -> AgentToolAnswer {
+        var text = BacklogToolAnswers.text(of: .array(entries))
+        let made = entries.contains { $0["status"] != "failed" }
         if made { text += "\n" + WorkspaceCreationWords.inProgressNote }
         if made { text += "\n" + WorkspaceCreationWords.reportsNote }
         if made, let leftBehind { text += "\n" + leftBehind }
         return AgentToolAnswer(text: text, isError: !made)
     }
 
-    /// Why the caller gets no workspace whatever it asks: Settings forbid it, the project is a folder of several
-    /// repositories, the caller works in no workspace, or the project's workspaces were not read; `nil` when it may.
+    /// Why the caller gets no workspace whatever it asks: Settings forbid it, the Mac told nothing of the project's
+    /// settings, the project is a folder of several repositories, the caller works in no workspace, or the project's
+    /// workspaces were not read; `nil` when it may.
     private static func creationRefusal(
         by settings: MacAgentSettings,
         from caller: ToolWorkspace,
         in project: ToolProject
     ) -> String? {
         guard settings.canCreateWorkspaces else { return WorkspaceCreationWords.creationOff }
+        // The setup, copy list and approvals the user keeps on the Mac; the machine's own are not the user's.
+        guard settings.preferences(of: project.root) != nil else {
+            return WorkspaceCreationWords.projectSettingsNotTold(project.name)
+        }
         guard project.rootProjects == nil else { return severalRepositoriesRefusal(of: project) }
         guard caller.isMain || caller.entry?.kind.isWorkspace == true else {
             return "\(caller.name) is not a workspace: workspaces are made from the main checkout or a workspace."
@@ -156,7 +154,7 @@ extension HostEngine {
         let listed = Set(project.workspaces.map(\.key))
         var seen: Set<Int> = []
         for number in numbers {
-            guard seen.insert(number).inserted else { return "Task #\(number) is named by two tasks; give it to one." }
+            guard seen.insert(number).inserted else { return WorkspaceCreationWords.namedTwice(number) }
             guard let task = backlog.task(number) else { return BacklogToolAnswers.message(.noTask(number)) }
             if task.isHeld(listed: listed.contains), let workspace = task.link?.workspace {
                 return BacklogToolAnswers.message(.heldByWorkspace(workspace))
@@ -176,8 +174,7 @@ extension HostEngine {
     ) -> [ChildPlan] {
         let rootKey = PathKey.normalized(project.root)
         let names = Set(([project.main] + project.workspaces + project.others).map { $0.name.lowercased() })
-            .union(childStarts.names[rootKey] ?? [])
-        let branches = taken.union(childStarts.branches[rootKey] ?? [])
+        let creating = childStarts.reserved
         let mainBase = project.main.branch ?? "HEAD"
         let parentBase = caller.isMain ? mainBase : caller.branch ?? caller.entry?.worktree.head ?? "HEAD"
         var chosen: Set<String> = []
@@ -189,9 +186,13 @@ extension HostEngine {
             let conflict: ChildNameConflict? =
                 if key == Self.mainToolName { .mainCheckout } else if ChildWorkspaceNaming.isNumbered(name) {
                     .numbered
-                } else if chosen.contains(key) { .sameCall } else if names.contains(key) {
+                } else if chosen.contains(key) {
+                    .sameCall
+                } else if names.contains(key) || creating.contains(rootKey + "\n" + key) {
                     .workspace(project: project.name)
-                } else if branches.contains(branch) { .branch(branch, project: project.name) } else { nil }
+                } else if taken.contains(branch) || creating.contains(rootKey + "\n" + branch) {
+                    .branch(branch, project: project.name)
+                } else { nil }
             if let conflict {
                 return ChildPlan(task: task.task, name: name, branch: branch, refusal: conflict.message(for: name))
             }
@@ -221,13 +222,6 @@ extension HostEngine {
             !status.changes.isEmpty, let head = status.head
         else { return nil }
         return WorkspaceCreationWords.leftBehind(caller.name, paths: status.changes.map(\.path), head: head)
-    }
-
-    /// The preferences a new workspace of the project at `root` goes by: the Mac's, as it told them, else the
-    /// machine's own.
-    private func creationPreferences(of root: URL) async -> ProjectPreferences {
-        if let told = flows.macSettings?.preferences(of: root) { return told }
-        return await preferences.entry(for: root)
     }
 
     /// True when a new workspace's setup will wait for "Run this setup?": one the user did not type, neither approved
@@ -287,14 +281,14 @@ extension HostEngine {
 
     /// Makes one child and answers once its worktree is added or its creation failed; its copy, setup and agent go
     /// on after that.
-    private func makeChild(_ plan: ChildPlan, _ creation: ChildCreation) async -> ChildEntry {
-        await withCheckedContinuation { (answered: CheckedContinuation<ChildEntry, Never>) in
+    private func makeChild(_ plan: ChildPlan, _ creation: ChildCreation) async -> JSONValue {
+        await withCheckedContinuation { (answered: CheckedContinuation<JSONValue, Never>) in
             // Answered once: on the add, or with the failure that came before it.
-            let waiting = Mutex<CheckedContinuation<ChildEntry, Never>?>(answered)
+            let waiting = Mutex<CheckedContinuation<JSONValue, Never>?>(answered)
             Task {
                 await self.runChild(plan, creation) { entry in waiting.withLock { $0.take() }?.resume(returning: entry)
                 }
-                waiting.withLock { $0.take() }?.resume(returning: .failed("The workspace was not created."))
+                waiting.withLock { $0.take() }?.resume(returning: ChildEntry.failed("The workspace was not created."))
             }
         }
     }
@@ -303,12 +297,12 @@ extension HostEngine {
     private func runChild(
         _ plan: ChildPlan,
         _ creation: ChildCreation,
-        added: @escaping @Sendable (ChildEntry) -> Void
+        added: @escaping @Sendable (JSONValue) -> Void
     ) async {
         let rootKey = PathKey.normalized(creation.project)
         defer {
-            childStarts.names[rootKey]?.remove(plan.name.lowercased())
-            childStarts.branches[rootKey]?.remove(plan.branch)
+            childStarts.reserved.remove(rootKey + "\n" + plan.name.lowercased())
+            childStarts.reserved.remove(rootKey + "\n" + plan.branch)
         }
         let options = WorkspaceOptions(
             base: plan.base,
@@ -339,7 +333,7 @@ extension HostEngine {
             self?.queueWork(
                 ToldWork(change: .setup(workspace: workspace.path.path(percentEncoded: false), .preparing)) {}
             )
-            added(.added(name: plan.name, branch: plan.branch, path: workspace.path, waits: creation.waits))
+            added(ChildEntry.added(name: plan.name, branch: plan.branch, path: workspace.path, waits: creation.waits))
         }
         let prepared: PreparedWorkspace
         do {
@@ -352,7 +346,7 @@ extension HostEngine {
             )
         } catch {
             made.end()
-            added(.failed(Self.creationFailure(DiskWorkspaceMaker.worktreeError(error))))
+            added(ChildEntry.failed(Self.creationFailure(DiskWorkspaceMaker.worktreeError(error))))
             return
         }
         made.end()
@@ -399,7 +393,7 @@ extension HostEngine {
     /// for the answer, one the user skipped does not run.
     private func setUp(_ start: ChildStart) async {
         let key = PathKey.normalized(start.workspace.path)
-        let preferences = await creationPreferences(of: start.project)
+        let preferences = flows.macSettings?.preferences(of: start.project) ?? ProjectPreferences(root: start.project)
         let settings = await maker.settings(of: start.project, preferences: preferences)
         if let commands = settings.commandSource.approvable, let setup = settings.setup,
             !preferences.approvedCommands.contains(commands)
@@ -425,7 +419,10 @@ extension HostEngine {
             preferences: preferences,
             variables: .marker(projects: nil)
         )
-        guard let ran = await maker.run(request, started: { _ in }) else {
+        let ran = await maker.run(request, started: { _ in })
+        // Re-check after await: the workspace may have been deleted while its setup ran.
+        guard Self.isThere(start) else { return }
+        guard let ran else {
             await startAgent(start)
             return
         }
@@ -456,7 +453,7 @@ extension HostEngine {
             commands: commands,
             origin: origin
         )
-        childStarts.waiting[key] = WaitingChild(wait: wait, start: start)
+        childStarts.waiting[key] = (wait, start)
         publish(.agentStarts, key: wait.workspace, kind: AgentStartsEventKind.waiting, payload: Self.json(wait))
     }
 
@@ -484,9 +481,20 @@ extension HostEngine {
         }
     }
 
-    /// Forgets the child at `folder` whose setup waits, as when its workspace went.
+    /// True while the child's workspace is on disk: a Delete moves it away at once, while the project's list may not
+    /// have the workspace yet.
+    private static func isThere(_ start: ChildStart) -> Bool {
+        FileManager.default.fileExists(atPath: start.workspace.path.path(percentEncoded: false))
+    }
+
+    /// Forgets the child at `folder` whose setup waits, and the agent the engine started there no client showed yet, as
+    /// when its workspace went.
     func forgetWaitingSetup(at folder: URL) {
         let key = PathKey.normalized(folder)
+        let started = childStarts.started.values.filter {
+            PathKey.normalized(URL(filePath: $0.workspace.folder)) == key
+        }
+        for agent in started { forgetStartedAgent(agent.agentID) }
         guard let child = childStarts.waiting.removeValue(forKey: key) else { return }
         publish(.agentStarts, key: child.wait.workspace, kind: AgentStartsEventKind.settled)
     }
@@ -518,6 +526,8 @@ extension HostEngine {
         let session: TerminalSessionID
         do {
             let terminal = try await agentTerminal(for: params)
+            // Re-check after await: the workspace may have been deleted meanwhile.
+            guard Self.isThere(start) else { return }
             places.place(placement)
             await queueLaunch(of: agentID, agent: start.agent, session: sessionID)
             guard case .session(let opened) = try await platform.terminals.open(terminal) else {

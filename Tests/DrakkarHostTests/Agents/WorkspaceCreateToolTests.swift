@@ -160,7 +160,7 @@ struct WorkspaceCreateToolTests {
                 MacAgentSettings(
                     canCreateWorkspaces: canCreate,
                     branchTypes: ["feature", "fix"],
-                    projects: preferences.map { [$0] } ?? []
+                    projects: [preferences ?? ProjectPreferences(root: repository)]
                 )
             )
         }
@@ -181,6 +181,13 @@ struct WorkspaceCreateToolTests {
         try await server.tell(canCreate: false)
         let off = await server.create(Self.task)
         #expect(off.isError && off.text == WorkspaceCreationWords.creationOff)
+        // A project the Mac told nothing of goes without its setup and copy list: no workspace.
+        _ = try await server.client.call(
+            .agentSettings,
+            MacAgentSettings(canCreateWorkspaces: true, branchTypes: ["feature"], projects: [])
+        )
+        let untoldProject = await server.create(Self.task)
+        #expect(untoldProject.isError && untoldProject.text == WorkspaceCreationWords.projectSettingsNotTold("shop"))
         await server.finish()
     }
 

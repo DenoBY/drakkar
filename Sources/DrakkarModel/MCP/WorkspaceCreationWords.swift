@@ -116,6 +116,18 @@ package enum WorkspaceCreationWords {
         + "Mac tells it once Drakkar there connects to this machine. Ask the user to open Drakkar on the Mac, then try "
         + "again."
 
+    /// Why a server's host makes no workspace of `project`: the Mac told it nothing of the project's settings.
+    package static func projectSettingsNotTold(_ project: String) -> String {
+        "Drakkar on this machine has not learned from the user's Mac the workspace settings of \(project): the Mac "
+            + "tells them while the project is open in Drakkar there. Ask the user to open \(project) in Drakkar on the "
+            + "Mac, then try again."
+    }
+
+    /// Why a call names one backlog task for two workspaces.
+    package static func namedTwice(_ number: Int) -> String {
+        "Task #\(number) is named by two tasks; give it to one."
+    }
+
     /// The line that tells the caller its workspaces report back by themselves.
     package static let reportsNote =
         "Their agents' final reports come to you by themselves after you end your turn; you need not poll "
