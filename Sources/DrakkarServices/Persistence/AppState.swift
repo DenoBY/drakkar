@@ -12,7 +12,12 @@ package struct AppState: Sendable, Hashable, Codable {
     /// such a Drakkar only forgets when projects were opened; `scratch` too: such a Drakkar only forgets the
     /// Scratch sessions. The `links` of linked workspaces, gone from Drakkar, are not read: their members open
     /// as workspaces of their own.
-    package static let currentVersion = 3
+    ///
+    /// Version 4 gave each project its `id` and its `places` on servers, and a Scratch session its `machine`: an older
+    /// Drakkar would drop the places, so it does not read the file, and the data folder is backed up before a file
+    /// of an older version is first read (``DataFolderBackup``). A file of version 3 or less reads as before, each
+    /// project with the id of a project first opened at its root and no places.
+    package static let currentVersion = 4
 
     package var version = Self.currentVersion
     /// Projects listed on Welcome, in order; `Project.group` puts a project in a group.
@@ -93,10 +98,13 @@ package struct ScratchState: Sendable, Hashable, Codable {
 package struct ScratchSessionRecord: Sendable, Hashable, Codable {
     package var id: String
     package var folder: URL
+    /// The machine the session ran on, where it resumes; `nil` for this Mac.
+    package var machine: HostID?
 
-    package init(id: String, folder: URL) {
+    package init(id: String, folder: URL, machine: HostID? = nil) {
         self.id = id
         self.folder = folder
+        self.machine = machine
     }
 }
 

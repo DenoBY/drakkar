@@ -77,7 +77,7 @@ struct AppStateStoreTests {
         #expect(panes.map(\.sessionID) == ["s-1", nil, "s-2"])
 
         let text = try String(contentsOf: folder.url.appending(path: "state.json"), encoding: .utf8)
-        #expect(text.contains(#""version" : 3"#))
+        #expect(text.contains(#""version" : 4"#))
     }
 
     @Test("When a project was last opened survives a save and load; a project saved without it reads as never")

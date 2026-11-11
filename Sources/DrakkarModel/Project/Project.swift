@@ -7,7 +7,9 @@
 /// A folder opened in Drakkar: one project tab in the title bar.
 package struct Project: Sendable, Hashable, Codable, Identifiable {
     package var id: URL { root }
-    /// Folder of the main checkout.
+    /// The project's id on every machine, which its places there carry.
+    package var projectId: ProjectID
+    /// Folder of the main checkout: the project's place on this Mac.
     package var root: URL
     /// Name shown in the project tab and on Welcome.
     package var name: String
@@ -15,12 +17,80 @@ package struct Project: Sendable, Hashable, Codable, Identifiable {
     package var group: String?
     /// When the user last opened it, `nil` when not known.
     package var lastOpened: Date?
+    /// The project's places on the servers, one per machine at most; this Mac's is ``root``.
+    package var places: [ProjectPlace]
 
-    package init(root: URL, name: String? = nil, group: String? = nil, lastOpened: Date? = nil) {
+    /// Creates a project of the folder `root` on this Mac.
+    ///
+    /// - Parameters:
+    ///   - root: Its folder on this Mac.
+    ///   - name: Its name; `nil` gives the folder's.
+    ///   - group: Its Welcome group.
+    ///   - lastOpened: When the user last opened it.
+    ///   - projectId: Its id; `nil` gives the one of a project first opened at `root`.
+    ///   - places: Its places on the servers.
+    package init(
+        root: URL,
+        name: String? = nil,
+        group: String? = nil,
+        lastOpened: Date? = nil,
+        projectId: ProjectID? = nil,
+        places: [ProjectPlace] = []
+    ) {
+        self.projectId = projectId ?? ProjectID(firstOpenedAt: root)
         self.root = root
         self.name = name ?? root.lastPathComponent
         self.group = group
         self.lastOpened = lastOpened
+        self.places = places
+    }
+
+    /// Every place of the project: this Mac's first, at ``root``, then the servers' in the order they were added.
+    ///
+    /// - Parameter thisMac: This Mac's host id.
+    /// - Returns: The places, this Mac's first.
+    package func allPlaces(thisMac: HostID) -> [ProjectPlace] {
+        [ProjectPlace(hostId: thisMac, path: root)] + places.filter { $0.hostId != thisMac }
+    }
+
+    /// The project's place on the machine `hostId`, `nil` when it has none there.
+    ///
+    /// - Parameters:
+    ///   - hostId: The machine.
+    ///   - thisMac: This Mac's host id.
+    /// - Returns: The place.
+    package func place(on hostId: HostID, thisMac: HostID) -> ProjectPlace? {
+        allPlaces(thisMac: thisMac).first { $0.hostId == hostId }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case projectId = "id"
+        case root, name, group, lastOpened, places
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        root = try container.decode(URL.self, forKey: .root)
+        name = try container.decode(String.self, forKey: .name)
+        group = try container.decodeIfPresent(String.self, forKey: .group)
+        lastOpened = try container.decodeIfPresent(Date.self, forKey: .lastOpened)
+        // A project of a file before places has none on a server, and the id every reader gives it.
+        projectId =
+            (try? container.decodeIfPresent(ProjectID.self, forKey: .projectId)) ?? ProjectID(firstOpenedAt: root)
+        // A place this Drakkar cannot read loses only itself; a second one on a machine is dropped.
+        var seen = Set<HostID>()
+        places = (try container.decodeEachIfPresent(ProjectPlace.self, forKey: .places) ?? [])
+            .filter { seen.insert($0.hostId).inserted }
+    }
+
+    package func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(projectId, forKey: .projectId)
+        try container.encode(root, forKey: .root)
+        try container.encode(name, forKey: .name)
+        try container.encodeIfPresent(group, forKey: .group)
+        try container.encodeIfPresent(lastOpened, forKey: .lastOpened)
+        if !places.isEmpty { try container.encode(places, forKey: .places) }
     }
 }
 
