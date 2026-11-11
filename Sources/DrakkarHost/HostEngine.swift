@@ -1056,7 +1056,8 @@ package actor HostEngine {
             arch: platform.system.arch,
             hostTime: Timestamp(Date()),
             runId: runId,
-            home: homeFolder
+            home: homeFolder,
+            shell: platform.shell
         )
     }
 
