@@ -504,12 +504,12 @@ extension HostEngine {
         let folderKey = PathKey.normalized(folder)
         let projects = start.group?.projects
         var ran = GroupSetupsRan()
-        defer { settingsRuns.running[folderKey] = nil }
+        defer { markRunning(folderKey, nil) }
         for setup in setups {
             let key = PathKey.normalized(setup.member.worktree)
             // Running from now on for the settings tools and Delete: the folder and the project's worktree.
-            settingsRuns.running[folderKey] = RunningSetup(isFull: false, command: setup.command)
-            settingsRuns.running[key] = RunningSetup(isFull: false, command: setup.command)
+            markRunning(folderKey, RunningSetup(isFull: false, command: setup.command))
+            markRunning(key, RunningSetup(isFull: false, command: setup.command))
             let request = ScriptRequest(
                 script: .setup,
                 workspace: setup.member.worktree,
@@ -518,7 +518,7 @@ extension HostEngine {
                 variables: .marker(projects: projects)
             )
             let result = await maker.run(request, started: { _ in })
-            settingsRuns.running[key] = nil
+            markRunning(key, nil)
             // Re-check after await: the workspace may have been deleted while the setup ran.
             guard Self.isThere(start) else { return nil }
             guard let result else { continue }
@@ -748,7 +748,7 @@ extension HostEngine {
             await runLog.change(.record(notRun, as: .setup, workspace: key))
             return notRun
         }
-        settingsRuns.running[key] = RunningSetup(isFull: false, command: setup)
+        markRunning(key, RunningSetup(isFull: false, command: setup))
         let request = ScriptRequest(
             script: .setup,
             workspace: worktree,
@@ -757,7 +757,7 @@ extension HostEngine {
             variables: .marker(projects: projects)
         )
         let ran = await maker.run(request, started: { _ in })
-        settingsRuns.running[key] = nil
+        markRunning(key, nil)
         guard let ran else { return nil }
         await runLog.change(.record(ran.run, as: .setup, workspace: key))
         return ran.run

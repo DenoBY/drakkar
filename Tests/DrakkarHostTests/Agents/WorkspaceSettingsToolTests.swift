@@ -102,6 +102,51 @@ struct WorkspaceSettingsToolTests {
         await server.finish()
     }
 
+    @Test("A setup a client runs counts on the engine; one the engine runs is told to the clients")
+    func setupsKnownBothWays() async throws {
+        let server = try await ToolServer(setupFile: Self.setup, ignored: ["*.txt"])
+        try await Self.approve(on: server)
+        _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
+        let started = try #require(await eventuallyRead { await server.engine.childStarts.started.values.first })
+        let folder = URL(filePath: started.workspace.folder, directoryHint: .isDirectory)
+        let client = server.client
+        let told = AsyncStream<String>.makeStream()
+        let following = Task {
+            for await delivery in client.follow([.agentStarts], afterLag: .fromSnapshots, retryDelay: .seconds(1)) {
+                guard case .event(let event) = delivery,
+                    [AgentStartsEventKind.setupRunning, AgentStartsEventKind.setupEnded].contains(event.kind)
+                else { continue }
+                told.continuation.yield(event.kind)
+            }
+        }
+        #expect(await eventually { await !server.engine.subscribers(of: .agentStarts).isEmpty })
+        let again = await server.call(WorkspaceSettingsMCPTools.runWorkspaceSetup, #"{"workspace":"fix-it"}"#)
+        #expect(!again.isError, "\(again.text)")
+        var kinds = told.stream.makeAsyncIterator()
+        #expect(await kinds.next() == AgentStartsEventKind.setupRunning)
+        #expect(await kinds.next() == AgentStartsEventKind.setupEnded)
+        // The Mac's window runs the setup there: the engine's tools and Delete see it running.
+        let request = ScriptRequest(
+            script: .setup,
+            workspace: folder,
+            project: server.repository,
+            preferences: ProjectPreferences(root: server.repository),
+            variables: .marker(projects: nil)
+        )
+        await server.engine.clientSetup(request, running: true)
+        let busy = await server.call(WorkspaceSettingsMCPTools.runWorkspaceSetup, #"{"workspace":"fix-it"}"#)
+        #expect(
+            busy.isError && busy.text == WorkspaceSettingsWords.alreadyRunning("fix-it", full: false),
+            "\(busy.text)"
+        )
+        let delete = await server.call(DrakkarMCPTools.deleteWorkspace, #"{"workspace":"fix-it"}"#)
+        #expect(delete.isError, "\(delete.text)")
+        await server.engine.clientSetup(request, running: false)
+        #expect(await server.engine.runningSetups().isEmpty)
+        following.cancel()
+        await server.finish()
+    }
+
     @Test("try_workspace_setup makes a trial workspace, runs its setup and deletes it")
     func triesSetup() async throws {
         let server = try await ToolServer(setupFile: Self.setup, ignored: ["*.txt"])

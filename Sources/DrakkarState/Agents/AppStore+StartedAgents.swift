@@ -7,6 +7,8 @@ import Observation
 struct AgentStartsSnapshot: Codable, Hashable {
     var started: [HostStartedAgent] = []
     var waiting: [HostSetupWait] = []
+    /// `nil` from a host that tells none.
+    var running: [HostRunningSetup]?
 }
 
 /// What the window keeps of a server whose own agents' starts it follows.
@@ -16,6 +18,8 @@ struct FollowedStartsHost {
     var unshown: [String: HostStartedAgent] = [:]
     /// The setups that wait for the user there, by workspace.
     var waits: [String: HostSetupWait] = [:]
+    /// The setups the server runs itself, by the normalized path of their workspace.
+    var running: [String: HostRunningSetup] = [:]
     /// The saves of its agents' workspace settings the window took, which it makes once.
     var saves: Set<UUID> = []
     let following: Task<Void, Never>
@@ -65,6 +69,9 @@ extension AppStore {
             settle(gone, wait: wait, on: host)
         }
         startsFollowing[host]?.waits = waits
+        startsFollowing[host]?.running = Dictionary((snapshot.running ?? []).map { ($0.workspace, $0) }) { _, last in
+            last
+        }
         for wait in waits.values { ask(wait, on: host) }
         showStartedAgents(of: host)
     }
@@ -78,6 +85,20 @@ extension AppStore {
             showStartedAgents(of: host)
         case AgentStartsEventKind.forgotten:
             startsFollowing[host]?.unshown[event.key] = nil
+        case AgentStartsEventKind.waiting, AgentStartsEventKind.settled, AgentStartsEventKind.setupRunning,
+            AgentStartsEventKind.setupEnded:
+            takeSetup(event, from: host)
+        case AgentStartsEventKind.settingsSave:
+            guard let save = try? event.payload.decode(AgentSettingsSave.self) else { return }
+            saveSettings(save, of: host)
+        default:
+            break
+        }
+    }
+
+    /// Takes one event of the server's `agentStarts` about a setup that waits for the user or that it runs itself.
+    private func takeSetup(_ event: HostEvent, from host: HostID) {
+        switch event.kind {
         case AgentStartsEventKind.waiting:
             guard let wait = try? event.payload.decode(HostSetupWait.self) else { return }
             startsFollowing[host]?.waits[wait.workspace] = wait
@@ -85,9 +106,11 @@ extension AppStore {
         case AgentStartsEventKind.settled:
             let wait = startsFollowing[host]?.waits.removeValue(forKey: event.key)
             settle(event.key, wait: wait, on: host)
-        case AgentStartsEventKind.settingsSave:
-            guard let save = try? event.payload.decode(AgentSettingsSave.self) else { return }
-            saveSettings(save, of: host)
+        case AgentStartsEventKind.setupRunning:
+            guard let running = try? event.payload.decode(HostRunningSetup.self) else { return }
+            startsFollowing[host]?.running[running.workspace] = running
+        case AgentStartsEventKind.setupEnded:
+            startsFollowing[host]?.running[event.key] = nil
         default:
             break
         }
@@ -116,6 +139,12 @@ extension AppStore {
             // A server gone meanwhile asks no more: its agent learns that nothing was saved.
             _ = try? await client.call(.agentSettingsSaved, AgentSettingsSaved(id: save.id, answer: answer))
         }
+    }
+
+    /// The setup or full setup the server `host` runs itself in the workspace at `folder`, for its agents' tools or the
+    /// workspaces they create; `nil` when it runs none there.
+    func serverSetup(at folder: URL, on host: HostID) -> HostRunningSetup? {
+        startsFollowing[host]?.running[PathKey.normalized(folder)]
     }
 
     /// The open place of the server `host` that is a folder of several repositories holding the project at `root`,

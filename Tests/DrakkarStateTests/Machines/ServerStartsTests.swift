@@ -107,6 +107,14 @@ struct ServerStartsTests {
             from: host
         )
         #expect(place.setupApproval == nil)
+        // A setup the server runs itself is known to the window until it ends.
+        harness.store.followServerStarts(of: host, client: server.client)
+        let key = PathKey.normalized(workspace.path)
+        let running = HostRunningSetup(workspace: key, isFull: false, command: "npm ci")
+        harness.store.takeStarts(try Self.event("setupRunning", key: key, payload: running, on: host), from: host)
+        #expect(harness.store.serverSetup(at: workspace.path, on: host) == running)
+        harness.store.takeStarts(try Self.event("setupEnded", key: key, payload: JSONValue.null, on: host), from: host)
+        #expect(harness.store.serverSetup(at: workspace.path, on: host) == nil)
         await server.client.disconnect()
     }
 

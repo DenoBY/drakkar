@@ -17,6 +17,9 @@ struct EngineSettingsRuns {
     var saveLimit: Duration = .seconds(100)
     /// The setups and full setups the engine runs, by the normalized path of their workspace.
     var running: [String: RunningSetup] = [:]
+    /// The setups and full setups clients run through `workspace.script.run`, by the normalized path of their
+    /// workspace: the Mac's window runs a server's setups there.
+    var byClients: [String: RunningSetup] = [:]
     /// The trials running, or ended with no call told the outcome yet, by the normalized root of their project.
     var trials: [String: Task<AgentToolAnswer, Never>] = [:]
     /// The saves sent to the clients, by id, until one answers.
@@ -199,7 +202,7 @@ extension HostEngine {
         ]
         if let full = runs?.fullSetup { object["full_setup"] = .object(WorkspaceSettingsWords.setupRun(full)) }
         if let teardown = runs?.teardown { object["teardown"] = .object(WorkspaceSettingsWords.run(teardown)) }
-        switch settingsRuns.running[workspace.key]?.isFull {
+        switch runningSetups()[workspace.key]?.isFull {
         case true?: object["now"] = "the full setup is running"
         case false?: object["now"] = "a setup or teardown is running"
         case nil: break
@@ -208,6 +211,38 @@ extension HostEngine {
     }
 
     // MARK: - Running
+
+    /// The setups and full setups running on the machine, by the normalized path of their workspace: the engine's own
+    /// and those its clients run.
+    func runningSetups() -> [String: RunningSetup] {
+        settingsRuns.byClients.merging(settingsRuns.running) { _, own in own }
+    }
+
+    /// Counts the setup or full setup the engine runs in the workspace whose normalized path is `key` as running, or
+    /// with `nil` as no longer running, and tells the clients: the Mac's window knows of it as of its own.
+    func markRunning(_ key: String, _ setup: RunningSetup?) {
+        settingsRuns.running[key] = setup
+        if let setup {
+            let running = HostRunningSetup(workspace: key, isFull: setup.isFull, command: setup.command)
+            publish(.agentStarts, key: key, kind: AgentStartsEventKind.setupRunning, payload: Self.json(running))
+        } else {
+            publish(.agentStarts, key: key, kind: AgentStartsEventKind.setupEnded)
+        }
+    }
+
+    /// Counts the setup or full setup of `request`, which a client runs, as running until `running` is false; a
+    /// teardown does not count.
+    func clientSetup(_ request: ScriptRequest, running: Bool) async {
+        guard request.script != .teardown else { return }
+        let key = PathKey.normalized(request.workspace)
+        guard running else {
+            settingsRuns.byClients[key] = nil
+            return
+        }
+        let settings = await maker.settings(of: request.project, preferences: request.preferences)
+        let command = (request.script == .fullSetup ? settings.fullSetup : settings.setup) ?? ""
+        settingsRuns.byClients[key] = RunningSetup(isFull: request.script == .fullSetup, command: command)
+    }
 
     /// `run_workspace_setup`: the setup, or the full setup with `full: true`, of a workspace of one repository.
     ///
@@ -352,7 +387,7 @@ extension HostEngine {
         let id = workspace.name
         if deletes.removing.contains(workspace.key) { return "\(id) is being deleted, so its setup does not run." }
         if childStarts.waiting[workspace.key] != nil { return WorkspaceSettingsWords.waitsForAnswer(id) }
-        if let running = settingsRuns.running[workspace.key] {
+        if let running = runningSetups()[workspace.key] {
             // A full setup waits for the setup running there to pass.
             if full, !running.isFull { return WorkspaceSettingsWords.fullSetupRefusal(id, .setupRunning) }
             return WorkspaceSettingsWords.alreadyRunning(id, full: running.isFull)
@@ -379,7 +414,7 @@ extension HostEngine {
         _ preferences: ProjectPreferences
     ) -> Task<WorkspaceCommandRun?, Never> {
         let key = workspace.key
-        settingsRuns.running[key] = RunningSetup(isFull: script == .fullSetup, command: command)
+        markRunning(key, RunningSetup(isFull: script == .fullSetup, command: command))
         let request = ScriptRequest(
             script: script,
             workspace: workspace.path,
@@ -402,7 +437,7 @@ extension HostEngine {
 
     /// Records a run the engine started and counts its workspace as running no more.
     private func endSetup(_ key: String, _ ran: RanScript?, as script: WorkspaceScript) async {
-        defer { settingsRuns.running[key] = nil }
+        defer { markRunning(key, nil) }
         guard let ran else { return }
         let command: PendingWorkspaceCommands.Command = script == .fullSetup ? .fullSetup : .setup
         await runLog.change(.record(ran.run, as: command, workspace: key))

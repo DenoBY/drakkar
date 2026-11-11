@@ -102,6 +102,24 @@ package struct HostSetupWait: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
+/// A setup or full setup the host runs itself for its agents' tools or the workspaces they create, for the Mac's window to
+/// know of as of its own.
+package struct HostRunningSetup: Codable, Hashable, Sendable, Identifiable {
+    /// The normalized path of the workspace, or of a project's worktree of a workspace of several repositories.
+    package var workspace: String
+    package var isFull: Bool
+    /// The first line of its command.
+    package var command: String
+
+    package var id: String { workspace }
+
+    package init(workspace: String, isFull: Bool, command: String) {
+        self.workspace = workspace
+        self.isFull = isFull
+        self.command = command
+    }
+}
+
 /// An agent's `save_workspace_settings` the host asks the Mac to make: the user keeps the project's settings there.
 package struct AgentSettingsSave: Codable, Hashable, Sendable {
     /// Names the save in the answer.
@@ -140,7 +158,8 @@ extension RPCMethod where Params == AgentSettingsSaved, Result == Empty {
 }
 
 /// The kinds of the events of the `agentStarts` topic, whose state is `{"started": [HostStartedAgent], "waiting":
-/// [HostSetupWait]}`: the agents the host started that no client closed, and the setups that wait for the user.
+/// [HostSetupWait], "running": [HostRunningSetup]}`: the agents the host started that no client closed, the setups that
+/// wait for the user, and the setups the host runs itself.
 package enum AgentStartsEventKind {
     /// The host started an agent; the payload is the ``HostStartedAgent``, the key its pane.
     package static let started = "started"
@@ -150,6 +169,10 @@ package enum AgentStartsEventKind {
     package static let waiting = "waiting"
     /// A setup no longer waits: it was answered, or its workspace went; the key is its workspace.
     package static let settled = "settled"
+    /// The host runs a setup or full setup itself; the payload is the ``HostRunningSetup``, the key its workspace.
+    package static let setupRunning = "setupRunning"
+    /// A setup the host ran ended; the key is its workspace.
+    package static let setupEnded = "setupEnded"
     /// An agent asks to save its project's workspace settings.
     ///
     /// The client the save names makes it and answers with `agent.settingsSaved`; one that does not show the pane

@@ -166,7 +166,7 @@ extension HostEngine {
                 PathKey.normalized(URL(filePath: $0.workspace.folder)) == key
             }) {
                 status = "created"
-            } else if settingsRuns.running[key] != nil {
+            } else if runningSetups()[key] != nil {
                 status = "setting_up"
             } else if let group = groups.first(where: { PathKey.normalized($0.folder) == key }) {
                 status = Self.groupStatus(of: group, in: runs)
@@ -502,9 +502,9 @@ extension HostEngine {
             variables: .marker(projects: nil)
         )
         // Running from now on for the settings tools: no second setup starts there meanwhile.
-        settingsRuns.running[key] = RunningSetup(isFull: false, command: settings.setup ?? "")
+        markRunning(key, RunningSetup(isFull: false, command: settings.setup ?? ""))
         let ran = await maker.run(request, started: { _ in })
-        settingsRuns.running[key] = nil
+        markRunning(key, nil)
         // Re-check after await: the workspace may have been deleted while its setup ran.
         guard Self.isThere(start) else { return }
         guard let ran else {
@@ -673,6 +673,11 @@ extension HostEngine {
         [
             "started": Self.json(Array(childStarts.started.values)),
             "waiting": Self.json(childStarts.waiting.values.map(\.wait)),
+            "running": Self.json(
+                settingsRuns.running.map {
+                    HostRunningSetup(workspace: $0.key, isFull: $0.value.isFull, command: $0.value.command)
+                }
+            ),
         ]
     }
 
