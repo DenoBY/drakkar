@@ -65,11 +65,19 @@ struct ToolProject: Sendable {
         return own + nested.map { WorkspaceToolInstructions.Project(name: $0.lastPathComponent, path: $0) }
     }
 
-    /// The workspace whose folder holds `folder`, the deepest one; the main checkout for any other.
+    /// The worktrees the project lists that are no workspaces of it, such as agents' copies and external worktrees.
+    var others: [ToolWorkspace]
+
+    /// The place whose folder holds `folder`, the deepest one.
+    ///
+    /// A workspace, a worktree that is no workspace, or the main checkout for a folder inside the root that no worktree
+    /// holds. A folder outside all of them is a place of its own, which is no workspace and acts on none.
     func workspace(holding folder: URL) -> ToolWorkspace {
         let key = PathKey.normalized(folder)
-        let holding = workspaces.filter { $0.key == key || key.hasPrefix($0.key + "/") }
-        return holding.max { $0.key.count < $1.key.count } ?? main
+        let holding = (workspaces + others).filter { $0.key == key || key.hasPrefix($0.key + "/") }
+        if let deepest = holding.max(by: { $0.key.count < $1.key.count }) { return deepest }
+        if key == main.key || key.hasPrefix(main.key + "/") { return main }
+        return ToolWorkspace(name: folder.lastPathComponent, path: folder, isMain: false)
     }
 
     /// The main checkout and the workspaces that go by `name` in the tools, ignoring case.
@@ -93,18 +101,17 @@ struct ToolProject: Sendable {
 // project's worktrees, records, preferences, agents and runs, and what git reads now. The Mac's window answers its own
 // agents from its models (`AgentWorkspaceBroker`); both give the same facts in the same words.
 extension HostEngine {
-    /// The workspace tools the engine answers, and the guide of workspace settings.
+    /// The workspace tools the engine answers.
     static let workspaceToolNames: Set<String> = [
         DrakkarMCPTools.workspaceInfo, DrakkarMCPTools.listWorkspaces, DrakkarMCPTools.workspaceStatus,
-        DrakkarMCPTools.mergeWorkspace, DrakkarMCPTools.deleteWorkspace, WorkspaceSettingsMCPTools.workspaceSetupGuide,
+        DrakkarMCPTools.mergeWorkspace, DrakkarMCPTools.deleteWorkspace,
     ]
 
     /// The definitions of the workspace tools the engine answers.
     static func workspaceToolDefinitions(agents: AgentRegistry) -> [MCPTool] {
-        let all =
-            DrakkarMCPTools.definitions(branchTypes: BranchName.defaultTypes, agents: agents)
-            + WorkspaceSettingsMCPTools.definitions(agents: agents)
-        return all.filter { workspaceToolNames.contains($0.name) }
+        DrakkarMCPTools.definitions(branchTypes: BranchName.defaultTypes, agents: agents).filter {
+            workspaceToolNames.contains($0.name)
+        }
     }
 
     /// Runs workspace tool `params.tool` for the agent placed in `place`.
@@ -125,16 +132,13 @@ extension HostEngine {
         case DrakkarMCPTools.mergeWorkspace:
             return await mergeWorkspace(params.arguments, from: caller, in: project, at: place, agentID: params.agentID)
         case DrakkarMCPTools.deleteWorkspace:
-            return await deleteWorkspace(params.arguments, from: caller, in: project, at: place, agentID: params.agentID)
-        case WorkspaceSettingsMCPTools.workspaceSetupGuide:
-            if let unknown = params.arguments.keys.sorted().first {
-                return AgentToolAnswer(
-                    text: "`\(unknown)` is not an argument: \(params.tool) takes none.",
-                    isError: true
-                )
-            }
-            let guide = WorkspaceSetupGuide.guide(folderOfSeveral: project.rootProjects != nil, agents: deleter.agents)
-            return AgentToolAnswer(text: guide)
+            return await deleteWorkspace(
+                params.arguments,
+                from: caller,
+                in: project,
+                at: place,
+                agentID: params.agentID
+            )
         default:
             return AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
         }
@@ -147,6 +151,7 @@ extension HostEngine {
         let names = await preferences.entry(for: root).workspaceNames
         let listed = await lists.current(of: root)
         var workspaces: [ToolWorkspace] = []
+        var others: [ToolWorkspace] = []
         var main = ToolWorkspace(name: Self.mainToolName, path: root, isMain: true)
         for entry in listed?.entries ?? [] {
             if entry.kind == .main {
@@ -154,7 +159,21 @@ extension HostEngine {
                 main.entry = entry
             }
             // A project's worktree of a workspace of several repositories is listed by its record.
-            guard entry.kind.isWorkspace, entry.marker?.groupID == nil else { continue }
+            guard entry.kind.isWorkspace else {
+                if entry.kind != .main {
+                    others.append(
+                        ToolWorkspace(
+                            name: entry.worktree.path.lastPathComponent,
+                            path: entry.worktree.path,
+                            isMain: false,
+                            branch: entry.worktree.branch,
+                            entry: entry
+                        )
+                    )
+                }
+                continue
+            }
+            guard entry.marker?.groupID == nil else { continue }
             let key = PathKey.normalized(entry.worktree.path)
             let name = WorkspaceTitle.shown(
                 renamed: names[key],
@@ -189,7 +208,8 @@ extension HostEngine {
             main: main,
             workspaces: workspaces,
             nested: NestedRepositories.firstLevel(in: root).sorted { $0.lastPathComponent < $1.lastPathComponent },
-            rootIsRepository: listed != nil || NestedRepositories.holdsRepository(root)
+            rootIsRepository: listed != nil || NestedRepositories.holdsRepository(root),
+            others: others
         )
     }
 
@@ -211,8 +231,8 @@ extension HostEngine {
             presetExamples: deleter.agents.presetExamples,
             ports: workspace.ports
         )
-        // A server's agent has no tool that creates workspaces or saves automations yet.
-        facts.createsWorkspaces = false
+        // A server's agent has no tools of workspace settings, of creating workspaces or of automations.
+        facts.hasEveryTool = false
         if workspace.isMain {
             facts.mainProjects = project.rootProjects
             return facts.text
@@ -228,12 +248,6 @@ extension HostEngine {
                 run.result != .notApproved
             else { return nil }
             return name
-        }
-        if let full = await allowedFullSetup(of: project.root) {
-            facts.fullSetup = WorkspaceToolInstructions.FullSetup(
-                summary: Self.oneLine(full),
-                lastRun: runs.workspaces[workspace.key]?.fullSetup
-            )
         }
         return facts.text
     }
@@ -255,23 +269,6 @@ extension HostEngine {
             PathKey.normalized(root.path) != PathKey.normalized(project.root) && group.member(of: root.path) == nil
         }
         return WorkspaceToolInstructions.Group(own: own, readOnly: readOnly)
-    }
-
-    /// The project's full setup when it may run without asking: the user's own, or allowed as it is now and not
-    /// skipped; `nil` without one.
-    func allowedFullSetup(of root: URL) async -> String? {
-        let preferences = await preferences.entry(for: root)
-        let files = await deleter.settings.files(of: root, copyListFiles: deleter.agents.copyListFiles)
-        let settings = ProjectWorkspaceSettings.read(files, preferences: preferences, agents: deleter.agents)
-        return settings.runsWithoutAsking(with: preferences) ? settings.fullSetup : nil
-    }
-
-    /// The commands of a setup on one line: `uv sync, cp .env.example .env`.
-    static func oneLine(_ command: String) -> String {
-        command.split(whereSeparator: \.isNewline)
-            .map { $0.trimming(.whitespaces) }
-            .filter { !$0.isEmpty }
-            .joined(separator: ", ")
     }
 
     // MARK: - Reading

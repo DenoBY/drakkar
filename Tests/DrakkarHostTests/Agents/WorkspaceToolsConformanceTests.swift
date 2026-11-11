@@ -42,7 +42,10 @@ extension HostSuites.HostConformanceTests {
             ).workspace
             let project = fixture.repository.path(percentEncoded: false)
             let folder = made.path.path(percentEncoded: false)
-            for (agentID, place) in [("pane-main", project), ("pane-ws", folder)] {
+            // A worktree that is no workspace, as an agent's copy outside the workspace's folder.
+            let copy = fixture.root.appending(path: "copy", directoryHint: .isDirectory).path(percentEncoded: false)
+            try await fixture.git("worktree", "add", "-q", "-b", "copy", copy)
+            for (agentID, place) in [("pane-main", project), ("pane-ws", folder), ("pane-copy", copy)] {
                 _ = try await client.call(
                     .agentPlace,
                     AgentPlacement(agentID: agentID, workspace: AgentWorkspace(project: project, folder: place))
@@ -71,7 +74,9 @@ extension HostSuites.HostConformanceTests {
             #expect(started.contains("in workspace \(name) of project"), "\(started)")
             #expect(started.contains("Its parent is the main checkout (main) on branch main"), "\(started)")
             // It names no tool the server's agent lacks.
-            #expect(!started.contains("automation_guide"), "\(started)")
+            for lacking in ["automation_guide", "workspace_setup_guide", "Drakkar's tools create workspaces"] {
+                #expect(!started.contains(lacking), "\(started)")
+            }
             let listed = try await postMCP(
                 #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
                 agent: "pane-ws",
@@ -79,8 +84,6 @@ extension HostSuites.HostConformanceTests {
             )
             #expect(listed.contains(#""name":"merge_workspace""#), "\(listed)")
             #expect(!listed.contains(#""name":"create_workspaces""#), "\(listed)")
-            let guide = try await call(WorkspaceSettingsMCPTools.workspaceSetupGuide, "{}", "pane-ws")
-            #expect(!guide.isError && guide.text.contains(".drakkar/workspace/"), "\(guide.text)")
 
             let info = try await call(DrakkarMCPTools.workspaceInfo, "{}", "pane-ws")
             #expect(info.text.contains(#""parent":"main""#), "\(info.text)")
@@ -101,6 +104,13 @@ extension HostSuites.HostConformanceTests {
             _ = try await call(BacklogMCPTools.backlogUpdate, #"{"number":1,"status":"in_progress"}"#, "pane-ws")
             let notYours = try await call(DrakkarMCPTools.deleteWorkspace, #"{"workspace":"main"}"#, "pane-ws")
             #expect(notYours.isError && notYours.text == WorkspaceToolAction.delete.mainRefusal)
+            let fromCopy = try await call(DrakkarMCPTools.deleteWorkspace, #"{"workspace":"\#(name)"}"#, "pane-copy")
+            #expect(
+                fromCopy.isError && fromCopy.text.hasPrefix("Only the agent in the main checkout"),
+                "\(fromCopy.text)"
+            )
+            let ownCopy = try await call(DrakkarMCPTools.mergeWorkspace, "{}", "pane-copy")
+            #expect(ownCopy.isError && ownCopy.text.hasSuffix("is not a workspace: only workspaces merge."))
             let merged = try await call(DrakkarMCPTools.mergeWorkspace, #"{"workspace":"\#(name)"}"#, "pane-main")
             #expect(!merged.isError, "\(merged.text)")
             #expect(merged.text.hasPrefix("Merged \(name) into main: 1 commit, 1 file."), "\(merged.text)")

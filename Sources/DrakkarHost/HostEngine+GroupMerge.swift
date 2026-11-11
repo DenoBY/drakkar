@@ -63,7 +63,7 @@ extension HostEngine {
         var done = await mergeGroupClaimed(params, group: group, parts: parts)
         deletes.removing.remove(folder)
         if done.isMerged {
-            noteMergedInBacklog(of: group, commit: done.projects.lazy.compactMap(\.commit).first)
+            await noteMergedInBacklog(of: group, commit: done.projects.lazy.compactMap(\.commit).first)
             // What went in may make the targets' other children merged too.
             for member in group.members { scheduleMergedChildren(of: member.project) }
         }

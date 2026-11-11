@@ -10,7 +10,7 @@ import DrakkarProtocol
 // `merge_workspace` and `delete_workspace` of a server's agent: the engine's own Merge and Delete, told from what the
 // engine keeps (names, preferences, the branch as Settings say by default), with the checks an agent's Merge and Delete
 // go by, and the answers in the words of the Mac's window (`AgentMerge`, `AgentDelete`). A workspace of several
-// repositories stays the Mac's for now.
+// repositories is refused: only the Mac merges and deletes it.
 extension HostEngine {
     /// Why the engine leaves a workspace of several repositories to the Mac: `merged` for a merge, else a Delete.
     static func groupRefusal(of name: String, merging: Bool) -> String {
@@ -93,8 +93,13 @@ extension HostEngine {
             target: parent.branch ?? "",
             folder: workspace.path
         )
-        if workspace.group != nil {
+        guard workspace.group == nil else {
             report.outcome = .refused(Self.groupRefusal(of: workspace.name, merging: true))
+            return Self.answer(report)
+        }
+        // As the window's: an agent's copy or another worktree that is no workspace has nothing to merge.
+        guard workspace.entry?.kind.isWorkspace == true else {
+            report.outcome = .refused("\(workspace.name) is not a workspace: only workspaces merge.")
             return Self.answer(report)
         }
         guard let delete = await deleteRequest(of: workspace, in: project, caller: agentID) else {
@@ -205,8 +210,12 @@ extension HostEngine {
         case .failure(let refusal): return AgentToolAnswer(text: refusal.message, isError: true)
         }
         var report = AgentDelete(outcome: .refused(""), workspace: workspace.name)
-        if workspace.group != nil {
+        guard workspace.group == nil else {
             report.outcome = .refused(Self.groupRefusal(of: workspace.name, merging: false))
+            return Self.answer(report)
+        }
+        guard workspace.entry?.kind.isWorkspace == true else {
+            report.outcome = .refused("\(workspace.name) is not a workspace: only workspaces are deleted here.")
             return Self.answer(report)
         }
         guard let request = await deleteRequest(of: workspace, in: project, caller: agentID) else {
@@ -228,7 +237,12 @@ extension HostEngine {
             }
             return Self.answer(report)
         }
-        let done = await deleteNow(WorkspaceDeleteParams(request: request, id: UUID()), origin: "")
+        Self.take(await deleteNow(WorkspaceDeleteParams(request: request, id: UUID()), origin: ""), into: &report)
+        return Self.answer(report)
+    }
+
+    /// Words what the engine's Delete of another workspace did as the window's answer does.
+    private static func take(_ done: DeleteDone, into report: inout AgentDelete) {
         report.keptBranch = done.keptBranch
         let label = { (process: StoppedProcess) in "\(process.name) (pid \(process.pid))" }
         report.stopped = done.stopped.filter { !$0.stillRunning }.map(label)
@@ -242,7 +256,6 @@ extension HostEngine {
         case .removed(let result, _):
             report.outcome = result.failedToRemove ? .refused(Self.failedRemoval(result) + stoppedFirst) : .deleted
         }
-        return Self.answer(report)
     }
 
     /// Why a removal that stopped kept the workspace: the step that failed, in its own words.

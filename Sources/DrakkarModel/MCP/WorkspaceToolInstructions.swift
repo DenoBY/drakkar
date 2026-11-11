@@ -84,8 +84,10 @@ package struct WorkspaceToolInstructions: Sendable, Hashable {
     /// The projects of a folder of several repositories, each at its main checkout, told in its main checkout; `nil`
     /// elsewhere.
     package var mainProjects: [Project]?
-    /// True when the agent has the tools that create workspaces and save automations, which the lines on them name.
-    package var createsWorkspaces = true
+    /// True when the agent has every tool the lines name.
+    ///
+    /// Those of workspace settings, of creating workspaces and of automations; without, the lines on them are left out.
+    package var hasEveryTool = true
 
     package init(
         project: String,
@@ -150,7 +152,7 @@ package struct WorkspaceToolInstructions: Sendable, Hashable {
             lines.append("Its ports are \(ports.label): PORT=\(ports.base), DRAKKAR_PORT_BASE and DRAKKAR_PORT_COUNT.")
         }
         lines += failedSetups.map(Self.failedSetupLine(of:))
-        if let fullSetup, !workspace.isMain {
+        if let fullSetup, !workspace.isMain, hasEveryTool {
             lines.append(
                 "This workspace is set up light; the project's full setup (\(fullSetup.summary)) brings it to the "
                     + "full stand — run it with run_workspace_setup full: true only when the user asks."
@@ -164,8 +166,8 @@ package struct WorkspaceToolInstructions: Sendable, Hashable {
         if workspace.isMain, let mainProjects {
             lines.append(Self.projectsLine(mainProjects, readOnly: []))
         }
+        guard hasEveryTool else { return lines.joined(separator: "\n") }
         lines.append(Self.guideLine)
-        guard createsWorkspaces else { return lines.joined(separator: "\n") }
         lines.append(Self.automationGuideLine)
         lines.append(
             "Drakkar's tools create workspaces, each with its own agent, when the user asks to split work or hand a "

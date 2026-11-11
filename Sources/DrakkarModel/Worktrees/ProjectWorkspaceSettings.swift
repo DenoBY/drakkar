@@ -229,17 +229,6 @@ package struct ProjectWorkspaceSettings: Sendable, Hashable {
         return settings
     }
 
-    /// True when the commands may run without asking, by `preferences`.
-    ///
-    /// They are the user's own, or allowed exactly as they are now, with no new text waiting for Allow and not skipped.
-    /// A command waiting to go still runs.
-    package func runsWithoutAsking(with preferences: ProjectPreferences) -> Bool {
-        let approvable = commandSource.approvable
-        let isApproved = approvable.map(preferences.approvedCommands.contains) ?? true
-        let isSkipped = approvable.map(preferences.skippedCommands.contains) ?? false
-        return awaiting?.hasNewText != true && !isSkipped && isApproved
-    }
-
     /// Tells whether a project's workspaces are set up, so its first New workspace need not ask.
     ///
     /// They are with `.drakkar/workspace/workspace.json` or an agent's copy-list file in the project, or with a setup,
