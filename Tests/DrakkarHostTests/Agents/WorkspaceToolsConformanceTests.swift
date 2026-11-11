@@ -80,7 +80,8 @@ extension HostSuites.HostConformanceTests {
             )
             // It sends the agent to the guides of the tools it has, and names none it lacks.
             #expect(started.contains("workspace_setup_guide") && listed.contains(#""name":"workspace_setup_guide""#))
-            #expect(started.contains("automation_guide") == listed.contains(#""name":"automation_guide""#), "\(started)")
+            let automations = listed.contains(#""name":"automation_guide""#)
+            #expect(started.contains("automation_guide") == automations, "\(started)")
             #expect(listed.contains(#""name":"merge_workspace""#), "\(listed)")
             #expect(listed.contains(#""name":"create_workspaces""#), "\(listed)")
 
