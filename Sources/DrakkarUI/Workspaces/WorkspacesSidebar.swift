@@ -782,7 +782,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             )
         }
         items += revealItems(for: project.main.path)
-        let menu = PopupMenu(items, width: Metrics.rowMenuWidth)
+        let menu = PopupMenu(offlineEntries(items, for: .branch(project.project.root.path)), width: Metrics.rowMenuWidth)
         menu.show(in: window, anchor: nil, placement: .at(point))
     }
 
@@ -915,7 +915,10 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         // Room for a reason on the right of "Push and create PR…" or "Run full setup".
         let fullSetupBlocked = !fullSetup.isEmpty && project.fullSetupBlock(at: path) != nil
         let blocked = workspace.mergeBlock != nil || workspace.pushBlock != nil || fullSetupBlocked
-        let menu = PopupMenu(offlineEntries(entries, for: workspace), width: Metrics.rowMenuWidth + (blocked ? 110 : 0))
+        let menu = PopupMenu(
+            offlineEntries(entries, for: .workspace(workspace.path.path)),
+            width: Metrics.rowMenuWidth + (blocked ? 110 : 0)
+        )
         menu.show(in: window, anchor: nil, placement: .at(point))
     }
 

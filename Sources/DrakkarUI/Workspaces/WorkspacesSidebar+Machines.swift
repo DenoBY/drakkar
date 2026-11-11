@@ -89,10 +89,9 @@ extension WorkspacesSidebar {
         MachineSheets.present(model, over: window)
     }
 
-    /// The row menu of a workspace on a machine that does not answer: only what leaves the machine alone, the
-    /// reason under it.
-    func offlineEntries(_ entries: [MenuEntry], for workspace: WorkspaceModel) -> [MenuEntry] {
-        let thing = MarkedThing.workspace(workspace.path.path)
+    /// The row menu of a workspace or main checkout on a machine that does not answer: only what leaves the machine
+    /// alone, the reason under it.
+    func offlineEntries(_ entries: [MenuEntry], for thing: MarkedThing) -> [MenuEntry] {
         guard let marks = hooks.machines, marks.isOffline(thing), let machine = marks.machine(of: thing) else {
             return entries
         }
