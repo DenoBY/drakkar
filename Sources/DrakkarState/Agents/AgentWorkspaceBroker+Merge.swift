@@ -43,7 +43,7 @@ extension AgentWorkspaceBroker {
             title: title,
             caller: agentID
         )
-        return MCPToolResult(text: result.answer, isError: !result.isMerged)
+        return MCPToolResult(text: result.answer(undo: TrashKeeper.undoWindow), isError: !result.isMerged)
     }
 
     /// The workspace a call names, or the error when there is none or the caller may not act on it.

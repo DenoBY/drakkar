@@ -9,15 +9,9 @@ import DrakkarProtocol
 
 // `merge_workspace` and `delete_workspace` of a server's agent: the engine's own Merge and Delete, told from what the
 // engine keeps (names, preferences, the branch as Settings say by default), with the checks an agent's Merge and Delete
-// go by, and the answers in the words of the Mac's window (`AgentMerge`, `AgentDelete`, `AgentGroupDelete`). A workspace
-// of several repositories is deleted as one; its Merge is refused: only the Mac merges it.
+// go by, and the answers in the words of the Mac's window (`AgentMerge`, `AgentDelete`, `GroupMergeResult`,
+// `AgentGroupDelete`). A workspace of several repositories is merged and deleted as one.
 extension HostEngine {
-    /// Why the engine leaves the Merge of a workspace of several repositories to the Mac.
-    static func groupMergeRefusal(of name: String) -> String {
-        "\(name) holds several projects; Drakkar merges such a workspace only from the user's Mac. Ask the user to do "
-            + "it in Drakkar's Review."
-    }
-
     /// The workspace `arguments` name, the caller's own when they name none, once the caller may `action` it: an agent
     /// in a workspace its own and its child workspaces, the main checkout's agent any workspace of the project.
     private static func target(
@@ -93,9 +87,15 @@ extension HostEngine {
             target: parent.branch ?? "",
             folder: workspace.path
         )
-        guard workspace.group == nil else {
-            report.outcome = .refused(Self.groupMergeRefusal(of: workspace.name))
-            return Self.answer(report)
+        if let group = workspace.group {
+            return await mergeGroup(
+                workspace,
+                record: group,
+                title: title,
+                deleteAfter: deleteAfter,
+                at: place,
+                agentID: agentID
+            )
         }
         // As the window's: an agent's copy or another worktree that is no workspace has nothing to merge.
         guard workspace.entry?.kind.isWorkspace == true else {
@@ -133,6 +133,65 @@ extension HostEngine {
             !deleteAfter && workspace.createdBy == .agent && report.outcome.isMerged && !report.deleted
             && workspace.entry?.marker?.cameBackFromTrash != true
         return Self.answer(report)
+    }
+
+    /// `merge_workspace` of a workspace of several repositories: the engine's Merge of every project with commits into
+    /// its own target by merge commits, all of them or none, with Delete after it when asked.
+    private func mergeGroup(  // swiftlint:disable:this function_parameter_count
+        _ workspace: ToolWorkspace,
+        record: WorkspaceGroup,
+        title: String?,
+        deleteAfter: Bool,
+        at place: AgentWorkspace,
+        agentID: String
+    ) async -> AgentToolAnswer {
+        let told = await groupDeleteTold(of: record).group
+        // A project's worktree that came back from the trash is not deleted by itself once merged, as on the Mac.
+        var cameBack = false
+        for member in record.members {
+            let key = PathKey.normalized(member.worktree)
+            let entries = await lists.current(of: member.project)?.entries ?? []
+            cameBack =
+                cameBack
+                || entries.contains {
+                    PathKey.normalized($0.worktree.path) == key && $0.marker?.cameBackFromTrash == true
+                }
+        }
+        // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
+        guard toolPlace(of: agentID) == place else {
+            return AgentToolAnswer(text: Self.unknownPane(agentID), isError: true)
+        }
+        // A refusal names a folder a target is checked out in by its folder's name.
+        let request = GroupMergeRequest(
+            delete: GroupDeleteRequest(group: record.id, caller: agentID, told: told),
+            projects: told.rootProjects.map {
+                GroupMergeRequest.NamedProject(project: $0, name: $0.standardizedFileURL.lastPathComponent)
+            }
+        )
+        let params = GroupMergeParams(
+            request: request,
+            way: .mergeCommit,
+            title: title,
+            deleteAfter: deleteAfter,
+            delete: UUID()
+        )
+        let done = await groupMerge(params, origin: "")
+        var result = GroupMergeResult(
+            workspace: workspace.name,
+            projects: done.projects,
+            leftOut: done.leftOut,
+            refusal: done.refusal
+        )
+        switch done.deleted?.outcome {
+        case .deferred?: result.deletesAfterTurn = true
+        case .kept(let refusal)?: result.kept = refusal.reason
+        case .removed(let removal)?:
+            if removal.group == nil { result.deleted = true } else { result.kept = Self.groupStays(removal) }
+        case nil: break
+        }
+        result.deletesByItself =
+            !deleteAfter && workspace.createdBy == .agent && result.isMerged && !result.deleted && !cameBack
+        return AgentToolAnswer(text: result.answer(undo: EngineTrash.undoWindow), isError: !result.isMerged)
     }
 
     /// Words what the engine's Merge did as the window's answer does.
