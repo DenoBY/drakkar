@@ -91,7 +91,9 @@ package actor HostEngine {
     /// Makes the workspaces of the machine's projects.
     let maker: DiskWorkspaceMaker
     /// The workspaces the agents create and the agents the engine starts in them (`HostEngine+WorkspaceCreate`).
-    var childStarts = EngineChildStarts()
+    var childStarts: EngineChildStarts
+    /// The setups, trials and saves of the agents' workspace settings tools (`HostEngine+SettingsTools`).
+    var settingsRuns = EngineSettingsRuns()
     /// The merges whose askers no longer wait for them.
     nonisolated let mergeStops = MergeStops()
     /// The last runs of the projects' setup and teardown.
@@ -227,6 +229,8 @@ package actor HostEngine {
         )
         let places = AgentPlaces()
         self.places = places
+        // Only a server's engine starts agents itself.
+        childStarts = .kept(in: claudeSetup == nil ? nil : storage.folder, placing: places, log: platform.log)
         agentCopies = AgentCopyFiller(git: git, platform: platform, agents: agents, preferences: preferences)
         let inventory = DiskWorktreeInventory(
             git: git,
@@ -1159,7 +1163,10 @@ package actor HostEngine {
         await lists.clientGone(client.origin)
         // Its dialogs are gone, and a Delete waits for its answer no more, once no other connection of it is left: the
         // end of one it replaced may come after the next one's handshake.
-        if !clients.values.contains(where: { $0.origin == client.origin }) { deleteClientGone(client.origin) }
+        if !clients.values.contains(where: { $0.origin == client.origin }) {
+            deleteClientGone(client.origin)
+            settingsClientGone(client.origin)
+        }
         for task in client.running.values {
             task.cancel()
         }

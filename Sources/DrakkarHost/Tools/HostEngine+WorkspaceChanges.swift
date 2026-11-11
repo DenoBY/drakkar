@@ -44,12 +44,16 @@ extension HostEngine {
         -> WorkspaceDeleteRequest?
     {
         guard let layout = project.layout else { return nil }
+        var told = Self.told(name: workspace.name, preferences: await preferences.entry(for: project.root))
+        // The engine's own setups count as the window's would: the Delete refuses, naming them.
+        told.runningSetups = settingsRuns.running.mapValues(\.command)
+        told.runningFullSetups = settingsRuns.running.filter(\.value.isFull).map(\.key)
         return WorkspaceDeleteRequest(
             project: project.root,
             layout: layout,
             workspace: workspace.path,
             caller: caller,
-            told: Self.told(name: workspace.name, preferences: await preferences.entry(for: project.root))
+            told: told
         )
     }
 
@@ -353,6 +357,20 @@ extension HostEngine {
         case .notUnlinked(let reason), .failed(let reason): return reason
         case .kept, .emptied, .root: return "It changed while the Delete started. Try again."
         }
+    }
+
+    /// Deletes the trial workspace of `try_workspace_setup` as an agent's Delete of another workspace does; what came of
+    /// it, for the answer.
+    func deleteTrial(_ trial: ToolWorkspace, in project: ToolProject, agentID: String) async -> String {
+        var report = AgentDelete(outcome: .refused(""), workspace: trial.name)
+        if let request = await deleteRequest(of: trial, in: project, caller: agentID) {
+            Self.take(await deleteNow(WorkspaceDeleteParams(request: request, id: UUID()), origin: ""), into: &report)
+        } else {
+            report.outcome = .refused(Self.notLaidOut(project))
+        }
+        let text = report.answer(undo: EngineTrash.undoWindow)
+        guard case .deleted = report.outcome else { return text }
+        return text + WorkspaceSettingsWords.trialTeardown
     }
 
     /// Words what the engine's Delete of another workspace did as the window's answer does.

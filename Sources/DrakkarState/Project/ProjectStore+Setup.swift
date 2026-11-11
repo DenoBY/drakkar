@@ -28,12 +28,7 @@ package struct SkippedSetup: Sendable, Hashable {
     package var isRunning = false
 
     /// The commands on one line, as the strip lists them: `uv sync, cp .env.example .env`.
-    package var summary: String {
-        command.split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-            .joined(separator: ", ")
-    }
+    package var summary: String { WorkspaceSettingsWords.summary(of: command) }
 }
 
 /// A setup or full setup that exited with an error, did not start or was stopped.

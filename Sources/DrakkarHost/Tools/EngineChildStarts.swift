@@ -1,5 +1,6 @@
 import DrakkarModel
 import DrakkarProtocol
+import Synchronization
 
 #if canImport(FoundationEssentials)
     import FoundationEssentials
@@ -8,7 +9,7 @@ import DrakkarProtocol
 #endif
 
 /// What starting the agent of a workspace one of the engine's agents created needs, once its setup lets it.
-final class ChildStart: Sendable {
+final class ChildStart: Sendable, Codable {
     /// The root of the project's main checkout.
     let project: URL
     /// The project's name, as the client that placed the creator named it.
@@ -52,17 +53,122 @@ final class ChildStart: Sendable {
     }
 }
 
+/// What makes two `create_workspaces` calls the same: the agent that asks, from the same workspace, the same tasks.
+struct CreationCallKey: Hashable {
+    let agentID: String
+    /// The normalized path of the caller's workspace.
+    let parent: String
+    let tasks: [WorkspaceTaskArguments]
+}
+
+/// What a `create_workspaces` call came to: its answer, and the objects of its tasks when it went as far as making them.
+struct CreationMade: Sendable {
+    var answer: AgentToolAnswer
+    /// One object per task, `nil` for a call refused before any was made.
+    var entries: [JSONValue]?
+    /// The line on the uncommitted changes the new workspaces leave behind.
+    var leftBehind: String?
+}
+
+/// One `create_workspaces` call, which a repeat of it joins.
+final class CreationCall: Sendable {
+    let made: Task<CreationMade, Never>
+    private let answeredTime = Mutex<ContinuousClock.Instant?>(nil)
+
+    init(made: Task<CreationMade, Never>) {
+        self.made = made
+    }
+
+    /// When it was answered, `nil` while it runs.
+    var answeredAt: ContinuousClock.Instant? { answeredTime.withLock { $0 } }
+
+    func answered() {
+        answeredTime.withLock { $0 = .now }
+    }
+}
+
 /// A child whose setup waits for the user's "Run this setup?", with what starts its agent after the answer.
-typealias WaitingChild = (wait: HostSetupWait, start: ChildStart)
+struct WaitingChild: Sendable, Codable {
+    var wait: HostSetupWait
+    var start: ChildStart
+}
 
 /// The workspaces the engine's agents create and the agents the engine starts in them (`HostEngine+WorkspaceCreate`).
+///
+/// A server keeps the agents started and the setups waiting in `agent-starts.json` of its data folder, 0600:
+/// `{"version": 1, "started": [HostStartedAgent], "waiting": [{"wait": HostSetupWait, "start": ChildStart}]}`, so a
+/// Mac that connects after the daemon restarted still shows each agent and asks about each setup, and the answer still
+/// starts the agent. This Mac's host keeps them in memory: its window starts its agents' children itself.
 struct EngineChildStarts {
+    static let fileName = "agent-starts.json"
+    /// Version of the file's layout.
+    static let currentVersion = 1
+
     /// The agents the engine started, by pane, until a client closes the pane.
-    var started: [String: HostStartedAgent] = [:]
+    var started: [String: HostStartedAgent] = [:] {
+        didSet { save() }
+    }
     /// The children whose setup waits for the user, by the normalized path of the workspace.
-    var waiting: [String: WaitingChild] = [:]
+    var waiting: [String: WaitingChild] = [:] {
+        didSet { save() }
+    }
     /// The lowercased tools' names and the branches of the children being created, each after the normalized root of
     /// its project and a newline.
     var reserved: Set<String> = []
+    /// The folders of the children made, by their tools' names lowercased after the normalized root of their project and
+    /// a newline, while the project's list may not show them yet.
+    var made: [String: String] = [:]
+    /// The `create_workspaces` calls running, or answered within ``retryWindow``, which a repeat of the same call gets.
+    var calls: [CreationCallKey: CreationCall] = [:]
 
+    /// How long an answered call is kept, so the same call repeated gets its workspaces back.
+    static let retryWindow = Duration.seconds(600)
+
+    /// Drops the calls answered longer than ``retryWindow`` ago.
+    mutating func forgetOldCalls() {
+        let now = ContinuousClock.now
+        calls = calls.filter { _, call in call.answeredAt.map { now - $0 < Self.retryWindow } ?? true }
+    }
+
+    private var files: StateFiles
+
+    private struct File: Codable {
+        var version = EngineChildStarts.currentVersion
+        var started: [HostStartedAgent]
+        var waiting: [WaitingChild]
+    }
+
+    /// Reads what `folder` keeps, leaving out the agents and setups whose workspace is gone; `nil` keeps them in memory.
+    init(folder: URL?, log: any HostLog) {
+        files = StateFiles(folder: folder, version: Self.currentVersion, log: log)
+        guard let file = files.read(File.self, from: Self.fileName) else { return }
+        let isThere = { (folder: String) in FileManager.default.fileExists(atPath: folder) }
+        let started = file.started.filter { isThere($0.workspace.folder) }
+        let waiting = file.waiting.filter { isThere($0.wait.workspace) }
+        // The observers do not run in the initializer.
+        self.started = Dictionary(started.map { ($0.agentID, $0) }) { _, last in last }
+        let byFolder = waiting.map { (PathKey.normalized(URL(filePath: $0.wait.workspace)), $0) }
+        self.waiting = Dictionary(byFolder) { _, last in last }
+        if started.count < file.started.count || waiting.count < file.waiting.count { save() }
+    }
+
+    /// What `folder` keeps, with the agents started before the engine restarted placed again in `places`: their tools
+    /// find their workspace.
+    static func kept(in folder: URL?, placing places: AgentPlaces, log: any HostLog) -> Self {
+        let starts = Self(folder: folder, log: log)
+        for started in starts.started.values {
+            places.place(AgentPlacement(agentID: started.agentID, workspace: started.workspace))
+        }
+        return starts
+    }
+
+    private func save() {
+        files.write(
+            File(
+                started: started.values.sorted { $0.agentID < $1.agentID },
+                waiting: waiting.values.sorted { $0.wait.workspace < $1.wait.workspace }
+            ),
+            to: Self.fileName
+        )
+    }
 }

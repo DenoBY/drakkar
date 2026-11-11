@@ -16,6 +16,8 @@ struct FollowedStartsHost {
     var unshown: [String: HostStartedAgent] = [:]
     /// The setups that wait for the user there, by workspace.
     var waits: [String: HostSetupWait] = [:]
+    /// The saves of its agents' workspace settings the window took, which it makes once.
+    var saves: Set<UUID> = []
     let following: Task<Void, Never>
 }
 
@@ -83,8 +85,34 @@ extension AppStore {
         case AgentStartsEventKind.settled:
             startsFollowing[host]?.waits[event.key] = nil
             settle(event.key, on: host)
+        case AgentStartsEventKind.settingsSave:
+            guard let save = try? event.payload.decode(AgentSettingsSave.self) else { return }
+            saveSettings(save, of: host)
         default:
             break
+        }
+    }
+
+    /// Saves the workspace settings an agent of the server `host` asked to save, and tells the server the answer.
+    ///
+    /// The user keeps the settings of the server's projects on this Mac: the window saves them as it saves its own
+    /// agents'. A pane the window does not show in a place of that server gets no answer from here.
+    private func saveSettings(_ save: AgentSettingsSave, of host: HostID) {
+        guard let client = startsFollowing[host]?.client, startsFollowing[host]?.saves.insert(save.id).inserted == true
+        else { return }
+        Task { [weak self] in
+            var answer: AgentToolAnswer?
+            if let self, self.place(ofAgent: save.agentID)?.project.services.server?.id == host {
+                let broker = WorkspaceSettingsToolBroker(app: self, workspaces: AgentWorkspaceBroker(app: self))
+                let result = await broker.call(
+                    tool: WorkspaceSettingsMCPTools.saveWorkspaceSettings,
+                    arguments: save.arguments,
+                    agentID: save.agentID
+                )
+                answer = AgentToolAnswer(text: result.text, isError: result.isError)
+            }
+            // A server gone meanwhile asks no more: its agent learns that nothing was saved.
+            _ = try? await client.call(.agentSettingsSaved, AgentSettingsSaved(id: save.id, answer: answer))
         }
     }
 

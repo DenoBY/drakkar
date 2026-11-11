@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds drakkar-host, the host a Linux server runs, as one static musl binary:
 # build/host/drakkar-host-<arch>, stripped. Stops when the binary links full Foundation or ICU, is larger
-# than 28 MiB, or does not report the build it was given.
+# than 40 MiB, or does not report the build it was given.
 #
 # Usage: Scripts/build_host.sh aarch64|x86_64
 #   DRAKKAR_HOST_BUILD  the build the binary reports and a Mac matches exactly; by default this checkout's,
@@ -26,7 +26,8 @@ SWIFT_VERSION=6.4.2
 STATIC_SDK=swift-6.4.2-RELEASE_static-linux-0.1.0
 STATIC_SDK_URL=https://download.swift.org/swift-6.4.2-release/static-sdk/swift-6.4.2-RELEASE/$STATIC_SDK.artifactbundle.tar.gz
 STATIC_SDK_SHA256=3786b179936d9cc9e266dd506bd1654176358d7b25288e243359f4d17cc4dc5a
-MAX_BYTES=$((28 * 1024 * 1024))
+# Full Foundation with ICU alone is 56 MB: the limit catches it with room for the host's own code.
+MAX_BYTES=$((40 * 1024 * 1024))
 
 arch=${1:-}
 case $arch in

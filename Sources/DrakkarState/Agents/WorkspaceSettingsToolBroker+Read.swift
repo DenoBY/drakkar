@@ -130,30 +130,12 @@ extension WorkspaceSettingsToolBroker {
 
     /// One setup run for the agent, as ``facts(of:)`` gives it; a stopped setup says who stopped it.
     static func facts(ofSetup run: WorkspaceCommandRun) -> [String: JSONValue] {
-        var object = facts(of: run)
-        // Nothing but the user stops a setup: Stop setup on its row, or Delete.
-        if run.result == .cancelled { object["result"] = "stopped by the user in Drakkar before it ended" }
-        return object
+        WorkspaceSettingsWords.setupRun(run)
     }
 
     /// One run for the agent: command, outcome, exit status, start, duration and the end of the output.
     static func facts(of run: WorkspaceCommandRun) -> [String: JSONValue] {
-        var object: [String: JSONValue] = [
-            "command": .string(run.command),
-            "result": .string(run.summary),
-            "started": .string(run.started.formatted(Date.ISO8601FormatStyle(timeZone: .current))),
-        ]
-        if case .failed(let status) = run.result { object["exit_status"] = .number(Double(status)) }
-        if run.succeeded { object["exit_status"] = 0 }
-        if let duration = run.duration { object["duration_seconds"] = .number((duration * 10).rounded() / 10) }
-        if !run.output.isEmpty { object["output"] = .string(run.output) }
-        if run.isOutputCut {
-            object["output_cut"] = .string(
-                "only the last \(WorkspaceCommandRun.outputLines) lines (at most "
-                    + "\(WorkspaceCommandRun.outputBytes / 1024) KB) are kept"
-            )
-        }
-        return object
+        WorkspaceSettingsWords.run(run)
     }
 
     /// Where the settings are kept, the commands, the copy list with its modes and what Drakkar brings itself.
@@ -198,15 +180,7 @@ extension WorkspaceSettingsToolBroker {
         if !sync.isEmpty { object["sync"] = .array(sync.map(JSONValue.string)) }
         if !copy.isEmpty { object["copy"] = .array(copy.map(JSONValue.string)) }
         guard let pending = settings.pending else { return object.isEmpty ? nil : object }
-        let names = PendingWorkspaceCommands.Command.allCases.filter(pending.waiting.contains)
-        object["commands"] = .array(names.map { .string(toolName(of: $0)) })
-        object["by"] = .string(author(pending.by))
-        if !pending.removals.isEmpty {
-            object["removed"] = .array(names.filter(pending.removals.contains).map { .string(toolName(of: $0)) })
-            let stays = settings.source == .repoFile ? " It stays in the file until then." : ""
-            object["removed_note"] = .string(removedNote(newText: pending.hasNewText) + stays)
-        }
-        return object
+        return object.merging(WorkspaceSettingsWords.waiting(pending, inFile: settings.source == .repoFile)) { $1 }
     }
 
     private static func storedIn(inFile: Bool, sharing: WorkspaceFileSharing) -> String {
@@ -235,22 +209,7 @@ extension WorkspaceSettingsToolBroker {
 
     /// The presets synced without an entry, and those the user removed; a listed one is in "copy".
     private static func presets(of list: WorkspaceCopyList) -> [JSONValue] {
-        let implicit = Set(list.implicitPresets.map(\.path))
-        return list.presets.compactMap { preset in
-            let state: String
-            if implicit.contains(preset.path) {
-                state = "synced without an entry, when the project has it and git ignores it"
-            } else if list.removedPresets.contains(preset.path) {
-                state = "removed by the user: neither synced nor copied"
-            } else {
-                return nil
-            }
-            return .object([
-                "path": .string(preset.path),
-                "agent": .string(preset.agent),
-                "state": .string(state),
-            ])
-        }
+        WorkspaceSettingsWords.presets(of: list)
     }
 
     /// What reaches every workspace without the copy list: `.drakkar/workspace/`.
@@ -274,38 +233,18 @@ extension WorkspaceSettingsToolBroker {
 
     /// Whether the commands run, for the agent; a refusal says it after "the commands are".
     static func commandsState(of settings: WorkspaceSettingsSnapshot) -> String {
-        guard settings.setup != nil || settings.fullSetup != nil || settings.teardown != nil else {
-            return "none: no setup, no full setup and no teardown"
-        }
-        guard settings.approvable != nil else { return "the user's own: they run without asking" }
-        if settings.waitsForNewText {
-            return "waiting for the user's Allow in Workspace settings: they do not run until then"
-        }
-        if settings.isSkipped {
-            return "skipped: the user answered Run this setup? with Skip, so they do not run; Run setup now on a "
-                + "workspace's Setup skipped strip asks again"
-        }
-        if settings.isApproved {
-            return "allowed by the user: they run while .drakkar/workspace/ stays as it was allowed"
-        }
-        guard settings.changedScripts.isEmpty else {
-            let changed = settings.changedScripts.joined(separator: ", ")
-            return "not allowed as they are: \(changed) changed since the user allowed them; "
-                + "they do not run until the user's Allow in Workspace settings or Run this setup?"
-        }
-        return "not allowed yet: Workspace settings has no Allow for this: Drakkar asks the user (Run this setup?) "
-            + "when a new workspace is made"
+        commands(of: settings).text
     }
 
-    /// The command as the tools name it: `setup`, `full_setup`, `teardown`.
-    private static func toolName(of command: PendingWorkspaceCommands.Command) -> String {
-        command.pick(setup: "setup", teardown: "teardown", fullSetup: "full_setup")
-    }
-
-    private static func author(_ author: PendingWorkspaceCommands.Author) -> String {
-        switch author {
-        case .agent(let agent): "\(agent.name), with save_workspace_settings"
-        case .projectFile: "moved from \(WorkspaceConfig.relativePath) before the user allowed them"
-        }
+    /// Whether the commands run, as the tools' words name it.
+    static func commands(of settings: WorkspaceSettingsSnapshot) -> WorkspaceSettingsWords.Commands {
+        WorkspaceSettingsWords.Commands(
+            hasCommands: settings.setup != nil || settings.fullSetup != nil || settings.teardown != nil,
+            isTheUsers: settings.approvable == nil,
+            waitsForNewText: settings.waitsForNewText,
+            isSkipped: settings.isSkipped,
+            isApproved: settings.isApproved,
+            changedScripts: settings.changedScripts
+        )
     }
 }

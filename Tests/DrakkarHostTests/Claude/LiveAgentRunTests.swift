@@ -205,6 +205,92 @@ struct LiveAgentRunTests {
         await client.disconnect()
     }
 
+    @Test(
+        "A signed-in agent reads its project's workspace settings through the host",
+        .enabled(if: ProcessInfo.processInfo.environment["DRAKKAR_LIVE_AGENT_RUN_SIGNED_IN"] != nil)
+    )
+    func readsWorkspaceSettings() async throws {
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: "live",
+                client: ClientInfo(kind: .mac, id: "live-settings", name: "Live settings"),
+                requiresExactBuild: false
+            )
+        )
+        let proxy = [
+            "/usr/local/bin/docker", "exec", "-i", "-u", "dev", "-e", "HOME=\(home)", container, program, "proxy",
+            "--stdio",
+        ]
+        _ = try await client.connect(over: try ProcessTransport(proxy))
+        var deliveries = await client.events([.agents]).makeAsyncIterator()
+        _ = try await deliveries.next()
+        let project = "/tmp/drakkar-live-settings"
+        let config = #"{\"setup\":\"echo live > live-setup.txt\"}"#
+        let made = try run(
+            "rm -rf \(project) && mkdir -p \(project)/.drakkar/workspace && cd \(project) && git init -q -b main "
+                + "&& printf '%s' \"\(config)\" > .drakkar/workspace/workspace.json && echo live > README.md "
+                + "&& git add -A && git -c user.name=t -c user.email=t@t commit -qm First && echo made"
+        )
+        #expect(made.output.contains("made"), "\(made.output)")
+        let root = URL(filePath: project, directoryHint: .isDirectory)
+        _ = try await HostWorkspaceMaker(client: client).layout(
+            for: root,
+            root: nil,
+            legacyFolder: ".worktrees",
+            isRepository: true
+        )
+        _ = try await client.call(
+            .agentSettings,
+            MacAgentSettings(
+                canCreateWorkspaces: true,
+                branchTypes: ["feature"],
+                projects: [ProjectPreferences(root: root)]
+            )
+        )
+        let session = UUID().uuidString.lowercased()
+        let prompt =
+            "Call the workspace_settings tool of the drakkar MCP server once, then reply with the single word ok."
+        let launch = try await client.call(
+            .agentRun,
+            AgentRunParams(
+                agent: .claude,
+                session: .request(sessionID: session, prompt: prompt),
+                cwd: project,
+                environment: [:],
+                size: TerminalSize(cols: 120, rows: 40),
+                placement: AgentPlacement(
+                    agentID: "pane-settings",
+                    workspace: AgentWorkspace(project: project, folder: project)
+                )
+            )
+        )
+        guard case .session(let id) = launch else {
+            Issue.record("Not a session: \(launch)")
+            return
+        }
+        var statuses: [AgentStatus] = []
+        while !statuses.contains(.done), let delivery = try? await deliveries.next() {
+            guard case .event(let event) = delivery,
+                case .event(let told) = try event.payload.decode(AgentNotice.self), told.paneID == "pane-settings"
+            else { continue }
+            if let status = told.status { statuses.append(status) }
+        }
+        print("live: statuses \(statuses)")
+        #expect(statuses.contains(.working) && statuses.contains(.done))
+        let transcript = try await HostSessionStore(client: client).transcript(
+            at: URL(
+                filePath: "\(home)/.drakkar-host/claude/config/projects/-tmp-drakkar-live-settings/\(session).jsonl"
+            )
+        )
+        let items = transcript.map { String(describing: $0) }
+        // The tool's answer: the file's setup, not yet allowed by the user.
+        let answered = items.filter { $0.contains("stored_in") && $0.contains("echo live > live-setup.txt") }
+        print("live: transcript items \(items.count), with the settings \(answered.count)")
+        #expect(!answered.isEmpty)
+        _ = try? await client.call(.terminalClose, TerminalCloseParams(sessionId: id))
+        await client.disconnect()
+    }
+
     /// Runs `script` in the container as `dev`, returning what it printed.
     private func run(_ script: String) throws -> (status: Int32, output: String) {
         let process = Process()

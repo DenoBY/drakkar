@@ -553,7 +553,7 @@ final class WorkspaceSettingsToolBroker {
     /// In a folder without git every line naming one path counts as ignored, as in
     /// ``ProjectStore/copyListFacts(for:copied:)``.
     private static func sorted(_ paths: [String], app: AppStore, for caller: Caller) async -> SyncedLines {
-        let files = app.services.workspaceFiles
+        let files = caller.project.services.workspaceFiles
         let single = paths.filter(WorkspaceCopyList.namesOnePath)
         let ignored = caller.project.isPlainRoot ? Set(single) : await files.ignoredPaths(single, in: caller.root)
         let seen = single.filter { !ignored.contains($0) }
@@ -562,7 +562,7 @@ final class WorkspaceSettingsToolBroker {
         // A machine that cannot be asked finds nothing, so nothing counts as missing.
         let found =
             others.isEmpty
-            ? [:] : (try? await app.services.workspaceSettings.copyMatches(others, in: caller.root)) ?? [:]
+            ? [:] : (try? await caller.project.services.workspaceSettings.copyMatches(others, in: caller.root)) ?? [:]
         let missing = Set(others.filter { found[$0] == .notFound })
         let present = others.filter { !missing.contains($0) }
         let tracked = present.isEmpty ? [] : await files.trackedPaths(present, in: caller.root)
@@ -594,7 +594,7 @@ final class WorkspaceSettingsToolBroker {
         -> [String: [String]]
     {
         guard !lines.isEmpty, caller.project.repository.isGit else { return [:] }
-        guard let visible = await app.services.workspaceFiles.visibleCopyPaths(lines, in: caller.root) else {
+        guard let visible = await caller.project.services.workspaceFiles.visibleCopyPaths(lines, in: caller.root) else {
             return Dictionary(lines.filter { !$0.isEmpty && !$0.hasPrefix("!") }.map { ($0, []) }) { first, _ in first }
         }
         return visible
@@ -707,10 +707,7 @@ final class WorkspaceSettingsToolBroker {
     }
     /// What a removal means until Allow: beside a new text nothing runs, as the commands are allowed as one set.
     static func removedNote(newText: Bool) -> String {
-        newText
-            ? "A command you removed stays until the user's Allow, and with a new text waiting the commands do "
-                + "not run until then."
-            : "A command you removed keeps running until the user's Allow."
+        WorkspaceSettingsWords.removedNote(newText: newText)
     }
     private static func appliesNow(waits: Bool) -> String {
         waits

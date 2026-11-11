@@ -14,11 +14,12 @@ import DrakkarProtocol
 extension HostEngine {
     /// The tools the engine answers.
     static let engineToolNames = BacklogMCPTools.names.union(FlowMCPTools.names).union(workspaceToolNames)
-        .union(automationToolNames)
+        .union(automationToolNames).union(settingsToolNames)
 
     /// The tools the engine answers only for an agent's own call to `/mcp`: the Mac's window answers its agents' flow,
-    /// workspace and automation tools itself.
+    /// workspace, automation and workspace settings tools itself.
     static let agentOnlyToolNames = FlowMCPTools.names.union(workspaceToolNames).union(automationToolNames)
+        .union(settingsToolNames)
 
     /// Runs one of the engine's tools for the agent of the pane `params` names.
     ///
@@ -46,6 +47,7 @@ extension HostEngine {
         }
         if Self.workspaceToolNames.contains(params.tool) { return await answerWorkspaceTool(params, at: place) }
         if Self.automationToolNames.contains(params.tool) { return await answerAutomationTool(params, at: place) }
+        if Self.settingsToolNames.contains(params.tool) { return await answerSettingsTool(params, at: place) }
         return await answerBacklogTool(params, at: place, origin: origin)
     }
 
@@ -66,6 +68,7 @@ extension HostEngine {
         return Self.workspaceToolDefinitions(agents: deleter.agents, branchTypes: branchTypes)
             + FlowMCPTools.definitions()
             + BacklogMCPTools.definitions() + automationToolDefinitions()
+            + WorkspaceSettingsMCPTools.definitions(agents: deleter.agents)
     }
 
     /// The error of a call from a pane the engine does not know.

@@ -1,0 +1,172 @@
+import DrakkarModel
+import DrakkarProtocol
+import Foundation
+import Testing
+
+@testable import DrakkarHost
+
+/// The workspace settings tools of a server's agent: the engine reads the settings as the project's files and the Mac's
+/// preferences make them, runs a setup or a trial the user allowed, and has the Mac save what the agent saves.
+@Suite("Workspace settings tools of a server's agent")
+struct WorkspaceSettingsToolTests {
+    private static let setup = #"{"setup":"echo ran >> setup-ran.txt","fullSetup":"echo full > full-ran.txt"}"#
+
+    /// The commands of ``setup`` as the engine reads them now, for the user's approval.
+    private static func commands(of server: ToolServer) async -> WorkspaceCommands? {
+        let preferences = ProjectPreferences(root: server.repository)
+        return await server.engine.maker.settings(of: server.repository, preferences: preferences).commandSource
+            .approvable
+    }
+
+    /// Tells the engine the user approved the project's commands as they are.
+    private static func approve(on server: ToolServer) async throws {
+        var preferences = ProjectPreferences(root: server.repository)
+        preferences.approvedCommands = [try #require(await commands(of: server))]
+        try await server.tell(preferences: preferences)
+    }
+
+    @Test("The guide answers at once; the other tools wait until the Mac told the project's settings")
+    func guideAndUntold() async throws {
+        let server = try await ToolServer(setupFile: Self.setup, ignored: ["*.txt"])
+        let guide = await server.call(WorkspaceSettingsMCPTools.workspaceSetupGuide)
+        #expect(!guide.isError && guide.text.contains(WorkspaceSettingsMCPTools.tryWorkspaceSetup), "\(guide.text)")
+        let wrong = await server.call(WorkspaceSettingsMCPTools.workspaceSetupGuide, #"{"project":"shop"}"#)
+        #expect(wrong.isError && wrong.text.contains("takes none"))
+        let untold = await server.call(WorkspaceSettingsMCPTools.workspaceSettings)
+        #expect(untold.isError && untold.text == WorkspaceCreationWords.settingsNotTold)
+        _ = try await server.client.call(
+            .agentSettings,
+            MacAgentSettings(canCreateWorkspaces: true, branchTypes: ["feature"], projects: [])
+        )
+        let project = await server.call(WorkspaceSettingsMCPTools.runWorkspaceSetup, #"{"workspace":"x"}"#)
+        #expect(project.isError && project.text == WorkspaceCreationWords.projectSettingsNotTold("shop"))
+        // The instructions now send the agent to the guide.
+        let instructions = try #require(await server.engine.instructions(forAgent: "main"))
+        #expect(instructions.contains(WorkspaceToolInstructions.guideLine))
+        await server.finish()
+    }
+
+    @Test("workspace_settings tells the file's commands, whether they run, and each workspace's last runs")
+    func readsSettings() async throws {
+        let server = try await ToolServer(setupFile: Self.setup, ignored: ["*.txt"])
+        try await server.tell()
+        let before = await server.call(WorkspaceSettingsMCPTools.workspaceSettings)
+        #expect(!before.isError, "\(before.text)")
+        #expect(before.text.contains(#""stored_in":"Project: .drakkar/workspace/workspace.json""#), "\(before.text)")
+        #expect(before.text.contains(WorkspaceSettingsWords.Commands.notAllowedYet.text), "\(before.text)")
+        try await Self.approve(on: server)
+        _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
+        #expect(await eventually { await !server.engine.childStarts.started.isEmpty })
+        let after = await server.call(WorkspaceSettingsMCPTools.workspaceSettings)
+        #expect(after.text.contains(WorkspaceSettingsWords.Commands.allowed.text), "\(after.text)")
+        #expect(after.text.contains(#""workspace":"fix-it""#), "\(after.text)")
+        #expect(after.text.contains(#""command":"echo ran >> setup-ran.txt""#), "\(after.text)")
+        let named = await server.call(WorkspaceSettingsMCPTools.workspaceSettings, #"{"project":"web"}"#)
+        #expect(named.isError && named.text.contains("leave it out"), "\(named.text)")
+        await server.finish()
+    }
+
+    @Test("run_workspace_setup runs only an allowed setup, and the full setup only after the setup passed")
+    func runsSetup() async throws {
+        let server = try await ToolServer(setupFile: Self.setup, ignored: ["*.txt"])
+        try await Self.approve(on: server)
+        _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
+        let started = try #require(await eventuallyRead { await server.engine.childStarts.started.values.first })
+        let folder = URL(filePath: started.workspace.folder)
+        let again = await server.call(WorkspaceSettingsMCPTools.runWorkspaceSetup, #"{"workspace":"fix-it"}"#)
+        #expect(!again.isError && again.text.contains(#""exit_status":0"#), "\(again.text)")
+        let log = try String(contentsOf: folder.appending(path: "setup-ran.txt"), encoding: .utf8)
+        #expect(log == "ran\nran\n")
+        let full = await server.call(
+            WorkspaceSettingsMCPTools.runWorkspaceSetup,
+            #"{"workspace":"fix-it","full":true}"#
+        )
+        #expect(!full.isError && full.text.contains(#""full_setup":true"#), "\(full.text)")
+        #expect(
+            FileManager.default.fileExists(atPath: folder.appending(path: "full-ran.txt").path(percentEncoded: false))
+        )
+        // From its own workspace an agent runs only its own.
+        let main = await server.call(WorkspaceSettingsMCPTools.runWorkspaceSetup)
+        #expect(main.isError && main.text == WorkspaceSettingsWords.workspaceRequired)
+        let own = await server.call(
+            WorkspaceSettingsMCPTools.runWorkspaceSetup,
+            #"{"workspace":"main"}"#,
+            as: started.agentID
+        )
+        #expect(own.isError && own.text == WorkspaceSettingsWords.mainRunsNoSetup, "\(own.text)")
+        // Commands the user has not allowed as they are do not run.
+        try await server.tell()
+        let refused = await server.call(WorkspaceSettingsMCPTools.runWorkspaceSetup, #"{"workspace":"fix-it"}"#)
+        #expect(refused.isError && refused.text == WorkspaceSettingsWords.notRun(.notAllowedYet), "\(refused.text)")
+        await server.finish()
+    }
+
+    @Test("try_workspace_setup makes a trial workspace, runs its setup and deletes it")
+    func triesSetup() async throws {
+        let server = try await ToolServer(setupFile: Self.setup, ignored: ["*.txt"])
+        try await server.tell()
+        let refused = await server.call(WorkspaceSettingsMCPTools.tryWorkspaceSetup)
+        #expect(refused.isError && refused.text == WorkspaceSettingsWords.notTried("shop", .notAllowedYet))
+        try await Self.approve(on: server)
+        let tried = await server.call(WorkspaceSettingsMCPTools.tryWorkspaceSetup)
+        #expect(!tried.isError, "\(tried.text)")
+        #expect(tried.text.contains(#""workspace":"setup-trial-1""#), "\(tried.text)")
+        #expect(tried.text.contains(#""exit_status":0"#), "\(tried.text)")
+        #expect(tried.text.contains(WorkspaceSettingsWords.trialTeardown.trimming(.whitespaces)), "\(tried.text)")
+        #expect(await server.engine.settingsRuns.trials.isEmpty)
+        await server.finish()
+    }
+
+    @Test("save_workspace_settings is made by the Mac that shows the agent, and refused with none")
+    func savesOnTheMac() async throws {
+        let server = try await ToolServer()
+        try await server.tell()
+        let save = #"{"setup":"npm ci"}"#
+        let none = await server.call(WorkspaceSettingsMCPTools.saveWorkspaceSettings, save)
+        #expect(none.isError && none.text.hasPrefix("Nothing was saved"), "\(none.text)")
+        let bad = await server.call(WorkspaceSettingsMCPTools.saveWorkspaceSettings, #"{"setup":1}"#)
+        #expect(bad.isError && !bad.text.hasPrefix("Nothing was saved"), "\(bad.text)")
+        // A client of the Mac makes the save and answers.
+        let client = server.client
+        let asked = AsyncStream<AgentSettingsSave>.makeStream()
+        let following = Task {
+            for await delivery in client.follow([.agentStarts], afterLag: .fromSnapshots, retryDelay: .seconds(1)) {
+                guard case .event(let event) = delivery, event.kind == AgentStartsEventKind.settingsSave,
+                    let save = try? event.payload.decode(AgentSettingsSave.self)
+                else { continue }
+                asked.continuation.yield(save)
+                let answer = AgentToolAnswer(text: "Saved on this Mac.")
+                _ = try? await client.call(.agentSettingsSaved, AgentSettingsSaved(id: save.id, answer: answer))
+            }
+        }
+        #expect(await eventually { await !server.engine.subscribers(of: .agentStarts).isEmpty })
+        let saved = await server.call(WorkspaceSettingsMCPTools.saveWorkspaceSettings, save)
+        #expect(!saved.isError && saved.text == "Saved on this Mac.", "\(saved.text)")
+        var told = asked.stream.makeAsyncIterator()
+        let sent = await told.next()
+        #expect(sent?.agentID == "main" && sent?.arguments["setup"] == "npm ci")
+        following.cancel()
+        await server.finish()
+    }
+
+    @Test("A save no client shows the agent of is refused")
+    func saveNobodyShows() async throws {
+        let server = try await ToolServer()
+        try await server.tell()
+        let client = server.client
+        let following = Task {
+            for await delivery in client.follow([.agentStarts], afterLag: .fromSnapshots, retryDelay: .seconds(1)) {
+                guard case .event(let event) = delivery, event.kind == AgentStartsEventKind.settingsSave,
+                    let save = try? event.payload.decode(AgentSettingsSave.self)
+                else { continue }
+                _ = try? await client.call(.agentSettingsSaved, AgentSettingsSaved(id: save.id, answer: nil))
+            }
+        }
+        #expect(await eventually { await !server.engine.subscribers(of: .agentStarts).isEmpty })
+        let refused = await server.call(WorkspaceSettingsMCPTools.saveWorkspaceSettings, #"{"setup":"npm ci"}"#)
+        #expect(refused.isError && refused.text.hasPrefix("Nothing was saved"), "\(refused.text)")
+        #expect(await server.engine.settingsRuns.saves.isEmpty)
+        following.cancel()
+        await server.finish()
+    }
+}
