@@ -266,15 +266,8 @@ extension AppStore {
         }
     }
 
-    /// Marks the pane of a server's place whose agent cannot start there yet, as one whose start failed.
-    func refuseServerAgent(in pane: PaneModel, start: AgentStart?) {
-        pane.command = nil
-        guard let start else { return }
-        cannotLaunchAgent(in: pane, start: start)
-    }
-
     /// Marks the pane whose agent has no way to start: Restart runs `start` once there is one.
-    private func cannotLaunchAgent(in pane: PaneModel, start: AgentStart) {
+    func cannotLaunchAgent(in pane: PaneModel, start: AgentStart) {
         pane.unlaunchedStart = start
         pane.agentMissing = nil
         pane.isStarting = false

@@ -79,6 +79,7 @@ extension AppStore {
             app: self
         )
         store.home = project
+        store.layoutToRestore = project.takePlaceLayout(on: place.hostId, at: place.path)
         if reached != nil {
             follow(store, reached: true)
         } else if let cached {
@@ -97,11 +98,15 @@ extension AppStore {
             if let (id, _) = store.services.server { keepCache(of: id) }
             return
         }
+        // Its agents' hooks drive its panes from now on; the following asks again across the server's absences.
+        if let (id, client) = store.services.server { followServerAgents(of: id, client: client) }
         Task { [weak store] in
             // Re-check after await: the machine may have gone again, or the project closed.
             guard let store, store.isPlaceLive, !store.isClosed else { return }
             await store.load()
             guard store.isPlaceLive, !store.isClosed else { return }
+            // The tabs the place had when Drakkar quit, once it lists its workspaces.
+            if let saved = store.layoutToRestore { store.restore(saved) }
             store.followPlaceList()
         }
     }
@@ -152,6 +157,11 @@ extension ProjectStore {
         }
         let asks = Task { [weak self] in
             for await told in news {
+                // A purge the server ran by itself ends the Undo of its Deletes here too.
+                if case .purged(let purge) = told {
+                    self?.app?.trash.took(purge)
+                    continue
+                }
                 guard case .delete(.retiring(let retiring)) = told else { continue }
                 // Re-check after await: the place may have closed meanwhile; the server waits all the same.
                 if let self, PathKey.normalized(retiring.project) == key {

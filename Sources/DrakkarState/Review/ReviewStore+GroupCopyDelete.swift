@@ -161,7 +161,12 @@ extension ReviewStore {
         var touched: [ProjectStore] = []
         var gone = true
         for part in removal.parts {
-            app.trash.keepElsewhere(part.result.trashed, batch: batch, undo: app.trash.undo)
+            app.trash.keepElsewhere(
+                part.result.trashed,
+                batch: batch,
+                undo: app.trash.undo,
+                on: app.serverDeletes(of: project)
+            )
             if let store = groupStore(at: part.projectRoot) {
                 if !touched.contains(where: { $0 === store }) { touched.append(store) }
                 store.noteWorkspaceRemoved()

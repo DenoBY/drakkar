@@ -188,6 +188,16 @@ package enum AgentStart: Sendable, Hashable {
     /// A copy of `sessionID` under the new id `newSessionID`; the original stays as it was.
     case fork(sessionID: String, newSessionID: UUID)
 
+    /// The start as a host is asked for it, new ids in lowercase as the agent writes them.
+    package var session: AgentSessionStart {
+        switch self {
+        case .new(let id): .new(sessionID: id.uuidString.lowercased())
+        case .request(let id, let prompt): .request(sessionID: id.uuidString.lowercased(), prompt: prompt)
+        case .resume(let id): .resume(sessionID: id)
+        case .fork(let id, let newID): .fork(sessionID: id, newSessionID: newID.uuidString.lowercased())
+        }
+    }
+
     /// Resumes the most recent session that ran in `directory` and runs nowhere now.
     ///
     /// - Parameters:

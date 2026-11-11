@@ -180,7 +180,7 @@ package final class PaneView: Surface {
         glyph.isHidden = !isAgent
         glyph.showMark(of: pane.kind)
         shellIcon.isHidden = isAgent
-        name.stringValue = isAgent ? pane.kind.name : Self.shellName(project.app?.settings.shell)
+        name.stringValue = isAgent ? pane.kind.name : Self.shellName(project.paneShell)
         name.color = isAgent ? Theme.Color.textPrimary : Theme.Color.textMuted
         path.stringValue = displayPath(in: project)
         let status = pane.displayStatus

@@ -34,3 +34,18 @@ package enum ClaudeCommandLine {
         return entries.joined(separator: ",")
     }
 }
+
+extension ClaudeCommandLine {
+    /// The options of `claude` that start the session of `start`, without its prompt.
+    package static func sessionArguments(for start: AgentSessionStart) -> [String] {
+        switch start {
+        case .new(let id), .request(let id, _):
+            ["--session-id", id]
+        case .resume(let id):
+            ["--resume", id]
+        case .fork(let id, let newID):
+            // Claude Code accepts --session-id next to --resume only together with --fork-session.
+            ["--resume", id, "--fork-session", "--session-id", newID]
+        }
+    }
+}

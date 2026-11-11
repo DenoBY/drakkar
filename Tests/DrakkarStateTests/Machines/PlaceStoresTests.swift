@@ -193,25 +193,79 @@ struct PlaceStoresTests {
         #expect(await eventually { server.terminals.closed.withLock { $0 } == [TerminalSessionID(rawValue: "s-1")] })
         #expect(await eventually { await server.attached.released == [pane.id] })
 
-        // An agent there does not start on this Mac in the server's folder: its start fails, nothing opens there.
+        // An agent there starts only as its server's host launches it (`agent.run`), never on this Mac in the server's
+        // folder: this host launches none, so its start fails and nothing opens there.
         let agentTab = place.addTab(in: place.workspaces[0].path, kind: .defaultAgent, start: .new(sessionID: UUID()))
         let agent = try #require(agentTab.orderedPanes.first)
-        #expect(agent.status == .error)
+        #expect(await eventually { agent.status == .error })
         #expect(agent.command == nil)
         #expect(server.terminals.opened.withLock { $0.count } == 1)
         await server.client.disconnect()
     }
+
+    @Test func aServersAgentGoesOnAcrossARelaunchWhileItsShellsEndAtQuit() async throws {
+        let server = Server(workspaces: ["ring-buffer"])
+        let harness = Harness(servers: server.parts)
+        let project = await harness.open()
+        let result = try await server.add(to: harness, project: project)
+        server.answers(harness, result)
+        let place = try #require(project.placeStores.first)
+        #expect(await eventually { !place.workspaces.isEmpty })
+        let path = place.workspaces[0].path
+        let shell = try #require(place.addTab(in: path, kind: .shell, start: nil).orderedPanes.first)
+        #expect(await eventually { shell.serverSession != nil })
+        // An agent the server launched in its session `s-2`, as its start would have left the pane.
+        let agent = try #require(place.addTab(in: path, kind: .defaultAgent, start: nil).orderedPanes.first)
+        _ = try await server.client.call(
+            .terminalOpen,
+            TerminalOpenParams(cwd: nil, command: ["claude"], environment: [:], size: TerminalSize(cols: 80, rows: 24))
+        )
+        agent.sessionID = "a1b2"
+        agent.hasTranscript = true
+        agent.serverSession = ServerSession(id: TerminalSessionID(rawValue: "s-2"), client: server.client)
+
+        let saved = try #require(project.layout().places?.first)
+        #expect(saved.hostId == result.hostId.rawValue)
+        let states = saved.workspaces.flatMap(\.tabs).flatMap(\.content.panes)
+        #expect(states.map(\.serverSession) == [nil, "s-2"])
+        #expect(states.last?.agentID == agent.agentID)
+
+        // Quitting ends the shell there; the agent goes on.
+        await harness.store.endServerShells()
+        #expect(server.terminals.closed.withLock { $0 } == [TerminalSessionID(rawValue: "s-1")])
+
+        // The next launch opens the place's tabs once the server answers: the agent's pane shows its session again,
+        // under the id its hooks report with, and the shell starts anew.
+        let relaunch = Harness(servers: server.parts)
+        let reopened = await relaunch.open()
+        reopened.pendingPlaceLayouts = [saved]
+        let again = try await server.add(to: relaunch, project: reopened)
+        server.answers(relaunch, again)
+        let restored = try #require(reopened.placeStores.first)
+        #expect(await eventually { restored.tabs.count == 2 })
+        let panes = restored.tabs.flatMap(\.orderedPanes)
+        let resumed = try #require(panes.first { $0.kind.isAgent })
+        #expect(resumed.agentID == agent.agentID)
+        #expect(await eventually { resumed.command?.command == "attach s-2" })
+        #expect(resumed.sessionID == "a1b2")
+        let newShell = try #require(panes.first { !$0.kind.isAgent })
+        #expect(await eventually { newShell.command?.command == "attach s-3" })
+        await server.client.disconnect()
+    }
 }
 
-/// Terminals of a server: every open is the session `s-1`.
+/// Terminals of a server: the opens are the sessions `s-1`, `s-2`… in turn.
 final class SessionTerminals: HostTerminals, Sendable {
     /// The folders the opens asked for.
     let opened = Mutex<[String]>([])
     let closed = Mutex<[TerminalSessionID]>([])
 
     func open(_ params: TerminalOpenParams) async throws(HostError) -> TerminalLaunch {
-        opened.withLock { $0.append(params.cwd ?? "") }
-        return .session(TerminalSessionID(rawValue: "s-1"))
+        let count = opened.withLock { opened in
+            opened.append(params.cwd ?? "")
+            return opened.count
+        }
+        return .session(TerminalSessionID(rawValue: "s-\(count)"))
     }
 
     func attach(_ params: TerminalAttachParams, input: InboundStream) async throws(HostError) -> any TerminalFeed {
@@ -224,7 +278,12 @@ final class SessionTerminals: HostTerminals, Sendable {
         closed.withLock { $0.append(session) }
     }
 
-    func list() async -> [TerminalSessionInfo] { [] }
+    func list() async -> [TerminalSessionInfo] {
+        let count = opened.withLock { $0.count }
+        let gone = closed.withLock { Set($0) }
+        return (0..<count).map { TerminalSessionID(rawValue: "s-\($0 + 1)") }.filter { !gone.contains($0) }
+            .map { TerminalSessionInfo(sessionId: $0, startedAt: Timestamp(rawValue: 0)) }
+    }
 
     func signal(_ params: TerminalSignalParams) async throws(HostError) {}
 

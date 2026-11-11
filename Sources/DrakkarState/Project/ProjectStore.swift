@@ -169,6 +169,9 @@ package final class ProjectStore: Identifiable {
     /// an external disk was not mounted: they are saved again as they were and open once the copy
     /// shows up.
     @ObservationIgnored var unplacedLayouts: [WorkspaceLayout] = []
+    /// The saved tabs of the project's places on servers whose store is not made yet: each comes back once its
+    /// server answers.
+    @ObservationIgnored var pendingPlaceLayouts: [PlaceLayout] = []
     /// Asks git again after a repository check failed; the pause doubles up to a few minutes.
     @ObservationIgnored var repositoryRetry: Task<Void, Never>?
     @ObservationIgnored var repositoryRetryDelay: Duration?
@@ -237,7 +240,7 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var branchTips: (tips: [String], generation: Int) = ([], 0)
     /// The local branches as last read for where workspaces merge, `nil` before any read
     /// (``readLocalBranches()``): a base checked out nowhere is merged into only once found here.
-    var localBranches: Set<String>?
+    package internal(set) var localBranches: Set<String>?
     /// Reads of the refs for the copies' work started so far; each one's number orders the work it reads.
     @ObservationIgnored var refsReads = 0
     /// Unique commits of branches, by branch, as counted with the refs of ``branchTips`` generation.

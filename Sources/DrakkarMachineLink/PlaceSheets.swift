@@ -15,6 +15,8 @@ package final class PlaceSheets {
     private var open: (model: AddToMachineModel, adder: PlaceAdder)?
     /// The projects the setup last offered, by the name it showed: two projects of one name are offered once.
     private var offered: [String: URL] = [:]
+    /// The windows' hooks, which open the Push window of a branch New workspace asks to push first.
+    package weak var hooks: WindowHooks?
 
     static let log = Logger(subsystem: "dev.drakkar", category: "machines")
 

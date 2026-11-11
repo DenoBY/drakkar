@@ -127,9 +127,8 @@ extension ProjectStore {
                 pane.generation += 1
             }
         } else if isServerPlace {
-            // An agent's start there needs the server's own launch, which is not made yet: this Mac's would run the
-            // server's folder here.
-            app?.refuseServerAgent(in: pane, start: start)
+            // The server's host launches it with its own program and files.
+            app?.launchServerAgent(in: pane, start: start, of: self)
         } else {
             app?.launchAgent(in: pane, start: start)
         }

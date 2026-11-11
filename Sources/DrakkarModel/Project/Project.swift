@@ -19,6 +19,9 @@ package struct Project: Sendable, Hashable, Codable, Identifiable {
     package var lastOpened: Date?
     /// The project's places on the servers, one per machine at most; this Mac's is ``root``.
     package var places: [ProjectPlace]
+    /// The machine a workspace of the project was last created on, which New workspace offers when nothing in the
+    /// window names one; `nil` before any.
+    package var lastWorkspaceHost: HostID?
 
     /// Creates a project of the folder `root` on this Mac.
     ///
@@ -65,7 +68,7 @@ package struct Project: Sendable, Hashable, Codable, Identifiable {
 
     private enum CodingKeys: String, CodingKey {
         case projectId = "id"
-        case root, name, group, lastOpened, places
+        case root, name, group, lastOpened, places, lastWorkspaceHost
     }
 
     package init(from decoder: any Decoder) throws {
@@ -81,6 +84,7 @@ package struct Project: Sendable, Hashable, Codable, Identifiable {
         var seen = Set<HostID>()
         places = (try container.decodeEachIfPresent(ProjectPlace.self, forKey: .places) ?? [])
             .filter { seen.insert($0.hostId).inserted }
+        lastWorkspaceHost = try? container.decodeIfPresent(HostID.self, forKey: .lastWorkspaceHost)
     }
 
     package func encode(to encoder: any Encoder) throws {
@@ -91,6 +95,7 @@ package struct Project: Sendable, Hashable, Codable, Identifiable {
         try container.encodeIfPresent(group, forKey: .group)
         try container.encodeIfPresent(lastOpened, forKey: .lastOpened)
         if !places.isEmpty { try container.encode(places, forKey: .places) }
+        try container.encodeIfPresent(lastWorkspaceHost, forKey: .lastWorkspaceHost)
     }
 }
 

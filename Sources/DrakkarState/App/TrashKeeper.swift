@@ -29,6 +29,8 @@ final class TrashKeeper {
         var isBusy = false
         /// Ends its Undo as the host's purge starts.
         var timer: Task<Void, Never>?
+        /// The host of the server whose Delete it is, which keeps it there; `nil` for this Mac's.
+        var server: HostWorkspaceDeletes?
     }
 
     static let log = Logger(subsystem: "dev.drakkar", category: "worktree")
@@ -82,23 +84,34 @@ final class TrashKeeper {
         await handedOver?.value
     }
 
-    /// Knows what a Delete this Mac's host ran put in the trash, its Undo offered for `undo`, until the host tells it
-    /// purged it (``took(_:)``); Undo brings back the record of the workspace of several repositories `group`.
+    /// Knows what a Delete a host ran put in the trash, its Undo offered for `undo`, until the host purges it.
+    ///
+    /// The host tells the purge (``took(_:)``); Undo brings back the record of the workspace of several repositories
+    /// `group`. A Delete a server ran is kept in the trash of `server`, whose Undo brings it back; `nil` stands for
+    /// this Mac's.
     func keepElsewhere(
         _ records: [TrashedWorktree],
         batch: UUID,
         undo: Duration = TrashKeeper.undoWindow,
-        group: WorkspaceGroup? = nil
+        group: WorkspaceGroup? = nil,
+        on server: HostWorkspaceDeletes? = nil
     ) {
-        know(records, batch: batch, group: group, undo: undo)
+        know(records, batch: batch, group: group, undo: undo, server: server)
     }
 
     /// Mirrors what `batch` trashed, its Undo offered for `undo`.
-    private func know(_ records: [TrashedWorktree], batch: UUID, group: WorkspaceGroup?, undo: Duration) {
+    private func know(
+        _ records: [TrashedWorktree],
+        batch: UUID,
+        group: WorkspaceGroup?,
+        undo: Duration,
+        server: HostWorkspaceDeletes? = nil
+    ) {
         guard !records.isEmpty else { return }
         var kept = batches[batch] ?? Batch(records: [])
         kept.records += records
         kept.group = kept.group ?? group
+        kept.server = kept.server ?? server
         if kept.timer == nil, !kept.isBusy { kept.timer = undoTimer(batch, after: undo) }
         batches[batch] = kept
     }
@@ -185,7 +198,7 @@ final class TrashKeeper {
     /// - Returns: The worktrees that did not come back, with why.
     func restore(_ batch: Batch) async -> [RestoreFailure] {
         await handOver()
-        return await host.restore(batch.records)
+        return await (batch.server ?? host).restore(batch.records)
     }
 
     /// Ends Undo for everything in the trash now and has the host purge it, without waiting for the window to close.
@@ -196,7 +209,7 @@ final class TrashKeeper {
             kept.isBusy = true
             batches[batch] = kept
             await handOver()
-            let result = await host.purge(kept.records, teardown: .run(limit: Self.teardownLimit))
+            let result = await (kept.server ?? host).purge(kept.records, teardown: .run(limit: Self.teardownLimit))
             batches[batch] = nil
             note(result)
             onPurge?(result)

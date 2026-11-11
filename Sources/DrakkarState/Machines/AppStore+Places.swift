@@ -42,6 +42,12 @@ extension AppStore {
         if let open = project(at: root) { syncPlaces(of: open) }
     }
 
+    /// Remembers the machine a workspace of the project at `root` was created on.
+    package func noteWorkspaceCreated(on hostId: HostID, inProjectAt root: URL) {
+        guard knownProject(at: root)?.lastWorkspaceHost != hostId else { return }
+        changeKnownProject(at: root) { $0.lastWorkspaceHost = hostId }
+    }
+
     /// Changes the Welcome entry of the project at `root`, made for it when it has none, and saves it.
     private func changeKnownProject(at root: URL, _ change: (inout Project) -> Void) {
         let key = PathKey.normalized(root)

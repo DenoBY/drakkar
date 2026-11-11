@@ -247,9 +247,11 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
     package var review: ReviewPosition?
     /// Width the Backlog's task card was dragged to, in points; `nil` for the default.
     package var backlogCardWidth: Double?
+    /// The tabs open in the project's places on servers; `nil` for none.
+    package var places: [PlaceLayout]?
 
     private enum CodingKeys: String, CodingKey {
-        case root, workspaces, selectedWorkspace, mode, review, backlogCardWidth
+        case root, workspaces, selectedWorkspace, mode, review, backlogCardWidth, places
     }
 
     package init(
@@ -258,7 +260,8 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
         selectedWorkspace: URL? = nil,
         mode: String? = nil,
         review: ReviewPosition? = nil,
-        backlogCardWidth: Double? = nil
+        backlogCardWidth: Double? = nil,
+        places: [PlaceLayout]? = nil
     ) {
         self.root = root
         self.workspaces = workspaces
@@ -266,6 +269,7 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
         self.mode = mode
         self.review = review
         self.backlogCardWidth = backlogCardWidth
+        self.places = places
     }
 
     package init(from decoder: any Decoder) throws {
@@ -278,6 +282,23 @@ package struct ProjectLayout: Sendable, Hashable, Codable {
         mode = try? container.decodeIfPresent(String.self, forKey: .mode)
         review = try? container.decodeIfPresent(ReviewPosition.self, forKey: .review)
         backlogCardWidth = try? container.decodeIfPresent(Double.self, forKey: .backlogCardWidth)
+        // The servers' tabs come back when they can: a place this Drakkar cannot read leaves this Mac's as they are.
+        places = (try? container.decodeIfPresent([Lossy<PlaceLayout>].self, forKey: .places))?.compactMap(\.value)
+    }
+}
+
+/// The tabs open in a project's place on a server.
+package struct PlaceLayout: Sendable, Hashable, Codable {
+    /// The server's host id.
+    package var hostId: String
+    /// The place's main checkout on the server.
+    package var root: URL
+    package var workspaces: [WorkspaceLayout]
+
+    package init(hostId: String, root: URL, workspaces: [WorkspaceLayout]) {
+        self.hostId = hostId
+        self.root = root
+        self.workspaces = workspaces
     }
 }
 
@@ -409,11 +430,25 @@ package struct PaneState: Sendable, Hashable, Codable {
     package var sessionID: String?
     /// When the pane last did something, for the age of its tab on Welcome; `nil` when unknown.
     package var lastActivity: Date?
+    /// The pane's id, which the agent of a server's session reports with; `nil` for a pane of this Mac.
+    package var agentID: String?
+    /// The session on the server the pane's agent runs in, which goes on while Drakkar is closed; `nil` for a pane of
+    /// this Mac and a shell, whose session ends at quit.
+    package var serverSession: String?
 
-    package init(kind: AgentKind, directory: URL, sessionID: String? = nil, lastActivity: Date? = nil) {
+    package init(
+        kind: AgentKind,
+        directory: URL,
+        sessionID: String? = nil,
+        lastActivity: Date? = nil,
+        agentID: String? = nil,
+        serverSession: String? = nil
+    ) {
         self.kind = kind
         self.directory = directory
         self.sessionID = sessionID
         self.lastActivity = lastActivity
+        self.agentID = agentID
+        self.serverSession = serverSession
     }
 }

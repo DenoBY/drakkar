@@ -249,7 +249,11 @@ package final class ServerMachines {
             if remotes[name] === remote, statuses[name].map(Self.isOnline) ?? false, let home = result.home {
                 store.noteReached(
                     name,
-                    ServerReach(hostId: result.hostId, home: URL(filePath: home, directoryHint: .isDirectory))
+                    ServerReach(
+                        hostId: result.hostId,
+                        home: URL(filePath: home, directoryHint: .isDirectory),
+                        shell: result.shell
+                    )
                 )
             }
         } else {

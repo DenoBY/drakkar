@@ -297,9 +297,12 @@ package struct ServerReach: Hashable, Sendable {
     package var hostId: HostID
     /// The home folder of its user, which the paths of a Location starting with `~/` start from there.
     package var home: URL
+    /// The login shell of its user, which its shells run; `nil` when it does not tell.
+    package var shell: String?
 
-    package init(hostId: HostID, home: URL) {
+    package init(hostId: HostID, home: URL, shell: String? = nil) {
         self.hostId = hostId
         self.home = home
+        self.shell = shell
     }
 }

@@ -25,6 +25,13 @@ extension ProjectStore {
         services.screens
     }
 
+    /// The shell the store's shell panes run: the login shell of its server's user for a place there, else the one
+    /// of the settings; `nil` for the user's own on this Mac.
+    package var paneShell: String? {
+        guard let (id, _) = services.server else { return app?.settings.shell }
+        return app?.machines.serverName(of: id).flatMap { app?.machines.reached[$0]?.shell }
+    }
+
     /// True for the store of a place on a server.
     package var isServerPlace: Bool {
         services.server != nil

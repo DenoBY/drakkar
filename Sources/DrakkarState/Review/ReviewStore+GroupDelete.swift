@@ -344,7 +344,13 @@ extension ReviewStore {
         guard let app = project?.app else { return nil }
         var firstProblem: ReviewNotice?
         for part in removal.parts {
-            app.trash.keepElsewhere(part.result.trashed, batch: removal.batch, undo: app.trash.undo, group: group)
+            app.trash.keepElsewhere(
+                part.result.trashed,
+                batch: removal.batch,
+                undo: app.trash.undo,
+                group: group,
+                on: app.serverDeletes(of: project)
+            )
             groupStore(at: part.projectRoot)?.noteRemoval(part.result)
             notice = nil
             guard !part.isRoot else {

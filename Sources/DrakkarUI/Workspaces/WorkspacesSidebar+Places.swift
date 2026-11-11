@@ -102,12 +102,31 @@ extension WorkspacesSidebar {
     private func showPlace(_ store: ProjectStore, then action: @escaping (WorkspacesSidebar) -> Void) {
         store.showPlace(store)
         guard let root = window?.contentView else { return }
-        // The window shows the place's view on its next pass.
-        Task { @MainActor [weak root, weak store] in
-            await Task.yield()
-            guard let root, let store, let sidebar = Self.sidebar(of: store, in: root) else { return }
+        // The window shows the place's view as it lays out: at once when it can, else on one of its next passes.
+        root.layoutSubtreeIfNeeded()
+        if let sidebar = Self.shownSidebar(of: store, in: root) {
             action(sidebar)
+            return
         }
+        Task { @MainActor [weak root, weak store] in
+            for _ in 0..<Self.placePasses {
+                try? await Task.sleep(for: .milliseconds(16))
+                guard let root, let store else { return }
+                if let sidebar = Self.shownSidebar(of: store, in: root) {
+                    action(sidebar)
+                    return
+                }
+            }
+        }
+    }
+
+    /// How many passes of the window a click on another place's row waits for its sidebar.
+    private static let placePasses = 30
+
+    /// The sidebar of `store` under `view` once it is on screen.
+    private static func shownSidebar(of store: ProjectStore, in view: NSView) -> WorkspacesSidebar? {
+        guard let sidebar = sidebar(of: store, in: view), !sidebar.isHiddenOrHasHiddenAncestor else { return nil }
+        return sidebar
     }
 
     private static func sidebar(of store: ProjectStore, in view: NSView) -> WorkspacesSidebar? {
