@@ -157,19 +157,39 @@ extension ProjectStore {
         }
         let asks = Task { [weak self] in
             for await told in news {
-                // A purge the server ran by itself ends the Undo of its Deletes here too.
-                if case .purged(let purge) = told {
-                    self?.app?.trash.took(purge)
-                    continue
+                if let self {
+                    await self.take(told, from: deletes, key: key)
+                } else if case .delete(.retiring(let retiring)) = told {
+                    // The place closed: the server waits all the same.
+                    await deletes.retired(DeleteRetiredParams(id: retiring.id, kept: nil))
                 }
-                guard case .delete(.retiring(let retiring)) = told else { continue }
-                // Re-check after await: the place may have closed meanwhile; the server waits all the same.
-                if let self, PathKey.normalized(retiring.project) == key {
-                    self.app?.retire(Set(retiring.folders.map(PathKey.normalized)), batch: retiring.batch, in: self)
-                }
-                await deletes.retired(DeleteRetiredParams(id: retiring.id, kept: nil))
             }
         }
         placeListWatch = [lists, asks]
+    }
+
+    /// Takes what the place's server tells of its Deletes and its trash; `key` is the place's normalized root.
+    private func take(_ told: HostWorkspaceDeletes.News, from deletes: HostWorkspaceDeletes, key: String) async {
+        switch told {
+        case .purged(let purge):
+            // A purge the server ran by itself ends the Undo of its Deletes here too.
+            app?.trash.took(purge)
+        case .delete(.ended(let ended)):
+            await app?.takePlace(ended, of: self)
+        case .delete(.retiring(let retiring)):
+            // Answered at once, in its own task: the server waits for it while the end of an earlier Delete is shown.
+            Task { await self.answer(retiring, from: deletes, key: key) }
+        }
+    }
+
+    /// Answers the place's server before the folders of a Delete there go: the place's own Delete as the window's own,
+    /// kept for what only the window knows; any other by retiring its tabs.
+    private func answer(_ retiring: DeleteRetiring, from deletes: HostWorkspaceDeletes, key: String) async {
+        if let app, await app.answerPlace(retiring, of: self) { return }
+        // Re-check after await: the place may have closed meanwhile; the server waits all the same.
+        if !isClosed, PathKey.normalized(retiring.project) == key {
+            app?.retire(Set(retiring.folders.map(PathKey.normalized)), batch: retiring.batch, in: self)
+        }
+        await deletes.retired(DeleteRetiredParams(id: retiring.id, kept: nil))
     }
 }
