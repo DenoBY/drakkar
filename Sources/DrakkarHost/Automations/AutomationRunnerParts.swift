@@ -20,6 +20,9 @@ package struct AutomationRunnerParts: Sendable {
     package var connections: any AutomationConnectionSource
     /// Runs the scripts.
     package var processes: any ProcessRunner
+    /// Runs each run in a process of its own that outlives the scheduler, as a server's daemon does; `nil` runs them
+    /// in the scheduler's process, as the Mac's background program does.
+    package var runProcesses: (any AutomationRunProcesses)?
     /// What the agents run by themselves as they load a skill's text.
     package var loading: any FlowLoadCommands
     /// The machine's SHA-256.
@@ -60,6 +63,7 @@ package struct AutomationRunnerParts: Sendable {
         sessions: [SessionVariables],
         connections: any AutomationConnectionSource,
         processes: any ProcessRunner,
+        runProcesses: (any AutomationRunProcesses)? = nil,
         loading: any FlowLoadCommands,
         hashing: @escaping SHA256Source,
         watcher: (any FolderWatcher)?,
@@ -83,6 +87,7 @@ package struct AutomationRunnerParts: Sendable {
         self.sessions = sessions
         self.connections = connections
         self.processes = processes
+        self.runProcesses = runProcesses
         self.loading = loading
         self.hashing = hashing
         self.watcher = watcher

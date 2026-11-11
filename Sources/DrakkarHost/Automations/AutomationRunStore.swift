@@ -363,9 +363,10 @@ struct AutomationStorageCleaner: Sendable {
     /// - Parameters:
     ///   - folder: The folder.
     ///   - moment: Only what is older goes; `nil` for everything.
-    func removeLeftovers(in folder: URL, olderThan moment: Date?) {
+    ///   - kept: The names that stay, of what still lives.
+    func removeLeftovers(in folder: URL, olderThan moment: Date?, keeping kept: Set<String> = []) {
         let manager = FileManager.default
-        for name in AutomationDisk.names(in: folder) {
+        for name in AutomationDisk.names(in: folder) where !kept.contains(name) {
             let item = folder.appending(path: name)
             if let moment {
                 let date = try? manager.attributesOfItem(atPath: item.path(percentEncoded: false))[.modificationDate]

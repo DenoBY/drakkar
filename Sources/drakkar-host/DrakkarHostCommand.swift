@@ -2,6 +2,7 @@ import DrakkarHost
 import DrakkarHostLinux
 import DrakkarModel
 import DrakkarProtocol
+import Synchronization
 
 #if canImport(FoundationEssentials)
     import FoundationEssentials
@@ -23,6 +24,8 @@ import DrakkarProtocol
 /// - `session <id> [--detach] [--cwd <folder>] [--size <cols>x<rows>] -- <program> [arguments…]`: one session,
 ///   a program on a pseudo-terminal, which the daemon meets on its socket; `--detach` starts it in the background,
 ///   in a systemd scope of its own where the user's systemd answers.
+/// - `automation-run --run <id>`: one automation's run in a process of its own, which the daemon starts and the next
+///   daemon follows.
 /// - `mcp-run --run <id>`: the MCP server of one automation's run, on stdio, which the run's agent starts.
 /// - `mcp-launch <connection>`: becomes a connection's stdio MCP server, with its secrets' values filled in.
 /// - `version`: the build and protocol version, for the Mac to check after installing the binary.
@@ -69,9 +72,15 @@ enum DrakkarHostCommand {
         exit(status)
     }
 
-    /// Answers `mcp-run --run <id>` and `mcp-launch <connection>`; `nil` for anything else.
+    /// Answers `automation-run --run <id>`, `mcp-run --run <id>` and `mcp-launch <connection>`; `nil` for anything
+    /// else.
     private static func automationCommand(_ arguments: [String]) async -> Int32? {
         switch arguments.first {
+        case AutomationRunCommand.name:
+            guard arguments.count == 3, arguments[1] == "--run", let run = UUID(uuidString: arguments[2]) else {
+                return nil
+            }
+            return await runAutomation(run)
         case ServerAutomationConnections.runCommand:
             guard arguments.count == 3, arguments[1] == "--run", let run = UUID(uuidString: arguments[2]) else {
                 return nil
@@ -95,6 +104,8 @@ enum DrakkarHostCommand {
                           run a program on a terminal as a session the daemon finds; --detach
                           starts it in the background, in a systemd scope of its own where
                           systemd answers (an id is 1 to 36 of a-z, 0-9 and -)
+          automation-run --run <id>
+                          run an automation's run the daemon started, in a process of its own
           mcp-run --run <id>
                           serve the MCP server of an automation's run on stdin and stdout
           mcp-launch <connection>
@@ -114,14 +125,20 @@ enum DrakkarHostCommand {
         let setup = claudeSetup(platform: platform)
         let home = (try? HostFolder.ofCurrentUser())?.home ?? ProcessInfo.processInfo.environment["HOME"] ?? "/"
         // Claude Code's own updater is off for the agents: the host keeps its versions current itself.
-        Task { await setup.installer.keepCurrent(every: claudeUpdateInterval) }
+        // `DRAKKAR_HOST_NO_CLAUDE_UPDATES` keeps the tests' fake Claude Code, with no download.
+        if ProcessInfo.processInfo.environment["DRAKKAR_HOST_NO_CLAUDE_UPDATES"] == nil {
+            Task { await setup.installer.keepCurrent(every: claudeUpdateInterval) }
+        }
         let connections = ConnectionStore(
             folder: storage.folder?.appending(path: ConnectionStore.folderName, directoryHint: .isDirectory),
             log: platform.log
         )
-        let automations = storage.folder.map { folder in
-            automationParts(folder: folder, platform: platform, connections: connections, setup: setup)
+        let automations = automationFolder(log: platform.log).map { folder in
+            var parts = automationParts(folder: folder, platform: platform, connections: connections, setup: setup)
+            parts.runProcesses = AutomationRunLauncher(program: parts.program, dataFolder: folder, log: platform.log)
+            return parts
         }
+        let scheduler = Scheduler()
         let engine = HostEngine(
             identity: HostEngine.Identity(hostId: hostId, build: hostBuild),
             platform: platform,
@@ -134,7 +151,7 @@ enum DrakkarHostCommand {
             languageServers: languageServers(),
             connections: connections,
             automations: automations,
-            daemon: daemon,
+            daemon: SchedulingDaemon(daemon: daemon, scheduler: scheduler),
             flowPlugins: flowPlugins(log: platform.log),
             configuration: connectionConfiguration(),
             retireWait: retireWait()
@@ -142,13 +159,38 @@ enum DrakkarHostCommand {
         if let automations {
             // The daemon is the server's scheduler: its automations run with no Mac connected.
             let runner = AutomationRunner(parts: automations, news: engine.automationNews)
-            Task { _ = await runner.serve(untilIdle: false) }
+            scheduler.runner = runner
+            let interval = automationTick()
+            Task { _ = await runner.serve(interval: interval, untilIdle: false) }
         }
         return engine
     }
 
-    /// What the server's scheduler of automations works with, in the host's data folder `folder`: its runs are this
-    /// binary's programs, each in a systemd scope of its own, and its agents Claude Code as the host keeps it.
+    /// The folder of this machine's automations, Inbox and runs, `machines/<key>/state/`: two machines of one home
+    /// would otherwise both run each automation.
+    ///
+    /// - Returns: `nil` when it cannot be made, which is logged: the machine then has no automations.
+    private static func automationFolder(log: any HostLog) -> URL? {
+        do {
+            return URL(filePath: try HostFolder.ofCurrentUser().machineStateFolder(), directoryHint: .isDirectory)
+        } catch {
+            log.error("Automations are off: no state folder of this machine", detail: String(describing: error))
+            return nil
+        }
+    }
+
+    /// How often the daemon's scheduler reads the schedule.
+    ///
+    /// `DRAKKAR_HOST_AUTOMATION_TICK_MS` sets it for the tests, whose scheduled run would wait a minute for a tick.
+    private static func automationTick() -> Duration {
+        guard let raw = ProcessInfo.processInfo.environment["DRAKKAR_HOST_AUTOMATION_TICK_MS"],
+            let milliseconds = Int(raw), milliseconds > 0
+        else { return AutomationRunner.tickInterval }
+        return .milliseconds(milliseconds)
+    }
+
+    /// What the server's automations work with, in this machine's folder of them `folder`: the daemon's scheduler,
+    /// a run's own process and a run's MCP server alike; the agents are Claude Code as the host keeps it.
     private static func automationParts(
         folder: URL,
         platform: LinuxPlatform,
@@ -156,7 +198,7 @@ enum DrakkarHostCommand {
         setup: ClaudeSetup
     ) -> AutomationRunnerParts {
         let program = Spawn.ownProgram ?? CommandLine.arguments[0]
-        let processes = ScopedRunRunner(base: platform.processes, log: platform.log)
+        let processes = platform.processes
         let table = platform.processTable
         return AutomationRunnerParts(
             folder: folder,
@@ -187,23 +229,40 @@ enum DrakkarHostCommand {
         )
     }
 
-    /// What `drakkar-host mcp-run` and `mcp-launch` work on: the daemon's files, without a daemon.
+    /// What `drakkar-host automation-run`, `mcp-run` and `mcp-launch` work on: the daemon's files, without a daemon.
     private struct CommandSetup {
+        /// This machine's folder of automations.
         let data: URL
         let platform: LinuxPlatform
         let connections: ConnectionStore
 
         init?() {
-            guard let folder = try? HostFolder.ofCurrentUser(), let state = try? folder.subfolder("state") else {
-                return nil
-            }
+            guard let folder = try? HostFolder.ofCurrentUser(), let state = try? folder.subfolder("state"),
+                let machine = try? folder.machineStateFolder()
+            else { return nil }
             platform = LinuxPlatform(logFile: try? folder.logFile(), process: "automation")
-            data = URL(filePath: state, directoryHint: .isDirectory)
+            data = URL(filePath: machine, directoryHint: .isDirectory)
             connections = ConnectionStore(
-                folder: data.appending(path: ConnectionStore.folderName, directoryHint: .isDirectory),
+                folder: URL(filePath: state, directoryHint: .isDirectory)
+                    .appending(path: ConnectionStore.folderName, directoryHint: .isDirectory),
                 log: platform.log
             )
         }
+    }
+
+    /// `drakkar-host automation-run --run <id>`: the run, to its end, in this process.
+    private static func runAutomation(_ run: UUID) async -> Int32 {
+        guard let setup = CommandSetup() else {
+            Output.write("drakkar-host: no data folder\n", to: STDERR_FILENO)
+            return 1
+        }
+        let parts = automationParts(
+            folder: setup.data,
+            platform: setup.platform,
+            connections: setup.connections,
+            setup: claudeSetup(platform: setup.platform)
+        )
+        return await AutomationRunCommand.run(run, parts: parts)
     }
 
     /// `drakkar-host mcp-run --run <id>`: serves the run's MCP server on stdio until its agent closes it.
@@ -415,5 +474,37 @@ struct Version: Encodable {
 enum Output {
     static func write(_ text: String, to descriptor: Int32) {
         POSIX.writeAll(descriptor, Array(text.utf8))
+    }
+}
+
+/// The daemon's scheduler of automations, once it is made: the engine is made before it.
+private final class Scheduler: Sendable {
+    private let held = Mutex<AutomationRunner?>(nil)
+
+    var runner: AutomationRunner? {
+        get { held.withLock { $0 } }
+        set { held.withLock { $0 = newValue } }
+    }
+}
+
+/// The daemon as the engine reaches it: when it gives way or stops, its scheduler of automations stops too, so only
+/// the next daemon starts runs; the runs under way go on in their own processes, and the next daemon follows them.
+private struct SchedulingDaemon: HostDaemonControl {
+    let daemon: any HostDaemonControl
+    let scheduler: Scheduler
+
+    func handOver(to build: String) async throws(HostError) {
+        try await daemon.handOver(to: build)
+        // Before the answer: the next daemon looks for the runs once it has it.
+        await scheduler.runner?.retire()
+    }
+
+    func shutDown() async throws(HostError) {
+        try await daemon.shutDown()
+        await scheduler.runner?.retire()
+    }
+
+    func exit() async {
+        await daemon.exit()
     }
 }

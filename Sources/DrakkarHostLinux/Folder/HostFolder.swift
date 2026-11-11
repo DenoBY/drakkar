@@ -261,7 +261,7 @@ package struct HostFolder: Sendable {
     }
 
     /// - Returns: The lock's descriptor; `nil` when another process holds it.
-    private static func tryLock(_ path: String) throws(HostFolderError) -> Int32? {
+    static func tryLock(_ path: String) throws(HostFolderError) -> Int32? {
         let descriptor = POSIX.openDescriptor(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard descriptor >= 0 else { throw .unwritable(SystemError("open", path: path)) }
         do {

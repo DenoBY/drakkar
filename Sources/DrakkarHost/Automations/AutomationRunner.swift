@@ -24,17 +24,16 @@ package actor AutomationRunner {
     private static let leftoverKeyAge: TimeInterval = 3600
     private static let watchLatency = Duration.seconds(1)
 
-    /// Why a run's task was cancelled.
-    private enum StopCause: Sendable {
-        case user
-        case timeout
-        case shutdown
-    }
+    /// Why a run whose process ended without settling it failed.
+    static let processEndedReason = "This run's process ended before the run did."
 
     private struct ActiveRun {
         var context: AutomationRunContext
+        /// The run's steps in this process, or the following of its own process.
         var task: Task<Void, Never>?
-        var stopCause: StopCause?
+        var stopCause: AutomationRunStopCause?
+        /// Whether the run goes in a process of its own, which this copy only follows (``AutomationRunProcesses``).
+        var hasOwnProcess = false
     }
 
     private let parts: AutomationRunnerParts
@@ -48,10 +47,16 @@ package actor AutomationRunner {
     private let cleaner: AutomationStorageCleaner
     private let modes: AutomationModeStore
     private let steps: AutomationRunSteps
+    private let end: AutomationRunEnd
     private let wakes: AsyncStream<Void>
     private let wake: AsyncStream<Void>.Continuation
     private var active: [UUID: ActiveRun] = [:]
     private var isDraining = false
+    /// The daemon gave way: the next one schedules, and follows the runs under way.
+    private var isRetired = false
+    /// The ticks under way, and who waits for them to end.
+    private var ticks = 0
+    private var tickWaiters: [CheckedContinuation<Void, Never>] = []
 
     /// Creates the runner; nothing runs until asked.
     ///
@@ -71,6 +76,7 @@ package actor AutomationRunner {
         cleaner = AutomationStorageCleaner(runs: runs, inbox: inbox)
         modes = AutomationModeStore(places: places)
         steps = AutomationRunSteps(parts: parts, catalog: catalog, places: places, runs: runs, inbox: inbox)
+        end = AutomationRunEnd(parts: parts, places: places, runs: runs, inbox: inbox)
         (wakes, wake) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
     }
 
@@ -111,6 +117,7 @@ package actor AutomationRunner {
         var reader = wakes.makeAsyncIterator()
         while true {
             await tick()
+            if isRetired { return 0 }
             if untilIdle || isDraining, active.isEmpty, isDraining || !hasWaitingRequest() { return 0 }
             // A cancelled task gets no more wakes.
             guard await reader.next(isolation: self) != nil else { return 0 }
@@ -138,6 +145,23 @@ package actor AutomationRunner {
         wake.yield()
     }
 
+    /// Stops scheduling for a daemon that gives way: the next one starts the runs, and follows those under way in
+    /// their processes, which this copy leaves to it.
+    ///
+    /// Returns once the tick under way ended: a run it starts has its record and its process before the next daemon
+    /// looks for them.
+    package func retire() async {
+        isRetired = true
+        for (id, entry) in active where entry.hasOwnProcess {
+            entry.task?.cancel()
+            active[id] = nil
+        }
+        wake.yield()
+        while ticks > 0 {
+            await withCheckedContinuation { tickWaiters.append($0) }
+        }
+    }
+
     /// Waits for the runs under way, for tests and whoever owns the copy.
     package func waitForRuns() async {
         while let task = active.values.lazy.compactMap(\.task).first {
@@ -147,24 +171,45 @@ package actor AutomationRunner {
 
     // MARK: - After a crash
 
-    /// Marks runs left `running` as failed and stops their processes; a process that isn't marked stays.
+    /// Follows the runs whose processes still go, and marks the other runs left `running` as failed and stops what
+    /// they left; a process that isn't marked stays.
     package func recover() async {
-        let stale = runs.running().filter { active[$0.id] == nil }
+        var stale: [AutomationRun] = []
+        var claims: [AutomationRunClaim] = []
+        for run in runs.running() where active[run.id] == nil {
+            guard let processes = parts.runProcesses else {
+                stale.append(run)
+                continue
+            }
+            guard let claim = await processes.claim(run.id) else {
+                await follow(run, of: processes)
+                continue
+            }
+            // Its process may have settled it meanwhile, and gone.
+            guard runs.find(run.id)?.status == .running else {
+                claim.release()
+                continue
+            }
+            stale.append(run)
+            claims.append(claim)
+        }
         let marks = Set(stale.map { $0.id.uuidString.lowercased() })
         if !marks.isEmpty {
             _ = await parts.leftBehind.stop(parts.allPIDs(), carrying: DrakkarEnvironment.automationRun, oneOf: marks)
         }
         let entries = await catalog.list()
+        let reason =
+            parts.runProcesses == nil
+            ? "Drakkar's background program stopped during this run." : Self.processEndedReason
         for var run in stale {
             let now = parts.now()
-            let reason = "Drakkar's background program stopped during this run."
             run.status = .failed
             run.finishedAt = now
             run.reason = reason
             run.summary = "failed"
-            write(run)
+            end.write(run)
             let automation = entries.first { $0.automation?.id == run.automationID }?.automation
-            let item = failureItem(
+            let item = end.failureItem(
                 run: run,
                 name: automation?.name ?? "Automation",
                 projectPath: automation?.projectPath,
@@ -173,14 +218,79 @@ package actor AutomationRunner {
             )
             await publish([item])
         }
-        cleaner.removeLeftovers(in: places.runFiles, olderThan: nil)
+        // The files of the runs followed stay: their processes need them.
+        let followed = Set(active.keys.map { $0.uuidString.lowercased() })
+        cleaner.removeLeftovers(in: places.runFiles, olderThan: nil, keeping: followed)
+        for claim in claims { claim.release() }
         parts.connections.removeLeftovers(olderThan: parts.now().addingTimeInterval(-Self.leftoverKeyAge))
+        await tellOfLeftNotices()
+    }
+
+    /// Follows a run that goes in its own process to its end.
+    private func follow(_ run: AutomationRun, of processes: any AutomationRunProcesses) async {
+        // A run a retired copy's last tick started is the next daemon's to follow.
+        guard !isRetired else { return }
+        // Only what it needs as it goes: its own process settles it.
+        let context =
+            AutomationRunStart.read(places.runStart(of: run.id))
+            ?? AutomationRunContext(run: run, slug: "", name: "", trigger: .runNow)
+        active[run.id] = ActiveRun(context: context, hasOwnProcess: true)
+        active[run.id]?.task = Task { await self.followToEnd(run.id, of: processes) }
+        await news.running(run.id, true)
+    }
+
+    /// Waits for a run's process to end, then tells of what it left, or settles the run when the process could not.
+    private func followToEnd(_ id: UUID, of processes: any AutomationRunProcesses) async {
+        let claim = await processes.claimAtEnd(id)
+        defer { claim.release() }
+        // A copy that gave way leaves the end to the next one.
+        guard !Task.isCancelled, let entry = active[id] else { return }
+        if var run = runs.find(id), run.status == .running {
+            let automation = await catalog.list().first { $0.automation?.id == run.automationID }?.automation
+            var context = entry.context
+            context.name = automation?.name ?? (context.name.isEmpty ? "Automation" : context.name)
+            run.sessionID = run.sessionID ?? context.run.sessionID
+            var outcome = AutomationRunOutcome()
+            outcome.automation = automation
+            outcome.end = .failed(reason: Self.processEndedReason)
+            let items = await end.settle(context, run: run, outcome: outcome, stopCause: nil)
+            end.removeFiles(of: id)
+            await announce(items)
+        }
+        await tellOfLeftNotices()
+        active[id] = nil
+        await news.running(id, false)
+        wake.yield()
+    }
+
+    /// Tells of the Inbox items the runs' processes left, once each: a run that ended while no scheduler ran is told
+    /// of by the next.
+    private func tellOfLeftNotices() async {
+        for name in AutomationDisk.names(in: places.runNotices) where name.hasSuffix(".json") {
+            let file = places.runNotices.appending(path: name, directoryHint: .notDirectory)
+            let notices = AutomationRunNotices.read(file)
+            // Gone first: another copy that reads it meanwhile tells of the same once more, at most.
+            try? FileManager.default.removeItem(at: file)
+            guard let notices else { continue }
+            await announce(notices.items.compactMap { inbox.item($0) })
+        }
     }
 
     // MARK: - The tick
 
     /// One pass: requests first, then limits, then the schedule.
     package func tick() async {
+        guard !isRetired else { return }
+        ticks += 1
+        await pass()
+        ticks -= 1
+        guard ticks == 0 else { return }
+        let waiters = tickWaiters
+        tickWaiters = []
+        for waiter in waiters { waiter.resume() }
+    }
+
+    private func pass() async {
         await handleRequests()
         stopOverdueRuns()
         guard !isDraining else { return }
@@ -362,7 +472,8 @@ package actor AutomationRunner {
         guard let item = inbox.item(id) else { return false }
         let session = item.sessionID ?? item.runID.flatMap { runs.find($0)?.sessionID }
         return active.values.contains { entry in
-            let run = entry.context.run
+            // A run's own process writes its session on its record.
+            let run = entry.hasOwnProcess ? runs.find(entry.context.run.id) ?? entry.context.run : entry.context.run
             return run.id == item.runID || (run.sessionID != nil && run.sessionID == session)
         }
     }
@@ -428,10 +539,9 @@ package actor AutomationRunner {
             } catch {
                 // Not started: without the record the same firing would start again at every tick.
                 parts.log.error("The schedule's file failed", detail: error.description)
-                await finish(
+                await settleHere(
                     AutomationRunContext(run: run, slug: entry.slug, name: automation.name, trigger: trigger),
-                    outcome: failedToRecord(error, automation),
-                    stopCause: nil
+                    outcome: failed(error.description, automation)
                 )
                 return
             }
@@ -443,6 +553,10 @@ package actor AutomationRunner {
             trigger: trigger,
             previousRun: entry.lastRun
         )
+        if let processes = parts.runProcesses {
+            await startProcess(of: context, automation, processes)
+            return
+        }
         active[run.id] = ActiveRun(context: context)
         let steps = steps
         let id = run.id
@@ -455,10 +569,34 @@ package actor AutomationRunner {
         await news.running(id, true)
     }
 
-    private func failedToRecord(_ error: AutomationStoreError, _ automation: Automation) -> AutomationRunOutcome {
+    /// Starts a run's own process and follows it; a run whose process does not start fails here.
+    private func startProcess(
+        of context: AutomationRunContext,
+        _ automation: Automation,
+        _ processes: any AutomationRunProcesses
+    ) async {
+        let id = context.run.id
+        try? FileManager.default.createDirectory(at: places.runFiles(of: id), withIntermediateDirectories: true)
+        do throws(AutomationStoreError) {
+            try AutomationRunStart.write(context, to: places.runStart(of: id))
+        } catch {
+            await settleHere(context, outcome: failed(error.description, automation))
+            return
+        }
+        do throws(AutomationRunStartFailure) {
+            try await processes.start(id)
+        } catch {
+            parts.log.error("A run's process did not start", detail: error.description)
+            await settleHere(context, outcome: failed("Drakkar couldn't start this run: \(error)", automation))
+            return
+        }
+        await follow(context.run, of: processes)
+    }
+
+    private func failed(_ reason: String, _ automation: Automation) -> AutomationRunOutcome {
         var outcome = AutomationRunOutcome()
         outcome.automation = automation
-        outcome.end = .failed(reason: error.description)
+        outcome.end = .failed(reason: reason)
         return outcome
     }
 
@@ -469,20 +607,27 @@ package actor AutomationRunner {
         write(run)
     }
 
-    private func stop(_ id: UUID, _ cause: StopCause) {
-        guard active[id]?.stopCause == nil else { return }
+    private func stop(_ id: UUID, _ cause: AutomationRunStopCause) {
+        guard let entry = active[id], entry.stopCause == nil else { return }
         active[id]?.stopCause = cause
-        active[id]?.task?.cancel()
+        if entry.hasOwnProcess {
+            // Its process records why: the user's Stop is the only one a scheduler sends it.
+            parts.runProcesses?.stop(id)
+        } else {
+            entry.task?.cancel()
+        }
     }
 
-    private func stopEverything(_ cause: StopCause) {
+    private func stopEverything(_ cause: AutomationRunStopCause) {
         for id in active.keys { stop(id, cause) }
     }
 
+    /// Stops the runs of this process at their limit; a run's own process keeps its limit itself.
     private func stopOverdueRuns() {
         let now = parts.now()
         let limit = TimeInterval(Self.runLimit.components.seconds)
-        for (id, entry) in active where now.timeIntervalSince(entry.context.run.startedAt) >= limit {
+        for (id, entry) in active where !entry.hasOwnProcess {
+            guard now.timeIntervalSince(entry.context.run.startedAt) >= limit else { continue }
             stop(id, .timeout)
         }
     }
@@ -491,102 +636,22 @@ package actor AutomationRunner {
 
     private func runEnded(_ id: UUID, outcome: AutomationRunOutcome) async {
         guard let entry = active[id] else { return }
-        await finish(entry.context, outcome: outcome, stopCause: entry.stopCause)
+        await settleHere(entry.context, outcome: outcome, stopCause: entry.stopCause)
         active[id] = nil
         await news.running(id, false)
         wake.yield()
     }
 
-    private func finish(
+    /// Settles a run of this process and tells of what it left.
+    private func settleHere(
         _ context: AutomationRunContext,
         outcome: AutomationRunOutcome,
-        stopCause: StopCause?
+        stopCause: AutomationRunStopCause? = nil
     ) async {
-        var run = active[context.run.id]?.context.run ?? context.run
-        let now = parts.now()
-        run.finishedAt = now
-        run.tokens = outcome.tokens
-        run.isError = outcome.isError
-        run.permissionDenials = outcome.deniedTools
-        run.sessionID = outcome.sessionID ?? run.sessionID
-
-        var end = outcome.end
-        if case .cancelled = end {
-            switch stopCause {
-            case .user, nil: end = .cancelled
-            case .timeout: end = .failed(reason: AutomationRunSteps.timeoutReason, code: RunFailureCode.timeout)
-            case .shutdown: end = .failed(reason: "The Mac logged out or shut down during this run.")
-            }
-        }
-        await stopWhatItLeft(run, end: end)
-
-        let automation = outcome.automation
-        let duration = now.timeIntervalSince(run.startedAt)
-        let tail = outcome.outputTail.isEmpty ? nil : outcome.outputTail.lossyUTF8
-        var published: [InboxItem] = []
-        switch end {
-        case .cancelled:
-            run.status = .stopped
-            run.reason = "You stopped it."
-            run.summary = "stopped"
-        case .waitsForAllow(let reason):
-            run.status = .waitsForAllow
-            run.reason = reason
-            run.summary = "waits for Allow"
-            published = inbox.all().filter { $0.runID == run.id }
-        case .failed(let reason, let code):
-            run.status = .failed
-            run.reason = reason
-            run.summary = "failed"
-            published =
-                [
-                    failureItem(
-                        run: run,
-                        name: context.name,
-                        projectPath: automation?.projectPath,
-                        reason: reason,
-                        lastOutput: tail,
-                        errorCode: code
-                    )
-                ] + inbox.all().filter { $0.runID == run.id }
-        case .nothingToDo, .done:
-            let result = settleResult(context, run: run, end: end, outcome: outcome)
-            run.status = end == .nothingToDo ? .nothingToDo : .done
-            run.summary = result.summary
-            published = result.items
-        }
-        // Numbers of the run go on items the agent wrote while it ran, as well as on Drakkar's own.
-        published = completed(published, run: run, duration: duration, outcome: outcome)
-        write(run)
-        await publish(published)
-        if run.status == .done || run.status == .nothingToDo {
-            await archiveFailures(of: run.automationID, before: run.startedAt)
-        }
-        await prune(run, context: context, outcome: outcome)
-    }
-
-    /// Moves an automation's run failures from before a moment to Archive, quietly: a run that went well since has
-    /// answered them.
-    ///
-    /// - Returns: False when an item was not written.
-    @discardableResult
-    private func archiveFailures(of automation: UUID, before moment: Date) async -> Bool {
-        let stale = inbox.all().filter {
-            $0.automationID == automation && $0.archivedAt == nil && $0.isRunFailure && $0.createdAt < moment
-        }
-        let now = parts.now()
-        var isWritten = true
-        for item in stale {
-            do throws(AutomationStoreError) {
-                try await inbox.update(item.id) { stored in
-                    if stored.archivedAt == nil { stored.archivedAt = now }
-                }
-            } catch {
-                parts.log.error("A stale failure was not archived", detail: error.description)
-                isWritten = false
-            }
-        }
-        return isWritten
+        let run = active[context.run.id]?.context.run ?? context.run
+        let items = await end.settle(context, run: run, outcome: outcome, stopCause: stopCause)
+        end.removeFiles(of: context.run.id)
+        await announce(items)
     }
 
     /// Archives once what the rule of a good run would have archived before there was one, then leaves its mark.
@@ -600,7 +665,7 @@ package actor AutomationRunner {
             guard let id = entry.automation?.id,
                 let last = runs.runs(of: id).first(where: { $0.status == .done || $0.status == .nothingToDo })
             else { continue }
-            if await !archiveFailures(of: id, before: last.startedAt) { isClean = false }
+            if await !end.archiveFailures(of: id, before: last.startedAt) { isClean = false }
         }
         guard isClean else { return }
         do throws(AutomationStoreError) {
@@ -610,83 +675,15 @@ package actor AutomationRunner {
         }
     }
 
-    /// Decides what a run that went well leaves in the Inbox, by its automation's rule.
-    private func settleResult(
-        _ context: AutomationRunContext,
-        run: AutomationRun,
-        end: AutomationRunOutcome.End,
-        outcome: AutomationRunOutcome
-    ) -> (items: [InboxItem], summary: String) {
-        let automation = outcome.automation
-        let reported = runs.wasReported(run)
-        let rule = automation?.showInInbox ?? .whenSomethingToDo
-        let written = inbox.all().filter { $0.runID == run.id }
-        if let last = written.last {
-            if case .question = last.kind { return (written, "question in Inbox") }
-            if case .digest = last.kind { return (written, "digest in Inbox") }
-            return (written, "report in Inbox")
-        }
-        if reported { return ([], "report in Runs") }
-        let emptySummary = end == .nothingToDo ? "nothing to do" : "text only"
-        guard rule.showsResult(failed: false, agentReported: false) else { return ([], emptySummary) }
-        let body =
-            end == .nothingToDo
-            ? "Run first printed nothing, so the agent did not start."
-            : outcome.lastText ?? ""
-        let item = InboxItem(
-            id: UUID(),
-            automationID: run.automationID,
-            automationName: context.name,
-            projectPath: automation?.projectPath,
-            runID: run.id,
-            createdAt: run.finishedAt ?? run.startedAt,
-            title: context.name,
-            body: body,
-            kind: .digest
-        )
-        return ([item], end == .nothingToDo ? "nothing to do" : "digest in Inbox")
-    }
-
-    /// Fills in what only the end of the run knows, on items written earlier by the agent too.
-    private func completed(
-        _ items: [InboxItem],
-        run: AutomationRun,
-        duration: Double,
-        outcome: AutomationRunOutcome
-    ) -> [InboxItem] {
-        let denied = outcome.deniedTools
-        let tokens = outcome.tokens
-        let session = run.sessionID
-        return items.map { item in
-            var item = item
-            item.sessionID = item.sessionID ?? session
-            item.deniedTools = denied
-            item.durationSeconds = duration
-            item.tokens = tokens
-            return item
-        }
-    }
-
-    /// Writes items and tells of them: the journal of notices always, a banner unless a window is there to do that.
+    /// Writes items and tells of them.
     private func publish(_ items: [InboxItem]) async {
+        await announce(await end.write(items))
+    }
+
+    /// Tells of written items: the journal of notices always, a banner unless a window is there to do that.
+    private func announce(_ items: [InboxItem]) async {
         let isAppRunning = parts.appIsRunning()
         for item in items {
-            do throws(AutomationStoreError) {
-                if inbox.item(item.id) != nil {
-                    let filled = item
-                    try await inbox.update(item.id) { stored in
-                        stored.sessionID = filled.sessionID
-                        stored.deniedTools = filled.deniedTools
-                        stored.durationSeconds = filled.durationSeconds
-                        stored.tokens = filled.tokens
-                    }
-                } else {
-                    try inbox.write(item)
-                }
-            } catch {
-                parts.log.error("An Inbox item was not written", detail: error.description)
-                continue
-            }
             var category = AutomationBanner.Category.finished
             var body = item.title
             switch item.kind {
@@ -711,59 +708,7 @@ package actor AutomationRunner {
         }
     }
 
-    private func failureItem(
-        run: AutomationRun,
-        name: String,
-        projectPath: String?,
-        reason: String,
-        lastOutput: String?,
-        errorCode: String? = nil
-    ) -> InboxItem {
-        InboxItem(
-            id: UUID(),
-            automationID: run.automationID,
-            automationName: name,
-            projectPath: projectPath,
-            runID: run.id,
-            sessionID: run.sessionID,
-            createdAt: run.finishedAt ?? run.startedAt,
-            title: "Run failed",
-            kind: .failure(reason: reason, lastOutput: lastOutput, errorCode: errorCode)
-        )
-    }
-
-    private func stopWhatItLeft(_ run: AutomationRun, end: AutomationRunOutcome.End) async {
-        switch end {
-        case .cancelled, .failed:
-            _ = await parts.leftBehind.stop(
-                parts.allPIDs(),
-                carrying: DrakkarEnvironment.automationRun,
-                oneOf: [run.id.uuidString.lowercased()]
-            )
-        case .done, .nothingToDo, .waitsForAllow:
-            break
-        }
-    }
-
-    private func prune(_ run: AutomationRun, context: AutomationRunContext, outcome: AutomationRunOutcome) async {
-        let gone = cleaner.prune(run.automationID)
-        guard !gone.isEmpty else { return }
-        let agent = parts.agents[outcome.automation?.agent ?? .defaultAgent]
-        let environment = outcome.environment ?? ProcessInfo.processInfo.environment
-        for session in gone {
-            await agent?.removeHeadlessSession(
-                session,
-                ranIn: places.automation(context.slug),
-                environment: environment
-            )
-        }
-    }
-
     private func write(_ run: AutomationRun) {
-        do throws(AutomationStoreError) {
-            try runs.write(run)
-        } catch {
-            parts.log.error("A run's record was not written", detail: error.description)
-        }
+        end.write(run)
     }
 }
