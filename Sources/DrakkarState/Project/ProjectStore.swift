@@ -169,6 +169,9 @@ package final class ProjectStore: Identifiable {
     /// an external disk was not mounted: they are saved again as they were and open once the copy
     /// shows up.
     @ObservationIgnored var unplacedLayouts: [WorkspaceLayout] = []
+    /// The saved tabs of the project's places on servers whose store is not made yet: each comes back once its
+    /// server answers.
+    @ObservationIgnored var pendingPlaceLayouts: [PlaceLayout] = []
     /// Asks git again after a repository check failed; the pause doubles up to a few minutes.
     @ObservationIgnored var repositoryRetry: Task<Void, Never>?
     @ObservationIgnored var repositoryRetryDelay: Duration?

@@ -83,6 +83,90 @@ extension AppStore {
         scheduleSave()
     }
 
+    /// Shows again in `pane` the agent that went on in `session` on the server of `store` while Drakkar was closed;
+    /// when the session is gone, starts `start` there instead.
+    func reattachServerAgent(
+        in pane: PaneModel,
+        to session: TerminalSessionID,
+        or start: AgentStart?,
+        of store: ProjectStore
+    ) {
+        pane.prepareForStart()
+        guard let (_, client) = store.services.server, let terminals = store.services.serverTerminals,
+            case .resume(let id) = start
+        else {
+            store.launch(pane, start: start)
+            return
+        }
+        // Its session and its status are what the server's agents tell of it: no start of its own.
+        pane.sessionID = id
+        pane.hasTranscript = true
+        pane.isStarting = false
+        let attempt = UUID()
+        pane.agentStartAttempt = attempt
+        let size = TerminalSize(grid: pane.terminalGrid)
+        Task { [weak self, weak store] in
+            let listed = (try? await client.call(.terminalList, Empty()))?.map(\.sessionId) ?? []
+            // Re-check after await: the pane may have closed, or started its agent again, meanwhile.
+            guard let self, let store, self.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt
+            else { return }
+            guard listed.contains(session),
+                let command = await terminals.attach(pane: pane.id, to: session, on: client, size: size)
+            else {
+                guard self.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else { return }
+                store.launch(pane, start: start)
+                return
+            }
+            guard self.runningAgent(pane.agentID) != nil, pane.agentStartAttempt == attempt else {
+                await terminals.release(pane: pane.id)
+                return
+            }
+            pane.serverSession = ServerSession(id: session, client: client)
+            pane.command = command
+            pane.generation += 1
+            self.scheduleSave()
+        }
+    }
+
+    /// Ends the shells of servers' places before the app quits.
+    ///
+    /// A login shell nobody can reach again would run on there. Agents go on, and the next launch shows them again.
+    /// Waits at most ``shellEndLimit`` for the servers.
+    func endServerShells() async {
+        let sessions = placeStores.flatMap { $0.tabs.flatMap(\.orderedPanes) }
+            .filter { !$0.kind.isAgent }
+            .compactMap(\.serverSession)
+        guard !sessions.isEmpty else { return }
+        await withTaskGroup(of: Bool.self) { group in
+            for session in sessions {
+                group.addTask {
+                    _ = try? await session.client.call(.terminalClose, TerminalCloseParams(sessionId: session.id))
+                    return true
+                }
+            }
+            group.addTask {
+                try? await Task.sleep(for: Self.shellEndLimit)
+                return false
+            }
+            var ended = 0
+            for await closed in group {
+                guard closed else {
+                    serverAgentLog.error("Servers did not end \(sessions.count - ended) shells before quit.")
+                    group.cancelAll()
+                    return
+                }
+                ended += 1
+                if ended == sessions.count {
+                    group.cancelAll()
+                    return
+                }
+            }
+        }
+    }
+
+    /// How long quitting waits for servers to end their shells.
+    static let shellEndLimit = Duration.seconds(3)
+
     /// What tells the server `host` where the agents of its places' panes work, made on first use.
     func serverPlacements(of host: HostID, client: HostClient) -> AgentPlacements {
         if let placements = serverPlacements[host] { return placements }

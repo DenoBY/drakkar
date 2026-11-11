@@ -342,7 +342,13 @@ package final class PaneModel: Identifiable {
     var persistedState: PaneState {
         let saved = isInShell && !hasTranscript ? AgentKind.shell : kind
         let session = saved.isAgent && hasTranscript ? sessionID : nil
-        return PaneState(kind: saved, directory: directory, sessionID: session, lastActivity: lastActivity)
+        var state = PaneState(kind: saved, directory: directory, sessionID: session, lastActivity: lastActivity)
+        // An agent of a server goes on there while Drakkar is closed: the next launch shows its session again.
+        if saved.isAgent, let serverSession {
+            state.agentID = agentID
+            state.serverSession = serverSession.id.rawValue
+        }
+        return state
     }
 
     /// True when `event` is of the pane's session, or starts the session its agent goes on in after a `/clear`,

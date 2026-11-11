@@ -79,6 +79,7 @@ extension AppStore {
             app: self
         )
         store.home = project
+        store.layoutToRestore = project.takePlaceLayout(on: place.hostId, at: place.path)
         if reached != nil {
             follow(store, reached: true)
         } else if let cached {
@@ -104,6 +105,8 @@ extension AppStore {
             guard let store, store.isPlaceLive, !store.isClosed else { return }
             await store.load()
             guard store.isPlaceLive, !store.isClosed else { return }
+            // The tabs the place had when Drakkar quit, once it lists its workspaces.
+            if let saved = store.layoutToRestore { store.restore(saved) }
             store.followPlaceList()
         }
     }

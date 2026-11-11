@@ -1,5 +1,6 @@
 import DrakkarCore
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
@@ -500,8 +501,37 @@ extension ProjectStore {
             selectedWorkspace: activeTab.map(\.workspacePath),
             mode: mode.rawValue,
             review: reviewPosition,
-            backlogCardWidth: backlogCardWidth
+            backlogCardWidth: backlogCardWidth,
+            places: placeLayouts()
         )
+    }
+
+    /// The tabs of the project's places on servers: those of their stores, and those still waiting for theirs.
+    private func placeLayouts() -> [PlaceLayout]? {
+        guard home == nil else { return nil }
+        let open = placeStores.map { store in
+            PlaceLayout(
+                hostId: store.place.hostId.rawValue,
+                root: store.project.root,
+                workspaces: store.layout().workspaces
+            )
+        }
+        let made = Set(open.map { PathKey.normalized($0.root) + "@" + $0.hostId })
+        let waiting = pendingPlaceLayouts.filter { !made.contains(PathKey.normalized($0.root) + "@" + $0.hostId) }
+        let layouts = (open + waiting).filter { !$0.workspaces.isEmpty }
+        return layouts.isEmpty ? nil : layouts
+    }
+
+    /// Takes the saved tabs of the place on `host` at `root`, for its store to open once it reads the place.
+    func takePlaceLayout(on host: HostID, at root: URL) -> ProjectLayout? {
+        let key = PathKey.normalized(root)
+        guard
+            let index = pendingPlaceLayouts.firstIndex(where: {
+                $0.hostId == host.rawValue && PathKey.normalized($0.root) == key
+            })
+        else { return nil }
+        let saved = pendingPlaceLayouts.remove(at: index)
+        return ProjectLayout(root: root, workspaces: saved.workspaces)
     }
 
     /// Opens the saved tabs again, agents resuming their sessions, and the saved mode; a project
@@ -511,6 +541,8 @@ extension ProjectStore {
     /// Review is a mode now, restored from `mode` and `review`.
     func restore(_ layout: ProjectLayout) {
         layoutToRestore = nil
+        // Unless a server answered while the project loaded, and its place took its tabs already.
+        if home == nil, placeStores.isEmpty { pendingPlaceLayouts = layout.places ?? [] }
         restoreTabs(layout)
         reviewPosition = layout.review
         backlogCardWidth = layout.backlogCardWidth
@@ -560,7 +592,9 @@ extension ProjectStore {
             let tab = TabModel(workspacePath: path)
             var panes: [(PaneModel, PaneState)] = []
             tab.tree = PaneTree.restore(tabLayout.content) { state in
-                let pane = PaneModel(kind: state.kind, directory: state.directory)
+                // The agent of a server's session reports with the id of the pane that started it.
+                let id = isServerPlace ? state.agentID.flatMap(UUID.init(uuidString:)) : nil
+                let pane = PaneModel(id: id ?? UUID(), kind: state.kind, directory: state.directory)
                 pane.lastActivity = state.lastActivity
                 tab.panes[pane.id] = pane
                 panes.append((pane, state))
@@ -572,7 +606,12 @@ extension ProjectStore {
             tabs.append(tab)
             for (pane, state) in panes {
                 pane.isQuietAfterRestore = pane.kind.isAgent
-                launch(pane, start: pane.kind.isAgent ? state.sessionID.map { .resume(sessionID: $0) } : nil)
+                let resume = pane.kind.isAgent ? state.sessionID.map { AgentStart.resume(sessionID: $0) } : nil
+                if isServerPlace, pane.kind.isAgent, let session = state.serverSession, let app {
+                    app.reattachServerAgent(in: pane, to: TerminalSessionID(rawValue: session), or: resume, of: self)
+                } else {
+                    launch(pane, start: resume)
+                }
             }
             restored.append(tab)
         }

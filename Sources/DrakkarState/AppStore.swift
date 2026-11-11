@@ -389,6 +389,7 @@ package final class AppStore {
         inboxPanes.endAll()
         await save()
         await keepPlaceCaches()
+        await endServerShells()
         await services.preferences?.flush()
         await reviews?.saveNotes()
         await saveBacklogs()
@@ -1470,6 +1471,7 @@ package final class AppStore {
                 }
                 let store = ProjectStore(project: Project(root: projectLayout.root), services: services, app: self)
                 store.layoutToRestore = projectLayout
+                store.pendingPlaceLayouts = projectLayout.places ?? []
                 window.projects.append(store)
                 await store.load()
                 if store.layoutToRestore != nil { store.restore(projectLayout) }
