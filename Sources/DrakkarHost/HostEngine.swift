@@ -34,6 +34,8 @@ package actor HostEngine {
     package nonisolated let identity: Identity
     /// The run of this engine: it keeps no `requestKey` results from an earlier one.
     private let runId: UUID
+    /// The home folder of the engine's user, without a trailing slash.
+    private let homeFolder: String
     let platform: any HostPlatform
     /// The daemon the engine runs in, `nil` inside the app.
     let daemon: (any HostDaemonControl)?
@@ -175,6 +177,8 @@ package actor HostEngine {
         awake = AwakeKeeper(hold: platform.sleepHold, enabled: keepAwake, releaseDelay: awakeReleaseDelay)
         let runId = UUID()
         self.runId = runId
+        let homeFolder = home.path(percentEncoded: false)
+        self.homeFolder = homeFolder.count > 1 && homeFolder.hasSuffix("/") ? String(homeFolder.dropLast()) : homeFolder
         journal = EventJournal(hostId: identity.hostId, runId: runId, capacity: Self.journalCapacity)
         self.platform = platform
         self.daemon = daemon
@@ -1046,7 +1050,8 @@ package actor HostEngine {
             os: platform.system.os,
             arch: platform.system.arch,
             hostTime: Timestamp(Date()),
-            runId: runId
+            runId: runId,
+            home: homeFolder
         )
     }
 

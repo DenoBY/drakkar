@@ -2,6 +2,7 @@ import AppKit
 import DrakkarCore
 import DrakkarHost
 import DrakkarHostDarwin
+import DrakkarMachineLink
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarRemote
@@ -44,6 +45,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var git: GitFeature?
     /// The servers of the machine list, their screens and their ssh.
     private var servers: ServerWiring?
+    /// The terminals of the sessions on servers in panes.
+    private var serverTerminals: AttachedTerminals?
     /// Set by a scenario that launches the app again: a quit saves and stops everything as ever, then runs this
     /// instead of ending the process, which the scenario ends itself once its report is written.
     var quitFinished: (@MainActor () -> Void)?
@@ -198,16 +201,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let thisMacGit = HostGitClient(client: thisMac.client)
         // So do its files, their search and the watches of its projects' folders.
         let thisMacFiles = HostProjectFiles(client: thisMac.client, failed: ThisMacHost.failed)
-        let store = AppStore(
-            services: Self.makeServices(
-                environment: environment,
-                settings: settingsStore,
-                sounds: sounds,
-                appState: appState,
-                thisMac: (thisMac.client, thisMacHooks)
-            ),
-            thisMac: thisMac
+        var services = Self.makeServices(
+            environment: environment,
+            settings: settingsStore,
+            sounds: sounds,
+            appState: appState,
+            thisMac: (thisMac.client, thisMacHooks)
         )
+        // Servers' places show only where the launch asks for servers, until agents run on them.
+        let serverTerminals = AttachedTerminals(helper: AttachedTerminals.bundledHelper, directory: environment.home)
+        if environment.showsServers {
+            services.serverParts = { server in ServerPlaces.parts(of: server, locator: locator) }
+            services.serverTerminals = serverTerminals
+            services.machineCache = FileMachineCache(folder: folder)
+        }
+        self.serverTerminals = serverTerminals
+        let store = AppStore(services: services, thisMac: thisMac)
         let git = GitFeature(services: GitScreenServices(details: thisMacGit, files: thisMacFiles))
         git.install(in: hooks)
         self.git = git
@@ -240,10 +249,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             card.show(in: window)
         }
         self.servers = servers
+        if let broker = servers?.broker { Task { await serverTerminals.use(broker) } }
         // Servers show only where the launch asks for them, until agents run on them.
         let machines = environment.showsServers ? servers?.machines : nil
         hooks.machines = machines?.marks
         hooks.machineBell = machines?.bell
+        if machines != nil, let places = servers?.places {
+            hooks.newWorkspaceMachines = { [weak places] project in places?.newWorkspaceMachines(for: project) }
+        }
         let thisMacServers = HostLanguageServers(client: thisMac.client)
         installFiles(locator: locator, files: thisMacFiles, machine: thisMacServers)
         hooks.installInTerminal = { [weak coordinator] project, command in
@@ -384,7 +397,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Saves editor tabs and the state, then lets the app quit.
     private func finish(_ sender: NSApplication) {
-        Task { [store, filesProvider, updates, channel, servers, quitFinished] in
+        Task { [store, filesProvider, updates, channel, servers, serverTerminals, quitFinished] in
             // Editor tabs first: unsaved edits are saved, or the user says what to do with them.
             if let files = filesProvider, !(await files.prepareToQuit()) {
                 sender.reply(toApplicationShouldTerminate: false)
@@ -396,6 +409,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             updates?.stop()
             await servers?.stop()
             await store?.shutdown()
+            await serverTerminals?.stop()
             await servers?.leave()
             if let quitFinished {
                 quitFinished()
@@ -851,7 +865,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Review's services: GitHub on this Mac, the files of working copies and their rollback on the host of
     /// their machine.
-    private static func makeReviewServices(thisMac client: HostClient) -> ReviewServices {
+    static func makeReviewServices(thisMac client: HostClient) -> ReviewServices {
         let files = HostProjectFiles(client: client, failed: ThisMacHost.failed)
         let blocks = HostBlockRollbacker(client: client)
         return ReviewServices(

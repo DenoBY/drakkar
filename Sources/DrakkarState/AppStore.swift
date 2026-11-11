@@ -318,6 +318,7 @@ package final class AppStore {
     ///   - settingsLoaded: Runs as soon as ``settings`` holds the saved ones, before any window is
     ///     restored, e.g. so restored terminals start with them.
     package func start(launchDirectory: URL?, settingsLoaded: () -> Void = {}) async {
+        followPlaces()
         machines.start()
         settings = await services.settings.load()
         settingsLoaded()
@@ -343,6 +344,7 @@ package final class AppStore {
         // The projects open, and read their lists, once the host's word on them is followed.
         for await _ in listenForWorkspaceLists() {}
         await restore()
+        syncAllPlaces()
         if windows.isEmpty, let launchDirectory, launchDirectory.path(percentEncoded: false) != "/" {
             await openFirstRepository(at: launchDirectory)
         }
@@ -382,6 +384,7 @@ package final class AppStore {
         inbox.stop()
         inboxPanes.endAll()
         await save()
+        await keepPlaceCaches()
         await services.preferences?.flush()
         await reviews?.saveNotes()
         await saveBacklogs()
@@ -483,6 +486,7 @@ package final class AppStore {
         await store.load()
         if let layout, store.layoutToRestore != nil { store.restore(layout) }
         store.finishOpening()
+        syncPlaces(of: store)
         scheduleSave()
         // Its tabs are known now, and a point whose agent's tab is not among them can be taken again.
         inbox.noteAgentStatusChanged()
@@ -499,9 +503,10 @@ package final class AppStore {
         project(at: root) ?? stores(at: root).first
     }
 
-    /// The window that holds `project`.
+    /// The window that holds `project`, or the tab of the project whose place on a server it reads.
     package func window(of project: ProjectStore) -> WindowModel? {
-        windows.first { $0.projects.contains { $0 === project } }
+        let tab = project.tabStore
+        return windows.first { $0.projects.contains { $0 === tab } }
     }
 
     /// Shows `project` in its window and brings the window forward.
@@ -734,7 +739,7 @@ package final class AppStore {
     }
 
     func owner(of pane: PaneModel) -> (ProjectStore, TabModel)? {
-        for project in projects {
+        for project in projects + placeStores {
             if let tab = project.tabs.first(where: { $0.panes[pane.id] === pane }) { return (project, tab) }
         }
         return nil
@@ -806,6 +811,7 @@ package final class AppStore {
     /// Remembers the processes of agents whose panes closed: until they are gone, their registry
     /// entries do not count as the session running elsewhere.
     func agentsStopped(_ panes: [PaneModel]) {
+        endServerSessions(of: panes)
         for pane in panes where pane.kind.isAgent && pane.exit == nil {
             if let pid = pane.processID, let session = pane.sessionID { stoppedAgents[pid] = session }
         }

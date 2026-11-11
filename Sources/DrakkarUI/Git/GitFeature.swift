@@ -89,9 +89,14 @@ package final class GitFeature {
         let project = host(of: project)
         projects = projects.filter { $0.value.project != nil }
         if let known = projects[ObjectIdentifier(project)] { return known }
-        let made = ProjectGit(project: project, services: services)
+        let made = ProjectGit(project: project, services: services(for: project))
         projects[ObjectIdentifier(project)] = made
         return made
+    }
+
+    /// What the Git windows of `project` call: its server's, for a place on a server.
+    private func services(for project: ProjectStore) -> GitScreenServices {
+        project.placeScreens?.git ?? services
     }
 
     /// The window that shows `project`, the key one first.
@@ -237,7 +242,7 @@ package final class GitFeature {
         let store = CommitStore(
             project: project,
             copy: request.copy,
-            services: services,
+            services: services(for: project),
             allFiles: request.allFiles,
             message: request.message
         )
@@ -305,7 +310,7 @@ package final class GitFeature {
         let store = PushStore(
             project: project,
             copy: copy,
-            details: services.details,
+            details: services(for: project).details,
             force: force,
             updateMode: state.updateMode
         )
@@ -375,7 +380,7 @@ package final class GitFeature {
     package func showUpdate(_ project: ProjectStore) async -> UpdateStore? {
         let state = state(of: project)
         guard project.repository.isGit, !state.isPresenting else { return nil }
-        let store = UpdateStore(project: project, details: services.details, mode: state.updateMode)
+        let store = UpdateStore(project: project, details: services(for: project).details, mode: state.updateMode)
         // Made once a quick fetch is done: shown before, it would grow by the note on uncommitted changes.
         await DialogOpening.wait(for: Task { await store.load() })
         weak var shown: DialogView?
@@ -448,7 +453,7 @@ package final class GitFeature {
     @discardableResult
     package func showCheckout(_ project: ProjectStore) async -> CheckoutStore? {
         guard project.repository.isGit, !state(of: project).isPresenting else { return nil }
-        let store = CheckoutStore(project: project, details: services.details)
+        let store = CheckoutStore(project: project, details: services(for: project).details)
         weak var shown: DialogView?
         let close = { [weak self, weak project] in
             shown?.close()
@@ -488,7 +493,7 @@ package final class GitFeature {
             detail: repositories.map(\.project.name).joined(separator: ", ")
         )
         let running = post(.message(message), category: .gitReview, for: root, lifetime: .whileRunning)
-        let report = await ProjectsUpdate.run(repositories, details: services.details, mode: git.updateMode)
+        let report = await ProjectsUpdate.run(repositories, details: services(for: root).details, mode: git.updateMode)
         if let running {
             running.stack.store.noticeCenter.finish(running.id, with: .projectsReport(report))
         } else {
@@ -690,7 +695,7 @@ package final class GitFeature {
         git.isCheckingOut = true
         defer { git.isCheckingOut = false }
         do {
-            let report = try await CheckoutStore.checkout(ref, in: project, details: services.details)
+            let report = try await CheckoutStore.checkout(ref, in: project, details: services(for: project).details)
             self.report(report, for: project)
             await git.log.reload()
         } catch {

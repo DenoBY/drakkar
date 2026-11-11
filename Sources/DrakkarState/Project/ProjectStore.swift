@@ -13,14 +13,28 @@ import os
 package final class ProjectStore: Identifiable {
     package var id: URL { project.root }
     package let project: Project
-    /// Where the project's checkout is: every project has one place, on this Mac at its root.
-    package var place: ProjectPlace { ProjectPlace(hostId: services.thisMacId, path: project.root) }
+    /// Where this store's checkout is: the project's root on this Mac, or its place on a server.
+    package var place: ProjectPlace {
+        ProjectPlace(hostId: services.server?.id ?? services.thisMacId, path: project.root)
+    }
     package internal(set) var repository: RepositoryState = .unknown
     /// Hidden stores of the repositories on the first level of a folder of several, in the order of
     /// ``RepositoryState/projects``; the root's own repository is this store.
     package internal(set) var members: [ProjectStore] = []
     /// The folder of several this store is a hidden member of; `nil` for a project with a window.
     @ObservationIgnored package private(set) weak var owner: ProjectStore?
+    /// Stores of the project's places on servers whose host answered this run, in the order of its places; only
+    /// the store of a project's tab has them (``AppStore/syncPlaces(of:)``).
+    package internal(set) var placeStores: [ProjectStore] = []
+    /// The store of the project's tab, which shows this store of a server's place; `nil` for that store itself.
+    @ObservationIgnored package internal(set) weak var home: ProjectStore?
+    /// The store of a server's place the project's tab shows: the one of the row last picked in the sidebar;
+    /// `nil` while the tab shows its own.
+    package internal(set) var shownPlace: ProjectStore?
+    /// True while this store of a server's place follows its machine: its host answers and it read the place since.
+    @ObservationIgnored var isPlaceLive = false
+    /// Follows the server's word on the place's list of workspaces, such as one its agent made.
+    @ObservationIgnored var placeListWatch: [Task<Void, Never>] = []
     /// The project's own checkout: YOUR BRANCH, or YOUR FOLDER without git.
     package let main: WorkspaceModel
     /// Workspaces of the project, in the workspace root and the old in-repository folder, in creation
@@ -80,7 +94,7 @@ package final class ProjectStore: Identifiable {
     /// True while the Inbox covers the side panel and the work area of this project; no mode, so the mode stays.
     package var isInboxOpen: Bool {
         guard let window = app?.window(of: self) else { return false }
-        return window.isInboxOpen && window.selectedProject === self
+        return window.isInboxOpen && window.selectedProject?.shownStore === self
     }
     /// Counts changes of the files that hold workspace settings; open Workspace settings reload on it.
     package internal(set) var workspaceConfigRevision = 0
@@ -640,6 +654,8 @@ package final class ProjectStore: Identifiable {
         repositoryRetry = nil
         projectsCheck?.cancel()
         projectsCheck = nil
+        placeListWatch.forEach { $0.cancel() }
+        placeListWatch = []
         folderWatchTasks.values.forEach { $0.cancel() }
         folderWatchTasks = [:]
         watchTask = nil
@@ -680,6 +696,9 @@ package final class ProjectStore: Identifiable {
         Task { await inventory.unfollow(root) }
         for member in members { member.close() }
         members = []
+        for place in placeStores { place.close() }
+        placeStores = []
+        shownPlace = nil
         app?.agentsStopped(tabs.flatMap(\.orderedPanes))
         stopWatching()
         // Closed while it loaded: the layout went back to Welcome and must not open here.

@@ -145,7 +145,8 @@ package final class TitleBarView: Surface {
         }
         let keymap = store.settings.keymap
         openButton.toolTip = Keymap.tip("Open a project", command: "openProject", in: keymap)
-        if let selected, selected.repository.hasRepositories {
+        // The branch of the place the tab shows: this Mac's checkout, or a server's.
+        if let selected = selected?.shownStore, selected.repository.hasRepositories {
             branchButton.isHidden = false
             branchButton.show(
                 branch: selected.branchSummary,
@@ -594,7 +595,7 @@ package final class TitleBarView: Surface {
     // MARK: - Branch menu
 
     private func showBranchMenu() {
-        guard let project = model.selectedProject, let nsWindow = window else { return }
+        guard let project = model.selectedProject?.shownStore, let nsWindow = window else { return }
         if project.repository.isMultiRepo {
             showProjectsMenu(of: project, in: nsWindow)
             return
@@ -606,7 +607,7 @@ package final class TitleBarView: Surface {
             let refs = await project.branchRefs()
             guard let self else { return }
             // Re-check after await: the project may have closed or another one been selected meanwhile.
-            guard self.window === nsWindow, self.model.selectedProject === project else {
+            guard self.window === nsWindow, self.model.selectedProject?.shownStore === project else {
                 self.branchButton.isOn = false
                 return
             }

@@ -2,6 +2,7 @@ import DrakkarCore
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarServices
+import Foundation
 import Observation
 import os
 
@@ -35,6 +36,12 @@ package final class MachineStore {
     package private(set) var servers: [SavedServer] = []
     /// The id this Mac goes by on the servers' hosts; known once the list is loaded.
     package private(set) var clientId: String?
+    /// The servers whose host answers now, by name: what the window shows of their places is live.
+    package private(set) var reached: [String: ServerReach] = [:]
+    /// Told after ``reached`` changes; the app opens and grays the places of the servers with it.
+    @ObservationIgnored var onReachChange: (() -> Void)?
+    /// What this Mac last knew of each server, by its host id, as read at the start and kept since.
+    @ObservationIgnored var caches: [HostID: MachineCache] = [:]
     @ObservationIgnored private var links: [String: any ServerLink] = [:]
     @ObservationIgnored private var list: (any MachineListStore)?
     @ObservationIgnored private var makeLink: ((SavedServer, String) -> any ServerLink)?
@@ -168,9 +175,28 @@ package final class MachineStore {
         save()
     }
 
+    /// Notes that the host of the server named `name` answers, and what it told of itself.
+    package func noteReached(_ name: String, _ reach: ServerReach) {
+        guard reached[name] != reach else { return }
+        reached[name] = reach
+        onReachChange?()
+    }
+
+    /// Notes that the host of the server named `name` stopped answering.
+    package func noteUnreached(_ name: String) {
+        guard reached.removeValue(forKey: name) != nil else { return }
+        onReachChange?()
+    }
+
+    /// The name of the server whose host has the id `id`; `nil` for this Mac and a server not in the list.
+    package func serverName(of id: HostID) -> String? {
+        servers.first { $0.hostId == id.rawValue }?.name
+    }
+
     /// Removes the server named `name` from the list and stops its link; nothing on the server is touched.
     package func remove(_ name: String) async {
         servers.removeAll { $0.name == name }
+        noteUnreached(name)
         let link = links.removeValue(forKey: name)
         save()
         await link?.stop()
@@ -263,5 +289,17 @@ package final class MachineStore {
     private func retry() {
         connect(after: retryDelay)
         retryDelay = min(retryDelay * 2, Self.longestRetryDelay)
+    }
+}
+
+/// What a server's host told of itself when it answered.
+package struct ServerReach: Hashable, Sendable {
+    package var hostId: HostID
+    /// The home folder of its user, which the paths of a Location starting with `~/` start from there.
+    package var home: URL
+
+    package init(hostId: HostID, home: URL) {
+        self.hostId = hostId
+        self.home = home
     }
 }

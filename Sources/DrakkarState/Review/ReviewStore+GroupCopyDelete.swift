@@ -16,7 +16,7 @@ extension ReviewStore {
         guard let project, let app = project.app, let copy = project.groupCopy(of: row) else { return nil }
         var request = try await groupDeleteRequest(of: row, group: copy.group, caller: "")
         request.copy = copy.folder
-        let answer = try await app.hostDeletes.groupFacts(request)
+        let answer = try await app.hostDeletes(of: project).groupFacts(request)
         // Re-check after await: the copy may have gone meanwhile.
         guard project.groupCopy(of: row) != nil else { return nil }
         switch answer {
@@ -114,7 +114,12 @@ extension ReviewStore {
         let confirmed = GroupDeleteConfirmation(key: hostKey, read: facts.read, choice: choice)
         let done: GroupDeleteDone
         do {
-            done = try await app.hostDeletes.groupDelete(request, id: id, undo: app.trash.undo, confirmed: confirmed)
+            done = try await app.hostDeletes(of: project).groupDelete(
+                request,
+                id: id,
+                undo: app.trash.undo,
+                confirmed: confirmed
+            )
         } catch {
             if case .notReached(let reason) = await failedInHost(id, error, name: name) {
                 notice = .failure(title: "\(name) not deleted", detail: reason)

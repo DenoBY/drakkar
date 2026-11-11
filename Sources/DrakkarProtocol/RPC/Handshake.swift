@@ -114,6 +114,9 @@ package struct InitializeResult: Codable, Hashable, Sendable {
     /// The run of the host's memory of `requestKey` results: another run has forgotten them, so a
     /// change sent to an earlier one is not sent again.
     package var runId: UUID
+    /// The home folder of the host's user, which a Location starting with `~/` names there; `nil` from a host that
+    /// does not tell.
+    package var home: String?
 
     package init(
         hostId: HostID,
@@ -123,7 +126,8 @@ package struct InitializeResult: Codable, Hashable, Sendable {
         os: String,
         arch: String,
         hostTime: Timestamp,
-        runId: UUID
+        runId: UUID,
+        home: String? = nil
     ) {
         self.hostId = hostId
         self.build = build
@@ -133,6 +137,7 @@ package struct InitializeResult: Codable, Hashable, Sendable {
         self.arch = arch
         self.hostTime = hostTime
         self.runId = runId
+        self.home = home
     }
 }
 

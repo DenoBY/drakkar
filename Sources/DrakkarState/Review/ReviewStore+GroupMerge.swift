@@ -130,7 +130,7 @@ extension ReviewStore {
         await notesReady()
         let request = try await groupMergeRequest(of: workspace, group: group, caller: "")
         let read: GroupMergeDialogFacts
-        switch try await app.hostDeletes.groupMergeFacts(request) {
+        switch try await app.hostDeletes(of: project).groupMergeFacts(request) {
         case .facts(let facts): read = facts
         case .refused(let reason): throw HostReadFailure(description: reason)
         case .failed(let failure): throw failure.git ?? HostReadFailure(description: failure.reason)
@@ -352,7 +352,7 @@ extension ReviewStore {
         defer { if let id = params.id, mergingInHost?.id == id { mergingInHost = nil } }
         do {
             return GroupMergeAsk(
-                done: try await app.hostDeletes.groupMerge(params, undo: app.trash.undo),
+                done: try await app.hostDeletes(of: project).groupMerge(params, undo: app.trash.undo),
                 delete: delete
             )
         } catch {

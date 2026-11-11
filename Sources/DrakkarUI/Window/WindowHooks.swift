@@ -152,6 +152,8 @@ package final class WindowHooks {
     package var machineSheets: MachineSheets?
     /// The machines' problems in the bell and what happened without this Mac; `nil` shows none.
     package var machineBell: MachineBell?
+    /// The machines where a project lives, for the Machine row of New workspace; `nil` keeps this Mac alone.
+    package var newWorkspaceMachines: ((ProjectStore) -> NewWorkspaceMachines?)?
 
     /// Creates hooks that do nothing until they are set.
     package init() {}

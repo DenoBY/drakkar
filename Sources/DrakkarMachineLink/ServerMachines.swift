@@ -245,8 +245,16 @@ package final class ServerMachines {
         statuses[name] = status
         if case .online(let result) = status {
             await cameOnline(name, result, remote: remote, wasOnline: before.map(Self.isOnline) ?? false)
-        } else if let before, Self.isOnline(before) {
-            store.update(name) { $0.lastSeen = Date() }
+            // Re-check after await: the server may have been removed, or gone again.
+            if remotes[name] === remote, statuses[name].map(Self.isOnline) ?? false, let home = result.home {
+                store.noteReached(
+                    name,
+                    ServerReach(hostId: result.hostId, home: URL(filePath: home, directoryHint: .isDirectory))
+                )
+            }
+        } else {
+            store.noteUnreached(name)
+            if let before, Self.isOnline(before) { store.update(name) { $0.lastSeen = Date() } }
         }
         refresh()
     }

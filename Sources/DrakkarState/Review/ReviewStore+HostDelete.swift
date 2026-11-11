@@ -27,7 +27,7 @@ extension ReviewStore {
         let answer: DeleteFactsAnswer
         do {
             let request = try await deleteRequest(of: workspace, caller: "")
-            answer = try await app.hostDeletes.facts(request)
+            answer = try await app.hostDeletes(of: project).facts(request)
         } catch {
             notice = .failure(title: "\(workspace.name) not deleted", detail: Self.removalMessage(error))
             return
@@ -89,7 +89,12 @@ extension ReviewStore {
         )
         let done: DeleteDone
         do {
-            done = try await app.hostDeletes.deleteNow(request, id: id, undo: app.trash.undo, confirmed: confirmed)
+            done = try await app.hostDeletes(of: project).deleteNow(
+                request,
+                id: id,
+                undo: app.trash.undo,
+                confirmed: confirmed
+            )
         } catch {
             if case .notReached(let reason) = await failedInHost(id, error, name: workspace.name) {
                 notice = .failure(title: "\(workspace.name) not deleted", detail: reason)

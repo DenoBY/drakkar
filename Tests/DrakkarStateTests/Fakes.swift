@@ -1117,6 +1117,7 @@ struct Harness {
     ///     the store's for the reports of workspaces too. Its clocks are ``clock`` and ``probeClock``.
     ///   - transport: Stands between the store and this Mac's host on each connection; `nil` leaves them together.
     ///   - workspaceSettings: Reads and writes the projects' workspace settings; the disk by default.
+    ///   - servers: What the stores of servers' places are built over; none by default, so no place opens.
     init(
         repository: FakeRepository = FakeRepository(),
         root: URL? = nil,
@@ -1139,7 +1140,8 @@ struct Harness {
         terminals: (any HostTerminals)? = nil,
         turns: AgentTurnTimings = .harness(),
         transport: (@Sendable (any HostTransport) -> any HostTransport)? = nil,
-        workspaceSettings: any WorkspaceSettingsStore = WorkspaceSettingsDisk(log: SilentLog())
+        workspaceSettings: any WorkspaceSettingsStore = WorkspaceSettingsDisk(log: SilentLog()),
+        servers: ServerParts? = nil
     ) {
         var turns = turns
         let clock = clock
@@ -1170,49 +1172,50 @@ struct Harness {
                 LocalHost(hostId: host.hostId, build: host.build) { wrap(await host.connect()) }
             } ?? host
         let files = files
-        store = AppStore(
-            services: StoreServices(
-                git: client ?? git,
-                worktrees: worktrees,
-                adapters: AgentAdapterSet([ClaudeAdapter(locator: locator, writeHookFiles: writeHookSettings)]),
-                hookServer: hookServer,
-                sessions: sessions,
-                settings: settings,
-                appState: appState,
-                notifier: notifier,
-                fileWatcher: fileWatcher,
-                folderWatcher: fileWatcher,
-                files: files,
-                workspaceSettings: workspaceSettings,
-                agentFiles: AgentFilesSync.onThisMac,
-                environment: [:],
-                shellIntegration: ShellIntegration(folder: AppSupportFolder(url: URL(filePath: "/support/"))),
-                sleepGuard: sleepGuard,
-                inventory: inventory,
-                occupancy: occupancy,
-                flowStore: flowStore,
-                flowPlugins: flowPlugins,
-                backlog: backlog,
-                preferences: hostPreferences
-                    ? HostProjectPreferences(client: thisMac.client, delay: .zero) : preferences,
-                commandLines: commandLines,
-                leftBehind: MachineProcesses.onThisMac(),
-                // Real git: the fake one sees no files, and these tools read what git sees on the disk.
-                workspaceFiles: workspaceFiles
-                    ?? LocalWorkspaceFileTools(
-                        git: CLIGitClient(runner: SystemProcessRunner()),
-                        settings: WorkspaceSettingsDisk(
-                            log: SilentLog(),
-                            git: CLIGitClient(runner: SystemProcessRunner())
-                        )
-                    ),
-                asksFirstWorkspaceSetup: asksFirstWorkspaceSetup,
-                supportFolder: supportFolder,
-                createFolder: { files.add($0, .folder) },
-                automations: automations
-            ),
-            thisMac: thisMac
+        var services = StoreServices(
+            git: client ?? git,
+            worktrees: worktrees,
+            adapters: AgentAdapterSet([ClaudeAdapter(locator: locator, writeHookFiles: writeHookSettings)]),
+            hookServer: hookServer,
+            sessions: sessions,
+            settings: settings,
+            appState: appState,
+            notifier: notifier,
+            fileWatcher: fileWatcher,
+            folderWatcher: fileWatcher,
+            files: files,
+            workspaceSettings: workspaceSettings,
+            agentFiles: AgentFilesSync.onThisMac,
+            environment: [:],
+            shellIntegration: ShellIntegration(folder: AppSupportFolder(url: URL(filePath: "/support/"))),
+            sleepGuard: sleepGuard,
+            inventory: inventory,
+            occupancy: occupancy,
+            flowStore: flowStore,
+            flowPlugins: flowPlugins,
+            backlog: backlog,
+            preferences: hostPreferences
+                ? HostProjectPreferences(client: thisMac.client, delay: .zero) : preferences,
+            commandLines: commandLines,
+            leftBehind: MachineProcesses.onThisMac(),
+            // Real git: the fake one sees no files, and these tools read what git sees on the disk.
+            workspaceFiles: workspaceFiles
+                ?? LocalWorkspaceFileTools(
+                    git: CLIGitClient(runner: SystemProcessRunner()),
+                    settings: WorkspaceSettingsDisk(
+                        log: SilentLog(),
+                        git: CLIGitClient(runner: SystemProcessRunner())
+                    )
+                ),
+            asksFirstWorkspaceSetup: asksFirstWorkspaceSetup,
+            supportFolder: supportFolder,
+            createFolder: { files.add($0, .folder) },
+            automations: automations
         )
+        services.serverParts = servers?.parts
+        services.serverTerminals = servers?.terminals
+        services.machineCache = servers?.cache
+        store = AppStore(services: services, thisMac: thisMac)
         store.playHooks(into: hooks)
         store.now = { clock.date }
         // The tests tick the automations by hand and count what a tick does: under load a test outlasts the
@@ -1379,4 +1382,11 @@ extension ProjectStore {
     func saveWorkspaceSettings(setup: String?, teardown: String?, copy: [String]) -> Bool {
         saveWorkspaceSettings(setup: setup, teardown: teardown, copy: copy, shown: workspaceSettings())
     }
+}
+
+/// What a harness builds the stores of servers' places over.
+struct ServerParts {
+    var parts: @MainActor @Sendable (ServerPlace) -> MachineParts
+    var terminals: (any ServerTerminals)?
+    var cache: (any MachineCacheStoring)?
 }

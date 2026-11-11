@@ -96,7 +96,7 @@ extension ReviewStore {
         notice = nil
         let done: DeleteDone
         do {
-            done = try await app.hostDeletes.deleteNow(request, id: id, undo: app.trash.undo)
+            done = try await app.hostDeletes(of: project).deleteNow(request, id: id, undo: app.trash.undo)
         } catch {
             return answer(await failedInHost(id, error, name: report.workspace), report: report)
         }
@@ -377,7 +377,7 @@ extension ReviewStore {
         )
         let answer: DeleteAnswer
         do {
-            answer = try await app.hostDeletes.delete(request)
+            answer = try await app.hostDeletes(of: project).delete(request)
         } catch .outcomeUnknown {
             // The host may keep it for the end of the turn: its end tells how it went.
             deferredInHost[caller] = asked

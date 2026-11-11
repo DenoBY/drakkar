@@ -20,8 +20,9 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
     private let hooks: WindowHooks
     private let root = RootView()
     private let titleBar: TitleBarView
-    private var projectViews: [URL: ProjectView] = [:]
-    private var shownProjectID: URL?
+    /// The view of every store of the window's projects, their servers' places included.
+    private var projectViews: [ObjectIdentifier: ProjectView] = [:]
+    private var shownProjectID: ObjectIdentifier?
     private var presentedDialog: (ProjectDialog, DialogView)?
     /// "Run this setup?" on screen and the question it answers.
     private var presentedSetup: RunSetupSheet?
@@ -104,38 +105,40 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         fatalError("init(coder:) is not supported")
     }
 
-    /// The project shown in the window.
-    package var project: ProjectStore? { model.selectedProject }
+    /// The project shown in the window: the store of its tab, or of the server's place the tab shows.
+    package var project: ProjectStore? { model.selectedProject?.shownStore }
 
     private var projectView: ProjectView? {
-        project.flatMap { projectViews[$0.id] }
+        project.flatMap { projectViews[ObjectIdentifier($0)] }
     }
 
     // MARK: - Render
 
     private func render() {
-        let projects = model.projects
-        let alive = Set(projects.map(\.id))
+        let stores = model.projects.flatMap(\.placeGroup)
+        let alive = Set(stores.map(ObjectIdentifier.init))
         for (id, view) in projectViews where !alive.contains(id) {
             view.removeFromSuperview()
             projectViews[id] = nil
         }
-        let selected = model.selectedProject
-        for project in projects where projectViews[project.id] == nil {
+        let tab = model.selectedProject
+        let selected = tab?.shownStore
+        for project in stores where projectViews[ObjectIdentifier(project)] == nil {
             let view = ProjectView(project: project, pool: pool, hooks: hooks) { [weak self, weak project] request in
                 guard let project else { return }
                 self?.showNewWorkspaceDialog(for: project, filledWith: request)
             }
             root.addSubview(view, positioned: .below, relativeTo: titleBar)
-            projectViews[project.id] = view
+            projectViews[ObjectIdentifier(project)] = view
         }
-        for (id, view) in projectViews { view.isHidden = id != selected?.id }
+        let shownID = selected.map(ObjectIdentifier.init)
+        for (id, view) in projectViews { view.isHidden = id != shownID }
         root.projectViews = Array(projectViews.values)
         root.needsLayout = true
-        window?.title = selected?.project.name ?? "Drakkar"
+        window?.title = tab?.project.name ?? "Drakkar"
         // Before the dialogs: a dialog of the project shown takes the keyboard from the terminal.
-        if shownProjectID != selected?.id {
-            shownProjectID = selected?.id
+        if shownProjectID != shownID {
+            shownProjectID = shownID
             projectView?.focusWorkspaces()
         }
         updateDialog(selected)
@@ -263,13 +266,13 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
             let name = await project.suggestedWorkspaceName()
             let refs = await project.branchRefs()
             // Re-check after await: the project may have closed or another one been selected meanwhile.
-            guard let self, let window = self.window, self.model.selectedProject === project else { return }
+            guard let self, let window = self.window, self.project === project else { return }
             let dialog = NewWorkspaceDialog(
                 project: project,
                 suggestedName: name,
                 refs: refs,
                 filledWith: request,
-                machines: self.newWorkspaceMachines?(project)
+                machines: self.newWorkspaceMachines?(project) ?? self.hooks.newWorkspaceMachines?(project)
             )
             dialog.onOpenWorkspaceSettings = { [weak self, weak project] in
                 guard let self, let project else { return }
@@ -293,7 +296,7 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
                 for: NewWorkspaceRequest(projects: form.requestProjects)
             )
             // Re-check after await: the project may have closed or another one been selected meanwhile.
-            guard let self, let window = self.window, self.model.selectedProject === project else { return }
+            guard let self, let window = self.window, self.project === project else { return }
             let dialog = NewGroupWorkspaceDialog(project: project, form: form, suggestedName: name, filledWith: request)
             dialog.onOpenWorkspaceSettings = { [weak self, weak project] folder in
                 guard let self, let member = project?.rootRepositories.first(where: { $0.project.path == folder })

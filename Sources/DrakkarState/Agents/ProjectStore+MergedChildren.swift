@@ -131,7 +131,7 @@ extension ProjectStore {
         }
         let answer: MergedChildrenAnswer
         do {
-            answer = try await app.hostDeletes.mergedChildren(request)
+            answer = try await app.hostDeletes(of: self).mergedChildren(request)
         } catch {
             Self.log.error("Checking a merged child failed: \(String(describing: error), privacy: .private)")
             return

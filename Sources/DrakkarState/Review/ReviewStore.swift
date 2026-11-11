@@ -183,7 +183,7 @@ package final class ReviewStore {
         conflictSessions[key] = nil
     }
 
-    var services: ReviewServices? { center?.services }
+    var services: ReviewServices? { project?.placeScreens?.review ?? center?.services }
 
     // MARK: - Derived
 
@@ -850,7 +850,7 @@ package final class ReviewStore {
     private func stopMergeOfDialog() {
         guard let merging = mergingInHost, merging.dialog == dialogGeneration, let app = project?.app else { return }
         mergingInHost = nil
-        let deletes = app.hostDeletes
+        let deletes = app.hostDeletes(of: project)
         Task { await deletes.stopMerge(merging.id) }
     }
 }
