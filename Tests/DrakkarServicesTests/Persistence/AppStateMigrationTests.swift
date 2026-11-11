@@ -340,13 +340,28 @@ struct AppStateMigrationTests {
         #expect(first.projects.map(\.projectId) == second.projects.map(\.projectId))
     }
 
-    @Test("Places on servers, a project's id and a Scratch session's machine survive a save and load")
+    @Test("Places, a project's id, its last machine, its servers' tabs and a Scratch session's machine come back")
     func placesRoundTrip() async throws {
         let support = try Support(state: nil)
         let id = ProjectID()
         let place = ProjectPlace(hostId: HostID(rawValue: "dev-1-host"), path: URL(filePath: "/home/dev/sundial/"))
+        var project = Project(root: Self.sundial, projectId: id, places: [place])
+        project.lastWorkspaceHost = place.hostId
+        let agent = PaneState(
+            kind: .claude,
+            directory: URL(filePath: "/home/dev/sundial/"),
+            sessionID: "a1b2",
+            agentID: "pane-1",
+            serverSession: "s-1"
+        )
+        let tabs = WorkspaceLayout(path: place.path, tabs: [TabLayout(content: .pane(agent))])
+        let layout = ProjectLayout(
+            root: Self.sundial,
+            places: [PlaceLayout(hostId: place.hostId.rawValue, root: place.path, workspaces: [tabs])]
+        )
         let state = AppState(
-            projects: [Project(root: Self.sundial, projectId: id, places: [place])],
+            projects: [project],
+            windows: [WindowLayout(projects: [layout])],
             scratch: ScratchState(
                 sessions: [ScratchSessionRecord(id: "s-1", folder: Self.notes, machine: HostID(rawValue: "dev-1-host"))]
             )
@@ -357,6 +372,7 @@ struct AppStateMigrationTests {
         #expect(text.contains(#""path" : "/home/dev/sundial/""#))
         let loaded = try #require(try await FileAppStateStore(folder: support.folder).load())
         #expect(loaded.projects == state.projects)
+        #expect(loaded.windows.first?.projects.first?.places == layout.places)
         #expect(loaded.scratch == state.scratch)
         #expect(!FileManager.default.fileExists(atPath: support.backup.path))
     }

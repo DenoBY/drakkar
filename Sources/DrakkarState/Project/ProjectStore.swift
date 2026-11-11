@@ -240,7 +240,7 @@ package final class ProjectStore: Identifiable {
     @ObservationIgnored var branchTips: (tips: [String], generation: Int) = ([], 0)
     /// The local branches as last read for where workspaces merge, `nil` before any read
     /// (``readLocalBranches()``): a base checked out nowhere is merged into only once found here.
-    var localBranches: Set<String>?
+    package internal(set) var localBranches: Set<String>?
     /// Reads of the refs for the copies' work started so far; each one's number orders the work it reads.
     @ObservationIgnored var refsReads = 0
     /// Unique commits of branches, by branch, as counted with the refs of ``branchTips`` generation.

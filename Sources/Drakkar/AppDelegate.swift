@@ -256,6 +256,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hooks.machineBell = machines?.bell
         if machines != nil, let places = servers?.places {
             hooks.newWorkspaceMachines = { [weak places] project in places?.newWorkspaceMachines(for: project) }
+            places.hooks = hooks
         }
         let thisMacServers = HostLanguageServers(client: thisMac.client)
         installFiles(locator: locator, files: thisMacFiles, machine: thisMacServers)

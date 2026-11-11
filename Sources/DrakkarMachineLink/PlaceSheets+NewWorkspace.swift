@@ -20,15 +20,15 @@ extension PlaceSheets {
             return NewWorkspacePlace(
                 machine: summary,
                 path: store.project.root.path(percentEncoded: false),
-                workspacesFolder: store.workspacesFolder.path(percentEncoded: false)
+                workspacesFolder: store.workspacesFolder.path(percentEncoded: false),
+                branches: store.localBranches
             )
         }
         let taken = Set(places.map(\.machine.name))
         let addable = model.servers.map(\.name).filter { !taken.contains($0) }
         guard places.count > 1 || !addable.isEmpty else { return nil }
-        let chosen =
-            project.isServerPlace ? app.machines.serverName(of: project.place.hostId) : model.thisMac.name
         let root = project.tabStore.project.root
+        let chosen = name(of: chosenHost(for: project, projectAt: root, in: app), in: app, model: model)
         return NewWorkspaceMachines(
             project: project.project.name,
             places: places,
@@ -40,22 +40,45 @@ extension PlaceSheets {
         }
     }
 
+    /// The machine New workspace opens on: that of the place the window shows, unless the window names none (its
+    /// Backlog, or no tab open), then the one a workspace of the project was last created on.
+    private func chosenHost(for project: ProjectStore, projectAt root: URL, in app: AppStore) -> HostID {
+        let shown = project.tabStore.shownStore
+        let namesNone = shown.mode == .backlog || (shown.activeTab == nil && project.tabStore.shownPlace == nil)
+        if namesNone, let last = app.knownProject(at: root)?.lastWorkspaceHost,
+            project.placeGroup.contains(where: { $0.place.hostId == last })
+        {
+            return last
+        }
+        return project.place.hostId
+    }
+
+    /// The name the Machine row gives the machine `host`.
+    private func name(of host: HostID, in app: AppStore, model: MachinesModel) -> String? {
+        host == app.machines.thisMac.id ? model.thisMac.name : app.machines.serverName(of: host)
+    }
+
     /// Runs what the Machine row asked for.
     private func perform(_ action: NewWorkspaceMachineAction, for project: ProjectStore, projectAt root: URL) {
         switch action {
         case .create(let request, let machine):
             guard let store = store(on: machine, of: project) else { return }
             store.showPlace(store)
+            app?.noteWorkspaceCreated(on: store.place.hostId, inProjectAt: root)
             Task { await store.newWorkspace(request) }
         case .addTo(let server):
             addTo(projectAt: root, on: server)
         case .connectServer:
             machines?.perform(.connectServer)
         case .push(let branch, let from):
-            // Shows the machine that has the branch; its Push of that branch is not offered from here yet.
+            // The Push window of the machine that has the branch: of its workspace on that branch, else of its main.
             guard let store = store(on: from, of: project) else { return }
             store.showPlace(store)
-            Self.log.info("New workspace: push \(branch, privacy: .private) on \(from, privacy: .private)")
+            if let workspace = ([store.main] + store.workspaces).first(where: { $0.branch == branch }) {
+                hooks?.pushWorkspace?(store, workspace)
+            } else {
+                hooks?.push?(store)
+            }
         }
     }
 
