@@ -814,4 +814,6 @@ package nonisolated enum ReviewNotice: Sendable, Hashable {
     /// Merge or Push of a workspace of several repositories: a line per project, Retry for
     /// what failed.
     case groupFinished(GroupFinishReport)
+    /// Merge of a workspace whose server does not answer: nothing is queued, Reconnect.
+    case mergeOffline(machine: String)
 }

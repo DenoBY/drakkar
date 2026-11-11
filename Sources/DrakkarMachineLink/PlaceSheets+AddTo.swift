@@ -16,7 +16,46 @@ extension PlaceSheets {
         actions.setUpGitAccess = { [weak self] in self?.showGitAccess(of: server) }
         actions.newWorkspace = { [weak self] in self?.newWorkspace(inProjectAt: root, on: hostId) }
         actions.initializeGit = { [weak self] in self?.initializeGit(ofProjectAt: root) }
+        actions.chooseFolder = { [weak self] in self?.chooseFolder(on: server) }
         return actions
+    }
+
+    /// Choose… of Use a folder: the picker of the server's folders over the sheet, its Choose filling the Folder
+    /// field, from the folder of the path typed.
+    private func chooseFolder(on server: String) {
+        guard let app, let machines, let sheet = open?.model,
+            let summary = machines.model.servers.first(where: { $0.name == server })
+        else { return }
+        let browser = RemoteFolders(app: app, machines: machines)
+        let picker = RemoteFolderModel(
+            servers: [summary],
+            machine: server,
+            path: Self.folder(holding: sheet.path),
+            browser: browser
+        ) { [weak sheet] path in
+            guard let sheet else { return }
+            sheet.path = path
+            sheet.pathChanged()
+        }
+        browser.model = picker
+        let card = MachineSheets.card(of: picker)
+        // The card holds the picker, the picker its browser.
+        let close = picker.onClose
+        picker.onClose = { [browser] in
+            close()
+            _ = browser
+        }
+        machines.kit.show(card)
+        picker.load()
+    }
+
+    /// `~/projects/` of `~/projects/drakkar`: where the picker starts; the home for a path without a folder above.
+    static func folder(holding path: String) -> String {
+        let trimmed = path.hasSuffix("/") ? String(path.dropLast()) : path
+        guard let slash = trimmed.lastIndex(of: "/"), trimmed.hasPrefix("~/") || trimmed.hasPrefix("/") else {
+            return "~/"
+        }
+        return String(trimmed[...slash])
     }
 
     /// Settings › Machines on `server`, where its key for the hostings and Check access are.

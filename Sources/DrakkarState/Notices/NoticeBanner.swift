@@ -95,6 +95,8 @@ extension NoticeContent {
         case .deleted(let title, let detail, _, _, _): (title, detail)
         case .changedOnDisk(let path): ("File changed on disk — diff refreshed", path)
         case .groupFinished(let report): (report.title, report.reason)
+        case .mergeOffline(let machine):
+            (ReviewWording.mergeOffline(machine), ReviewWording.mergeOfflineDetail(machine))
         }
     }
 }

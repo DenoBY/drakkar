@@ -218,8 +218,7 @@ extension FilesStore {
         let state: EditorDocument.SaveState
         if !dirty {
             state = .saved
-        } else if case .failed = document.saveState {
-            // The failure stays in sight while typing goes on, until a write works.
+        } else if document.saveState.staysWhileTyping {
             state = document.saveState
         } else {
             state = .unsaved
@@ -251,6 +250,12 @@ extension FilesStore {
     /// Writes the buffer if the disk holds `expected`; anything else raises the banner.
     private func write(_ document: EditorDocument, over expected: DiskSnapshot) async {
         guard canWrite(document), !isOnDisk(document, over: expected) else { return }
+        guard !isPlaceOffline else {
+            // Saved once the server answers again (``placeAnswers()``), over what it had: an agent's edit there
+            // meanwhile raises the banner, as always.
+            document.saveState = .offline
+            return
+        }
         let settings = await filesServices.files.editorConfig(for: document.url)
         // Re-check after await: Merge… may have opened, or an edit undone.
         guard canWrite(document) else { return }
@@ -266,7 +271,11 @@ extension FilesStore {
             outcome = try await filesServices.files.write(encoded.data, to: document.url, ifUnchangedFrom: expected)
         } catch {
             slow.cancel()
-            document.saveState = .failed(Self.describe(error))
+            if case HostError.offline = error {
+                document.saveState = .offline
+            } else {
+                document.saveState = .failed(Self.describe(error))
+            }
             return
         }
         slow.cancel()
@@ -325,6 +334,29 @@ extension FilesStore {
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let document else { return }
             document.saveState = .saving
+        }
+    }
+
+    /// True while the files are on a server that does not answer.
+    var isPlaceOffline: Bool {
+        guard let project else { return false }
+        return project.isServerPlace && !project.isPlaceLive
+    }
+
+    /// The place's server answers again: the files that did not open are read, and the edits that waited for it are
+    /// saved there, through the usual check of what is on disk.
+    func placeAnswers() async {
+        for document in tabs where document.waitsForMachine {
+            // Re-check after await: the server may have gone again.
+            guard !isPlaceOffline else { return }
+            document.waitsForMachine = false
+            document.content = .loading
+            await load(document)
+        }
+        for document in tabs where document.saveState == .offline && document.isDirty && document.conflict == nil {
+            // Re-check after await: the server may have gone again.
+            guard !isPlaceOffline else { return }
+            await save(document)
         }
     }
 
@@ -601,6 +633,7 @@ extension FilesStore {
         if case HostError.offline = error, let project, project.isServerPlace,
             let machine = project.app?.machines.serverName(of: project.place.hostId)
         {
+            document.waitsForMachine = true
             return "Can't open: \(machine) is offline"
         }
         return "Cannot read \(document.name): \(Self.describe(error))"

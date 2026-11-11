@@ -3,9 +3,10 @@ import Foundation
 import os
 
 /// What this Mac last knew of a server, for while it does not answer: the places of its projects with their
-/// workspaces, as the sidebar listed them.
+/// workspaces, as the sidebar listed them, and the Review notes written meanwhile.
 ///
-/// Never taken for the truth: the server's own answer replaces it as soon as it answers.
+/// Never taken for the truth: the server's own answer replaces it as soon as it answers. The notes are the one
+/// exception: they wait here for the server, which takes them when it answers.
 package struct MachineCache: Codable, Sendable, Hashable {
     package var places: [PlaceSnapshot]
 
@@ -26,6 +27,8 @@ package struct PlaceSnapshot: Codable, Sendable, Hashable {
     package var deletions: Int
     /// The workspaces, parents before their children.
     package var workspaces: [CopySnapshot]
+    /// Review's notes written while the server did not answer; `nil` when none wait for it.
+    package var heldNotes: HeldReviewNotes?
 
     package init(
         root: String,
@@ -33,7 +36,8 @@ package struct PlaceSnapshot: Codable, Sendable, Hashable {
         branch: String?,
         additions: Int = 0,
         deletions: Int = 0,
-        workspaces: [CopySnapshot] = []
+        workspaces: [CopySnapshot] = [],
+        heldNotes: HeldReviewNotes? = nil
     ) {
         self.root = root
         self.home = home
@@ -41,6 +45,35 @@ package struct PlaceSnapshot: Codable, Sendable, Hashable {
         self.additions = additions
         self.deletions = deletions
         self.workspaces = workspaces
+        self.heldNotes = heldNotes
+    }
+}
+
+/// Review's notes of a place this Mac holds while its server does not answer: what goes to the server once it does.
+package struct HeldReviewNotes: Codable, Sendable, Hashable {
+    /// The notes and drafts as the server last kept them: what goes to it is the change from these, so what other
+    /// clients changed there stays.
+    package var base: [String: CopyReviewNotes]
+    /// The notes and drafts now, by the normalized path of their copy.
+    package var notes: [String: CopyReviewNotes]
+    /// The copies whose notes go to their agent once the server answers: Send when … is back.
+    package var queued: [String]
+
+    package init(base: [String: CopyReviewNotes], notes: [String: CopyReviewNotes], queued: [String] = []) {
+        self.base = base
+        self.notes = notes
+        self.queued = queued
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case base, notes, queued
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        base = try container.decodeIfPresent([String: CopyReviewNotes].self, forKey: .base) ?? [:]
+        notes = try container.decodeIfPresent([String: CopyReviewNotes].self, forKey: .notes) ?? [:]
+        queued = try container.decodeIfPresent([String].self, forKey: .queued) ?? []
     }
 }
 

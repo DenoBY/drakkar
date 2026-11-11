@@ -63,6 +63,11 @@ package actor AttachedTerminals: ServerTerminals {
         )
     }
 
+    package func waitAttached(pane: UUID, within limit: Duration) async -> Bool {
+        guard let broker else { return false }
+        return await broker.waitAttached(pane.uuidString.lowercased(), within: limit)
+    }
+
     package func release(pane: UUID) async {
         await broker?.remove(pane.uuidString.lowercased())
     }

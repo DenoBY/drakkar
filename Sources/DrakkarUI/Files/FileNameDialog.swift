@@ -101,81 +101,17 @@ private final class FileNameFolder: FlippedView {
     }
 }
 
-/// A ring with a brighter arc going round it, still when the user asked for less motion.
-private final class FileNameSpinner: NSView {
-    private static let diameter = FileNameDialogMetrics.spinnerDiameter
-    private static let lineWidth = FileNameDialogMetrics.spinnerLine
-    private static let period = 0.8
-    private static let animationKey = "spin"
-    private let ring = CAShapeLayer()
-    private let arc = CAShapeLayer()
-
-    init() {
-        super.init(frame: NSRect(x: 0, y: 0, width: Self.diameter, height: Self.diameter))
-        wantsLayer = true
-        for (shape, color) in [(ring, Theme.Color.borderControl), (arc, Theme.Color.textBody)] {
-            shape.fillColor = nil
-            shape.strokeColor = color.nsColor.cgColor
-            shape.lineWidth = Self.lineWidth
-            layer?.addSublayer(shape)
-        }
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    override var fittingSize: NSSize { NSSize(width: Self.diameter, height: Self.diameter) }
-
-    /// Starts or stops the arc.
-    var isSpinning = false {
-        didSet {
-            guard isSpinning != oldValue else { return }
-            arc.removeAnimation(forKey: Self.animationKey)
-            guard isSpinning, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-            let turn = CABasicAnimation(keyPath: "transform.rotation.z")
-            turn.fromValue = 0
-            turn.toValue = -2 * CGFloat.pi
-            turn.duration = Self.period
-            turn.repeatCount = .infinity
-            turn.isRemovedOnCompletion = false
-            arc.add(turn, forKey: Self.animationKey)
-        }
-    }
-
-    override func layout() {
-        super.layout()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        let inset = Self.lineWidth / 2
-        let circle = bounds.insetBy(dx: inset, dy: inset)
-        ring.frame = bounds
-        ring.path = CGPath(ellipseIn: circle, transform: nil)
-        arc.frame = bounds
-        let path = CGMutablePath()
-        // A quarter of the circle at the top.
-        path.addArc(
-            center: CGPoint(x: bounds.midX, y: bounds.midY),
-            radius: circle.width / 2,
-            startAngle: .pi / 4,
-            endAngle: .pi * 3 / 4,
-            clockwise: false
-        )
-        arc.path = path
-        CATransaction.commit()
-    }
-
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-}
-
 private final class FileNameBody: FlippedView, DialogBody, NSTextFieldDelegate {
     var onRender: (() -> Void)?
     var onCancel: (() -> Void)?
     private let form: FileNameForm
     private let field: FieldBox
     private let problemLine = BranchNameProblemLine()
-    private let spinner = FileNameSpinner()
+    private let spinner = SpinnerView(
+        diameter: FileNameDialogMetrics.spinnerDiameter,
+        line: FileNameDialogMetrics.spinnerLine,
+        arc: Theme.Color.textBody
+    )
     private let updating = TextLabel(
         "Updating references…",
         style: DesignTokens.Text.small,

@@ -136,7 +136,7 @@ enum ServerPlaceScenario {
     }
 
     /// The YOUR BRANCH row of main on the machine named `machine`: its name and its label.
-    private static func mainRow(on machine: String, in window: NSWindow) throws(ScenarioCheckFailure)
+    static func mainRow(on machine: String, in window: NSWindow) throws(ScenarioCheckFailure)
         -> WorkspaceRowView
     {
         let rows = UIProbe.subtree(window.contentView ?? NSView()).compactMap { $0 as? WorkspaceRowView }

@@ -26,6 +26,17 @@ struct MachineMarksTests {
         #expect(alone.machine(of: .session("s1")) == nil)
     }
 
+    @Test func aPlaceIsOfflineOnlyWhileItsServerDoesNotAnswer() {
+        let marks = marks()
+        marks.places[.branch("/home/me/sundial")] = "home"
+        marks.places[.branch("/srv/drakkar")] = "dev-1"
+        marks.places[.branch("/Users/me/drakkar")] = "This Mac"
+        #expect(marks.offline(place: "/home/me/sundial") == OfflineMachine(name: "home", since: "14:02"))
+        #expect(marks.offline(place: "/srv/drakkar") == nil)
+        #expect(marks.offline(place: "/Users/me/drakkar") == nil)
+        #expect(marks.offline(place: "/nowhere") == nil)
+    }
+
     @Test func aLinkShowsOnlyForAServersWorkspace() {
         let marks = marks()
         marks.links["/w/ring"] = .reconnecting

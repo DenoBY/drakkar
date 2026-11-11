@@ -32,6 +32,8 @@ struct PlaceStoresTests {
         let terminals = SessionTerminals()
         let attached = AttachedPanes()
         let cache = MemoryCache()
+        /// Review's notes as its host keeps them.
+        let notes = ServerNotes()
 
         init(workspaces: [String]) {
             host = LocalHost.inProcess(terminals: terminals)
@@ -42,7 +44,7 @@ struct PlaceStoresTests {
 
         /// What the harness builds the stores of this server's places over.
         var parts: ServerParts {
-            let (git, worktrees, files) = (git, worktrees, files)
+            let (git, worktrees, files, notes) = (git, worktrees, files, notes)
             return ServerParts(
                 parts: { _ in
                     MachineParts(
@@ -68,7 +70,8 @@ struct PlaceStoresTests {
                                 trash: { _ in },
                                 readFile: { _ in nil },
                                 fileSize: { _ in nil },
-                                rollBackBlocks: { _ in .changedOnDisk }
+                                rollBackBlocks: { _ in .changedOnDisk },
+                                notes: notes
                             ),
                             files: FilesServices(
                                 files: FakeProjectFiles(),

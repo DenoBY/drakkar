@@ -48,6 +48,8 @@ package struct MoveFacts: Hashable, Sendable {
     package var to: String
     package var branch: String
     package var commitsNotInOrigin = 0
+    /// The branch has an upstream on origin; without one and without commits of its own, it is not pushed yet.
+    package var isPushed = true
     package var uncommitted = 0
     package var untracked = 0
     /// Claude tabs that reopen on the target, and sessions without a tab that go to its history.
@@ -191,6 +193,16 @@ package final class MoveWorkspaceModel: MoveSheetModel {
         stage = .done
     }
 
+    /// The setup on the target failed after the move: its step shows it beside the moved workspace's note.
+    package func setupFailed() {
+        progress[.setup] = .failed("")
+    }
+
+    /// The setup on the target did not run after the move, as the window asks first: its step shows not reached.
+    package func setupNotRun() {
+        progress[.setup] = .waiting
+    }
+
     /// The workspace is on the target, but the source could not clean up its copy: why.
     package func movedButKept(_ error: String) {
         for step in steps where step != .cleanUp { progress[step] = .done }
@@ -258,14 +270,7 @@ package final class MoveWorkspaceModel: MoveSheetModel {
         if facts.needsPlace {
             sheet.lines.append(.init("Clone \(facts.project) to \(to)", icon: .update, detail: "from origin"))
         }
-        let commits = facts.commitsNotInOrigin
-        sheet.lines.append(
-            .init(
-                "Branch \(facts.branch)",
-                icon: .branch,
-                detail: commits == 0 ? "in origin" : "\(commits) commit\(commits == 1 ? "" : "s") not in origin"
-            )
-        )
+        sheet.lines.append(.init("Branch \(facts.branch)", icon: .branch, detail: Self.branchDetail(of: facts)))
         if facts.uncommitted + facts.untracked > 0 {
             sheet.lines.append(
                 .init("Uncommitted changes", icon: .file, detail: "\(facts.uncommitted) · \(facts.untracked) untracked")
@@ -306,6 +311,13 @@ package final class MoveWorkspaceModel: MoveSheetModel {
             .init(title: "Cancel", kind: .secondary, action: .cancel),
             .init(title: primary, kind: .primary, isEnabled: facts.blocker == nil, action: .confirm),
         ]
+    }
+
+    /// `3 commits not in origin`, `in origin`, or `not pushed` for a branch without an upstream.
+    private static func branchDetail(of facts: MoveFacts) -> String {
+        let commits = facts.commitsNotInOrigin
+        if commits > 0 { return "\(commits) commit\(commits == 1 ? "" : "s") not in origin" }
+        return facts.isPushed ? "in origin" : "not pushed"
     }
 
     private static func strip(of blocker: MoveBlocker, to: String) -> MoveSheet.Blocker {
@@ -379,7 +391,7 @@ package final class MoveWorkspaceModel: MoveSheetModel {
                 ? ""
                 : " \(tabs) Claude tab\(tabs == 1 ? "" : "s") reopened there; each continues its conversation with "
                     + "your next message.")
-        if runSetup, let setup = facts.setup { note += " Setup ran: \(setup)." }
+        if runSetup, let setup = facts.setup, progress[.setup] == .done { note += " Setup ran: \(setup)." }
         sheet.note = note
         if !facts.left.isEmpty {
             sheet.warnings = []

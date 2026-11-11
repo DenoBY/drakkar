@@ -165,6 +165,8 @@ package final class AppStore {
     @ObservationIgnored var startsFollowing: [HostID: FollowedStartsHost] = [:]
     /// Follows what each server's host tells of its Deletes and its trash, by host, with the client it follows through.
     @ObservationIgnored var serverDeleteFollowing: [HostID: (client: HostClient, task: Task<Void, Never>)] = [:]
+    /// The writes of servers' caches waiting a moment for the Review notes held for them to stop changing.
+    @ObservationIgnored var cacheWrites: [HostID: Task<Void, Never>] = [:]
     /// The places taken from servers whose Undo still runs, by removal: the client of their host and their purge.
     @ObservationIgnored var placePurges: [UUID: (client: HostClient, purge: Task<Void, Never>)] = [:]
     /// How long a place taken from a server can be put back.

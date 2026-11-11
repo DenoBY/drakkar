@@ -15,6 +15,14 @@ package struct MovedTab: Hashable, Sendable {
     }
 }
 
+/// How the setup a move asked for ended on the machine the workspace went to.
+package enum MovedSetup: Hashable, Sendable {
+    case passed
+    case failed
+    /// It did not run: the window asks "Run this setup?" first, or the setup is no longer what the sheet showed.
+    case notRun
+}
+
 /// What git says of a workspace a move takes along, on its machine.
 package struct MoveCounts: Hashable, Sendable {
     /// Uncommitted changes to tracked files.
@@ -22,6 +30,8 @@ package struct MoveCounts: Hashable, Sendable {
     package var untracked: Int
     /// The commits of its branch that origin does not have; those its base lacks while it has no upstream.
     package var notInOrigin: Int
+    /// Its branch has an upstream on origin that is still there.
+    package var hasUpstream: Bool
 }
 
 /// What a move of a workspace reads and changes in the window: the stores of its two machines, its tabs closed on
@@ -68,7 +78,8 @@ extension ProjectStore {
         return MoveCounts(
             changed: status.changes.count - untracked,
             untracked: untracked,
-            notInOrigin: tracked ? status.ahead : workspace.commitsAhead ?? 0
+            notInOrigin: tracked ? status.ahead : workspace.commitsAhead ?? 0,
+            hasUpstream: tracked
         )
     }
 
@@ -145,21 +156,20 @@ extension ProjectStore {
     /// there are, read again now, with no new text waiting and no script of `.drakkar/workspace/` changed. Anything
     /// more asks "Run this setup?" in the window, as a new workspace does.
     ///
-    /// - Returns: True when it ran and passed; false when it failed, waits for the question, or the setup is no
-    ///   longer what the sheet showed.
-    package func runMovedSetup(at path: URL, shown: String, agent: AgentKind) async -> Bool {
+    /// - Returns: How it ended: it did not run when it waits for the question or is no longer what the sheet showed.
+    package func runMovedSetup(at path: URL, shown: String, agent: AgentKind) async -> MovedSetup {
         _ = await reloadWorkspaceSettings()
         // Re-check after await: the settings were read again.
         let settings = workspaceSettings()
-        guard settings.setup == shown, !settings.isSkipped else { return false }
+        guard settings.setup == shown, !settings.isSkipped else { return .notRun }
         if let commands = settings.approvable, !settings.isApproved, Self.showsAll(settings) {
             updatePreferences { entry in
                 if !entry.approvedCommands.contains(commands) { entry.approvedCommands.append(commands) }
             }
         }
-        guard markSetupRunning(at: path) else { return false }
-        let run = await runSetup(in: path, agent: agent, agentRuns: true)
-        return run?.result == .succeeded
+        guard markSetupRunning(at: path) else { return .notRun }
+        guard let run = await runSetup(in: path, agent: agent, agentRuns: true) else { return .notRun }
+        return run.result == .succeeded ? .passed : .failed
     }
 
     /// True when the Move sheet's setup line is all `settings` would allow: no teardown, no full setup, no new text

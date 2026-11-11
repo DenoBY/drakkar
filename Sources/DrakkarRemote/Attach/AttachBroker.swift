@@ -43,6 +43,10 @@ package actor AttachBroker {
     private let openingLimit: Int
     private nonisolated let opening = Shared(0)
     private var panes: [String: Registered] = [:]
+    /// The panes attached to their session now: what their surface types reaches the machine.
+    private var attached: Set<String> = []
+    /// Those who wait for a pane to attach, each with its own id.
+    private var attachWaiters: [String: [UUID: CheckedContinuation<Bool, Never>]] = [:]
     private var listener: DispatchSourceRead?
     private static let log = Logger(subsystem: "dev.drakkar", category: "terminal")
 
@@ -120,6 +124,42 @@ package actor AttachBroker {
     /// Forgets a pane; its helper's next attach is refused.
     package func remove(_ pane: String) {
         panes[pane] = nil
+        attached.remove(pane)
+        for waiter in attachWaiters.removeValue(forKey: pane)?.values ?? [:].values { waiter.resume(returning: false) }
+    }
+
+    /// Returns once `pane` is attached to its session, at once when it is: text typed into it reaches the machine
+    /// from then on.
+    ///
+    /// - Parameters:
+    ///   - pane: The pane, as registered.
+    ///   - limit: How long to wait at most: a protection, as the attach follows the machine's connection.
+    /// - Returns: False for a pane not registered, one removed meanwhile, and after `limit`.
+    package func waitAttached(_ pane: String, within limit: Duration) async -> Bool {
+        if attached.contains(pane) { return true }
+        guard panes[pane] != nil else { return false }
+        let id = UUID()
+        return await withCheckedContinuation { continuation in
+            attachWaiters[pane, default: [:]][id] = continuation
+            Task { [weak self] in
+                try? await Task.sleep(for: limit)
+                await self?.stopWaiting(id, for: pane)
+            }
+        }
+    }
+
+    private func stopWaiting(_ id: UUID, for pane: String) {
+        attachWaiters[pane]?.removeValue(forKey: id)?.resume(returning: false)
+    }
+
+    /// Notes whether `pane` is attached now; an attach lets its waiters go on.
+    private func mark(_ pane: String, attached isAttached: Bool) {
+        guard isAttached else {
+            attached.remove(pane)
+            return
+        }
+        attached.insert(pane)
+        for waiter in attachWaiters.removeValue(forKey: pane)?.values ?? [:].values { waiter.resume(returning: true) }
     }
 
     // MARK: - Helpers
@@ -214,6 +254,8 @@ package actor AttachBroker {
                 return
             }
             input.use(opened.streams.outbound)
+            mark(pane, attached: true)
+            defer { mark(pane, attached: false) }
             do {
                 if try await pass(opened.streams.inbound.confirmedWhenProcessed, of: pane, to: helper, on: stream) {
                     return

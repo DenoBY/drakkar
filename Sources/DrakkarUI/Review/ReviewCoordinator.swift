@@ -147,7 +147,8 @@ package final class ReviewCoordinator {
             showLog: { [weak self, weak project] branch in
                 guard let project else { return }
                 self?.hooks?.showGitLog?(project, branch.map(GitLogFocus.branch))
-            }
+            },
+            machines: { [weak self] in self?.hooks?.machines }
         )
     }
 

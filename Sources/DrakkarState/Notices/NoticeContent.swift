@@ -180,7 +180,7 @@ package enum NoticeContent: Sendable, Hashable {
         case .merged, .keptAgentFiles: true
         case .deleted(_, _, let teardownFailed, _, let undo): teardownFailed || undo != nil
         case .groupFinished(let report): !report.succeeded || report.undo != nil
-        case .pushed, .failure, .done, .rolledBack, .changedOnDisk: false
+        case .pushed, .failure, .done, .rolledBack, .changedOnDisk, .mergeOffline: false
         }
     }
 

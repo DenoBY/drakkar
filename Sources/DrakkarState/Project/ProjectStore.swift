@@ -33,6 +33,8 @@ package final class ProjectStore: Identifiable {
     package internal(set) var shownPlace: ProjectStore?
     /// True while this store of a server's place follows its machine: its host answers and it read the place since.
     @ObservationIgnored var isPlaceLive = false
+    /// Review notes the last run held for this place's server, until its Review takes them.
+    @ObservationIgnored var cachedHeldNotes: HeldReviewNotes?
     /// Follows the server's word on the place's list of workspaces, such as one its agent made.
     @ObservationIgnored var placeListWatch: [Task<Void, Never>] = []
     /// The project's own checkout: YOUR BRANCH, or YOUR FOLDER without git.
@@ -699,6 +701,8 @@ package final class ProjectStore: Identifiable {
         Task { await inventory.unfollow(root) }
         for member in members { member.close() }
         members = []
+        // Notes written while a place's server did not answer would go with its store.
+        app?.keepHeldNotes(of: placeStores)
         for place in placeStores { place.close() }
         placeStores = []
         shownPlace = nil

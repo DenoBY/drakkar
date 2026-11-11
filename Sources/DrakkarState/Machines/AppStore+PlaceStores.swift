@@ -80,6 +80,7 @@ extension AppStore {
         )
         store.home = project
         store.layoutToRestore = project.takePlaceLayout(on: place.hostId, at: place.path)
+        store.cachedHeldNotes = cached?.heldNotes
         if reached != nil {
             follow(store, reached: true)
         } else if let cached {
@@ -108,15 +109,21 @@ extension AppStore {
             // The tabs the place had when Drakkar quit, once it lists its workspaces.
             if let saved = store.layoutToRestore { store.restore(saved) }
             store.followPlaceList()
+            await store.placeAnswers()
         }
     }
 }
 
 extension AppStore {
     /// Keeps what the open places on the server `id` list now, beside what was kept of its places not open.
-    func keepCache(of id: HostID) {
+    ///
+    /// - Parameters:
+    ///   - id: The server.
+    ///   - closing: Stores of its places that close, which the open projects may no longer list.
+    func keepCache(of id: HostID, closing: [ProjectStore] = []) {
         guard let cache = services.machineCache else { return }
-        let stores = placeStores.filter { $0.services.server?.id == id }
+        let listed = placeStores.filter { store in !closing.contains { $0 === store } }
+        let stores = (listed + closing).filter { $0.services.server?.id == id }
         let snapshots = stores.compactMap { store in store.services.serverHome.map { store.snapshot(home: $0) } }
         let open = Set(snapshots.map(\.root))
         let others = machines.caches[id]?.places.filter { !open.contains($0.root) } ?? []
@@ -125,10 +132,34 @@ extension AppStore {
         Task { await cache.save(kept, for: id) }
     }
 
-    /// Keeps what the open places of every server answering now list, before the app quits.
+    /// Keeps the cache of the server `id` a moment from now, once: the notes held for it change as they are typed.
+    func keepCacheSoon(of id: HostID) {
+        guard cacheWrites[id] == nil else { return }
+        cacheWrites[id] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let self else { return }
+            cacheWrites[id] = nil
+            keepCache(of: id)
+        }
+    }
+
+    /// Keeps the notes held for the servers of `places` now, before their stores close.
+    func keepHeldNotes(of places: [ProjectStore]) {
+        let ids = Set(places.filter { $0.review?.heldBase != nil }.compactMap { $0.services.server?.id })
+        for id in ids {
+            cacheWrites.removeValue(forKey: id)?.cancel()
+            keepCache(of: id, closing: places)
+        }
+    }
+
+    /// Keeps what the open places of every server answering now list, and the notes held for those that do not,
+    /// before the app quits.
     func keepPlaceCaches() async {
         guard let cache = services.machineCache else { return }
-        let ids = Set(placeStores.filter(\.isPlaceLive).compactMap { $0.services.server?.id })
+        for write in cacheWrites.values { write.cancel() }
+        cacheWrites.removeAll()
+        let kept = placeStores.filter { $0.isPlaceLive || $0.review?.heldBase != nil }
+        let ids = Set(kept.compactMap { $0.services.server?.id })
         for id in ids {
             keepCache(of: id)
             if let kept = machines.caches[id] { await cache.save(kept, for: id) }

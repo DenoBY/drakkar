@@ -80,4 +80,26 @@ struct PlaceAdderTests {
                 == "drakkar: the same origin github.com:DenoBY/drakkar · on spike, 2 uncommitted changes"
         )
     }
+
+    @Test(arguments: [
+        ("~/projects/drakkar", "~/projects/"),
+        ("~/projects/drakkar/", "~/projects/"),
+        ("~/drakkar", "~/"),
+        ("/srv/git/api", "/srv/git/"),
+        ("drakkar", "~/"),
+        ("", "~/"),
+    ])
+    func chooseStartsInTheFolderAboveThePathTyped(typed: String, start: String) {
+        #expect(PlaceSheets.folder(holding: typed) == start)
+    }
+
+    @Test
+    func thePickerReadsTheServersPathsWithItsHome() {
+        let home = URL(filePath: "/home/dev", directoryHint: .isDirectory)
+        #expect(RemoteFolders.resolved("~/projects/", home: home).path(percentEncoded: false) == "/home/dev/projects/")
+        #expect(RemoteFolders.resolved("~", home: home) == home)
+        #expect(RemoteFolders.resolved("~/", home: home) == home)
+        #expect(RemoteFolders.resolved("/srv/", home: home).path(percentEncoded: false) == "/srv/")
+        #expect(RemoteFolders.resolved("", home: home).path(percentEncoded: false) == "/")
+    }
 }

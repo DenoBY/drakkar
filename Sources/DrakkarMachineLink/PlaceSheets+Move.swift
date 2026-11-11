@@ -120,6 +120,7 @@ extension PlaceSheets {
             facts.uncommitted = counts.changed
             facts.untracked = counts.untracked
             facts.commitsNotInOrigin = counts.notInOrigin
+            facts.isPushed = counts.hasUpstream
         }
         facts.copyFiles = copied
         facts.claudeTabs = sessions.inTabs

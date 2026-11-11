@@ -27,10 +27,13 @@ package final class FilesStatusBar: Surface {
     /// False for a file that cannot be edited: an image, a PDF, a binary file.
     private var showsSave = true
     private var loop: ObservationLoop?
+    /// The server of the place while it does not answer.
+    private let offline: () -> OfflineMachine?
 
-    init(store: FilesStore, project: ProjectStore) {
+    init(store: FilesStore, project: ProjectStore, offline: @escaping () -> OfflineMachine? = { nil }) {
         self.store = store
         self.project = project
+        self.offline = offline
         super.init(background: Theme.Color.surfaceTitlebar)
         dividers = [.top]
         server.onPress = { [weak self] in self?.explainServer() }
@@ -103,12 +106,12 @@ package final class FilesStatusBar: Surface {
             language.stringValue =
                 document.language?.displayName ?? (document.isMarkdown ? "Markdown" : "Plain text")
             format.stringValue = document.format.summary
-            server.show(document.languageStatus, project: project.project.name)
+            server.show(document.languageStatus, project: project.project.name, offline: offline() != nil)
             showInfo(of: document)
         } else {
             fullPath = ""
             stat.isHidden = true
-            server.show(.none, project: project.project.name)
+            server.show(.none, project: project.project.name, offline: false)
         }
         needsLayout = true
     }
@@ -338,9 +341,19 @@ private final class ServerStatus: FlippedView {
     }
 
     /// Shows `status`; `project` is the name the tooltip of a server not allowed yet gives.
-    func show(_ status: LanguageStatus, project: String) {
+    ///
+    /// On a machine that does not answer, a server that ran says only that: `pyright · no connection`.
+    func show(_ status: LanguageStatus, project: String, offline: Bool) {
         isHidden = false
         label.color = Theme.Color.textMuted
+        if offline, let name = status.runningServerName {
+            dot.color = Theme.Color.textMuted
+            label.stringValue = "\(name) · no connection"
+            hint = label.stringValue
+            updateToolTip()
+            needsLayout = true
+            return
+        }
         switch status {
         case .none:
             isHidden = true

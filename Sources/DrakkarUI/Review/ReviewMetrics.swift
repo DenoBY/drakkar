@@ -146,6 +146,10 @@ enum ReviewMetrics {
     static let footerHeight = Scale.length(52)
     static let footerButtonHeight = Scale.length(32)
     static let footerGap = Scale.length(8)
+    /// Notes waiting for the place's server: a 12-point spinner with a 1.5-point ring, its parts 10 apart.
+    static let queuedSpinner = Scale.length(12)
+    static let queuedSpinnerLine = Scale.length(1.5)
+    static let queuedGap = Scale.length(10)
     /// The `▾` part of the split button.
     static let splitChevronWidth = Scale.length(28)
     static let splitChevronIcon: CGFloat = 10

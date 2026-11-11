@@ -99,6 +99,11 @@ package final class ReviewStore {
     @ObservationIgnored var notesChangedBeforeRestore = false
     /// The notes and drafts as the host keeps them, as far as this store knows: the next change goes from them.
     @ObservationIgnored var keptNotes: [String: CopyReviewNotes] = [:]
+    /// What the server of the place last kept while the notes wait on this Mac for it to answer; `nil` while they go
+    /// to it as they change.
+    @ObservationIgnored var heldBase: [String: CopyReviewNotes]?
+    /// The copies whose notes go to their agent once the place's server answers again, by ``key(_:)``.
+    var queuedCopies: Set<String> = []
     @ObservationIgnored private var diffs: [String: FileDiff] = [:]
     /// Lines of files read for the diff, by path: new files, the selected file and files with notes.
     @ObservationIgnored var fileLines: [String: [String]] = [:]
@@ -487,6 +492,11 @@ package final class ReviewStore {
             apply(found, lines: lines, facts: facts, keptForNotes: Set(keptForNotes.map(\.change.path)))
         } catch {
             guard !Task.isCancelled, self.target === workspace else { return }
+            if !files.isEmpty, isPlaceOffline || Self.isOffline(error) {
+                // The server does not answer: Review keeps the last known changes until it does.
+                isLoading = false
+                return
+            }
             Self.log.error("Review failed to read changes: \(String(describing: error), privacy: .private)")
             loadError = ProjectStore.message(of: error)
             isLoading = false
@@ -762,9 +772,20 @@ package final class ReviewStore {
     ///
     /// The notes are cleared once sent; without a running agent a notice says why nothing was sent.
     package func sendNotes() {
-        guard let project, let target, let markdown = notesMarkdown else { return }
-        let name = name(of: target)
-        guard let pane = runningAgent(of: target), let tab = project.tab(of: pane) else {
+        guard let target else { return }
+        send(notesOf: target, activating: true)
+    }
+
+    /// Types the notes of `copy` as one message into the prompt of its running agent and clears them.
+    ///
+    /// - Parameters:
+    ///   - copy: The copy whose notes go.
+    ///   - activating: Switches to the agent's pane, as Send does; notes queued while the server was away go
+    ///     without taking the window.
+    func send(notesOf copy: WorkspaceModel, activating: Bool) {
+        guard let project, let markdown = ReviewMarkdown.render(notes(of: copy)) else { return }
+        let name = name(of: copy)
+        guard let pane = runningAgent(of: copy), let tab = project.tab(of: pane) else {
             let agent = AgentKind.defaultAgent.name
             notice = .failure(
                 title: "\(agent) is not running",
@@ -772,13 +793,16 @@ package final class ReviewStore {
             )
             return
         }
-        tab.focusedPaneID = pane.id
-        project.activate(tab)
+        if activating {
+            tab.focusedPaneID = pane.id
+            project.activate(tab)
+        }
         guard center?.sendToAgent?(project, pane, markdown) == true else {
             notice = .failure(title: "Notes not sent", detail: "The terminal of \(name) is not ready yet.")
             return
         }
-        clearNotes()
+        notesByCopy[Self.key(copy)] = nil
+        notesChanged()
     }
 
     // MARK: - Notices and dialogs

@@ -10,11 +10,13 @@ import Foundation
 /// - remote-labels (ring-buffer on dev-1, the branch button on it), remote-reconnecting, remote-offline,
 ///   remote-offline-menu, remote-lost, remote-signin, remote-updating (ring-buffer's link to dev-1), remote-moving
 ///   (fix-reattach on its way, its row);
-/// - remote-move-<check, working, noplace, nospace, many, progress, lost, failed, clauderr, done, kept>: Move
+/// - remote-move-<check, working, noplace, nospace, many, notpushed, progress, lost, failed, clauderr, done,
+///   setupfailed, kept>: Move
 ///   fix-reattach to dev-1 (dev-3 for noplace), and remote-moveto: its row menu with Move to ›;
 /// - remote-addto-<choose, cloning, sending, folder, errorigin, errspace, errlink, nogit, done>, remote-remove,
 ///   remote-remove-blocked;
-/// - remote-folder-<browse, loading, empty, error, offline, match>, remote-picker (the "+" menu);
+/// - remote-folder-<browse, loading, empty, error, offline, match, choose (Choose… of Add to)>, remote-picker (the
+///   "+" menu);
 /// - remote-inbox, remote-inbox-filter (dev-1's items while they load), remote-inbox-offline; remote-backlog;
 /// - remote-bell (the history with the machines' problems and what happened without this Mac);
 /// - remote-sessions, -sessions-filter, -sessions-loading (Sessions of all machines);
@@ -151,7 +153,8 @@ final class RemoteScreensHarness {
             to: stage == "noplace" ? "dev-3" : "dev-1",
             branch: workspace.name
         )
-        facts.commitsNotInOrigin = 3
+        facts.commitsNotInOrigin = stage == "notpushed" ? 0 : 3
+        facts.isPushed = stage != "notpushed"
         facts.uncommitted = stage == "many" ? 128 : 4
         facts.untracked = stage == "many" ? 41 : 2
         facts.claudeTabs = 2
@@ -168,7 +171,7 @@ final class RemoteScreensHarness {
         if stage == "nospace" { facts.blocker = .noSpace(free: "80 MB", needed: "1.2 GB") }
         let model = MoveWorkspaceModel(facts: facts, mover: quiet)
         held.append(model)
-        guard !["check", "working", "noplace", "nospace", "many"].contains(stage) else { return model }
+        guard !["check", "working", "noplace", "nospace", "many", "notpushed"].contains(stage) else { return model }
         model.press(.confirm)
         switch stage {
         case "progress":
@@ -189,6 +192,9 @@ final class RemoteScreensHarness {
             )
         case "kept":
             model.movedButKept("rm: cannot remove '.drakkar/worktrees/fix-reattach/.venv': Permission denied")
+        case "setupfailed":
+            model.moved()
+            model.setupFailed()
         default:
             model.moved()
         }
@@ -257,12 +263,15 @@ final class RemoteScreensHarness {
 
     private func folder() -> RemoteFolderModel {
         let stage = state.replacing("remote-folder-", with: "")
-        let servers = marks.machines.servers.filter { $0.name == "dev-1" || $0.name == "home-server" }
+        let servers = marks.machines.servers.filter {
+            $0.name == "dev-1" || $0.name == "home-server" && stage != "choose"
+        }
         let model = RemoteFolderModel(
             servers: servers,
             machine: stage == "offline" ? "home-server" : "dev-1",
             path: stage == "empty" ? "~/projects/archive/" : stage == "error" ? "/root/" : "~/projects/",
-            browser: quiet
+            browser: quiet,
+            choose: stage == "choose" ? { _ in } : nil
         )
         held.append(model)
         switch stage {

@@ -174,6 +174,13 @@ package final class MachineMarks {
         machine(of: thing).map { !$0.health.isReachable } ?? false
     }
 
+    /// The server of the place whose checkout is at `root` while it does not answer: its name and since when; `nil`
+    /// while it answers, and for this Mac's.
+    package func offline(place root: String) -> OfflineMachine? {
+        guard let machine = machine(of: .branch(root)), case .offline(let since) = machine.health else { return nil }
+        return OfflineMachine(name: machine.name, since: since)
+    }
+
     /// The link of the workspace at `path`, `nil` when it is plain.
     package func link(ofWorkspace path: String) -> PaneLink? {
         guard machine(of: .workspace(path)) != nil else { return nil }
@@ -224,6 +231,18 @@ package final class MachineMarks {
     package func passes(_ thing: MarkedThing, filter name: String?) -> Bool {
         guard let name else { return true }
         return machineName(of: thing) == name
+    }
+}
+
+/// A server that does not answer, as the strips over its things say it: `No connection to dev-1 since 14:20`.
+package struct OfflineMachine: Hashable, Sendable {
+    package var name: String
+    /// Since when, as the user reads it: `14:20`.
+    package var since: String
+
+    package init(name: String, since: String) {
+        self.name = name
+        self.since = since
     }
 }
 
