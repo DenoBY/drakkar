@@ -36,13 +36,24 @@ package actor AttachBroker {
     package nonisolated let socketPath: String
     /// How long a reattach waits between looks at a machine that is not connected.
     static let reconnectLook: Duration = .milliseconds(250)
+    /// How long a helper may take to name its pane once it dialed; the helper names it at once.
+    private let openTimeout: Duration
+    /// Connections that have not named their pane yet; one more is closed as it comes, so a process that dials and
+    /// says nothing cannot pile them up.
+    private let openingLimit: Int
+    private nonisolated let opening = Shared(0)
     private var panes: [String: Registered] = [:]
     private var listener: DispatchSourceRead?
     private static let log = Logger(subsystem: "dev.drakkar", category: "terminal")
 
-    /// - Parameter socketPath: The socket's path in a private folder of this user's, short enough for `sun_path`.
-    package init(socketPath: String) {
+    /// - Parameters:
+    ///   - socketPath: The socket's path in a private folder of this user's, short enough for `sun_path`.
+    ///   - openTimeout: How long a helper may take to name its pane once it dialed.
+    ///   - openingLimit: How many connections may wait to name their pane at once: far more than panes open together.
+    package init(socketPath: String, openTimeout: Duration = .seconds(10), openingLimit: Int = 64) {
         self.socketPath = socketPath
+        self.openTimeout = openTimeout
+        self.openingLimit = openingLimit
     }
 
     /// Listens for helpers.
@@ -51,6 +62,8 @@ package actor AttachBroker {
     package func start() throws(LocalSocketError) {
         guard listener == nil else { return }
         let descriptor = try LocalSocket.listen(socketPath)
+        let opening = opening
+        let openingLimit = openingLimit
         let source = DispatchSource.makeReadSource(
             fileDescriptor: descriptor,
             queue: DispatchQueue(label: "dev.drakkar.attach.accept")
@@ -61,7 +74,13 @@ package actor AttachBroker {
             _ = fcntl(accepted, F_SETFD, FD_CLOEXEC)
             var one: Int32 = 1
             setsockopt(accepted, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
-            guard isOwnUser(accepted) else {
+            let admitted = opening.withLock { count in
+                guard count < openingLimit else { return false }
+                count += 1
+                return true
+            }
+            guard admitted, isOwnUser(accepted) else {
+                if admitted { opening.withLock { $0 -= 1 } }
                 close(accepted)
                 return
             }
@@ -73,6 +92,11 @@ package actor AttachBroker {
         }
         source.resume()
         listener = source
+    }
+
+    /// How many connections have not named their pane yet.
+    nonisolated var connectionsNamingNoPane: Int {
+        opening.withLock { $0 }
     }
 
     /// Stops listening; the helpers attached run on until their sessions end.
@@ -105,7 +129,16 @@ package actor AttachBroker {
         let connection = FrameConnection(transport: transport, role: .host, configuration: .inMemory)
         await connection.start()
         var messages = connection.rpcMessages.makeAsyncIterator()
-        guard let first = await messages.next(), case .request(let id, let method)? = try? RPCEnvelope(json: first),
+        // A helper names its pane at once: one that says nothing is closed.
+        let timeout = openTimeout
+        let deadline = Task {
+            try await Task.sleep(for: timeout)
+            await connection.close()
+        }
+        let first = await messages.next()
+        deadline.cancel()
+        opening.withLock { $0 -= 1 }
+        guard let first, case .request(let id, let method)? = try? RPCEnvelope(json: first),
             method == RPCMethod.attachOpen.name,
             let params = try? RPCCoding.decode(RPCRequest<AttachOpenParams>.self, from: first).params,
             let registered = panes[params.pane], Self.same(registered.token, params.token)
@@ -158,24 +191,23 @@ package actor AttachBroker {
                 try? await Task.sleep(for: Self.reconnectLook)
                 continue
             }
-            let size = registered.size ?? TerminalSize(cols: 80, rows: 24)
+            let params = TerminalAttachParams(
+                sessionId: registered.pane.session,
+                resume: registered.position,
+                size: registered.size ?? TerminalSize(cols: 80, rows: 24),
+                inputStream: 0
+            )
+            // Its own task: a helper that leaves meanwhile cancels the relay, and the attachment the host made then is
+            // detached below rather than left sending to nobody.
+            let attached = await Task { await Self.attach(params, on: client) }.value
             let opened: (result: TerminalAttachment, streams: TwoWayStream)
-            do {
-                opened = try await client.open { inputStream in
-                    (
-                        RPCMethod.terminalAttach,
-                        TerminalAttachParams(
-                            sessionId: registered.pane.session,
-                            resume: registered.position,
-                            size: size,
-                            inputStream: inputStream
-                        )
-                    )
-                }
-            } catch .offline {
+            switch attached {
+            case .success(let value):
+                opened = value
+            case .failure(.offline):
                 // The connection dropped between the look and the call: attach again once it is back.
                 continue
-            } catch {
+            case .failure(let error):
                 // The session ended while the machine was away, or the host refuses it: the pane's stream ends.
                 if error != .notFound { Self.log.error("A pane's attach failed: \(String(describing: error))") }
                 try? helper.send(DataChunk(stream: stream, offset: 0, flags: .end, bytes: []))
@@ -196,6 +228,23 @@ package actor AttachBroker {
                 Task { _ = try? await client.call(.terminalDetach, detach) }
                 return
             }
+        }
+    }
+
+    /// Attaches to a session with `params`, its input on a stream of the client's.
+    private static func attach(_ params: TerminalAttachParams, on client: HostClient) async
+        -> Result<(result: TerminalAttachment, streams: TwoWayStream), HostError>
+    {
+        do {
+            return .success(
+                try await client.open { inputStream in
+                    var params = params
+                    params.inputStream = inputStream
+                    return (RPCMethod.terminalAttach, params)
+                }
+            )
+        } catch {
+            return .failure(error)
         }
     }
 
