@@ -495,12 +495,12 @@ package final class TitleBarView: Surface {
     private func presentPicker(_ projectList: WelcomeStore, in nsWindow: NSWindow) {
         // Open folder on a server… only while there is a server to open it on.
         let hooks = hooks
-        let opensOnServer = hooks.machines?.machines.hasServers == true && hooks.machineSheets != nil
+        let opensOnServer = hooks.machines?.machines.hasServers == true && hooks.machineSheets?.openFolder != nil
         let menu = ProjectPickerMenu(
             list: projectList.pickerList(for: model),
             openOnServer: opensOnServer
                 ? { [weak nsWindow] in
-                    guard let nsWindow, let picker = hooks.machineSheets?.openFolder() else { return }
+                    guard let nsWindow, let picker = hooks.machineSheets?.openFolder?() else { return }
                     MachineSheets.present(picker, over: nsWindow)
                 } : nil
         )
@@ -611,7 +611,11 @@ package final class TitleBarView: Surface {
                 self.branchButton.isOn = false
                 return
             }
-            let entries = BranchMenu.entries(for: project, refs: refs, hooks: self.hooks)
+            var entries = BranchMenu.entries(for: project, refs: refs, hooks: self.hooks)
+            // A place on a machine that does not answer: its git runs there, so the menu tells why it does nothing.
+            if let marks = self.hooks.machines {
+                entries = marks.offlineEntries(entries, for: .branch(project.project.root.path))
+            }
             let menu = BranchMenu.menu(entries, width: Metrics.branchMenuWidth)
             let anchor = self.branchButton.convert(self.branchButton.bounds, to: nil)
             menu.show(in: nsWindow, anchor: anchor, placement: .belowTrailing) { [weak self] in

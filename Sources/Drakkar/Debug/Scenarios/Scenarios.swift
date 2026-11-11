@@ -89,6 +89,7 @@ enum Scenarios {
         ("scratch", ScratchScenario.scenario),
         ("server-connect", ServerConnectScenario.scenario),
         ("server-place", ServerPlaceScenario.scenario),
+        ("server-move", ServerMoveScenario.scenario),
     ])
 
     /// Code every scenario goes through: a change here runs them all on `--changed`.

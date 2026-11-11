@@ -190,7 +190,15 @@ struct MachineMappingTests {
         #expect(model.progress[.updateClaude] == .done)
         #expect(model.progress[.send] == .running(0.25))
         relay.failed(.interrupted)
-        #expect(model.lostAt == 25)
+        #expect(
+            model.stage
+                == .failed(
+                    .send,
+                    reason: "A machine was not reached again in time: Retry goes on from here.",
+                    output: nil
+                )
+        )
+        model.press(.retry)
         relay.report(.sending(part: .workspace, sent: 200, total: 200))
         relay.report(.sending(part: .sessions, sent: 1, total: 2))
         #expect(model.progress[.importing] == .running(0.5))
@@ -208,6 +216,23 @@ struct MachineMappingTests {
         otherRelay.report(.packing)
         otherRelay.failed(.noSpace(needed: 3_000_000_000, free: 1_000_000_000))
         #expect(other.stage == .failed(.send, reason: "dev-1 has 1 GB free; the move needs about 3 GB.", output: nil))
+    }
+
+    @Test("A move that updates the target's Claude shows the step with both versions, and Send its bytes")
+    func theMovesFactsFollowItsProgress() throws {
+        let facts = MoveFacts(workspace: "feature", project: "drakkar", from: "This Mac", to: "dev-1", branch: "f")
+        let model = MoveWorkspaceModel(facts: facts, mover: IdleMover())
+        let relay = MoveSheetRelay(model: model, from: "This Mac", to: "dev-1", targetVersion: "2.1.94")
+        model.press(.confirm)
+        #expect(!model.steps.contains(.updateClaude))
+        relay.report(.updatingClaude(try #require(ClaudeVersion("2.1.96"))))
+        #expect(model.facts.claudeUpdate == VersionChange(from: "2.1.94", to: "2.1.96"))
+        #expect(model.steps.first == .updateClaude)
+        relay.report(.sending(part: .workspace, sent: 2_100_000, total: 3_500_000))
+        // The numbers are the user's locale's: the comparison takes either separator.
+        #expect(model.facts.size.replacing(",", with: ".") == "2.1 of 3.5 MB")
+        relay.report(.sending(part: .workspace, sent: 3_500_000, total: 3_500_000))
+        #expect(model.facts.size.replacing(",", with: ".") == "3.5 MB")
     }
 }
 

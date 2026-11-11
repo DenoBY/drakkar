@@ -73,7 +73,7 @@ extension FilesStore {
         do {
             snapshot = try await filesServices.files.snapshot(document.url, readingAtMost: TextFormat.maximumBytes)
         } catch {
-            document.content = .unreadable("Cannot read \(document.name): \(Self.describe(error))")
+            document.content = .unreadable(cannotOpen(document, error))
             return
         }
         document.fileSize = snapshot.size
@@ -108,7 +108,7 @@ extension FilesStore {
         do {
             snapshot = try await filesServices.files.snapshot(document.url, readingAtMost: PictureKind.largestRead)
         } catch {
-            document.content = .unreadable("Cannot read \(document.name): \(Self.describe(error))")
+            document.content = .unreadable(cannotOpen(document, error))
             return
         }
         showPicture(snapshot, in: document)
@@ -594,6 +594,16 @@ extension FilesStore {
         guard let data = blob else { return .text(lines: [], against: against) }
         guard let text = try? TextFormat.decode(data).text else { return nil }
         return .text(text, against: against)
+    }
+
+    /// Why `document` did not open: the server of its place does not answer, or what its read said.
+    func cannotOpen(_ document: EditorDocument, _ error: any Error) -> String {
+        if case HostError.offline = error, let project, project.isServerPlace,
+            let machine = project.app?.machines.serverName(of: project.place.hostId)
+        {
+            return "Can't open: \(machine) is offline"
+        }
+        return "Cannot read \(document.name): \(Self.describe(error))"
     }
 
     static func describe(_ error: any Error) -> String {

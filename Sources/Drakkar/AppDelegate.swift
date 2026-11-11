@@ -257,6 +257,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if machines != nil, let places = servers?.places {
             hooks.newWorkspaceMachines = { [weak places] project in places?.newWorkspaceMachines(for: project) }
             places.hooks = hooks
+            let sheets = MachineSheets()
+            sheets.moveTargets = { [weak places] project, workspace in
+                places?.moveTargets(of: workspace, in: project) ?? []
+            }
+            sheets.move = { [weak places] project, workspace, machine in
+                places?.moveSheet(of: workspace, in: project, to: machine)
+            }
+            sheets.runningMove = { [weak places] path in places?.runningMove(of: path) }
+            hooks.machineSheets = sheets
         }
         let thisMacServers = HostLanguageServers(client: thisMac.client)
         installFiles(locator: locator, files: thisMacFiles, machine: thisMacServers)

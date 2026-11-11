@@ -13,8 +13,10 @@ package final class MachineSheets {
     package var move: (ProjectStore, WorkspaceModel, String) -> MoveWorkspaceModel? = { _, _, _ in nil }
     /// Add <project> to the machine named.
     package var addTo: (String, String) -> AddToMachineModel? = { _, _ in nil }
-    /// Open folder on a server…: the picker over the servers; `nil` while there is none.
-    package var openFolder: () -> RemoteFolderModel? = { nil }
+    /// The sheet of the move of the workspace at the path under way, which its row opens again; `nil` for none.
+    package var runningMove: (URL) -> MoveWorkspaceModel? = { _ in nil }
+    /// Open folder on a server…: the picker over the servers; `nil` hides the item until the connection opens it.
+    package var openFolder: (() -> RemoteFolderModel)?
 
     package init() {}
 

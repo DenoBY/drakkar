@@ -17,6 +17,9 @@ package final class PlaceSheets {
     private var offered: [String: URL] = [:]
     /// The windows' hooks, which open the Push window of a branch New workspace asks to push first.
     package weak var hooks: WindowHooks?
+    /// The Move sheets open or under way, by the workspace's folder: a move goes on with its sheet closed, and its
+    /// row in the sidebar opens the sheet again.
+    var moves: [URL: (model: MoveWorkspaceModel, runner: WorkspaceMoveRunner)] = [:]
 
     static let log = Logger(subsystem: "dev.drakkar", category: "machines")
 
@@ -52,6 +55,7 @@ package final class PlaceSheets {
                 )
                 return
             }
+            adder.actions = actions(ofProjectAt: root, on: target.server, hostId: target.hostId)
             open = (model, adder)
             let card = MachineSheets.card(of: model)
             let close = model.onClose

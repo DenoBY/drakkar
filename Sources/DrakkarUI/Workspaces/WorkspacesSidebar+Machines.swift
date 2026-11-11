@@ -92,10 +92,15 @@ extension WorkspacesSidebar {
     /// The row menu of a workspace or main checkout on a machine that does not answer: only what leaves the machine
     /// alone, the reason under it.
     func offlineEntries(_ entries: [MenuEntry], for thing: MarkedThing) -> [MenuEntry] {
-        guard let marks = hooks.machines, marks.isOffline(thing), let machine = marks.machine(of: thing) else {
-            return entries
-        }
-        let kept: Set<String> = ["Copy path"]
+        hooks.machines?.offlineEntries(entries, for: thing, keeping: ["Copy path"]) ?? entries
+    }
+}
+
+extension MachineMarks {
+    /// The menu of `thing` on a machine that does not answer: every item greyed but those titled in `kept`, the
+    /// reason under them; the menu as it is while the machine answers.
+    func offlineEntries(_ entries: [MenuEntry], for thing: MarkedThing, keeping kept: Set<String> = []) -> [MenuEntry] {
+        guard isOffline(thing), let machine = machine(of: thing) else { return entries }
         let greyed: [MenuEntry] = entries.map { entry in
             guard case .item(var item) = entry, !kept.contains(item.title) else { return entry }
             item.isEnabled = false
