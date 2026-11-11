@@ -22,6 +22,12 @@ extension WorkspaceMover {
             guard !name.isEmpty, name != ".", name != "..", !name.contains("/") else {
                 throw MoveRefusal.nameTaken(name)
             }
+            // The source's words reach git here as arguments: none may read as an option.
+            let branch = source.fingerprint.branch
+            guard BranchName.isValid(branch) else { throw MoveRefusal.branchTaken(branch) }
+            guard Self.isObjectName(source.fingerprint.head), source.roots.allSatisfy(Self.isObjectName) else {
+                throw MoveRefusal.otherProject
+            }
             let workspace = layout.workspacesFolder(project: project).appending(path: name, directoryHint: .isDirectory)
             var kept = folders.journal(of: id)
             if let journal = kept, journal.role == .target, journal.source != source {
@@ -45,6 +51,11 @@ extension WorkspaceMover {
             try folders.write(journal)
             return try await targetCheck(workspace, project: project)
         }
+    }
+
+    /// Whether `text` is a full object name, as git prints one.
+    private static func isObjectName(_ text: String) -> Bool {
+        [40, 64].contains(text.count) && text.allSatisfy(\.isHexDigit)
     }
 
     private func checkPlace(for source: MoveSource, at workspace: URL, in project: URL) async throws {
@@ -292,7 +303,8 @@ extension WorkspaceMover {
         guard descriptor >= 0 else { throw Descriptor.lastError }
         let writer = Descriptor(descriptor)
         try reader.copy(entry, to: writer)
-        guard fchmod(descriptor, mode_t(mode & 0o7777)) == 0 else { throw Descriptor.lastError }
+        // The permission bits only: no setuid, setgid or sticky bit comes from the other machine.
+        guard fchmod(descriptor, mode_t(mode & 0o777)) == 0 else { throw Descriptor.lastError }
     }
 
     /// Checks that the draft holds what the workspace held on the machine it left.
