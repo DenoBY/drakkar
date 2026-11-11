@@ -35,6 +35,8 @@ package actor ClaudeSessions: SessionStore {
     private let log: any HostLog
     private let isRunning: @Sendable (LiveSession) -> Bool
     private let willRead: @Sendable (URL) async -> Void
+    /// True on a server, whose agents keep a moved workspace's sessions in a folder named after its id.
+    private let byWorkspaceID: Bool
     private var cache: [URL: SessionIndexEntry] = [:]
     /// Transcripts being read, with the size and date they are read at.
     private var reading: [URL: Reading] = [:]
@@ -59,6 +61,8 @@ package actor ClaudeSessions: SessionStore {
     ///   - follower: Follows a live session's transcript.
     ///   - log: Where what went wrong is written.
     ///   - index: Where the cache of summaries is kept between launches; `nil` keeps it in memory only.
+    ///   - byWorkspaceID: True on a server: a workspace's sessions are also in the folder named after its id
+    ///     (``ProjectFolderName/workspace(_:)``), where a move lays them.
     ///   - isRunning: Tells whether the process of a registry file still runs: by its pid and when it started;
     ///     by its pid alone unless given.
     ///   - willRead: Runs before a transcript is read for the index; tests count and hold reads.
@@ -68,6 +72,7 @@ package actor ClaudeSessions: SessionStore {
         follower: any FileFollower,
         log: any HostLog = SilentLog(),
         index: SessionIndexFile? = nil,
+        byWorkspaceID: Bool = false,
         isRunning: @escaping @Sendable (LiveSession) -> Bool = { ClaudeSessions.isRunning($0) { _ in .unknown } },
         willRead: @escaping @Sendable (URL) async -> Void = { _ in }
     ) {
@@ -80,6 +85,7 @@ package actor ClaudeSessions: SessionStore {
         // Read while the host starts, before the first call lists the transcripts.
         indexLoad = index.map { file in Task { file.load(log: log) } }
         self.isRunning = isRunning
+        self.byWorkspaceID = byWorkspaceID
         self.willRead = willRead
     }
 
@@ -93,33 +99,40 @@ package actor ClaudeSessions: SessionStore {
         var summaries: [SessionSummary] = []
         var stale: [(FileStamp, SessionIndexEntry?)] = []
         var batches: [Int: Task<[URL: SessionIndexEntry], Never>] = [:]
-        // Transcripts read by this call or one it joined, and whether their folder needs `filter`.
-        var awaited: [(url: URL, byPrefix: Bool)] = []
+        // Transcripts read by this call or one it joined, and how their folder was found.
+        var awaited: [(url: URL, origin: FolderOrigin)] = []
         let direct = directFolders(for: scope.directories)
         // By name: a home behind a symlink lists the same folder under another path, and its sessions would come twice.
-        let directNames = Set(direct.map(\.lastPathComponent))
-        let byPrefix = workspaceFolders(inside: scope.workspacesFolders).filter {
-            !directNames.contains($0.lastPathComponent)
+        var names = Set(direct.map(\.lastPathComponent))
+        let ofWorkspaces = workspaceIDFolders(for: scope.directories).filter {
+            names.insert($0.folder.lastPathComponent).inserted
         }
-        let folders = direct + byPrefix
+        let byPrefix = workspaceFolders(inside: scope.workspacesFolders).filter {
+            !names.contains($0.lastPathComponent)
+        }
+        let found: [(folder: URL, origin: FolderOrigin)] =
+            direct.map { ($0, .direct) } + ofWorkspaces.map { ($0.folder, .workspace($0.directory)) }
+            + byPrefix.map { ($0, .byPrefix) }
         let filter = WorkspaceFilter(
             workspacesFolders: scope.workspacesFolders.flatMap(ClaudeFolders.spellings(ofFolder:))
         )
-        let prefixed = Set(byPrefix)
-        let listed = folders.map { (byPrefix: prefixed.contains($0), stamps: Self.transcripts(in: $0)) }
+        let listed = found.map { (origin: $0.origin, stamps: Self.transcripts(in: $0.folder)) }
         await loadIndex()
-        forgetRemoved(present: Set(listed.flatMap { $0.stamps.map(\.url) }), in: Set(folders.map(\.lastPathComponent)))
+        forgetRemoved(
+            present: Set(listed.flatMap { $0.stamps.map(\.url) }),
+            in: Set(found.map(\.folder.lastPathComponent))
+        )
         for folder in listed {
             for stamp in folder.stamps {
                 let cached = cache[stamp.url]
                 if let cached, cached.size == stamp.size, cached.modified == stamp.modified {
-                    summaries.append(contentsOf: filter.kept(cached.summaries, byPrefix: folder.byPrefix))
+                    summaries.append(contentsOf: filter.kept(cached.summaries, from: folder.origin))
                 } else if let shared = reading[stamp.url], shared.stamp == stamp {
                     batches[shared.batch] = shared.task
-                    awaited.append((stamp.url, folder.byPrefix))
+                    awaited.append((stamp.url, folder.origin))
                 } else {
                     stale.append((stamp, cached))
-                    awaited.append((stamp.url, folder.byPrefix))
+                    awaited.append((stamp.url, folder.origin))
                 }
             }
         }
@@ -132,14 +145,14 @@ package actor ClaudeSessions: SessionStore {
             // The read is its own task: a caller cancelled while waiting leaves it to the others.
             read.merge(await task.value) { first, _ in first }
         }
-        for (url, foundByPrefix) in awaited {
+        for (url, origin) in awaited {
             // A transcript that could not be read is left out, whatever the cache holds.
             guard var entry = read[url] else { continue }
             // A concurrent call may have stored a newer entry while this one was waiting.
             if let current = cache[url], current.isNewer(than: entry) {
                 entry = current
             }
-            summaries.append(contentsOf: filter.kept(entry.summaries, byPrefix: foundByPrefix))
+            summaries.append(contentsOf: filter.kept(entry.summaries, from: origin))
         }
         // Sorting indices moves integers, not summaries.
         let order = summaries.indices.sorted { summaries[$0].updatedAt > summaries[$1].updatedAt }
@@ -281,6 +294,16 @@ package actor ClaudeSessions: SessionStore {
         await indexWriter.write(SessionIndexContents(entries: cache, listedFolders: listedFolders), snapshot: snapshots)
     }
 
+    /// How a transcript folder of a listing was found.
+    private enum FolderOrigin {
+        /// Named after one of the listed directories' paths.
+        case direct
+        /// Named after the id of the workspace at this directory: its sessions moved there with it.
+        case workspace(URL)
+        /// Named as a copy inside the workspaces folder, removed ones included.
+        case byPrefix
+    }
+
     /// Keeps sessions found by folder prefix only when they ran inside the workspaces folder.
     ///
     /// The encoded name loses the difference between `/`, `.`, `-` and `_`, so `<root>--worktrees-x`
@@ -289,12 +312,23 @@ package actor ClaudeSessions: SessionStore {
         /// Spellings of the workspaces folder, without a trailing slash.
         var workspacesFolders: [String]
 
-        /// Keeps all `summaries` of an exact folder, and those that ran in a workspace of one found by prefix.
-        func kept(_ summaries: [SessionSummary], byPrefix: Bool) -> [SessionSummary] {
-            guard byPrefix else { return summaries }
-            return summaries.filter { summary in
-                let cwd = ClaudeFolders.plainPath(of: summary.cwd) + "/"
-                return workspacesFolders.contains { cwd.hasPrefix($0 + "/") }
+        /// Keeps all `summaries` of an exact folder, and those that ran in a workspace of one found by prefix; those
+        /// of a workspace's own folder run in it now, wherever they ran before it moved.
+        func kept(_ summaries: [SessionSummary], from origin: FolderOrigin) -> [SessionSummary] {
+            switch origin {
+            case .direct:
+                return summaries
+            case .workspace(let directory):
+                return summaries.map { summary in
+                    var moved = summary
+                    moved.cwd = directory
+                    return moved
+                }
+            case .byPrefix:
+                return summaries.filter { summary in
+                    let cwd = ClaudeFolders.plainPath(of: summary.cwd) + "/"
+                    return workspacesFolders.contains { cwd.hasPrefix($0 + "/") }
+                }
             }
         }
     }
@@ -302,7 +336,7 @@ package actor ClaudeSessions: SessionStore {
     package nonisolated func sessionUpdates(in scope: SessionScope) -> AsyncStream<[SessionSummary]> {
         // Exact names need no directory listing, so this stays cheap on the caller's thread; folders
         // of removed workspaces match by prefix and are listed later, inside the actor.
-        let names = FolderNames(
+        let exact = FolderNames(
             names: Set(scope.directories.flatMap(home.projectFolders).map(\.lastPathComponent)),
             prefixes: scope.workspacesFolders.flatMap(home.projectFolderPrefixes)
         )
@@ -311,6 +345,12 @@ package actor ClaudeSessions: SessionStore {
         return AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let updates = Task {
                 let changes = watcher.changes(under: root, latency: Self.watchLatency)
+                // A workspace's id names its folder before any session of it moves there; reading markers is the
+                // actor's work.
+                var names = exact
+                names.names.formUnion(
+                    await self.workspaceIDFolders(for: scope.directories).map(\.folder.lastPathComponent)
+                )
                 // Read once the watch is on: a transcript written before it is told by no event.
                 continuation.yield(await self.sessions(in: scope))
                 for await batch in changes {
@@ -328,6 +368,27 @@ package actor ClaudeSessions: SessionStore {
         var folders: [URL] = []
         for folder in directories.flatMap(home.projectFolders) where !folders.contains(folder) {
             folders.append(folder)
+        }
+        return folders
+    }
+
+    /// The transcript folders named after the ids of the workspaces among `directories`, with the directory of each,
+    /// on a host whose agents keep a moved workspace's sessions so (``ProjectFolderName/workspace(_:)``); none
+    /// elsewhere.
+    ///
+    /// Reads each directory's marker, so it runs inside the actor, never on the caller's thread.
+    private func workspaceIDFolders(for directories: [URL]) -> [(folder: URL, directory: URL)] {
+        guard byWorkspaceID else { return [] }
+        var folders: [(folder: URL, directory: URL)] = []
+        for directory in directories {
+            guard let gitdir = AgentFilesSync.linkedGitdir(of: directory),
+                let marker = WorktreeMarkers.read(gitdir: gitdir, log: log)
+            else { continue }
+            let folder = home.projects.appending(
+                path: ProjectFolderName.workspace(marker.id),
+                directoryHint: .isDirectory
+            )
+            if !folders.contains(where: { $0.folder == folder }) { folders.append((folder, directory)) }
         }
         return folders
     }
