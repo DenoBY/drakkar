@@ -134,8 +134,8 @@ struct LiveAgentRunTests {
         _ = try await client.connect(over: try ProcessTransport(proxy))
         var deliveries = await client.events([.agents, .agentStarts]).makeAsyncIterator()
         _ = try await deliveries.next()
-        // The workspaces lie inside the folder the config trusts, so their agents need no answer.
-        let project = "/tmp/drakkar-live-run"
+        // The workspaces lie in a folder of their own, which the config trusts, so their agents need no answer.
+        let project = "/tmp/drakkar-live-create"
         let made = try run(
             "rm -rf \(project) && mkdir -p \(project) && cd \(project) && git init -q -b main && echo live > README.md "
                 + "&& git add README.md && git -c user.name=t -c user.email=t@t commit -qm First && echo made"
