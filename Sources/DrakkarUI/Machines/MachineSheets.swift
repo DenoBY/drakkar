@@ -13,8 +13,6 @@ package final class MachineSheets {
     package var move: (ProjectStore, WorkspaceModel, String) -> MoveWorkspaceModel? = { _, _, _ in nil }
     /// Add <project> to the machine named.
     package var addTo: (String, String) -> AddToMachineModel? = { _, _ in nil }
-    /// Remove <project> from the machine named.
-    package var removeFrom: (String, String) -> RemoveFromMachineModel? = { _, _ in nil }
     /// Open folder on a server…: the picker over the servers; `nil` while there is none.
     package var openFolder: () -> RemoteFolderModel? = { nil }
 
@@ -42,10 +40,15 @@ package final class MachineSheets {
 
     /// Shows Remove from <machine> of `model` over `window`.
     package static func present(_ model: RemoveFromMachineModel, over window: NSWindow) {
+        card(of: model).show(in: window)
+    }
+
+    /// The card of Remove from <machine> of `model`: Cancel and Remove take it down.
+    package static func card(of model: RemoveFromMachineModel) -> MachineCard {
         let card = MachineCard(width: MachineMetrics.removeWidth) { AnyView(RemoveFromMachineView(model: model)) }
         card.onCancel = { model.onClose() }
         model.onClose = { [weak card] in card?.close() }
-        card.show(in: window)
+        return card
     }
 
     /// Shows Open folder on a server of `model` over `window`.
