@@ -45,6 +45,8 @@ package enum HostError: Error, Hashable, Sendable {
     case claude(ClaudeSetupFailure)
     /// A step of moving a workspace between machines was refused, as `MoveRefusal` tells.
     case move(MoveRefusal)
+    /// A call about a project's place on the host was refused, as `PlaceRefusal` tells.
+    case place(PlaceRefusal)
 
     /// The kind on the wire.
     package var kind: String {
@@ -69,6 +71,7 @@ package enum HostError: Error, Hashable, Sendable {
         case .agentFiles: "agentFiles"
         case .claude: "claude"
         case .move: "move"
+        case .place: "place"
         }
     }
 
@@ -95,6 +98,7 @@ package enum HostError: Error, Hashable, Sendable {
         case .agentFiles: -32017
         case .claude: -32018
         case .move: -32019
+        case .place: -32020
         }
     }
 }
@@ -102,6 +106,7 @@ package enum HostError: Error, Hashable, Sendable {
 extension HostError: Codable {
     private enum CodingKeys: String, CodingKey {
         case kind, reason, git, files, rollback, sessions, workspaceFiles, worktree, agentFiles, claude, move
+        case place
     }
 
     package init(from decoder: any Decoder) throws {
@@ -131,8 +136,16 @@ extension HostError: Codable {
         case "workspaceFiles": .workspaceFiles(try container.decode(WorkspaceFilesError.self, forKey: .workspaceFiles))
         case "worktree": .worktree(try container.decode(WorktreeError.self, forKey: .worktree))
         case "agentFiles": .agentFiles(try container.decode(AgentFilesError.self, forKey: .agentFiles))
+        default: try refusal(kind, in: container)
+        }
+    }
+
+    /// The refusal of a step on the host's machine that `kind` names: a setup, a move, a place; `nil` for any other.
+    private static func refusal(_ kind: String, in container: KeyedDecodingContainer<CodingKeys>) throws -> HostError? {
+        switch kind {
         case "claude": .claude(try container.decode(ClaudeSetupFailure.self, forKey: .claude))
         case "move": .move(try container.decode(MoveRefusal.self, forKey: .move))
+        case "place": .place(try container.decode(PlaceRefusal.self, forKey: .place))
         default: nil
         }
     }
@@ -162,8 +175,16 @@ extension HostError: Codable {
         case .workspaceFiles(let error): try container.encode(error, forKey: .workspaceFiles)
         case .worktree(let error): try container.encode(error, forKey: .worktree)
         case .agentFiles(let error): try container.encode(error, forKey: .agentFiles)
+        default: try encodeRefusal(into: &container)
+        }
+    }
+
+    /// Writes the refusal of a step on the host's machine that the case carries; nothing for any other case.
+    private func encodeRefusal(into container: inout KeyedEncodingContainer<CodingKeys>) throws {
+        switch self {
         case .claude(let failure): try container.encode(failure, forKey: .claude)
         case .move(let refusal): try container.encode(refusal, forKey: .move)
+        case .place(let refusal): try container.encode(refusal, forKey: .place)
         default: break
         }
     }
