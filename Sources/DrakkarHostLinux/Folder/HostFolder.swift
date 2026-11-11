@@ -68,12 +68,12 @@ package struct HostFolder: Sendable {
     ///
     /// - Returns: The id kept in `state/host-id`.
     /// - Throws: `HostFolderError` when the id can be neither read nor made, or the file holds something else.
-    package func hostID() throws(HostFolderError) -> HostID {
+    package func hostID() async throws(HostFolderError) -> HostID {
         let state = try subfolder("state")
         let file = state + "/host-id"
         let machine = Self.machineID()
         // Processes that start at once take turns: the first makes the id, the others read it.
-        let lock = try Self.lock(state + "/host-id.lock")
+        let lock = try await Self.lockWithoutBlocking(state + "/host-id.lock")
         defer { POSIX.closeDescriptor(lock) }
         if let kept = try Self.readID(file), kept.machine == machine { return kept.id }
         let id = HostID(rawValue: UUID().uuidString.lowercased())
@@ -250,26 +250,18 @@ package struct HostFolder: Sendable {
         return (HostID(rawValue: id), machine)
     }
 
-    /// Takes the lock at `path`, a file of its own, waiting for another process that holds it; closing the
-    /// descriptor lets it go.
-    static func lock(_ path: String) throws(HostFolderError) -> Int32 {
-        guard let descriptor = try lock(path, waiting: true) else {
-            throw .unwritable(SystemError("flock", path: path, reason: "not taken"))
-        }
-        return descriptor
-    }
-
-    /// Takes the lock at `path` in an async context: tries it without waiting, and again after a pause, so the
-    /// task does not hold a thread of the cooperative pool while another process holds the lock.
+    /// Takes the lock at `path`, a file of its own, in an async context: tries it without waiting, and again after a
+    /// pause, so the task does not hold a thread of the cooperative pool while another process holds the lock; closing
+    /// the descriptor lets it go.
     static func lockWithoutBlocking(_ path: String) async throws(HostFolderError) -> Int32 {
         while true {
-            if let descriptor = try lock(path, waiting: false) { return descriptor }
+            if let descriptor = try tryLock(path) { return descriptor }
             try? await Task.sleep(for: .milliseconds(20))
         }
     }
 
-    /// - Returns: The lock's descriptor; `nil` when another process holds it and `waiting` is false.
-    private static func lock(_ path: String, waiting: Bool) throws(HostFolderError) -> Int32? {
+    /// - Returns: The lock's descriptor; `nil` when another process holds it.
+    private static func tryLock(_ path: String) throws(HostFolderError) -> Int32? {
         let descriptor = POSIX.openDescriptor(path, O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard descriptor >= 0 else { throw .unwritable(SystemError("open", path: path)) }
         do {
@@ -278,12 +270,12 @@ package struct HostFolder: Sendable {
             POSIX.closeDescriptor(descriptor)
             throw .unwritable(error)
         }
-        while flock(descriptor, waiting ? LOCK_EX : LOCK_EX | LOCK_NB) != 0 {
+        while flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
             let code = errno
             if code == EINTR { continue }
             POSIX.closeDescriptor(descriptor)
             // EWOULDBLOCK, which is EAGAIN on Linux.
-            if code == EAGAIN, !waiting { return nil }
+            if code == EAGAIN { return nil }
             throw .unwritable(SystemError("flock", path: path, code: code))
         }
         return descriptor

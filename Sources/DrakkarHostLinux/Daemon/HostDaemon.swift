@@ -88,7 +88,7 @@ package actor HostDaemon: HostDaemonControl {
         let lock: Int32
         do {
             run = try folder.runFolder()
-            hostId = try folder.hostID()
+            hostId = try await folder.hostID()
             state = try folder.subfolder("state")
             lock = try await HostFolder.lockWithoutBlocking(run + "/daemon.lock")
         } catch {
@@ -107,7 +107,11 @@ package actor HostDaemon: HostDaemonControl {
             // hooks port with no socket to reach it by.
             logger.error("The daemon on the socket, process \(peer.pid), does not answer; stopping it.")
             kill(peer.pid, SIGTERM)
-            await LiveDaemon.ended(peer.pid, within: previousEndWait)
+            if await !LiveDaemon.ended(peer.pid, within: previousEndWait) {
+                logger.error("The daemon, process \(peer.pid), did not end on SIGTERM; killing it.")
+                kill(peer.pid, SIGKILL)
+                await LiveDaemon.ended(peer.pid, within: previousEndWait)
+            }
             previous = nil
         }
         if let previous, previous.handshake.build == build, !replace {

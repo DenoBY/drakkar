@@ -1,6 +1,7 @@
 import DrakkarProtocol
 import NIOCore
 import NIOPosix
+import Synchronization
 
 #if canImport(Musl)
     import Musl
@@ -30,11 +31,14 @@ package final class SocketTransport: HostTransport {
     package static func connect(to path: String) async throws(UnixSocketError) -> (SocketTransport, PeerCredentials) {
         let (descriptor, peer) = try UnixSocket.dial(path)
         let (incoming, continuation) = AsyncStream.makeStream(of: [UInt8].self)
+        let adopted = Adopted()
         do {
             let channel = try await ClientBootstrap(group: MultiThreadedEventLoopGroup.singleton)
-                .channelOption(.allowRemoteHalfClosure, value: true)
                 .channelInitializer { channel in
-                    channel.eventLoop.makeCompletedFuture {
+                    // The channel owns the descriptor from here: one that fails to start closes it itself.
+                    adopted.raise()
+                    return channel.eventLoop.makeCompletedFuture {
+                        try channel.syncOptions?.setOption(.allowRemoteHalfClosure, value: true)
                         try channel.pipeline.syncOperations.addHandler(IncomingBytes(continuation: continuation))
                     }
                 }
@@ -42,8 +46,8 @@ package final class SocketTransport: HostTransport {
                 .get()
             return (SocketTransport(incoming: incoming, channel: channel), peer)
         } catch {
-            // A channel that failed to start leaves the descriptor to its owner.
-            POSIX.closeDescriptor(descriptor)
+            // Only a channel never made leaves the descriptor here; closing one NIO closed could close another's.
+            if !adopted.isRaised { POSIX.closeDescriptor(descriptor) }
             continuation.finish()
             throw .failed(SystemError("connect", path: path, reason: String(describing: error)))
         }
@@ -113,6 +117,17 @@ package final class UnixSocketServer: Sendable {
     /// Stops taking connections; the socket file stays, for whoever replaces or removes it.
     package func close() async {
         try? await channel.close().get()
+    }
+}
+
+/// Raised once NIO made a channel of a descriptor, which then owns it.
+private final class Adopted: Sendable {
+    private let value = Atomic(false)
+
+    var isRaised: Bool { value.load(ordering: .acquiring) }
+
+    func raise() {
+        value.store(true, ordering: .releasing)
     }
 }
 

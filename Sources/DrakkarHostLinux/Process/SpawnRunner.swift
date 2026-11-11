@@ -54,13 +54,12 @@ package struct SpawnRunner: ProcessRunner {
             arguments.append(file)
         }
         defer { if let scriptFile { unlink(scriptFile) } }
-        let wantsInput = request.input != nil || request.streamedInput != nil
-        let input = wantsInput ? Pipe() : nil
-        guard let output = Pipe(), let errors = Pipe(), !wantsInput || input != nil else {
+        guard let opened = pipes(withInput: request.input != nil || request.streamedInput != nil) else {
             request.streamedInput?.end()
             continuation.finish(throwing: ProcessError.launchFailed(executable: program, reason: "no pipe"))
             return
         }
+        let (input, output, errors) = (opened.input, opened.output, opened.errors)
         var options = Spawn.Options()
         options.directory = request.currentDirectory?.path(percentEncoded: false)
         options.stdout = output.write
@@ -223,6 +222,26 @@ package struct SpawnRunner: ProcessRunner {
         }
         return path
     }
+
+    /// The pipes of a program's stdout and stderr, and of its stdin when it takes input; `nil` when one does not open,
+    /// out of descriptors say, and those that did are closed again.
+    private static func pipes(withInput: Bool) -> Pipes? {
+        let input = withInput ? Pipe() : nil
+        let output = Pipe()
+        let errors = Pipe()
+        if let output, let errors, !withInput || input != nil {
+            return Pipes(input: input, output: output, errors: errors)
+        }
+        for pipe in [input, output, errors].compactMap({ $0 }) { pipe.closeBoth() }
+        return nil
+    }
+}
+
+/// The pipes of a program's stdio.
+private struct Pipes {
+    var input: Pipe?
+    var output: Pipe
+    var errors: Pipe
 }
 
 /// A pipe's two ends, close-on-exec: the program gets its end as stdio only.
