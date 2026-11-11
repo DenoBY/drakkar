@@ -17,6 +17,10 @@ extension ProjectStore {
     ///   the files were looked at and the request is dropped.
     func asksWorkspaceSetup(before request: NewWorkspaceRequest) async -> Bool {
         guard services.asksFirstWorkspaceSetup, !isWorkspaceSetUp else { return false }
+        // Asked of the files as they are now, not as last read: a `.worktreeinclude` written a moment ago sets the
+        // project up before its machine told the change.
+        await reloadWorkspaceSettings()
+        guard !isWorkspaceSetUp else { return false }
         let notCopied = await services.workspaceFiles.notCopied(in: project.root, copy: workspaceSettings().copy)
         // Re-check after await: Workspace settings may have been saved meanwhile.
         guard !isWorkspaceSetUp else { return false }
