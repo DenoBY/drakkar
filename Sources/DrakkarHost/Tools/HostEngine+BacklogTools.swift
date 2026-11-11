@@ -29,6 +29,9 @@ struct BacklogToolCaller: Sendable {
     var projectNames: [String]
     /// The connection of the client that asked for the call, `nil` for an agent's own call to `/mcp`.
     var origin: String?
+    /// False while the engine cannot read which workspaces the project lists, as for a project not laid out since the
+    /// host started: every workspace a task is linked to then holds it.
+    var listsKnown = true
 
     /// The normalized root the backlog is kept under.
     var project: String { PathKey.normalized(root) }
@@ -56,9 +59,9 @@ struct BacklogToolCaller: Sendable {
         BacklogAgentChange(project: project, agentID: agentID, kind: kind, items: items)
     }
 
-    /// True when the project lists the workspace at the normalized `path`: it holds its task.
+    /// True when the project lists the workspace at the normalized `path`, or may: it holds its task.
     func lists(_ path: String) -> Bool {
-        workspaces[path] != nil
+        !listsKnown || workspaces[path] != nil
     }
 }
 
@@ -94,12 +97,14 @@ extension HostEngine {
         let names = await preferences.entry(for: root).workspaceNames
         var workspaces: [String: String] = [:]
         var branches: [String: String] = [:]
-        for entry in await lists.current(of: root)?.entries ?? [] where entry.kind.isWorkspace {
+        let listed = await lists.current(of: root)
+        for entry in listed?.entries ?? [] where entry.kind.isWorkspace {
             let key = PathKey.normalized(entry.worktree.path)
+            // As the window names its row: a project's worktree of a workspace of several repositories by its marker.
             workspaces[key] = WorkspaceTitle.shown(
                 renamed: names[key],
-                branch: entry.worktree.branch,
-                folderName: entry.worktree.path.lastPathComponent
+                branch: entry.kind == .workspace ? entry.worktree.branch : nil,
+                folderName: entry.marker?.name ?? entry.worktree.path.lastPathComponent
             )
             if let branch = entry.worktree.branch { branches[key] = branch }
         }
@@ -111,7 +116,7 @@ extension HostEngine {
             branches[key] = group.branch
         }
         let nested = NestedRepositories.firstLevel(in: root).map(\.lastPathComponent).sorted()
-        return BacklogToolCaller(
+        var caller = BacklogToolCaller(
             agentID: agentID,
             root: root,
             name: place.projectName ?? root.lastPathComponent,
@@ -121,6 +126,9 @@ extension HostEngine {
             branches: branches,
             projectNames: nested
         )
+        // A folder of several repositories without git lists only its records' workspaces.
+        caller.listsKnown = listed != nil || (!nested.isEmpty && !NestedRepositories.holdsRepository(root))
+        return caller
     }
 
     // MARK: - Reading

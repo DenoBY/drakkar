@@ -31,6 +31,8 @@ extension WorkspaceDeleter {
             /// The worktree each project's copy was made from, by normalized project path: `branch -d` asks its
             /// branch, as Clean up does.
             var madeFrom: [String: URL]
+            /// Why the copy could not be read, which keeps it; `nil` once it was.
+            var failure: String?
         }
 
         /// The worktrees the Delete takes: the projects' copies, or the workspace's own.

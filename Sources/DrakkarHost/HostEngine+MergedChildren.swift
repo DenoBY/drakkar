@@ -321,7 +321,7 @@ extension HostEngine {
             let name = WorkspaceTitle.shown(
                 renamed: preferences.workspaceNames[PathKey.normalized(path)],
                 branch: entry.kind == .workspace ? branch : nil,
-                folderName: path.lastPathComponent
+                folderName: entry.marker?.name ?? path.lastPathComponent
             )
             let told = DeleteTold(
                 name: name,

@@ -29,6 +29,7 @@ extension HostEngine {
 
     /// Reads what the Delete takes; a copy none of whose projects' copies git lists is nothing to delete.
     private func readGroup(_ delete: WorkspaceDeleter.GroupDelete) async -> Result<GroupRemovalRead, DeleteRefusal> {
+        if let failure = delete.copy?.failure { return .failure(DeleteRefusal(reason: failure)) }
         let read = await deleter.groupRead(delete, agents: deleteAgents)
         if delete.copy != nil, case .success(let found) = read, found.removals.isEmpty {
             return .failure(DeleteRefusal(reason: "No project's copy is listed in it."))
@@ -359,9 +360,14 @@ extension HostEngine {
             for member in request.told.members {
                 if let layout = member.layout { known[PathKey.normalized(member.project)] = layout }
             }
-            // A copy whose projects git cannot read has none to delete: the read says so.
-            let copy = try? await deleter.groupCopy(at: folder, of: group, layouts: known)
-            delete.copy = copy ?? WorkspaceDeleter.GroupDelete.Copy(folder: folder, members: [], madeFrom: [:])
+            do {
+                delete.copy = try await deleter.groupCopy(at: folder, of: group, layouts: known)
+            } catch {
+                // Git's error is the read's refusal: no copy is read.
+                var unread = WorkspaceDeleter.GroupDelete.Copy(folder: folder, members: [], madeFrom: [:])
+                unread.failure = WorkspaceDeleter.removalMessage(error)
+                delete.copy = unread
+            }
         }
         return delete
     }

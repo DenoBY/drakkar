@@ -87,9 +87,10 @@ final class BacklogToolBroker {
     /// Has this Mac's host run the tool for the project's agent in pane `agentID`, then reads the backlog again and
     /// tells the user what the agent did.
     private func callInHost(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
-        guard let app, let backlog = app.place(ofAgent: agentID)?.project.rootBacklog else {
-            return Self.unknown(agentID)
-        }
+        // A retired pane's agent is stopped with its folder going: it changes nothing.
+        guard let app, let place = app.place(ofAgent: agentID), place.pane.retirement == nil,
+            let backlog = place.project.rootBacklog
+        else { return Self.unknown(agentID) }
         // What the window changed goes to the host first: the host changes the backlog as it keeps it.
         await backlog.flush()
         let answer: AgentToolAnswer

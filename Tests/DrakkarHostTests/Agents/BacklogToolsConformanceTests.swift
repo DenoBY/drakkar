@@ -126,4 +126,41 @@ extension HostSuites.HostConformanceTests {
             withExtendedLifetime(fixture) {}
         }
     }
+
+    @Test(arguments: HostKind.allCases)
+    func aTaskInProgressInAWorkspaceStaysWhileTheHostCannotReadTheProjectsWorkspaces(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            let client = client(of: host)
+            try await client.connect(over: try await host.connect())
+            // A project never laid out, as after the host restarted with no client: its workspaces are unknown.
+            let fixture = try await repository(with: HostGitClient(client: client), on: host)
+            let project = fixture.repository.path(percentEncoded: false)
+            let folder = fixture.root.appending(path: "ws-1", directoryHint: .isDirectory).path(percentEncoded: false)
+            _ = try await client.call(
+                .agentPlace,
+                AgentPlacement(agentID: "pane-ws", workspace: AgentWorkspace(project: project, folder: folder))
+            )
+            _ = try await client.call(
+                .agentPlace,
+                AgentPlacement(agentID: "pane-main", workspace: AgentWorkspace(project: project, folder: project))
+            )
+            await client.disconnect()
+            let call = { (tool: String, arguments: String, agent: String) in
+                try Self.result(try await self.postMCP(Self.toolCall(tool, arguments), agent: agent, to: host))
+            }
+            _ = try await call(BacklogMCPTools.backlogAdd, #"{"title":"Show the count"}"#, "pane-ws")
+            let taken = try await call(
+                BacklogMCPTools.backlogUpdate,
+                #"{"number":1,"status":"in_progress"}"#,
+                "pane-ws"
+            )
+            #expect(!taken.isError, "\(taken.text)")
+            let moved = try await call(BacklogMCPTools.backlogUpdate, #"{"number":1,"status":"todo"}"#, "pane-main")
+            #expect(moved.isError, "\(moved.text)")
+            #expect(moved.text.hasPrefix("The task is in progress in workspace ws-1"), "\(moved.text)")
+            let deleted = try await call(BacklogMCPTools.backlogDelete, #"{"number":1}"#, "pane-main")
+            #expect(deleted.isError, "\(deleted.text)")
+            withExtendedLifetime(fixture) {}
+        }
+    }
 }

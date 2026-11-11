@@ -251,6 +251,14 @@ extension ReviewStore {
         // Re-check after await: the workspace may have been deleted meanwhile.
         guard isCurrent(workspace) else { return refuse(&report, "\(workspace.name) is gone.") }
         let into = mergeTarget(of: workspace)
+        // What the window knows at the ask of its own workspace's Delete: the tabs opened since are new work.
+        let asked = DeferredInHost(
+            workspace: workspace,
+            tabs: own ? Set(project.tabs(for: workspace).map(\.id)) : [],
+            target: into.branch,
+            merged: true,
+            mergedInto: into
+        )
         let id = UUID()
         if deletes {
             askedInHost.insert(id)
@@ -267,6 +275,8 @@ extension ReviewStore {
         do {
             done = try await app.hostDeletes.merge(params, undo: app.trash.undo)
         } catch {
+            // The host may keep its Delete for the end of the turn: its end tells how it went.
+            if own, error == .outcomeUnknown { deferredInHost[caller] = asked }
             await lostMerge(of: workspace, error, delete: deletes ? id : nil)
             report.outcome = error == .outcomeUnknown ? .unknown : .refused(ProjectStore.message(of: error))
             return report
@@ -278,7 +288,11 @@ extension ReviewStore {
         if let facts = done.facts { report.target = facts.into.branch }
         let asker = MergeAsker.agent(caller: caller, deletesAfterTurn: own)
         report = await take(done, of: workspace, delete: deletes ? id : nil, asker: asker, report: report)
-        if own { takeDeferred(done, of: workspace, caller: caller, into: done.facts?.into ?? into, report: &report) }
+        if own {
+            var asked = asked
+            if let facts = done.facts { (asked.target, asked.mergedInto) = (facts.into.branch, facts.into) }
+            takeDeferred(done, asked: asked, caller: caller, report: &report)
+        }
         // An agent's workspace goes once merged and idle (``ProjectStore/scheduleMergeChecks(after:)``).
         report.deletesByItself =
             !deleteAfter && workspace.createdBy == .agent && report.outcome.isMerged && !report.deleted
@@ -386,36 +400,26 @@ extension ReviewStore {
 
     /// Tells what this Mac's host did of the Delete after the merge of the caller's own workspace.
     ///
-    /// The host checked it as it merged and keeps it for the end of the turn: the window keeps what it knows at the ask
-    /// for that end. Nothing is told when the merge did not go in or left synced files open.
-    private func takeDeferred(
-        _ done: MergeDone,
-        of workspace: WorkspaceModel,
-        caller: String,
-        into: MergeTarget,
-        report: inout AgentMerge
-    ) {
+    /// The host checked it as it merged and keeps it for the end of the turn: the window keeps what it knew at the ask
+    /// (`asked`) for that end, whatever it shows. A refusal is not told when the merge left synced files open, which the
+    /// answer tells.
+    private func takeDeferred(_ done: MergeDone, asked: DeferredInHost, caller: String, report: inout AgentMerge) {
         let went: MergeWent?
         switch done.outcome {
         case .merged(let merged), .alreadyMerged(let merged): went = merged
         default: went = nil
         }
-        // Re-check after await: the workspace may have gone meanwhile.
-        guard let project, let answer = went?.deferred, report.notCarried.isEmpty, isCurrent(workspace) else { return }
-        switch answer {
-        case .deferred:
-            // What the window knows at the ask: the tabs opened since are new work.
-            deferredInHost[caller] = DeferredInHost(
-                workspace: workspace,
-                tabs: Set(project.tabs(for: workspace).map(\.id)),
-                target: into.branch,
-                merged: true,
-                mergedInto: into
-            )
+        switch went?.deferred {
+        case .deferred?:
+            deferredInHost[caller] = asked
             report.deletesAfterTurn = true
-        case .refused(let refusal):
-            showKept(workspace.name, refusal, merged: true)
+        case .refused(let refusal)?:
+            // Re-check after await: the workspace may have gone meanwhile.
+            guard report.notCarried.isEmpty, isCurrent(asked.workspace) else { return }
+            showKept(asked.workspace.name, refusal, merged: true)
             report.kept = refusal.reason
+        case nil:
+            break
         }
     }
 

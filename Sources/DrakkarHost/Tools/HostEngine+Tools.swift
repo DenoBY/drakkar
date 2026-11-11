@@ -21,7 +21,8 @@ extension HostEngine {
     /// - Returns: The answer; an unknown pane, one outside every project or a tool the engine does not answer gets an
     ///   error the agent reads.
     func answerTool(_ params: AgentToolParams, origin: String? = nil) async -> AgentToolAnswer {
-        guard let place = places.workspace(of: params.agentID) else {
+        // A retired pane's agent is stopped, its folder going: it changes nothing.
+        guard let place = places.workspace(of: params.agentID), turns[params.agentID]?.turn.isRetired != true else {
             return AgentToolAnswer(text: Self.unknownPane(params.agentID), isError: true)
         }
         guard Self.engineToolNames.contains(params.tool) else {
