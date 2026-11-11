@@ -9,13 +9,13 @@ import DrakkarProtocol
 
 // `merge_workspace` and `delete_workspace` of a server's agent: the engine's own Merge and Delete, told from what the
 // engine keeps (names, preferences, the branch as Settings say by default), with the checks an agent's Merge and Delete
-// go by, and the answers in the words of the Mac's window (`AgentMerge`, `AgentDelete`). A workspace of several
-// repositories is refused: only the Mac merges and deletes it.
+// go by, and the answers in the words of the Mac's window (`AgentMerge`, `AgentDelete`, `AgentGroupDelete`). A workspace
+// of several repositories is deleted as one; its Merge is refused: only the Mac merges it.
 extension HostEngine {
-    /// Why the engine leaves a workspace of several repositories to the Mac: `merged` for a merge, else a Delete.
-    static func groupRefusal(of name: String, merging: Bool) -> String {
-        "\(name) holds several projects; Drakkar \(merging ? "merges" : "deletes") such a workspace only from the "
-            + "user's Mac. Ask the user to do it in Drakkar's Review."
+    /// Why the engine leaves the Merge of a workspace of several repositories to the Mac.
+    static func groupMergeRefusal(of name: String) -> String {
+        "\(name) holds several projects; Drakkar merges such a workspace only from the user's Mac. Ask the user to do "
+            + "it in Drakkar's Review."
     }
 
     /// The workspace `arguments` name, the caller's own when they name none, once the caller may `action` it: an agent
@@ -94,7 +94,7 @@ extension HostEngine {
             folder: workspace.path
         )
         guard workspace.group == nil else {
-            report.outcome = .refused(Self.groupRefusal(of: workspace.name, merging: true))
+            report.outcome = .refused(Self.groupMergeRefusal(of: workspace.name))
             return Self.answer(report)
         }
         // As the window's: an agent's copy or another worktree that is no workspace has nothing to merge.
@@ -209,11 +209,10 @@ extension HostEngine {
         case .success(let found): workspace = found
         case .failure(let refusal): return AgentToolAnswer(text: refusal.message, isError: true)
         }
-        var report = AgentDelete(outcome: .refused(""), workspace: workspace.name)
-        guard workspace.group == nil else {
-            report.outcome = .refused(Self.groupRefusal(of: workspace.name, merging: false))
-            return Self.answer(report)
+        if let group = workspace.group {
+            return await deleteGroup(workspace, record: group, at: place, agentID: agentID)
         }
+        var report = AgentDelete(outcome: .refused(""), workspace: workspace.name)
         guard workspace.entry?.kind.isWorkspace == true else {
             report.outcome = .refused("\(workspace.name) is not a workspace: only workspaces are deleted here.")
             return Self.answer(report)
@@ -239,6 +238,62 @@ extension HostEngine {
         }
         Self.take(await deleteNow(WorkspaceDeleteParams(request: request, id: UUID()), origin: ""), into: &report)
         return Self.answer(report)
+    }
+
+    /// `delete_workspace` of a workspace of several repositories: the engine's Delete as an agent asks for one, every
+    /// project's worktree and then the folder; the caller's own once its turn ends, any other now.
+    private func deleteGroup(
+        _ workspace: ToolWorkspace,
+        record: WorkspaceGroup,
+        at place: AgentWorkspace,
+        agentID: String
+    ) async -> AgentToolAnswer {
+        let told = await groupDeleteTold(of: record).group
+        // Re-check after await: the pane may have been forgotten, retired or moved meanwhile.
+        guard toolPlace(of: agentID) == place else {
+            return AgentToolAnswer(text: Self.unknownPane(agentID), isError: true)
+        }
+        let request = GroupDeleteRequest(group: record.id, caller: agentID, told: told)
+        let done = await groupDelete(GroupDeleteParams(request: request, id: UUID()), origin: "")
+        var report = AgentGroupDelete(outcome: .refused(""), workspace: workspace.name)
+        report.keptBranch = done.keptBranch
+        switch done.outcome {
+        case .deferred:
+            report.outcome = .deletesAfterTurn
+        case .kept(let refusal):
+            report.outcome = .refused(refusal.reason)
+        case .removed(let removal):
+            let names = removal.projects.map { $0.standardizedFileURL.lastPathComponent }
+            if let rest = removal.group {
+                let stayed = Set(rest.members.map { PathKey.normalized($0.project) })
+                report.kept = removal.projects.filter { stayed.contains(PathKey.normalized($0)) }
+                    .map { $0.standardizedFileURL.lastPathComponent }
+                report.deleted = names.filter { !report.kept.contains($0) }
+                let reason = Self.groupStays(removal)
+                report.outcome = report.deleted.isEmpty ? .refused(reason) : .partly(reason)
+            } else {
+                report.deleted = names
+                report.outcome = .deleted
+            }
+        }
+        let isError =
+            switch report.outcome {
+            case .deleted, .deletesAfterTurn: false
+            case .partly, .refused, .unknown: true
+            }
+        return AgentToolAnswer(text: report.answer(undo: EngineTrash.undoWindow), isError: isError)
+    }
+
+    /// Why a workspace of several repositories stays after its removal ran: the step that stopped a project's, in its
+    /// own words, or why its folder stayed.
+    private static func groupStays(_ removal: GroupRemoval) -> String {
+        if let stopped = removal.parts.first(where: { $0.result.failedToRemove }) {
+            return failedRemoval(stopped.result)
+        }
+        switch removal.folder {
+        case .notUnlinked(let reason), .failed(let reason): return reason
+        case .kept, .emptied, .root: return "It changed while the Delete started. Try again."
+        }
     }
 
     /// Words what the engine's Delete of another workspace did as the window's answer does.
