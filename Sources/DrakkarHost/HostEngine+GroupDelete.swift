@@ -417,6 +417,7 @@ extension HostEngine {
             group: removal,
             mergedInto: mergedInto
         )
+        noteInBacklog(ended)
         publish(DeleteNews.ended(ended), about: folder)
     }
 }

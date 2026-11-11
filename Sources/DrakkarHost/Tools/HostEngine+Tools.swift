@@ -13,28 +13,43 @@ import DrakkarProtocol
 // placed it (SEC-5).
 extension HostEngine {
     /// The tools the engine answers.
-    static let engineToolNames = BacklogMCPTools.names
+    static let engineToolNames = BacklogMCPTools.names.union(FlowMCPTools.names)
 
-    /// Runs one of the engine's tools for the agent of the pane `params` names, as the client `origin` asks; `nil` for
-    /// the agent's own call to `/mcp`.
+    /// Runs one of the engine's tools for the agent of the pane `params` names.
     ///
+    /// - Parameters:
+    ///   - params: The pane, the tool and its arguments.
+    ///   - origin: The client that asks, `nil` for the agent's own call to `/mcp`.
+    ///   - agent: The caller's agent, which a flow change names.
     /// - Returns: The answer; an unknown pane, one outside every project or a tool the engine does not answer gets an
-    ///   error the agent reads.
-    func answerTool(_ params: AgentToolParams, origin: String? = nil) async -> AgentToolAnswer {
-        // A retired pane's agent is stopped, its folder going: it changes nothing.
-        guard let place = places.workspace(of: params.agentID), turns[params.agentID]?.turn.isRetired != true else {
+    ///   error the agent reads. A client gets no flow tool: the Mac's window answers its agents' flow tools itself.
+    func answerTool(_ params: AgentToolParams, origin: String? = nil, agent: AgentKind = .defaultAgent) async
+        -> AgentToolAnswer
+    {
+        guard let place = toolPlace(of: params.agentID) else {
             return AgentToolAnswer(text: Self.unknownPane(params.agentID), isError: true)
         }
-        guard Self.engineToolNames.contains(params.tool) else {
+        let flowTool = FlowMCPTools.names.contains(params.tool)
+        guard Self.engineToolNames.contains(params.tool), !(flowTool && origin != nil) else {
             return AgentToolAnswer(text: "Drakkar has no tool \(params.tool).", isError: true)
         }
+        if flowTool { return await answerFlowTool(params, at: place, agent: agent) }
         return await answerBacklogTool(params, at: place, origin: origin)
+    }
+
+    /// Where the pane `agentID` works, as the engine placed it, looked up again after each await of a tool.
+    ///
+    /// `nil` for a pane the engine does not know, one outside every project, or a retired one: its agent is stopped, its
+    /// folder going, and it changes nothing.
+    func toolPlace(of agentID: String) -> AgentWorkspace? {
+        guard turns[agentID]?.turn.isRetired != true else { return nil }
+        return places.workspace(of: agentID)
     }
 
     /// The tools the agent of the pane `agentID` gets from the engine: none for a pane it does not know or one outside
     /// every project.
     func tools(forAgent agentID: String) -> [MCPTool] {
-        places.workspace(of: agentID) == nil ? [] : BacklogMCPTools.definitions()
+        places.workspace(of: agentID) == nil ? [] : FlowMCPTools.definitions() + BacklogMCPTools.definitions()
     }
 
     /// The error of a call from a pane the engine does not know.
@@ -71,7 +86,8 @@ extension HostEngine {
         case .callTool(let id, let name, let arguments):
             let result: MCPToolResult
             if let agentID {
-                result = await answerTool(AgentToolParams(agentID: agentID, tool: name, arguments: arguments)).result
+                let params = AgentToolParams(agentID: agentID, tool: name, arguments: arguments)
+                result = await answerTool(params, agent: request.agent).result
             } else {
                 result = .error(MCPProtocol.noAgent(request.agent))
             }

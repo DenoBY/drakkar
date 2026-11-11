@@ -135,6 +135,42 @@ extension HostSuites.HostConformanceTests {
     }
 
     @Test(arguments: HostKind.allCases)
+    func theTaskInProgressThereGoesBackToTodoWithNoClient(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            let client = client(of: host)
+            let (workspace, fixture) = try await ownDeleteAsked(on: host, with: client)
+            await client.disconnect()
+            for call in [
+                #"{"name":"backlog_add","arguments":{"title":"Wrap up"}}"#,
+                #"{"name":"backlog_update","arguments":{"number":1,"status":"in_progress"}}"#,
+            ] {
+                let body = #"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":\#(call)}"#
+                let answer = try await postMCP(body, agent: "own", to: host)
+                #expect(!answer.contains(#""isError":true"#), "\(answer)")
+            }
+            try await postHook(
+                "Stop",
+                agent: "own",
+                session: Self.firstSession,
+                #","last_assistant_message":"Done.""#,
+                to: host
+            )
+            let readme = workspace.appending(path: "README.md")
+            #expect(await eventually { (try? await host.disk.size(of: readme)) == .some(nil) })
+            let again = self.client(of: host)
+            try await again.connect(over: try await host.connect())
+            let storage = HostBacklogStorage(client: again)
+            let project = PathKey.normalized(fixture.repository)
+            #expect(await eventually { await storage.load(project: project)?.task(1)?.status == .todo })
+            let task = await storage.load(project: project)?.task(1)
+            #expect(task?.link == nil)
+            #expect(task?.deletion?.workspace.path == PathKey.normalized(workspace))
+            #expect(task?.deletion?.batch != nil)
+            await again.disconnect()
+        }
+    }
+
+    @Test(arguments: HostKind.allCases)
     func aClientThatFollowsTheWorkspacesRetiresTheirTabsFirst(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
             let client = client(of: host)

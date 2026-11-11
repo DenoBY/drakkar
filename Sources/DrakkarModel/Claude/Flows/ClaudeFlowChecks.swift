@@ -21,6 +21,9 @@ package struct ClaudeFlowChecks: FlowCheckDialect {
     /// `drakkar:<role>` whatever the flow is called.
     package static let pluginName = "drakkar"
 
+    /// The prefixes Claude Code refuses in the names of plugins' skills and agents.
+    package static let reservedNames = ClaudeFlowPlugin.reservedNames
+
     package init() {}
 
     /// Reads a hook's JSON input leniently: a missing or mistyped field is `nil` (or `false`), unknown

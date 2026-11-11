@@ -177,7 +177,7 @@ extension HostSuites.HostConformanceTests {
                 at: Timestamp(Date()),
                 change: .saveLine(flow: "default", line: line)
             )
-            // An agent asks with no client connected; a server's agent asks through its tools, as yet only kept on disk.
+            // An agent asks with no client connected; the daemon's is kept on its disk here, as its flow tools keep it.
             if let linux = host as? FreshLinuxHost {
                 try await linux.keepProposals([proposal])
             }
@@ -199,6 +199,49 @@ extension HostSuites.HostConformanceTests {
             #expect(try await flows.proposals().isEmpty)
             // Taking again changes nothing.
             try await flows.take([waiting.id])
+            await client.disconnect()
+        }
+    }
+
+    @Test(arguments: HostKind.allCases)
+    func aServersAgentsFlowToolsReadTheCopyAndProposeTheirChangesToTheMac(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            _ = try await placedWithFlows([Self.copy([Self.rule])], on: host)
+            let call = { (tool: String, arguments: String) in
+                let params = #"{"name":"\#(tool)","arguments":\#(arguments)}"#
+                let body = #"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":\#(params)}"#
+                let reply = try await self.postMCP(body, agent: "pane-1", to: host)
+                let result = try #require(try JSONDecoder().decode(JSONValue.self, from: Data(reply.utf8))["result"])
+                let text = result["content"]?.arrayValue?.first?["text"]?.stringValue ?? ""
+                return (text: text, isError: result["isError"] == true)
+            }
+            let listed = try await self.postMCP(
+                #"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#,
+                agent: "pane-1",
+                to: host
+            )
+            #expect(listed.contains(#""name":"flow_line_save""#), "\(listed)")
+            let flow = try await call(FlowMCPTools.flowGet, "{}")
+            #expect(flow.text.contains(#""id":"tests-first""#), "\(flow.text)")
+            #expect(flow.text.contains(#""this_project":true"#), "\(flow.text)")
+
+            let saved = try await call(FlowMCPTools.flowLineSave, #"{"id":"tests-first","enabled":false}"#)
+            #expect(!saved.isError, "\(saved.text)")
+            let answer = try JSONDecoder().decode(JSONValue.self, from: Data(saved.text.utf8))
+            #expect(answer["note"]?.stringValue == FlowToolAnswers.waitsForMac)
+            #expect(answer["waiting_for_mac"] == true)
+            let refused = try await call(FlowMCPTools.flowLineSave, #"{"id":"tests-first","set":"nope"}"#)
+            #expect(refused.isError)
+            #expect(refused.text == "Flow default has no set nope; flow_get lists its sets, flow_set_save creates one.")
+            // The copy stays as the Mac sent it until the Mac takes the change.
+            #expect(try await call(FlowMCPTools.flowGet, "{}").text.contains(#""enabled":true"#))
+
+            let client = client(of: host)
+            try await client.connect(over: try await host.connect())
+            var off = Self.rule
+            off.enabled = false
+            let proposed = try await HostFlows(client: client).proposals().map(\.change)
+            #expect(proposed == [.saveLine(flow: "default", line: off)])
             await client.disconnect()
         }
     }

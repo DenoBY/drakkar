@@ -95,12 +95,16 @@ final class WorkspaceSettingsToolBroker {
 
     /// Runs workspace settings tool `tool` for the agent in pane `agentID`.
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
-        guard let app, let place = app.place(ofAgent: agentID), place.pane.retirement == nil else {
-            return .error("Drakkar has no pane \(agentID); this agent cannot use Drakkar's tools.")
+        guard let app, let found = app.place(ofAgent: agentID), found.pane.retirement == nil else {
+            return AgentWorkspaceBroker.noPane(agentID)
+        }
+        // The agent may have just edited the files: what the tools read and compare is how they are now.
+        for project in [found.project] + found.project.members { await project.reloadWorkspaceSettings() }
+        // Re-check after await: the pane may have closed or retired meanwhile, or moved to another workspace's tab.
+        guard let place = app.place(ofAgent: agentID), place.pane.retirement == nil else {
+            return AgentWorkspaceBroker.noPane(agentID)
         }
         let caller = Caller(project: place.project, place: place.project, tab: place.tab, agent: place.pane.kind)
-        // The agent may have just edited the files: what the tools read and compare is how they are now.
-        for project in [place.project] + place.project.members { await project.reloadWorkspaceSettings() }
         switch tool {
         case WorkspaceSettingsMCPTools.saveWorkspaceSettings:
             return await saveTool(arguments, app: app, for: caller)

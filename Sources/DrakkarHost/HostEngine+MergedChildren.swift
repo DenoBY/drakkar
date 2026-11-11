@@ -463,6 +463,7 @@ extension HostEngine {
             mergedInto: target,
             notRestored: notRestored
         )
+        noteInBacklog(ended)
         publish(DeleteNews.ended(ended), about: request.workspace)
     }
 }

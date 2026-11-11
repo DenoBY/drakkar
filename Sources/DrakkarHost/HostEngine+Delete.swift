@@ -432,6 +432,7 @@ extension HostEngine {
             target: target,
             delete: delete
         )
+        noteInBacklog(ended)
         publish(DeleteNews.ended(ended), about: request.workspace)
     }
 
