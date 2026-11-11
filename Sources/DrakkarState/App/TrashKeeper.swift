@@ -84,11 +84,11 @@ final class TrashKeeper {
         await handedOver?.value
     }
 
-    /// Knows what a Delete a host ran put in the trash, its Undo offered for `undo`, until the host tells it purged it
-    /// (``took(_:)``); Undo brings back the record of the workspace of several repositories `group`.
+    /// Knows what a Delete a host ran put in the trash, its Undo offered for `undo`, until the host purges it.
     ///
-    /// - Parameter server: The host of the server that ran it, whose trash keeps it and whose Undo brings it back;
-    ///   `nil` for this Mac's.
+    /// The host tells the purge (``took(_:)``); Undo brings back the record of the workspace of several repositories
+    /// `group`. A Delete a server ran is kept in the trash of `server`, whose Undo brings it back; `nil` stands for
+    /// this Mac's.
     func keepElsewhere(
         _ records: [TrashedWorktree],
         batch: UUID,

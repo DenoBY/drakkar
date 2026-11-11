@@ -782,7 +782,10 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             )
         }
         items += revealItems(for: project.main.path)
-        let menu = PopupMenu(offlineEntries(items, for: .branch(project.project.root.path)), width: Metrics.rowMenuWidth)
+        let menu = PopupMenu(
+            offlineEntries(items, for: .branch(project.project.root.path)),
+            width: Metrics.rowMenuWidth
+        )
         menu.show(in: window, anchor: nil, placement: .at(point))
     }
 
