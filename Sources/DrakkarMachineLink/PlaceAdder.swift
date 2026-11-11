@@ -54,6 +54,8 @@ package final class PlaceAdder: PlaceAdding {
     private var source: PlaceRepository?
     /// The bundle's size as the send told it.
     private var packed: String?
+    /// When the bytes began to go, for the speed of the send.
+    private var sendingSince: ContinuousClock.Instant?
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
 
@@ -111,8 +113,8 @@ package final class PlaceAdder: PlaceAdding {
     }
 
     package func chooseFolder() {
-        // Open folder on a server, the picker over the server's folders, is not wired to the hosts yet.
-        Self.log.notice("Choosing a folder on a server is not there yet")
+        // Only logs: the path is typed.
+        Self.log.notice("Choose… of Add to does nothing")
     }
 
     package func check(folder: String) {
@@ -131,16 +133,18 @@ package final class PlaceAdder: PlaceAdding {
     }
 
     package func setUpGitAccess() {
-        Self.log.notice("Set up git access from Add to is not there yet")
+        // Only logs: the server's git access is set up from its setup.
+        Self.log.notice("Set up git access… of Add to does nothing")
     }
 
     package func newWorkspace() {
-        // New workspace on a server goes with the window's workspaces of every machine.
-        Self.log.notice("New workspace on a server is not there yet")
+        // Only logs: the sheet closes after it.
+        Self.log.notice("New workspace of Add to does nothing")
     }
 
     package func initializeGit() {
-        Self.log.notice("git init from Add to is not there yet")
+        // Only logs: a folder without git has no button that adds it.
+        Self.log.notice("git init… of Add to does nothing")
     }
 
     // MARK: - The ways
@@ -194,11 +198,12 @@ package final class PlaceAdder: PlaceAdding {
         case .sending(let sent, let total):
             let share = total == 0 ? 1 : Double(sent) / Double(total)
             packed = Self.size(Int64(clamping: total))
-            model.sent(
-                packed: packed,
-                share: share,
-                line: "\(Self.size(Int64(clamping: sent))) of \(Self.size(Int64(clamping: total)))"
-            )
+            let since = sendingSince ?? ContinuousClock.now
+            sendingSince = since
+            let elapsed = (ContinuousClock.now - since).components
+            let seconds = Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18
+            let rate = seconds > 0.5 ? Int64(Double(sent) / seconds) : nil
+            model.sent(packed: packed, share: share, line: Self.sendLine(sent: sent, total: total, perSecond: rate))
         case .cloning: model.sent(packed: packed ?? "", share: 1)
         }
     }
@@ -234,8 +239,8 @@ package final class PlaceAdder: PlaceAdding {
                 )
             )
         default:
-            // The sheet names a few problems; the rest come back to the choice, with the reason in the log.
-            Self.log.error("Add to \(self.target.server, privacy: .public) failed: \(MachineWords.of(error))")
+            // The sheet names no other problem: the rest show as origin's, with what failed in its words.
+            Self.log.error("Add to \(self.target.server, privacy: .private) failed: \(MachineWords.of(error))")
             model.failed(.noOriginAccess(MachineWords.of(error)))
         }
     }
@@ -289,6 +294,25 @@ package final class PlaceAdder: PlaceAdding {
         let trimmed = path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
         guard trimmed.hasPrefix(home) else { return trimmed }
         return "~/" + trimmed.dropFirst(home.hasSuffix("/") ? home.count : home.count + 1)
+    }
+
+    /// The send's line: `129 of 212 MB · 8.3 MB/s`, the speed once it is known.
+    static func sendLine(sent: UInt64, total: UInt64, perSecond: Int64?) -> String {
+        let unit: ByteCountFormatter.Units =
+            total >= 1_000_000_000 ? .useGB : total >= 1_000_000 ? .useMB : total >= 1_000 ? .useKB : .useBytes
+        let number = ByteCountFormatter()
+        number.allowedUnits = unit
+        number.countStyle = .file
+        number.allowsNonnumericFormatting = false
+        number.includesUnit = false
+        let whole = ByteCountFormatter()
+        whole.allowedUnits = unit
+        whole.countStyle = .file
+        whole.allowsNonnumericFormatting = false
+        let line =
+            "\(number.string(fromByteCount: Int64(clamping: sent))) of "
+            + whole.string(fromByteCount: Int64(clamping: total))
+        return perSecond.map { "\(line) · \(size($0))/s" } ?? line
     }
 
     private static func size(_ bytes: Int64) -> String {

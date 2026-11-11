@@ -59,16 +59,17 @@ package struct PlaceSend: Sendable {
         progress: @escaping @Sendable (PlaceSendStage) -> Void
     ) async throws(PlaceSendFailure) -> HostPlace {
         let id = UUID()
+        // Whatever becomes of the send, the source's bundle goes: dropping one never packed does nothing.
+        defer {
+            let source = source
+            Task { try? await source.dropBundle(id) }
+        }
         progress(.packing)
         let bundle: PlaceBundle
         do {
             bundle = try await source.sendBundle(id, from: repository)
         } catch {
             throw .source(error)
-        }
-        defer {
-            let source = source
-            Task { try? await source.dropBundle(id) }
         }
         let streams: TwoWayStream
         do {

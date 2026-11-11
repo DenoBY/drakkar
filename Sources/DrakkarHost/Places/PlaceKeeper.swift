@@ -29,6 +29,8 @@ package actor PlaceKeeper {
     /// What git runs with to reach an origin: on a server, its own key and no prompt.
     private let remoteEnvironment: @Sendable () async -> [String: String]
     private var book: PlaceBookFile?
+    /// The file is one this host must not write: of a newer Drakkar, or not readable and not set aside.
+    private var keepsFile = false
     /// The clones and receipts under way, by the folder they make: one at a time each, stopped by ``cancel(_:)``.
     private var making: [String: Task<HostPlace, any Error>] = [:]
 
@@ -61,6 +63,8 @@ package actor PlaceKeeper {
                 directoryHint: .isDirectory
             )
         self.remoteEnvironment = remoteEnvironment
+        // A bundle outlives only the send it was packed for: what an earlier run of the host left is no one's.
+        try? FileManager.default.removeItem(at: bundles)
     }
 
     // MARK: - The list
@@ -116,27 +120,9 @@ package actor PlaceKeeper {
             uncommitted: status.map { Self.lines($0.stdoutText).count } ?? 0,
             branchesOnlyHere: await branchesOnlyHere(in: path),
             // `worktree <path>` starts each entry; the first is the checkout itself.
-            worktrees: max(0, (worktrees.map { Self.entries(of: $0.stdoutText) } ?? 1) - 1),
-            objectBytes: objects.map { Self.objectBytes(of: $0.stdoutText) } ?? 0
+            worktrees: max(0, (worktrees.map { PlaceGitOutput.worktreeCount(ofPorcelain: $0.stdoutText) } ?? 1) - 1),
+            objectBytes: objects.map { PlaceGitOutput.objectBytes(ofCounts: $0.stdoutText) } ?? 0
         )
-    }
-
-    /// The entries of `git worktree list --porcelain`: a `worktree <path>` line starts each.
-    private static func entries(of list: String) -> Int {
-        lines(list).filter { $0.hasPrefix("worktree ") }.count
-    }
-
-    /// The bytes of loose and packed objects `git count-objects -v` tells, in KiB each.
-    static func objectBytes(of counts: String) -> Int64 {
-        var kib: Int64 = 0
-        for line in lines(counts) {
-            let parts = line.split(separator: ":", maxSplits: 1).map { $0.trimming(.whitespaces) }
-            guard parts.count == 2, parts[0] == "size" || parts[0] == "size-pack", let value = Int64(parts[1]) else {
-                continue
-            }
-            kib += value
-        }
-        return kib * 1024
     }
 
     /// The local branches with commits that no remote-tracking branch has.
@@ -214,14 +200,15 @@ package actor PlaceKeeper {
         let arguments =
             Self.networkOnly
             + ["clone", "--progress", "--filter=blob:none", "--", origin, path.path(percentEncoded: false)]
+        let place = HostPlace(project: project, path: path)
         do {
             try await runShowingProgress(arguments, in: parent, environment: environment, stream: stream)
+            // Re-check after await: the project may have got another place on the machine meanwhile.
+            try keep(place)
         } catch {
             try? FileManager.default.removeItem(at: path)
             throw error
         }
-        let place = HostPlace(project: project, path: path)
-        try keep(place)
         return place
     }
 
@@ -256,11 +243,10 @@ package actor PlaceKeeper {
                 errors.append(data)
                 if errors.count > Self.errorsKept { errors = errors.suffix(Self.errorsKept) }
                 pending += data
-                // Git redraws a line with a carriage return and ends it with a newline.
-                while let end = pending.firstIndex(where: { $0 == 13 || $0 == 10 }) {
-                    let line = Data(pending[..<end]).lossyUTF8
-                    pending.removeSubrange(...end)
-                    if let share = Self.share(of: line) { try? await Self.write(.progress(share, line), to: stream) }
+                for line in PlaceGitOutput.takeLines(from: &pending) {
+                    if let share = PlaceGitOutput.cloneShare(of: line) {
+                        try? await Self.write(.progress(share, line), to: stream)
+                    }
                 }
             case .exited(let code):
                 status = code
@@ -271,20 +257,6 @@ package actor PlaceKeeper {
     }
 
     static let errorsKept = 64 * 1024
-
-    /// The share of the whole a progress line of `git clone` tells: receiving objects counts most, resolving deltas and
-    /// checking files out the rest.
-    static func share(of line: String) -> Double? {
-        let phases: [(name: String, span: ClosedRange<Double>)] = [
-            ("Receiving objects:", 0...0.7), ("Resolving deltas:", 0.7...0.85), ("Updating files:", 0.85...1),
-        ]
-        guard let span = phases.first(where: { line.contains($0.name) })?.span,
-            let percent = line.firstRange(of: "%")
-        else { return nil }
-        let digits = line[..<percent.lowerBound].reversed().prefix { $0.isNumber }
-        guard let value = Double(String(digits.reversed())) else { return nil }
-        return span.lowerBound + (span.upperBound - span.lowerBound) * min(value, 100) / 100
-    }
 
     /// Why git failed, by its words.
     static func refusal(_ errors: String) -> PlaceRefusal {
@@ -311,12 +283,15 @@ package actor PlaceKeeper {
         try? FileManager.default.removeItem(at: partial)
         do {
             try await git.git(["bundle", "create", partial.path(percentEncoded: false), "--all"], in: path)
-        } catch let error as GitError {
+            try FileManager.default.moveItem(at: partial, to: bundle)
+            return try Self.describe(bundle, sha256: platform.sha256)
+        } catch {
+            // A pack cut short, or failed, leaves nothing the size of the repository behind.
             try? FileManager.default.removeItem(at: partial)
-            throw PlaceRefusal.failed(String(describing: error))
+            try? FileManager.default.removeItem(at: bundle)
+            if let error = error as? GitError { throw PlaceRefusal.failed(String(describing: error)) }
+            throw error
         }
-        try FileManager.default.moveItem(at: partial, to: bundle)
-        return try Self.describe(bundle, sha256: platform.sha256)
     }
 
     /// The bytes of the bundle of `id` from `offset`, written to `stream` as they are read.
@@ -370,6 +345,7 @@ package actor PlaceKeeper {
         let arguments = [
             "clone", "--progress", "--", file.path(percentEncoded: false), path.path(percentEncoded: false),
         ]
+        let place = HostPlace(project: project, path: path)
         do {
             try await runShowingProgress(arguments, in: parent, environment: ["LC_ALL": "C"], stream: stream)
             if let origin {
@@ -377,13 +353,13 @@ package actor PlaceKeeper {
             } else {
                 try await git.git(["remote", "remove", "origin"], in: path)
             }
+            // Re-check after await: the project may have got another place on the machine meanwhile.
+            try keep(place)
         } catch {
             try? FileManager.default.removeItem(at: path)
             if let error = error as? GitError { throw PlaceRefusal.failed(String(describing: error)) }
             throw error
         }
-        let place = HostPlace(project: project, path: path)
-        try keep(place)
         return place
     }
 
@@ -430,13 +406,17 @@ package actor PlaceKeeper {
     ///   made from it.
     func remove(_ text: String) async throws -> PlaceRemoval {
         let path = try resolve(text)
-        var book = loaded()
-        guard let place = book.places.first(where: { Self.key($0.path) == Self.key(path) }) else {
+        guard loaded().places.contains(where: { Self.key($0.path) == Self.key(path) }) else {
             throw PlaceRefusal.notAPlace
         }
         if FileManager.default.fileExists(atPath: path.path(percentEncoded: false)) {
             let worktrees = await repository(at: path).worktrees
             guard worktrees == 0 else { throw PlaceRefusal.hasWorktrees(worktrees) }
+        }
+        // Re-read after await: another call may have removed the place or changed the list meanwhile.
+        var book = loaded()
+        guard let place = book.places.first(where: { Self.key($0.path) == Self.key(path) }) else {
+            throw PlaceRefusal.notAPlace
         }
         let id = UUID()
         let held = path.deletingLastPathComponent()
@@ -461,6 +441,10 @@ package actor PlaceKeeper {
         var book = loaded()
         guard let held = book.removed.first(where: { $0.id == id }) else { throw PlaceRefusal.unknown }
         let path = held.place.path
+        // The project got another place meanwhile: this one stays aside, for a purge.
+        if let other = book.places.first(where: { $0.project == held.place.project }) {
+            throw PlaceRefusal.projectHasPlace(other.path)
+        }
         if FileManager.default.fileExists(atPath: held.folder.path(percentEncoded: false)) {
             guard !FileManager.default.fileExists(atPath: path.path(percentEncoded: false)) else {
                 throw PlaceRefusal.folderTaken
@@ -472,9 +456,6 @@ package actor PlaceKeeper {
             }
         }
         book.removed.removeAll { $0.id == id }
-        if let other = book.places.first(where: { $0.project == held.place.project }) {
-            throw PlaceRefusal.projectHasPlace(other.path)
-        }
         book.places.append(held.place)
         try save(book)
         return held.place
@@ -525,19 +506,49 @@ package actor PlaceKeeper {
         try save(book)
     }
 
+    /// The list as the file holds it, read once: no file is an empty list; a file that does not read is set aside
+    /// to `places.broken.json` first, and one of a newer Drakkar, or one that could not be set aside, is never written.
     private func loaded() -> PlaceBookFile {
         if let book { return book }
-        let read = file.flatMap { try? Data(contentsOf: $0) }.flatMap {
-            try? JSONDecoder().decode(PlaceBookFile.self, from: $0)
-        }
-        let book = read ?? PlaceBookFile()
+        let book = read() ?? PlaceBookFile()
         self.book = book
         return book
     }
 
+    private func read() -> PlaceBookFile? {
+        guard let file else { return nil }
+        let data: Data
+        do {
+            data = try Data(contentsOf: file)
+        } catch {
+            guard FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else { return nil }
+            platform.log.error("places.json does not read", detail: String(describing: error))
+            keepsFile = true
+            return nil
+        }
+        if let header = try? JSONDecoder().decode(PlaceBookFile.Header.self, from: data),
+            header.version > PlaceBookFile.currentVersion
+        {
+            keepsFile = true
+            return nil
+        }
+        do {
+            return try JSONDecoder().decode(PlaceBookFile.self, from: data)
+        } catch {
+            platform.log.error("places.json does not read", detail: String(describing: error))
+            let broken = file.deletingLastPathComponent().appending(path: "places.broken.json")
+            try? FileManager.default.removeItem(at: broken)
+            if (try? FileManager.default.moveItem(at: file, to: broken)) == nil { keepsFile = true }
+            return nil
+        }
+    }
+
     private func save(_ book: PlaceBookFile) throws {
-        self.book = book
-        guard let file else { return }
+        guard let file else {
+            self.book = book
+            return
+        }
+        guard !keepsFile else { throw PlaceRefusal.failed("places.json is kept as it is: it does not read here") }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         do {
@@ -546,6 +557,7 @@ package actor PlaceKeeper {
                 withIntermediateDirectories: true
             )
             try encoder.encode(book).write(to: file, options: .atomic)
+            self.book = book
         } catch {
             platform.log.error("places.json not written", detail: String(describing: error))
             throw PlaceRefusal.failed(FileFailure.text(of: error))
@@ -614,6 +626,13 @@ struct PlaceReceipt: Sendable {
 
 /// `places.json`: the places a host keeps and those taken away and held aside.
 struct PlaceBookFile: Codable, Hashable, Sendable {
+    /// The layout of the file this host writes; a newer one is not written over.
+    static let currentVersion = 1
+
+    struct Header: Decodable {
+        var version: Int
+    }
+
     /// A place taken away, held aside in `folder`.
     struct Held: Codable, Hashable, Sendable {
         var id: UUID
@@ -621,7 +640,7 @@ struct PlaceBookFile: Codable, Hashable, Sendable {
         var folder: URL
     }
 
-    var version = 1
+    var version = Self.currentVersion
     var places: [HostPlace] = []
     var removed: [Held] = []
 }

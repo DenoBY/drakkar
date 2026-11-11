@@ -19,6 +19,16 @@ struct PlaceAdderTests {
     }
 
     @Test
+    func theSendTellsWhatWentOfTheWholeInItsUnitAndTheSpeed() {
+        // In the user's locale: its decimal separator may be a comma.
+        func line(_ sent: UInt64, _ total: UInt64, _ rate: Int64?) -> String {
+            PlaceAdder.sendLine(sent: sent, total: total, perSecond: rate).replacing(",", with: ".")
+        }
+        #expect(line(129_000_000, 212_000_000, 8_300_000) == "129 of 212 MB · 8.3 MB/s")
+        #expect(line(0, 2_400_000_000, nil) == "0 of 2.4 GB")
+    }
+
+    @Test
     func aFolderIsTheProjectByARootCommitOrItsOrigin() {
         let mac = PlaceRepository(
             origin: "git@github.com:DenoBY/drakkar.git",

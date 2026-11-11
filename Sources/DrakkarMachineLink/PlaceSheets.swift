@@ -10,26 +10,31 @@ import os
 @MainActor
 package final class PlaceSheets {
     private weak var app: AppStore?
-    private let machines: ServerMachines
-    /// The sheet up and the adder filling it: they hold each other weakly.
+    private weak var machines: ServerMachines?
+    /// The sheet up and the adder filling it: the sheet holds the adder, the adder the sheet weakly.
     private var open: (model: AddToMachineModel, adder: PlaceAdder)?
+    /// The projects the setup last offered, by the name it showed: two projects of one name are offered once.
+    private var offered: [String: URL] = [:]
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
 
-    /// Takes the setup's last step, Add <project>…, from `machines`.
-    package init(app: AppStore, machines: ServerMachines) {
+    package init(app: AppStore) {
         self.app = app
-        self.machines = machines
-        machines.onAddProject = { [weak self] server, project in self?.addTo(projectNamed: project, on: server) }
     }
 
-    /// Shows Add <project> to <server> for the project of Welcome named `name`.
-    package func addTo(projectNamed name: String, on server: String) {
-        guard let project = app?.knownProjects.first(where: { $0.name == name }) else {
-            Self.log.error("Add to: no project \(name, privacy: .private)")
+    /// Takes the setup's last step, Add <project>…, from `machines`, whose cards show the sheet.
+    package func attach(to machines: ServerMachines) {
+        self.machines = machines
+        machines.onAddProject = { [weak self] server, project in self?.addTo(offered: project, on: server) }
+    }
+
+    /// Shows Add <project> to <server> for the project the setup offered as `name`.
+    private func addTo(offered name: String, on server: String) {
+        guard let root = offered[name] else {
+            Self.log.error("Add to: the setup offered no project \(name, privacy: .private)")
             return
         }
-        addTo(projectAt: project.root, on: server)
+        addTo(projectAt: root, on: server)
     }
 
     /// Shows Add <project> to <server> for the project at `root` on this Mac.
@@ -52,14 +57,14 @@ package final class PlaceSheets {
                 close()
                 self?.open = nil
             }
-            machines.kit.show(card)
+            machines?.kit.show(card)
         }
     }
 
     /// The project at `root` and the server named `server`; `nil` while the server has not answered once.
     private func target(_ root: URL, on server: String, in app: AppStore) -> PlaceAdder.Target? {
         guard let link = app.machines.link(of: server), let hostId = app.machines.server(named: server)?.hostId else {
-            Self.log.error("Add to: \(server, privacy: .public) has not answered yet")
+            Self.log.error("Add to: \(server, privacy: .private) has not answered yet")
             return nil
         }
         return PlaceAdder.Target(
@@ -73,13 +78,15 @@ package final class PlaceSheets {
         )
     }
 
-    /// The projects of this Mac the setup offers to put on a server first: those with an origin, the last opened first.
-    package static func setupChoices(of app: AppStore) async -> [SetupProjectChoice] {
+    /// The projects of this Mac the setup offers to put on a server first: those with an origin, the last opened first,
+    /// one of each name.
+    package func setupChoices() async -> [SetupProjectChoice] {
+        guard let app else { return [] }
         var choices: [SetupProjectChoice] = []
-        let places = HostPlaces(client: app.machines.thisMac.client)
-        for project in app.knownProjects.lastOpenedFirst {
-            guard let origin = try? await places.info(project.root.path(percentEncoded: false)).repository?.origin
-            else { continue }
+        var offered: [String: URL] = [:]
+        for project in app.knownProjects.lastOpenedFirst where offered[project.name] == nil {
+            guard let origin = await app.origin(ofProjectAt: project.root) else { continue }
+            offered[project.name] = project.root
             let path = "~/projects/\(project.root.lastPathComponent)"
             choices.append(
                 SetupProjectChoice(
@@ -89,6 +96,7 @@ package final class PlaceSheets {
                 )
             )
         }
+        self.offered = offered
         return choices
     }
 }

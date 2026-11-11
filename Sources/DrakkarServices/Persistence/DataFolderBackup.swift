@@ -22,8 +22,10 @@ package struct DataFolderBackup: Sendable {
 
     /// Copies the data folder once before the files take layout `version`; a copy made before stays as it is.
     ///
-    /// The copy is made under a temporary name and takes its own once whole, so a copy cut short is never taken for
-    /// one. Sockets and pipes, which only a running Drakkar uses, are left out; files are cloned where the disk can.
+    /// The copy is made under a temporary name of its own and takes the copy's name once whole, so a copy cut short
+    /// is never taken for one, and two processes that start at once each make a whole one, the first kept. Sockets and
+    /// pipes, which only a running Drakkar uses, are left out; files are cloned where the disk can, folders keep their
+    /// permissions.
     ///
     /// - Parameter version: The layout the files are about to take.
     /// - Returns: True when the copy is there; false when it could not be made, and the older files must then stay.
@@ -32,15 +34,16 @@ package struct DataFolderBackup: Sendable {
         let files = FileManager.default
         if files.fileExists(atPath: target.path(percentEncoded: false)) { return true }
         let partial = target.deletingLastPathComponent()
-            .appending(path: ".\(target.lastPathComponent).partial", directoryHint: .isDirectory)
+            .appending(path: ".\(target.lastPathComponent).\(UUID().uuidString).partial", directoryHint: .isDirectory)
+        defer { try? files.removeItem(at: partial) }
         do {
-            try? files.removeItem(at: partial)
             try copyFolder(folder, to: partial)
             try files.moveItem(at: partial, to: target)
             Self.log.notice("Data folder backed up before format \(version, privacy: .public)")
             return true
         } catch {
-            try? files.removeItem(at: partial)
+            // Another process made the copy first: it is as whole as this one.
+            if files.fileExists(atPath: target.path(percentEncoded: false)) { return true }
             Self.log.error("Data folder not backed up: \(String(describing: error), privacy: .private)")
             return false
         }
@@ -48,7 +51,12 @@ package struct DataFolderBackup: Sendable {
 
     private func copyFolder(_ source: URL, to target: URL) throws {
         let files = FileManager.default
-        try files.createDirectory(at: target, withIntermediateDirectories: false)
+        let permissions = try files.attributesOfItem(atPath: source.path(percentEncoded: false))[.posixPermissions]
+        try files.createDirectory(
+            at: target,
+            withIntermediateDirectories: false,
+            attributes: permissions.map { [.posixPermissions: $0] }
+        )
         let items = try files.contentsOfDirectory(
             at: source,
             includingPropertiesForKeys: [.fileResourceTypeKey],

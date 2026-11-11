@@ -15,6 +15,11 @@ extension AppStore {
         (knownProject(at: root) ?? Project(root: root)).projectId
     }
 
+    /// The URL of the `origin` of the project at `root` on this Mac; `nil` without one or a repository.
+    package func origin(ofProjectAt root: URL) async -> String? {
+        try? await services.git.remoteURL(name: "origin", in: root)
+    }
+
     /// Notes that the project at `root` has a place on a server, in place of one it had there.
     ///
     /// - Parameters:

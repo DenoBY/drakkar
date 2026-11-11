@@ -58,6 +58,7 @@ struct ServerWiring {
         let binaries = HostBinaries(folder: Bundle.main.resourceURL?.path(percentEncoded: false) ?? "", build: build)
         let facts = MacSetupFacts(home: environment.home, runner: SystemProcessRunner())
         let claude = environment.claudeHome
+        let places = PlaceSheets(app: store)
         var kit = ServerKit(
             build: build,
             makeSession: { target, keyFile, prompts throws(SSHTargetError) in
@@ -78,8 +79,7 @@ struct ServerWiring {
             mac: { [weak store] in
                 // git config outside a repository is the user's own, as the commits of a new clone take it.
                 let home = environment.home
-                var projects: [SetupProjectChoice] = []
-                if let store { projects = await PlaceSheets.setupChoices(of: store) }
+                let projects = await places.setupChoices()
                 return MacSide(
                     claudeVersion: await facts.claudeVersion(),
                     instructions: { try await claude.instructionFiles() },
@@ -108,12 +108,13 @@ struct ServerWiring {
             ),
             kit: kit
         )
+        places.attach(to: machines)
         store.machines.keepServers(in: FileMachineList(folder: folder)) { [weak machines] saved, client in
             machines?.link(for: saved, client: client) ?? ServerMachines.noLink(named: saved.name)
         }
         return ServerWiring(
             machines: machines,
-            places: PlaceSheets(app: store, machines: machines),
+            places: places,
             directory: directory,
             askpass: askpass
         )

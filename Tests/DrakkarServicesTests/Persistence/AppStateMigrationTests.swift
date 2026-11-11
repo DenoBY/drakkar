@@ -291,6 +291,28 @@ struct AppStateMigrationTests {
         #expect(siblings.sorted() == ["support", "support backup before format 4"])
     }
 
+    @Test("The copy's folders keep their permissions; a copy another process left half made is not taken for one")
+    func copyKeepsPermissionsAndIgnoresAnotherCopyUnderWay() async throws {
+        let support = try Support()
+        let secrets = try support.temp.folder("support/secrets")
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: secrets.path)
+        let other = support.temp.url.appending(path: ".support backup before format 4.0F1E.partial")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        _ = try await FileAppStateStore(folder: support.folder).load()
+
+        let copied = support.backup.appending(path: "secrets").path
+        let mode = try FileManager.default.attributesOfItem(atPath: copied)[.posixPermissions] as? Int
+        #expect(mode == 0o700)
+        #expect(
+            try String(contentsOf: support.backup.appending(path: "state.json"), encoding: .utf8) == Self.formatThree
+        )
+        // Its own temporary folder went; the other process's is left to it.
+        let siblings = try FileManager.default.contentsOfDirectory(atPath: support.temp.url.path).sorted()
+        #expect(
+            siblings == [".support backup before format 4.0F1E.partial", "support", "support backup before format 4"]
+        )
+    }
+
     @Test("A file written back takes format 4 with the projects' ids, and reads back with the same ids")
     func writesFormatFour() async throws {
         let support = try Support()
