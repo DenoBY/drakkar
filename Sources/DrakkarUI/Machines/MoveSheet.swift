@@ -348,7 +348,12 @@ extension View {
 extension MachineCard {
     /// The card of a move sheet; Esc does what Cancel or Close does.
     static func move<Model: MoveSheetModel>(_ model: Model) -> MachineCard {
-        let card = MachineCard(width: MoveSheetMetrics.width) { AnyView(MoveSheetView(model: model)) }
+        // The sheet's lines and steps change as the move goes: the card follows them to its new height.
+        let card = MachineCard(
+            width: MoveSheetMetrics.width,
+            follow: { _ = model.sheet },
+            content: { AnyView(MoveSheetView(model: model)) }
+        )
         card.onCancel = {
             let escape = model.sheet.buttons.first { ($0.action == .cancel || $0.action == .close) && $0.isEnabled }
             if let escape { model.press(escape.action) }

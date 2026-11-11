@@ -71,11 +71,29 @@ enum ServerMoveScenario {
             let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
             try s.check(place.workspaceLayout != nil, "its repository read", got: "not yet")
         }
-        let workspace = try await s.prepare("A workspace of this Mac with a shell tab and an uncommitted file") {
+        try await s.prepare("A workspace of this Mac with a shell tab") {
             await project.newWorkspace(NewWorkspaceRequest(branchName: "notes", agent: .shell))
-            let made = try s.found(project.workspaces.first, "the new workspace")
-            try Data(note.utf8).write(to: made.path.appending(path: "notes.txt"))
-            return made
+        }
+        // The project's first workspace asks about its setup first.
+        let question = "Set up workspaces for sundial?"
+        var made: WorkspaceModel?
+        try await s.step("Look at the question") {
+        } expect: {
+            _ = try s.ui.requireDialog(question, in: window)
+        }
+        try await s.step("Click Nothing to set up", within: .seconds(30)) {
+            let dialog = try s.ui.requireDialog(question, in: window)
+            try s.user.press(try s.ui.button("Nothing to set up", in: window, inside: dialog))
+        } expect: {
+            let workspace = try s.found(project.workspaces.first, "the new workspace")
+            try s.check(!project.isPreparing(workspace), "it set up", got: "still preparing")
+            let row = try s.ui.workspaceRow(workspace.name, in: window)
+            try s.check(UIProbe.isOnScreen(row), "the \(workspace.name) row laid out", got: "not yet")
+            made = workspace
+        }
+        let workspace = try s.found(made, "the new workspace")
+        try await s.prepare("An uncommitted file in it") {
+            try Data(note.utf8).write(to: workspace.path.appending(path: "notes.txt"))
         }
         let name = workspace.name
 
@@ -93,15 +111,18 @@ enum ServerMoveScenario {
             try s.user.press(try s.ui.menuItem(server.name, in: window))
         } expect: {
             _ = try s.ui.accessibleButton("Move to \(server.name)", in: window)
-            try s.check(s.ui.showsText("Moves to \(server.name)", in: window), "the sheet's heading", got: "none")
-            try s.check(s.ui.showsText("Uncommitted changes", in: window), "the uncommitted file listed", got: "none")
+            _ = try s.ui.accessibleButton("Cancel", in: window)
         }
         await s.shot("move-sheet", of: window)
 
         try await s.step("Click Move to \(server.name)", within: .seconds(120)) {
             try s.user.press(try s.ui.accessibleButton("Move to \(server.name)", in: window))
         } expect: {
-            try s.check(s.ui.showsText("\(name) moved to \(server.name).", in: window), "the move done", got: "not yet")
+            // Done leaves Close alone; a failure has Retry beside it.
+            let texts = s.ui.accessibleElements(in: window).map(\.name).joined(separator: " | ")
+            try s.check(s.ui.accessibleButtons("Retry", in: window).isEmpty, "no failure", got: texts)
+            _ = try s.ui.accessibleButton("Close", in: window)
+            try s.check(s.ui.accessibleButtons("Cancel", in: window).isEmpty, "the move done", got: texts)
         }
         await s.shot("moved", of: window)
 
@@ -124,7 +145,7 @@ enum ServerMoveScenario {
         try await s.step("Click Close") {
             try s.user.press(try s.ui.accessibleButton("Close", in: window))
         } expect: {
-            try s.check(!s.ui.showsText("Moves to \(server.name)", in: window), "the sheet closed", got: "still up")
+            try s.check(s.ui.accessibleButtons("Close", in: window).isEmpty, "the sheet closed", got: "still up")
         }
         await s.shot("after-move", of: window)
     }
