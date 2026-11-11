@@ -8,7 +8,7 @@ extension InboxStore {
     /// Only the check says who may ask: the file could come from anything with a shell.
     func accept(_ task: AutomationTaskRequest) async {
         guard let services, let app else { return }
-        let checker = AutomationTaskChecker(folder: services.folder, catalog: services.store)
+        let checker = AutomationTaskChecker(catalog: services.store) { [host = services.host] in await host.find($0) }
         let canCreate = app.settings.agentsCanCreateWorkspaces
         let projects = app.knownProjects.map {
             AutomationTaskProject(name: $0.name, path: $0.root.path(percentEncoded: false))
@@ -39,9 +39,7 @@ extension InboxStore {
 
     /// Tells of a refused request only when a run of a real automation made it: nothing else has a card to show it on.
     private func refuse(_ request: InboxTaskRequest, reason: String, _ services: AutomationServices) async {
-        let folder = services.folder
-        let runID = request.runID
-        let run = await readingFiles { AutomationRunStore(folder: folder).find(runID) }
+        let run = await services.host.find(request.runID)
         let entries = await services.store.list()
         guard let run, let entry = entries.first(where: { $0.automation?.id == run.automationID }),
             let automation = entry.automation

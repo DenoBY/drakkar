@@ -184,7 +184,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             storage: ThisMacHost.storage(in: folder, appState: appState),
             claude: environment.claudeFolders,
             home: environment.home,
-            languageServers: Self.languageServerSetup(locator)
+            languageServers: Self.languageServerSetup(locator),
+            // The background program runs them; the host answers the window on their files.
+            automations: MacAutomationParts.make(
+                folder: folder,
+                connections: ConnectionsConfig(folder: folder, keychain: environment.connectionsKeychain),
+                trash: environment.flowTrash,
+                banners: { _ in },
+                settings: { [settingsStore] in await settingsStore.load() }
+            )
         )
         // This Mac's git runs in its host: every git call of the stores and services goes through its client.
         let thisMacGit = HostGitClient(client: thisMac.client)
@@ -678,9 +686,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             supportFolder: folder.url,
             agents: AgentAdapters.registry,
             automations: makeAutomationServices(
+                thisMac: client,
                 environment: environment,
                 runner: runner,
-                watcher: watcher,
                 version: version
             )
         )
@@ -732,6 +740,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ///   - claude: The folder of Claude Code whose sessions and running processes the host reads.
     ///   - home: The home folder the agents' rules of where their copies live start from.
     ///   - languageServers: Where the host finds the editors' language servers.
+    ///   - automations: The automations whose files the host serves; `nil` for none.
     /// - Returns: The host, for ``AppStore``, and the receiver of its agents' hooks, for the hook server.
     static func makeThisMacEngine(
         hostId: HostID = HostID(rawValue: UUID().uuidString),
@@ -743,7 +752,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             home: NSHomeDirectory()
         ),
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
-        languageServers: LanguageServerSetup = languageServerSetup(.standard())
+        languageServers: LanguageServerSetup = languageServerSetup(.standard()),
+        automations: AutomationRunnerParts? = nil
     ) -> (host: LocalHost, hooks: EngineHooks) {
         let identity = HostEngine.Identity(hostId: hostId, build: build)
         // The engine starts its programs as the rest of the app does, with the user's shell environment.
@@ -756,6 +766,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             agents: AgentAdapters.registry,
             home: home,
             languageServers: languageServers,
+            automations: automations,
             // The Mac shows its notices as they come: a journal kept on disk would be read by no one.
             keepsNotices: false,
             // The app sends its flows each launch, and takes its agents' changes of them at once.
@@ -787,9 +798,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private static func makeAutomationServices(
+        thisMac client: HostClient,
         environment: LaunchEnvironment,
         runner: SystemProcessRunner,
-        watcher: SystemFileWatcher,
         version: String
     ) -> AutomationServices {
         let folder = environment.folder
@@ -801,12 +812,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             program: BackgroundCommands.program,
             control: SystemLaunchControl(processes: runner)
         )
+        // The automations' files are this Mac's host's, as a server's are its daemon's.
         return AutomationServices(
             folder: folder,
-            store: FileAutomationStore(folder: folder, watcher: watcher, trash: environment.flowTrash),
+            host: HostAutomations(client: client),
+            inbox: HostInbox(client: client),
             connections: ConnectionsConfig(folder: folder, keychain: environment.connectionsKeychain),
             background: AutomationBackgroundControl(
-                folder: folder,
                 agent: agent,
                 ownsJob: isFromApp && usesStandardFolder,
                 processes: runner,
@@ -817,8 +829,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             usesStandardFolder: usesStandardFolder,
             client: MCPClient(clientVersion: version),
             processes: runner,
-            home: environment.home,
-            trash: environment.flowTrash
+            home: environment.home
         )
     }
 

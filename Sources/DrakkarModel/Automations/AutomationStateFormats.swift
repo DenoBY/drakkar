@@ -127,6 +127,18 @@ package struct AutomationModeContents: Codable, Sendable {
     package init() {}
 }
 
+/// What `automation-trashed.json` holds: where the trash holds each automation folder and Inbox item the host deleted,
+/// which only a restore of it takes back.
+package struct AutomationTrashedFiles: Codable, Sendable {
+    package var version = 1
+    /// The path in the trash, by `automations/<slug>` or `inbox/<item id>`.
+    package var files: [String: String] = [:]
+    /// The keys, oldest first: past the limit the oldest go.
+    package var order: [String] = []
+
+    package init() {}
+}
+
 /// What `automation-change-notices.json` and `automation-app-change-notices.json` hold: the version of each
 /// automation a banner already told of, so that one change gives one banner.
 package struct AutomationChangeNotices: Codable, Sendable {

@@ -173,39 +173,22 @@ package final class AutomationsStore {
 
     /// Returns an automation's records, newest first.
     package func runs(of id: UUID) async -> [AutomationRun] {
-        guard let folder = services?.folder else { return [] }
-        return await readingFiles { AutomationRunStore(folder: folder).runs(of: id) }
+        await services?.host.runs(of: id) ?? []
     }
 
     /// Returns what a run printed so far.
     package func output(of run: AutomationRun) async -> Data {
-        guard let folder = services?.folder else { return Data() }
-        return await readingFiles { AutomationRunStore(folder: folder).output(of: run) }
+        await services?.host.output(of: run) ?? Data()
     }
 
     /// Streams what a run under way prints, from its first byte; the stream ends when the record goes.
     package func outputChunks(of run: AutomationRun) -> AsyncThrowingStream<Data, any Error> {
-        guard let folder = services?.folder else { return AsyncThrowingStream { $0.finish() } }
-        let appends = watcher.appends(to: AutomationRunStore(folder: folder).outputFile(of: run), from: 0)
-        return AsyncThrowingStream { continuation in
-            let reading = Task {
-                do {
-                    for try await append in appends {
-                        if case .appended(let data, _) = append { continuation.yield(data) }
-                    }
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { _ in reading.cancel() }
-        }
+        services?.host.followOutput(of: run) ?? AsyncThrowingStream { $0.finish() }
     }
 
     /// Returns a run's result, `nil` when it has none.
     package func result(of run: AutomationRun) async -> String? {
-        guard let folder = services?.folder else { return nil }
-        return await readingFiles { AutomationRunStore(folder: folder).result(of: run) }
+        await services?.host.result(of: run)
     }
 
     /// Returns what a whole line of a run's output says for a person.
@@ -289,8 +272,8 @@ package final class AutomationsStore {
     ///   ``startProgram()``, after it has made the connections ready for runs.
     func start(startsProgram: Bool = true) async {
         guard let services, watching.isEmpty else { return }
-        let folder = services.folder
-        mode = await readingFiles { AutomationModeStore(folder: folder).read() }
+        // A host that did not answer leaves the mode as it was.
+        if let read = await services.host.mode() { mode = read }
         await refresh()
         await refreshRuns()
         startWatching(services)
@@ -316,19 +299,10 @@ package final class AutomationsStore {
                 for await _ in changes { await self?.refresh() }
             }
         )
-        let runsFolder = AutomationRunStore(folder: services.folder).root
-        do {
-            try createFolder(runsFolder)
-        } catch {
-            Self.log.error("The runs' folder was not made: \(String(describing: error), privacy: .private)")
-        }
-        let events = watcher.changes(under: runsFolder, latency: .seconds(1))
+        let runChanges = services.host.runChanges()
         watching.append(
             Task { [weak self] in
-                for await batch in events
-                where batch.contains(where: { $0.path.hasSuffix("/\(AutomationRun.fileName)") }) {
-                    await self?.refreshRuns()
-                }
+                for await _ in runChanges { await self?.refreshRuns() }
             }
         )
         guard let interval = tickEvery else { return }
@@ -374,12 +348,12 @@ package final class AutomationsStore {
 
     /// Reads the runs under way again.
     package func refreshRuns() async {
-        guard let folder = services?.folder else { return }
+        guard let services else { return }
         runReads += 1
         let current = runReads
-        let read = await readingFiles {
-            AutomationRunStore(folder: folder).running().sorted { $0.startedAt > $1.startedAt }
-        }
+        // A host that did not answer leaves the runs as they were.
+        guard let underWay = await services.host.running() else { return }
+        let read = underWay.sorted { $0.startedAt > $1.startedAt }
         guard current == runReads else { return }
         if read != running { running = read }
         runsRevision += 1
@@ -455,14 +429,16 @@ package final class AutomationsStore {
         guard let services else { throw .noSuchAutomation }
         var state = launchState(services)
         state.mode = newMode
-        do throws(PersistenceError) {
-            let outcome = try await services.background.setMode(newMode, state: state)
-            mode = newMode
-            jobHadTicks = state.hasTicks
-            note(outcome)
+        do throws(AutomationStoreError) {
+            try await services.host.setMode(newMode)
+            if newMode == .off { _ = try await services.host.request(.stopAll) }
         } catch {
             throw .refused(reason: "Couldn't save: \(error)")
         }
+        let outcome = await services.background.sync(state)
+        mode = newMode
+        jobHadTicks = state.hasTicks
+        note(outcome)
         await startProgramIfOpen()
     }
 
@@ -485,20 +461,21 @@ package final class AutomationsStore {
         case .refused(let reason):
             throw .refused(reason: reason)
         }
-        do throws(PersistenceError) {
-            try await services.background.runNow(id)
+        do throws(AutomationStoreError) {
+            _ = try await services.host.request(.runNow(automationID: id))
         } catch {
             throw .refused(reason: "Couldn't ask for the run: \(error)")
         }
+        await services.background.wakeProgram()
     }
 
     /// Stops one run; its schedule and tick stay.
     ///
     /// - Throws: `AutomationActionError.refused` when the request could not be written.
-    package func stop(_ run: UUID) throws(AutomationActionError) {
+    package func stop(_ run: UUID) async throws(AutomationActionError) {
         guard let services else { throw .noSuchAutomation }
-        do throws(PersistenceError) {
-            try services.background.stop(run)
+        do throws(AutomationStoreError) {
+            _ = try await services.host.request(.stop(runID: run))
         } catch {
             throw .refused(reason: "Couldn't stop it: \(error)")
         }
@@ -507,11 +484,11 @@ package final class AutomationsStore {
     /// `Stop all`: every run under way; the schedules go on, which `Off` stops.
     ///
     /// - Throws: `AutomationActionError.refused` when the request could not be written.
-    package func stopAll() throws(AutomationActionError) {
+    package func stopAll() async throws(AutomationActionError) {
         guard let services else { throw .noSuchAutomation }
         let count = running.count
-        do throws(PersistenceError) {
-            try services.background.stopAll()
+        do throws(AutomationStoreError) {
+            _ = try await services.host.request(.stopAll)
         } catch {
             throw .refused(reason: "Couldn't stop them: \(error)")
         }

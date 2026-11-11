@@ -26,6 +26,7 @@ extension LocalHost {
     ///   - deleteParts: What the engine's own Deletes remove with and check processes with, such as the app's spies.
     ///   - flowCommands: Runs the commands of the flows' checks in place of `processes`.
     ///   - flowPlugins: The flow plugins the engine builds, as the app's does; `nil` builds none.
+    ///   - automations: The automations whose files the engine serves, as the app's does; `nil` for none.
     /// - Returns: The host, for an ``AppStore`` or a ``MachineStore``.
     static func inProcess(
         processes: any ProcessRunner = SystemProcessRunner(),
@@ -40,7 +41,8 @@ extension LocalHost {
         watchesFolders: Bool = true,
         deleteParts: DeleteParts = DeleteParts(),
         flowCommands: (any ProcessRunner)? = nil,
-        flowPlugins: TestFlowPlugins? = nil
+        flowPlugins: TestFlowPlugins? = nil,
+        automations: AutomationRunnerParts? = nil
     ) -> LocalHost {
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test")
         let darwin = DarwinPlatform(processes: processes, trash: trash)
@@ -63,6 +65,7 @@ extension LocalHost {
                 root: FileManager.default.temporaryDirectory.appending(path: "no-claude-\(UUID().uuidString)")
             ),
             agents: AgentAdapters.registry,
+            automations: automations,
             flowCommands: flowCommands,
             flowPlugins: flowPlugins?.setup,
             turnTimings: turnTimings,
@@ -202,4 +205,52 @@ final class EngineHookRelay: HookReceiver, Sendable {
     func play(_ notice: DrakkarProtocol.AgentNotice) {
         engine.withLock({ $0 })?.queuePlayed(notice)
     }
+}
+
+extension AutomationRunnerParts {
+    /// The automations of the data folder `folder` as this Mac's host serves the app's, with nothing that runs.
+    ///
+    /// - Parameters:
+    ///   - folder: The data folder.
+    ///   - trash: Where a deleted folder or Inbox item goes.
+    /// - Returns: The parts, for the engine's `automations`.
+    static func serving(_ folder: AppSupportFolder, trash: @escaping AutomationTrash) -> AutomationRunnerParts {
+        AutomationRunnerParts(
+            folder: folder.url,
+            agents: [:],
+            sessions: AgentAdapters.sessionVariables,
+            connections: NoAutomationConnections(),
+            processes: SystemProcessRunner(),
+            loading: AgentAdapters.flowLoadCommands,
+            hashing: DarwinPlatform.sha256,
+            watcher: nil,
+            trash: trash,
+            fold: { FlowSlug.folded($0) },
+            banners: { _ in },
+            leftBehind: MachineProcesses(table: DarwinProcessTable()),
+            allPIDs: { [] },
+            resolveEnvironment: { [:] },
+            appIsRunning: { true },
+            schedulerIsAlive: { AutomationBackgroundLock.isHeld(folder) },
+            program: "/usr/bin/false",
+            log: SilentLog()
+        )
+    }
+}
+
+/// Connections for automations that never run: none stands, none is reached.
+private struct NoAutomationConnections: AutomationConnectionSource {
+    func stands(_ automation: Automation) async -> Bool { false }
+    func checkReach(of automation: Automation) async throws(AutomationConnectionRefusal) {}
+    func tools(of automation: Automation) async -> [AgentHeadlessTool] { AutomationInboxTools.always }
+    func servers(of automation: Automation, run: UUID) async throws(AutomationConnectionRefusal) -> [AgentMCPServer] {
+        []
+    }
+    func scriptSecrets(of automation: Automation) async throws(AutomationConnectionRefusal) -> AutomationScriptSecrets?
+    {
+        nil
+    }
+    func sshNames(of automation: Automation) async -> [String] { [] }
+    func writeSSHCommand(for names: [String], in folder: URL) throws {}
+    func removeLeftovers(olderThan moment: Date) {}
 }

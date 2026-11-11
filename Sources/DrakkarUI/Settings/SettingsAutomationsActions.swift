@@ -160,7 +160,7 @@ final class AutomationsPageUI {
 
     /// `Stop`: this run only.
     func stop(_ run: AutomationRun) {
-        perform { [automations] in try automations.stop(run.id) }
+        perform { [automations] in try await automations.stop(run.id) }
     }
 
     /// Chooses when automations run; `Off` also stops what runs.
@@ -474,7 +474,7 @@ final class AutomationRunningLinks {
             automations?.showRunning()
         }
         stopAll.onPress = { [weak automations] in
-            try? automations?.stopAll()
+            Task { try? await automations?.stopAll() }
         }
         return [running, dot, stopAll]
     }

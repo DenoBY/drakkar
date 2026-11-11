@@ -24,21 +24,29 @@ extension HostEngine {
         )
     }
 
-    /// Tells the subscribers of `automations`, `runs` and `inbox` of each change of their folders, whoever made it:
+    /// Tells the subscribers of `automations`, `runs`, `inbox` and `automationRequests` of each change of their folders, whoever made it:
     /// a call, this machine's scheduler, or another program on the same folder, such as the Mac's background one.
     ///
     /// An event's key is empty and its payload `null`: a subscriber reads the topic again.
     nonisolated func followAutomationFiles(_ parts: AutomationRunnerParts, watcher: any FolderWatcher) {
         let places = parts.places
-        let topics: [(EventTopic, URL)] = [(.automations, places.root), (.runs, places.runs), (.inbox, places.inbox)]
+        let topics: [(EventTopic, URL)] = [
+            (.automations, places.root), (.runs, places.runs), (.inbox, places.inbox),
+            (.automationRequests, places.requests),
+        ]
         for (topic, folder) in topics {
             // A folder that is not there yet is not watched: it is made before anything is written in it.
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let changes = watcher.changes(under: folder, latency: Self.automationFilesLatency)
+            // FSEvents reports real paths, and the data folder may sit behind a link.
+            let real = URL(
+                filePath: DiskFiles.realPath(folder.path(percentEncoded: false)),
+                directoryHint: .isDirectory
+            )
             Task { [weak self] in
                 for await events in changes {
                     guard let self else { return }
-                    guard events.contains(where: { Self.matters($0, of: topic, under: folder) }) else { continue }
+                    guard events.contains(where: { Self.matters($0, of: topic, under: real) }) else { continue }
                     await publish(topic, key: "", kind: "changed")
                 }
             }

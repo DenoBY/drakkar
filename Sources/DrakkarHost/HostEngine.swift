@@ -123,7 +123,8 @@ package actor HostEngine {
     ///   - connections: The copy of the Mac's connections the host keeps, which `connection.*` serves; `nil` where they
     ///     come from, on a Mac.
     ///   - automations: The machine's automations, which `automation.*` and `inbox.*` serve and the topics
-    ///     `automations`, `runs` and `inbox` follow; `nil` for a host without them, as in a test of something else.
+    ///     `automations`, `runs`, `inbox` and `automationRequests` follow; `nil` for a host without them, as in a test
+    ///     of something else.
     ///   - daemon: The daemon the engine runs in, `nil` inside the app.
     ///   - keepsNotices: Whether the journal of notices goes to the data folder: not for this Mac's host, whose
     ///     notices no client reads after a restart yet.
@@ -357,8 +358,11 @@ package actor HostEngine {
         if let gitAccess { services.append(GitAccessService(access: gitAccess)) }
         if let connections { services.append(ConnectionService(store: connections)) }
         if let automations {
-            services.append(AutomationService(parts: automations))
-            services.append(InboxService(parts: automations))
+            let trashed = TrashedFiles(places: automations.places, log: automations.log)
+            services.append(
+                AutomationService(parts: automations, trashed: trashed, follower: platform.follower, watches: Watches())
+            )
+            services.append(InboxService(parts: automations, trashed: trashed))
         }
         if let languageServers {
             services.append(

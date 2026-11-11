@@ -148,7 +148,19 @@ extension AppStore {
             return
         }
         // The background program's banner: its `notice` names an item or an automation, not a notice.
-        if notice == nil, activation.tabID == nil, let id = activation.notice, inbox.showFromBanner(id) { return }
+        if notice == nil, activation.tabID == nil, let id = activation.notice {
+            if inbox.showKnownFromBanner(id) { return }
+            Task { [weak self] in
+                guard let self, await !inbox.showFromBanner(id) else { return }
+                openElsewhere(activation, notice: nil)
+            }
+            return
+        }
+        openElsewhere(activation, notice: notice)
+    }
+
+    /// Answers a click on a banner that names no automation's item: its tab, or the history.
+    private func openElsewhere(_ activation: BannerNotification.Activation, notice: Notice?) {
         if let notice, case .agent = notice.content, let tab = notice.source.tab {
             showTab(id: tab.uuidString)
         } else if notice == nil, let tab = activation.tabID {

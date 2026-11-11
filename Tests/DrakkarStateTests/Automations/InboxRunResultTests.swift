@@ -3,6 +3,7 @@ import DrakkarServices
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarState
 
 @Suite("A run's result in the Inbox", .serialized)

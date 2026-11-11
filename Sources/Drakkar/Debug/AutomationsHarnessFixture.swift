@@ -1,5 +1,6 @@
 import DrakkarCore
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import DrakkarUI
@@ -23,7 +24,6 @@ enum AutomationsHarnessFixture {
     /// The services of the harness, with a launchd that says the job is turned off in Login Items when asked.
     static func services(
         folder: AppSupportFolder,
-        watcher: any FileWatcher,
         trash: URL,
         turnedOff: Bool
     ) -> AutomationServices {
@@ -33,12 +33,13 @@ enum AutomationsHarnessFixture {
             program: "/usr/bin/false",
             control: NoLaunchControl()
         )
+        let client = HarnessAutomations.client(folder: folder, trash: FileFlowStore.trash(into: trash))
         return AutomationServices(
             folder: folder,
-            store: FileAutomationStore(folder: folder, watcher: watcher, trash: FileFlowStore.trash(into: trash)),
+            host: HostAutomations(client: client),
+            inbox: HostInbox(client: client),
             connections: ConnectionsConfig(folder: folder, keychain: NoKeychain()),
             background: AutomationBackgroundControl(
-                folder: folder,
                 agent: agent,
                 ownsJob: false,
                 processes: NoProcesses(),
@@ -50,8 +51,7 @@ enum AutomationsHarnessFixture {
             usesStandardFolder: turnedOff,
             client: MCPClient(clientVersion: "0.1.0"),
             processes: NoProcesses(),
-            home: folder.url,
-            trash: FileFlowStore.trash(into: trash)
+            home: folder.url
         )
     }
 

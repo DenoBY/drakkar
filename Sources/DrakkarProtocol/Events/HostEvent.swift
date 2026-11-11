@@ -29,6 +29,8 @@ package struct EventTopic: RawRepresentable, Codable, Hashable, Sendable {
     package static let notices = EventTopic(rawValue: "notices")
     package static let automations = EventTopic(rawValue: "automations")
     package static let runs = EventTopic(rawValue: "runs")
+    /// The requests left for the scheduler and the window of automations: a task to start, an item to show.
+    package static let automationRequests = EventTopic(rawValue: "automationRequests")
     /// Repository status.
     package static let git = EventTopic(rawValue: "git")
     /// Machine health, the Claude login, disk space.

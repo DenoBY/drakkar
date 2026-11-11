@@ -90,9 +90,9 @@ package struct HostAutomations: AutomationStore {
         (try? await call(.runs(id: id), as: [AutomationRun].self)) ?? []
     }
 
-    /// The runs going on; none when the host did not answer.
-    package func running() async -> [AutomationRun] {
-        (try? await call(.running, as: [AutomationRun].self)) ?? []
+    /// The runs going on; `nil` when the host did not answer.
+    package func running() async -> [AutomationRun]? {
+        try? await call(.running, as: [AutomationRun].self)
     }
 
     /// What a run printed; nothing when the host did not answer.
@@ -123,6 +123,57 @@ package struct HostAutomations: AutomationStore {
     /// A change of the runs, told by the host.
     package func runChanges() -> AsyncStream<Void> {
         Self.changes(of: .runs, on: client)
+    }
+
+    /// One run by its id; `nil` when it is gone or the host did not answer.
+    package func find(_ run: UUID) async -> AutomationRun? {
+        (try? await call(.find(run: run), as: AutomationRun?.self)) ?? nil
+    }
+
+    /// What a run prints, from its first byte; the stream ends when the record goes.
+    package func followOutput(of run: AutomationRun) -> AsyncThrowingStream<Data, any Error> {
+        let id = UUID()
+        let pieces = HostLiveLines.lines(
+            of: AutomationCall.follow(run: run, id: id),
+            stop: AutomationCall.stopFollowing(id: id),
+            as: AutomationOutputPiece.self,
+            on: client,
+            buffering: .unbounded
+        )
+        return AsyncThrowingStream { continuation in
+            let task = Task {
+                // A follow opened again starts from the first byte: only what goes past what came is new.
+                var had: UInt64 = 0
+                for await piece in pieces {
+                    let end = piece.at + UInt64(piece.data.count)
+                    guard end > had else { continue }
+                    continuation.yield(piece.data.dropFirst(had > piece.at ? Int(had - piece.at) : 0))
+                    had = end
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    /// The requests no one took yet; `nil` when the host did not answer.
+    package func pendingRequests() async -> [AutomationRequest]? {
+        try? await call(.requests, as: [AutomationRequest].self)
+    }
+
+    /// Takes a request of the window's; false when it was gone or the host did not answer.
+    package func take(_ request: UUID) async -> Bool {
+        (try? await call(.take(request: request), as: Bool.self)) ?? false
+    }
+
+    /// Whether a run under way holds the session; `nil` when the host did not answer.
+    package func sessionInUse(run: UUID?, session: String?) async -> Bool? {
+        try? await call(.sessionInUse(run: run, session: session), as: Bool.self)
+    }
+
+    /// A change of the requests, told by the host.
+    package func requestChanges() -> AsyncStream<Void> {
+        Self.changes(of: .automationRequests, on: client)
     }
 
     // MARK: - Calls
@@ -181,16 +232,7 @@ package struct HostInbox: Sendable {
 
     /// Every item; `nil` when the host did not answer.
     package func all() async -> [InboxItem]? {
-        do throws(HostError) {
-            let call = InboxCall.list
-            let opened = try await client.open(
-                RPCMethod<InboxCall, StreamedAnswer>(call.method, changesState: false),
-                call
-            )
-            return try await StreamedAnswer.read([InboxItem].self, from: opened.stream)
-        } catch {
-            return nil
-        }
+        try? await call(.list, as: [InboxItem].self)
     }
 
     /// One item; `nil` when it is gone or the host did not answer.
@@ -222,7 +264,7 @@ package struct HostInbox: Sendable {
 
     /// Moves an item's file to the machine's trash; `nil` when it had none.
     package func trash(_ id: UUID) async throws(AutomationStoreError) -> String? {
-        try await call(.delete(id: id), as: InboxDeletion.self).trashed
+        try await call(.delete(id: id), as: InboxTrashedItem.self).trashed
     }
 
     /// Puts a deleted item back.
@@ -239,10 +281,17 @@ package struct HostInbox: Sendable {
         async throws(AutomationStoreError) -> Result
     {
         do throws(HostError) {
-            return try await client.call(
-                RPCMethod<InboxCall, Result>(call.method, changesState: call.changesState),
+            guard call.streamsAnswer else {
+                return try await client.call(
+                    RPCMethod<InboxCall, Result>(call.method, changesState: call.changesState),
+                    call
+                )
+            }
+            let opened = try await client.open(
+                RPCMethod<InboxCall, StreamedAnswer>(call.method, changesState: call.changesState),
                 call
             )
+            return try await StreamedAnswer.read(type, from: opened.stream)
         } catch {
             throw HostAutomations.storeError(error)
         }

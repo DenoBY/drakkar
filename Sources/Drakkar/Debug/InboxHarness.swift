@@ -1,5 +1,6 @@
 import DrakkarHostDarwin
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import DrakkarState
 import Foundation
@@ -15,7 +16,6 @@ enum InboxHarnessServices {
     static func make(root: URL) -> AutomationServices {
         let folder = folder(root: root)
         let runner = SystemProcessRunner()
-        let watcher = SystemFileWatcher(folders: FSEventsWatcher())
         let trash = FileFlowStore.trash(into: root.appending(path: ".inbox-trash", directoryHint: .isDirectory))
         let agent = AutomationLaunchAgent(
             bundleID: "dev.drakkar.harness",
@@ -23,12 +23,13 @@ enum InboxHarnessServices {
             program: "/usr/bin/true",
             control: SystemLaunchControl(processes: runner)
         )
+        let client = HarnessAutomations.client(folder: folder, trash: trash)
         return AutomationServices(
             folder: folder,
-            store: FileAutomationStore(folder: folder, watcher: watcher, trash: trash),
+            host: HostAutomations(client: client),
+            inbox: HostInbox(client: client),
             connections: ConnectionsConfig(folder: folder, keychain: ThrowawayKeychain()),
             background: AutomationBackgroundControl(
-                folder: folder,
                 agent: agent,
                 ownsJob: false,
                 processes: runner,
@@ -39,8 +40,7 @@ enum InboxHarnessServices {
             usesStandardFolder: false,
             client: MCPClient(clientVersion: "0.0.0"),
             processes: runner,
-            home: root,
-            trash: trash
+            home: root
         )
     }
 

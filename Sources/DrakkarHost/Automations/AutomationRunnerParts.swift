@@ -40,6 +40,11 @@ package struct AutomationRunnerParts: Sendable {
     package var resolveEnvironment: @Sendable () async -> [String: String]?
     /// Whether a window is there to tell the user of what happened, which keeps the scheduler from banners.
     package var appIsRunning: @Sendable () -> Bool
+    /// Whether the machine's scheduler is alive.
+    ///
+    /// A record of a run under way counts only then, as a crash leaves it. The daemon is its own scheduler; on the Mac
+    /// it is the background program.
+    package var schedulerIsAlive: @Sendable () -> Bool
     /// The path of each agent's program the user set, read afresh for each run.
     package var agentPrograms: @Sendable () async -> [AgentKind: String]
     /// The path of Drakkar's own program, which the agents' subcommands start from.
@@ -65,6 +70,7 @@ package struct AutomationRunnerParts: Sendable {
         allPIDs: @escaping @Sendable () -> Set<Int32>,
         resolveEnvironment: @escaping @Sendable () async -> [String: String]?,
         appIsRunning: @escaping @Sendable () -> Bool,
+        schedulerIsAlive: @escaping @Sendable () -> Bool = { true },
         agentPrograms: @escaping @Sendable () async -> [AgentKind: String] = { [:] },
         program: String,
         now: @escaping @Sendable () -> Date = { Date() },
@@ -87,6 +93,7 @@ package struct AutomationRunnerParts: Sendable {
         self.allPIDs = allPIDs
         self.resolveEnvironment = resolveEnvironment
         self.appIsRunning = appIsRunning
+        self.schedulerIsAlive = schedulerIsAlive
         self.agentPrograms = agentPrograms
         self.program = program
         self.now = now

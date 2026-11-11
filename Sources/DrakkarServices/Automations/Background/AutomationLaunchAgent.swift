@@ -221,104 +221,43 @@ package struct AutomationLaunchAgent: Sendable {
     }
 }
 
-/// What the app asks of the background program, through files only.
+/// Starts the background program, which takes what the app asks of it from the host's files.
 package struct AutomationBackgroundControl: Sendable {
-    private let folder: AppSupportFolder
-    private let requests: AutomationRequestFolder
-    private let modes: AutomationModeStore
     private let agent: AutomationLaunchAgent
     private let ownsJob: Bool
     private let processes: any ProcessRunner
     /// The absolute path of Drakkar's own binary.
     package let program: String
-    private let now: @Sendable () -> Date
 
     /// Creates the control.
     ///
     /// - Parameters:
-    ///   - folder: Drakkar's Application Support folder.
     ///   - agent: The launchd job.
     ///   - ownsJob: Whether this is the user's real launch; another shares the bundle id, and must never start the
     ///     user's job.
     ///   - processes: Starts the subcommand.
     ///   - program: The absolute path of Drakkar's binary.
-    ///   - now: The current moment.
     package init(
-        folder: AppSupportFolder,
         agent: AutomationLaunchAgent,
         ownsJob: Bool,
         processes: any ProcessRunner,
-        program: String,
-        now: @escaping @Sendable () -> Date = { Date() }
+        program: String
     ) {
-        self.folder = folder
-        requests = AutomationRequestFolder(folder: folder)
-        modes = AutomationModeStore(folder: folder)
         self.agent = agent
         self.ownsJob = ownsJob
         self.processes = processes
         self.program = program
-        self.now = now
     }
 
-    /// `Run now`: a request, then launchd; with no job, or when it refuses, the subcommand started by hand.
-    ///
-    /// - Parameter automation: The automation.
-    /// - Throws: `PersistenceError.writeFailed` when the request could not be written.
-    package func runNow(_ automation: UUID) async throws(PersistenceError) {
-        try requests.submit(.runNow(automationID: automation), now: now())
-        await wakeProgram()
-    }
-
-    /// `Stop` of one run.
-    ///
-    /// A copy lives whenever a run does, and it watches the folder.
-    ///
-    /// - Throws: `PersistenceError.writeFailed`.
-    package func stop(_ run: UUID) throws(PersistenceError) {
-        try requests.submit(.stop(runID: run), now: now())
-    }
-
-    /// `Stop all`.
-    ///
-    /// - Throws: `PersistenceError.writeFailed`.
-    package func stopAll() throws(PersistenceError) {
-        try requests.submit(.stopAll, now: now())
-    }
-
-    /// Answers a question in the Inbox; its session goes on in the background program.
-    ///
-    /// - Parameters:
-    ///   - item: The question's item.
-    ///   - label: The label picked.
-    /// - Throws: `PersistenceError.writeFailed`.
-    package func answer(_ item: UUID, label: String) async throws(PersistenceError) {
-        try requests.submit(.answer(itemID: item, label: label), now: now())
-        await wakeProgram()
-    }
-
-    private func wakeProgram() async {
+    /// Wakes the program for a request left for it: the job when it is this app's, otherwise a copy of its own.
+    package func wakeProgram() async {
         if ownsJob, await agent.kickstart() { return }
         await startProgram()
     }
 
-    /// Changes the mode: the file first, because SIGTERM makes a copy read it. `Off` stops what runs, then the job.
-    ///
-    /// - Parameters:
-    ///   - mode: The mode the user chose.
-    ///   - state: The rest of what decides, with `mode` in it.
-    /// - Returns: What happened to the job.
-    /// - Throws: `PersistenceError.writeFailed`.
-    @discardableResult
-    package func setMode(
-        _ mode: AutomationRunMode,
-        state: AutomationLaunchState
-    ) async throws(PersistenceError) -> AutomationLaunchOutcome {
-        try modes.write(mode)
-        if mode == .off { try stopAll() }
-        var state = state
-        state.mode = mode
-        return await agent.sync(state)
+    /// Brings the job to `state`, as a change of the mode asks.
+    package func sync(_ state: AutomationLaunchState) async -> AutomationLaunchOutcome {
+        await agent.sync(state)
     }
 
     /// Starts the subcommand with nothing tying it to the app: runs under way finish after the app quits.

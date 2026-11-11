@@ -390,12 +390,19 @@ struct AutomationRunnerMCPTests {
         #expect(fixture.requests.pending().isEmpty)
     }
 
+    /// The app's check of a task's request, over the fixture's runs.
+    private func checker(_ fixture: AutomationRunnerFixture) -> AutomationTaskChecker {
+        AutomationTaskChecker(catalog: fixture.catalog) { [support = fixture.support] in
+            AutomationRunStore(folder: support).find($0)
+        }
+    }
+
     private func check(
         _ fixture: AutomationRunnerFixture,
         _ run: UUID,
         canCreateWorkspaces: Bool = true
     ) async -> AutomationTaskCheck {
-        await AutomationTaskChecker(folder: fixture.support, catalog: fixture.catalog).check(
+        await checker(fixture).check(
             AutomationTaskRequest(runID: run, title: "Fix", prompt: "Fix it"),
             projects: [],
             canCreateWorkspaces: canCreateWorkspaces,
@@ -436,7 +443,7 @@ struct AutomationRunnerMCPTests {
     func taskCheckProject() async throws {
         let fixture = try AutomationRunnerFixture()
         let server = try await Server(fixture: fixture) { $0.tools = [AutomationInboxTools.startTaskName] }
-        let checker = AutomationTaskChecker(folder: fixture.support, catalog: fixture.catalog)
+        let checker = checker(fixture)
         let list = [
             AutomationTaskProject(name: "Billing", path: "/p/billing"),
             AutomationTaskProject(name: "Twin", path: "/p/a"),

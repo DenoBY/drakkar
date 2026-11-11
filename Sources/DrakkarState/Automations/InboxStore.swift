@@ -1,5 +1,6 @@
 import DrakkarCore
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Observation
@@ -219,7 +220,7 @@ package final class InboxStore {
     /// Deleted tasks whose agent is still to be ended, by item: each keeps its place until then.
     @ObservationIgnored var endingTasks: [UUID: EndingTask] = [:]
     /// Deleted items that Undo can bring back, by item: where the Trash holds each, `nil` while it goes there.
-    @ObservationIgnored var trashedItems: [UUID: URL?] = [:]
+    @ObservationIgnored var trashedItems: [UUID: String?] = [:]
     @ObservationIgnored var followScheduled = false
     /// Events of workspaces that came before the items were read.
     @ObservationIgnored var waitingEvents: [BacklogEvent] = []
@@ -237,8 +238,9 @@ package final class InboxStore {
         self.createFolder = createFolder
     }
 
-    var folder: InboxFolder? {
-        services.map { InboxFolder(folder: $0.folder) }
+    /// The Inbox on this Mac's host; `nil` without automations.
+    var hostInbox: HostInbox? {
+        services?.inbox
     }
 
     /// Drakkar's Application Support folder, where the background program's files are; `nil` without automations.
@@ -263,8 +265,7 @@ package final class InboxStore {
 
     /// Shows as sent what waits for the program to take it: an answer that waits for its run outlives the app.
     private func restorePendingAnswers(_ services: AutomationServices) async {
-        let folder = AutomationRequestFolder(folder: services.folder)
-        let waiting = await readingFiles { folder.pending() }
+        let waiting = await services.host.pendingRequests() ?? []
         for request in waiting {
             guard case .answer(let id, let label) = request.action, pendingAnswers[id] == nil,
                 case .question(let options, nil)? = item(id)?.kind, options.contains(where: { $0.label == label })
@@ -280,25 +281,16 @@ package final class InboxStore {
     }
 
     private func startWatching(_ services: AutomationServices) {
-        let inbox = InboxFolder(folder: services.folder).url
-        let requests = AutomationRequestFolder(folder: services.folder).url
-        for folder in [inbox, requests] {
-            do {
-                try createFolder(folder)
-            } catch {
-                Self.log.error("A folder to follow was not made: \(String(describing: error), privacy: .private)")
-            }
-        }
-        let itemEvents = watcher.changes(under: inbox, latency: .seconds(1))
+        let itemChanges = services.inbox.changes()
         watching.append(
             Task { [weak self] in
-                for await _ in itemEvents { await self?.reload() }
+                for await _ in itemChanges { await self?.reload() }
             }
         )
-        let requestEvents = watcher.changes(under: requests, latency: .seconds(1))
+        let requestChanges = services.host.requestChanges()
         watching.append(
             Task { [weak self] in
-                for await _ in requestEvents { await self?.takeRequests() }
+                for await _ in requestChanges { await self?.takeRequests() }
             }
         )
     }
@@ -314,12 +306,14 @@ package final class InboxStore {
 
     /// Reads the folder again and tells of what is new.
     package func reload() async {
-        guard let folder else { return }
+        guard let hostInbox else { return }
         await writesEnded()
         reads += 1
         let current = reads
         let changes = localChanges
-        let read = await readingFiles { folder.all().sorted(by: InboxStore.isNewer) }
+        // A host that did not answer changes nothing here.
+        guard let all = await hostInbox.all() else { return }
+        let read = all.sorted(by: InboxStore.isNewer)
         // Re-check after await: a later read is newer, and a change made meanwhile may not be in this one.
         guard current == reads else { return }
         guard changes == localChanges else {
@@ -643,11 +637,11 @@ package final class InboxStore {
 
     /// Changes an item here at once and in its file, under the folder's lock.
     func change(_ id: UUID, _ edit: @escaping @Sendable (inout InboxItem) -> Void) {
-        guard let index = items.firstIndex(where: { $0.id == id }), folder != nil else { return }
+        guard let index = items.firstIndex(where: { $0.id == id }), hostInbox != nil else { return }
         edit(&items[index])
-        afterWrites { folder in
-            do throws(PersistenceError) {
-                try await folder.update(id, edit)
+        afterWrites { inbox in
+            do throws(AutomationStoreError) {
+                try await inbox.update(id, edit)
             } catch {
                 Self.log.error("An Inbox item was not saved: \(String(describing: error), privacy: .private)")
             }
@@ -655,14 +649,14 @@ package final class InboxStore {
     }
 
     /// Runs `write` on the files once the writes before it are done: a change made here, which a read would miss.
-    func afterWrites(_ write: @escaping (InboxFolder) async -> Void) {
-        guard let folder else { return }
+    func afterWrites(_ write: @escaping (HostInbox) async -> Void) {
+        guard let hostInbox else { return }
         localChanges += 1
         writesUnderWay += 1
         let previous = lastWrite
         lastWrite = Task { [weak self] in
             await previous?.value
-            await write(folder)
+            await write(hostInbox)
             self?.writesUnderWay -= 1
         }
     }
@@ -703,14 +697,15 @@ package final class InboxStore {
 
     /// Adds an item here and writes its file.
     func add(_ item: InboxItem) {
-        guard let folder else { return }
-        localChanges += 1
+        guard hostInbox != nil else { return }
         known.insert(item.id)
         items.insert(item, at: items.firstIndex { Self.isNewer(item, than: $0) } ?? items.endIndex)
-        do throws(PersistenceError) {
-            try folder.write(item)
-        } catch {
-            Self.log.error("An Inbox item was not written: \(String(describing: error), privacy: .private)")
+        afterWrites { inbox in
+            do throws(AutomationStoreError) {
+                try await inbox.write(item)
+            } catch {
+                Self.log.error("An Inbox item was not written: \(String(describing: error), privacy: .private)")
+            }
         }
     }
 
@@ -815,13 +810,14 @@ package final class InboxStore {
         // Re-check after await: a second click may have sent it.
         guard pendingAnswers[id] == nil else { return .sent }
         pendingAnswers[id] = label
-        do throws(PersistenceError) {
-            try await services.background.answer(id, label: label)
-            return .sent
+        do throws(AutomationStoreError) {
+            _ = try await services.host.request(.answer(itemID: id, label: label))
         } catch {
             pendingAnswers[id] = nil
             return .blocked(InboxResumeBlock(reason: "Your answer did not reach the agent: \(error)"))
         }
+        await services.background.wakeProgram()
+        return .sent
     }
 
     /// `Continue in terminal`: says what the session starts with, unless the automation changed or an agent has it.
@@ -879,7 +875,10 @@ package final class InboxStore {
 
     /// Checks on the disk, right before anything starts, that the agent of `item` may go on.
     private func resumeCheck(of item: InboxItem, _ services: AutomationServices) async -> ResumeResult {
-        let session = await session(of: item, services.folder)
+        guard let session = await session(of: item, services) else {
+            let reason = "Drakkar couldn't read the state of \(item.automationName)'s run."
+            return .failure(InboxResumeBlock(reason: reason))
+        }
         guard session.id != nil || session.isInUse else {
             return .failure(InboxResumeBlock(reason: "This run left no session to go on with."))
         }
@@ -896,23 +895,20 @@ package final class InboxStore {
         }
     }
 
-    private func session(of item: InboxItem, _ folder: AppSupportFolder) async -> ResumeSession {
+    /// What the host says of the session; `nil` when it did not answer, which lets nothing go on.
+    private func session(of item: InboxItem, _ services: AutomationServices) async -> ResumeSession? {
         let itemID = item.id
         let runID = item.runID
-        let known = item.sessionID
-        return await readingFiles {
-            let runs = AutomationRunStore(folder: folder)
-            let session = known ?? runID.flatMap { runs.find($0)?.sessionID }
-            let hasAnswer = AutomationRequestFolder(folder: folder).pending().contains { request in
-                if case .answer(itemID, _) = request.action { return true }
-                return false
-            }
-            return ResumeSession(
-                id: session,
-                isInUse: runs.holdsSession(run: runID, session: session) && AutomationBackgroundLock.isHeld(folder),
-                hasWaitingAnswer: hasAnswer
-            )
+        var session = item.sessionID
+        if session == nil, let runID { session = await services.host.find(runID)?.sessionID }
+        guard let pending = await services.host.pendingRequests(),
+            let isInUse = await services.host.sessionInUse(run: runID, session: session)
+        else { return nil }
+        let hasAnswer = pending.contains { request in
+            if case .answer(itemID, _) = request.action { return true }
+            return false
         }
+        return ResumeSession(id: session, isInUse: isInUse, hasWaitingAnswer: hasAnswer)
     }
 
     /// `Run again` of a failure: a task starts anew, a run of the automation goes as `Run now` does.
@@ -949,18 +945,18 @@ package final class InboxStore {
         }
         isTakingRequests = true
         defer { isTakingRequests = false }
-        let folder = AutomationRequestFolder(folder: services.folder)
         repeat {
             takeAgain = false
-            let waiting = await readingFiles { folder.pending().filter { !$0.action.isForBackgroundProgram } }
+            let waiting = (await services.host.pendingRequests() ?? []).filter { !$0.action.isForBackgroundProgram }
             for request in waiting {
-                folder.remove(request)
+                // Taken once: a request another look took meanwhile is not done twice.
+                guard await services.host.take(request.id) else { continue }
                 switch request.action {
                 case .startTask(let task):
                     await accept(task)
                 case .showItem(let id):
                     let age = services.now().timeIntervalSince(request.createdAt)
-                    if age <= Self.showRequestLifetime { _ = showFromBanner(id) }
+                    if age <= Self.showRequestLifetime { _ = await showFromBanner(id) }
                 default:
                     break
                 }
@@ -968,15 +964,26 @@ package final class InboxStore {
         } while takeAgain
     }
 
-    /// Answers a banner the program posted: its `notice` is an item, or for `X changed` an automation.
+    /// Answers a banner the program posted: its `notice` is an item, or for `X changed` an automation; one not
+    /// read yet is looked for on the host.
     ///
     /// - Returns: False when `id` names neither.
-    func showFromBanner(_ id: UUID) -> Bool {
+    func showFromBanner(_ id: UUID) async -> Bool {
+        if showKnownFromBanner(id) { return true }
+        guard await hostInbox?.item(id) != nil else { return false }
+        show(id)
+        return true
+    }
+
+    /// Answers a banner the program posted, as ``showFromBanner(_:)`` does, at once for what is read already.
+    ///
+    /// - Returns: False when `id` names nothing read yet.
+    func showKnownFromBanner(_ id: UUID) -> Bool {
         if app?.automations.entry(id: id) != nil {
             app?.automations.show(id, page: .general)
             return true
         }
-        guard item(id) != nil || folder?.item(id) != nil else { return false }
+        guard item(id) != nil else { return false }
         show(id)
         return true
     }

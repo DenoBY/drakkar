@@ -65,7 +65,7 @@ extension InboxStore {
     /// - Returns: Whether it went, or the UI has to ask.
     @discardableResult
     package func delete(_ id: UUID, confirmed: Bool = false) -> InboxDeleteOutcome {
-        guard let item = item(id), let services else { return .deleted }
+        guard let item = item(id), services != nil else { return .deleted }
         let session = sessions?.state(ofItem: id) ?? .noSession
         var running: InboxStartedTask?
         if case .started(let task) = item.kind, task.holdsPlace { running = task }
@@ -94,10 +94,9 @@ extension InboxStore {
         )
         removeHere(id)
         trashedItems[id] = .some(nil)
-        let trash = services.trash
-        afterWrites { [weak self] folder in
-            do throws(PersistenceError) {
-                let trashed = try await folder.trash(id, with: trash)
+        afterWrites { [weak self] inbox in
+            do throws(AutomationStoreError) {
+                let trashed = try await inbox.trash(id)
                 guard let trashed else {
                     self?.trashedItems[id] = nil
                     return
@@ -128,19 +127,19 @@ extension InboxStore {
     /// - Parameter deletion: What the Delete said.
     /// - Throws: `InboxActionError.refused` when the Trash no longer holds the file.
     package func undoDelete(_ deletion: InboxDeletion) async throws(InboxActionError) {
-        guard let folder else { throw .refused(reason: "The Inbox is not here.") }
+        guard let hostInbox else { throw .refused(reason: "The Inbox is not here.") }
         let id = deletion.item
         let gone = InboxActionError.refused(reason: "The Trash no longer holds “\(deletion.title)”.")
         await writesEnded()
         guard case .some(let trashed?) = trashedItems[id] else { throw gone }
         trashedItems[id] = nil
         expectBack(id)
-        do throws(PersistenceError) {
-            try await folder.restore(id, from: trashed)
+        do throws(AutomationStoreError) {
+            try await hostInbox.restore(id, from: trashed)
         } catch {
             throw gone
         }
-        guard let restored = await readingFiles({ folder.item(id) }) else { throw gone }
+        guard let restored = await hostInbox.item(id) else { throw gone }
         // Re-check after await: a read may have listed it already.
         putBack(restored, showingIn: deletion.wasSelected ? deletion.list : nil)
         if let place = deletion.queuePlace, !queue.contains(id), case .started(let task)? = item(id)?.kind,
