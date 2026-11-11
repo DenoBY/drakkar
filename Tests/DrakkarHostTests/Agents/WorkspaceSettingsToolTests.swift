@@ -26,6 +26,14 @@ struct WorkspaceSettingsToolTests {
         try await server.tell(preferences: preferences)
     }
 
+    /// Waits until the engine's list of the project has the workspace `name`, as an agent's next call finds it.
+    ///
+    /// create_workspaces answers once the worktree is added, and the list follows the disk a moment later: a call
+    /// made at once, while a busy machine has not read the list again yet, would not find the workspace by name.
+    private static func listed(_ name: String, on server: ToolServer) async -> Bool {
+        await eventually { await server.call(DrakkarMCPTools.listWorkspaces).text.contains(#""\#(name)""#) }
+    }
+
     @Test("The guide answers at once; the other tools wait until the Mac told the project's settings")
     func guideAndUntold() async throws {
         let server = try await ToolServer(setupFile: Self.setup, ignored: ["*.txt"])
@@ -58,6 +66,7 @@ struct WorkspaceSettingsToolTests {
         try await Self.approve(on: server)
         _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
         #expect(await eventually { await !server.engine.childStarts.started.isEmpty })
+        #expect(await Self.listed("fix-it", on: server))
         let after = await server.call(WorkspaceSettingsMCPTools.workspaceSettings)
         #expect(after.text.contains(WorkspaceSettingsWords.Commands.allowed.text), "\(after.text)")
         #expect(after.text.contains(#""workspace":"fix-it""#), "\(after.text)")
@@ -74,6 +83,7 @@ struct WorkspaceSettingsToolTests {
         _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)
         let started = try #require(await eventuallyRead { await server.engine.childStarts.started.values.first })
         let folder = URL(filePath: started.workspace.folder)
+        #expect(await Self.listed("fix-it", on: server))
         let again = await server.call(WorkspaceSettingsMCPTools.runWorkspaceSetup, #"{"workspace":"fix-it"}"#)
         #expect(!again.isError && again.text.contains(#""exit_status":0"#), "\(again.text)")
         let log = try String(contentsOf: folder.appending(path: "setup-ran.txt"), encoding: .utf8)

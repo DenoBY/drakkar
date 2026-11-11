@@ -217,7 +217,7 @@ struct InProcessHost: HostUnderTest {
 final class RecordingPlatform: HostPlatform {
     let system = HostSystem(os: "linux", arch: "aarch64")
     let processes: any ProcessRunner
-    let watcher: (any FolderWatcher)? = PollingWatcher()
+    let watcher: (any FolderWatcher)? = RecordingPlatform.folderWatcher
     /// Runs setup and teardown without the user's login files.
     let shell = "/bin/sh"
     let terminals: any HostTerminals
@@ -230,6 +230,15 @@ final class RecordingPlatform: HostPlatform {
         self.processes = processes
         self.terminals = terminals
     }
+
+    /// The folder watcher of every such platform. On Linux the host's own, inotify, which tells of a folder made and
+    /// gone again at once, as a workspace's worktree added and removed: a poll misses what is gone by its next look.
+    /// One for all, as on a Linux host: an instance each would run into the user's limit of inotify instances.
+    #if canImport(DrakkarHostLinux)
+        private static let folderWatcher: any FolderWatcher = InotifyWatcher(log: Lines())
+    #else
+        private static let folderWatcher: any FolderWatcher = PollingWatcher()
+    #endif
 
     var log: any HostLog { lines }
 

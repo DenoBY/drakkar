@@ -388,7 +388,7 @@ extension ReviewStore {
         // Told even when reading the merge commit failed: the merge went through.
         project.noteMergedInBacklog(workspace, commit: workspace.mergeCommit)
         var merged = MergedWorkspace()
-        if let carried = went.carried { merged.agentFiles = showMergeCarry(carried, of: workspace) }
+        merged.agentFiles = await countMergeCarry(went.carried, of: workspace)
         merged.stash = went.stash
         // The Delete's notice becomes the merged one: only the last take is shown.
         await holdingNotices {
@@ -437,9 +437,37 @@ extension ReviewStore {
             workspace.agentFilesElsewhere = false
         }
         project.showCarry(carried.carry, of: workspace.path, name: workspace.name, base: carried.base, byUser: byUser)
-        guard !byUser, let shown = project.agentFilesCarry, shown.copy == workspace.path,
+        return byUser ? carried.carry.carried.count : takeShownCarry(of: workspace)
+    }
+
+    /// The synced files a merge carried, counted into its notice rather than shown on their own.
+    ///
+    /// The host carries them right after the merge; a check of the window's, which runs after each refresh, may carry
+    /// them first once it sees the branch in its target, and the host then carries nothing: the checks under way end
+    /// before the count, and the carry one of them made counts the same.
+    ///
+    /// - Parameters:
+    ///   - carried: What the host carried; `nil` when it carried nothing.
+    ///   - workspace: The merged workspace.
+    /// - Returns: How many files went into the target; none when the carry keeps its own notice.
+    private func countMergeCarry(_ carried: CarriedAgentFiles?, of workspace: WorkspaceModel) async -> Int {
+        guard let project else { return 0 }
+        return await project.holdingNotices {
+            await project.agentFileCheckTask?.value
+            if let carried { return showMergeCarry(carried, of: workspace) }
+            return takeShownCarry(of: workspace)
+        }
+    }
+
+    /// Takes the shown carry of the workspace's synced files into the merged notice.
+    ///
+    /// Only a carry into its base without conflicts: one with conflicts keeps its own notice, which names them.
+    ///
+    /// - Returns: How many files it carried; none when no such carry is shown.
+    private func takeShownCarry(of workspace: WorkspaceModel) -> Int {
+        guard let project, let shown = project.agentFilesCarry, shown.copy == workspace.path,
             shown.carry.direction == .toBase, shown.carry.conflicts.isEmpty
-        else { return byUser ? carried.carry.carried.count : 0 }
+        else { return 0 }
         project.takeAgentFilesCarry()
         return shown.carry.carried.count
     }
