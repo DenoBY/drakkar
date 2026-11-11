@@ -17,6 +17,10 @@ struct EngineMergedChildren {
     var laidOut: [String: Date] = [:]
     /// The projects whose children the engine checks soon by itself, by normalized path.
     var pending: [String: URL] = [:]
+    /// The tip at which the backlog last noted each merged child this run, by normalized path: a check that finds it
+    /// merged at the same tip again notes nothing, so a task the user took up again there stays until the host starts
+    /// anew.
+    var notedMerged: [String: String] = [:]
     /// The engine's own pass over `pending`, while one runs.
     var running: Task<Void, Never>?
     /// Lets one check run at a time: a second of the same child waits and finds it gone.
@@ -89,12 +93,30 @@ extension HostEngine {
         // only synced with its parent or renamed.
         guard let merged = found.merged, found.ownWork else { return answer }
         answer.merged.append(MergedChild(worktree: child.workspace, tip: merged.head, commit: merged.mergeCommit))
+        if noteMerged(key, at: merged.head) {
+            await noteMergedInBacklog(
+                project: request.project,
+                workspace: child.workspace,
+                into: merged.destination.target,
+                commit: merged.mergeCommit
+            )
+        }
         // Once the user brought it back from the trash, it stays.
         guard merged.isClean, merged.isOwnBranch, child.idle, entry.marker?.cameBackFromTrash != true else {
             return answer
         }
         await removeMerged(merged)
         return answer
+    }
+
+    /// Remembers that the backlog notes the child at the normalized path `key` merged at `tip`.
+    ///
+    /// - Returns: False when it noted that already.
+    private func noteMerged(_ key: String, at tip: String) -> Bool {
+        guard mergeChecks.notedMerged[key] != tip else { return false }
+        if mergeChecks.notedMerged.count >= EngineMergedChildren.seenAheadLimit { mergeChecks.notedMerged = [:] }
+        mergeChecks.notedMerged[key] = tip
+        return true
     }
 
     /// Removes a merged child that passed every check, as Delete does: everything is read again first, and work, a
@@ -219,6 +241,9 @@ extension HostEngine {
         answer.merged += reads.map {
             MergedChild(worktree: $0.request.workspace, tip: $0.head, commit: $0.mergeCommit, group: child.workspace)
         }
+        if noteMerged(PathKey.normalized(child.workspace), at: reads.map(\.head).joined(separator: " ")) {
+            await noteMergedInBacklog(of: delete.group, commit: first.mergeCommit)
+        }
         guard reads.allSatisfy({ $0.isClean && $0.isOwnBranch }), !cameBack, child.idle else { return answer }
         await removeMergedGroup(delete, request: request, into: first.destination.target)
         return answer
@@ -337,6 +362,54 @@ extension HostEngine {
         return children
     }
 
+    /// The Delete of the workspace of several repositories `group` as the engine tells it with no client.
+    ///
+    /// Told from the engine's own facts: the record, the projects' layouts and preferences and the folder's
+    /// repositories on disk; the branch goes as Settings say by default. With it, the Delete of its folder as one
+    /// workspace, for the name it goes by.
+    func groupDeleteTold(of group: WorkspaceGroup) async -> (group: GroupDeleteTold, folder: DeleteTold) {
+        let rootPreferences = await preferences.entry(for: group.root)
+        let rootKey = PathKey.normalized(group.root)
+        let rootIsRepository = group.members.contains { PathKey.normalized($0.project) == rootKey }
+        let nested = NestedRepositories.firstLevel(in: group.root).sorted {
+            $0.lastPathComponent < $1.lastPathComponent
+        }
+        // The name Rename gave it, as the window shows it.
+        let name = WorkspaceTitle.shown(
+            renamed: rootPreferences.workspaceNames[PathKey.normalized(group.folder)],
+            branch: group.branch,
+            folderName: group.name
+        )
+        var members: [GroupDeleteTold.Member] = []
+        for member in group.members {
+            members.append(
+                GroupDeleteTold.Member(
+                    project: member.project,
+                    layout: await lists.layout(of: member.project),
+                    preferences: await preferences.entry(for: member.project),
+                    toolName: name
+                )
+            )
+        }
+        let told = GroupDeleteTold(
+            name: name,
+            branchChoice: .ifMerged,
+            rootIsRepository: rootIsRepository,
+            rootProjects: (rootIsRepository ? [group.root] : []) + nested,
+            rootPreferences: rootPreferences,
+            members: members
+        )
+        let folder = DeleteTold(
+            name: name,
+            toolName: name,
+            mergedTip: nil,
+            agentFilesBaseName: nil,
+            preferences: rootPreferences,
+            branchChoice: .ifMerged
+        )
+        return (told, folder)
+    }
+
     /// The agents' workspaces of several repositories of the folder `project`, or that `project` is in, told from the
     /// engine's own facts: the records, the projects' layouts and preferences, the folder's repositories on disk and
     /// its agents' places and turns.
@@ -351,45 +424,7 @@ extension HostEngine {
         }
         var children: [MergedChildTold] = []
         for group in records {
-            let rootPreferences = await preferences.entry(for: group.root)
-            let rootKey = PathKey.normalized(group.root)
-            let rootIsRepository = group.members.contains { PathKey.normalized($0.project) == rootKey }
-            let nested = NestedRepositories.firstLevel(in: group.root).sorted {
-                $0.lastPathComponent < $1.lastPathComponent
-            }
-            // The name Rename gave it, as the window shows it.
-            let name = WorkspaceTitle.shown(
-                renamed: rootPreferences.workspaceNames[PathKey.normalized(group.folder)],
-                branch: group.branch,
-                folderName: group.name
-            )
-            var members: [GroupDeleteTold.Member] = []
-            for member in group.members {
-                members.append(
-                    GroupDeleteTold.Member(
-                        project: member.project,
-                        layout: await lists.layout(of: member.project),
-                        preferences: await preferences.entry(for: member.project),
-                        toolName: name
-                    )
-                )
-            }
-            let told = GroupDeleteTold(
-                name: name,
-                branchChoice: .ifMerged,
-                rootIsRepository: rootIsRepository,
-                rootProjects: (rootIsRepository ? [group.root] : []) + nested,
-                rootPreferences: rootPreferences,
-                members: members
-            )
-            let deleteTold = DeleteTold(
-                name: name,
-                toolName: name,
-                mergedTip: nil,
-                agentFilesBaseName: nil,
-                preferences: rootPreferences,
-                branchChoice: .ifMerged
-            )
+            let (told, deleteTold) = await groupDeleteTold(of: group)
             children.append(
                 MergedChildTold(
                     workspace: group.folder,

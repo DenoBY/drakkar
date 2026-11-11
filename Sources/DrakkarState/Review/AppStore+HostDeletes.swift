@@ -210,7 +210,7 @@ extension AppStore {
             )
             retire(keys, batch: retiring.batch, in: project, mergedInto: own?.mergedInto)
         }
-        await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, kept: kept))
+        await hostDeletes(of: project).retired(DeleteRetiredParams(id: retiring.id, kept: kept))
     }
 
     /// Answers the host before the folders of the window's own Delete of a workspace of several repositories go: retires
@@ -223,13 +223,14 @@ extension AppStore {
         in project: ProjectStore,
         review: ReviewStore
     ) async {
+        let stores = machineStores(of: project)
         var kept: String?
         let own = review.deletingInHost[id]
         if let own, own.copy {
             // A subagent's copy: its row is current while it stands for the copy; the record stays, so an Add goes on.
             if !project.isGroupCopy(own.workspace) {
                 kept = ReviewStore.changedMeanwhile
-            } else if retiring.folders.contains(where: { folder in allStores.contains { $0.runsCommand(at: folder) } })
+            } else if retiring.folders.contains(where: { folder in stores.all.contains { $0.runsCommand(at: folder) } })
             {
                 kept = ReviewStore.copySetupRuns
             }
@@ -238,10 +239,10 @@ extension AppStore {
         } else if retiring.group.map(project.isAddingProject(to:)) == true {
             // The Add would keep the record of a workspace gone.
             kept = "A project is being added to it. Try again once that is done."
-        } else if retiring.folders.contains(where: { folder in allStores.contains { $0.runsCommand(at: folder) } }) {
+        } else if retiring.folders.contains(where: { folder in stores.all.contains { $0.runsCommand(at: folder) } }) {
             kept = "Its setup is running. Try again once it ends."
         } else if own?.byUser == false,
-            projects.contains(where: { ReviewStore.hasWorkingAgent(in: $0.tabs, at: keys) })
+            stores.tabbed.contains(where: { ReviewStore.hasWorkingAgent(in: $0.tabs, at: keys) })
         {
             // No dialog agreed to stop one: read right before the tabs retire.
             kept = "An agent in it is working."
@@ -252,22 +253,30 @@ extension AppStore {
             let marked = keys.subtracting(project.removingWorktrees)
             project.removingWorktrees.formUnion(marked)
             var retired = DeletingInHost.Retired(batch: retiring.batch, folders: retiring.folders, marked: marked)
-            for store in allStores where store !== project {
+            for store in stores.all where store !== project {
                 let added = keys.subtracting(store.removingWorktrees)
                 store.removingWorktrees.formUnion(added)
                 retired.elsewhere.append((store, added))
             }
             review.deletingInHost[id]?.retired = retired
-            retireGroup(keys, batch: retiring.batch)
+            retireGroup(keys, batch: retiring.batch, in: stores.tabbed)
         }
-        await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, kept: kept))
+        await hostDeletes(of: project).retired(DeleteRetiredParams(id: retiring.id, kept: kept))
     }
 
     /// Retires the tabs of the folders of a workspace of several repositories at the normalized paths `keys` in every
     /// project before they go, under the trash batch `batch`: its agent runs in the folder and writes into every
     /// project; Review forgets the copies there once the folder is gone.
-    func retireGroup(_ keys: Set<String>, batch: UUID) {
-        for store in projects { store.retireTabs(at: keys, mergedInto: nil, batch: batch) }
+    func retireGroup(_ keys: Set<String>, batch: UUID, in stores: [ProjectStore]? = nil) {
+        for store in stores ?? projects { store.retireTabs(at: keys, mergedInto: nil, batch: batch) }
+    }
+
+    /// The stores of the machine `project` is on, which a Delete there touches: every store that reads its projects,
+    /// and those whose tabs show its panes; this Mac's, or the places of one server.
+    private func machineStores(of project: ProjectStore) -> (all: [ProjectStore], tabbed: [ProjectStore]) {
+        guard let host = project.services.server?.id else { return (allStores, projects) }
+        let places = placeStores.filter { $0.services.server?.id == host }
+        return (places, places)
     }
 
     /// Why the window keeps the workspace of its own Delete `own` when the host asks before its folders go, `nil` when
@@ -414,14 +423,19 @@ extension AppStore {
     /// - Returns: False when the end is not of the window's own Delete.
     private func takeOwn(_ ended: DeleteEnded) async -> Bool {
         guard let id = ended.delete, let review = review(thatAsked: id) else { return false }
+        await take(ended, id: id, askedBy: review)
+        return true
+    }
+
+    /// Takes the end of the Delete `id` that `review` asked to run now.
+    private func take(_ ended: DeleteEnded, id: UUID, askedBy review: ReviewStore) async {
         if review.deletingInHost[id] != nil {
             review.deletingInHost[id]?.ended = ended
-            return true
+            return
         }
         // Its answer came, or was lost: nothing of it is told any more.
         review.askedInHost.remove(id)
         if let late = review.unknownInHost.removeValue(forKey: id) { await review.takeLate(ended, of: late) }
-        return true
     }
 
     /// Forgets the deferred Delete `ended` ends, and the marks of its folders being removed.
@@ -503,5 +517,34 @@ extension AppStore {
             await restoreRetiredTabs(batch: batch, in: ended.folders)
             if review.target != nil { review.reload() }
         }
+    }
+}
+
+// The server of a place runs the Delete its Review asked for as this Mac's host runs the window's own: it asks before
+// the folders go, then tells every client how it ended, which ``ProjectStore/followPlaceList()`` hands over here.
+extension AppStore {
+    /// Answers the server of the place `store` before the folders of a Delete its Review asked to run now go, as
+    /// ``answer(_:)`` answers this Mac's host for the window's own.
+    ///
+    /// - Returns: False when the place's Review did not ask for that Delete.
+    func answerPlace(_ retiring: DeleteRetiring, of store: ProjectStore) async -> Bool {
+        guard retiring.mergedInto == nil, let id = retiring.delete, let review = store.review,
+            review.askedInHost.contains(id)
+        else { return false }
+        // One that is over keeps the workspace: its answer went or failed, and nothing stands for its tabs any more.
+        guard review.deletingInHost[id] != nil else {
+            await hostDeletes(of: store).retired(DeleteRetiredParams(id: retiring.id, kept: Self.deleteOver))
+            return true
+        }
+        await answerOwn(retiring, id: id, in: store, review: review)
+        return true
+    }
+
+    /// Takes the end of a Delete the server of the place `store` ran that the place's Review asked to run now: one
+    /// whose answer was lost shows how it went in place of the notice that it may be deleted.
+    func takePlace(_ ended: DeleteEnded, of store: ProjectStore) async {
+        guard ended.mergedInto == nil, let id = ended.delete, let review = store.review, review.askedInHost.contains(id)
+        else { return }
+        await take(ended, id: id, askedBy: review)
     }
 }

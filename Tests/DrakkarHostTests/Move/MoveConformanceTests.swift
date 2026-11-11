@@ -53,6 +53,12 @@ extension HostSuites.HostConformanceTests {
             #expect(transcript.deletingLastPathComponent().lastPathComponent == folder.lastPathComponent)
             let text = try await second.disk.text(of: transcript)
             #expect(text == MoveWorkspace.transcript(cwd: moving.workspace.path(percentEncoded: false)))
+            if second.keepsSessionsByID {
+                // Sessions and resume-latest of the workspace find it there, running where the workspace is now.
+                let listed = await HostSessionStore(client: second.client).sessions(in: [arrived])
+                #expect(listed.map(\.id) == [MoveWorkspace.session])
+                #expect(listed.first?.cwd.path(percentEncoded: false) == arrived.path(percentEncoded: false))
+            }
             #expect(
                 try await !first.disk.exists(
                     first.sessionsFolder(of: moving.workspace, id: moving.id).appending(

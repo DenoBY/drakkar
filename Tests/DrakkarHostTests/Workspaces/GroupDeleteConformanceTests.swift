@@ -255,6 +255,15 @@ extension HostSuites.HostConformanceTests {
                 #","prompt":"Go""#,
                 to: host
             )
+            // A task the agent works on there is done once its branch went in, before the workspace goes.
+            for call in [
+                #"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"backlog_add","arguments":{"title":"Ship"}}}"#,
+                #"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"backlog_update","#
+                    + #""arguments":{"number":1,"status":"in_progress"}}}"#,
+            ] {
+                let answer = try await postMCP(call, agent: "own", to: host)
+                #expect(!answer.contains(#""isError":true"#), "\(answer)")
+            }
             // Every project's branch gets a commit of its own, merged into main.
             let identity = ["-c", "user.name=t", "-c", "user.email=t@t"]
             for member in group.members {
@@ -277,6 +286,46 @@ extension HostSuites.HostConformanceTests {
                 to: host
             )
             #expect(await eventually { (try? await host.disk.size(of: readme)) == .some(nil) })
+            let again = self.client(of: host)
+            try await again.connect(over: try await host.connect())
+            let records = HostWorkspaceGroups(client: again)
+            #expect(await eventually { await records.load()?.contains { $0.id == group.id } == false })
+            let backlog = HostBacklogStorage(client: again)
+            let task = await backlog.load(project: PathKey.normalized(group.root))?.task(1)
+            #expect(task?.status == .done, "\(String(describing: task))")
+            await again.disconnect()
+            withExtendedLifetime(fixture) {}
+        }
+    }
+
+    @Test(arguments: HostKind.allCases)
+    func aServersAgentDeletesAWorkspaceOfSeveralRepositoriesWithNoClient(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            let client = client(of: host)
+            let made = try await groupToDelete(on: host, with: client, createdBy: .agent)
+            let (group, fixture) = (made.group, made.fixture)
+            let root = group.root.path(percentEncoded: false)
+            _ = try await client.call(
+                .agentPlace,
+                AgentPlacement(agentID: "main", workspace: AgentWorkspace(project: root, folder: root))
+            )
+            await client.disconnect()
+            let call = { (arguments: String) in
+                try await self.postMCP(
+                    #"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"delete_workspace","#
+                        + #""arguments":\#(arguments)}}"#,
+                    agent: "main",
+                    to: host
+                )
+            }
+            let name = made.request.told.name
+            let deleted = try await call(#"{"workspace":"\#(name)"}"#)
+            #expect(!deleted.contains(#""isError":true"#), "\(deleted)")
+            #expect(
+                deleted.contains("Deleted \(name) with its branch in each of its projects, api and web;"),
+                "\(deleted)"
+            )
+            #expect(try await host.disk.size(of: group.folder.appending(path: "api/README.md")) == nil)
             let again = self.client(of: host)
             try await again.connect(over: try await host.connect())
             let records = HostWorkspaceGroups(client: again)

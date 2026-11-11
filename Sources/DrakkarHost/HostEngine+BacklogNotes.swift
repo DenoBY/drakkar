@@ -8,8 +8,8 @@ import DrakkarProtocol
 #endif
 
 // What a project's backlog notes of the workspaces the engine merges and deletes, noted by the engine itself: a machine
-// whose Merge or Delete runs with no client, as an agent's own at the end of its turn or a merged child's, keeps its
-// backlog as the window would. A client that shows the Merge or Delete notes the same in its copy, which then changes
+// whose Merge or Delete runs with no client, as an agent's own at the end of its turn or a merged child's, and whose
+// check finds an agent's child merged, keeps its backlog as the window would. A client that shows the Merge or Delete notes the same in its copy, which then changes
 // nothing.
 extension HostEngine {
     /// The kind of the `backlog` event of a note of what happened to a workspace.
@@ -40,8 +40,15 @@ extension HostEngine {
     /// Notes in the backlog of the project of `request` that its workspace's branch went into `target` at `commit`:
     /// into a parent workspace its tasks go on there, into the main checkout they are done.
     func noteMergedInBacklog(of request: MergeRequest, into target: MergeTarget, commit: String?) async {
-        let project = PathKey.normalized(request.project)
-        let workspace = PathKey.normalized(request.workspace)
+        await noteMergedInBacklog(project: request.project, workspace: request.workspace, into: target, commit: commit)
+    }
+
+    /// Notes in the backlog of `project` that the branch of its workspace at `workspace` went into `target` at
+    /// `commit`, as a Merge or an agent's own merge of its child did: into a parent workspace its tasks go on there, into
+    /// the main checkout they are done.
+    func noteMergedInBacklog(project: URL, workspace: URL, into target: MergeTarget, commit: String?) async {
+        let project = PathKey.normalized(project)
+        let workspace = PathKey.normalized(workspace)
         let event: BacklogEvent =
             target.isParent
             ? .mergedIntoParent(

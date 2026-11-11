@@ -273,6 +273,7 @@ package actor HostEngine {
             follower: platform.follower,
             log: platform.log,
             index: storage.folder.map { SessionIndexFile.inside($0, build: identity.build) },
+            byWorkspaceID: claudeSetup != nil,
             isRunning: { ClaudeSessions.isRunning($0, processStart: platform.processStart(of:)) }
         )
         liveSessionUpdates = liveSessions ?? { sessions.liveSessionUpdates() }
