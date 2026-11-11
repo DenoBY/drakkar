@@ -121,11 +121,16 @@ struct InstallFixture: Sendable {
         if let homeBytes { arguments += ["--tmpfs", "/home/drakkar:rw,exec,size=\(homeBytes)"] }
         arguments += ["-e", "AUTHORIZED_KEY=\(publicKey)", "-e", "LIFETIME=\(DockerSSHServer.lifetime)", Self.image]
         let container = try await DockerSSHServer.run(docker, arguments).trimmingCharacters(in: .whitespacesAndNewlines)
-        let published = try await DockerSSHServer.run(docker, ["port", container, "22/tcp"])
-        guard
-            let port = published.split(separator: "\n").first?.split(separator: ":").last
-                .flatMap({ Int($0.trimmingCharacters(in: .whitespaces)) })
-        else {
+        // Docker may list the port a moment after `run -d` returned: an empty list is not yet an answer.
+        var published = ""
+        var port: Int?
+        let listed = await eventually(looks: 100, every: .milliseconds(100)) {
+            published = (try? await DockerSSHServer.run(docker, ["port", container, "22/tcp"])) ?? ""
+            port = published.split(separator: "\n").first?.split(separator: ":").last
+                .flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+            return port != nil
+        }
+        guard listed, let port else {
             _ = try? await DockerSSHServer.run(docker, ["rm", "-f", container])
             throw FixtureError(description: "No ssh port of \(container): \(published)")
         }
