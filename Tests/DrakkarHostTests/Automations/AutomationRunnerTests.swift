@@ -291,7 +291,7 @@ struct HostAutomationRunnerTests {
         await runner.waitForRuns()
         let run = try #require(await automations.runs(of: automation.id).first)
         #expect(run.status == .done)
-        #expect(await automations.running().isEmpty)
+        #expect(await automations.running() == [])
         #expect(await automations.result(of: run) == "All done")
 
         let item = try #require(await inbox.all()?.first)
@@ -404,6 +404,11 @@ struct HostAutomationRunnerTests {
         elsewhere.slug = "elsewhere"
         await #expect(throws: AutomationStoreError.self) { try await automations.restore(elsewhere) }
 
+        // A restore that fails leaves the Undo standing.
+        let taken = fixture.places.automation(entry.slug)
+        try FileManager.default.createDirectory(at: taken, withIntermediateDirectories: true)
+        await #expect(throws: AutomationStoreError.self) { try await automations.restore(deletion) }
+        try FileManager.default.removeItem(at: taken)
         try await automations.restore(deletion)
         #expect(await automations.list().map(\.slug) == [entry.slug])
         try await inbox.restore(item.id, from: trashed)
@@ -431,7 +436,10 @@ struct HostAutomationRunnerTests {
         #expect(Set(await automations.pendingRequests()?.map(\.id) ?? []) == [answer.id, show.id])
         // The scheduler's are its own to take.
         #expect(await automations.take(answer.id) == false)
-        #expect(await automations.take(show.id))
+        // Of two takes at once, one gets the request.
+        async let first = automations.take(show.id)
+        async let second = automations.take(show.id)
+        #expect([await first, await second].filter { $0 } == [true])
         #expect(await automations.take(show.id) == false)
         #expect(await automations.pendingRequests()?.map(\.id) == [answer.id])
         var told = 0
@@ -454,7 +462,7 @@ struct HostAutomationRunnerTests {
         runs.appendOutput(Data("first ".utf8), of: run)
         #expect(await automations.find(run.id) == run)
         #expect(await automations.find(UUID()) == nil)
-        #expect(await automations.sessionInUse(run: run.id, session: "session"))
+        #expect(await automations.sessionInUse(run: run.id, session: "session") == true)
         alive.withLock { $0 = false }
         #expect(await automations.sessionInUse(run: run.id, session: "session") == false)
 
@@ -465,5 +473,11 @@ struct HostAutomationRunnerTests {
             if printed.count >= 12 { break }
         }
         #expect(printed == Data("first second".utf8))
+
+        // A host that does not answer says nothing, rather than "not in use" or "nothing runs".
+        await client.disconnect()
+        #expect(await automations.sessionInUse(run: run.id, session: "session") == nil)
+        #expect(await automations.running() == nil)
+        #expect(await automations.pendingRequests() == nil)
     }
 }

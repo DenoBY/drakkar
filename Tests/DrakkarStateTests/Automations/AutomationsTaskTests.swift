@@ -405,6 +405,15 @@ struct AutomationsTaskTests {
         await fixture.inbox.takeRequests()
         #expect(fixture.inbox.itemToShow == item.id)
         #expect(fixture.requests.pending().isEmpty)
+
+        // An item the window has not read yet is looked for on the host; an id of nothing falls to the history.
+        fixture.inbox.showHandled()
+        let unread = try fixture.item(.digest, title: "Unread")
+        #expect(await fixture.inbox.showFromBanner(unread.id))
+        #expect(fixture.inbox.itemToShow == unread.id)
+        fixture.inbox.showHandled()
+        #expect(await fixture.inbox.showFromBanner(UUID()) == false)
+        #expect(fixture.inbox.itemToShow == nil)
     }
 
     @Test("A task deleted while its setup waits for Allow: no answer starts its setup or agent, and its place frees")

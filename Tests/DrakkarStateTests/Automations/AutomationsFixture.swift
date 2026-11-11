@@ -279,7 +279,7 @@ struct AutomationsFixture {
             try FileManager.default.moveItem(at: url, to: target)
             return target
         }
-        // This Mac's host serves the folder, watching nothing: a test reads again by hand, as before.
+        // This Mac's host serves the folder, watching nothing: a test reads again by hand.
         let host = LocalHost.inProcess(
             watchesFolders: false,
             automations: .serving(support, trash: trashing)

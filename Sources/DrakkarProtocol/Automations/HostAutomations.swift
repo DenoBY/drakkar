@@ -90,9 +90,9 @@ package struct HostAutomations: AutomationStore {
         (try? await call(.runs(id: id), as: [AutomationRun].self)) ?? []
     }
 
-    /// The runs going on; none when the host did not answer.
-    package func running() async -> [AutomationRun] {
-        (try? await call(.running, as: [AutomationRun].self)) ?? []
+    /// The runs going on; `nil` when the host did not answer.
+    package func running() async -> [AutomationRun]? {
+        try? await call(.running, as: [AutomationRun].self)
     }
 
     /// What a run printed; nothing when the host did not answer.
@@ -166,9 +166,9 @@ package struct HostAutomations: AutomationStore {
         (try? await call(.take(request: request), as: Bool.self)) ?? false
     }
 
-    /// Whether a run under way holds the session; false when the host did not answer.
-    package func sessionInUse(run: UUID?, session: String?) async -> Bool {
-        (try? await call(.sessionInUse(run: run, session: session), as: Bool.self)) ?? false
+    /// Whether a run under way holds the session; `nil` when the host did not answer.
+    package func sessionInUse(run: UUID?, session: String?) async -> Bool? {
+        try? await call(.sessionInUse(run: run, session: session), as: Bool.self)
     }
 
     /// A change of the requests, told by the host.

@@ -150,7 +150,7 @@ struct InboxStoreTests {
         // The run ended and its answer has not gone yet: a terminal would still be a second agent of the session.
         #expect(await reason(fixture.inbox.continueInTerminal(question.id))?.contains("on its way") == true)
 
-        answerRequests(fixture).forEach(fixture.requests.remove)
+        answerRequests(fixture).forEach { fixture.requests.remove($0) }
         guard case .ready(let session) = await fixture.inbox.continueInTerminal(question.id) else {
             Issue.record("Continue in terminal stays refused after the run")
             return

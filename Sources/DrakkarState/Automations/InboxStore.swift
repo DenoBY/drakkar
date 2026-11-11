@@ -875,7 +875,10 @@ package final class InboxStore {
 
     /// Checks on the disk, right before anything starts, that the agent of `item` may go on.
     private func resumeCheck(of item: InboxItem, _ services: AutomationServices) async -> ResumeResult {
-        let session = await session(of: item, services)
+        guard let session = await session(of: item, services) else {
+            let reason = "Drakkar couldn't read the state of \(item.automationName)'s run."
+            return .failure(InboxResumeBlock(reason: reason))
+        }
         guard session.id != nil || session.isInUse else {
             return .failure(InboxResumeBlock(reason: "This run left no session to go on with."))
         }
@@ -892,20 +895,20 @@ package final class InboxStore {
         }
     }
 
-    private func session(of item: InboxItem, _ services: AutomationServices) async -> ResumeSession {
+    /// What the host says of the session; `nil` when it did not answer, which lets nothing go on.
+    private func session(of item: InboxItem, _ services: AutomationServices) async -> ResumeSession? {
         let itemID = item.id
         let runID = item.runID
         var session = item.sessionID
         if session == nil, let runID { session = await services.host.find(runID)?.sessionID }
-        let hasAnswer = (await services.host.pendingRequests() ?? []).contains { request in
+        guard let pending = await services.host.pendingRequests(),
+            let isInUse = await services.host.sessionInUse(run: runID, session: session)
+        else { return nil }
+        let hasAnswer = pending.contains { request in
             if case .answer(itemID, _) = request.action { return true }
             return false
         }
-        return ResumeSession(
-            id: session,
-            isInUse: await services.host.sessionInUse(run: runID, session: session),
-            hasWaitingAnswer: hasAnswer
-        )
+        return ResumeSession(id: session, isInUse: isInUse, hasWaitingAnswer: hasAnswer)
     }
 
     /// `Run again` of a failure: a task starts anew, a run of the automation goes as `Run now` does.

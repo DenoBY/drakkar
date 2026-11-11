@@ -72,10 +72,17 @@ struct AutomationService: CallService {
             trashed.keep(deletion.trashed, as: "automations/\(slug)")
             return .value(deletion)
         case .restore(let deletion):
-            guard trashed.take(deletion.trashed, as: "automations/\(deletion.slug)") else {
+            let key = "automations/\(deletion.slug)"
+            guard trashed.take(deletion.trashed, as: key) else {
                 throw .refused(reason: "The Trash no longer holds \(deletion.name).")
             }
-            try await store.restore(deletion)
+            do throws(AutomationStoreError) {
+                try await store.restore(deletion)
+            } catch {
+                // Still in the trash: a later Undo may bring it back.
+                trashed.keep(deletion.trashed, as: key)
+                throw error
+            }
         case .runs(let id): return .streamed(runs.runs(of: id))
         case .running: return .value(runs.running())
         case .find(let run): return .value(runs.find(run))
@@ -93,8 +100,8 @@ struct AutomationService: CallService {
             // Only the window's: the scheduler takes its own.
             guard let request = requests.pending().first(where: { $0.id == id && !$0.action.isForBackgroundProgram })
             else { return .value(false) }
-            requests.remove(request)
-            return .value(true)
+            // Only one of two takes at once removes the file: the other is told it was gone.
+            return .value(requests.remove(request))
         case .sessionInUse(let run, let session):
             return .value(runs.holdsSession(run: run, session: session) && parts.schedulerIsAlive())
         }
@@ -181,10 +188,17 @@ struct InboxService: CallService {
             case .restore(let id, let path):
                 // The path is the client's word: only one this host gave for the item comes back.
                 let file = URL(filePath: path)
-                guard trashed.take(file, as: "inbox/\(id.uuidString)") else {
+                let key = "inbox/\(id.uuidString)"
+                guard trashed.take(file, as: key) else {
                     throw AutomationStoreError.refused(reason: "The Trash no longer holds the item.")
                 }
-                try await inbox.restore(id, from: file)
+                do throws(AutomationStoreError) {
+                    try await inbox.restore(id, from: file)
+                } catch {
+                    // Still in the trash: a later Undo may bring it back.
+                    trashed.keep(file, as: key)
+                    throw error
+                }
             }
         } catch {
             throw HostError.automation(error)

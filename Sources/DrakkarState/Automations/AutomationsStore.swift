@@ -351,7 +351,9 @@ package final class AutomationsStore {
         guard let services else { return }
         runReads += 1
         let current = runReads
-        let read = await services.host.running().sorted { $0.startedAt > $1.startedAt }
+        // A host that did not answer leaves the runs as they were.
+        guard let underWay = await services.host.running() else { return }
+        let read = underWay.sorted { $0.startedAt > $1.startedAt }
         guard current == runReads else { return }
         if read != running { running = read }
         runsRevision += 1

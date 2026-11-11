@@ -260,6 +260,7 @@ package struct AutomationBackgroundControl: Sendable {
         await agent.sync(state)
     }
 
+    /// Starts the subcommand with nothing tying it to the app: runs under way finish after the app quits.
     package func startProgram() async {
         // `sh` leaves it running and exits. The program comes as `$0`, never as part of the script's text.
         let script = #""$0" "$@" </dev/null >/dev/null 2>&1 &"#

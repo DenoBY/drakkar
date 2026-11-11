@@ -67,8 +67,11 @@ struct AutomationRequestFolder: Sendable {
     }
 
     /// Removes a request that was taken.
-    func remove(_ request: AutomationRequest) {
-        unlink(file(of: request.id).path(percentEncoded: false))
+    ///
+    /// - Returns: False when it was gone: another look took it first.
+    @discardableResult
+    func remove(_ request: AutomationRequest) -> Bool {
+        unlink(file(of: request.id).path(percentEncoded: false)) == 0
     }
 
     private func read(name: String) -> AutomationRequest? {

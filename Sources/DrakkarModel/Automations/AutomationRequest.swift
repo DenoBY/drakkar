@@ -159,7 +159,7 @@ package struct AutomationTaskChecker: Sendable {
         guard let name = request.project else {
             return .refused(reason: "\(automation.name) has no project, and the task names none.")
         }
-        let named = projects.filter { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+        let named = projects.filter { $0.name.equalsIgnoringCase(name) }
         guard named.count == 1 else {
             return .refused(
                 reason: named.isEmpty
