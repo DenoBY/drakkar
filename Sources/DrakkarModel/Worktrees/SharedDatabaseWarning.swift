@@ -33,8 +33,21 @@ package enum SharedDatabaseWarning {
     ///   - dismissed: The user chose "Don't show again" for the project.
     /// - Returns: True when a new workspace would share main's database.
     package static func applies(hasSetup: Bool, copy: [String], envFiles: [String: String], dismissed: Bool) -> Bool {
+        applies(hasSetup: hasSetup, copy: copy, databaseEnvFiles: databaseEnvFiles(envFiles), dismissed: dismissed)
+    }
+
+    /// True when the warning applies, from the names of the `.env` files that name a database
+    /// (``databaseEnvFiles(_:)``), as a project's machine tells them.
+    package static func applies(hasSetup: Bool, copy: [String], databaseEnvFiles: Set<String>, dismissed: Bool) -> Bool
+    {
         guard !hasSetup, !dismissed else { return false }
-        return envFiles.contains { name, text in isEnvFile(name) && copies(name, by: copy) && namesDatabase(text) }
+        return databaseEnvFiles.contains { name in isEnvFile(name) && copies(name, by: copy) }
+    }
+
+    /// The names of the `.env` files an app loads among `envFiles`, texts by name, that give a database key a value:
+    /// what the warning needs of them, not their secrets.
+    package static func databaseEnvFiles(_ envFiles: [String: String]) -> Set<String> {
+        Set(envFiles.compactMap { name, text in isEnvFile(name) && namesDatabase(text) ? name : nil })
     }
 
     /// True for the `.env` files an app loads: `.env` and `.env.<name>`, but not a template such as `.env.example`.

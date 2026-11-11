@@ -184,7 +184,12 @@ struct UserInput {
             throw ScenarioCheckFailure(expected: "the view in a window", actual: "a view without one")
         }
         try UIProbe.revealWhole(view, UIProbe.name(of: view))
-        let location = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+        rightClick(at: view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil), in: window)
+    }
+
+    /// Right-clicks `location` of `window`, in window coordinates, as ``rightClick(_:)`` does a view: for a row of a
+    /// tree, which is no view of its own (``UIProbe/spot(of:)``).
+    func rightClick(at location: NSPoint, in window: NSWindow) {
         for type in [NSEvent.EventType.rightMouseDown, .rightMouseUp] {
             guard
                 let event = NSEvent.mouseEvent(

@@ -118,7 +118,7 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
                 else { return nil }
                 return WorkspaceSettingsFiles.CopyListFile(file: file, text: data.lossyUTF8)
             }.first
-        files.envFiles = envFiles(in: project)
+        files.databaseEnvFiles = SharedDatabaseWarning.databaseEnvFiles(envFiles(in: project))
         return files
     }
 

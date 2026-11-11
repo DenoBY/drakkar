@@ -12,7 +12,7 @@ extension ProjectStore {
         return SharedDatabaseWarning.applies(
             hasSetup: settings.setup != nil,
             copy: settings.copy,
-            envFiles: workspaceSettingsFiles.envFiles,
+            databaseEnvFiles: workspaceSettingsFiles.databaseEnvFiles,
             dismissed: preferences.hideSharedDatabaseWarning
         )
     }

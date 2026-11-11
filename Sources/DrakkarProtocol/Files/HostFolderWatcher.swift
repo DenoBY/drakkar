@@ -46,7 +46,6 @@ package struct HostFolderWatcher: FolderWatcher {
                     }
                     // What changed before the watch opened, the first time too, or while it was gone, is not told.
                     continuation.yield([FileEvent(path: root.path(percentEncoded: false), flags: .mustRescan)])
-                    delay = Self.firstRetryDelay
                     switch await Self.read(opened.stream, into: continuation) {
                     case .ended(told: true):
                         // The host ended the watch: the folder can no longer be followed.
@@ -54,10 +53,10 @@ package struct HostFolderWatcher: FolderWatcher {
                         return
                     case .ended(told: false):
                         // Ended before it told anything, as when the host's last watch was taken between its check
-                        // and the start: opened again after the pause, as a refusal is.
+                        // and the start: opened again after a pause that grows, as after a refusal.
                         break
                     case .dropped:
-                        break
+                        delay = Self.firstRetryDelay
                     }
                 } catch {
                     // Not connected yet, or the host refused: try again after the pause.
