@@ -5,6 +5,9 @@ import Testing
 
 @testable import DrakkarHost
 
+/// Stops a test whose issue is recorded already.
+private struct NotThere: Error {}
+
 /// A watcher of folders whose events the test sends by hand.
 private final class FakeFolderWatcher: FolderWatcher {
     private let streams = Mutex<[AsyncStream<[FileEvent]>.Continuation]>([])
@@ -117,7 +120,7 @@ private struct Fixture {
     func request(_ slug: String) async throws -> AutomationAllowRequest {
         guard case .waitsForAllow(let request) = try await entry(slug).status else {
             Issue.record("\(slug) does not wait for Allow")
-            throw POSIXError(.ENOTSUP)
+            throw NotThere()
         }
         return request
     }
@@ -125,7 +128,7 @@ private struct Fixture {
     func reason(_ slug: String) async throws -> String {
         guard case .broken(let reason) = try await entry(slug).status else {
             Issue.record("\(slug) is not broken")
-            throw POSIXError(.ENOTSUP)
+            throw NotThere()
         }
         return reason
     }
