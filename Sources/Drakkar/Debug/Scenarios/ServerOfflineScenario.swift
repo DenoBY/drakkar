@@ -127,6 +127,14 @@ enum ServerOfflineScenario {
             let editor = try s.ui.editorText(in: window)
             try s.check(editor.string.contains(changed), "\(file) in the editor", got: editor.string)
             try s.check(editor.isEditable, "the editor taking edits", got: "read-only")
+            // A server's file tab names its copy and machine, as the edit is saved there.
+            let label = "\(workspace.name) · \(server.name) · "
+            let tips = s.ui.views(in: window).compactMap(\.toolTip).filter { $0.hasSuffix(file) }
+            try s.check(
+                tips.contains { $0.hasPrefix(label) },
+                "the tab saying \(label)…",
+                got: tips.joined(separator: " | ")
+            )
         }
         try await s.step("Press ⌘4 (Review)", within: .seconds(30)) {
             try s.user.press("4", .command, in: window)
@@ -154,6 +162,12 @@ enum ServerOfflineScenario {
             )
             let diff = try s.ui.diffView(in: window)
             try s.check(diff.rows.contains { $0.line?.text == changed }, "the last known diff", got: "gone")
+            // No ↶ on a block, and Rollback this change greyed with why.
+            try s.check(
+                diff.rollbackRefusal?.hasPrefix("\(server.name) is offline since") == true,
+                "the blocks' rollback off, saying \(server.name) is offline",
+                got: diff.rollbackRefusal ?? "on"
+            )
         }
         await s.shot("review-offline", of: window)
 
@@ -240,6 +254,16 @@ enum ServerOfflineScenario {
             try ScenarioCheckFailure.requireEqual(reason, "Can't open: \(server.name) is offline", "why")
         }
         await s.shot("files-offline", of: window)
+        try await s.step("Right-click \(file) in the tree") {
+            try s.user.rightClick(try s.ui.treeRow(startingWith: file, in: window))
+        } expect: {
+            try offlineRollback(in: window, server: server.name, s: s)
+        }
+        try await s.step("Press Esc") {
+            s.user.pressInFocus("\u{1b}", [], in: window)
+        } expect: {
+            try s.check(menuLabels(in: window, s: s).isEmpty, "the menu closed", got: "still open")
+        }
 
         try await s.prepare("\(server.name) lets the app's key in again") {
             try await server.comeBack()
@@ -281,6 +305,19 @@ enum ServerOfflineScenario {
     private static func menuLabels(in window: NSWindow, s: ScenarioContext) -> [String] {
         s.ui.views(in: window).compactMap { $0 as? PopupMenu }.flatMap { UIProbe.subtree($0) }
             .filter { $0.accessibilityRole() == .menuItem }.compactMap { $0.accessibilityLabel() }
+    }
+
+    /// Checks the open menu's Rollback… is off, saying since when `server` does not answer.
+    private static func offlineRollback(in window: NSWindow, server: String, s: ScenarioContext) throws {
+        let rows = s.ui.views(in: window).compactMap { $0 as? PopupMenu }.flatMap { UIProbe.subtree($0) }
+            .filter { $0.accessibilityRole() == .menuItem }
+        let rollback = try s.found(rows.first { $0.accessibilityLabel() == "Rollback…" }, "Rollback… in the menu")
+        try s.check(!rollback.isAccessibilityEnabled(), "Rollback… off", got: "on")
+        try s.check(
+            rollback.toolTip?.hasPrefix("\(server) is offline since") == true,
+            "Rollback… saying \(server) is offline",
+            got: rollback.toolTip ?? "no tip"
+        )
     }
 
     private static func editor(in window: NSWindow, s: ScenarioContext) throws -> NoteEditorView {

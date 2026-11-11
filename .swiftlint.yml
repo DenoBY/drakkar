@@ -95,6 +95,15 @@ custom_rules:
     regex: "^\\s*import\\s+(AppKit|Cocoa|SwiftUI|GhosttyKit|DrakkarTerminal|DrakkarUI|DrakkarHost[A-Za-z]*)\\b"
     message: "ARCH-3: DrakkarState does not import UI, GhosttyKit or the host's engine: machines only through HostClient"
     severity: error
+  state_project_data:
+    included: "Sources/DrakkarState/.*\\.swift"
+    regex: "(\\.(write\\((to|toFile):|resourceValues\\()|\\b(FileManager\\.default\\.(?!homeDirectoryForCurrentUser\\b|temporaryDirectory\\b)[a-z]\\w*|(Data|String|FileHandle|InputStream|OutputStream)\\((contentsOf|contentsOfFile|forReadingFrom|forWritingTo|forUpdating|forReadingAtPath|forWritingAtPath|url|fileAtPath)\\b|Process\\(\\)|SystemProcessRunner|SystemFileWatcher|FSEventsWatcher|CLIGitClient|DiskFiles|opendir|fopen|l?stat\\())"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+      - string
+    message: "ARCH-16: DrakkarState reaches the projects' files, git and processes only through its machine's HostClient, never the disk or a process directly"
+    severity: error
   ui_imports:
     included: "Sources/DrakkarUI/.*\\.swift"
     regex: "^\\s*import\\s+(DrakkarServices|GhosttyKit|DrakkarHost[A-Za-z]*)\\b"

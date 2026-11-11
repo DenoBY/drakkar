@@ -26,17 +26,7 @@ package struct ClaudeFolders: Sendable, Hashable {
     /// The folder Claude Code uses with `environment`: `CLAUDE_CONFIG_DIR`, `~/` in it meaning `home`, else
     /// `.claude` in `home`.
     package init(environment: [String: String], home: String) {
-        let configured = environment["CLAUDE_CONFIG_DIR"].map { path in
-            path == "~" || path.hasPrefix("~/") ? home + path.dropFirst() : path
-        }
-        if let configured, configured.hasPrefix("/") {
-            root = URL(filePath: configured, directoryHint: .isDirectory)
-        } else {
-            root = URL(filePath: home, directoryHint: .isDirectory).appending(
-                path: ".claude",
-                directoryHint: .isDirectory
-            )
-        }
+        root = URL(filePath: ClaudeConfigFolder.path(environment: environment, home: home), directoryHint: .isDirectory)
     }
 
     /// Claude Code's user settings, which this only reads.

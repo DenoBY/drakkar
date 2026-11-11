@@ -109,6 +109,8 @@ final class SessionsHarness {
                 withIntermediateDirectories: true
             )
         }
+        // The demo's git runs on this Mac's host: its client connects before the first call, which waits for it.
+        store.machines.start()
         Task {
             if isDemo {
                 try? await git.initRepository(at: root)

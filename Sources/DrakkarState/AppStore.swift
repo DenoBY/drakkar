@@ -853,7 +853,9 @@ package final class AppStore {
         let sessionBefore = pane.sessionID
         // A hook that comes after the process ended, such as a permission request it never waited
         // for, must not cover "exited".
-        if pane.exit == nil, pane.admit(event) { pane.apply(event, limitResetsAt: limitReset(of: pane)) }
+        if pane.exit == nil, pane.admit(event) {
+            pane.apply(event, limitResetsAt: limitReset(of: pane, at: event.receivedAt ?? now()))
+        }
         if event.subagentID == nil { followTurn(event, of: pane) }
         if before.isBusy { endTurn(of: pane) }
         if let sessionBefore, pane.sessionID != sessionBefore { followSession(of: pane, from: sessionBefore) }

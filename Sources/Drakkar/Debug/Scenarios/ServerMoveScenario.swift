@@ -101,6 +101,17 @@ enum ServerMoveScenario {
             try Data(note.utf8).write(to: workspace.path.appending(path: "notes.txt"))
         }
         let name = workspace.name
+        // The window counts the file and lays the row out again: a click before that hits a row going away.
+        try await s.step("Look at \(name)") {
+        } expect: {
+            try s.check(
+                workspace.uncommittedCount == 1,
+                "1 uncommitted file",
+                got: workspace.uncommittedCount.map { "\($0)" } ?? "none counted"
+            )
+            let row = try s.ui.workspaceRow(name, in: window)
+            try s.check(UIProbe.isOnScreen(row), "the \(name) row laid out", got: "not yet")
+        }
 
         try await s.step("Right-click \(name)") {
             try s.user.rightClick(try s.ui.workspaceRow(name, in: window))

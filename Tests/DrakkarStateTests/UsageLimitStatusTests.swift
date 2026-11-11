@@ -155,6 +155,29 @@ struct UsageLimitStatusTests {
         #expect(await eventually { pane.displayStatus == .idle })
     }
 
+    @Test("A hook read after the limit it ran into started over keeps the limit's time, as of when the hook came")
+    func limitAsOfTheHooksArrival() async throws {
+        let harness = Harness()
+        let clock = harness.clock.stop()
+        let project = await harness.open()
+        let pane = try await working(harness, in: project)
+        let came = clock.date
+        let reset = came.addingTimeInterval(10)
+        harness.store.playUsage(usage(fiveHour: 100, resetsAt: reset), ofAgent: pane.agentID)
+        // A loaded window reads the hook after the limit started over.
+        clock.date = reset.addingTimeInterval(5)
+        var hook = ClaudeHookEvent(
+            name: .stopFailure,
+            sessionID: pane.hookSession,
+            agentID: pane.agentID,
+            error: "rate_limit",
+            lastAssistantMessage: "Half done."
+        )
+        hook.receivedAt = came
+        harness.store.handle(hook)
+        #expect(pane.displayStatus == .limit(resetsAt: reset))
+    }
+
     @Test("A limit without a time lasts until the agent's next event; the user's prompt ends any limit")
     func untilNextEvent() async throws {
         let harness = Harness(turns: .harness(checkInterval: .milliseconds(20)))

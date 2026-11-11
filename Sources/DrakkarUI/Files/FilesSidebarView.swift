@@ -454,13 +454,17 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
     }
 
     /// Rollback… of a row, as on CHANGED FILES in Review: greyed with the reason when there is nothing
-    /// uncommitted to take back; `nil` outside git, where nothing goes back.
+    /// uncommitted to take back or the place's server does not answer; `nil` outside git, where nothing goes back.
     private func rollbackItem(_ row: FileTreeRow) -> MenuItem? {
         guard store.isInRepository(row.path, in: store.copyPath) else { return nil }
         let state = store.rollback(of: row.path, isFolder: row.isFolder)
         var item = MenuItem("Rollback…", icon: .rollback, key: "⌥⌘Z") { [weak self] in self?.rollback(row) }
         item.isEnabled = state == .available
         item.hint = Self.rollbackHint(state)
+        if let offline = store.project.flatMap({ actions.offline($0) }) {
+            item.isEnabled = false
+            item.hint = offline.refusal
+        }
         return item
     }
 
@@ -475,7 +479,8 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
 
     /// Opens Rollback Changes on the shown copy with the row's file, or its folder's files, checked.
     private func rollback(_ row: FileTreeRow) {
-        guard let project = store.project, store.isInRepository(row.path, in: store.copyPath),
+        guard let project = store.project, actions.offline(project) == nil,
+            store.isInRepository(row.path, in: store.copyPath),
             store.rollback(of: row.path, isFolder: row.isFolder) == .available
         else { return }
         let scope: ReviewScope = row.isFolder ? .folder(row.path) : .file(row.path)

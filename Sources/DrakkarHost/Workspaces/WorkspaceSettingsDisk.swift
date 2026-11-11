@@ -118,7 +118,30 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
                 else { return nil }
                 return WorkspaceSettingsFiles.CopyListFile(file: file, text: data.lossyUTF8)
             }.first
+        files.databaseEnvFiles = SharedDatabaseWarning.databaseEnvFiles(envFiles(in: project))
         return files
+    }
+
+    /// A `.env` is a few lines; anything bigger is not one and is not read.
+    private static let maximumEnvFileSize = 1 << 20
+
+    /// The texts of the root's `.env` and `.env.<name>` files by file name, templates left out.
+    ///
+    /// Bytes that are not UTF-8 are replaced, so a comment in another encoding keeps the file readable. A link is
+    /// followed; a folder, an unreadable or an oversized file is skipped.
+    static func envFiles(in root: URL) -> [String: String] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path(percentEncoded: false))) ?? []
+        var texts: [String: String] = [:]
+        for name in names where SharedDatabaseWarning.isEnvFile(name) {
+            let path = root.appending(path: name).path(percentEncoded: false)
+            var info = stat()
+            guard
+                stat(path, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size <= maximumEnvFileSize,
+                let data = FileManager.default.contents(atPath: path)
+            else { continue }
+            texts[name] = data.lossyUTF8
+        }
+        return texts
     }
 
     @concurrent

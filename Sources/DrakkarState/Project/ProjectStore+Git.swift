@@ -322,7 +322,14 @@ extension ProjectStore {
     private func holdsWorkspaceSettings(_ path: String) -> Bool {
         let folder = "/" + WorkspaceConfig.folderPath
         return path.contains(folder + "/") || path.hasSuffix(folder) || path.hasSuffix("/" + DrakkarFolder.name)
-            || agents.copyListFiles.contains { path.hasSuffix("/" + $0) }
+            || agents.copyListFiles.contains { path.hasSuffix("/" + $0) } || isRootEnvFile(path)
+    }
+
+    /// True for a `.env` file of the project's root, which the machine reads with the workspace settings.
+    private func isRootEnvFile(_ path: String) -> Bool {
+        let file = URL(filePath: path)
+        return SharedDatabaseWarning.isEnvFile(file.lastPathComponent)
+            && PathKey.normalized(file.deletingLastPathComponent()) == PathKey.normalized(project.root)
     }
 
     /// Follows the project folder on disk; a member takes the events of its folder from its owner's stream

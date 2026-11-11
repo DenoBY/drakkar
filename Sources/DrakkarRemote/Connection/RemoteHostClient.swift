@@ -88,6 +88,8 @@ package actor RemoteHostClient {
     private let systemEvents: any SystemEventSource
     private let configuration: Configuration
     private let statusContinuation: AsyncStream<Status>.Continuation
+    /// The readers of ``statuses()``, by id.
+    private var observers: [UUID: AsyncStream<Status>.Continuation] = [:]
     private var loop: Task<Void, Never>?
     private var listener: Task<Void, Never>?
     private let expectedHost: HostID?
@@ -156,6 +158,29 @@ package actor RemoteHostClient {
         await link.close()
         publish(.stopped)
         statusContinuation.finish()
+        observers.values.forEach { $0.finish() }
+        observers = [:]
+    }
+
+    /// The status now, then each change until the client stops, for any number of readers beside the one of
+    /// ``statusChanges``: a wait for the machine follows it rather than asking the status again and again.
+    package func statuses() -> AsyncStream<Status> {
+        let (stream, continuation) = AsyncStream.makeStream(of: Status.self)
+        continuation.yield(status)
+        guard !stopped else {
+            continuation.finish()
+            return stream
+        }
+        let id = UUID()
+        observers[id] = continuation
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.dropObserver(id) }
+        }
+        return stream
+    }
+
+    private func dropObserver(_ id: UUID) {
+        observers[id] = nil
     }
 
     // MARK: - Loop
@@ -371,5 +396,6 @@ package actor RemoteHostClient {
         guard status != self.status else { return }
         self.status = status
         statusContinuation.yield(status)
+        for observer in observers.values { observer.yield(status) }
     }
 }

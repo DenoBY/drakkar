@@ -214,6 +214,8 @@ extension ReviewStore {
         )
         let done: MergeDone
         do {
+            // The host reads the Review dialogs open now, not those the window told before the user closed one.
+            await app.agentPlacements.sent()
             done = try await app.hostDeletes(of: project).merge(params, undo: app.trash.undo)
         } catch {
             // The host may keep its Delete for the end of the turn: its end tells how it went.

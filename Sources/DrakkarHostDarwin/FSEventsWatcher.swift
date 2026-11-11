@@ -13,7 +13,11 @@ package struct FSEventsWatcher: FolderWatcher {
     }
 
     package func changes(under root: URL, latency: Duration) -> AsyncStream<[FileEvent]> {
-        AsyncStream { continuation in
+        // From the last event of now, not "since now": FSEvents starts delivering a moment after the stream starts,
+        // later on a loaded Mac, and what changed meanwhile comes from its history. So the tree is followed from the
+        // moment this returns, as ``FolderWatcher`` promises.
+        let since = FSEventsGetCurrentEventId()
+        return AsyncStream { continuation in
             let info = Unmanaged.passRetained(EventSink(continuation)).toOpaque()
             var context = FSEventStreamContext(
                 version: 0,
@@ -38,7 +42,7 @@ package struct FSEventsWatcher: FolderWatcher {
                     },
                     &context,
                     [root.path(percentEncoded: false)] as CFArray,
-                    FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
+                    since,
                     Self.seconds(latency),
                     flags
                 )
@@ -70,6 +74,8 @@ private final class EventSink: Sendable {
         var events: [FileEvent] = []
         events.reserveCapacity(count)
         for index in 0..<count {
+            // The end of the history replayed since the stream's start names no change.
+            if flags[index] & FSEventStreamEventFlags(kFSEventStreamEventFlagHistoryDone) != 0 { continue }
             guard let path = array[index] as? String else { continue }
             events.append(FileEvent(path: path, flags: FileEvent.Flags(fsEvents: flags[index])))
         }

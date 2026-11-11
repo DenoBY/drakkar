@@ -152,6 +152,12 @@ package final class FilesStore {
         return project.workspace(at: copy)?.name ?? copy.lastPathComponent
     }
 
+    /// The server the project's place is on, which every file tab names as its edits go there; `nil` for this Mac's.
+    package var serverName: String? {
+        guard let project, project.isServerPlace else { return nil }
+        return project.app?.machines.serverName(of: project.place.hostId)
+    }
+
     /// The agent that works in a copy, `nil` when none runs there.
     func agent(in copy: URL) -> AgentKind? {
         guard let project, let workspace = project.workspace(at: copy) else { return nil }

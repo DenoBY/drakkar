@@ -99,15 +99,22 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         }
         fileList.menuEntries = { [weak self] scope in
             guard let self else { return [] }
-            return ReviewTreeMenu.entries(scope, store: store, links: treeMenuLinks, keymap: keymap)
+            return ReviewTreeMenu.entries(
+                scope,
+                store: store,
+                links: treeMenuLinks,
+                keymap: keymap,
+                rollbackRefusal: offline?.refusal
+            )
         }
         fileList.keymap = { [weak self] in self?.keymap ?? [:] }
         fileList.onTreeCommand = { [weak self, weak store] command, scope in
             guard let store else { return }
             ReviewTreeMenu.perform(command, scope, store: store, window: self?.window)
         }
-        fileList.onRollback = { [weak store] scope in
-            guard let store else { return }
+        fileList.onRollback = { [weak self, weak store] scope in
+            // The rollback runs on the place's server: nothing goes back while it does not answer.
+            guard let store, self?.offline == nil else { return }
             Task { await store.beginRollback(scope) }
         }
         fileList.onUnversionedFold = { [weak store] group, isOpen in store?.setUnversionedOpen(isOpen, group: group) }
@@ -257,7 +264,7 @@ final class ReviewView: FlippedView, DiffViewDelegate {
         )
         footer.isHidden = !store.showsFooter
         diffView.rollsBackBlocks = store.rollsBackBlocks
-        diffView.rollbackRefusal = store.blockRollbackRefusal
+        diffView.rollbackRefusal = offline?.refusal ?? store.blockRollbackRefusal
         showNotes(notes.filter { $0.note.path == selection?.file.path })
         updateEmptyState(target: target, isEmpty: store.groups.tracked.isEmpty && selection == nil && !store.isLoading)
         reloadWhenChanged(project, target)

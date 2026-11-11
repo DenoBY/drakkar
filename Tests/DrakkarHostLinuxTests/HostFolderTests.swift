@@ -33,6 +33,15 @@ struct HostFolderTests {
         #expect(try await reading.value.rawValue == made)
     }
 
+    @Test func aCancelledWaitForALockHeldElsewhereStops() async throws {
+        let state = try folder.subfolder("state")
+        let held = try await HostFolder.lockWithoutBlocking(state + "/host-id.lock")
+        defer { close(held) }
+        let waiting = Task { try await HostFolder.lockWithoutBlocking(state + "/host-id.lock") }
+        waiting.cancel()
+        await #expect(throws: HostFolderError.cancelled) { try await waiting.value }
+    }
+
     @Test func homeSharedWithAnotherMachineGetsAnIDOfItsOwn() async throws {
         let other = UUID().uuidString.lowercased()
         _ = try folder.subfolder("state")

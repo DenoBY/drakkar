@@ -46,11 +46,17 @@ package struct HostFolderWatcher: FolderWatcher {
                     }
                     // What changed before the watch opened, the first time too, or while it was gone, is not told.
                     continuation.yield([FileEvent(path: root.path(percentEncoded: false), flags: .mustRescan)])
-                    delay = Self.firstRetryDelay
-                    if await Self.read(opened.stream, into: continuation) {
+                    switch await Self.read(opened.stream, into: continuation) {
+                    case .ended(told: true):
                         // The host ended the watch: the folder can no longer be followed.
                         continuation.finish()
                         return
+                    case .ended(told: false):
+                        // Ended before it told anything, as when the host's last watch was taken between its check
+                        // and the start: opened again after a pause that grows, as after a refusal.
+                        break
+                    case .dropped:
+                        delay = Self.firstRetryDelay
                     }
                 } catch {
                     // Not connected yet, or the host refused: try again after the pause.
@@ -75,13 +81,20 @@ package struct HostFolderWatcher: FolderWatcher {
         return events
     }
 
+    /// How the read of a watch's stream ended.
+    private enum ReadEnd {
+        /// The host ended the stream, after telling a batch or before telling any.
+        case ended(told: Bool)
+        /// The connection dropped first.
+        case dropped
+    }
+
     /// Reads the batches of a watch's stream, a JSON array a line, into `continuation`.
-    ///
-    /// - Returns: True when the host ended the stream, false when the connection dropped first.
     private static func read(_ stream: InboundStream, into continuation: AsyncStream<[FileEvent]>.Continuation) async
-        -> Bool
+        -> ReadEnd
     {
         var line: [UInt8] = []
+        var told = false
         do {
             for try await chunk in stream {
                 var start = chunk.bytes.startIndex
@@ -90,15 +103,16 @@ package struct HostFolderWatcher: FolderWatcher {
                     start = newline + 1
                     if let batch = try? RPCCoding.decoder.decode([FileEvent].self, from: Data(line)) {
                         continuation.yield(batch)
+                        told = true
                     }
                     line = []
                 }
                 line += chunk.bytes[start...]
-                if chunk.flags.contains(.end) { return true }
+                if chunk.flags.contains(.end) { return .ended(told: told) }
             }
-            return false
+            return .dropped
         } catch {
-            return false
+            return .dropped
         }
     }
 

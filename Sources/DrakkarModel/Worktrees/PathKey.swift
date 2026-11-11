@@ -3,6 +3,13 @@
 #else
     import Foundation
 #endif
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
+#endif
 
 /// Path comparison that ignores a trailing slash and symlinks such as `/var` → `/private/var`.
 package enum PathKey {
@@ -17,5 +24,13 @@ package enum PathKey {
             path.removeFirst("/private".count)
         }
         return path.hasSuffix("/") && path.count > 1 ? String(path.dropLast()) : path
+    }
+
+    /// The path of an existing file or folder with every link resolved, as the system spells it (`/private/var/…`
+    /// on macOS); `nil` when it is not there.
+    package static func canonical(_ url: URL) -> String? {
+        guard let resolved = realpath(url.path(percentEncoded: false), nil) else { return nil }
+        defer { free(resolved) }
+        return String(cString: resolved)
     }
 }

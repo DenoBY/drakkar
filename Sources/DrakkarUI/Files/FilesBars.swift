@@ -45,12 +45,14 @@ final class FileTabStrip: FlippedView {
             }
         }
         let keymap = store.project?.app?.settings.keymap ?? [:]
+        let server = store.serverName
         for tab in tabs {
             tab.isActive = tab.document.id == store.activeID
             // Close pane's key closes the tab in front.
             tab.closeTip = tab.isActive ? Keymap.tip("Close", command: "closep", in: keymap) : "Close"
-            tab.copyName = store.name(of: tab.document.copy)
-            tab.showsCopy = tab.document.copy != store.project?.main.path
+            // A server's file always names its copy and machine (`main · dev-1`): the edit is saved there.
+            tab.copyName = [store.name(of: tab.document.copy), server].compactMap(\.self).joined(separator: " · ")
+            tab.showsCopy = server != nil || tab.document.copy != store.project?.main.path
         }
         needsLayout = true
     }
@@ -161,7 +163,7 @@ private final class FileTabView: Surface {
         get { close.toolTip }
         set { close.toolTip = newValue }
     }
-    /// False for a file of the main checkout: the title bar names its branch already.
+    /// False for a file of this Mac's main checkout: the title bar names its branch already.
     var showsCopy = true {
         didSet {
             copy.isHidden = !showsCopy

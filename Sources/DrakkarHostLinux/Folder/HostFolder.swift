@@ -253,10 +253,17 @@ package struct HostFolder: Sendable {
     /// Takes the lock at `path`, a file of its own, in an async context: tries it without waiting, and again after a
     /// pause, so the task does not hold a thread of the cooperative pool while another process holds the lock; closing
     /// the descriptor lets it go.
+    ///
+    /// - Throws: ``HostFolderError/cancelled`` when the task is cancelled while another process holds the lock: a
+    ///   cancelled task's pause ends at once, and it would try again without one for as long as the lock is held.
     static func lockWithoutBlocking(_ path: String) async throws(HostFolderError) -> Int32 {
         while true {
             if let descriptor = try tryLock(path) { return descriptor }
-            try? await Task.sleep(for: .milliseconds(20))
+            do {
+                try await Task.sleep(for: .milliseconds(20))
+            } catch {
+                throw .cancelled
+            }
         }
     }
 
@@ -306,11 +313,14 @@ package enum HostFolderError: Error, Hashable, Sendable, CustomStringConvertible
     case unwritable(SystemError)
     /// A file exists but cannot be read, or holds something else.
     case unreadable(SystemError)
+    /// The task was cancelled while it waited for a lock another process holds.
+    case cancelled
 
     package var description: String {
         switch self {
         case .noHome: "No home folder: neither $HOME nor the password database names one."
         case .unwritable(let error), .unreadable(let error): error.description
+        case .cancelled: "Stopped while waiting for a lock another process holds."
         }
     }
 }

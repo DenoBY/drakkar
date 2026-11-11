@@ -31,19 +31,25 @@ package struct WorkspaceSettingsFiles: Codable, Sendable, Hashable {
     /// The files of settings there are, `workspace.json` and the copy-list files, readable or not, by path from the
     /// root.
     package var present: Set<String>
+    /// The names of the root's `.env` files an app loads that name a database
+    /// (``SharedDatabaseWarning/databaseEnvFiles(_:)``), for the shared database warning: their texts, secrets and
+    /// all, stay on the machine.
+    package var databaseEnvFiles: Set<String>
 
     package init(
         config: Data? = nil,
         configReadFailure: WorkspaceFilesError? = nil,
         copyList: CopyListFile? = nil,
         scripts: [String: String] = [:],
-        present: Set<String> = []
+        present: Set<String> = [],
+        databaseEnvFiles: Set<String> = []
     ) {
         self.config = config
         self.configReadFailure = configReadFailure
         self.copyList = copyList
         self.scripts = scripts
         self.present = present
+        self.databaseEnvFiles = databaseEnvFiles
     }
 
     /// The bytes of `workspace.json` for a change that must find it unchanged.

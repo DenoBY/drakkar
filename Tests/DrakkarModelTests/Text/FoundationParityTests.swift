@@ -229,10 +229,19 @@ struct FoundationParityTests {
 
     @Test("A text's lines split at each line feed as components(separatedBy:) split them, a CR before it kept")
     func lines() {
-        for text in ["", "a", "a\nb", "\n", "a\n\nb\n", "a\r\nb", "é\u{301}\nx", "\r\n\r\n"] {
+        // As macOS's Foundation splits them, by UTF-16 unit: the Linux one splits by character, and there `\r\n` is
+        // one character, which it does not split.
+        let split: KeyValuePairs<String, [String]> = [
+            "": [""], "a": ["a"], "a\nb": ["a", "b"], "\n": ["", ""], "a\n\nb\n": ["a", "", "b", ""],
+            "a\r\nb": ["a\r", "b"], "é\u{301}\nx": ["é\u{301}", "x"], "\r\n\r\n": ["\r", "\r", ""],
+        ]
+        for (text, expected) in split {
             let lines = text.utf8.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
                 .map { String(Substring($0)) }
-            #expect(lines == text.components(separatedBy: "\n"), "\(text.debugDescription)")
+            #expect(lines == expected, "\(text.debugDescription)")
+            #if os(macOS)
+                #expect(lines == text.components(separatedBy: "\n"), "\(text.debugDescription)")
+            #endif
         }
     }
 

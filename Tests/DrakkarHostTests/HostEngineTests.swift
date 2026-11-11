@@ -1,6 +1,7 @@
 import DrakkarModel
 import DrakkarProtocol
 import Foundation
+import Synchronization
 import Testing
 
 @testable import DrakkarHost
@@ -102,6 +103,34 @@ struct HostEngineTests {
         await client.disconnect()
     }
 
+    @Test func watchTheHostEndedBeforeTellingAnythingOpensAgain() async throws {
+        let platform = RacingWatchPlatform()
+        let host = InProcessHost(platform: platform)
+        let client = HostClient(
+            identity: HostClient.Identity(
+                build: host.identity.build,
+                client: ClientInfo(kind: .mac, id: "mac", name: "Mac"),
+                requiresExactBuild: true
+            )
+        )
+        try await client.connect(over: await host.connect())
+        let folder = FileManager.default.temporaryDirectory.appending(path: "drakkar-race-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var events = HostFolderWatcher(client: client).changes(under: folder, latency: .milliseconds(20))
+            .makeAsyncIterator()
+        // Once for the stream the host ended at once, once for the one opened again.
+        for _ in 0..<2 { #expect(await events.next()?.first?.flags == .mustRescan) }
+        #expect(platform.opened.withLock { $0 } == 2)
+        try Data("x".utf8).write(to: folder.appending(path: "new.txt"))
+        var seen = false
+        while !seen, let batch = await events.next() {
+            seen = batch.contains { $0.path.hasSuffix("/new.txt") }
+        }
+        #expect(seen)
+        await client.disconnect()
+    }
+
     @Test func clientThatAnswersIsDisconnectedAndLogged() async throws {
         let platform = RecordingPlatform()
         let host = InProcessHost(platform: platform)
@@ -146,6 +175,29 @@ private struct UnwatchingPlatform: HostPlatform {
     let log: any HostLog = SilentLog()
     let processes: any ProcessRunner = TestProcesses()
     let watcher: (any FolderWatcher)? = NoFolderWatcher()
+
+    func trash(_ item: URL) throws {
+        throw CocoaError(.featureUnsupported)
+    }
+}
+
+/// A machine whose first watch ends before it tells anything, as one whose last inotify instance another took between
+/// the check and the start; the next ones follow the folder.
+private final class RacingWatchPlatform: HostPlatform, FolderWatcher, Sendable {
+    let system = HostSystem(os: "linux", arch: "aarch64")
+    let log: any HostLog = SilentLog()
+    let processes: any ProcessRunner = TestProcesses()
+    let opened = Mutex(0)
+    var watcher: (any FolderWatcher)? { self }
+
+    func changes(under root: URL, latency: Duration) -> AsyncStream<[FileEvent]> {
+        let first = opened.withLock { count in
+            count += 1
+            return count == 1
+        }
+        guard !first else { return AsyncStream { $0.finish() } }
+        return PollingWatcher(interval: .milliseconds(20)).changes(under: root, latency: latency)
+    }
 
     func trash(_ item: URL) throws {
         throw CocoaError(.featureUnsupported)

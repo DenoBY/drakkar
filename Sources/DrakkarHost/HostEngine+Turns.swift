@@ -47,6 +47,9 @@ struct AgentTurnWaits {
     var limits: [String: UUID] = [:]
     /// Follows the agents' session registry, once a turn is known.
     var registry: Task<Void, Never>?
+    /// The registry's last listing, for a pane that stops starting after it: a listing read while it started told it
+    /// nothing, and the registry may not change again.
+    var live: [AgentPresence]?
 }
 
 // The turns of the machine's agents: the engine applies their events and the facts its own waits and checks find, and
@@ -176,6 +179,8 @@ extension HostEngine {
         followRegistry()
         guard let entry = turns[agentID] else { return }
         let (before, after) = change
+        // Its launch may have come after its first hook, and the registry was read while it started.
+        if before.isStarting, !after.isStarting, let live = turnWaits.live { adoptRegistry(live, of: agentID) }
         if after.status == .waiting(agents: 0), before.status != after.status {
             awaitWake(of: agentID, since: after.hookStatusDate, kind: entry.kind)
         }
@@ -294,14 +299,23 @@ extension HostEngine {
             while await self?.probeShellsOnce(of: agentID) == true {
                 try? await Task.sleep(for: interval)
             }
-            await self?.dropProbe(of: agentID)
         }
     }
 
-    /// Checks the shells of the pane `agentID` once.
+    /// Checks the shells of the pane `agentID` once; the last check lets the pane's checks go in the same turn of the
+    /// actor, so a wait that starts right after it starts checking again rather than finding them still under way.
     ///
     /// - Returns: True while there is more to check.
     private func probeShellsOnce(of agentID: String) async -> Bool {
+        let more = await probeShellsAndTell(of: agentID)
+        if !more { turnWaits.probing.remove(agentID) }
+        return more
+    }
+
+    /// Checks the shells of the pane `agentID` once and tells the servers it found.
+    ///
+    /// - Returns: True while there is more to check.
+    private func probeShellsAndTell(of agentID: String) async -> Bool {
         guard let serverProbe else { return false }
         let shells = shellsToProbe(of: agentID)
         guard !shells.isEmpty else { return false }
@@ -329,10 +343,6 @@ extension HostEngine {
         return !shellsToProbe(of: agentID).isEmpty
     }
 
-    private func dropProbe(of agentID: String) {
-        turnWaits.probing.remove(agentID)
-    }
-
     /// The background shells to check for servers, by id, of the pane `agentID`: none unless its turn is over and it
     /// waits.
     private func shellsToProbe(of agentID: String) -> [String: String] {
@@ -353,10 +363,13 @@ extension HostEngine {
         }
     }
 
-    /// Takes what the registry tells of each pane's session; a session two processes run tells nothing.
-    private func adoptRegistry(_ live: [AgentPresence]) {
+    /// Takes what the registry tells of each pane's session, or of the pane `only` alone.
+    ///
+    /// A session two processes run tells nothing.
+    private func adoptRegistry(_ live: [AgentPresence], of only: String? = nil) {
+        if only == nil { turnWaits.live = live }
         let bySession = Dictionary(grouping: live, by: \.sessionID)
-        for (agentID, entry) in turns.entries {
+        for (agentID, entry) in turns.entries where only == nil || agentID == only {
             guard let session = entry.turn.sessionID, let found = bySession[session], found.count == 1 else { continue }
             let presence = found[0]
             // A starting pane may share its session with an agent outside Drakkar for a moment.

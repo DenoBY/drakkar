@@ -17,12 +17,17 @@ enum ReviewTreeMenu {
         _ scope: ReviewScope,
         store: ReviewStore,
         links: Links,
-        keymap: [String: String] = [:]
+        keymap: [String: String] = [:],
+        rollbackRefusal: String? = nil
     ) -> [MenuEntry] {
         let files = store.files(in: scope)
         guard let first = files.first else { return [] }
         let untracked = ReviewFileActions.untracked(files)
-        let rollback = rollbackItem(scope, store: store, files: files)
+        var rollback = rollbackItem(scope, store: store, files: files)
+        if let rollbackRefusal {
+            rollback.isEnabled = false
+            rollback.hint = rollbackRefusal
+        }
         let addToGit = addItem(scope, store: store, count: untracked.count)
         switch scope {
         case .all, .project:
