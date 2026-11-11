@@ -86,6 +86,12 @@ struct ClaudeHookTranslatorTests {
             signedOut: true
         )
         #expect(try kind("StopFailure", #""error":"authentication_failed""#) == signedOut)
+        // A failure told by a build without the field still reads.
+        let older = #"{"turnFailed":{"error":"server_error"}}"#
+        #expect(
+            try JSONDecoder().decode(AgentEvent.Kind.self, from: Data(older.utf8))
+                == .turnFailed(error: "server_error", details: nil, lastMessage: nil, work: nil)
+        )
         #expect(try kind("Notification") == nil)
         let launched = #""tool_name":"Agent","tool_response":{"status":"async_launched","agentId":"a1"}"#
         #expect(try kind("PostToolUse", launched) == .helperLaunched(HelperLaunch(subagent: "a1", run: .background)))

@@ -169,7 +169,7 @@ package struct ClaudeHookTranslator: Sendable {
                 details: event.errorDetails,
                 lastMessage: event.lastAssistantMessage,
                 work: main ? work(of: event) : nil,
-                signedOut: event.error == Self.signedOutError
+                signedOut: event.error == Self.signedOutError ? true : nil
             )
         case .subagentStart:
             return .subagentStarted

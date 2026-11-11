@@ -54,7 +54,7 @@ enum AgentNotices {
         case .turnFailed(let error, let details, let message, _, let signedOut):
             var outcome = Outcome(posted: [notice(.failed, body: details ?? error ?? message)])
             // Not signed in: the machine's trouble, not the agent's.
-            if signedOut {
+            if signedOut == true {
                 let trouble = HostNotice(
                     at: Timestamp(now),
                     kind: .machine,
