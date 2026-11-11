@@ -19,7 +19,8 @@ struct AgentPlacementsTests {
         let pane = try #require(tab.orderedPanes.first)
         let main = AgentWorkspace(
             project: project.project.root.path(percentEncoded: false),
-            folder: project.main.path.path(percentEncoded: false)
+            folder: project.main.path.path(percentEncoded: false),
+            projectName: project.project.name
         )
         #expect(await eventually { engine.workspace(ofAgent: pane.agentID) == main })
         project.removeTab(tab)

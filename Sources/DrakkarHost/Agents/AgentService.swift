@@ -28,7 +28,8 @@ struct ToldWork: Sendable {
 }
 
 /// The `agent.*` group: the agents a client starts in terminals of the host's machine, the workspace of each agent
-/// pane (``AgentPlaces``) and what the client learns of their turns.
+/// pane (``AgentPlaces``), what the client learns of their turns, and the tools of Drakkar a client asks the engine to
+/// answer for its agents (`agent.tool`).
 struct AgentService: CallService {
     let terminals: any HostTerminals
     let places: AgentPlaces
@@ -37,6 +38,8 @@ struct AgentService: CallService {
     /// Told each fact about the turn of a pane's agent: its start, and what the client tells with `agent.turn`.
     let turns: AsyncStream<ToldTurnFact>.Continuation
     let work: AsyncStream<ToldWork>.Continuation
+    /// Reaches the engine, which answers the agents' tools.
+    let engine: WorkspaceDeleteSource
 
     var group: String { "agent" }
 
@@ -67,6 +70,9 @@ struct AgentService: CallService {
         case RPCMethod.agentTurn.name:
             await queue(try call.params(AgentTurnParams.self), of: nil, call)
             return .value(Empty())
+        case RPCMethod.agentTool.name:
+            let params = try call.params(AgentToolParams.self)
+            return .value(await (try engine.engine()).answerTool(params, origin: call.origin))
         default:
             throw RPCErrorObject(code: RPCErrorObject.methodNotFound, message: call.method)
         }
