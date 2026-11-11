@@ -60,37 +60,12 @@ struct AutomationStateFile<Value: Codable & Sendable>: Sendable {
     }
 }
 
-/// Where automations are kept in Drakkar's Application Support folder.
-struct AutomationPlaces: Sendable {
-    /// Name of the folder that holds a folder per automation.
-    static let folderName = "automations"
-
+/// The files of this Mac's automations that only the Mac has.
+///
+/// They are the logs of who told and saved what, the background program's lock and SSH's keys; the host keeps the
+/// rest (`DrakkarHost/Automations`).
+struct MacAutomationFiles: Sendable {
     let folder: AppSupportFolder
-
-    /// `<AppSupport>/automations/`.
-    var root: URL {
-        folder.url.appending(path: Self.folderName, directoryHint: .isDirectory)
-    }
-
-    /// The folder of the automation `slug`.
-    func automation(_ slug: String) -> URL {
-        root.appending(path: slug, directoryHint: .isDirectory)
-    }
-
-    /// The ticks, written only by the app.
-    var ticks: AutomationStateFile<AutomationTicks> {
-        AutomationStateFile(url: folder.file("automation-enabled.json"), empty: AutomationTicks())
-    }
-
-    /// The approvals, written only by the app.
-    var approvals: AutomationStateFile<AutomationApprovals> {
-        AutomationStateFile(url: folder.file("automation-approvals.json"), empty: AutomationApprovals())
-    }
-
-    /// The times, written only by the background program.
-    var schedule: AutomationStateFile<AutomationScheduleTimes> {
-        AutomationStateFile(url: folder.file("automation-schedule.json"), empty: AutomationScheduleTimes())
-    }
 }
 
 extension AutomationStoreError {

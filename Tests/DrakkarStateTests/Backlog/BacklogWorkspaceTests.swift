@@ -1,3 +1,4 @@
+import DrakkarHost
 import DrakkarModel
 import DrakkarServices
 import Foundation
@@ -319,7 +320,7 @@ struct BacklogWorkspaceTests {
             kind: .report(plan: [InboxPlanPoint(title: "Show the Todo count", taken: taken)], startedTasks: [])
         )
         let support = AppSupportFolder(url: disk.base.appending(path: "support", directoryHint: .isDirectory))
-        try InboxFolder(folder: support).write(item)
+        try InboxFolder(folder: support.url).write(item)
         await disk.app.inbox.reload()
         return item.id
     }

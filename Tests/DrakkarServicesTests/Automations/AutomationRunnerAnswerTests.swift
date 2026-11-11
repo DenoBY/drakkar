@@ -1,8 +1,8 @@
-import DrakkarHost
 import DrakkarModel
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 @Suite("An answer while its session is in use")

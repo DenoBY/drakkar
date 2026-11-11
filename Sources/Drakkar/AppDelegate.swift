@@ -337,7 +337,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Keeps the app from taking the screen after a background program woke it with `open -g` for a task, until the
     /// user comes to it.
     private func keepBehindIfWokenForTask(folder: AppSupportFolder) {
-        let wokenForTask = AutomationRequestFolder(folder: folder).pending().contains { request in
+        let wokenForTask = AutomationRequestFolder(folder: folder.url).pending().contains { request in
             if case .startTask = request.action { return true }
             return false
         }

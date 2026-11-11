@@ -151,7 +151,7 @@ private func report(in disk: DiskWorkspaces, root: URL, points: [String] = ["Fix
         kind: .report(plan: points.map { InboxPlanPoint(title: $0) }, startedTasks: [])
     )
     let support = AppSupportFolder(url: disk.base.appending(path: "support", directoryHint: .isDirectory))
-    try InboxFolder(folder: support).write(item)
+    try InboxFolder(folder: support.url).write(item)
     await disk.app.inbox.reload()
     return item.id
 }

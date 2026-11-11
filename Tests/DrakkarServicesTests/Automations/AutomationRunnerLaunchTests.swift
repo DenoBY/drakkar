@@ -1,8 +1,8 @@
-import DrakkarHost
 import DrakkarModel
 import Foundation
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 @Suite("The background program's launchd job")
@@ -181,7 +181,7 @@ struct AutomationRunnerLaunchTests {
         fixture.control.set(kickstartStatus: 113)
 
         // The request goes through the host (`automation.request`); the control only wakes the program.
-        try AutomationRequestFolder(folder: runnerFixture.support)
+        try AutomationRequestFolder(folder: runnerFixture.support.url)
             .submit(.runNow(automationID: try runnerFixture.id(of: entry)), now: runnerFixture.clock.now)
         await control.wakeProgram()
 
@@ -230,7 +230,7 @@ struct AutomationRunnerLaunchTests {
     @Test("The mode starts as Always")
     func defaultMode() throws {
         let temp = try TempFolder()
-        #expect(AutomationModeStore(folder: AppSupportFolder(url: temp.url)).read() == .always)
+        #expect(AutomationModeStore(folder: temp.url).read() == .always)
     }
 
     @Test("Looking whether the app holds the folder never empties its lock file")

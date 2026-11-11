@@ -1,11 +1,11 @@
 import DrakkarCore
-import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarModel
 import Foundation
 import Synchronization
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 @Suite("The background program's runs")
@@ -101,7 +101,7 @@ struct AutomationRunnerTests {
         let fixture = try AutomationRunnerFixture()
         let entry = try await fixture.make(ticked: false)
         let id = try fixture.id(of: entry)
-        let schedule = FileAutomationScheduleStore(folder: fixture.support)
+        let schedule = FileAutomationScheduleStore(places: AutomationPlaces(folder: fixture.support.url))
         let enabledMoment = Date()
         // The last run was days ago, and an hour's firing has passed since then.
         try await schedule.recordRun(of: id, at: enabledMoment.addingTimeInterval(-86400 * 3))
@@ -131,7 +131,10 @@ struct AutomationRunnerTests {
         await runner.waitForRuns()
         let started = try #require(try fixture.records(of: entry).first?.startedAt)
         #expect(
-            try await FileAutomationScheduleStore(folder: fixture.support).since(of: fixture.id(of: entry), now: Date())
+            try await FileAutomationScheduleStore(places: AutomationPlaces(folder: fixture.support.url)).since(
+                of: fixture.id(of: entry),
+                now: Date()
+            )
                 == started
         )
     }
@@ -223,7 +226,7 @@ struct AutomationRunnerTests {
         let id = try fixture.id(of: entry)
         let stale = AutomationRun(id: UUID(), automationID: id, status: .running, startedAt: fixture.clock.now)
         try fixture.runs.write(stale)
-        let leftover = AutomationPlaces(folder: fixture.support).runFiles(of: stale.id)
+        let leftover = AutomationPlaces(folder: fixture.support.url).runFiles(of: stale.id)
         try FileManager.default.createDirectory(at: leftover, withIntermediateDirectories: true)
         try Data("secret".utf8).write(to: leftover.appending(path: "mcp.json"))
 
@@ -742,7 +745,7 @@ struct AutomationRunnerTests {
         #expect(config.contains(run.id.uuidString.lowercased()))
         #expect(try String(contentsOf: record.appending(path: "mcp-config-mode"), encoding: .utf8).hasPrefix("600"))
 
-        let files = AutomationPlaces(folder: fixture.support).runFiles
+        let files = AutomationPlaces(folder: fixture.support.url).runFiles
         let left = try? FileManager.default.contentsOfDirectory(atPath: files.path(percentEncoded: false))
         #expect(left?.isEmpty != false)
         // The folder stays what was allowed, so the next run needs no Allow.
@@ -1583,7 +1586,7 @@ struct AutomationRunnerTests {
         let later = try fixture.failure(of: id, createdAt: good.addingTimeInterval(1800))
         // No good run at all: nothing has answered its failure.
         let unanswered = try fixture.failure(of: fixture.id(of: quiet), createdAt: good.addingTimeInterval(-60))
-        let marker = AutomationPlaces(folder: fixture.support).staleFailuresSwept
+        let marker = AutomationPlaces(folder: fixture.support.url).staleFailuresSwept
 
         #expect(await fixture.runner().serve() == 0)
         #expect(fixture.inbox.item(stale.id)?.archivedAt != nil)
@@ -1604,7 +1607,7 @@ struct AutomationRunnerTests {
         let good = fixture.clock.now.addingTimeInterval(-3600)
         try fixture.record(of: id, status: .nothingToDo, startedAt: good)
         let stale = try fixture.failure(of: id, createdAt: good.addingTimeInterval(-60))
-        let marker = AutomationPlaces(folder: fixture.support).staleFailuresSwept
+        let marker = AutomationPlaces(folder: fixture.support.url).staleFailuresSwept
         let inbox = fixture.inbox.url.path(percentEncoded: false)
 
         try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: inbox)

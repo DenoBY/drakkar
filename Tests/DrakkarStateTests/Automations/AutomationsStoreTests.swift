@@ -147,7 +147,7 @@ struct AutomationsStoreTests {
         let entry = try await fixture.create()
         try await fixture.automations.setEnabled(true, slug: entry.slug)
         try await fixture.automations.setMode(.off)
-        #expect(AutomationModeStore(folder: fixture.support).read() == .off)
+        #expect(AutomationModeStore(folder: fixture.support.url).read() == .off)
         #expect(fixture.requests.pending().map(\.action) == [.stopAll])
         #expect(fixture.control.calls.last == "bootout")
     }
@@ -169,7 +169,7 @@ struct AutomationsStoreTests {
         await fixture.app.start(launchDirectory: nil)
         let entry = try await fixture.create()
         try await fixture.automations.setMode(.whileOpen)
-        #expect(AutomationModeStore(folder: fixture.support).read() == .whileOpen)
+        #expect(AutomationModeStore(folder: fixture.support.url).read() == .whileOpen)
         await fixture.automations.tick()
         #expect(fixture.processes.requests.isEmpty)
 

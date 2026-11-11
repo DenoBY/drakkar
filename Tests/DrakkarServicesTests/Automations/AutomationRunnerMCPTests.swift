@@ -1,10 +1,10 @@
 import DrakkarCore
-import DrakkarHost
 import DrakkarModel
 import Foundation
 import Synchronization
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 @Suite("The MCP server of a run")
@@ -392,7 +392,7 @@ struct AutomationRunnerMCPTests {
     /// The app's check of a task's request, over the fixture's runs.
     private func checker(_ fixture: AutomationRunnerFixture) -> AutomationTaskChecker {
         AutomationTaskChecker(catalog: fixture.catalog) { [support = fixture.support] in
-            AutomationRunStore(folder: support).find($0)
+            AutomationRunStore(folder: support.url).find($0)
         }
     }
 

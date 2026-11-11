@@ -16,7 +16,7 @@ import DrakkarModel
 /// The folder of requests, `automation-requests/`, read by whoever takes them.
 ///
 /// Requests are not trusted: anything with a shell can write that folder. Whoever takes one checks it first.
-struct AutomationRequestFolder: Sendable {
+package struct AutomationRequestFolder: Sendable {
     /// The most bytes of one request: a prompt fits, a flood does not.
     private static let byteLimit = 256 * 1024
     /// The most requests looked at in one pass, so a flood cannot hold a pass up.
@@ -25,6 +25,12 @@ struct AutomationRequestFolder: Sendable {
     /// The folder, for watching.
     let url: URL
     let log: any HostLog
+
+    /// The requests of the data folder `folder`, for a part of the machine that is not its host, such as the app's
+    /// start.
+    package init(folder: URL, log: any HostLog = SilentLog()) {
+        self.init(places: AutomationPlaces(folder: folder), log: log)
+    }
 
     init(places: AutomationPlaces, log: any HostLog) {
         url = places.requests
@@ -39,7 +45,9 @@ struct AutomationRequestFolder: Sendable {
     /// - Returns: The request.
     /// - Throws: `AutomationStoreError.writeFailed`.
     @discardableResult
-    func submit(_ action: AutomationRequest.Action, now: Date) throws(AutomationStoreError) -> AutomationRequest {
+    package func submit(_ action: AutomationRequest.Action, now: Date) throws(AutomationStoreError)
+        -> AutomationRequest
+    {
         let request = AutomationRequest(createdAt: now, action: action)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
@@ -60,7 +68,7 @@ struct AutomationRequestFolder: Sendable {
     }
 
     /// Returns the requests that can be read, oldest first; what cannot be one is removed for good.
-    func pending() -> [AutomationRequest] {
+    package func pending() -> [AutomationRequest] {
         // A dot starts a write that has not finished.
         let names = AutomationDisk.names(in: url).filter { !$0.hasPrefix(".") }.sorted().prefix(Self.passLimit)
         return names.compactMap(read).sorted { $0.createdAt < $1.createdAt }
@@ -95,22 +103,27 @@ struct AutomationRequestFolder: Sendable {
 }
 
 /// The mode file: the user's choice, read afresh at every use.
-struct AutomationModeStore: Sendable {
+package struct AutomationModeStore: Sendable {
     let file: AutomationStateFile<AutomationModeContents>
+
+    /// The mode of the data folder `folder`, for a part of the machine that is not its host, such as a harness.
+    package init(folder: URL) {
+        self.init(places: AutomationPlaces(folder: folder))
+    }
 
     init(places: AutomationPlaces) {
         file = places.mode
     }
 
     /// The mode; a missing or unreadable file gives the default.
-    func read() -> AutomationRunMode {
+    package func read() -> AutomationRunMode {
         file.read().mode
     }
 
     /// Saves the mode the user chose.
     ///
     /// - Throws: `AutomationStoreError.writeFailed`.
-    func write(_ mode: AutomationRunMode) throws(AutomationStoreError) {
+    package func write(_ mode: AutomationRunMode) throws(AutomationStoreError) {
         try file.update { $0.mode = mode }
     }
 }

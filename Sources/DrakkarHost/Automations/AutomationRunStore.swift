@@ -16,7 +16,7 @@ import DrakkarModel
 /// The records of runs: `automation-runs/<automation>/<run>/`, read by anyone and written by the scheduler.
 ///
 /// The Inbox tools of a run add its marker and result to the run's folder; `run.json` has one writer.
-struct AutomationRunStore: Sendable {
+package struct AutomationRunStore: Sendable {
     /// How many records an automation keeps.
     static let keptRuns = 100
     /// The name of the full output in a run's folder.
@@ -28,6 +28,11 @@ struct AutomationRunStore: Sendable {
     /// `automation-runs/`, for watching.
     let root: URL
     let log: any HostLog
+
+    /// The runs of the data folder `folder`, for a part of the machine that is not its host, such as a harness.
+    package init(folder: URL, log: any HostLog = SilentLog()) {
+        self.init(places: AutomationPlaces(folder: folder), log: log)
+    }
 
     init(places: AutomationPlaces, log: any HostLog) {
         root = places.runs
@@ -44,12 +49,12 @@ struct AutomationRunStore: Sendable {
     }
 
     /// Returns the file of a run's full output, which grows while it runs.
-    func outputFile(of run: AutomationRun) -> URL {
+    package func outputFile(of run: AutomationRun) -> URL {
         folder(of: run).appending(path: Self.outputName, directoryHint: .notDirectory)
     }
 
     /// Returns the file of a run's result.
-    func resultFile(of run: AutomationRun) -> URL {
+    package func resultFile(of run: AutomationRun) -> URL {
         folder(of: run).appending(path: Self.resultName, directoryHint: .notDirectory)
     }
 
@@ -66,7 +71,7 @@ struct AutomationRunStore: Sendable {
     /// Writes a record in one step.
     ///
     /// - Throws: `AutomationStoreError.writeFailed`.
-    func write(_ run: AutomationRun) throws(AutomationStoreError) {
+    package func write(_ run: AutomationRun) throws(AutomationStoreError) {
         let file = folder(of: run).appending(path: AutomationRun.fileName, directoryHint: .notDirectory)
         let data: Data
         do {
@@ -181,7 +186,7 @@ package typealias AutomationTrash = @Sendable (URL) throws -> URL
 ///
 /// Every change reads the file anew and replaces it in one step under a short lock, so a seen mark from one side and a
 /// run's last numbers from another do not lose each other.
-struct InboxFolder: Sendable {
+package struct InboxFolder: Sendable {
     /// How many archived items an automation keeps.
     static let keptArchived = 100
     private static let lockAttempts = 100
@@ -189,6 +194,11 @@ struct InboxFolder: Sendable {
 
     /// The folder, for watching.
     let url: URL
+
+    /// The Inbox of the data folder `folder`, for a part of the machine that is not its host, such as a harness.
+    package init(folder: URL) {
+        self.init(places: AutomationPlaces(folder: folder))
+    }
 
     init(places: AutomationPlaces) {
         url = places.inbox
@@ -201,7 +211,7 @@ struct InboxFolder: Sendable {
     /// Writes an item in one step.
     ///
     /// - Throws: `AutomationStoreError.writeFailed`.
-    func write(_ item: InboxItem) throws(AutomationStoreError) {
+    package func write(_ item: InboxItem) throws(AutomationStoreError) {
         let file = file(of: item.id)
         let data: Data
         do {
@@ -213,7 +223,7 @@ struct InboxFolder: Sendable {
     }
 
     /// Returns one item, `nil` when it is missing or unreadable.
-    func item(_ id: UUID) -> InboxItem? {
+    package func item(_ id: UUID) -> InboxItem? {
         read(file(of: id))
     }
 

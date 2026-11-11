@@ -156,7 +156,7 @@ enum BackgroundCommands {
             // A click that comes here while this copy lives: the app shows the item.
             for await activation in notifier.activations {
                 guard let notice = activation.notice else { continue }
-                _ = try? AutomationRequestFolder(folder: folder).submit(.showItem(notice), now: Date())
+                _ = try? AutomationRequestFolder(folder: folder.url).submit(.showItem(notice), now: Date())
                 await wakeApp(processes, environment, inBackground: false)
             }
         }

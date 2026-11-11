@@ -1,11 +1,11 @@
 import DrakkarCore
-import DrakkarHost
 import DrakkarHostDarwin
 import DrakkarModel
 import Foundation
 import Synchronization
 import Testing
 
+@testable import DrakkarHost
 @testable import DrakkarServices
 
 /// A clock the test moves by hand.
@@ -245,22 +245,26 @@ final class AutomationRunnerFixture: Sendable {
         )
     }
 
+    /// The automations' folders, as the host reads and writes them.
+    ///
+    /// The user ticks at the wall clock's moment, before the fixture's clock: a tick stamped with the runner's moment
+    /// would come after the firings a test moves the clock around.
     var store: FileAutomationStore {
-        FileAutomationStore(folder: support, watcher: watcher, trash: FileFlowStore.trash(into: temp.url))
+        var parts = parts()
+        parts.now = { Date() }
+        return parts.store()
     }
 
-    var catalog: FileAutomationCatalog {
-        FileAutomationCatalog(folder: support, watcher: watcher)
-    }
+    var catalog: FileAutomationStore { store }
 
     var connections: ConnectionsConfig {
         ConnectionsConfig(folder: support, keychain: keychain)
     }
 
-    var runs: AutomationRunStore { AutomationRunStore(folder: support) }
-    var inbox: InboxFolder { InboxFolder(folder: support) }
-    var requests: AutomationRequestFolder { AutomationRequestFolder(folder: support) }
-    var modes: AutomationModeStore { AutomationModeStore(folder: support) }
+    var runs: AutomationRunStore { AutomationRunStore(folder: support.url) }
+    var inbox: InboxFolder { InboxFolder(folder: support.url) }
+    var requests: AutomationRequestFolder { AutomationRequestFolder(folder: support.url) }
+    var modes: AutomationModeStore { AutomationModeStore(folder: support.url) }
 
     var isAppRunning: Bool {
         get { appRunning.withLock { $0 } }
