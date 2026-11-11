@@ -154,11 +154,11 @@ package final class AppStore {
     /// Tells this Mac's host where the agent of each pane works.
     let agentPlacements: AgentPlacements
     /// Tells each server's host where the agents of its places' panes work, by host.
-    @ObservationIgnored var serverPlacements: [HostID: AgentPlacements] = [:]
-    /// Follows what each server's host tells of its agents, by host.
-    @ObservationIgnored var serverAgentFollowing: [HostID: Task<Void, Never>] = [:]
-    /// The purges of the places taken from servers, each waiting out its Undo, by removal.
-    @ObservationIgnored var placePurges: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored var serverPlacements: [HostID: (client: HostClient, placements: AgentPlacements)] = [:]
+    /// Follows what each server's host tells of its agents, by host, with the client it follows through.
+    @ObservationIgnored var serverAgentFollowing: [HostID: (client: HostClient, task: Task<Void, Never>)] = [:]
+    /// The places taken from servers whose Undo still runs, by removal: the client of their host and their purge.
+    @ObservationIgnored var placePurges: [UUID: (client: HostClient, purge: Task<Void, Never>)] = [:]
     /// How long a place taken from a server can be put back.
     @ObservationIgnored var placeRemovalUndo = TrashKeeper.undoWindow
     /// The workspaces of several repositories this Mac's host keeps: ``workspaceGroups`` is what it last told.
@@ -394,6 +394,7 @@ package final class AppStore {
         await save()
         await keepPlaceCaches()
         await endServerShells()
+        await purgeRemovedPlaces()
         await services.preferences?.flush()
         await reviews?.saveNotes()
         await saveBacklogs()

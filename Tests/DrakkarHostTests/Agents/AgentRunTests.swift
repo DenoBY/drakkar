@@ -79,6 +79,10 @@ struct AgentRunTests {
         }
     }
 
+    private static let session = "5f0c2a8e-9a3c-4f5e-8b1d-2c7e6a4b9d10"
+    private static let moved = "7a1d2c3e-0000-4000-8000-000000000002"
+    private static let other = "7a1d2c3e-0000-4000-8000-000000000003"
+
     private static func params(_ session: AgentSessionStart) -> AgentRunParams {
         AgentRunParams(
             agent: .claude,
@@ -96,11 +100,11 @@ struct AgentRunTests {
         defer { try? FileManager.default.removeItem(at: server.root) }
         let client = try await server.client()
         await #expect(throws: HostError.refused(.notOnThisMachine)) {
-            _ = try await client.call(.agentRun, Self.params(.new(sessionID: "s-1")))
+            _ = try await client.call(.agentRun, Self.params(.new(sessionID: Self.session)))
         }
 
         await server.engine.useAgentFiles(server.files)
-        let launch = try await client.call(.agentRun, Self.params(.request(sessionID: "s-1", prompt: "Hello")))
+        let launch = try await client.call(.agentRun, Self.params(.request(sessionID: Self.session, prompt: "Hello")))
         guard case .direct(let direct) = launch else {
             Issue.record("Not a direct launch: \(launch)")
             return
@@ -108,7 +112,7 @@ struct AgentRunTests {
         let support = server.root.appending(path: "support").path(percentEncoded: false)
         #expect(
             direct.command == [
-                server.program.path(percentEncoded: false), "--session-id", "s-1", "--add-dir", "/home/dev/docs",
+                server.program.path(percentEncoded: false), "--session-id", Self.session, "--add-dir", "/home/dev/docs",
                 "--mcp-config", support + "/claude-mcp.json", "--settings", support + "/claude-hooks.json", "--",
                 "Hello",
             ]
@@ -126,6 +130,10 @@ struct AgentRunTests {
         // A new session lies where Claude Code names it after the folder.
         #expect(environment["CLAUDE_CODE_PROJECT_DIR_NAME"] == nil)
         #expect(server.engine.workspace(ofAgent: "pane-1") == Self.workspace)
+        // A session id goes into the agent's argv and a path: one that is no UUID is refused before either.
+        await #expect(throws: (any Error).self) {
+            _ = try await client.call(.agentRun, Self.params(.resume(sessionID: "--dangerously-skip-permissions")))
+        }
         await client.disconnect()
     }
 
@@ -138,10 +146,10 @@ struct AgentRunTests {
         let id = try #require(Self.workspace.id.flatMap(UUID.init(uuidString:)))
         let folder = server.setup.folders.config.appending(path: "projects/\(ProjectFolderName.workspace(id))")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let transcript = folder.appending(path: "moved.jsonl").path(percentEncoded: false)
+        let transcript = folder.appending(path: Self.moved + ".jsonl").path(percentEncoded: false)
         FileManager.default.createFile(atPath: transcript, contents: nil)
 
-        for (session, named) in [("moved", true), ("other", false)] {
+        for (session, named) in [(Self.moved, true), (Self.other, false)] {
             guard case .direct(let direct) = try await client.call(.agentRun, Self.params(.resume(sessionID: session)))
             else {
                 Issue.record("Not a direct launch")
@@ -166,7 +174,7 @@ struct AgentRunTests {
         )
         _ = try await client.connect(over: await host.connect())
         await #expect(throws: HostError.refused(.notOnThisMachine)) {
-            _ = try await client.call(.agentRun, Self.params(.new(sessionID: "s-1")))
+            _ = try await client.call(.agentRun, Self.params(.new(sessionID: Self.session)))
         }
         await client.disconnect()
     }

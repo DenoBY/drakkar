@@ -32,10 +32,13 @@ extension PlaceSheets {
         facts.workspaces = folder.repository?.worktrees ?? 0
         facts.uncommitted = folder.repository?.uncommitted ?? 0
         facts.branchesOnlyHere = folder.repository?.branchesOnlyHere ?? []
-        return RemoveFromMachineModel(facts: facts) { [weak app] in
+        return RemoveFromMachineModel(facts: facts) { [weak app, weak self] in
             Task {
                 do {
-                    _ = try await app?.removePlace(place, on: client, fromProjectAt: root)
+                    _ = try await app?.removePlace(place, on: client, fromProjectAt: root, shown: folder)
+                } catch HostError.conflict {
+                    // The folder changed since the card read it: the card shows what it holds now.
+                    self?.removeFrom(projectAt: root, on: server)
                 } catch {
                     Self.log.error("Remove from: \(String(describing: error), privacy: .private)")
                 }

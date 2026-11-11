@@ -1,6 +1,12 @@
 import DrakkarModel
 import DrakkarProtocol
 
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
 /// A fact about the turn of a pane's agent that a client told, on its way into the engine's order of hooks.
 struct ToldTurnFact: Sendable {
     var told: AgentTurnParams
@@ -56,6 +62,10 @@ struct AgentService: CallService {
             return .value(try await terminals.open(params.terminal))
         case RPCMethod.agentRun.name:
             let params = try call.params(AgentRunParams.self)
+            // Words of the client that go into the agent's argv and a path: ids only, never an option or a folder.
+            guard params.session.sessionIDs.allSatisfy({ UUID(uuidString: $0) != nil }) else {
+                throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "a session id is no UUID")
+            }
             let terminal = try await (try engine.engine()).agentTerminal(for: params)
             let placement = params.placement
             places.place(placement)

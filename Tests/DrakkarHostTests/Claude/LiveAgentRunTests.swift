@@ -14,7 +14,8 @@ import Testing
 /// launch up to Claude Code's first screen; with it (the config signed in) a whole turn.
 @Suite(
     "An agent a live server's host launches",
-    .enabled(if: ProcessInfo.processInfo.environment["DRAKKAR_LIVE_AGENT_RUN"] != nil)
+    .enabled(if: ProcessInfo.processInfo.environment["DRAKKAR_LIVE_AGENT_RUN"] != nil),
+    HangGuard(looks: 1000)
 )
 struct LiveAgentRunTests {
     private let environment = ProcessInfo.processInfo.environment
@@ -74,34 +75,17 @@ struct LiveAgentRunTests {
         guard signedIn else {
             // Claude Code without a sign-in stops at its first screen: the host started it, in a session there. The
             // screen places its words by cursor moves, so they come one by one.
-            var waited = 0
-            while waited < 30, !screen.text.contains("Claude") {
-                try await Task.sleep(for: .seconds(1))
-                waited += 1
-            }
+            let shown = await eventually(looks: 300, every: .milliseconds(100)) { screen.text.contains("Claude") }
             print("live: screen \(String(screen.text.suffix(600)).debugDescription)")
-            #expect(screen.text.contains("Claude"))
+            #expect(shown)
             _ = try? await client.call(.terminalClose, TerminalCloseParams(sessionId: id))
             await client.disconnect()
             return
         }
         // A folder the user never trusted asks first: the test answers as the user would, in the terminal.
         let answering = Task {
-            var answered = 0
-            while !Task.isCancelled, answered < 3 {
-                try? await Task.sleep(for: .seconds(2))
-                let text = screen.text
-                if text.contains("trust") || text.contains("Yes, I accept") {
-                    if text.contains("Yes, I accept") { try? screen.type("2") }
-                    try? screen.type("\r")
-                    answered += 1
-                    try? await Task.sleep(for: .seconds(3))
-                }
-            }
-        }
-        let watchdog = Task {
-            try await Task.sleep(for: .seconds(180))
-            await client.disconnect()
+            let asked = await eventually(looks: 600, every: .milliseconds(100)) { screen.text.contains("trust") }
+            if asked { try? screen.type("\r") }
         }
         var statuses: [AgentStatus] = []
         while !statuses.contains(.done), let delivery = try? await deliveries.next() {
@@ -110,7 +94,6 @@ struct LiveAgentRunTests {
             else { continue }
             if let status = told.status { statuses.append(status) }
         }
-        watchdog.cancel()
         answering.cancel()
         print("live: statuses \(statuses)")
         let tail = String(screen.text.suffix(1500))

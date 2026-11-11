@@ -343,8 +343,9 @@ package final class PaneModel: Identifiable {
         let saved = isInShell && !hasTranscript ? AgentKind.shell : kind
         let session = saved.isAgent && hasTranscript ? sessionID : nil
         var state = PaneState(kind: saved, directory: directory, sessionID: session, lastActivity: lastActivity)
-        // An agent of a server goes on there while Drakkar is closed: the next launch shows its session again.
-        if saved.isAgent, let serverSession {
+        // An agent of a server goes on there while Drakkar is closed: the next launch shows its session again. One no
+        // one spoke to yet has none to show, and ends at quit.
+        if saved.isAgent, session != nil, let serverSession {
             state.agentID = agentID
             state.serverSession = serverSession.id.rawValue
         }

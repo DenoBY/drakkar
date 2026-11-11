@@ -1,14 +1,18 @@
 import AppKit
 import DrakkarCore
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarState
 import DrakkarUI
 import Foundation
 
-/// A project with a place on a server in its one tab: after Connect a server, the project gets a checkout on the
+/// A project with a place on a server in its one tab.
+///
+/// After Connect a server, the project gets a checkout on the
 /// server, as Add to leaves it; the sidebar lists the server's main checkout with its machine label under this Mac's,
 /// a click on it shows the server's place with its branch button `main · dev-1`, and its New shell tab runs a shell in
-/// a session there that the pane's surface attaches to.
+/// a session there that the pane's surface attaches to. Quit ends that shell on the server, and the next launch opens
+/// the place's tab again with a new shell there.
 enum ServerPlaceScenario {
     static let scenario = Scenario(
         block: .machines,
@@ -29,16 +33,17 @@ enum ServerPlaceScenario {
         summary:
             "A project with a place on a Docker server: its main checkout there lists under this Mac's with the "
             + "machine's label, a click shows that place with the branch button main · dev-1, and New shell tab runs "
-            + "a shell in a session on the server that the pane attaches to",
-        launches: 2,
+            + "a shell in a session on the server that the pane attaches to; after a relaunch the tab comes back with a "
+            + "new shell, the old one ended at quit",
+        launches: 3,
         needsServer: true
     ) { s in
         let server = try await s.prepare("Find the run's server") { try ScenarioServer.ofThisRun() }
         s.ui.exposeSwiftUIAccessibility()
-        if s.launch == 1 {
-            try await ServerConnectScenario.connect(server, s: s)
-        } else {
-            try await showPlace(on: server, s: s)
+        switch s.launch {
+        case 1: try await ServerConnectScenario.connect(server, s: s)
+        case 2: try await showPlace(on: server, s: s)
+        default: try await placeTabAgain(on: server, s: s)
         }
     }
 
@@ -102,6 +107,32 @@ enum ServerPlaceScenario {
             try s.check(pane.exit == nil, "the pane running", got: "\(String(describing: pane.exit))")
         }
         await s.shot("server-shell", of: window)
+        try await s.quitForNextLaunch(from: window)
+    }
+
+    // MARK: - Third launch
+
+    private static func placeTabAgain(on server: ScenarioServer, s: ScenarioContext) async throws {
+        let store = s.app.store
+        try await s.step("Wait for the place's tab on \(server.name) to come back", within: .seconds(60)) {
+        } expect: {
+            let project = try s.found(store.projects.first, "sundial open again")
+            let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
+            let pane = try s.found(place.tabs.first?.orderedPanes.first, "the place's tab")
+            try s.check(pane.serverSession != nil, "a new shell on \(server.name)", got: "none yet")
+            let command = pane.command?.command ?? ""
+            try s.check(command.contains("drakkar-remote"), "the surface attaching to it", got: command)
+        }
+        var sessions: [TerminalSessionInfo] = []
+        try await s.step("List the sessions on \(server.name)", within: .seconds(30)) {
+            let client = try s.found(store.machines.link(of: server.name)?.client, "the client of \(server.name)")
+            sessions = try await client.call(.terminalList, Empty())
+        } expect: {
+            // The shell of the last launch ended at its quit: only the new one runs.
+            try s.check(sessions.count == 1, "one session, the new shell", got: "\(sessions.count)")
+        }
+        let project = try s.found(store.projects.first, "sundial")
+        await s.shot("place-tab-again", of: try s.ui.projectWindow(of: project.project.root))
     }
 
     /// The YOUR BRANCH row of main on the machine named `machine`: its name and its label.
