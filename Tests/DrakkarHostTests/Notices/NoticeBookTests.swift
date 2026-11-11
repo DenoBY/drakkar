@@ -184,9 +184,12 @@ struct AgentNoticesTests {
     @Test("A turn that failed for the login is the machine's trouble too, and a turn done ends it")
     func login() {
         let failed = outcome(
-            .turnFailed(error: AgentNotices.loginError, details: nil, lastMessage: nil, work: nil)
+            .turnFailed(error: "authentication_failed", details: nil, lastMessage: nil, work: nil, signedOut: true)
         )
         #expect(failed.posted.map(\.kind) == [.failed, .machine])
+        // The error's words are the adapter's to read: the notices go by what it told.
+        let unread = outcome(.turnFailed(error: "authentication_failed", details: nil, lastMessage: nil, work: nil))
+        #expect(unread.posted.map(\.kind) == [.failed])
         #expect(failed.posted.last?.trouble == .claudeLogin)
         #expect(outcome(.turnEnded(lastMessage: nil, work: nil)).dismissed == [HostNotice.subject(of: .claudeLogin)])
     }

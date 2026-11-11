@@ -102,7 +102,7 @@ package actor ClaudeInstaller {
         while !Task.isCancelled {
             // A machine the user never installed Claude Code on gets none by itself.
             if !installed().isEmpty, case .failed(let failure) = await installed(ofLines: install(nil)) {
-                platform.log.error("Claude Code could not be kept current: \(failure)")
+                platform.log.error("Claude Code could not be kept current", detail: "\(failure)")
             }
             removeUnused()
             try? await Task.sleep(for: interval)

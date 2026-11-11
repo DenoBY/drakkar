@@ -277,7 +277,7 @@ package struct AgentTurn: Sendable, Hashable {
         case .turnEnded(let message, _):
             statusDetail = nil
             lastTurnEnd = AgentTurnEnd(message: message, failure: nil, date: now)
-        case .turnFailed(let error, let details, let message, _):
+        case .turnFailed(let error, let details, let message, _, _):
             statusDetail = error
             lastTurnEnd = AgentTurnEnd(message: message, failure: details ?? error, date: now)
         case .limitReached(let message, _):
@@ -332,7 +332,7 @@ package struct AgentTurn: Sendable, Hashable {
                 background.stop(id)
                 background.forgetTasks(of: id)
             }
-        case .turnEnded(_, let work), .turnFailed(_, _, _, let work), .limitReached(_, let work):
+        case .turnEnded(_, let work), .turnFailed(_, _, _, let work, _), .limitReached(_, let work):
             if let work {
                 background.take(work.agents)
                 background.take(tasksOf: work)

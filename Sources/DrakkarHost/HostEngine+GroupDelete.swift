@@ -90,7 +90,7 @@ extension HostEngine {
 
     /// Why an agent's Delete of a workspace of several repositories does not run now: a dialog open about it, another
     /// agent at work there, or the caller's own workspace, which waits for the end of its turn; `nil` when it runs.
-    private func agentStop(_ request: GroupDeleteRequest, _ delete: WorkspaceDeleter.GroupDelete) async
+    func agentStop(_ request: GroupDeleteRequest, _ delete: WorkspaceDeleter.GroupDelete) async
         -> GroupDeleteDone?
     {
         let kept = { (reason: String) in GroupDeleteDone(outcome: .kept(DeleteRefusal(reason: reason))) }

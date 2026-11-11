@@ -102,6 +102,55 @@ struct AttachTests {
     }
 
     @Test
+    func connectionThatNamesNoPaneInTimeIsClosed() async throws {
+        let broker = AttachBroker(socketPath: folder.directory.file("silent.sock"), openTimeout: .milliseconds(100))
+        try await broker.start()
+        let silent = FrameConnection(
+            transport: try LocalSocket.dial(broker.socketPath),
+            role: .client,
+            configuration: .inMemory
+        )
+        await silent.start()
+        #expect(await eventually { await silent.end != nil })
+        await broker.stop()
+    }
+
+    @Test
+    func connectionsPastTheLimitOfThoseNamingNoPaneAreClosedAtOnce() async throws {
+        try await client.connect(over: await engine.connectInMemory())
+        let broker = AttachBroker(
+            socketPath: folder.directory.file("limit.sock"),
+            openTimeout: .seconds(3600),
+            openingLimit: 1
+        )
+        try await broker.start()
+        let token = await broker.register("pane", AttachBroker.Pane(client: client, session: session))
+        let silent = FrameConnection(
+            transport: try LocalSocket.dial(broker.socketPath),
+            role: .client,
+            configuration: .inMemory
+        )
+        await silent.start()
+        #expect(await eventually { broker.connectionsNamingNoPane == 1 })
+        let refused = FrameConnection(
+            transport: try LocalSocket.dial(broker.socketPath),
+            role: .client,
+            configuration: .inMemory
+        )
+        await refused.start()
+        #expect(await eventually { await refused.end != nil })
+        #expect(await silent.end == nil)
+        // The one that waited hangs up: a helper is served again.
+        await silent.close()
+        #expect(await eventually { broker.connectionsNamingNoPane == 0 })
+        let helper = try RunningHelper(socket: broker.socketPath, pane: "pane", token: token)
+        #expect(await eventually { helper.written.hasPrefix("\u{1B}cscreen") })
+        await terminals.end()
+        #expect(await helper.status() == 0)
+        await broker.stop()
+    }
+
+    @Test
     func helperWithAnotherPanesTokenIsRefused() async throws {
         try await client.connect(over: await engine.connectInMemory())
         try await broker.start()

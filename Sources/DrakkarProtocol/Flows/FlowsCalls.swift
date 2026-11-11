@@ -171,26 +171,16 @@ package struct HostFlows: Sendable {
     }
 
     /// The proposals that wait, as the host tells them: all of them each time the subscription starts or comes back,
-    /// then each new one; followed again after a gap, until the caller stops.
-    package func waiting() -> AsyncStream<[FlowProposal]> {
+    /// then each new one; followed again after a gap or a failure, until the caller stops.
+    ///
+    /// - Parameter retryDelay: How long to wait before asking again for a subscription the host failed.
+    /// - Returns: The proposals, in the host's order.
+    package func waiting(retryDelay: Duration = .seconds(1)) -> AsyncStream<[FlowProposal]> {
         let client = client
         return AsyncStream { continuation in
             let task = Task {
-                var position: EventPosition?
-                while !Task.isCancelled {
-                    do {
-                        for try await delivery in await client.events([.flows], after: position) {
-                            position = delivery.position
-                            if let proposals = Self.proposals(in: delivery) { continuation.yield(proposals) }
-                        }
-                        break
-                    } catch is SubscriptionLagged {
-                        // The events missed may hold proposals: the next subscription starts from a snapshot.
-                        position = nil
-                    } catch {
-                        // The host refused: it keeps no such topic.
-                        break
-                    }
+                for await delivery in client.follow([.flows], afterLag: .fromSnapshots, retryDelay: retryDelay) {
+                    if let proposals = Self.proposals(in: delivery) { continuation.yield(proposals) }
                 }
                 continuation.finish()
             }

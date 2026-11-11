@@ -199,4 +199,26 @@ extension HostSuites.HostConformanceTests {
             withExtendedLifetime(fixture) {}
         }
     }
+
+    @Test(arguments: HostKind.allCases)
+    func anAgentsDeleteAfterItsGroupMergeGoesByTheChecksOfItsDelete(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            let client = client(of: host)
+            let made = try await groupToMerge(on: host, with: client, caller: "agent-1")
+            let (request, group, fixture) = (made.request, made.group, made.fixture)
+            // A file of the folder no project holds: the user's Delete keeps it and goes, an agent's refuses.
+            try await host.disk.write("notes\n", to: group.folder.appending(path: "notes.txt"))
+            let params = GroupMergeParams(request: request, way: .mergeCommit, deleteAfter: true, delete: UUID())
+            let done = try await HostWorkspaceDeletes(client: client).groupMerge(params, undo: .seconds(60))
+            #expect(done.isMerged, "\(String(describing: done.refusal)) \(done.projects)")
+            guard case .kept(let refusal)? = done.deleted?.outcome else {
+                Issue.record("expected the Delete to keep the workspace, got \(String(describing: done.deleted))")
+                return
+            }
+            #expect(refusal.reason.hasPrefix("Files no project holds are in its folder: notes.txt."))
+            #expect(try await host.disk.exists(group.folder))
+            await client.disconnect()
+            withExtendedLifetime(fixture) {}
+        }
+    }
 }

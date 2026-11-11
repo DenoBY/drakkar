@@ -1,4 +1,5 @@
 import Foundation
+import Glibc
 import Testing
 
 @testable import DrakkarHostLinux
@@ -13,26 +14,38 @@ struct HostFolderTests {
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
     }
 
-    @Test func idIsKeptWithTheMachineItWasMadeOn() throws {
-        let id = try folder.hostID()
-        #expect(try folder.hostID() == id)
+    @Test func idIsKeptWithTheMachineItWasMadeOn() async throws {
+        let id = try await folder.hostID()
+        #expect(try await folder.hostID() == id)
         let kept = try String(contentsOfFile: idFile, encoding: .utf8)
         #expect(kept == "\(id.rawValue)\n\(HostFolder.machineID())\n")
     }
 
-    @Test func homeSharedWithAnotherMachineGetsAnIDOfItsOwn() throws {
+    @Test func idWaitsForTheProcessThatHoldsItsLock() async throws {
+        let state = try folder.subfolder("state")
+        let held = try await HostFolder.lockWithoutBlocking(state + "/host-id.lock")
+        let folder = folder
+        let reading = Task { try await folder.hostID() }
+        // Made by the one that holds the lock meanwhile: the waiting one reads it, whenever it first tried.
+        let made = UUID().uuidString.lowercased()
+        try "\(made)\n\(HostFolder.machineID())\n".write(toFile: idFile, atomically: false, encoding: .utf8)
+        close(held)
+        #expect(try await reading.value.rawValue == made)
+    }
+
+    @Test func homeSharedWithAnotherMachineGetsAnIDOfItsOwn() async throws {
         let other = UUID().uuidString.lowercased()
         _ = try folder.subfolder("state")
         try "\(other)\nanother-machine\n".write(toFile: idFile, atomically: false, encoding: .utf8)
-        let id = try folder.hostID()
+        let id = try await folder.hostID()
         #expect(id.rawValue != other)
-        #expect(try folder.hostID() == id)
+        #expect(try await folder.hostID() == id)
     }
 
-    @Test func fileThatHoldsNoIDIsRefused() throws {
+    @Test func fileThatHoldsNoIDIsRefused() async throws {
         _ = try folder.subfolder("state")
         try "Not-A-UUID\n".write(toFile: idFile, atomically: false, encoding: .utf8)
-        #expect(throws: HostFolderError.self) { try folder.hostID() }
+        await #expect(throws: HostFolderError.self) { try await folder.hostID() }
     }
 
     @Test func folderThatIsALinkIsRefused() throws {

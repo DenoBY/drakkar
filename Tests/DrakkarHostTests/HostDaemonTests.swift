@@ -182,6 +182,27 @@ extension HostSuites {
             }
         }
 
+        @Test func daemonThatHangsIsKilledByTheNextOne() async throws {
+            for machine in try LinuxMachines.require() {
+                let home = FreshHome(on: machine)
+                _ = try await home.handshake()
+                let hung = try await home.processes(of: machine.hostProgram, running: "daemon")
+                #expect(hung.count == 1, "\(machine)")
+                let pid = try #require(hung.first)
+                // Stopped, it takes connections it never answers and keeps SIGTERM pending.
+                try await home.signal("STOP", to: hung)
+                let started = try await home.run("'\(machine.hostProgram)' daemon --detach")
+                #expect(started.status == 0, "\(machine) \(started.errors)")
+                let killed = await eventually(looks: 600, every: .milliseconds(100)) {
+                    (try? await home.isRunning(pid)) == false
+                }
+                #expect(killed, "\(machine)")
+                #expect(await eventually { (try? await home.handshake()) != nil }, "\(machine)")
+                try await home.signal("KILL", to: hung)
+                await home.remove()
+            }
+        }
+
         @Test func cleanupRemovesOnlyVersionsNothingRunsAndNoneJustInstalled() async throws {
             for machine in try LinuxMachines.require() {
                 let home = FreshHome(on: machine)

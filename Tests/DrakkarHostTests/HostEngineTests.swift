@@ -23,6 +23,33 @@ struct HostEngineTests {
         #expect(await eventually { await host.engine.connectionCount == 0 })
     }
 
+    @Test func missedEventsLongerThanAnRPCFrameComeAsTheTopicsSnapshot() async throws {
+        let host = InProcessHost()
+        func client() -> HostClient {
+            HostClient(
+                identity: HostClient.Identity(
+                    build: host.identity.build,
+                    client: ClientInfo(kind: .mac, id: "mac", name: "Mac"),
+                    requiresExactBuild: true
+                )
+            )
+        }
+        let first = client()
+        try await first.connect(over: await host.connect())
+        var deliveries = await first.events([.reviewNotes]).makeAsyncIterator()
+        let start = try #require(try await deliveries.next())
+        let note = JSONValue.string(String(repeating: "n", count: 16 * 1024))
+        for index in 0..<32 { await host.engine.publish(.reviewNotes, key: "\(index)", kind: "changed", payload: note) }
+        let second = client()
+        try await second.connect(over: await host.connect())
+        var resumed = await second.events([.reviewNotes], after: start.position).makeAsyncIterator()
+        guard case .snapshot(_, let snapshots) = try await resumed.next() else {
+            Issue.record("No snapshot in place of the missed events")
+            return
+        }
+        #expect(snapshots.map(\.topic) == [.reviewNotes])
+    }
+
     @Test func hostInsideTheAppNeitherHandsOverNorStops() async throws {
         let host = InProcessHost()
         let client = HostClient(

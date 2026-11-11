@@ -143,7 +143,7 @@ struct WorkspaceMover: Sendable {
         if info.st_mode & S_IFMT == S_IFLNK, let target = DiskFiles.linkDestination(url.path(percentEncoded: false)) {
             try writer.add(.link, path: path, bytes: Data(target.utf8))
         } else if info.st_mode & S_IFMT == S_IFREG {
-            try writer.add(.file, path: path, mode: UInt32(info.st_mode) & 0o7777, file: url)
+            try writer.add(.file, path: path, mode: UInt32(info.st_mode) & 0o777, file: url)
         }
     }
 
@@ -278,7 +278,10 @@ struct WorkspaceMover: Sendable {
         do {
             try platform.trash(workspace)
         } catch {
-            guard left.isEmpty else { throw MoveRefusal.notRemoved(FileFailure.text(of: error)) }
+            // A Mac keeps what its trash did not take: what Copy did not carry, such as ignored files, is only there.
+            guard left.isEmpty, platform.removesWhatTrashRefuses else {
+                throw MoveRefusal.notRemoved(FileFailure.text(of: error))
+            }
             let path = workspace.path(percentEncoded: false)
             try await git.git(["worktree", "remove", "--force", "--force", path], in: project)
             return
@@ -286,7 +289,13 @@ struct WorkspaceMover: Sendable {
         // The folder went to the trash: its entry in git goes as `git worktree prune` would take it, and only it.
         let worktrees = common.appending(path: "worktrees", directoryHint: .isDirectory).path(percentEncoded: false)
         if gitDir.standardizedFileURL.path(percentEncoded: false).hasPrefix(worktrees) {
-            try? FileManager.default.removeItem(at: gitDir)
+            do {
+                try FileManager.default.removeItem(at: gitDir)
+            } catch {
+                // Left, the entry lists a worktree that is gone: `git worktree prune` takes it.
+                let detail = "\(gitDir.path(percentEncoded: false)): \(error)"
+                platform.log.error("Removing a moved workspace's entry in git failed", detail: detail)
+            }
         }
     }
 

@@ -93,6 +93,31 @@ struct StoreChangesTests {
         #expect(await host.executions == 1)
         #expect(changes.unconfirmed(of: nil).isEmpty)
     }
+
+    @Test func aFollowingTheHostFailedIsAskedAgainAndOnlyAHostWithoutEventsEndsIt() async throws {
+        let host = TestHost()
+        let client = try await base.connected(to: host)
+        let changes = StoreChanges<Echo, Echo>(client: client, method: { _ in "test.change" }, failed: { _, _ in })
+        let subscribes = { await host.methods.filter { $0 == RPCMethod.eventsSubscribe.name }.count }
+        // An answer that did not fit a frame, say: the following goes on.
+        await host.setSubscribeError(.internal)
+        var keys = changes.changes(of: .reviewNotes).makeAsyncIterator()
+        #expect(await eventually { await subscribes() == 1 })
+        await host.setSubscribeError(nil)
+        // The snapshot of the subscription asked again: any key may have changed.
+        #expect(await keys.next() == .some(nil))
+        #expect(await subscribes() == 2)
+
+        let other = TestHost()
+        await other.setSubscribeError(.versionMismatch)
+        let older = StoreChanges<Echo, Echo>(
+            client: try await base.connected(to: other),
+            method: { _ in "test.change" },
+            failed: { _, _ in }
+        )
+        var ended = older.changes(of: .reviewNotes).makeAsyncIterator()
+        #expect(await ended.next() == nil)
+    }
 }
 
 /// The calls a store said failed.

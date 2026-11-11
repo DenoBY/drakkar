@@ -717,26 +717,29 @@ package actor HostEngine {
                 let params = try RPCCoding.decode(RPCRequest<EventsSubscribeParams>.self, from: message).params
                 client.topics.formUnion(params.topics)
                 clients[key] = client
-                let result: EventsSubscribeResult
-                switch journal.replay(since: params.since, topics: params.topics) {
-                case .tail(let events):
-                    result = EventsSubscribeResult(
+                if case .tail(let events) = journal.replay(since: params.since, topics: params.topics) {
+                    let tail = EventsSubscribeResult(
                         hostId: identity.hostId,
                         head: journal.head,
                         snapshots: nil,
                         events: events,
                         runId: runId
                     )
-                case .snapshotNeeded:
-                    let snapshots = params.topics.map { TopicSnapshot(topic: $0, payload: snapshot(of: $0)) }
-                    result = EventsSubscribeResult(
-                        hostId: identity.hostId,
-                        head: journal.head,
-                        snapshots: snapshots,
-                        events: [],
-                        runId: runId
-                    )
+                    // A tail longer than an RPC frame goes as the snapshots, as after a gap in the journal: the client
+                    // then reads the topics' state anew.
+                    if let json = try? RPCCoding.encode(RPCSuccess(id: id, result: tail)) {
+                        try? client.connection.sendRPC(json)
+                        return
+                    }
                 }
+                let snapshots = params.topics.map { TopicSnapshot(topic: $0, payload: snapshot(of: $0)) }
+                let result = EventsSubscribeResult(
+                    hostId: identity.hostId,
+                    head: journal.head,
+                    snapshots: snapshots,
+                    events: [],
+                    runId: runId
+                )
                 reply(id, result, on: client.connection)
             case RPCMethod.eventsUnsubscribe.name:
                 let params = try RPCCoding.decode(RPCRequest<EventsUnsubscribeParams>.self, from: message).params

@@ -50,7 +50,7 @@ struct WorkspaceMoveTests {
 
     #if canImport(DrakkarHostDarwin)
         @Test
-        func sessionTheMacsTrashRefusesStaysThere() async throws {
+        func workspaceAndSessionTheMacsTrashRefusesStayThere() async throws {
             let refusing = DarwinPlatform(
                 processes: TestProcesses(),
                 trash: { _ in throw CocoaError(.featureUnsupported) },
@@ -67,13 +67,15 @@ struct WorkspaceMoveTests {
                 )
                 do throws(MoveFailure) {
                     _ = try await move.run(Self.plan(moving, to: place)) { _ in }
-                    Issue.record("The session went though the trash took nothing")
+                    Issue.record("The workspace went though the trash took nothing")
                 } catch {
                     guard case .notReleased(_, .move(.notRemoved)) = error else {
                         Issue.record("Not released for another reason: \(error)")
                         return
                     }
                 }
+                // Removed by git, it would take with it what the move does not carry, such as ignored files.
+                #expect(try await mac.disk.exists(moving.workspace))
                 let transcript = mac.sessionsFolder(of: moving.workspace, id: moving.id)
                     .appending(path: "\(MoveWorkspace.session).jsonl")
                 #expect(try await mac.disk.exists(transcript))
@@ -349,6 +351,28 @@ struct WorkspaceMoveTests {
             }
             #expect(try await MovedState.read(moving.workspace, on: mac) == before)
             #expect(try await HostWorkspaceMove(client: mac.client).list().isEmpty)
+        }
+    }
+
+    @Test
+    func branchOrCommitThatGitWouldReadAsAnOptionIsRefused() async throws {
+        try await withTwoHosts { mac, server in
+            let moving = try await MoveWorkspace.make(on: mac, bigBytes: 1000)
+            let place = try await moving.place(on: server)
+            let source = try await HostWorkspaceMove(client: mac.client)
+                .prepare(UUID(), workspace: moving.workspace, copy: MoveWorkspace.copy)
+            let target = HostWorkspaceMove(client: server.client)
+            var flag = source
+            flag.fingerprint.branch = "-D"
+            await #expect(throws: HostError.move(.branchTaken("-D"))) {
+                try await target.check(UUID(), source: flag, project: place.project, layout: place.layout)
+            }
+            var option = source
+            option.fingerprint.head = "--output=/tmp/x"
+            await #expect(throws: HostError.move(.otherProject)) {
+                try await target.check(UUID(), source: option, project: place.project, layout: place.layout)
+            }
+            _ = try await target.check(UUID(), source: source, project: place.project, layout: place.layout)
         }
     }
 

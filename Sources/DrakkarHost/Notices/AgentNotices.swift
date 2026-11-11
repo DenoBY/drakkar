@@ -21,9 +21,6 @@ enum AgentNotices {
         var dismissed: [String] = []
     }
 
-    /// The error class of a `StopFailure` whose agent is not signed in: the machine's trouble, not the agent's.
-    static let loginError = "authentication_failed"
-
     /// What `event` does to the notices.
     static func outcome(of event: AgentEvent, at now: Date) -> Outcome {
         guard event.subagentID == nil else { return Outcome() }
@@ -54,9 +51,10 @@ enum AgentNotices {
                 return Outcome(dismissed: [subject])
             }
             return Outcome(posted: [notice(.done, body: message)], dismissed: [login])
-        case .turnFailed(let error, let details, let message, _):
+        case .turnFailed(let error, let details, let message, _, let signedOut):
             var outcome = Outcome(posted: [notice(.failed, body: details ?? error ?? message)])
-            if error == loginError {
+            // Not signed in: the machine's trouble, not the agent's.
+            if signedOut == true {
                 let trouble = HostNotice(
                     at: Timestamp(now),
                     kind: .machine,

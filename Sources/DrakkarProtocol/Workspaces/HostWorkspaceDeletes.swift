@@ -211,26 +211,14 @@ package struct HostWorkspaceDeletes: Sendable {
         Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
     }
 
-    /// What the host tells of its Deletes and its trash from now on, followed again after a gap.
+    /// What the host tells of its Deletes and its trash from now on, followed again after a gap or a failure.
     package func news() -> AsyncStream<News> {
         let client = client
         return AsyncStream { continuation in
             let task = Task {
-                var position: EventPosition?
-                while !Task.isCancelled {
-                    do {
-                        for try await delivery in await client.events([.workspaces], after: position) {
-                            position = delivery.position
-                            guard case .event(let event) = delivery, let news = Self.news(in: event) else { continue }
-                            continuation.yield(news)
-                        }
-                        break
-                    } catch let lagged as SubscriptionLagged {
-                        position = lagged.position
-                    } catch {
-                        // The host refused: it keeps no such topic.
-                        break
-                    }
+                for await delivery in client.follow([.workspaces], afterLag: .whereItStopped) {
+                    guard case .event(let event) = delivery, let news = Self.news(in: event) else { continue }
+                    continuation.yield(news)
                 }
                 continuation.finish()
             }

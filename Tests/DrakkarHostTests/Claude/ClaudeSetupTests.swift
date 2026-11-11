@@ -53,6 +53,29 @@ struct ClaudeConfigSyncTests {
         #expect(await sync.instructions().keys.sorted() == ["CLAUDE.md", "skills/s/SKILL.md"])
     }
 
+    @Test("Instructions: a file the Mac dropped that could not be removed is removed by the next sync")
+    func removalThatFailedIsTriedAgain() async throws {
+        let root = try LocalDisk().makeFolder(named: "drakkar-claude-sync")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let folders = folders(root)
+        let sync = ClaudeConfigSync(folders: folders)
+        _ = try await sync.syncInstructions([file("CLAUDE.md", "be brief"), file("skills/s/SKILL.md", "skill")])
+        let skills = folders.config.appending(path: "skills/s").path(percentEncoded: false)
+        let skill = skills + "/SKILL.md"
+        let disk = FileManager.default
+        defer { try? disk.setAttributes([.posixPermissions: 0o700], ofItemAtPath: skills) }
+        // A folder the host cannot write: its file stays.
+        try disk.setAttributes([.posixPermissions: 0o500], ofItemAtPath: skills)
+        let refused = try await sync.syncInstructions([file("CLAUDE.md", "be brief")])
+        #expect(refused.removed == 0)
+        #expect(disk.fileExists(atPath: skill))
+        try disk.setAttributes([.posixPermissions: 0o700], ofItemAtPath: skills)
+        let again = try await sync.syncInstructions([file("CLAUDE.md", "be brief")])
+        #expect(again.removed == 1)
+        #expect(!disk.fileExists(atPath: skill))
+        #expect(await sync.instructions().keys.sorted() == ["CLAUDE.md"])
+    }
+
     @Test("Settings: the Mac's carried keys in, its skipped listed, the server's own keys kept")
     func settings() async throws {
         let root = try LocalDisk().makeFolder(named: "drakkar-claude-sync")

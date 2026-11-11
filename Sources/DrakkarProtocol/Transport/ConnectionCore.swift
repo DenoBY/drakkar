@@ -114,6 +114,15 @@ package struct ConnectionCore: Sendable {
         return lagging
     }
 
+    /// Drops terminal streams that fell behind, as ``prepare(at:)`` does, while no batch is taken: the transport
+    /// still writes the one before.
+    ///
+    /// - Parameter now: The current time.
+    /// - Returns: The streams whose DATA was dropped: each needs a snapshot of a newer epoch.
+    package mutating func dropLagging(at now: Duration) -> [UInt32] {
+        queue.dropLagging(windowSize: window.size, at: now)
+    }
+
     /// Takes the next frame to send, `nil` when nothing may go out now.
     package mutating func next(at now: Duration) -> Frame? {
         queue.next(window: &window, at: now)

@@ -1,4 +1,5 @@
 import DrakkarProtocol
+import Synchronization
 import Testing
 
 /// Two connected `FrameConnection`s in memory, a host's and a client's, started.
@@ -66,6 +67,46 @@ private final class ReadOnlyTransport: HostTransport {
 
     func close() async {
         inner.close()
+    }
+}
+
+/// A transport whose peer stopped reading: its first write waits until it closes, and nothing comes in.
+private final class StuckTransport: HostTransport {
+    private struct State {
+        var writes: [CheckedContinuation<Void, Never>] = []
+        var closed = false
+    }
+
+    let incoming: AsyncStream<[UInt8]>
+    private let input: AsyncStream<[UInt8]>.Continuation
+    private let state = Mutex(State())
+
+    init() {
+        (incoming, input) = AsyncStream.makeStream()
+    }
+
+    /// Whether a write waits.
+    var isWriting: Bool { state.withLock { !$0.writes.isEmpty } }
+
+    func send(_ bytes: [UInt8]) async throws(TransportClosed) {
+        await withCheckedContinuation { continuation in
+            let closed = state.withLock { state in
+                if !state.closed { state.writes.append(continuation) }
+                return state.closed
+            }
+            if closed { continuation.resume() }
+        }
+        throw TransportClosed()
+    }
+
+    func close() async {
+        let writes = state.withLock { state in
+            state.closed = true
+            defer { state.writes = [] }
+            return state.writes
+        }
+        for write in writes { write.resume() }
+        input.finish()
     }
 }
 
@@ -295,6 +336,28 @@ struct FrameConnectionTests {
         var lagging = host.laggingStreams.makeAsyncIterator()
         #expect(await lagging.next() == 1)
         withExtendedLifetime(stream) {}
+    }
+
+    @Test func terminalOutputWhileTheTransportIsStuckIsDroppedRatherThanKept() async throws {
+        let transport = StuckTransport()
+        let host = FrameConnection(transport: transport, role: .host)
+        await host.start()
+        await host.open(1, policy: .dropsWhenLagging)
+        // The writer took the first PING and waits on the transport: nothing it takes next goes anywhere.
+        #expect(await eventually { transport.isWriting })
+        let lagged = Taken()
+        let watching = Task {
+            for await stream in host.laggingStreams where stream == 1 {
+                await lagged.add()
+            }
+        }
+        for index in 0..<64 {
+            try host.send(chunk(1, index))
+        }
+        #expect(await eventually { await lagged.count >= 1 })
+        await host.close()
+        await transport.close()
+        await watching.value
     }
 
     @Test func terminalStreamThatEndsBehindASlowClientEndsOnItsLastScreen() async throws {

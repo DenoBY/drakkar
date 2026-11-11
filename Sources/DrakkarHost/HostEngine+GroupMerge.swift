@@ -31,8 +31,8 @@ extension HostEngine {
     /// An agent's (`merge_workspace`) goes only while no other client's dialog is about the workspace and no other
     /// agent works there; it merges by merge commits. Neither runs while a Merge or Delete of the same folders does.
     ///
-    /// A Delete after a merge that went in whole runs once the merge let the workspace go, as the window ran it: as the
-    /// Delete dialog would with its defaults when nothing would be lost, and the asking agent's own once its turn ends.
+    /// A Delete after a merge that went in whole runs once the merge let the workspace go: the user's as the Delete
+    /// dialog would with its defaults when nothing would be lost, an agent's by the checks of its Delete.
     func groupMerge(_ params: GroupMergeParams, origin: String) async -> GroupMergeDone {
         let request = params.request
         let name = request.delete.told.name
@@ -120,9 +120,9 @@ extension HostEngine {
         }
     }
 
-    /// The Delete asked for with a merge of a workspace of several repositories that went in whole: the asking agent's
-    /// own once its turn ends, as deleting it now would end the call; any other now, as the Delete dialog would run it
-    /// with its defaults when nothing would be lost and nothing asked about.
+    /// The Delete asked for with a merge of a workspace of several repositories that went in whole: the user's now, as
+    /// the Delete dialog would run it with its defaults when nothing would be lost and nothing asked about; an agent's by
+    /// the checks of its Delete, its own once its turn ends, as deleting it now would end the call.
     ///
     /// - Parameters:
     ///   - params: The merge.
@@ -134,15 +134,7 @@ extension HostEngine {
         merged: [GroupMergeProject],
         origin: String
     ) async -> GroupDeleteDone {
-        var request = params.request.delete
-        // A squash leaves the branches' own commits outside their targets: at the tips it took they count as merged.
-        for project in merged {
-            let key = PathKey.normalized(project.project)
-            guard let index = request.told.members.firstIndex(where: { PathKey.normalized($0.project) == key }) else {
-                continue
-            }
-            request.told.members[index].mergedTip = project.tip
-        }
+        let request = Self.deleteRequest(params.request.delete, after: merged)
         let deleteParams = GroupDeleteParams(request: request, id: params.delete, undoSeconds: params.undoSeconds)
         let kept = { (reason: String) in GroupDeleteDone(outcome: .kept(DeleteRefusal(reason: reason))) }
         guard let delete = await groupDelete(of: request) else { return kept(Self.groupGone(request)) }
@@ -152,9 +144,10 @@ extension HostEngine {
             self.tellEnd(of: request, delete.group, done, delete: params.delete)
             return done
         }
-        if !params.request.byUser, isOwn(folder, by: request.caller) {
-            return ended(await groupDelete(deleteParams, origin: origin))
-        }
+        // An agent's goes by the checks of its Delete (`delete_workspace`): no dialog asks the user what it would lose.
+        let byAgent = !params.request.byUser
+        if byAgent, delete.copy != nil { return ended(kept("Only the user deletes an agent's copy.")) }
+        if byAgent, let stop = await agentStop(request, delete) { return ended(stop) }
         guard claimRemoval(of: folder) else {
             return ended(kept("It is being merged or removed right now. Try again when that is done."))
         }
@@ -165,11 +158,13 @@ extension HostEngine {
         case .failure(let refusal): return ended(GroupDeleteDone(outcome: .kept(refusal)))
         }
         let choice = RemovalChoice(deleteBranch: request.told.branchChoice)
-        switch read.outcome(choice) {
-        case .ready: break
-        case .blocked(let reason): return ended(kept(reason))
-        case .needsConfirmation: return ended(kept("It holds work Delete would ask about. Delete it from Review."))
+        let refusal: String?
+        if byAgent {
+            refusal = await deleter.groupAgentRefusal(read, of: delete.group, choice: choice)
+        } else {
+            refusal = Self.userRefusal(read, choice: choice)
         }
+        if let refusal { return ended(kept(refusal)) }
         return await runGroupDelete(
             delete,
             request: request,
@@ -177,15 +172,33 @@ extension HostEngine {
             choice: choice,
             params: deleteParams,
             origin: origin,
-            byAgent: false
+            byAgent: byAgent
         )
     }
 
-    /// True when the agent `caller` is placed in the folder whose normalized path is `folder`, or below it.
-    private func isOwn(_ folder: String, by caller: String) -> Bool {
-        guard let own = places.workspace(of: caller).map({ PathKey.normalized(URL(filePath: $0.folder)) }) else {
-            return false
+    /// The Delete's request with the tips the merge took as the projects' merged ones: a squash leaves the branches'
+    /// own commits outside their targets.
+    private static func deleteRequest(_ asked: GroupDeleteRequest, after merged: [GroupMergeProject])
+        -> GroupDeleteRequest
+    {
+        var request = asked
+        for project in merged {
+            let key = PathKey.normalized(project.project)
+            guard let index = request.told.members.firstIndex(where: { PathKey.normalized($0.project) == key }) else {
+                continue
+            }
+            request.told.members[index].mergedTip = project.tip
         }
-        return own == folder || own.hasPrefix(folder + "/")
+        return request
+    }
+
+    /// Why the user's Delete after a merge keeps the workspace by what was read: what the Delete dialog would ask
+    /// about; `nil` when it goes.
+    private static func userRefusal(_ read: GroupRemovalRead, choice: RemovalChoice) -> String? {
+        switch read.outcome(choice) {
+        case .ready: nil
+        case .blocked(let reason): reason
+        case .needsConfirmation: "It holds work Delete would ask about. Delete it from Review."
+        }
     }
 }
