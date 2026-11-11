@@ -59,7 +59,14 @@ package actor ClaudeConfigSync {
         for path in before.keys where after[path] == nil && !result.missing.contains(path) {
             let target = folders.config.appending(path: path, directoryHint: .notDirectory)
             guard !Self.linksOut(path, in: folders.config) else { continue }
-            if (try? StoredFile.remove(target)) != nil { result.removed += 1 }
+            do {
+                try StoredFile.remove(target)
+                result.removed += 1
+            } catch {
+                // Still the host's own: the next sync removes it again.
+                after[path] = before[path]
+                continue
+            }
             Self.removeEmptyFolders(above: target, upTo: folders.config)
         }
         // A file missing now keeps its line: the client sends it again, and the host still knows it was its own.

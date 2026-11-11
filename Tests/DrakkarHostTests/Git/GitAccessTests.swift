@@ -93,6 +93,34 @@ struct GitAccessTests {
         }
     }
 
+    @Test func failuresLogNoPathOfTheHostsInTheClear() async throws {
+        let platform = RecordingPlatform()
+        let root = home.path(percentEncoded: false)
+        // A home that is a file: its ~/.ssh cannot be made.
+        let fileHome = root + "/not-a-folder"
+        try Data().write(to: URL(filePath: fileHome))
+        let noFolder = GitAccess(
+            home: fileHome,
+            keyComment: "drakkar-host@test",
+            runner: TestProcesses(),
+            hostEnvironment: [:],
+            log: platform.log
+        )
+        await #expect(throws: HostError.internal) { try await noFolder.createKey() }
+        // A global config in a folder that is not there: git names its path as it refuses.
+        let noConfig = GitAccess(
+            home: root,
+            keyComment: "drakkar-host@test",
+            runner: TestProcesses(),
+            variables: { ["HOME": root, "GIT_CONFIG_GLOBAL": root + "/missing/.gitconfig"] },
+            hostEnvironment: [:],
+            log: platform.log
+        )
+        await #expect(throws: HostError.internal) { try await noConfig.setIdentity(name: "Mac User", email: "m@e.c") }
+        #expect(platform.errors.count == 2)
+        #expect(platform.errors.allSatisfy { !$0.contains(root) }, "\(platform.errors)")
+    }
+
     @Test(arguments: [
         "", "-uhost", "/srv/repo.git", "./repo", "file:///srv/repo.git", "ext::sh -c id", "repo", "a b:c",
     ])
