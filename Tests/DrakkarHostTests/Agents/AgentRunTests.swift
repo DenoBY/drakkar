@@ -42,7 +42,7 @@ struct AgentRunTests {
                 at: program.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
-            FileManager.default.createFile(
+            _ = FileManager.default.createFile(
                 atPath: program.path(percentEncoded: false),
                 contents: Data("#!/bin/sh\n".utf8),
                 attributes: [.posixPermissions: 0o755]
@@ -147,7 +147,7 @@ struct AgentRunTests {
         let folder = server.setup.folders.config.appending(path: "projects/\(ProjectFolderName.workspace(id))")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let transcript = folder.appending(path: Self.moved + ".jsonl").path(percentEncoded: false)
-        FileManager.default.createFile(atPath: transcript, contents: nil)
+        _ = FileManager.default.createFile(atPath: transcript, contents: nil)
 
         for (session, named) in [(Self.moved, true), (Self.other, false)] {
             guard case .direct(let direct) = try await client.call(.agentRun, Self.params(.resume(sessionID: session)))
