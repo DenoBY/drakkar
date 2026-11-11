@@ -183,42 +183,17 @@ extension AgentWorkspaceBroker {
         }
     }
 
-    /// The instructions' lines on a workspace of several repositories: its projects at their worktrees, the
-    /// others at their original folders, and where its agent edits.
-    static func groupLines(of group: WorkspaceGroup, in project: ProjectStore) -> [String] {
-        let own = memberModels(of: group, in: project).map { entry in
-            RootProject(name: entry.name, path: entry.member.worktree, isRoot: false)
-        }
-        let readOnly = project.projectsLeftOut(of: group).map { root in
-            RootProject(name: root.standardizedFileURL.lastPathComponent, path: root, isRoot: false)
-        }
-        let folders = own.map { WorkspaceEnvironment.path(of: $0.path) }
-        let others = ["the main checkout"] + (readOnly.isEmpty ? [] : ["the projects left out"]) + ["other workspaces"]
-        return [
-            projectsLine(own, readOnly: readOnly, inWorkspace: true),
-            "Edit only files in \(folders.joined(separator: ", ")); \(WorkspaceTaskArguments.list(others)) are "
-                + "read-only from here.",
-        ]
-    }
-
-    /// The instructions' line on the projects of a folder of several repositories.
-    ///
-    /// - Parameters:
-    ///   - projects: The projects the agent may change, each at its folder: in the main checkout all of them,
-    ///     in a workspace those it holds.
-    ///   - readOnly: The projects a workspace lacks, each at its original folder.
-    ///   - inWorkspace: True in a workspace, false in the main checkout.
-    /// - Returns: One line naming each project and its folder, the read-only ones apart.
-    static func projectsLine(_ projects: [RootProject], readOnly: [RootProject], inWorkspace: Bool = false) -> String {
-        func listed(_ projects: [RootProject]) -> String {
-            WorkspaceTaskArguments.list(projects.map { "\($0.name) in \(WorkspaceEnvironment.path(of: $0.path))" })
-        }
-        guard inWorkspace else {
-            return "This project is a folder of several git repositories, a project each: \(listed(projects))."
-        }
-        let holds = "This workspace holds projects \(listed(projects)), of a folder of several git repositories"
-        guard !readOnly.isEmpty else { return holds + "." }
-        return holds + "; the other projects are read-only here, and you read them in place: \(listed(readOnly))."
+    /// The projects of a workspace of several repositories, as the instructions tell them: those it holds at their
+    /// worktrees, the others at their main checkouts.
+    static func groupProjects(of group: WorkspaceGroup, in project: ProjectStore) -> WorkspaceToolInstructions.Group {
+        WorkspaceToolInstructions.Group(
+            own: memberModels(of: group, in: project).map { entry in
+                WorkspaceToolInstructions.Project(name: entry.name, path: entry.member.worktree)
+            },
+            readOnly: project.projectsLeftOut(of: group).map { root in
+                WorkspaceToolInstructions.Project(name: root.standardizedFileURL.lastPathComponent, path: root)
+            }
+        )
     }
 }
 

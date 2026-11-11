@@ -38,63 +38,68 @@ final class AgentWorkspaceBroker: MCPToolHandler {
 
     func instructions(forAgent agentID: String) async -> String? {
         guard let info = info(forAgent: agentID) else { return nil }
-        let project = info.project
-        let workspace = info.workspace
-        var lines: [String] = []
-        var place =
-            "You are running inside Drakkar, in \(describe(workspace, in: project)) of project \(project.project.name)"
-        if let branch = workspace.branch { place += " on branch \(branch)" }
-        lines.append(place + " (folder \(WorkspaceEnvironment.path(of: workspace.path))).")
+        return Self.instructions(of: info.workspace, in: info.project, agents: agents).text
+    }
+
+    /// What the instructions say of `workspace` of `project`.
+    static func instructions(
+        of workspace: WorkspaceModel,
+        in project: ProjectStore,
+        agents: AgentRegistry
+    ) -> WorkspaceToolInstructions {
+        var facts = WorkspaceToolInstructions(
+            project: project.project.name,
+            workspace: place(of: workspace, in: project),
+            folder: workspace.path,
+            presetExamples: agents.presetExamples,
+            ports: workspace.ports
+        )
         if !workspace.isMain {
-            if let group = project.workspaceGroup(of: workspace) {
-                lines += Self.groupLines(of: group, in: project)
-            } else {
-                lines.append(
-                    "Edit only files in \(WorkspaceEnvironment.path(of: workspace.path)); the main checkout and other "
-                        + "workspaces are read-only from here."
+            facts.group = project.workspaceGroup(of: workspace).map { groupProjects(of: $0, in: project) }
+            facts.parent = place(of: project.parentWorkspace(of: workspace) ?? project.main, in: project)
+            facts.failedSetups = failedSetupProjects(of: workspace, in: project)
+            if let full = project.allowedFullSetup {
+                let runs = project.services.workspaceRuns.lastRuns(in: PathKey.normalized(workspace.path))
+                facts.fullSetup = WorkspaceToolInstructions.FullSetup(
+                    summary: SkippedSetup(command: full).summary,
+                    lastRun: runs?.fullSetup
                 )
             }
-            let parent = project.parentWorkspace(of: workspace) ?? project.main
-            let parentBranch = parent.branch.map { " on branch \($0)" } ?? ""
-            lines.append("Its parent is \(describe(parent, in: project))\(parentBranch); merges go there.")
-            lines.append(
-                "Drakkar carries the synced files (such as \(agents.presetExamples)) back into the parent when the "
-                    + "workspace is merged: do not copy them over by hand or ask the user to."
-            )
+        } else if rootProjects(of: project) != nil {
+            facts.mainProjects = project.repository.projects.map {
+                WorkspaceToolInstructions.Project(name: $0.name, path: $0.path)
+            }
         }
-        if let ports = workspace.ports {
-            lines.append("Its ports are \(ports.label): PORT=\(ports.base), DRAKKAR_PORT_BASE and DRAKKAR_PORT_COUNT.")
-        }
-        lines += Self.failedSetupLines(of: workspace, in: project)
-        lines += fullSetupLines(of: workspace, in: project)
-        // A workspace's projects are told with where it edits.
-        if workspace.isMain, Self.rootProjects(of: project) != nil {
-            lines.append(Self.projectsLine(project.repository.projects, readOnly: []))
-        }
-        lines.append(Self.guideLine)
-        lines.append(Self.automationGuideLine)
-        lines.append(
-            "Drakkar's tools create workspaces, each with its own agent, when the user asks to split work or hand a "
-                + "task off, and show how each one gets on. Once your turn ends, each workspace you created reports "
-                + "back by itself as its agent finishes: Drakkar wakes you with that agent's final message, and with "
-                + "its last one the first time it pauses for its own background work; also when the user interrupts "
-                + "it. A workspace the user continues later reports again."
+        return facts
+    }
+
+    /// How the instructions name `workspace`.
+    private static func place(of workspace: WorkspaceModel, in project: ProjectStore) -> WorkspaceToolInstructions.Place
+    {
+        WorkspaceToolInstructions.Place(
+            name: project.toolName(of: workspace),
+            isMain: workspace.isMain,
+            branch: workspace.branch
         )
-        return lines.joined(separator: "\n")
     }
 
     /// The instructions' line that sends an agent to the guide before it changes workspace settings.
-    static let guideLine =
-        "Before saving or changing workspace settings, read \(WorkspaceSettingsMCPTools.workspaceSetupGuide)."
+    static let guideLine = WorkspaceToolInstructions.guideLine
 
     /// The instructions' line that sends an agent to the guide before it saves an automation; Scratch's have it too.
-    static let automationGuideLine = "Before saving an automation, read \(AutomationMCPTools.automationGuide)."
+    static let automationGuideLine = WorkspaceToolInstructions.automationGuideLine
 
     /// The lines that tell an agent started despite a failed setup which project is not set up.
     ///
     /// One per project of a workspace of several repositories whose last setup failed there, by the run log; the
     /// project itself in a workspace of one. Nothing in the main checkout.
     static func failedSetupLines(of workspace: WorkspaceModel, in project: ProjectStore) -> [String] {
+        failedSetupProjects(of: workspace, in: project).map(WorkspaceToolInstructions.failedSetupLine(of:))
+    }
+
+    /// The projects whose last setup in `workspace` failed, by the run log: one per project of a workspace of several
+    /// repositories, the project itself in a workspace of one; none in the main checkout.
+    private static func failedSetupProjects(of workspace: WorkspaceModel, in project: ProjectStore) -> [String] {
         guard !workspace.isMain else { return [] }
         let runs = project.services.workspaceRuns
         var places = [(name: project.project.name, path: workspace.path)]
@@ -108,26 +113,8 @@ final class AgentWorkspaceBroker: MCPToolHandler {
             guard let run = runs.lastRuns(in: PathKey.normalized(place.path))?.setup, !run.succeeded,
                 run.result != .notApproved
             else { return nil }
-            return "Setup of \(place.name) failed — it can't be run in this workspace."
+            return place.name
         }
-    }
-
-    /// What the instructions say of the project's full setup in a workspace.
-    ///
-    /// That it is light and how to bring it to the full setup, and how the last full setup there ended.
-    /// Nothing in the main checkout, nor without a full setup the user allowed.
-    private func fullSetupLines(of workspace: WorkspaceModel, in project: ProjectStore) -> [String] {
-        guard !workspace.isMain, let full = project.allowedFullSetup else { return [] }
-        let command = SkippedSetup(command: full).summary
-        var lines = [
-            "This workspace is set up light; the project's full setup (\(command)) brings it to the full stand — "
-                + "run it with run_workspace_setup full: true only when the user asks."
-        ]
-        if let run = project.services.workspaceRuns.lastRuns(in: PathKey.normalized(workspace.path))?.fullSetup {
-            let started = run.started.formatted(Date.ISO8601FormatStyle(timeZone: .current))
-            lines.append("The full setup last ran here at \(started): \(run.summary).")
-        }
-        return lines
     }
 
     func call(tool: String, arguments: [String: JSONValue], agentID: String) async -> MCPToolResult {
@@ -202,12 +189,6 @@ final class AgentWorkspaceBroker: MCPToolHandler {
         )
     }
 
-    /// `workspace login-form`, or `the main checkout (main)`: how the instructions name a workspace.
-    private func describe(_ workspace: WorkspaceModel, in project: ProjectStore) -> String {
-        let name = project.toolName(of: workspace)
-        return workspace.isMain ? "the main checkout (\(name))" : "workspace \(name)"
-    }
-
     /// The workspace of `project` that `name` names in the tools, or why none does.
     enum Lookup {
         case found(WorkspaceModel)
@@ -228,18 +209,19 @@ final class AgentWorkspaceBroker: MCPToolHandler {
 
     /// The refusal of a name that several workspaces of `project` share, with each one's branch and folder.
     static func ambiguity(of name: String, among workspaces: [WorkspaceModel], in project: ProjectStore) -> String {
-        let listed = workspaces.map { workspace in
-            "\(project.toolName(of: workspace)) on branch \(workspace.branch ?? "none") in "
-                + WorkspaceEnvironment.path(of: workspace.path)
+        let named = workspaces.map { workspace in
+            WorkspaceToolAction.Named(
+                name: project.toolName(of: workspace),
+                branch: workspace.branch,
+                path: workspace.path
+            )
         }
-        return "\(name) names \(workspaces.count) workspaces of \(project.project.name): "
-            + listed.joined(separator: "; ") + ". Drakkar's tools take a workspace only by its name: ask the user "
-            + "to rename all but one in Drakkar's sidebar, then call again."
+        return WorkspaceToolAction.ambiguity(of: name, among: named, in: project.project.name)
     }
 
     /// The refusal of a name no workspace of `project` goes by.
     static func notFound(_ name: String, in project: ProjectStore) -> String {
-        "No workspace \(name) in \(project.project.name); list_workspaces shows the workspaces by name."
+        WorkspaceToolAction.notFound(name, in: project.project.name)
     }
 
     private func workspaceInfo(_ info: AgentInfo) async -> JSONValue {

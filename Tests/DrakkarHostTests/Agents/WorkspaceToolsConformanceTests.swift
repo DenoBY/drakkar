@@ -1,0 +1,125 @@
+import DrakkarHost
+import DrakkarModel
+import DrakkarProtocol
+import Foundation
+import Testing
+
+/// Drakkar's workspace tools answered by the engine of the agent's machine (`/mcp`): a server's agent reads, merges and
+/// deletes its project's workspaces with no Mac connected, and the backlog notes what went in.
+extension HostSuites.HostConformanceTests {
+    /// A message of Drakkar's MCP server for `tool` with `arguments`, as an agent's MCP client sends it.
+    private static func workspaceCall(_ tool: String, _ arguments: String = "{}") -> String {
+        #"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"\#(tool)","arguments":\#(arguments)}}"#
+    }
+
+    /// The text and error mark of the tool result in the JSON-RPC answer `body`.
+    private static func toolResult(_ body: String) throws -> (text: String, isError: Bool) {
+        let json = try JSONDecoder().decode(JSONValue.self, from: Data(body.utf8))
+        let result = try #require(json["result"], "\(body)")
+        let text = result["content"]?.arrayValue?.first?["text"]?.stringValue ?? ""
+        return (text, result["isError"] == true)
+    }
+
+    @Test(arguments: HostKind.allCases)
+    func aServersAgentReadsMergesAndDeletesWorkspacesWithNoClient(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            let client = client(of: host)
+            try await client.connect(over: try await host.connect())
+            let fixture = try await repository(with: HostGitClient(client: client), on: host)
+            let maker = HostWorkspaceMaker(client: client)
+            let layout = try await maker.layout(
+                for: fixture.repository,
+                root: fixture.root.appending(path: "workspaces", directoryHint: .isDirectory),
+                legacyFolder: ".worktrees",
+                isRepository: true
+            )
+            let made = try await maker.create(
+                WorkspaceOptions(base: "main"),
+                in: fixture.repository,
+                layout: layout,
+                preferences: ProjectPreferences(root: fixture.repository),
+                events: { _ in }
+            ).workspace
+            let project = fixture.repository.path(percentEncoded: false)
+            let folder = made.path.path(percentEncoded: false)
+            for (agentID, place) in [("pane-main", project), ("pane-ws", folder)] {
+                _ = try await client.call(
+                    .agentPlace,
+                    AgentPlacement(agentID: agentID, workspace: AgentWorkspace(project: project, folder: place))
+                )
+            }
+            // The Mac's window answers its own agents' workspace tools: a client gets none from the engine.
+            let asked = try await client.call(
+                .agentTool,
+                AgentToolParams(agentID: "pane-ws", tool: DrakkarMCPTools.listWorkspaces, arguments: [:])
+            )
+            #expect(asked.isError && asked.text == "Drakkar has no tool \(DrakkarMCPTools.listWorkspaces).")
+            await client.disconnect()
+            try await host.disk.write("work\n", to: made.path.appending(path: "work.txt"))
+            try await fixture.git("-C", folder, "add", "work.txt")
+            try await fixture.git("-C", folder, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "Work")
+            let name = WorkspaceTitle.shown(renamed: nil, branch: made.branch, folderName: made.path.lastPathComponent)
+            let call = { (tool: String, arguments: String, agent: String) in
+                try Self.toolResult(try await self.postMCP(Self.workspaceCall(tool, arguments), agent: agent, to: host))
+            }
+
+            let started = try await postMCP(
+                #"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#,
+                agent: "pane-ws",
+                to: host
+            )
+            #expect(started.contains("in workspace \(name) of project"), "\(started)")
+            #expect(started.contains("Its parent is the main checkout (main) on branch main"), "\(started)")
+            // It names no tool the server's agent lacks.
+            #expect(!started.contains("automation_guide"), "\(started)")
+            let listed = try await postMCP(
+                #"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#,
+                agent: "pane-ws",
+                to: host
+            )
+            #expect(listed.contains(#""name":"merge_workspace""#), "\(listed)")
+            #expect(!listed.contains(#""name":"create_workspaces""#), "\(listed)")
+            let guide = try await call(WorkspaceSettingsMCPTools.workspaceSetupGuide, "{}", "pane-ws")
+            #expect(!guide.isError && guide.text.contains(".drakkar/workspace/"), "\(guide.text)")
+
+            let info = try await call(DrakkarMCPTools.workspaceInfo, "{}", "pane-ws")
+            #expect(info.text.contains(#""parent":"main""#), "\(info.text)")
+            #expect(info.text.contains(#""workspace":"\#(name)""#), "\(info.text)")
+            let workspaces = try await call(DrakkarMCPTools.listWorkspaces, "{}", "pane-main")
+            #expect(workspaces.text.contains(#""relation":"child""#), "\(workspaces.text)")
+            #expect(workspaces.text.contains(#""commits_ahead":1"#), "\(workspaces.text)")
+            let status = try await call(DrakkarMCPTools.workspaceStatus, #"{"workspace":"\#(name)"}"#, "pane-main")
+            #expect(status.text.contains(#""diff":"1 file, +1 -0""#), "\(status.text)")
+            let missing = try await call(DrakkarMCPTools.workspaceStatus, #"{"workspace":"nowhere"}"#, "pane-main")
+            #expect(
+                missing.isError
+                    && missing.text == WorkspaceToolAction.notFound("nowhere", in: fixture.repository.lastPathComponent)
+            )
+
+            // A task taken in the workspace is done once its branch went into main.
+            _ = try await call(BacklogMCPTools.backlogAdd, #"{"title":"Show the count"}"#, "pane-ws")
+            _ = try await call(BacklogMCPTools.backlogUpdate, #"{"number":1,"status":"in_progress"}"#, "pane-ws")
+            let notYours = try await call(DrakkarMCPTools.deleteWorkspace, #"{"workspace":"main"}"#, "pane-ws")
+            #expect(notYours.isError && notYours.text == WorkspaceToolAction.delete.mainRefusal)
+            let merged = try await call(DrakkarMCPTools.mergeWorkspace, #"{"workspace":"\#(name)"}"#, "pane-main")
+            #expect(!merged.isError, "\(merged.text)")
+            #expect(merged.text.hasPrefix("Merged \(name) into main: 1 commit, 1 file."), "\(merged.text)")
+            let deleted = try await call(DrakkarMCPTools.deleteWorkspace, #"{"workspace":"\#(name)"}"#, "pane-main")
+            #expect(!deleted.isError, "\(deleted.text)")
+            #expect(deleted.text.hasPrefix("Deleted \(name) with its branch; the user can undo it"), "\(deleted.text)")
+            #expect(
+                await eventually {
+                    (try? await host.disk.size(of: made.path.appending(path: "work.txt"))) == .some(nil)
+                }
+            )
+
+            let again = self.client(of: host)
+            try await again.connect(over: try await host.connect())
+            let storage = HostBacklogStorage(client: again)
+            let key = PathKey.normalized(fixture.repository)
+            #expect(await eventually { await storage.load(project: key)?.task(1)?.status == .done })
+            await again.disconnect()
+            withExtendedLifetime(fixture) {}
+        }
+    }
+}

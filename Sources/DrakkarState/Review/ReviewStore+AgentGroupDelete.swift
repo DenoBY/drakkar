@@ -3,32 +3,6 @@ import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
-/// What `delete_workspace` did to a workspace of several repositories, for the agent's answer.
-struct AgentGroupDelete: Equatable {
-    enum Outcome: Equatable {
-        /// Every project went, and the folder with them.
-        case deleted
-        /// Some projects went; those in ``AgentGroupDelete/kept`` stay, and the folder with them.
-        case partly(String)
-        /// The caller's own workspace, which goes once the caller's turn ends.
-        case deletesAfterTurn
-        /// Nothing deleted, for this reason.
-        case refused(String)
-        /// The host did not say how the Delete went: it may have run.
-        case unknown
-    }
-
-    var outcome: Outcome
-    /// The workspace's name in Drakkar's tools, such as `login-form`.
-    var workspace: String
-    /// The projects whose worktrees went, by name.
-    var deleted: [String] = []
-    /// The projects whose worktrees stay, by name.
-    var kept: [String] = []
-    /// The branch that stays in every project, as Settings say: `nil` when it goes with the workspace.
-    var keptBranch: String?
-}
-
 extension ReviewStore {
     /// Deletes a workspace of several repositories for an agent's `delete_workspace` as Delete in Review does
     /// with its defaults: every project's worktree, then the folder, into one trash batch with Undo.

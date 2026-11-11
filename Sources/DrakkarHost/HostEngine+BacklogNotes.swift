@@ -1,9 +1,16 @@
 import DrakkarModel
 import DrakkarProtocol
 
-// What a project's backlog notes of the workspaces the engine deletes, noted by the engine itself: a machine whose Delete
-// runs with no client, as an agent's own at the end of its turn or a merged child's, keeps its backlog as the window
-// would. A client that shows the Delete notes the same in its copy, which then changes nothing.
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+// What a project's backlog notes of the workspaces the engine merges and deletes, noted by the engine itself: a machine
+// whose Merge or Delete runs with no client, as an agent's own at the end of its turn or a merged child's, keeps its
+// backlog as the window would. A client that shows the Merge or Delete notes the same in its copy, which then changes
+// nothing.
 extension HostEngine {
     /// The kind of the `backlog` event of a note of what happened to a workspace.
     static let workspaceNoteKind = "workspace"
@@ -27,6 +34,39 @@ extension HostEngine {
         Task {
             let undo = await trash.keeps(batch) ? batch : nil
             await record(.deleted(workspace: workspace, batch: undo), inBacklogOf: project)
+        }
+    }
+
+    /// Notes in the backlog of the project of `request` that its workspace's branch went into `target` at `commit`:
+    /// into a parent workspace its tasks go on there, into the main checkout they are done.
+    func noteMergedInBacklog(of request: MergeRequest, into target: MergeTarget, commit: String?) {
+        let project = PathKey.normalized(request.project)
+        let workspace = PathKey.normalized(request.workspace)
+        let event: BacklogEvent =
+            target.isParent
+            ? .mergedIntoParent(
+                workspace: workspace,
+                parent: BacklogWorkspace(path: PathKey.normalized(target.folder), branch: target.branch)
+            ) : .merged(workspace: workspace, commit: commit, at: Date())
+        Task { await record(event, inBacklogOf: project) }
+    }
+
+    /// Notes in the backlog of the folder of several repositories `group` is of that every project of it went in, the
+    /// first at `commit`: into a parent workspace its tasks go on there, into the main checkouts they are done.
+    func noteMergedInBacklog(of group: WorkspaceGroup, commit: String?) {
+        let project = PathKey.normalized(group.root)
+        let workspace = PathKey.normalized(group.folder)
+        let groups = groups
+        Task {
+            let event: BacklogEvent
+            if let parent = group.parent {
+                let key = PathKey.normalized(parent)
+                let branch = await groups.load().first { PathKey.normalized($0.folder) == key }?.branch
+                event = .mergedIntoParent(workspace: workspace, parent: BacklogWorkspace(path: key, branch: branch))
+            } else {
+                event = .merged(workspace: workspace, commit: commit, at: Date())
+            }
+            await record(event, inBacklogOf: project)
         }
     }
 
