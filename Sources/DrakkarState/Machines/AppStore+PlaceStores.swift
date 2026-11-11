@@ -157,6 +157,11 @@ extension ProjectStore {
         }
         let asks = Task { [weak self] in
             for await told in news {
+                // A purge the server ran by itself ends the Undo of its Deletes here too.
+                if case .purged(let purge) = told {
+                    self?.app?.trash.took(purge)
+                    continue
+                }
                 guard case .delete(.retiring(let retiring)) = told else { continue }
                 // Re-check after await: the place may have closed meanwhile; the server waits all the same.
                 if let self, PathKey.normalized(retiring.project) == key {
