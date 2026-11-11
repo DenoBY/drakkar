@@ -400,7 +400,8 @@ extension FreshHome {
 extension HostSuites.HostDaemonTests {
     @Test func hooksAreReadInTheOrderTheyCame() async throws {
         for machine in try LinuxMachines.require() {
-            let home = FreshHome(on: machine)
+            // The daemon logs each request as its order takes it: the second goes once the first is in.
+            let home = FreshHome(on: machine).with(environment: ["DRAKKAR_HOST_HOOK_TRACE": "1"])
             _ = try await home.handshake()
             guard try await home.run("command -v curl").status == 0 else {
                 await home.remove()
@@ -414,37 +415,28 @@ extension HostSuites.HostDaemonTests {
             let post =
                 "curl -s -o /dev/null -H 'X-Drakkar-Token: \(endpoint.token)' -H 'X-Drakkar-Agent: pane-1' "
                 + "--data-binary @- http://127.0.0.1:\(endpoint.port)/hook"
-            // A tool's end with 16 MiB of output, then a permission once the daemon took the tool's end off its socket,
-            // while it still works on it: the daemon reads both through its order, and the agent's status is the later
-            // hook's. Curl uploads the large one (`-T`) with no `Expect: 100-continue`, which would hold the body back a
-            // second, and says when it sent the last byte; the kernel's queues of the connection then tell when the
-            // daemon read it. Which of two requests a moment apart is read first is `HookOrder`'s, checked on the
-            // engine (`hooksReadInOrder`).
+            // A tool's end with 16 MiB of output, then a permission once the daemon read the tool's end whole and queued
+            // it, while the engine still works on it: the agent's status is the later hook's. Curl uploads the large
+            // one (`-T`) with no `Expect: 100-continue`, which would hold the body back a second. An empty socket queue
+            // is no such sign: the listener empties it long before it decoded the body. Which of two requests a moment
+            // apart is read first is `HookOrder`'s, checked on the engine (`hooksReadInOrder`).
             let body = "\(home.path)/tool-end.json"
-            let trace = "\(home.path)/tool-end.trace"
             let toolEnd =
                 #"{ printf '{"session_id":"\#(session)","hook_event_name":"PostToolUse","tool_name":"Bash","#
                 + #""tool_input":{"command":"ls"},"tool_response":{"stdout":"'; head -c 16777216 /dev/zero | tr '\0' x; "#
                 + #"printf '"}}'; } > '\#(body)'"#
             let made = try await home.run(toolEnd)
             #expect(made.status == 0, "\(machine) \(made.errors)")
-            let uploading = post.replacing("curl -s", with: "curl -sv")
-                .replacing("--data-binary @-", with: "-X POST -H 'Expect:' -T '\(body)'")
+            let uploading = post.replacing("--data-binary @-", with: "-X POST -H 'Expect:' -T '\(body)'")
             let permission =
                 #"printf '%s' '{"session_id":"\#(session)","hook_event_name":"PermissionRequest","tool_name":"Bash","#
                 + #""tool_input":{"command":"ls"}}'"#
-            // True once no connection to the endpoint holds bytes the daemon has not read, or curl has not sent.
-            let port = String(endpoint.port, radix: 16, uppercase: true)
-            let padded = String(repeating: "0", count: max(0, 4 - port.count)) + port
-            let drained =
-                #"awk -v p=\#(padded) 'NR > 1 && $4 == "01" { split($2, l, ":"); split($3, r, ":"); "#
-                + #"split($5, q, ":"); if ((l[2] == p && q[2] != "00000000") || (r[2] == p && q[1] != "00000000")) "#
-                + #"busy = 1 } END { exit busy }' /proc/net/tcp"#
+            let queued = "grep -qE 'hook queued: hook [0-9]{8,} bytes' '\(home.hostFolder)/logs/drakkar-host.log'"
             let sent = try await home.run(
-                "\(uploading) 2> '\(trace)' & up=$!; "
-                    + "until grep -q 'upload completely sent off' '\(trace)' || ! kill -0 $up 2> /dev/null; do "
-                    + "sleep 0.01; done; "
-                    + "until \(drained); do sleep 0.01; done; \(permission) | \(post); wait"
+                "\(uploading) & up=$!; "
+                    + "until \(queued) || ! kill -0 $up 2> /dev/null; do sleep 0.01; done; "
+                    + "\(queued) || { echo 'the daemon logged no queued tool end' >&2; exit 3; }; "
+                    + "\(permission) | \(post); wait"
             )
             #expect(sent.status == 0, "\(machine) \(sent.errors)")
             let client = home.client()

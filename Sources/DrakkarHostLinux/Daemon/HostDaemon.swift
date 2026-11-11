@@ -183,9 +183,15 @@ package actor HostDaemon: HostDaemonControl {
     /// Listens for hooks, meets the sessions and removes the versions nothing runs, before the daemon serves: a
     /// client that meets it meets it whole.
     private func settle(after previous: LiveDaemon?, engine: HostEngine) async {
+        // `DRAKKAR_HOST_HOOK_TRACE` logs each request as the engine's order takes it, for the tests: which of two
+        // requests was read whole first shows nowhere else, not in the socket's queues the listener already emptied.
+        let traced = getenv("DRAKKAR_HOST_HOOK_TRACE") != nil
+        let hookLogger = logger
         do {
             hooks = await HookListener.start(keptIn: try folder.machineStateFolder() + "/hooks.json", logger: logger) {
-                engine.queueHook($0)
+                let pending = engine.queueHook($0)
+                if traced { hookLogger.info("hook queued: \($0.route) \($0.body.count) bytes") }
+                return pending
             }
         } catch {
             logger.error("The hook endpoint cannot be kept: \(error)")
