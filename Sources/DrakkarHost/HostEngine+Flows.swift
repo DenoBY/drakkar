@@ -7,9 +7,10 @@ import DrakkarProtocol
     import Foundation
 #endif
 
-// The flows of the machine's agents: the copy of the Mac's flows the engine keeps (`flows.sync`), the checks of their
-// lines (`/flow`), their Always rules at a session's start, and the changes the agents ask for, which wait for a
-// client of the Mac (`flows.proposals`). All of it works with no client connected.
+// The flows of the machine's agents: the copy of the Mac's flows the engine keeps (`flows.sync`), the plugins built
+// from it (`flows.plugins`, `HostEngine+FlowPlugins`), the checks of their lines (`/flow`), their Always rules at a
+// session's start, and the changes the agents ask for, which wait for a client of the Mac (`flows.proposals`). All of
+// it works with no client connected.
 extension HostEngine {
     // MARK: - Calls
 
@@ -22,8 +23,17 @@ extension HostEngine {
                 let copy = try RPCCoding.decode(RPCRequest<FlowsCopy>.self, from: message).params
                 let changed = copy != flows.copy
                 flows.keep(copy)
-                if changed { publish(.flows, key: "", kind: FlowsEventKind.synced, payload: .string(copy.version)) }
+                if changed {
+                    publish(.flows, key: "", kind: FlowsEventKind.synced, payload: .string(copy.version))
+                    linkFlowPlugins(of: nil)
+                }
                 reply(id, Empty(), on: connection)
+            case RPCMethod.flowsPlugins.name:
+                let params = try RPCCoding.decode(RPCRequest<FlowPluginsParams>.self, from: message).params
+                Task {
+                    let folders = await self.flowPluginFolders(of: params.roots)
+                    self.reply(id, folders, on: connection)
+                }
             case RPCMethod.flowsProposals.name:
                 reply(id, flows.proposals, on: connection)
             case RPCMethod.flowsProposalsTake.name:

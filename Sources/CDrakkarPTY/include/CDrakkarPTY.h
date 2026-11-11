@@ -75,4 +75,10 @@ int drakkar_copy_file_range(int source, int destination);
 /// @return 0, or an errno: ENODATA when the file system keeps no birth time or does not tell it.
 int drakkar_birth_time(const char *path, long long *seconds, unsigned int *nanoseconds);
 
+/// Puts the items at `first` and `second`, both there, in each other's place in one step, with
+/// renameat2(RENAME_EXCHANGE): neither libc gives the function its name in every version, so it is the system call.
+///
+/// @return 0, or an errno: ENOSYS before Linux 3.15, EINVAL where the file system cannot swap.
+int drakkar_rename_exchange(const char *first, const char *second);
+
 #endif

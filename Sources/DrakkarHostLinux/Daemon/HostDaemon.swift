@@ -197,6 +197,8 @@ package actor HostDaemon: HostDaemonControl {
             logger.error("The hook endpoint cannot be kept: \(error)")
         }
         writeAgentSupport()
+        // The flows' plugins name the hook port too: rebuilt for it before a client meets the daemon.
+        if let hooks { await engine.useFlowHookURL(hooks.endpoint.hookURL) }
         // The daemon given way to ends a moment after the handover: until then its version still runs.
         await previous?.ended(within: Self.previousEndWait)
         let folder = folder
@@ -245,7 +247,7 @@ package actor HostDaemon: HostDaemonControl {
     private func writeAgentSupport() {
         guard let hooks else { return }
         do {
-            let support = try folder.machineFolder() + "/support"
+            let support = try folder.machineSupportFolder()
             let written = try ClaudeAgentSupport.write(
                 hookURL: hooks.endpoint.hookURL,
                 in: URL(filePath: support, directoryHint: .isDirectory),

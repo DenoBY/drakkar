@@ -49,24 +49,6 @@ final class ScriptedRunner: ProcessRunner, Sendable {
     }
 }
 
-/// Keeps the flows of every sync and the endpoints it was given.
-final class RecordingPlugins: FlowPlugins, Sendable {
-    /// The `default` flow of each sync.
-    let built = Mutex<[Flow]>([])
-    let endpoints = Mutex<[HookEndpoint]>([])
-
-    nonisolated func projectFolder(forProject root: URL) -> URL { root }
-
-    func sync(flows: [Flow], projects: [FlowPluginProject]) async -> Set<URL> {
-        if let flow = flows.first(where: { $0.slug == "default" }) { built.withLock { $0.append(flow) } }
-        return Set(projects.map(\.root))
-    }
-
-    func useHookEndpoint(_ endpoint: HookEndpoint) async {
-        endpoints.withLock { $0.append(endpoint) }
-    }
-}
-
 /// The checks of the flows' lines as this Mac runs them: the app sends its flows to its host, whose engine runs each
 /// check its agents' hooks post (`/flow`), from the flow of the pane's project.
 @Suite("Flow checks through this Mac's host")
@@ -363,24 +345,26 @@ struct FlowChecksThroughHostTests {
         #expect(setup.runner.requests.withLock { $0.count } == 1)
     }
 
-    @Test("Plugins are built with lines waiting for Allow turned off, and again after an Allow or a new endpoint")
+    @Test("The host builds the plugins with lines waiting for Allow left out, again after an Allow or a new port")
     func pluginsSkipAwaiting() async throws {
         let store = FakeFlowStore([Self.flow])
-        let plugins = RecordingPlugins()
+        let plugins = TestFlowPlugins()
         let harness = Harness(flowStore: store, flowPlugins: plugins)
         _ = await harness.open()
+        let hooks = { plugins.file("hooks/hooks.json", of: "default") ?? "" }
+        #expect(await eventually { hooks().contains("line=no-commit&") })
         store.setAwaitingApproval([FlowLineRef(flow: "default", line: "no-commit")])
-        #expect(await eventually { plugins.built.withLock { $0.last?.line("no-commit")?.enabled } == false })
-        #expect(plugins.built.withLock { $0.last?.line("lint")?.enabled } == true)
+        #expect(await eventually { !hooks().contains("line=no-commit&") })
+        #expect(hooks().contains("line=lint&"))
         // The source flow keeps the line on: only the built plugin leaves it out.
         #expect(harness.store.flows.flow("default")?.line("no-commit")?.enabled == true)
 
         store.setAwaitingApproval([])
-        #expect(await eventually { plugins.built.withLock { $0.last?.line("no-commit")?.enabled } == true })
-        let builds = plugins.built.withLock { $0.count }
-        await harness.store.flows.useHookEndpoint(HookEndpoint(url: URL(filePath: "/hook"), token: "t"))
-        #expect(await eventually { plugins.built.withLock { $0.count } > builds })
-        #expect(plugins.endpoints.withLock { $0.count } == 2)
+        #expect(await eventually { hooks().contains("line=no-commit&") })
+        let endpoint = HookEndpoint(url: try #require(URL(string: "http://127.0.0.1:5999/hook")), token: "t")
+        // Returns once the host rebuilt them: an agent started after it gets the new port.
+        await harness.store.flows.useHookEndpoint(endpoint)
+        #expect(hooks().contains("http://127.0.0.1:5999/flow?line=no-commit&"))
     }
 
     /// The check flow with a set that is off holding the commit check, a skill and the reviewer role,
@@ -440,24 +424,17 @@ struct FlowChecksThroughHostTests {
 
     @Test("A set that is off leaves its skill, role, hooks and its role's finishing check out of the plugin")
     func setOffLeavesPlugin() async throws {
-        let plugins = RecordingPlugins()
+        let plugins = TestFlowPlugins()
         let harness = Harness(flowStore: FakeFlowStore([Self.setOff]), flowPlugins: plugins)
         _ = await harness.open()
-        #expect(await eventually { !plugins.built.withLock { $0.isEmpty } })
-        let built = try #require(plugins.built.withLock { $0.last })
-        for id in ["no-commit", "plan", "reviewer", "built"] {
-            #expect(built.line(id)?.enabled == false, "\(id)")
-        }
-        #expect(built.line("lint")?.enabled == true)
-        let files = FlowPluginWriter.files(of: built, hooks: nil)
-        #expect(files["skills/plan/SKILL.md"] == nil)
-        #expect(files["agents/reviewer.md"] == nil)
-        let hooks = try #require(
-            FlowHooks.json(for: built, endpoint: HookEndpoint(url: URL(filePath: "/hook"), token: "t"))
-        )
-        #expect(!hooks.contains("no-commit"))
-        #expect(!hooks.contains("/built"))
-        #expect(hooks.contains("lint"))
+        #expect(await eventually { plugins.file("hooks/hooks.json", of: "default") != nil })
+        #expect(plugins.file(".claude-plugin/plugin.json", of: "default") != nil)
+        #expect(plugins.file("skills/plan/SKILL.md", of: "default") == nil)
+        #expect(plugins.file("agents/reviewer.md", of: "default") == nil)
+        let hooks = try #require(plugins.file("hooks/hooks.json", of: "default"))
+        #expect(!hooks.contains("line=no-commit&"))
+        #expect(!hooks.contains("line=built&"))
+        #expect(hooks.contains("line=lint&"))
         // The page still sees each line's own switch.
         #expect(harness.store.flows.flow("default")?.line("plan")?.enabled == true)
     }

@@ -5,6 +5,13 @@ import DrakkarModel
 #else
     import Foundation
 #endif
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
+#endif
 
 /// What the engine needs of the machine it runs on: `DrakkarHostDarwin` gives it on macOS, a Linux host
 /// gives its own.
@@ -73,6 +80,13 @@ package protocol HostPlatform: Sendable {
     ///   `ECANCELED`.
     func copy(_ source: String, to destination: String, event: (FileCopyEvent) -> FileCopyStep) -> Int32?
 
+    /// Puts the items at `first` and `second`, both there, in each other's place in one step: a reader finds the one
+    /// or the other, never neither and never half of one.
+    ///
+    /// - Returns: `nil` when they swapped, else the `errno`: `ENOSYS`, `EINVAL` or `ENOTSUP` where the machine or the
+    ///   file system cannot swap.
+    func exchange(_ first: String, _ second: String) -> Int32?
+
     /// Keeps `folder` out of the machine's backups, such as Time Machine; a machine without them does nothing.
     ///
     /// - Throws: When the machine could not mark it.
@@ -121,6 +135,15 @@ extension HostPlatform {
     /// Copies with plain reads and writes (``FileTreeCopy``).
     package func copy(_ source: String, to destination: String, event: (FileCopyEvent) -> FileCopyStep) -> Int32? {
         FileTreeCopy.copy(source, to: destination, event: event)
+    }
+
+    /// Swaps with `renamex_np(RENAME_SWAP)` on macOS; elsewhere cannot, and a Linux platform swaps itself.
+    package func exchange(_ first: String, _ second: String) -> Int32? {
+        #if canImport(Darwin)
+            renamex_np(first, second, UInt32(RENAME_SWAP)) == 0 ? nil : errno
+        #else
+            ENOSYS
+        #endif
     }
 
     /// Knows no backups.

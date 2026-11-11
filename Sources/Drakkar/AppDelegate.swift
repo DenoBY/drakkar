@@ -665,7 +665,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             inventory: HostWorktrees(client: client),
             occupancy: HostWorktrees(client: client),
             flowStore: FileFlowStore(folder: folder, watcher: watcher, trash: environment.flowTrash),
-            flowPlugins: FlowPluginWriter(folder: folder),
+            // Built by this Mac's host, from the copy of the flows the store sends it.
+            flowPlugins: ClaudeFlowPlugins(folder: folder) { await hooks.engine.useFlowHookURL($0) },
             flowImports: FlowPluginImporter(folder: folder, git: git, claudeHome: environment.claudeHome.root),
             backlog: HostBacklogStorage(client: client, failed: ThisMacHost.failed),
             preferences: HostProjectPreferences(client: client, failed: ThisMacHost.failed),
@@ -753,7 +754,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // The Mac shows its notices as they come: a journal kept on disk would be read by no one.
             keepsNotices: false,
             // The app sends its flows each launch, and takes its agents' changes of them at once.
-            keepsFlows: false
+            keepsFlows: false,
+            // In the app's data folder, the projects' folders named as they always were.
+            flowPlugins: storage.folder.map {
+                FlowPluginSetup(root: ClaudeFlowPlugin.root(in: $0), name: ClaudeFlowPlugins.folderName)
+            }
         )
         let host = LocalHost(
             hostId: identity.hostId,

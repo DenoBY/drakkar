@@ -49,7 +49,7 @@ package actor FlowPluginImporter: FlowPluginImports {
     ///   - claudeHome: Claude Code's folder, `~/.claude`, read only.
     ///   - limits: How much a copy may hold; smaller in tests.
     package init(folder: AppSupportFolder, git: any GitClient, claudeHome: URL, limits: Limits = Limits()) {
-        let plugins = FlowPluginWriter.root(in: folder)
+        let plugins = ClaudeFlowPlugins.root(in: folder)
         root = plugins.appending(path: Self.folderName, directoryHint: .isDirectory)
         sourcesFile = plugins.appending(path: "imported.json", directoryHint: .notDirectory)
         support = folder
@@ -246,7 +246,7 @@ package actor FlowPluginImporter: FlowPluginImports {
             let slug =
                 fixed
                 ?? FlowSlug.make(from: contents.name, fallback: "plugin", reserved: ClaudeFlowDialect.reservedNames)
-            if slug == FlowPluginWriter.pluginName || contents.name.lowercased() == FlowPluginWriter.pluginName {
+            if slug == ClaudeFlowPlugin.pluginName || contents.name.lowercased() == ClaudeFlowPlugin.pluginName {
                 throw FlowPluginError.reservedName(contents.name)
             }
             if fixed == nil, let existing = loadedRecords()[slug]?.source, existing != source {
@@ -915,7 +915,7 @@ package actor FlowPluginImporter: FlowPluginImports {
         )
         do {
             let files = FlowPluginExport.allFiles(of: flow, imported: imported, label: label)
-            try FlowPluginWriter.write(files, into: staging)
+            try FlowPluginExport.write(files, into: staging)
             // rename(2) would replace an empty folder made meanwhile; the check above already asked.
             guard rename(staging.path(percentEncoded: false), path) == 0 else {
                 throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)

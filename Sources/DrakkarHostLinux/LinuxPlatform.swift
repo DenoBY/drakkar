@@ -57,6 +57,18 @@ package struct LinuxPlatform: HostPlatform {
         Set(VersionCleanup.runningPrograms())
     }
 
+    package func exchange(_ first: String, _ second: String) -> Int32? {
+        Self.exchange(first, second)
+    }
+
+    /// Swaps two items with `renameat2(RENAME_EXCHANGE)`.
+    ///
+    /// - Returns: `nil`, or the `errno`.
+    package static func exchange(_ first: String, _ second: String) -> Int32? {
+        let error = drakkar_rename_exchange(first, second)
+        return error == 0 ? nil : error
+    }
+
     /// Copies by the engine's walk (``FileTreeCopy``), each file's bytes by ``copyRange(_:_:)``.
     package func copy(_ source: String, to destination: String, event: (FileCopyEvent) -> FileCopyStep) -> Int32? {
         FileTreeCopy.copy(source, to: destination, event: event, contents: Self.copyRange)

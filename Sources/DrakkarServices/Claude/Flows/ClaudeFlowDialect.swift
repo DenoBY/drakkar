@@ -31,7 +31,7 @@ package struct ClaudeFlowDialect: FlowDialect {
     package var reservedNames: [String] { Self.reservedNames }
 
     /// The prefixes Claude Code refuses in the names of plugins' skills and agents.
-    static let reservedNames = ["claude", "anthropic"]
+    static let reservedNames = ClaudeFlowPlugin.reservedNames
 
     /// Each ` ```! ` block and `` !`command` `` Claude Code runs as it loads a skill.
     package func loadCommands(in text: String) -> [String] {

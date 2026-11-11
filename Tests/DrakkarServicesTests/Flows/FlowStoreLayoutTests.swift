@@ -1,3 +1,5 @@
+import DrakkarHost
+import DrakkarHostDarwin
 import DrakkarModel
 import Foundation
 import Testing
@@ -186,13 +188,14 @@ private enum Example {
         )
     }
 
-    /// The plugin Drakkar builds of `flow`, every file with its bytes.
+    /// The plugin this Mac's host builds of `flow`, every file with its bytes.
     static func plugin(of flow: Flow, in temp: TempFolder, name: String) async throws -> [String: String] {
-        let writer = FlowPluginWriter(folder: AppSupportFolder(url: try temp.folder(name)))
-        await writer.useHookEndpoint(
-            HookEndpoint(url: try #require(URL(string: "http://127.0.0.1:49152/hook")), token: "t0k")
+        let builder = FlowPluginBuilder(
+            setup: FlowPluginSetup(root: ClaudeFlowPlugin.root(in: try temp.folder(name))),
+            platform: DarwinPlatform(processes: SystemProcessRunner())
         )
-        return LayoutFixture.tree(try await writer.build(flow))
+        await builder.useHookURL("http://127.0.0.1:49152/hook")
+        return LayoutFixture.tree(try await builder.build(flow))
     }
 }
 

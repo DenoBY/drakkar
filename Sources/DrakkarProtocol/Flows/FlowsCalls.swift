@@ -64,6 +64,30 @@ package struct FlowProposalsTakeParams: Codable, Hashable, Sendable {
     }
 }
 
+/// The params of `flows.plugins`: the projects whose plugin folders the host links to their flows and keeps linked.
+package struct FlowPluginsParams: Codable, Hashable, Sendable {
+    /// The projects' roots on the host's machine.
+    package var roots: [String]
+
+    package init(roots: [String]) {
+        self.roots = roots
+    }
+}
+
+/// A project's plugin folder as `flows.plugins` answers it.
+package struct FlowPluginFolder: Codable, Hashable, Sendable {
+    /// The project's root, as the call named it.
+    package var root: String
+    /// The folder its agents load the flow's plugins from (`--plugin-dir`); `nil` when it has none: no flows, no flow
+    /// for it, or one that could not be built.
+    package var folder: String?
+
+    package init(root: String, folder: String?) {
+        self.root = root
+        self.folder = folder
+    }
+}
+
 /// The state of the `flows` topic: the version of the host's copy of the flows and the proposals that wait.
 package struct FlowsTopicSnapshot: Codable, Hashable, Sendable {
     /// The version of the copy the host has, `nil` before a client sent one.
@@ -103,6 +127,13 @@ extension RPCMethod where Params == Empty, Result == [FlowProposal] {
     package static var flowsProposals: Self { Self("flows.proposals", changesState: false) }
 }
 
+extension RPCMethod where Params == FlowPluginsParams, Result == [FlowPluginFolder] {
+    /// Builds the plugins of the host's copy of the flows and points each named project's folder at its flow, as it
+    /// does for the projects laid out on it, then answers each project's folder; the host keeps them linked as the
+    /// flows and the projects' preferences change.
+    package static var flowsPlugins: Self { Self("flows.plugins", changesState: true) }
+}
+
 extension RPCMethod where Params == FlowProposalsTakeParams, Result == Empty {
     /// Forgets proposals a client of the Mac took into its flows; an id the host does not keep is no failure.
     package static var flowsProposalsTake: Self { Self("flows.proposals.take", changesState: true) }
@@ -119,6 +150,14 @@ package struct HostFlows: Sendable {
     /// Gives the host `copy` in place of the one it keeps.
     package func sync(_ copy: FlowsCopy) async throws(HostError) {
         _ = try await client.call(.flowsSync, copy)
+    }
+
+    /// Has the host link the plugin folders of the projects at `roots` to their flows.
+    ///
+    /// - Returns: Each root's folder, `nil` for a project with none.
+    package func plugins(roots: [String]) async throws(HostError) -> [String: String?] {
+        let folders = try await client.call(.flowsPlugins, FlowPluginsParams(roots: roots))
+        return Dictionary(folders.map { ($0.root, $0.folder) }) { first, _ in first }
     }
 
     /// The proposals that wait, oldest first.

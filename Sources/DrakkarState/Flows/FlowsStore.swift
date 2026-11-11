@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Observation
@@ -10,8 +11,8 @@ import os
 /// follows is `ProjectPreferences.flow` (`nil` for the default), the default is `Settings.defaultFlow`.
 /// A slug that names no flow falls back: a project's to the default, the default to `Default`, then
 /// to the first flow. Every change of the flows or of that mapping sends the flows to the hosts, whose
-/// checks and Always rules read them (``FlowsStore/followHosts()``), and rebuilds the flow plugins and the
-/// projects' plugin folders (`FlowPlugins`) in the background.
+/// checks, Always rules and plugins read them (``FlowsStore/followHosts()``), and has this Mac's host link the
+/// plugin folders of the projects of this Mac (`flows.plugins`) in the background.
 @Observable
 package final class FlowsStore {
     /// Every flow, sorted by name.
@@ -66,7 +67,7 @@ package final class FlowsStore {
     ///
     /// - Parameters:
     ///   - store: The flows on disk; `nil` leaves the store empty and every change refused.
-    ///   - plugins: Builds the plugins; `nil` gives projects no plugin folder.
+    ///   - plugins: Where this Mac's host builds the plugins; `nil` gives projects no plugin folder.
     ///   - imports: Imported plugins, the agent's home folder and Export; `nil` offers none.
     ///   - dialect: How the default agent runs flows.
     ///   - reservedNames: The words no flow name may start with; `nil` takes those of `dialect`.
@@ -458,8 +459,8 @@ package final class FlowsStore {
         return allowed
     }
 
-    /// Builds the checks of every flow against the hook server at `endpoint`, whose port is new on
-    /// every launch.
+    /// Has this Mac's host build the checks of every flow against the hook server at `endpoint`, whose port is new on
+    /// every launch; returns once it did.
     func useHookEndpoint(_ endpoint: HookEndpoint) async {
         await plugins?.useHookEndpoint(endpoint)
         scheduleSync()
@@ -495,7 +496,7 @@ package final class FlowsStore {
         stopFollowingHosts()
     }
 
-    /// Sends the flows to the hosts, rebuilds the plugins and links them into every project anew soon; calls made
+    /// Sends the flows to the hosts and has this Mac's host link every project of this Mac anew soon; calls made
     /// meanwhile share one pass.
     func scheduleSync() {
         guard isLoaded else { return }
@@ -512,20 +513,20 @@ package final class FlowsStore {
             // The hosts read which flow each project follows from the projects' preferences they keep.
             await app?.services.preferences?.flush()
             await sendToHosts()
-            guard let plugins else { continue }
-            var targets: [String: FlowPluginProject] = [:]
-            for (key, root) in rootsToLink() {
-                // Without a flow the project's folder goes, so no agent gets an empty plugin folder.
-                let flow = flow(forProject: root)
-                targets[key] = FlowPluginProject(
-                    root: Self.folderURL(key),
-                    flow: flow?.slug,
-                    plugins: flow.map(pluginLinks(of:)) ?? []
+            guard plugins != nil, let client = app?.machines.thisMac.client else { continue }
+            // The host builds the plugins of the copy it was just sent and points each project at the flow its
+            // preferences there name; without a flow the project's folder goes, so no agent gets an empty one.
+            let keys = Array(rootsToLink().keys)
+            do {
+                let folders = try await HostFlows(client: client).plugins(roots: keys)
+                // Re-check after await: a later change sets `needsSync` and the loop goes again.
+                linkedRoots = Set(keys.filter { (folders[$0] ?? nil) != nil })
+            } catch {
+                Self.log.error(
+                    "This Mac's host did not link the plugins: \(String(describing: error), privacy: .public)"
                 )
+                linkedRoots = []
             }
-            let done = await plugins.sync(flows: runnableFlows, projects: Array(targets.values))
-            // Re-check after await: a later change sets `needsSync` and the loop goes again.
-            linkedRoots = Set(targets.filter { done.contains($0.value.root) }.keys)
         }
         syncing = nil
     }

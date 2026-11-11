@@ -53,6 +53,8 @@ package actor HostEngine {
     var flows: FlowsKeeper
     /// Runs the checks of the flows' lines (`/flow`).
     nonisolated let flowChecks: FlowChecks
+    /// The flows' plugins of the machine's agents and the projects linked to them (`HostEngine+FlowPlugins`).
+    var flowPlugins: EngineFlowPlugins
     /// Reads the agents' hooks in the order their listener queued them.
     nonisolated let hookOrder = HookOrder()
     /// Gives the agents' copies the files of their workspaces.
@@ -125,6 +127,7 @@ package actor HostEngine {
     ///     this Mac's host, whose flows the app sends each launch and whose proposals it takes at once.
     ///   - flowCommands: Runs the commands of the flows' checks in place of the platform's programs, such as a test's
     ///     script; `nil` runs them as the platform runs any program.
+    ///   - flowPlugins: Where the engine builds its agents' flow plugins; `nil` builds none.
     ///   - keepAwake: The user's setting: keep the machine awake while its agents and automations work.
     ///   - awakeReleaseDelay: How long nothing has to work before the machine may sleep again.
     ///   - configuration: The timings of its connections.
@@ -151,6 +154,7 @@ package actor HostEngine {
         keepsNotices: Bool = true,
         keepsFlows: Bool = true,
         flowCommands: (any ProcessRunner)? = nil,
+        flowPlugins: FlowPluginSetup? = nil,
         keepAwake: Bool = false,
         awakeReleaseDelay: Duration = HostEngine.awakeReleaseDelay,
         configuration: FrameConnection.Configuration = FrameConnection.Configuration(),
@@ -192,6 +196,9 @@ package actor HostEngine {
             commands: flowCommands ?? platform.processes,
             log: platform.log,
             snapshotLimit: FlowLine.snapshotLimit
+        )
+        self.flowPlugins = EngineFlowPlugins(
+            builder: flowPlugins.map { FlowPluginBuilder(setup: $0, platform: platform) }
         )
         let places = AgentPlaces()
         self.places = places
@@ -991,6 +998,8 @@ package actor HostEngine {
 
     /// Adds an event to the journal and sends it to every client subscribed to its topic.
     func publish(_ topic: EventTopic, key: String, kind: String, payload: JSONValue = .null) {
+        // A project's preferences name the flow its plugin folder points at; their key is the project's root.
+        if topic == .preferences { preferencesChanged(ofProject: key) }
         let event = journal.append(topic: topic, key: key, kind: kind, payload: payload, at: Timestamp(Date()))
         guard let json = try? RPCCoding.encode(RPCNotification(method: RPCNotificationMethod.event.name, params: event))
         else { return }

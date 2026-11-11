@@ -38,11 +38,26 @@ package enum FlowPluginExport {
         of flow: Flow,
         imported: [ImportedFlowPlugin],
         label: FlowExportLabel? = nil
-    ) -> [String: FlowPluginWriter.PluginFile] {
+    ) -> [String: ClaudeFlowPlugin.PluginFile] {
         let text = files(of: flow, imported: imported, label: label).mapValues {
-            FlowPluginWriter.PluginFile(data: Data($0.utf8))
+            ClaudeFlowPlugin.PluginFile(data: Data($0.utf8))
         }
-        return text.merging(FlowPluginWriter.skillFiles(of: flow)) { text, _ in text }
+        return text.merging(ClaudeFlowPlugin.skillFiles(of: flow)) { text, _ in text }
+    }
+
+    /// Writes `files` under `folder`, executable ones with `rwxr-xr-x`.
+    ///
+    /// - Throws: The file system's error.
+    package static func write(_ files: [String: ClaudeFlowPlugin.PluginFile], into folder: URL) throws {
+        let manager = FileManager.default
+        for (path, file) in files {
+            let url = folder.appending(path: path, directoryHint: .notDirectory)
+            try manager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try file.data.write(to: url)
+            if file.executable {
+                try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path(percentEncoded: false))
+            }
+        }
     }
 
     /// The text files of the exported plugin, by path inside its folder.
@@ -58,7 +73,7 @@ package enum FlowPluginExport {
         label: FlowExportLabel? = nil
     ) -> [String: String] {
         let label = label ?? .flow(flow)
-        var files = FlowPluginWriter.files(of: flow, hooks: nil)
+        var files = ClaudeFlowPlugin.files(of: flow, hooks: nil)
         files[".claude-plugin/plugin.json"] = manifest(of: flow, description: label.description)
         var events: [String: [[String: Any]]] = [:]
         var needsChecks = false

@@ -1,57 +1,19 @@
 import DrakkarModel
 import Foundation
 
-/// A project for ``FlowPlugins/sync(flows:projects:)``: its folder should point at `flow`.
-package struct FlowPluginProject: Sendable, Hashable {
-    /// The project's root folder.
-    package var root: URL
-    /// Slug of the flow the agent follows there; `nil` when there is none, which empties its folder.
-    package var flow: String?
-    /// Imported plugins the flow loads besides its own, allowed and without a clash of names.
-    package var plugins: [FlowPluginLink]
-
-    package init(root: URL, flow: String?, plugins: [FlowPluginLink] = []) {
-        self.root = root
-        self.flow = flow
-        self.plugins = plugins
-    }
-}
-
-/// An imported plugin linked into a project's plugin folder next to the flow's own.
-package struct FlowPluginLink: Sendable, Hashable {
-    /// The link's name in the project's folder.
-    package var name: String
-    /// The plugin's folder.
-    package var folder: URL
-
-    package init(name: String, folder: URL) {
-        self.name = name
-        self.folder = folder
-    }
-}
-
-/// The flows built into the agent's plugins, and the folder each project loads them from.
+/// The agent's flow plugins on this Mac, which this Mac's host builds from its copy of the flows and links into
+/// each project's folder (`flows.plugins`): where each project's folder is, and the hook server their checks post to.
 package protocol FlowPlugins: Sendable {
-    /// Returns the folder the agent loads the flow's plugins from in the project at `root`.
+    /// Returns the folder the agent loads the flow's plugins from in the project at `root`, as this Mac's host names
+    /// it: the same path whatever the flow, so a shell can be given it before the host linked it.
     ///
     /// - Parameter root: The project's root, symlinks resolved, so one project always has one folder.
     /// - Returns: The folder, which may not exist yet.
     nonisolated func projectFolder(forProject root: URL) -> URL
 
-    /// Builds every flow, drops the plugins of flows that are gone and points each project at its flow.
+    /// Gives this Mac's host the hook server the flows' checks post to, and returns once it rebuilt the plugins.
     ///
-    /// A project whose flow is `nil`, missing or could not be built loses its folder, so nothing
-    /// passes a folder with no plugin in it.
-    ///
-    /// - Parameters:
-    ///   - flows: Every flow.
-    ///   - projects: The projects to link.
-    /// - Returns: The roots of the projects whose folder now points at their flow.
-    func sync(flows: [Flow], projects: [FlowPluginProject]) async -> Set<URL>
-
-    /// Sets the hook server the flows' checks post to, for the builds that follow.
-    ///
-    /// The port changes on every launch, so plugins built before this have no checks; sync again after it.
+    /// The port changes on every launch, so plugins built before this have no checks.
     func useHookEndpoint(_ endpoint: HookEndpoint) async
 }
 

@@ -25,6 +25,7 @@ extension LocalHost {
     ///     FSEvents; without, it reads a list again on each look, and tells the app of no change it did not look for.
     ///   - deleteParts: What the engine's own Deletes remove with and check processes with, such as the app's spies.
     ///   - flowCommands: Runs the commands of the flows' checks in place of `processes`.
+    ///   - flowPlugins: The flow plugins the engine builds, as the app's does; `nil` builds none.
     /// - Returns: The host, for an ``AppStore`` or a ``MachineStore``.
     static func inProcess(
         processes: any ProcessRunner = SystemProcessRunner(),
@@ -38,7 +39,8 @@ extension LocalHost {
         listInventory: (any WorktreeInventory)? = nil,
         watchesFolders: Bool = true,
         deleteParts: DeleteParts = DeleteParts(),
-        flowCommands: (any ProcessRunner)? = nil
+        flowCommands: (any ProcessRunner)? = nil,
+        flowPlugins: TestFlowPlugins? = nil
     ) -> LocalHost {
         let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test")
         let darwin = DarwinPlatform(processes: processes, trash: trash)
@@ -62,12 +64,14 @@ extension LocalHost {
             ),
             agents: AgentAdapters.registry,
             flowCommands: flowCommands,
+            flowPlugins: flowPlugins?.setup,
             turnTimings: turnTimings,
             liveSessions: liveSessions,
             listInventory: listInventory,
             deleteParts: deleteParts
         )
         hooks?.engine.withLock { $0 = engine }
+        flowPlugins?.engine.withLock { $0 = engine }
         return LocalHost(
             hostId: identity.hostId,
             build: identity.build,

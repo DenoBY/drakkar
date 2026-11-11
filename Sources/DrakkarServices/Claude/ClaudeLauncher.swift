@@ -7,8 +7,8 @@ import Foundation
 /// Every start passes `--settings` with the hook file, resumes and forks included: the hooks live
 /// only in that file, never in the user's `~/.claude/settings.json`. Every start also passes
 /// `--mcp-config` with Drakkar's MCP server, so a resumed agent keeps its tools, and `--plugin-dir`
-/// with the project's flow plugins (`FlowPluginWriter`), so a resumed or forked agent keeps its
-/// skills and roles.
+/// with the project's flow plugins (which this Mac's host builds, `FlowPluginBuilder`), so a resumed or forked
+/// agent keeps its skills and roles.
 ///
 /// A clean start (``AgentLaunchProfile/clean(permissionMode:)``) passes no plugins: `--settings` names the
 /// file that only reports status (`HookSettings.cleanJSON(for:statusLine:)` of the host), `--permission-mode` the mode of the

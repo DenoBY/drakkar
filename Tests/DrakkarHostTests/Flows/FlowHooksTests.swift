@@ -2,11 +2,11 @@ import DrakkarModel
 import Foundation
 import Testing
 
-@testable import DrakkarServices
+@testable import DrakkarHost
 
 @Suite("Flow hooks")
 struct FlowHooksTests {
-    static let endpoint = HookEndpoint(url: URL(string: "http://127.0.0.1:4711/hook") ?? URL(filePath: "/"), token: "t")
+    static let hookURL = "http://127.0.0.1:4711/hook"
 
     static let flow = Flow(
         slug: "work",
@@ -75,7 +75,7 @@ struct FlowHooksTests {
     )
 
     private func hooks(_ flow: Flow) throws -> [String: [[String: Any]]] {
-        let text = try #require(FlowHooks.json(for: flow, endpoint: Self.endpoint))
+        let text = try #require(FlowHooks.json(for: flow, hookURL: Self.hookURL))
         let object = try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
         return try #require(object["hooks"] as? [String: [[String: Any]]])
     }
@@ -172,7 +172,7 @@ struct FlowHooksTests {
 
     @Test("Drakkar's hooks carry the headers through allowedEnvVars, never the token itself")
     func headers() throws {
-        let text = try #require(FlowHooks.json(for: Self.flow, endpoint: Self.endpoint))
+        let text = try #require(FlowHooks.json(for: Self.flow, hookURL: Self.hookURL))
         let hook = try handler(try #require(try hooks(Self.flow)["Stop"]?.first))
         #expect(hook["type"] as? String == "http")
         #expect(
@@ -187,13 +187,13 @@ struct FlowHooksTests {
     @Test("A flow with no line that runs at an event has no hooks file; a broken raw hook is left out")
     func none() {
         let rules = Flow(slug: "a", name: "A", lines: [FlowLine(id: "r", title: "R", kind: .rule(text: "x"))])
-        #expect(FlowHooks.json(for: rules, endpoint: Self.endpoint) == nil)
+        #expect(FlowHooks.json(for: rules, hookURL: Self.hookURL) == nil)
         let broken = Flow(
             slug: "a",
             name: "A",
             lines: [FlowLine(id: "h", title: "H", kind: .rawHook(FlowRawHook(event: "Stop", handler: "{not json")))]
         )
-        #expect(FlowHooks.json(for: broken, endpoint: Self.endpoint) == nil)
+        #expect(FlowHooks.json(for: broken, hookURL: Self.hookURL) == nil)
     }
 
     @Test("Tools: names join one matcher, each pattern gets its own if; empty means every tool")
@@ -221,25 +221,36 @@ struct FlowHooksTests {
         #expect(ClaudeToolFilters.filters("mcp__x: run(a)") == [Filter(matcher: "mcp__x", rule: "mcp__x(run(a))")])
     }
 
-    @Test("The writer adds hooks.json once the endpoint is known, and rebuilds when it changes")
-    func writer() async throws {
-        let temp = try TempFolder()
-        let writer = FlowPluginWriter(folder: AppSupportFolder(url: temp.url))
-        let file = writer.builtFolder(of: "work").appending(path: "hooks/hooks.json").path(percentEncoded: false)
-        try await writer.build(Self.flow)
+    @Test("hooks.json is written as JSONSerialization wrote it: the same bytes for the same hooks")
+    func layout() throws {
+        let text = try #require(FlowHooks.json(for: Self.flow, hookURL: Self.hookURL))
+        let object = try JSONSerialization.jsonObject(with: Data(text.utf8))
+        let written = try JSONSerialization.data(
+            withJSONObject: object,
+            options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        )
+        #expect(text == (String(bytes: written, encoding: .utf8) ?? "") + "\n")
+        #expect(text.contains(#""timeout" : 135"#))
+    }
+
+    @Test("The builder adds hooks.json once the hooks' URL is known, and rebuilds when it changes")
+    func builder() async throws {
+        let folder = try LocalDisk().makeFolder(named: "flow-hooks")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let builder = FlowPluginBuilder(setup: FlowPluginSetup(root: folder), platform: InProcessHost.systemPlatform)
+        let file = builder.builtFolder(of: "work").appending(path: "hooks/hooks.json").path(percentEncoded: false)
+        try await builder.build(Self.flow)
         #expect(!FileManager.default.fileExists(atPath: file))
 
-        await writer.useHookEndpoint(Self.endpoint)
-        try await writer.build(Self.flow)
+        await builder.useHookURL(Self.hookURL)
+        try await builder.build(Self.flow)
         #expect(
             String(bytes: FileManager.default.contents(atPath: file) ?? Data(), encoding: .utf8)?.contains(":4711/flow")
                 == true
         )
 
-        await writer.useHookEndpoint(
-            HookEndpoint(url: URL(string: "http://127.0.0.1:5000/hook") ?? URL(filePath: "/"), token: "t")
-        )
-        try await writer.build(Self.flow)
+        await builder.useHookURL("http://127.0.0.1:5000/hook")
+        try await builder.build(Self.flow)
         #expect(
             String(bytes: FileManager.default.contents(atPath: file) ?? Data(), encoding: .utf8)?.contains(":5000/flow")
                 == true
