@@ -29,6 +29,17 @@ package final class EditorDocument: Identifiable {
         case saving
         /// Writing failed; the message is the file system's reason in plain words.
         case failed(String)
+        /// The file is on a server that does not answer: the edit waits here and is saved once it answers.
+        case offline
+
+        /// True for a state that stays in sight while typing goes on, until a write works: a failure, the server
+        /// away.
+        var staysWhileTyping: Bool {
+            switch self {
+            case .failed, .offline: true
+            case .saved, .unsaved, .saving: false
+            }
+        }
     }
 
     package let id = UUID()
@@ -416,7 +427,7 @@ package enum LanguageStatus: Sendable, Hashable {
     }
 
     /// The name of a server that runs, or ran, for the file; `nil` when none is installed or allowed.
-    var runningServerName: String? {
+    package var runningServerName: String? {
         switch self {
         case .starting(let name), .indexing(let name), .ready(let name), .failed(let name, _),
             .stoppedByPool(let name), .crashedRepeatedly(let name, _):

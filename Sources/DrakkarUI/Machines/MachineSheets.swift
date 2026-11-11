@@ -55,9 +55,14 @@ package final class MachineSheets {
 
     /// Shows Open folder on a server of `model` over `window`.
     package static func present(_ model: RemoteFolderModel, over window: NSWindow) {
+        card(of: model).show(in: window)
+    }
+
+    /// The card of Open folder on a server of `model`: Cancel, Esc, Open and Choose take it down.
+    package static func card(of model: RemoteFolderModel) -> MachineCard {
         let card = MachineCard(width: RemoteFolderMetrics.width) { AnyView(RemoteFolderView(model: model)) }
         card.onCancel = { model.onClose() }
         model.onClose = { [weak card] in card?.close() }
-        card.show(in: window)
+        return card
     }
 }

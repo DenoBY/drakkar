@@ -14,12 +14,20 @@ protocol FilesActions: AnyObject {
     func focusEditor(_ project: ProjectStore)
     /// Opens Rollback Changes on a copy with the files of `scope` checked, as Review's Rollback… does.
     func rollback(_ project: ProjectStore, _ copy: URL, scope: ReviewScope)
+    /// The server of the project's place while it does not answer; `nil` while it does, and for this Mac's.
+    func offline(_ project: ProjectStore) -> OfflineMachine?
+    /// Reconnect of a server that does not answer.
+    func reconnect(_ machine: String)
 }
 
 extension FilesActions {
     func findInFiles(_ project: ProjectStore) {
         findInFiles(project, folder: nil)
     }
+
+    func offline(_ project: ProjectStore) -> OfflineMachine? { nil }
+
+    func reconnect(_ machine: String) {}
 }
 
 /// The Files mode (⌘5) of every project window: tree, editor tabs, Open file and Find in files.
@@ -150,10 +158,21 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
     }
 
     package func makeStatusBar(for project: ProjectStore) -> NSView? {
-        FilesStatusBar(store: store(for: project), project: project)
+        FilesStatusBar(store: store(for: project), project: project) { [weak self, weak project] in
+            guard let self, let project else { return nil }
+            return self.offline(project)
+        }
     }
 
     // MARK: - FilesActions
+
+    func offline(_ project: ProjectStore) -> OfflineMachine? {
+        hooks?.machines?.offline(place: project.project.root.path)
+    }
+
+    func reconnect(_ machine: String) {
+        hooks?.machines?.machines.perform(.reconnect(machine))
+    }
 
     func openQuickly(_ project: ProjectStore) {
         let store = store(for: project)

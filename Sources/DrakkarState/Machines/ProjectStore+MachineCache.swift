@@ -19,8 +19,24 @@ extension ProjectStore {
                     additions: copy.additions,
                     deletions: copy.deletions
                 )
-            }
+            },
+            heldNotes: review?.heldNotes ?? cachedHeldNotes
         )
+    }
+
+    /// Hands the Review notes held for the place's server to its cache.
+    func heldNotesChanged() {
+        guard let (id, _) = services.server else { return }
+        app?.keepCacheSoon(of: id)
+    }
+
+    /// The place's server answers again and its place was read: the Review notes held for it go there, and the
+    /// queued ones to their agents, its Review opened for them when the last run held them; the edits of Files
+    /// that waited are saved.
+    func placeAnswers() async {
+        if review == nil, cachedHeldNotes != nil { _ = app?.reviews?.store(for: self) }
+        await review?.placeAnswers()
+        await files?.placeAnswers()
     }
 
     /// Lists what `snapshot` kept of the place, before its server answers.

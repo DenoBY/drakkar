@@ -134,6 +134,15 @@ extension NoticePresenter {
             face = deletedFace(outcome, review: review, of: notice, actions: &actions)
         case .groupFinished(let report):
             face = groupFace(report, project: project, review: review, of: notice, actions: &actions)
+        case .mergeOffline(let machine):
+            face = NoticeFace(
+                mark: .dot(.quiet),
+                title: ReviewWording.mergeOffline(machine),
+                text: ReviewWording.mergeOfflineDetail(machine)
+            )
+            if let machines = hooks?.machines?.machines {
+                actions.append(open("Reconnect", of: notice) { machines.perform(.reconnect(machine)) })
+            }
         default:
             face = plainReviewFace(outcome, of: notice, actions: &actions)
         }

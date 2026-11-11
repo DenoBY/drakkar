@@ -54,6 +54,8 @@ package protocol RemoteFolderBrowsing: AnyObject {
 }
 
 /// Open folder on a server: the machine, the path, the folders with their git and project marks.
+///
+/// Opened by Choose… of Add to, it picks a folder of one server for the sheet's Folder field instead.
 @Observable
 @MainActor
 package final class RemoteFolderModel {
@@ -68,17 +70,32 @@ package final class RemoteFolderModel {
     package private(set) var match: OriginMatch?
     @ObservationIgnored package var onClose: () -> Void = {}
     @ObservationIgnored private let browser: any RemoteFolderBrowsing
+    /// Takes the folder picked in place of opening it: Choose… of Add to; `nil` for Open folder on a server.
+    @ObservationIgnored private let choose: ((String) -> Void)?
 
+    /// - Parameters:
+    ///   - servers: The servers to pick from.
+    ///   - machine: The one picked first; the first that answers by default.
+    ///   - path: The folder listed first.
+    ///   - browser: What lists and opens the folders.
+    ///   - choose: Takes the folder picked, for a picker that chooses rather than opens.
     package init(
         servers: [MachineSummary],
         machine: String? = nil,
         path: String = "~/",
-        browser: any RemoteFolderBrowsing
+        browser: any RemoteFolderBrowsing,
+        choose: ((String) -> Void)? = nil
     ) {
         self.servers = servers
         self.machine = machine ?? servers.first { $0.health.isReachable }?.name ?? servers.first?.name ?? ""
         self.path = path
         self.browser = browser
+        self.choose = choose
+    }
+
+    /// The button's title: `Choose` for a picker that fills a field, else `Open`.
+    package var actionTitle: String {
+        choose == nil ? "Open" : "Choose"
     }
 
     /// The machine picked.
@@ -161,10 +178,14 @@ package final class RemoteFolderModel {
         return false
     }
 
-    /// Open: the folder as a project on the machine.
+    /// Open: the folder as a project on the machine; Choose: the folder for the field that asked.
     package func open() {
         guard canOpen else { return }
-        browser.open(target, on: machine)
+        if let choose {
+            choose(target)
+        } else {
+            browser.open(target, on: machine)
+        }
         onClose()
     }
 
@@ -210,13 +231,14 @@ struct RemoteFolderView: View {
             .padding(.top, MachineMetrics.bodyTop)
             CardFooter(
                 hints: [
-                    KeyHint("↑↓", "pick"), KeyHint("→", "into folder"), KeyHint("↵", "open"), KeyHint("Esc", "cancel"),
+                    KeyHint("↑↓", "pick"), KeyHint("→", "into folder"), KeyHint("↵", model.actionTitle.lowercased()),
+                    KeyHint("Esc", "cancel"),
                 ]
             ) {
                 EmptyView()
             } buttons: {
                 MachineButton(title: "Cancel", kind: .plain) { model.onClose() }
-                MachineButton(title: "Open", kind: .primary, isEnabled: model.canOpen) { model.open() }
+                MachineButton(title: model.actionTitle, kind: .primary, isEnabled: model.canOpen) { model.open() }
                     .keyboardShortcut(.defaultAction)
             }
         }

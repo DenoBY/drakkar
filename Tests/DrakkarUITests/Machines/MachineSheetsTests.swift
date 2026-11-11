@@ -126,6 +126,32 @@ struct MachineSheetsTests {
         #expect(recorder.asked.last == "retry")
     }
 
+    @Test func aBranchSaysWhetherOriginHasIt() {
+        func detail(_ change: (inout MoveFacts) -> Void) -> String? {
+            MoveWorkspaceModel(facts: facts(change), mover: Recorder()).sheet.lines.first?.detail
+        }
+        #expect(detail { _ in } == "3 commits not in origin")
+        #expect(detail { $0.commitsNotInOrigin = 0 } == "in origin")
+        #expect(detail { ($0.commitsNotInOrigin, $0.isPushed) = (0, false) } == "not pushed")
+        #expect(detail { ($0.commitsNotInOrigin, $0.isPushed) = (1, false) } == "1 commit not in origin")
+    }
+
+    @Test func aSetupThatFailedAfterTheMoveShowsBesideTheMovedNote() {
+        let model = MoveWorkspaceModel(facts: facts(), mover: Recorder())
+        model.press(.confirm)
+        model.moved()
+        #expect(model.sheet.note?.hasSuffix("Setup ran: uv sync.") == true)
+        model.setupFailed()
+        let sheet = model.sheet
+        #expect(sheet.steps.last?.progress == .failed(""))
+        #expect(sheet.note?.hasPrefix("fix-reattach moved to dev-1.") == true)
+        #expect(sheet.note?.contains("Setup ran") == false)
+        #expect(sheet.primary?.title == "Close")
+        model.setupNotRun()
+        #expect(model.sheet.steps.last?.progress == .waiting)
+        #expect(model.sheet.note?.contains("Setup ran") == false)
+    }
+
     @Test func aMoveWhoseSourceKeptItsCopySaysWhatIsOnlyThere() {
         var closed = false
         let model = MoveWorkspaceModel(facts: facts { $0.left = ["vendor/kitty"] }, mover: Recorder())
@@ -266,6 +292,27 @@ struct MachineSheetsTests {
                 "list ~/projects/ on dev-1", "list ~/projects/archive/ on dev-1", "list ~/projects/ on dev-1",
             ]
         )
+    }
+
+    @Test func chooseOfAddToPicksAFolderOfItsServerForTheField() {
+        let recorder = Recorder()
+        let dev1 = MachineSummary(name: "dev-1", address: "deploy@dev-1")
+        var chosen: [String] = []
+        var closed = false
+        let model = RemoteFolderModel(servers: [dev1], machine: "dev-1", path: "~/projects/", browser: recorder) {
+            chosen.append($0)
+        }
+        model.onClose = { closed = true }
+        #expect(model.actionTitle == "Choose")
+        model.load()
+        model.listed(.folders([RemoteFolder("drakkar", isGit: true), RemoteFolder("archive")]))
+        model.selected = "drakkar"
+        model.open()
+        #expect(chosen == ["~/projects/drakkar"])
+        #expect(closed)
+        // It chooses, it does not open: the servers are not asked to.
+        #expect(recorder.asked == ["list ~/projects/ on dev-1"])
+        #expect(RemoteFolderModel(servers: [dev1], browser: recorder).actionTitle == "Open")
     }
 
     @Test func scratchAsksBeforeAnotherMachineWhileItTalks() {

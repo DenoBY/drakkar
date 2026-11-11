@@ -155,6 +155,10 @@ struct FilesStatusFitTests {
         let failed = SaveIndicator.failed("disk full")
         #expect(failed.word == "Save failed" && failed.color == Theme.Color.statusError && !failed.foldsToDot)
         #expect(failed.toolTip.contains("disk full"))
+        // A server that does not answer: the edit waits, in yellow, its word kept.
+        let offline = SaveIndicator(state: .offline, hasConflict: false)
+        #expect(offline == .offline && offline.word == "Not saved · offline" && offline.dot == .waiting)
+        #expect(!offline.foldsToDot && offline.color == Theme.Color.textMuted)
     }
 
     @Test("The failed-save banner names the file and the reason once")

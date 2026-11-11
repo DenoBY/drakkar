@@ -199,9 +199,11 @@ private final class FileTabView: Surface {
         fatalError("init(coder:) is not supported")
     }
 
-    /// The dot of a file: yellow while the disk changed under its edits, a ring while not saved.
+    /// The dot of a file: yellow while the disk changed under its edits or its server does not answer, a ring while
+    /// not saved.
     static func dirtyDot(of document: EditorDocument) -> DotStyle {
-        document.conflict != nil ? .waiting : (document.isDirty ? .idle : .hidden)
+        if document.conflict != nil || document.saveState == .offline && document.isDirty { return .waiting }
+        return document.isDirty ? .idle : .hidden
     }
 
     var fittingWidth: CGFloat {

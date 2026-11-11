@@ -51,6 +51,8 @@ package final class PlaceAdder: PlaceAdding {
         package var newWorkspace: () -> Void = {}
         /// git init…: a repository of the project's folder on this Mac.
         package var initializeGit: () -> Void = {}
+        /// Choose…: the picker of the server's folders, which fills the Folder field.
+        package var chooseFolder: () -> Void = {}
 
         package init() {}
     }
@@ -127,8 +129,7 @@ package final class PlaceAdder: PlaceAdding {
     }
 
     package func chooseFolder() {
-        // Only logs: the path is typed.
-        Self.log.notice("Choose… of Add to does nothing")
+        actions.chooseFolder()
     }
 
     package func check(folder: String) {

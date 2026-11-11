@@ -80,6 +80,7 @@ extension AppStore {
         )
         store.home = project
         store.layoutToRestore = project.takePlaceLayout(on: place.hostId, at: place.path)
+        store.cachedHeldNotes = cached?.heldNotes
         if reached != nil {
             follow(store, reached: true)
         } else if let cached {
@@ -108,6 +109,7 @@ extension AppStore {
             // The tabs the place had when Drakkar quit, once it lists its workspaces.
             if let saved = store.layoutToRestore { store.restore(saved) }
             store.followPlaceList()
+            await store.placeAnswers()
         }
     }
 }
@@ -125,10 +127,24 @@ extension AppStore {
         Task { await cache.save(kept, for: id) }
     }
 
-    /// Keeps what the open places of every server answering now list, before the app quits.
+    /// Keeps the cache of the server `id` a moment from now, once: the notes held for it change as they are typed.
+    func keepCacheSoon(of id: HostID) {
+        guard cacheWrites[id] == nil else { return }
+        cacheWrites[id] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            self?.cacheWrites[id] = nil
+            self?.keepCache(of: id)
+        }
+    }
+
+    /// Keeps what the open places of every server answering now list, and the notes held for those that do not,
+    /// before the app quits.
     func keepPlaceCaches() async {
         guard let cache = services.machineCache else { return }
-        let ids = Set(placeStores.filter(\.isPlaceLive).compactMap { $0.services.server?.id })
+        for write in cacheWrites.values { write.cancel() }
+        cacheWrites = [:]
+        let kept = placeStores.filter { $0.isPlaceLive || $0.review?.heldBase != nil }
+        let ids = Set(kept.compactMap { $0.services.server?.id })
         for id in ids {
             keepCache(of: id)
             if let kept = machines.caches[id] { await cache.save(kept, for: id) }

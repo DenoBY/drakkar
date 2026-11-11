@@ -154,12 +154,14 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         // The workspace on the target is the move's outcome even when Cancel came meanwhile: it is not taken back.
         switch outcome {
         case .success(let result):
-            await arrived(result, in: target)
+            let setup = await arrived(result, in: target)
             relay?.moved()
+            show(setup)
             finish()
         case .failure(.notReleased(let result, let error)):
-            await arrived(result, in: target)
+            let setup = await arrived(result, in: target)
             relay?.failed(.notReleased(result, error))
+            show(setup)
             finish()
         case .failure(let failure):
             guard !cancelled else { return }
@@ -249,7 +251,9 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     }
 
     /// Opens the tabs on the machine the workspace went to, then runs its setup there when the sheet asked.
-    private func arrived(_ result: MoveResult, in target: ProjectStore) async {
+    ///
+    /// - Returns: How the setup ended; `nil` when the sheet asked for none.
+    private func arrived(_ result: MoveResult, in target: ProjectStore) async -> MovedSetup? {
         hasArrived = true
         let path = result.arrival.workspace.path
         let moved = closed ?? []
@@ -260,14 +264,19 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         }
         if route.tab.shownStore === route.source { route.tab.showPlace(target) }
         target.reopenMovedTabs(moved, at: path)
-        guard runsSetup, let setup = model?.facts.setup else { return }
+        guard runsSetup, let setup = model?.facts.setup else { return nil }
         model?.started(.setup)
         let agent = moved.first(where: { $0.kind.isAgent })?.kind ?? .defaultAgent
-        if await target.runMovedSetup(at: path, shown: setup, agent: agent) {
-            model?.finished(.setup)
-        } else {
-            // The workspace moved: the setup's failure is the window's, as for any setup there.
-            Self.log.notice("The setup after a move did not pass")
+        // The workspace moved whatever the setup does: its strip in the window tells the rest, as for any setup.
+        return await target.runMovedSetup(at: path, shown: setup, agent: agent)
+    }
+
+    /// Shows over the moved workspace's steps how its setup ended.
+    private func show(_ setup: MovedSetup?) {
+        switch setup {
+        case .failed?: model?.setupFailed()
+        case .notRun?: model?.setupNotRun()
+        case .passed?, nil: break
         }
     }
 

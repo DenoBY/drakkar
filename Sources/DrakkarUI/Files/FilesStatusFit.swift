@@ -11,6 +11,8 @@ enum SaveIndicator: Equatable {
     case conflict
     /// The write failed; the file system's reason.
     case failed(String)
+    /// The file is on a server that does not answer: the edit waits for it.
+    case offline
 
     init(_ document: EditorDocument) {
         self.init(state: document.saveState, hasConflict: document.conflict != nil)
@@ -27,6 +29,7 @@ enum SaveIndicator: Equatable {
         case .unsaved: self = .notSaved
         case .saving: self = .saving
         case .failed(let reason): self = .failed(reason)
+        case .offline: self = .offline
         }
     }
 
@@ -37,6 +40,7 @@ enum SaveIndicator: Equatable {
         case .saving: "Saving…"
         case .conflict: "Not saved · conflict"
         case .failed: "Save failed"
+        case .offline: "Not saved · offline"
         }
     }
 
@@ -44,7 +48,7 @@ enum SaveIndicator: Equatable {
         switch self {
         case .saved: .done
         case .notSaved, .saving: .idle
-        case .conflict: .waiting
+        case .conflict, .offline: .waiting
         case .failed: .error
         }
     }
@@ -52,7 +56,7 @@ enum SaveIndicator: Equatable {
     /// Colour of the word: a warning or a failure takes its banner's colour.
     var color: RGBA {
         switch self {
-        case .saved, .notSaved, .saving: Theme.Color.textMuted
+        case .saved, .notSaved, .saving, .offline: Theme.Color.textMuted
         case .conflict: Theme.Color.statusWaiting
         case .failed: Theme.Color.statusError
         }
@@ -62,7 +66,7 @@ enum SaveIndicator: Equatable {
     var foldsToDot: Bool {
         switch self {
         case .saved, .notSaved, .saving: true
-        case .conflict, .failed: false
+        case .conflict, .failed, .offline: false
         }
     }
 
@@ -73,6 +77,7 @@ enum SaveIndicator: Equatable {
         case .saving: "Saving to disk…"
         case .conflict: "Saving is paused until you choose a version in the banner above"
         case .failed(let reason): "Save failed: \(reason)"
+        case .offline: word
         }
     }
 }

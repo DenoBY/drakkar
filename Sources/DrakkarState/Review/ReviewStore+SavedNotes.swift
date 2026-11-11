@@ -11,6 +11,13 @@ extension ReviewStore {
             notesRestored = true
             return
         }
+        // Notes written while the place's server did not answer, last run: they wait for it here.
+        if let held = project.cachedHeldNotes {
+            project.cachedHeldNotes = nil
+            adoptHeld(held)
+            notesRestored = true
+            return
+        }
         let root = PathKey.normalized(project.project.root)
         notesRestore = Task { [weak self] in
             let saved = await store.load(project: root)
@@ -45,7 +52,8 @@ extension ReviewStore {
     /// A change made here while they are read wins: they are read again after it. A read that fails leaves
     /// them as they are.
     func reloadNotes() async {
-        guard notesRestored, let store = services?.notes, let project else { return }
+        // Held notes go to the server once it answers; what it had would replace them.
+        guard notesRestored, heldBase == nil, let store = services?.notes, let project else { return }
         let root = PathKey.normalized(project.project.root)
         while true {
             let before = keptNotes
@@ -72,13 +80,19 @@ extension ReviewStore {
             return
         }
         guard let store = services?.notes, let project else { return }
+        if heldBase != nil || isPlaceOffline {
+            // The server does not answer: the change waits on this Mac with the others, for when it does.
+            holdNotes()
+            heldNotesChanged()
+            return
+        }
         let copies = currentNotes()
         store.keep(copies, project: PathKey.normalized(project.project.root), previous: keptNotes)
         keptNotes = copies
     }
 
     /// The notes and drafts of every copy, as they are kept.
-    private func currentNotes() -> [String: CopyReviewNotes] {
+    func currentNotes() -> [String: CopyReviewNotes] {
         var copies: [String: CopyReviewNotes] = [:]
         for (key, notes) in notesByCopy where !notes.isEmpty {
             copies[key, default: CopyReviewNotes()].notes = notes
