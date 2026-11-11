@@ -38,7 +38,7 @@ extension ReviewStore {
         await project.readLocalBranches()
         let request = try await mergeRequest(of: workspace, caller: "")
         let read: MergeDialogFacts
-        switch try await app.hostDeletes.mergeFacts(request) {
+        switch try await app.hostDeletes(of: project).mergeFacts(request) {
         case .facts(let facts): read = facts
         case .noBranch: return nil
         case .failed(let failure): throw failure.git ?? HostReadFailure(description: failure.reason)
@@ -241,7 +241,7 @@ extension ReviewStore {
         let done: MergeDone
         do {
             defer { if mergingInHost?.id == id { mergingInHost = nil } }
-            done = try await app.hostDeletes.merge(params, undo: app.trash.undo)
+            done = try await app.hostDeletes(of: project).merge(params, undo: app.trash.undo)
         } catch {
             dismiss(generation)
             let detail = ProjectStore.message(of: error)

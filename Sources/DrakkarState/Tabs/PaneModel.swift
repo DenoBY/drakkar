@@ -1,10 +1,11 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 import Observation
 
 /// What a terminal pane runs: a command line in a folder with extra environment.
-package struct PaneCommand: Sendable, Hashable {
+package nonisolated struct PaneCommand: Sendable, Hashable {
     /// Command line for the shell; `nil` starts the login shell.
     package var command: String?
     package var directory: URL
@@ -132,6 +133,8 @@ package final class PaneModel: Identifiable {
     package internal(set) var generation = 0
     /// The agent start waiting for its host's answer; a later start replaces it, and the earlier answer is dropped.
     @ObservationIgnored var agentStartAttempt: UUID?
+    /// The session on a server the pane's surface shows; `nil` for a pane of this Mac.
+    @ObservationIgnored package internal(set) var serverSession: ServerSession?
     /// Set when the agent's program was not found.
     package internal(set) var agentMissing: AgentMissing?
     /// When the terminal last refused to start in the pane; `nil` while it runs or has not tried yet.

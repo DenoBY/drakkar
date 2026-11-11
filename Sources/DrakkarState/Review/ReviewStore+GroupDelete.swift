@@ -66,7 +66,7 @@ extension ReviewStore {
             return nil
         }
         let request = try await groupDeleteRequest(of: workspace, group: group, caller: "")
-        let answer = try await app.hostDeletes.groupFacts(request)
+        let answer = try await app.hostDeletes(of: project).groupFacts(request)
         // Re-check after await: the workspace may have gone meanwhile.
         guard isCurrent(workspace) else { return nil }
         switch answer {
@@ -237,7 +237,12 @@ extension ReviewStore {
         notice = nil
         let done: GroupDeleteDone
         do {
-            done = try await app.hostDeletes.groupDelete(request, id: id, undo: app.trash.undo, confirmed: confirmed)
+            done = try await app.hostDeletes(of: project).groupDelete(
+                request,
+                id: id,
+                undo: app.trash.undo,
+                confirmed: confirmed
+            )
         } catch {
             let lost = await failedInHost(id, error, name: workspace.name)
             if case .notReached(let reason) = lost {

@@ -7,8 +7,11 @@ import DrakkarState
 extension WorkspacesSidebar {
     /// The banners of the machines whose workspaces the list shows, once each, above YOUR BRANCH.
     func appendBanners(_ project: ProjectStore, into order: inout [Slot]) {
-        let wanted =
-            hooks.machines?.banners(for: project.workspaces.map { MarkedThing.workspace($0.path.path) }) ?? []
+        // Every machine of the project's tab: its places' main checkouts and workspaces.
+        let things = project.placeGroup.flatMap { store in
+            [MarkedThing.branch(store.project.root.path)] + store.workspaces.map { .workspace($0.path.path) }
+        }
+        let wanted = hooks.machines?.banners(for: things) ?? []
         if banners.map(\.banner) != wanted {
             banners.forEach { $0.removeFromSuperview() }
             banners = wanted.map { banner in

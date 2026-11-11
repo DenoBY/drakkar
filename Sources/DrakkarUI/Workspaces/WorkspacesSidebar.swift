@@ -69,6 +69,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     let externalHeader = ExternalHeader()
     /// The problems of the machines of the workspaces, once each above the list.
     var banners: [MachineBannerView] = []
+    /// The rows of the project's other places: their main checkouts and workspaces.
+    let placeRows = PlaceRowCache()
     private var order: [Slot] = []
     private var loop: ObservationLoop?
 
@@ -105,6 +107,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         mainRow.setAccessibilityIdentifier(Self.mainRowIdentifier)
         noGit.onInitialize = { Task { @MainActor [weak project] in await project?.initializeGit() } }
         externalHeader.onToggle = { [weak self] in self?.toggleExternal() }
+        placeRows.wire = { [weak self] row, store, path in self?.wirePlaceRow(row, of: store, at: path) }
         [ownTitle, mainRow, workspacesTitle, workspacesCount, noWorkspaces, newWorkspace, noGit]
             .forEach(addSubview)
         loop = ObservationLoop { [weak self] in self?.render() }
@@ -142,6 +145,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         newWorkspace.main.toolTip = Keymap.tip(
             rootRow == nil
                 ? "\(AgentKind.defaultAgent.name.capitalized) in a new workspace from \(project.mainName)"
+                    + (placeMachine(of: project).map { " on \($0.name)" } ?? "")
                 : "Choose the projects of a new workspace",
             command: "newWorkspace",
             in: project.app?.settings.keymap ?? [:]
@@ -150,8 +154,12 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         order.append(
             Slot(ownTitle, WorkspacesSidebarMetrics.labelHeight, banners.isEmpty ? 0 : MachineMetrics.bannerGap)
         )
+        let places = otherPlaces(of: project)
+        appendPlaceMains(places.before, into: &order)
         let mainTabs = project.mainTabs
-        mainRow.show(Self.mainContent(of: project, activeTab: activeTab, rootRow: rootRow))
+        var mainContent = Self.mainContent(of: project, activeTab: activeTab, rootRow: rootRow)
+        mainContent.machine = placeMachine(of: project)
+        mainRow.show(mainContent)
         mainRow.showUnseen(project.unseenEvent(ofRow: project.main))
         order.append(Slot(mainRow, mainRow.height, 0))
 
@@ -168,6 +176,8 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
                 }
             }
         }
+
+        appendPlaceMains(places.after, into: &order)
 
         noGit.isHidden = hasRepositories || project.repository == .unknown
         if !noGit.isHidden {
@@ -186,6 +196,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
             tabRows[id] = nil
         }
         worktreeRows.prune(keeping: Set(order.map { ObjectIdentifier($0.view) }))
+        prunePlaceRows(keeping: order)
         openGroups.keepTabs(Set(project.tabs.map(\.id)))
         for view in order.map(\.view) where view.superview !== self { addSubview(view) }
         let reviewTip = Keymap.tip("Review changes", command: "reviewMode", in: project.app?.settings.keymap ?? [:])
@@ -199,7 +210,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
 
     /// The row of the main checkout: its branch, or in a folder of several repositories the folder's name,
     /// how many projects it holds and every project's changes.
-    private static func mainContent(
+    static func mainContent(
         of project: ProjectStore,
         activeTab: TabModel?,
         rootRow: MultiRepoRootRow?
@@ -259,11 +270,14 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
         let context = RowContext(project: project, activeTab: activeTab, renamingPath: Self.renamingPath(of: project))
         // One an agent in the main checkout made is listed here too, as one made with New workspace:
         // nothing stands under YOUR BRANCH.
+        let places = otherPlaces(of: project)
+        appendPlaceWorkspaces(places.before, into: &order)
         for workspace in project.topLevelWorkspaces {
             appendWorkspace(workspace, depth: 0, context: context, into: &order, shown: &shownTabRows)
             appendChildren(of: workspace, depth: 1, context: context, into: &order, shown: &shownTabRows)
         }
         appendPending(project, into: &order)
+        appendPlaceWorkspaces(places.after, into: &order)
         // The rows this section shows, those of other projects' children and of the ones being made
         // included.
         let listed = order[firstRow...].count { $0.view is WorkspaceRowView || $0.view is WorkspaceRenameRow }
@@ -419,7 +433,7 @@ package final class WorkspacesSidebar: FlippedView, ClipWidthDocument {
     }
 
     /// What a workspace row shows: name, note, status and its diff against the branch it merges into.
-    private func rowContent(
+    func rowContent(
         _ workspace: WorkspaceModel,
         status: AgentStatus,
         project: ProjectStore,

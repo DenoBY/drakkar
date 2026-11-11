@@ -1,0 +1,70 @@
+import DrakkarModel
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+/// The Machine row of New workspace: the machines of the project's places, the one the dialog opened on chosen, Add
+/// to for the servers without a place.
+extension PlaceSheets {
+    /// The machines New workspace offers for `project`; `nil` while the project lives on this Mac alone and no server
+    /// could take it.
+    package func newWorkspaceMachines(for project: ProjectStore) -> NewWorkspaceMachines? {
+        guard let app, let machines else { return nil }
+        let model = machines.model
+        let group = project.placeGroup
+        let places: [NewWorkspacePlace] = group.compactMap { store in
+            let summary: MachineSummary? =
+                store.isServerPlace
+                ? app.machines.serverName(of: store.place.hostId).flatMap(model.machine(named:)) : model.thisMac
+            guard let summary else { return nil }
+            return NewWorkspacePlace(
+                machine: summary,
+                path: store.project.root.path(percentEncoded: false),
+                workspacesFolder: store.workspacesFolder.path(percentEncoded: false)
+            )
+        }
+        let taken = Set(places.map(\.machine.name))
+        let addable = model.servers.map(\.name).filter { !taken.contains($0) }
+        guard places.count > 1 || !addable.isEmpty else { return nil }
+        let chosen =
+            project.isServerPlace ? app.machines.serverName(of: project.place.hostId) : model.thisMac.name
+        let root = project.tabStore.project.root
+        return NewWorkspaceMachines(
+            project: project.project.name,
+            places: places,
+            selected: chosen,
+            addable: addable
+        ) { [weak self, weak project] action in
+            guard let self, let project else { return }
+            self.perform(action, for: project, projectAt: root)
+        }
+    }
+
+    /// Runs what the Machine row asked for.
+    private func perform(_ action: NewWorkspaceMachineAction, for project: ProjectStore, projectAt root: URL) {
+        switch action {
+        case .create(let request, let machine):
+            guard let store = store(on: machine, of: project) else { return }
+            store.showPlace(store)
+            Task { await store.newWorkspace(request) }
+        case .addTo(let server):
+            addTo(projectAt: root, on: server)
+        case .connectServer:
+            machines?.perform(.connectServer)
+        case .push(let branch, let from):
+            // Push of a branch on the machine that has it: its own Push window, there.
+            guard let store = store(on: from, of: project) else { return }
+            store.showPlace(store)
+            Self.log.info("New workspace: push \(branch, privacy: .private) on \(from, privacy: .private)")
+        }
+    }
+
+    /// The store of the place of `project` on the machine named `machine`.
+    private func store(on machine: String, of project: ProjectStore) -> ProjectStore? {
+        guard let app, let model = machines?.model else { return nil }
+        return project.placeGroup.first { store in
+            store.isServerPlace
+                ? app.machines.serverName(of: store.place.hostId) == machine : machine == model.thisMac.name
+        }
+    }
+}

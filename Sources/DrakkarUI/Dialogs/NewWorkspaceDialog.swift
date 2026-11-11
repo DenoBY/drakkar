@@ -115,10 +115,10 @@ final class NewWorkspaceDialog {
             guard let self, self.openSelf != nil else { return }
             self.isSubmitting = false
             guard let request, let project = self.project else { return }
-            let server = self.body.chosenServer
             self.close()
-            if let server, let machines = self.machines {
-                machines.perform(.create(request, on: server))
+            // With a Machine row the chosen machine makes it, whichever place the form opened on.
+            if let machines = self.machines, machines.showsRow {
+                machines.perform(.create(request, on: machines.selected))
             } else {
                 await project.newWorkspace(request)
             }
@@ -409,9 +409,6 @@ private final class NewWorkspaceBody: FlippedView, DialogBody, NSTextFieldDelega
         onValidity?(canCreate)
         needsLayout = true
     }
-
-    /// The server chosen in the Machine row, `nil` for this Mac.
-    var chosenServer: String? { serverPlace?.machine.name }
 
     /// Whether Create can run: the branch can be used, and the chosen machine has the base.
     var canCreate: Bool { branchCheck.problem == nil && elsewhere.isHidden }

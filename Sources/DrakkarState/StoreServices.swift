@@ -9,9 +9,14 @@ package struct StoreServices: Sendable {
     /// The id of this Mac's host, which names this Mac's places; ``AppStore`` sets it from the ``LocalHost``
     /// it connects to.
     package internal(set) var thisMacId = HostID(rawValue: "this-mac")
+    /// The server whose place these services reach, and the client of its host; `nil` for this Mac's
+    /// (``onServer(_:client:home:)``).
+    package internal(set) var server: (id: HostID, client: HostClient)?
+    /// The home folder of the user of ``server``.
+    package internal(set) var serverHome: URL?
     package var git: any GitClient
     /// Runs every `git fetch`: coalesces overlapping ones and remembers when each repository was fetched.
-    package let fetcher: RepositoryFetcher
+    package internal(set) var fetcher: RepositoryFetcher
     package var worktrees: any WorktreeManager
     /// Runs each agent: finds its program, starts its sessions and reads its own status line.
     package var adapters: AgentAdapterSet
@@ -74,6 +79,15 @@ package struct StoreServices: Sendable {
     package var createFolder: @Sendable (URL) throws -> Void
     /// Automations, connections and the Inbox; `nil` leaves those stores empty.
     package var automations: AutomationServices?
+    /// Builds what a store of a server's place reads and changes there, over the server's host; `nil` keeps
+    /// servers' places out of the windows.
+    package var serverParts: (@MainActor @Sendable (ServerPlace) -> MachineParts)?
+    /// What the screens of a server's place call there; `nil` for this Mac's, whose screens have their own.
+    package internal(set) var screens: PlaceScreens?
+    /// Keeps what this Mac last knew of each server, for while it does not answer; `nil` keeps nothing.
+    package var machineCache: (any MachineCacheStoring)?
+    /// Shows the terminals of servers' sessions in panes; `nil` leaves a server's pane without one.
+    package var serverTerminals: (any ServerTerminals)?
 
     package init(
         git: any GitClient,

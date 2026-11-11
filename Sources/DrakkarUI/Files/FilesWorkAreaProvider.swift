@@ -116,7 +116,8 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
             Task { await closed.stopLanguageServers() }
         }
         if let store = stores[project.id], store.project === project { return store }
-        let store = FilesStore(project: project, services: services)
+        // A place on a server reads its files and runs its language servers there.
+        let store = FilesStore(project: project, services: project.placeScreens?.files ?? services)
         stores[project.id] = store
         return store
     }

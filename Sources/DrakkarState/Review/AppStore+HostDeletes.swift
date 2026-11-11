@@ -90,6 +90,11 @@ extension AppStore {
         HostWorkspaceDeletes(client: machines.thisMac.client)
     }
 
+    /// The host of the machine of `store` as its Merges and Deletes are asked for: a server's for a place there.
+    func hostDeletes(of store: ProjectStore?) -> HostWorkspaceDeletes {
+        store?.services.server.map { HostWorkspaceDeletes(client: $0.client) } ?? hostDeletes
+    }
+
     /// Tells this Mac's host the workspaces the Review dialogs are open about.
     func tellDialogs() {
         var dialogs: [String: String] = [:]

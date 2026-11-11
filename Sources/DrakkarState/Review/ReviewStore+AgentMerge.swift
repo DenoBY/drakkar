@@ -215,7 +215,7 @@ extension ReviewStore {
         )
         let done: MergeDone
         do {
-            done = try await app.hostDeletes.merge(params, undo: app.trash.undo)
+            done = try await app.hostDeletes(of: project).merge(params, undo: app.trash.undo)
         } catch {
             // The host may keep its Delete for the end of the turn: its end tells how it went.
             if own, error == .outcomeUnknown { deferredInHost[caller] = asked }

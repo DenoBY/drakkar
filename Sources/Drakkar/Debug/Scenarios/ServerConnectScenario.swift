@@ -63,7 +63,7 @@ enum ServerConnectScenario {
 
     // MARK: - First launch
 
-    private static func connect(_ server: ScenarioServer, s: ScenarioContext) async throws {
+    static func connect(_ server: ScenarioServer, s: ScenarioContext) async throws {
         let welcome = try await lookAtWelcome(s)
         try await s.step("Look at the machines") {
         } expect: {

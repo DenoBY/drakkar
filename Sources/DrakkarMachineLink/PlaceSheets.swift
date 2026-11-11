@@ -9,14 +9,14 @@ import os
 /// kept with the project once the server has it.
 @MainActor
 package final class PlaceSheets {
-    private weak var app: AppStore?
-    private weak var machines: ServerMachines?
+    private(set) weak var app: AppStore?
+    private(set) weak var machines: ServerMachines?
     /// The sheet up and the adder filling it: the sheet holds the adder, the adder the sheet weakly.
     private var open: (model: AddToMachineModel, adder: PlaceAdder)?
     /// The projects the setup last offered, by the name it showed: two projects of one name are offered once.
     private var offered: [String: URL] = [:]
 
-    private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
+    static let log = Logger(subsystem: "dev.drakkar", category: "machines")
 
     package init(app: AppStore) {
         self.app = app

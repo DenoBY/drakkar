@@ -120,8 +120,12 @@ extension ProjectStore {
                 ) ?? [:]
             let workspace = tab.map(workspaceEnvironment(of:)) ?? [:]
             let environment = integration.merging(workspace) { _, own in own }
-            pane.command = PaneCommand(command: shell, directory: pane.directory, environment: environment)
-            pane.generation += 1
+            if isServerPlace {
+                openServerShell(in: pane, environment: environment)
+            } else {
+                pane.command = PaneCommand(command: shell, directory: pane.directory, environment: environment)
+                pane.generation += 1
+            }
         } else {
             app?.launchAgent(in: pane, start: start)
         }

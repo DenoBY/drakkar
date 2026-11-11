@@ -31,6 +31,7 @@ extension AppStore {
             project.places.removeAll { $0.hostId == place.hostId }
             project.places.append(place)
         }
+        if let open = project(at: root) { syncPlaces(of: open) }
     }
 
     /// Forgets the place of the project at `root` on the machine `hostId`.
@@ -38,6 +39,7 @@ extension AppStore {
         changeKnownProject(at: root) { project in
             project.places.removeAll { $0.hostId == hostId }
         }
+        if let open = project(at: root) { syncPlaces(of: open) }
     }
 
     /// Changes the Welcome entry of the project at `root`, made for it when it has none, and saves it.

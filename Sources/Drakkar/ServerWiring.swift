@@ -20,6 +20,10 @@ struct ServerWiring {
     /// The folder of Drakkar's own control sockets and askpass.
     let directory: PrivateDirectory
     let askpass: AskpassServer
+    /// Where the helpers of the panes on servers dial in, in the private folder; not started yet.
+    let broker: AttachBroker
+    /// The machine labels of the servers' places in the windows.
+    let placeMarks: PlaceMarks
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
 
@@ -109,6 +113,8 @@ struct ServerWiring {
             kit: kit
         )
         places.attach(to: machines)
+        let placeMarks = PlaceMarks(app: store, machines: machines)
+        placeMarks.start()
         store.machines.keepServers(in: FileMachineList(folder: folder)) { [weak machines] saved, client in
             machines?.link(for: saved, client: client) ?? ServerMachines.noLink(named: saved.name)
         }
@@ -116,9 +122,14 @@ struct ServerWiring {
             machines: machines,
             places: places,
             directory: directory,
-            askpass: askpass
+            askpass: askpass,
+            broker: AttachBroker(socketPath: directory.path + "/" + attachSocketName),
+            placeMarks: placeMarks
         )
     }
+
+    /// The attach broker's socket in the private folder: short, as the folder's path is near the limit of `sun_path`.
+    private static let attachSocketName = "attach"
 
     /// The private folder of ssh for the data folder `folder`: one per data folder, so a scenario's launch never
     /// shares the user's.
