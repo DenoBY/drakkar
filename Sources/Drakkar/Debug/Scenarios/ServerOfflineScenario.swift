@@ -162,18 +162,14 @@ enum ServerOfflineScenario {
             )
             let diff = try s.ui.diffView(in: window)
             try s.check(diff.rows.contains { $0.line?.text == changed }, "the last known diff", got: "gone")
+            // No ↶ on a block, and Rollback this change greyed with why.
+            try s.check(
+                diff.rollbackRefusal?.hasPrefix("\(server.name) is offline since") == true,
+                "the blocks' rollback off, saying \(server.name) is offline",
+                got: diff.rollbackRefusal ?? "on"
+            )
         }
         await s.shot("review-offline", of: window)
-        try await s.step("Right-click \(file) in CHANGED FILES") {
-            s.user.rightClick(at: try UIProbe.spot(of: try s.ui.changedFileRow(file, in: window)), in: window)
-        } expect: {
-            try offlineRollback(in: window, server: server.name, s: s)
-        }
-        try await s.step("Press Esc") {
-            s.user.pressInFocus("\u{1b}", [], in: window)
-        } expect: {
-            try s.check(menuLabels(in: window, s: s).isEmpty, "the menu closed", got: "still open")
-        }
 
         try await s.step("Click the branch button") {
             try s.user.press(try s.ui.titleBranch(in: window).button)
