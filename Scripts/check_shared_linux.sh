@@ -38,6 +38,10 @@ if [ ! -f "$vt/lib/libghostty-vt.a" ]; then
 fi
 # An absolute path: the compiler does not run in the package's folder.
 vt=$(cd "$vt" && pwd)
+# As in Scripts/check.sh: without a width Swift Testing starts every test at once, and their programs and daemons
+# slow each other past the hang guards. Two tests a core.
+SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH=${SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH:-$(($(nproc) * 2))}
+export SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH
 swift test "$@" -Xcc -I"$vt/include" -Xlinker -L"$vt/lib"
 
 scratch=.build/static
