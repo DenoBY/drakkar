@@ -677,10 +677,12 @@ package final class AppStore {
 
     private func remember(_ project: Project) {
         var entry = project
-        // The name and group the user gave it on Welcome outlive the open.
+        // The name and group the user gave it on Welcome outlive the open, and so do its id and its places on servers.
         if let known = knownProject(at: project.root) {
             entry.name = known.name
             entry.group = known.group
+            entry.projectId = known.projectId
+            entry.places = known.places
         }
         entry.lastOpened = now()
         knownProjects.removeAll { PathKey.normalized($0.root) == PathKey.normalized(project.root) }

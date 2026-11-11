@@ -107,6 +107,7 @@ enum Scenarios {
         "Sources/DrakkarProtocol/Client/HostClient.swift",
         "Sources/DrakkarProtocol/RPC/Handshake.swift",
         "Sources/DrakkarModel/Project/ProjectPlace.swift",
+        "Sources/DrakkarModel/Project/ProjectID.swift",
         "Sources/DrakkarState/Machines/",
         "Sources/Drakkar/MainMenu.swift",
         "Sources/Drakkar/Debug/Harnesses.swift",

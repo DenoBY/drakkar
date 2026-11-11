@@ -1,5 +1,6 @@
 /// `state.json` files as the app before this Mac's host wrote them, and what the app made of them after it
-/// changed the preferences of a project: the host writes the same.
+/// changed the preferences of a project: the host writes the same, in the layout of this build, each project with the
+/// id of a project first opened at its root.
 enum StateSamples {
     /// A file of the first layout, without preferences.
     static let version1 = #"""
@@ -59,11 +60,12 @@ enum StateSamples {
           ],
           "projects" : [
             {
+              "id" : "4BF56343-3BA6-896F-931B-D3202DD16BBE",
               "name" : "sundial",
               "root" : "file:///Users/dev/Projects/sundial/"
             }
           ],
-          "version" : 3,
+          "version" : 4,
           "windows" : [
             {
               "projects" : [
@@ -135,11 +137,12 @@ enum StateSamples {
           ],
           "projects" : [
             {
+              "id" : "4BF56343-3BA6-896F-931B-D3202DD16BBE",
               "name" : "sundial",
               "root" : "file:///Users/dev/Projects/sundial/"
             }
           ],
-          "version" : 3,
+          "version" : 4,
           "windows" : [
             {
               "projects" : [
@@ -243,15 +246,17 @@ enum StateSamples {
           ],
           "projects" : [
             {
+              "id" : "4BF56343-3BA6-896F-931B-D3202DD16BBE",
               "name" : "sundial",
               "root" : "file:///Users/dev/Projects/sundial/"
             },
             {
+              "id" : "4EE7A27F-54BA-8491-BA80-F63F20CFE519",
               "name" : "notes",
               "root" : "file:///Users/dev/notes/"
             }
           ],
-          "version" : 3,
+          "version" : 4,
           "windows" : [
 
           ],

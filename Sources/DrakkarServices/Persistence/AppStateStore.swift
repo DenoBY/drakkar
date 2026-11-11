@@ -39,16 +39,26 @@ package actor FileAppStateStore: AppStateStore {
     /// Why the read the host made for the preferences failed: the next ``load()`` reports it, as the file it
     /// read may be set aside since.
     private var failure: PersistenceError?
+    /// The copy of the data folder made before a file of an older layout is written anew; `nil` makes none.
+    private let backup: DataFolderBackup?
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "app")
 
-    package init(file: URL) {
+    /// Creates a store on `file`.
+    ///
+    /// - Parameters:
+    ///   - file: The file.
+    ///   - backup: The copy of the data folder to make before a file of an older layout is first written anew;
+    ///     `nil` makes none.
+    package init(file: URL, backup: DataFolderBackup? = nil) {
         self.file = file
+        self.backup = backup
     }
 
-    /// Creates a store on `state.json` in `folder`.
+    /// Creates a store on `state.json` in `folder`, which is backed up before the file of an older layout is first
+    /// written anew.
     package init(folder: AppSupportFolder) {
-        self.init(file: folder.file("state.json"))
+        self.init(file: folder.file("state.json"), backup: DataFolderBackup(folder: folder))
     }
 
     package func load() throws(PersistenceError) -> AppState? {
@@ -80,6 +90,11 @@ package actor FileAppStateStore: AppStateStore {
         guard version <= AppState.currentVersion else {
             keepsFile = true
             throw .unsupportedVersion(path: path, version: version)
+        }
+        // An older Drakkar does not read the file once it takes this layout: going back is putting the copy back.
+        // Without the copy the file stays as it is this run, and the next one tries again.
+        if version < AppState.currentVersion, let backup, !backup.make(beforeFormat: AppState.currentVersion) {
+            keepsFile = true
         }
         do {
             var state = try JSONDecoder().decode(AppState.self, from: data)

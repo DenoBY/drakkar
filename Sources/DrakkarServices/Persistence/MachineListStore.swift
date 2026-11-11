@@ -28,20 +28,48 @@ package actor FileMachineList: MachineListStore {
     }
 
     package func load() -> MachineList {
+        Self.read(url) ?? MachineList()
+    }
+
+    /// The id this Mac goes by, its host's and its client's on the servers' hosts, the same on every launch.
+    ///
+    /// Read before the host of this Mac starts: a list without a file is written at once with a new id, which the
+    /// store then reads too.
+    ///
+    /// - Parameter folder: Drakkar's data folder.
+    /// - Returns: The id.
+    package static func thisMacId(in folder: AppSupportFolder) -> String {
+        let url = folder.file("machines.json")
+        if let list = read(url) { return list.client }
+        let list = MachineList()
+        do throws(PersistenceError) {
+            try write(list, to: url)
+        } catch {
+            log.error("machines.json not written: \(String(describing: error), privacy: .private)")
+        }
+        return list.client
+    }
+
+    /// The list in `url`; `nil` without a file, and for one that does not read, which is set aside first.
+    private static func read(_ url: URL) -> MachineList? {
         do {
-            guard let data = try JSONFile.read(url) else { return MachineList() }
+            guard let data = try JSONFile.read(url) else { return nil }
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             return try decoder.decode(MachineList.self, from: data)
         } catch {
-            Self.log.error("machines.json does not read: \(String(describing: error), privacy: .private)")
+            log.error("machines.json does not read: \(String(describing: error), privacy: .private)")
             // Kept for a fix by hand: the next save would erase it.
             _ = JSONFile.setAside(url)
-            return MachineList()
+            return nil
         }
     }
 
     package func save(_ list: MachineList) throws(PersistenceError) {
+        try Self.write(list, to: url)
+    }
+
+    private static func write(_ list: MachineList, to url: URL) throws(PersistenceError) {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         encoder.dateEncodingStrategy = .iso8601

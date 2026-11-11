@@ -1,0 +1,102 @@
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarState
+import DrakkarUI
+import Foundation
+import os
+
+/// Add <project> to <server> as the window shows it: the sheet over the hosts of this Mac and the server, the place
+/// kept with the project once the server has it.
+@MainActor
+package final class PlaceSheets {
+    private weak var app: AppStore?
+    private weak var machines: ServerMachines?
+    /// The sheet up and the adder filling it: the sheet holds the adder, the adder the sheet weakly.
+    private var open: (model: AddToMachineModel, adder: PlaceAdder)?
+    /// The projects the setup last offered, by the name it showed: two projects of one name are offered once.
+    private var offered: [String: URL] = [:]
+
+    private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
+
+    package init(app: AppStore) {
+        self.app = app
+    }
+
+    /// Takes the setup's last step, Add <project>…, from `machines`, whose cards show the sheet.
+    package func attach(to machines: ServerMachines) {
+        self.machines = machines
+        machines.onAddProject = { [weak self] server, project in self?.addTo(offered: project, on: server) }
+    }
+
+    /// Shows Add <project> to <server> for the project the setup offered as `name`.
+    private func addTo(offered name: String, on server: String) {
+        guard let root = offered[name] else {
+            Self.log.error("Add to: the setup offered no project \(name, privacy: .private)")
+            return
+        }
+        addTo(projectAt: root, on: server)
+    }
+
+    /// Shows Add <project> to <server> for the project at `root` on this Mac.
+    package func addTo(projectAt root: URL, on server: String) {
+        guard let app, let target = target(root, on: server, in: app) else { return }
+        Task { [weak self] in
+            let sheet = await PlaceAdder.sheet(for: target) { [weak app] place in
+                app?.addPlace(place, toProjectAt: root)
+            }
+            guard let self, let (model, adder) = sheet else {
+                Self.log.error(
+                    "Add to: this Mac's host did not read \(root.path(percentEncoded: false), privacy: .private)"
+                )
+                return
+            }
+            open = (model, adder)
+            let card = MachineSheets.card(of: model)
+            let close = model.onClose
+            model.onClose = { [weak self] in
+                close()
+                self?.open = nil
+            }
+            machines?.kit.show(card)
+        }
+    }
+
+    /// The project at `root` and the server named `server`; `nil` while the server has not answered once.
+    private func target(_ root: URL, on server: String, in app: AppStore) -> PlaceAdder.Target? {
+        guard let link = app.machines.link(of: server), let hostId = app.machines.server(named: server)?.hostId else {
+            Self.log.error("Add to: \(server, privacy: .private) has not answered yet")
+            return nil
+        }
+        return PlaceAdder.Target(
+            root: root,
+            project: app.projectId(ofProjectAt: root),
+            name: app.knownProject(at: root)?.name ?? root.lastPathComponent,
+            server: server,
+            hostId: HostID(rawValue: hostId),
+            client: link.client,
+            thisMac: app.machines.thisMac.client
+        )
+    }
+
+    /// The projects of this Mac the setup offers to put on a server first: those with an origin, the last opened first,
+    /// one of each name.
+    package func setupChoices() async -> [SetupProjectChoice] {
+        guard let app else { return [] }
+        var choices: [SetupProjectChoice] = []
+        var offered: [String: URL] = [:]
+        for project in app.knownProjects.lastOpenedFirst where offered[project.name] == nil {
+            guard let origin = await app.origin(ofProjectAt: project.root) else { continue }
+            offered[project.name] = project.root
+            let path = "~/projects/\(project.root.lastPathComponent)"
+            choices.append(
+                SetupProjectChoice(
+                    name: project.name,
+                    origin: PlaceAdder.shown(origin: origin),
+                    note: "Clone from origin into \(path). Its Backlog and shared settings come along."
+                )
+            )
+        }
+        self.offered = offered
+        return choices
+    }
+}

@@ -134,22 +134,7 @@ package actor GitAccess {
     /// `git ls-remote <remote> HEAD`, with no prompt that would wait for an answer nobody gives.
     private func check(_ remote: String) async throws(HostError) -> GitRemoteAccess {
         guard GitRemoteAddress.isRemote(remote) else { throw .refused(.invalidRemote) }
-        // Git's words in English, the only ones read: `ls-remote` has no other way to say why.
-        var environment = ["GIT_TERMINAL_PROMPT": "0", "SSH_ASKPASS_REQUIRE": "never", "LC_ALL": "C"]
-        // The user's own way to ssh wins; otherwise one that asks nothing, offers the host's key, and takes a hosting's
-        // key the first time, as the user who answers yes to the first push does.
-        let ownSSH = try await run(
-            "git",
-            ["config", "--get", "core.sshCommand"],
-            limit: Self.localLimit,
-            missing: .noGit
-        )
-        if ownSSH.status != 0, hostEnvironment["GIT_SSH_COMMAND"] == nil, hostEnvironment["GIT_SSH"] == nil {
-            environment["GIT_SSH_COMMAND"] =
-                "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20"
-                + " -o IdentityFile=\(Self.sshWord(keyFile))"
-                + " -o UserKnownHostsFile=\(Self.sshWord(home + "/.ssh/known_hosts"))"
-        }
+        let environment = try await networkEnvironment()
         // Only a network's transports: a remote of a client's must not read the host's disk or run a program.
         let protocols =
             ["-c", "protocol.allow=never"]
@@ -173,6 +158,33 @@ package actor GitAccess {
             throw .internal
         }
         return GitRemoteAccess.reading(status: result.status, errors: result.stderrText)
+    }
+
+    /// What git runs with to reach a remote by itself, a clone's origin too: the agents' proxy, no prompt that would
+    /// wait for an answer nobody gives, and the host's key.
+    func remoteEnvironment() async -> [String: String] {
+        let environment = (try? await networkEnvironment()) ?? ["GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"]
+        return variables().merging(environment) { _, own in own }
+    }
+
+    private func networkEnvironment() async throws(HostError) -> [String: String] {
+        // Git's words in English, the only ones read: `ls-remote` has no other way to say why.
+        var environment = ["GIT_TERMINAL_PROMPT": "0", "SSH_ASKPASS_REQUIRE": "never", "LC_ALL": "C"]
+        // The user's own way to ssh wins; otherwise one that asks nothing, offers the host's key, and takes a hosting's
+        // key the first time, as the user who answers yes to the first push does.
+        let ownSSH = try await run(
+            "git",
+            ["config", "--get", "core.sshCommand"],
+            limit: Self.localLimit,
+            missing: .noGit
+        )
+        if ownSSH.status != 0, hostEnvironment["GIT_SSH_COMMAND"] == nil, hostEnvironment["GIT_SSH"] == nil {
+            environment["GIT_SSH_COMMAND"] =
+                "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20"
+                + " -o IdentityFile=\(Self.sshWord(keyFile))"
+                + " -o UserKnownHostsFile=\(Self.sshWord(home + "/.ssh/known_hosts"))"
+        }
+        return environment
     }
 
     private func run(_ program: String, _ arguments: [String], limit: Duration, missing: HostError.RefusalReason)

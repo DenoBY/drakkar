@@ -86,6 +86,8 @@ package final class ServerMachines {
     var connecting: ConnectCard?
     /// The setup while its card is up.
     var setup: SetupCard?
+    /// Add <project> to <server>, as the setup's last step asks it: the server's name, then the project's.
+    package var onAddProject: ((_ server: String, _ project: String) -> Void)?
 
     /// What a server did while this Mac was away.
     private struct Away {

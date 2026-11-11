@@ -346,6 +346,12 @@ package actor HostEngine {
                 deletes: deleteSource
             ),
             MoveService(mover: mover),
+            PlaceService(
+                keeper: PlaceKeeper(git: git, platform: platform, home: home, folder: storage.folder) {
+                    // A Mac's git reaches origin the user's way, asking nothing of a terminal it has not got.
+                    await gitAccess?.remoteEnvironment() ?? ["GIT_TERMINAL_PROMPT": "0"]
+                }
+            ),
         ]
         if let claudeSetup { services.append(ClaudeService(setup: claudeSetup, watches: Watches())) }
         if let gitAccess { services.append(GitAccessService(access: gitAccess)) }

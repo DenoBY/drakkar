@@ -178,6 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let appState = FileAppStateStore(folder: folder)
         let locator = environment.languageServerLocator
         let (thisMac, thisMacHooks) = Self.makeThisMacEngine(
+            hostId: HostID(rawValue: FileMachineList.thisMacId(in: folder)),
             build: build,
             trash: environment.gitTrash,
             storage: ThisMacHost.storage(in: folder, appState: appState),
@@ -688,6 +689,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// This Mac's host: its engine runs in the app on the macOS platform and is reached in memory.
     ///
     /// - Parameters:
+    ///   - hostId: This Mac's id, the same on every launch of the app (`machines.json`); a harness's own otherwise.
     ///   - build: The app's build, which the host runs too.
     ///   - trash: Where the host's git moves what a conflict's choice removes: the Finder's Trash, or a
     ///     scenario's own.
@@ -697,6 +699,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ///   - languageServers: Where the host finds the editors' language servers.
     /// - Returns: The host, for ``AppStore``.
     static func makeThisMac(
+        hostId: HostID = HostID(rawValue: UUID().uuidString),
         build: String = build,
         trash: @escaping DarwinPlatform.Trash = DarwinPlatform.finderTrash,
         storage: HostStorage,
@@ -708,6 +711,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         languageServers: LanguageServerSetup = languageServerSetup(.standard())
     ) -> LocalHost {
         makeThisMacEngine(
+            hostId: hostId,
             build: build,
             trash: trash,
             storage: storage,
@@ -720,6 +724,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// This Mac's host: its engine runs in the app on the macOS platform and is reached in memory.
     ///
     /// - Parameters:
+    ///   - hostId: This Mac's id, the same on every launch of the app (`machines.json`); a harness's own otherwise.
     ///   - build: The app's build, which the host runs too.
     ///   - trash: Where the host's git moves what a conflict's choice removes: the Finder's Trash, or a
     ///     scenario's own.
@@ -729,6 +734,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     ///   - languageServers: Where the host finds the editors' language servers.
     /// - Returns: The host, for ``AppStore``, and the receiver of its agents' hooks, for the hook server.
     static func makeThisMacEngine(
+        hostId: HostID = HostID(rawValue: UUID().uuidString),
         build: String = build,
         trash: @escaping DarwinPlatform.Trash = DarwinPlatform.finderTrash,
         storage: HostStorage,
@@ -739,8 +745,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         home: URL = FileManager.default.homeDirectoryForCurrentUser,
         languageServers: LanguageServerSetup = languageServerSetup(.standard())
     ) -> (host: LocalHost, hooks: EngineHooks) {
-        // A new id each launch: nothing kept on disk names this Mac's host yet.
-        let identity = HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: build)
+        let identity = HostEngine.Identity(hostId: hostId, build: build)
         // The engine starts its programs as the rest of the app does, with the user's shell environment.
         let platform = DarwinPlatform(processes: SystemProcessRunner(), trash: trash)
         let engine = HostEngine(

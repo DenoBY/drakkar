@@ -26,4 +26,24 @@ struct MachineListStoreTests {
         #expect(await FileMachineList(folder: app).load().servers.isEmpty)
         #expect(FileManager.default.fileExists(atPath: folder.url.appending(path: "machines.broken.json").path))
     }
+
+    @Test func thisMacKeepsItsIdOnEveryLaunchAndTheStoreReadsTheSame() async throws {
+        let folder = try TempFolder()
+        let app = AppSupportFolder(url: folder.url)
+        let first = FileMachineList.thisMacId(in: app)
+        #expect(!first.isEmpty)
+        #expect(FileMachineList.thisMacId(in: app) == first)
+        #expect(await FileMachineList(folder: app).load().client == first)
+
+        let server = SavedServer(name: "dev-1", address: "me@dev-1")
+        try await FileMachineList(folder: app).save(MachineList(client: first, servers: [server]))
+        #expect(FileMachineList.thisMacId(in: app) == first)
+        #expect(await FileMachineList(folder: app).load().servers == [server])
+
+        // A list that does not read is set aside, and the Mac starts over with a new id the store then reads.
+        try Data("{".utf8).write(to: folder.url.appending(path: "machines.json"))
+        let next = FileMachineList.thisMacId(in: app)
+        #expect(next != first)
+        #expect(await FileMachineList(folder: app).load().client == next)
+    }
 }

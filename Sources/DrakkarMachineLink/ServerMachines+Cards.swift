@@ -149,9 +149,10 @@ extension ServerMachines {
             }
             self?.lookAtClaude(name)
         }
-        setter.onAddProject = { project in
-            // State has no project with places on several machines yet: nothing can put one on a server.
-            Self.log.notice("Add to a server is not there yet: \(project, privacy: .private)")
+        setter.onAddProject = { [weak self] project in
+            // Add to takes over from the setup, which is done by then.
+            self?.closeSetup()
+            self?.onAddProject?(name, project)
         }
         setter.onNewWorkspace = { [weak self] in self?.closeSetup() }
         let model = setter.makeModel()
