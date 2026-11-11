@@ -629,7 +629,9 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
 
     package func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard let project else { return false }
-        if let enabled = gitAction(menuItem.action, isEnabledIn: project.repository) { return enabled }
+        if let enabled = gitAction(menuItem.action, isEnabledIn: project.repository) {
+            return enabled && !(changesGit(menuItem.action) && isOffline(project))
+        }
         switch menuItem.action {
         case #selector(closePane(_:)):
             // Files closes its own tabs with ⌘W; a hidden terminal pane must not close instead.
@@ -653,6 +655,22 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         default:
             return true
         }
+    }
+
+    /// True for a git item that changes the checkout or its repository: it runs on the place's machine.
+    private func changesGit(_ action: Selector?) -> Bool {
+        switch action {
+        case #selector(commitChanges(_:)), #selector(pushBranch(_:)), #selector(updateProject(_:)),
+            #selector(newBranch(_:)):
+            true
+        default:
+            false
+        }
+    }
+
+    /// True when the place the window shows is on a machine that does not answer: its branch menu says why.
+    private func isOffline(_ project: ProjectStore) -> Bool {
+        hooks.machines?.isOffline(.branch(project.project.root.path)) == true
     }
 
     /// Whether a git item of the menu is on for a project in `repository`; `nil` for other items.

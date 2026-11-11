@@ -13,6 +13,8 @@ package final class MachineCard {
     private let surface = CardSurface()
     private let width: CGFloat
     private let content: () -> AnyView
+    /// Reads what the card's height depends on, so a change of it measures the card again.
+    private let follow: () -> Void
     private var hosting: NSHostingView<AnyView>?
     private weak var host: OverlayHost?
     private var loop: ObservationLoop?
@@ -23,9 +25,12 @@ package final class MachineCard {
     ///
     /// - Parameters:
     ///   - width: Its width, at most the window's less a margin.
+    ///   - follow: Reads the model the form draws: a form whose body SwiftUI reads outside the card's render takes
+    ///     its new height only through it.
     ///   - content: The form; what it reads is followed, and the card takes its new height.
-    package init(width: CGFloat, content: @escaping () -> AnyView) {
+    package init(width: CGFloat, follow: @escaping () -> Void = {}, content: @escaping () -> AnyView) {
         self.width = width
+        self.follow = follow
         self.content = content
         surface.onCancel = { [weak self] in self?.onCancel?() }
     }
@@ -53,6 +58,7 @@ package final class MachineCard {
 
     private func render() {
         guard let host else { return }
+        follow()
         let ideal = NSHostingView(rootView: content()).fittingSize.height.rounded(.up)
         let height = min(ideal, host.bounds.height - DialogMetrics.windowMargin)
         let width = min(width, host.bounds.width - DialogMetrics.windowMargin)

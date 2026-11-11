@@ -13,8 +13,9 @@ package final class MoveSheetRelay {
     private let to: String
     /// The step running now.
     private var current: MoveStep?
-    /// The share of the workspace sent, for where a dropped connection left it.
-    private var sent: Double = 0
+
+    /// The target's Claude Code version, which an update of it starts from; `nil` when it has none or did not tell.
+    private let targetVersion: String?
 
     /// Creates the relay of one sheet.
     ///
@@ -22,21 +23,26 @@ package final class MoveSheetRelay {
     ///   - model: The sheet's model.
     ///   - from: The machine the workspace leaves, as the user names it.
     ///   - to: The machine it moves to.
-    package init(model: MoveWorkspaceModel, from: String, to: String) {
+    ///   - targetVersion: The Claude Code version of the machine it moves to, as it told it.
+    package init(model: MoveWorkspaceModel, from: String, to: String, targetVersion: String? = nil) {
         self.model = model
         self.from = from
         self.to = to
+        self.targetVersion = targetVersion
     }
 
     /// A step of the move began or went on.
     package func report(_ progress: MoveProgress) {
         switch progress {
         case .checking: break
-        case .updatingClaude: start(.updateClaude)
+        case .updatingClaude(let version):
+            // The step shows only on a move that needs it, with the versions it goes between.
+            change { $0.claudeUpdate = VersionChange(from: self.targetVersion ?? "", to: version.description) }
+            start(.updateClaude)
         case .packing: start(.send)
         case .sending(.workspace, let done, let total):
-            sent = total > 0 ? Double(done) / Double(total) : 1
-            start(.send, share: sent)
+            change { $0.size = Self.sendLine(sent: done, total: total) }
+            start(.send, share: total > 0 ? Double(done) / Double(total) : 1)
         // The agent's sessions go after the workspace, into the target's Claude Code.
         case .sending(.sessions, let done, let total):
             start(.importing, share: total > 0 ? Double(done) / Double(total) : 1)
@@ -74,14 +80,23 @@ package final class MoveSheetRelay {
                 reason: "\(to) has \(Self.size(free)) free; the move needs about \(Self.size(needed))."
             )
         case .interrupted:
-            if step == .send {
-                model.lost(at: Int((sent * 100).rounded()))
-            } else {
-                model.failed(step, reason: "A machine was not reached again in time: Retry goes on from here.")
-            }
+            // The move waited for the machine and gave up: both journals keep it, and Retry goes on from there.
+            model.failed(step, reason: "A machine was not reached again in time: Retry goes on from here.")
         case .notReleased(_, let error):
             model.movedButKept(error.words)
         }
+    }
+
+    private func change(_ edit: (inout MoveFacts) -> Void) {
+        guard let model else { return }
+        var facts = model.facts
+        edit(&facts)
+        model.update(facts)
+    }
+
+    /// `2.1 of 3.5 MB` while the bytes go, `3.5 MB` once they all went.
+    static func sendLine(sent: UInt64, total: UInt64) -> String {
+        sent >= total ? size(Int64(clamping: total)) : PlaceAdder.sendLine(sent: sent, total: total, perSecond: nil)
     }
 
     private func start(_ step: MoveStep, share: Double = 0) {

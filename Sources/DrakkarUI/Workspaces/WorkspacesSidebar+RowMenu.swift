@@ -16,6 +16,13 @@ extension WorkspacesSidebar {
     /// A single click on the row of `workspace`: its last tab, or for a row without tabs the menu
     /// under it.
     func clickRow(_ workspace: WorkspaceModel, project: ProjectStore) {
+        // A row moving to another machine opens the move's sheet again.
+        if hooks.machines?.moves[workspace.path.path] != nil, let window,
+            let move = hooks.machineSheets?.runningMove(workspace.path)
+        {
+            MachineSheets.present(move, over: window)
+            return
+        }
         rowClicks += 1
         let click = rowClicks
         Task { [weak self, weak project, weak workspace] in

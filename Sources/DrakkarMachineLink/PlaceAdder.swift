@@ -43,8 +43,22 @@ package final class PlaceAdder: PlaceAdding {
         }
     }
 
+    /// What the sheet's other buttons open in the window, for the project and the server of the sheet.
+    package struct Actions {
+        /// Set up git access…: where the server's key for its hostings is.
+        package var setUpGitAccess: () -> Void = {}
+        /// New workspace on <server>, once the project is there.
+        package var newWorkspace: () -> Void = {}
+        /// git init…: a repository of the project's folder on this Mac.
+        package var initializeGit: () -> Void = {}
+
+        package init() {}
+    }
+
     /// The sheet it fills.
     package weak var model: AddToMachineModel?
+    /// What the sheet's other buttons open.
+    package var actions = Actions()
     private let target: Target
     /// Keeps the place the server made.
     private let added: (ProjectPlace) -> Void
@@ -133,18 +147,16 @@ package final class PlaceAdder: PlaceAdding {
     }
 
     package func setUpGitAccess() {
-        // Only logs: the server's git access is set up from its setup.
-        Self.log.notice("Set up git access… of Add to does nothing")
+        actions.setUpGitAccess()
     }
 
     package func newWorkspace() {
-        // Only logs: the sheet closes after it.
-        Self.log.notice("New workspace of Add to does nothing")
+        actions.newWorkspace()
     }
 
     package func initializeGit() {
-        // Only logs: a folder without git has no button that adds it.
-        Self.log.notice("git init… of Add to does nothing")
+        model?.onClose()
+        actions.initializeGit()
     }
 
     // MARK: - The ways
