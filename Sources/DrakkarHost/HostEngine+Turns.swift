@@ -82,6 +82,7 @@ extension HostEngine {
         }
         startWaits(of: agentID, change, startsSession: event.startsSession)
         if Self.changesCount(from: change.before, to: change.after) { scheduleCount() }
+        if Self.goesIdle(from: change.before, to: change.after) { scheduleMergedChildren(after: agentID) }
         follow(change.after.deferredDeleteStep(after: event, outcome: outcome), ofDeferredDeleteOf: agentID)
     }
 
@@ -93,6 +94,12 @@ extension HostEngine {
             || before.isStarting != after.isStarting || before.exit != after.exit
             || before.lastTurnEnd != after.lastTurnEnd || before.sessionID != after.sessionID
             || before.isRetired != after.isRetired
+    }
+
+    /// True when a change of a turn from `before` to `after` leaves the agent neither working nor waiting: it may have
+    /// merged a child, or be the agent of one merged before (``scheduleMergedChildren(after:)``).
+    static func goesIdle(from before: AgentTurn, to after: AgentTurn) -> Bool {
+        before.displayStatus.isBusy && !after.displayStatus.isBusy
     }
 
     /// True when `fact` ends the turn of an agent that waited for its background work: no wake came, its tasks' deadline
@@ -148,6 +155,7 @@ extension HostEngine {
         // A launch makes its pane an agent pane, which the count reads too.
         let launch = if case .launched = fact { true } else { false }
         if launch || Self.changesCount(from: change.before, to: change.after) { scheduleCount() }
+        if Self.goesIdle(from: change.before, to: change.after) { scheduleMergedChildren(after: agentID) }
         follow(step, ofDeferredDeleteOf: agentID)
         // Its process ended or started again: a Delete waiting for the end of its turn waits no more.
         switch fact {

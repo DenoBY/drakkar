@@ -2,30 +2,6 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 
-/// How a parent's branch holds the commits of a copy or a child workspace.
-package enum ParentHold: Hashable {
-    /// Every commit is in its history.
-    case inHistory
-    /// `missing` commits are not in its history, but merging them would change no file: they were
-    /// squashed or cherry-picked into it. `targetTip` is the commit of the parent's branch that was asked.
-    case changes(missing: Int, targetTip: String)
-    /// It lacks `missing` commits and what they change.
-    case lacks(missing: Int)
-
-    /// True when removing the copy loses nothing the parent's branch does not have.
-    package var holdsAll: Bool {
-        if case .lacks = self { false } else { true }
-    }
-
-    /// Commits not in the history of the parent's branch.
-    package var missing: Int {
-        switch self {
-        case .inHistory: 0
-        case .changes(let missing, _), .lacks(let missing): missing
-        }
-    }
-}
-
 /// The two commits a trial merge compared: what it says does not change while neither moves.
 struct HeldChangesKey: Hashable {
     let target: String
@@ -92,12 +68,11 @@ extension ProjectStore {
 
     /// The commit `revision` names: a local branch's tip, or the commit itself; `nil` for anything else.
     static func commit(of revision: String, refs: [BranchRef]) -> String? {
-        if let ref = refs.first(where: { $0.kind == .local && $0.name == revision }) { return ref.target }
-        return isCommit(revision) ? revision : nil
+        ParentHold.commit(of: revision, refs: refs)
     }
 
     /// True for a full commit id rather than a name.
     static func isCommit(_ revision: String) -> Bool {
-        revision.count >= 40 && revision.allSatisfy(\.isHexDigit)
+        ParentHold.isCommit(revision)
     }
 }

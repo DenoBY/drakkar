@@ -1,26 +1,20 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
-/// An agent's child workspace found merged, or one project's worktree of such a workspace of a folder of
-/// several repositories.
-private struct MergedWorktree {
-    let store: ProjectStore
-    let workspace: WorkspaceModel
-    let branch: String
-    /// The branch it went into: its parent's.
-    let target: MergeTarget
-    /// The commit its branch is at, the one found in `target`.
-    let head: String
-    /// The commit of `target` that holds it: `head` itself, or the one that has its changes when only
-    /// they are there (a squash or a cherry-pick).
-    let mergeCommit: String
-    /// True when `target` has its changes but not all its commits: then the removal deletes its branch
-    /// with `-D` at `head`, verified again at the purge.
-    var changesOnly: Bool { mergeCommit != head }
-    let isClean: Bool
-    /// True when `branch` is the one made for the child, as its marker names it; only that one may go.
-    let isOwnBranch: Bool
+/// An agent's merged child this Mac's host is removing, whose tabs the window retired at its ask.
+struct RemovingMerged {
+    /// Its name in the notice.
+    var name: String
+    /// The name of where it merged, as the window names it.
+    var into: String
+    /// The trash batch of the removal.
+    var batch: UUID
+    /// The folders whose tabs retired for it.
+    var folders: [URL]
+    /// The record of the workspace of several repositories, with its row; `nil` for any other workspace.
+    var group: (record: WorkspaceGroup, row: WorkspaceModel)?
 }
 
 extension ProjectStore {
@@ -31,10 +25,11 @@ extension ProjectStore {
     /// into it.
     ///
     /// A child its agent asked for (``WorkspaceModel/createdBy``) whose branch got commits of its own
-    /// and is now wholly in its parent's branch, or whose changes are there (``hold(of:in:)``), shows
-    /// "merged". When it is also clean, on its own branch
-    /// and its tabs hold only agents that do not work, Drakkar removes it as Delete would, with Undo
-    /// (SEC-5's exception to GIT-3); once the user brought it back from the trash, it stays.
+    /// and is now wholly in its parent's branch, or whose changes are there, shows "merged". When it is
+    /// also clean, on its own branch and its tabs hold only agents that do not work, this Mac's host removes
+    /// it as Delete would, with Undo (SEC-5's exception to GIT-3); once the user brought it back from the
+    /// trash, it stays. The host reads git and runs the removal (``AppStore/hostDeletes``); the window tells
+    /// what only it knows and shows what was found.
     func scheduleMergeChecks(after refreshed: [WorkspaceModel]) {
         // A project's worktrees and branches decide the workspaces of its folder, which the folder's store checks.
         owner?.scheduleGroupMergeChecks(after: refreshed)
@@ -107,259 +102,129 @@ extension ProjectStore {
         }
     }
 
-    /// Marks an agent's child workspace merged when its branch is wholly in its parent's, and removes it
-    /// when nothing there can be lost.
+    /// Asks this Mac's host whether an agent's child workspace is merged, telling what only the window knows, and
+    /// marks what it found; the host removes the child when it may go and tells how that ended.
     private func checkMerged(_ child: WorkspaceModel) async {
-        if workspaceGroup(of: child) != nil {
-            await checkMergedGroup(child)
-            return
-        }
-        // A project's worktree of a workspace of several repositories goes only with the whole workspace.
-        guard child.createdBy == .agent, child.isWorkspace, child.groupID == nil, child.availability == .present,
-            child.branch != nil, !finishingByUser.contains(PathKey.normalized(child.path))
+        let key = PathKey.normalized(child.path)
+        guard let app, let review = review ?? app.reviews?.store(for: self), child.createdBy == .agent,
+            child.availability == .present, !finishingByUser.contains(key)
         else { return }
-        guard let (merged, ownWork) = await mergedWorktree(child) else { return }
-        // A branch without commits of its own holds nothing to merge: a child whose agent has not
-        // committed yet, or one only synced with its parent or renamed.
-        guard ownWork else { return }
-        if child.mergedTip != merged.head {
-            child.markMerged(tip: merged.head, commit: merged.mergeCommit)
-            noteMergedInBacklog(child, commit: merged.mergeCommit)
-        }
-        guard merged.isClean, merged.isOwnBranch, onlyIdleAgents(in: child), !child.cameBackFromTrash else { return }
-        await removeMerged(merged)
-    }
-
-    /// The branch made for `workspace`, as its marker names it; `nil` before the inventory lists it.
-    private func ownBranch(of workspace: WorkspaceModel) -> String? {
-        let key = PathKey.normalized(workspace.path)
-        return inventory?.entries.first { PathKey.normalized($0.worktree.path) == key }?.marker?.branch
-    }
-
-    /// Reads whether the parent's branch holds the branch of `workspace`, its commits or at least their
-    /// changes, and whether it got commits of its own since it was made; `nil` when the parent's branch
-    /// lacks some of it or git fails.
-    private func mergedWorktree(_ workspace: WorkspaceModel) async -> (MergedWorktree, ownWork: Bool)? {
-        guard let branch = workspace.branch else { return nil }
-        let target = mergeTarget(of: workspace)
-        let git = services.git
+        let group = workspaceGroup(of: child)
+        // A project's worktree of a workspace of several repositories goes only with the whole workspace.
+        guard group != nil || (child.isWorkspace && child.groupID == nil && child.branch != nil) else { return }
+        let request: MergedChildrenRequest
         do {
-            // The commits ahead of the parent, as the row counts them; none means it is in the parent's branch.
-            let hold = try await hold(of: branch, in: target.branch)
-            let ahead = hold.missing
-            // Re-check after await: the workspace may have been removed meanwhile.
-            guard workspaces.contains(where: { $0 === workspace }) else { return nil }
-            if mergeTarget(of: workspace) == target {
-                workspace.update(commitsAhead: ahead)
-                if ahead > 0 { workspace.noteCommitsAhead() }
+            if let group {
+                // A project its store does not list yet is unknown: nothing is decided without it.
+                let members = groupMembers(of: child)
+                guard !members.isEmpty, members.count == group.members.count,
+                    !members.contains(where: { $0.store.finishingByUser.contains(PathKey.normalized($0.worktree.path)) }
+                    )
+                else { return }
+                request = try await groupMergeCheck(of: child, group: group, members: members, review: review)
+            } else {
+                request = try await mergeCheck(of: child, review: review)
             }
-            guard hold.holdsAll else { return nil }
-            var ownWork = workspace.wasAhead
-            if !ownWork { ownWork = try await hasOwnCommits(branch, besides: target.branch) }
-            let inside = inventory.map { nested(in: $0, of: workspace.path) } ?? []
-            let status = try await git.status(in: workspace.path).excluding(nested: inside)
-            guard let head = status.head, workspaces.contains(where: { $0 === workspace }) else { return nil }
-            workspace.update(uncommitted: status.changes.count)
-            // Asked again at the commit read now: the branch may have moved since, such as by a commit that made
-            // the own work above.
-            let held = try await self.hold(of: head, in: target.branch)
-            guard held.holdsAll, workspaces.contains(where: { $0 === workspace }) else { return nil }
-            var mergeCommit = head
-            if case .changes(_, let targetTip) = held { mergeCommit = targetTip }
-            let merged = MergedWorktree(
-                store: self,
-                workspace: workspace,
-                branch: branch,
-                target: target,
-                head: head,
-                mergeCommit: mergeCommit,
-                isClean: status.changes.isEmpty,
-                isOwnBranch: status.branch == branch && ownBranch(of: workspace) == branch
-            )
-            return (merged, ownWork)
         } catch {
             Self.log.error("Checking a merged child failed: \(String(describing: error), privacy: .private)")
-            return nil
-        }
-    }
-
-    /// Returns true when `branch` pointed, after it was made, at a commit `target` never pointed at.
-    ///
-    /// Such a commit was made on the branch; a sync with `target` or a rename only moves it to `target`'s
-    /// tips. A commit `target` took by a fast-forward is one it pointed at too, so a single commit merged
-    /// that way counts only once a check saw the branch ahead (``WorkspaceModel/wasAhead``).
-    private func hasOwnCommits(_ branch: String, besides target: String) async throws -> Bool {
-        let git = services.git
-        let root = project.root
-        // Newest first; the oldest entry is the branch's creation.
-        let tips = try await git.reflogTips(of: branch, in: root).dropLast()
-        guard !tips.isEmpty else { return false }
-        let targetTips = Set(try await git.reflogTips(of: target, in: root))
-        return tips.contains { !targetTips.contains($0) }
-    }
-
-    /// Removes a merged child as Delete does: teardown, its tabs retired, its folder to the trash, its branch
-    /// at the purge while it still points at the merged tip and the parent's branch still holds it; a
-    /// notice offers Undo.
-    ///
-    /// Everything is read again first; when it got commits or changes, holds agent-file edits not carried
-    /// to its parent, its agent started working, a shell or the user's Merge or Delete holds it, or anything
-    /// holds its folder, nothing is removed. From the last check on, the child counts as finishing, so a
-    /// Merge or Delete of it waits.
-    private func removeMerged(_ merged: MergedWorktree) async {
-        let key = PathKey.normalized(merged.workspace.path)
-        guard let app, !removingMergedChildren.contains(key) else { return }
-        removingMergedChildren.insert(key)
-        defer { removingMergedChildren.remove(key) }
-        guard let steps = await removalSteps(of: merged) else { return }
-        // Its merged agent files go to the parent before the folder does; git holds none of them, so edits a
-        // carry did not take keep the child.
-        if await agentFilesKeep(merged.workspace) { return }
-        // Re-check after await: the agents may have started working, the parent changed, the user started a
-        // Merge or Delete of it in Review, or the project closed.
-        guard !Task.isCancelled, merged.mayStillGo else { return }
-        await trash(merged, steps: steps, app: app)
-    }
-
-    /// Claims a merged child that passed every check, retires its tabs (their agents keep their last
-    /// screens) and moves it to the trash; what went before a stop comes back.
-    private func trash(_ merged: MergedWorktree, steps: [RemovalStep], app: AppStore) async {
-        let child = merged.workspace
-        let key = PathKey.normalized(child.path)
-        let into = merged.target.name
-        // No await since the last check: nothing of the user's has claimed it yet.
-        finishingByUser.insert(key)
-        defer { finishingByUser.remove(key) }
-        let batch = UUID()
-        // No await from the check to the removal: tabs retire only once the removal starts.
-        retireTabs(at: [key], mergedInto: merged.target, batch: batch)
-        let result = await removeWorktrees(
-            plan: steps,
-            preferences: app.preferences(for: project.root),
-            trash: TrashRequest(root: worktreeLayout?.root, batch: batch, mergedInto: merged.target.branch)
-        )
-        app.trash.keep(result.trashed, batch: batch)
-        if !result.stopped {
-            noteWorkspaceDeleted(at: key, batch: app.trash.holds(batch) ? batch : nil, wasMerged: true)
-        }
-        await refreshGit()
-        let undo = DeleteUndo(batch: batch, name: child.name)
-        guard result.stopped else {
-            notice = .removedMerged(title: "\(child.name) merged into \(into) · removed", into: into, undo: undo)
             return
         }
-        // Nothing in the batch: nothing went to the trash.
-        if let failures = await app.undoDelete(undo.batch), !failures.isEmpty {
-            notice = Self.notRestored(undo.name, failures)
-        } else {
-            notice = .failure(
-                title: "\(child.name) merged into \(into) · not removed",
-                detail: "Delete it from Review."
-            )
-        }
-        // It is back, or never went: its agents stay, stopped.
-        await app.restoreRetiredTabs(batch: batch, in: [child.path])
-    }
-
-    /// Reads `merged` again as Delete would and returns the steps that remove it, `nil` when it changed
-    /// since the check or anything there needs the user.
-    private func removalSteps(of merged: MergedWorktree) async -> [RemovalStep]? {
-        let context = RemovalContext(project: self, base: merged.target.branch)
-        var snapshot: RemovalSnapshot
+        let answer: MergedChildrenAnswer
         do {
-            // At a tip whose changes only are in the parent's branch, the snapshot counts it merged there.
-            let mergedTip = merged.changesOnly ? merged.head : nil
-            snapshot = try await context.snapshot(of: merged.workspace.path, mergedTip: mergedTip)
+            answer = try await app.hostDeletes.mergedChildren(request)
         } catch {
-            Self.log.error("Reading a merged child failed: \(String(describing: error), privacy: .private)")
-            return nil
-        }
-        // Only the child itself goes, on its own branch: a copy nested in it holds someone's work, and a
-        // branch checked out there may be the user's.
-        guard snapshot.members.count == 1, let member = snapshot.targetMember, member.uncommitted.isEmpty,
-            member.head == merged.head, member.mergedIntoBase, member.uniqueCommits == 0, member.busy.isEmpty,
-            member.branch == merged.branch, merged.isOwnBranch, ownBranch(of: merged.workspace) == merged.branch
-        else { return nil }
-        // Its tip is in the parent's branch, but `branch -d` at the purge asks the main checkout's HEAD
-        // and would keep it; the purge deletes it only while it still points at this tip and the parent's
-        // branch still holds it.
-        snapshot.squashedAtTip = true
-        guard case .success(.steps(let steps)) = snapshot.plan(RemovalChoice(deleteBranch: .ifMerged)) else {
-            return nil
-        }
-        return steps
-    }
-
-    // MARK: - Workspaces of several repositories
-
-    /// Marks the projects of an agent's workspace of this folder of several repositories merged when each
-    /// is wholly in its target, and removes the workspace when every project is clean on its own branch and
-    /// its tabs hold only idle agents.
-    ///
-    /// It goes whole, as the agent's Delete does: one project's worktree removed alone would leave the
-    /// workspace without it.
-    private func checkMergedGroup(_ row: WorkspaceModel) async {
-        let key = PathKey.normalized(row.path)
-        guard row.createdBy == .agent, row.availability == .present, !finishingByUser.contains(key),
-            let group = workspaceGroup(of: row)
-        else { return }
-        let members = groupMembers(of: row)
-        // A project its store does not list yet is unknown: nothing is decided without it.
-        guard !members.isEmpty, members.count == group.members.count else { return }
-        var worktrees: [MergedWorktree] = []
-        var anyOwnWork = false
-        for member in members {
-            guard !member.store.finishingByUser.contains(PathKey.normalized(member.worktree.path)),
-                let (merged, ownWork) = await member.store.mergedWorktree(member.worktree)
-            else { return }
-            worktrees.append(merged)
-            anyOwnWork = anyOwnWork || ownWork
-        }
-        // A project without commits of its own is in its target from the start; one with them decides.
-        guard anyOwnWork else { return }
-        for merged in worktrees where merged.workspace.mergedTip != merged.head {
-            merged.workspace.markMerged(tip: merged.head, commit: merged.mergeCommit)
-        }
-        noteMergedInBacklog(row, commit: worktrees.lazy.compactMap(\.mergeCommit).first, wholeGroup: true)
-        guard worktrees.allSatisfy({ $0.isClean && $0.isOwnBranch && !$0.workspace.cameBackFromTrash }),
-            onlyIdleAgents(in: row)
-        else { return }
-        await removeMergedGroup(row, into: worktrees[0].target)
-    }
-
-    /// Removes a merged workspace of several repositories by the agent's Delete: every project read again,
-    /// and work, a setup or anything Delete would ask about keeps it; a notice offers Undo.
-    private func removeMergedGroup(_ row: WorkspaceModel, into target: MergeTarget) async {
-        let key = PathKey.normalized(row.path)
-        guard let review = review ?? app?.reviews?.store(for: self), !removingMergedChildren.contains(key) else {
+            Self.log.error("Checking a merged child failed: \(String(describing: error), privacy: .private)")
             return
         }
-        removingMergedChildren.insert(key)
-        defer { removingMergedChildren.remove(key) }
-        guard case .success(let facts) = await review.checkedGroupDelete(of: row) else { return }
-        // Re-check after await: the agents may have started working, or the user started a Merge or Delete.
-        guard !Task.isCancelled, workspaces.contains(where: { $0 === row }), onlyIdleAgents(in: row),
-            !finishingByUser.contains(key), !review.isRunning
-        else { return }
-        // Review's notice is the removal's own: this project's notice tells it instead.
-        let told = await review.holdingNotices {
-            let shown = review.notice
-            await review.runGroupDelete(facts, choice: facts.defaultChoice)
-            let told = review.notice
-            review.notice = shown
-            return told
+        take(answer, of: child, group: group)
+    }
+
+    /// The ask of the check of an agent's child of one repository, with what only the window knows of it.
+    private func mergeCheck(of child: WorkspaceModel, review: ReviewStore) async throws -> MergedChildrenRequest {
+        let delete = try await review.deleteRequest(of: child, caller: "")
+        let key = PathKey.normalized(child.path)
+        let told = MergedChildTold(
+            workspace: child.path,
+            told: delete.told,
+            idle: onlyIdleAgents(in: child) && !runsCommand(at: child.path) && !finishingByUser.contains(key),
+            seenAhead: child.wasAhead ? [key] : []
+        )
+        return MergedChildrenRequest(project: project.root, layout: delete.layout, children: [told])
+    }
+
+    /// The ask of the check of an agent's workspace of this folder of several repositories, with what only the window
+    /// knows of it.
+    private func groupMergeCheck(
+        of row: WorkspaceModel,
+        group: WorkspaceGroup,
+        members: [GroupMember],
+        review: ReviewStore
+    ) async throws -> MergedChildrenRequest {
+        guard let app else { throw CancellationError() }
+        let delete = try await review.groupDeleteRequest(of: row, group: group, caller: "")
+        let key = PathKey.normalized(row.path)
+        let folders = [row.path] + members.map(\.worktree.path)
+        let busy =
+            review.isRunning || finishingByUser.contains(key) || isAddingProject(to: group.id)
+            || folders.contains { folder in app.allStores.contains { $0.runsCommand(at: folder) } }
+        let told = MergedChildTold(
+            workspace: row.path,
+            told: DeleteTold(
+                name: row.name,
+                toolName: toolName(of: row),
+                mergedTip: nil,
+                agentFilesBaseName: nil,
+                preferences: app.preferences(for: project.root),
+                branchChoice: app.settings.defaultBranchChoice
+            ),
+            group: delete,
+            idle: onlyIdleAgents(in: row) && !busy,
+            seenAhead: members.filter(\.worktree.wasAhead).map { PathKey.normalized($0.worktree.path) }
+        )
+        return MergedChildrenRequest(project: project.root, layout: worktreeLayout, children: [told])
+    }
+
+    /// Marks what the host found merged, and that it saw ahead: the row says "merged", and Backlog moves the task on.
+    private func take(_ answer: MergedChildrenAnswer, of child: WorkspaceModel, group: WorkspaceGroup?) {
+        let stores = app?.allStores ?? [self]
+        let model = { (key: String) -> WorkspaceModel? in
+            stores.lazy.compactMap { store in store.copies.first { PathKey.normalized($0.path) == key } }.first
         }
-        let into = target.name
-        guard app?.workspaceGroups.contains(where: { $0.id == facts.group.id }) != true else {
-            notice = .failure(title: "\(row.name) merged into \(into) · not removed", detail: "Delete it from Review.")
+        for (key, ahead) in answer.ahead where ahead > 0 {
+            model(key)?.noteCommitsAhead()
+        }
+        for merged in answer.merged {
+            guard let worktree = model(PathKey.normalized(merged.worktree)), worktree.mergedTip != merged.tip else {
+                continue
+            }
+            worktree.markMerged(tip: merged.tip, commit: merged.commit)
+            if group == nil { noteMergedInBacklog(worktree, commit: merged.commit) }
+        }
+        guard group != nil, let first = answer.merged.first, workspaces.contains(where: { $0 === child }) else {
             return
         }
-        let title = "\(row.name) merged into \(into) · removed"
-        if case .deleted(_, _, _, _, let undo?)? = told {
-            notice = .removedMerged(title: title, into: into, undo: undo)
-        } else {
-            notice = .done(title: title, detail: "")
+        noteMergedInBacklog(child, commit: first.commit, wholeGroup: true)
+    }
+
+    /// Why the window keeps an agent's merged child when the host asks before its folders go; `nil` when it may go:
+    /// it is still listed on the same target, its tabs hold only idle agents, and no setup, Merge or Delete runs there.
+    func keepsMergedChild(_ workspace: WorkspaceModel, _ retiring: DeleteRetiring, into: MergeTarget) -> String? {
+        let key = PathKey.normalized(workspace.path)
+        if finishingByUser.contains(key) || review?.isRunning == true {
+            return "It is being merged or removed right now."
         }
+        if retiring.group == nil, mergeTarget(of: workspace).branch != into.branch {
+            return "Where it merges changed meanwhile."
+        }
+        if let group = retiring.group, isAddingProject(to: group) {
+            return "A project is being added to it. Try again once that is done."
+        }
+        guard onlyIdleAgents(in: workspace) else { return "An agent in it is working, or a tab holds a shell." }
+        let stores = app?.allStores ?? [self]
+        if retiring.folders.contains(where: { folder in stores.contains { $0.runsCommand(at: folder) } }) {
+            return "Its setup is running. Try again once it ends."
+        }
+        return nil
     }
 
     /// Undo on the notice of a merged child Drakkar removed, or of Clean up: brings the folders back.
@@ -376,7 +241,7 @@ extension ProjectStore {
         notice = Self.notRestored(undo.name, failures)
     }
 
-    private static func notRestored(_ name: String, _ failures: [RestoreFailure]) -> ProjectNotice {
+    static func notRestored(_ name: String, _ failures: [RestoreFailure]) -> ProjectNotice {
         .failure(
             title: "\(name) not restored",
             detail: failures.map { "\($0.record.name): \($0.reason)" }.joined(separator: " ")
@@ -384,18 +249,116 @@ extension ProjectStore {
     }
 }
 
-@MainActor
-extension MergedWorktree {
-    /// True when the worktree may still go as checked: it stays idle and no Merge or Delete of the user's
-    /// is on it.
-    var mayStillGo: Bool {
-        staysIdle && !store.finishingByUser.contains(PathKey.normalized(workspace.path))
+// This Mac's host removes an agent's merged child once the window agreed at its ask before the folders go
+// (``AppStore/answer(_:)``): the window retires the tabs with strips that name the target, and shows how it ended with
+// Undo.
+extension AppStore {
+    /// Answers the host before the folders of a merged child go: retires their tabs, or keeps it for what only the
+    /// window knows.
+    func answerMergedChild(_ retiring: DeleteRetiring, into: MergeTarget) async {
+        var kept: String? = "It is no longer listed."
+        if let project = projectOrMember(at: retiring.project),
+            let workspace = project.workspace(at: retiring.workspace)
+        {
+            kept = project.keepsMergedChild(workspace, retiring, into: into)
+            if kept == nil {
+                let key = PathKey.normalized(workspace.path)
+                let target = project.mergeTarget(of: workspace)
+                let record = retiring.group.flatMap { id in workspaceGroups.first { $0.id == id } }
+                // Being removed now: a Merge or Delete of it waits for the outcome.
+                project.finishingByUser.insert(key)
+                project.removingMerged[key] = RemovingMerged(
+                    name: workspace.name,
+                    // A workspace of several repositories goes into each project's own target: the host's names it.
+                    into: retiring.group == nil ? target.name : into.name,
+                    batch: retiring.batch,
+                    folders: retiring.folders,
+                    group: record.map { ($0, workspace) }
+                )
+                if retiring.group == nil {
+                    project.retireTabs(at: [key], mergedInto: target, batch: retiring.batch)
+                } else {
+                    retireGroup(Set(retiring.folders.map(PathKey.normalized)), batch: retiring.batch)
+                }
+            }
+        }
+        await hostDeletes.retired(DeleteRetiredParams(id: retiring.id, kept: kept))
     }
 
-    /// True when the worktree is still listed on the same parent, its tabs hold only agents that do not
-    /// work, and no setup or other removal runs in it.
-    var staysIdle: Bool {
-        store.workspaces.contains { $0 === workspace } && store.mergeTarget(of: workspace) == target
-            && store.onlyIdleAgents(in: workspace) && !store.runsCommand(at: workspace.path)
+    /// Shows how the host's removal of a merged child ended, once the window retired its tabs: the notice with Undo,
+    /// or, when a step stopped it and the host brought it back, why it stays.
+    func takeMerged(_ ended: DeleteEnded) async {
+        guard let project = projectOrMember(at: ended.project) else { return }
+        // Carried before the folder went or the child stayed, as the window's own check carried with its notice.
+        if let carried = ended.carried {
+            project.showCarry(carried.carry, of: ended.workspace, name: ended.name, base: carried.base)
+        }
+        let key = PathKey.normalized(ended.workspace)
+        // Kept before the ask, or by another client: nothing of it was retired here.
+        guard let asked = project.removingMerged.removeValue(forKey: key) else { return }
+        project.finishingByUser.remove(key)
+        guard case .removed(let result, let batch) = ended.outcome else {
+            // Kept after its tabs retired: its agents are stopped agents there again.
+            await restoreRetiredTabs(batch: asked.batch, in: asked.folders)
+            return
+        }
+        if let group = asked.group, let removal = ended.group {
+            return await takeMergedGroup(removal, of: group.row, record: group.record, asked: asked, in: project)
+        }
+        let undo = DeleteUndo(batch: batch, name: asked.name)
+        if !result.stopped {
+            trash.keepElsewhere(result.trashed, batch: batch)
+            project.noteWorkspaceDeleted(at: key, batch: trash.keeps(batch) ? batch : nil, wasMerged: true)
+        }
+        await project.refreshGit()
+        guard result.stopped else {
+            project.notice = .removedMerged(
+                title: "\(asked.name) merged into \(asked.into) · removed",
+                into: asked.into,
+                undo: undo
+            )
+            return
+        }
+        // The host brought back what went before the stop.
+        if let failures = ended.notRestored, !failures.isEmpty {
+            project.notice = ProjectStore.notRestored(asked.name, failures)
+        } else {
+            project.notice = .failure(
+                title: "\(asked.name) merged into \(asked.into) · not removed",
+                detail: "Delete it from Review."
+            )
+        }
+        // It is back, or never went: its agents stay, stopped.
+        await restoreRetiredTabs(batch: batch, in: asked.folders)
+    }
+
+    /// Shows how the host's removal of a merged workspace of several repositories ended: Review's notice of the Delete
+    /// is the removal's own, this project's notice tells it instead.
+    private func takeMergedGroup(
+        _ removal: GroupRemoval,
+        of row: WorkspaceModel,
+        record: WorkspaceGroup,
+        asked: RemovingMerged,
+        in project: ProjectStore
+    ) async {
+        guard let review = project.review ?? reviews?.store(for: project) else { return }
+        let told = await review.holdingNotices {
+            let shown = review.notice
+            await review.show(removal, of: row, group: record, retired: asked.folders)
+            let told = review.notice
+            review.notice = shown
+            return told
+        }
+        let title = "\(asked.name) merged into \(asked.into) · removed"
+        if removal.group != nil {
+            project.notice = .failure(
+                title: "\(asked.name) merged into \(asked.into) · not removed",
+                detail: "Delete it from Review."
+            )
+        } else if case .deleted(_, _, _, _, let undo?)? = told {
+            project.notice = .removedMerged(title: title, into: asked.into, undo: undo)
+        } else {
+            project.notice = .done(title: title, detail: "")
+        }
     }
 }

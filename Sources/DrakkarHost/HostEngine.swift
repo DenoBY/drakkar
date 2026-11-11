@@ -82,6 +82,8 @@ package actor HostEngine {
     let deleter: WorkspaceDeleter
     /// The Deletes waiting for the end of their agents' turns, and what clients told of them.
     var deletes = EngineDeletes()
+    /// The engine's checks of the agents' merged children (``mergedChildren(_:)``).
+    var mergeChecks = EngineMergedChildren()
     /// The merges whose askers no longer wait for them.
     nonisolated let mergeStops = MergeStops()
     /// The last runs of the projects' setup and teardown.

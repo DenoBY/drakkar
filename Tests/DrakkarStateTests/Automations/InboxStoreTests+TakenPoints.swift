@@ -1163,11 +1163,14 @@ extension InboxStoreTests {
         let agent = try await agent(in: .newWorkspace, fixture)
         let workspace = try #require(agent.project.workspaces.first)
         #expect(await eventually { agent.project.mergeCheckTask == nil })
-        agent.project.scheduleMergeChecks(after: [workspace])
-        #expect(agent.project.mergeCheckTask != nil)
+        // The check asks this Mac's host, which this harness lacks, and would end at once: one under way stands in.
+        agent.project.mergeCheckTask = Task {}
         agent.project.close(try #require(agent.tab), answer: .stop)
         await agent.inbox.followTakenPoints()
         #expect(agent.taken != nil)
+        // As a check's end does.
+        agent.project.mergeCheckTask = nil
+        agent.project.scheduleMergeChecks(after: [workspace])
         #expect(await agent.isFreed())
     }
 

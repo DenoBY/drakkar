@@ -101,94 +101,25 @@ extension ReviewStore {
 
     /// Opens the Delete dialog for a workspace, an agent's copy or an external worktree.
     ///
-    /// It reads the worktrees removed with it, what keeps each busy, the work each holds and what the
-    /// removal needs; the dialog's ``DeleteFacts/outcome`` says whether the user must confirm first. A workspace's
-    /// is read by this Mac's host (``beginDeleteInHost(_:)``).
+    /// This Mac's host reads the worktrees removed with it, what keeps each busy, the work each holds and what the
+    /// removal needs (``beginDeleteInHost(_:)``); the dialog's ``DeleteFacts/outcome`` says whether the user must
+    /// confirm first.
     package func beginDelete(_ workspace: WorkspaceModel) async {
         // A workspace of several repositories goes with all its projects: ``runGroupDelete(_:choice:)``.
         guard !workspace.isMain, let project, project.workspaceGroup(of: workspace) == nil else { return }
-        if canMerge(workspace) { return await beginDeleteInHost(workspace) }
-        do {
-            let facts = try await deleteFacts(of: workspace, mergedTip: workspace.mergedTip)
-            // Re-check after await: the workspace may have been deleted meanwhile.
-            guard isCurrent(workspace) else { return }
-            show(.delete(facts))
-        } catch {
-            notice = .failure(title: "\(workspace.name) not deleted", detail: Self.removalMessage(error))
-        }
+        await beginDeleteInHost(workspace)
     }
 
-    /// Deletes the worktree of the open Delete dialog as the user chose: teardown, the worktrees in it,
-    /// its folder, its tabs and, as `choice` says, its branch.
+    /// Deletes the worktree of the open Delete dialog as the user chose, through this Mac's host: teardown, the
+    /// worktrees in it, its folder, its tabs and, as `choice` says, its branch.
     ///
     /// Everything is read again first. When the worktrees now hold work or are busy beyond what the
     /// dialog showed, nothing is removed and the dialog shows the new state.
     package func runDelete(choice: RemovalChoice) async {
-        guard case .delete(let facts) = dialog, !isRunning, project?.workspaceGroup(of: facts.workspace) == nil else {
-            return
-        }
-        if let key = facts.hostKey { return await runDeleteInHost(facts, key: key, choice: choice) }
-        let generation = dialogGeneration
-        let workspace = facts.workspace
-        let key = PathKey.normalized(workspace.path)
-        let project = project
-        guard project?.finishingByUser.insert(key).inserted ?? true else {
-            notice = Self.busyNotice(workspace, "not deleted")
-            return
-        }
-        isRunning = true
-        defer {
-            isRunning = false
-            project?.finishingByUser.remove(key)
-        }
-        let fresh: DeleteFacts
-        do {
-            fresh = try await deleteFacts(of: workspace, mergedTip: workspace.mergedTip)
-        } catch {
-            closeDialog(ifStill: generation)
-            notice = .failure(title: "\(workspace.name) not deleted", detail: Self.removalMessage(error))
-            return
-        }
-        // Re-check after await: the dialog may have been closed or the workspace deleted meanwhile.
-        guard dialogGeneration == generation, isCurrent(workspace) else { return }
-        let change = fresh.snapshot.change(since: facts.snapshot, choice: choice)
-        if refuses(fresh, since: facts, choice: choice, change: change) { return }
-        switch fresh.snapshot.plan(choice) {
-        case .success(.steps(let steps)):
-            closeDialog()
-            await stopSetups(in: fresh)
-            await executeRemoval(steps, of: workspace, snapshot: fresh.snapshot, choice: choice)
-        case .success(.needsConfirmation):
-            show(.delete(fresh))
-            notice = .failure(
-                title: "\(workspace.name) not deleted",
-                detail: "Confirm the work that would be lost and the worktrees in use first."
-            )
-        case .failure(let error):
-            closeDialog()
-            notice = .failure(title: "\(workspace.name) not deleted", detail: RemovalSnapshot.reason(error))
-        }
-    }
-
-    /// Shows `fresh` again with why Delete does not run, when what it removes got riskier since the
-    /// dialog showed `old` (`change`, or new agent-file edits) or `choice` does not agree to lose its
-    /// agent-file edits; true when it refused.
-    ///
-    /// Git does not see agent-file edits, so the plan cannot ask for them: the dialog's tick does.
-    func refuses(_ fresh: DeleteFacts, since old: DeleteFacts, choice: RemovalChoice, change: String?) -> Bool {
-        let name = fresh.workspace.name
-        if let change = change ?? fresh.agentFilesChange(since: old) {
-            show(.delete(fresh))
-            notice = .failure(title: "\(name) not deleted: it changed", detail: change)
-            return true
-        }
-        guard !fresh.lostAgentFiles.isEmpty, !choice.confirmedLosingWork else { return false }
-        show(.delete(fresh))
-        notice = .failure(
-            title: "\(name) not deleted",
-            detail: "Confirm the work that would be lost and the worktrees in use first."
-        )
-        return true
+        guard case .delete(let facts) = dialog, !isRunning, project?.workspaceGroup(of: facts.workspace) == nil,
+            let key = facts.hostKey
+        else { return }
+        await runDeleteInHost(facts, key: key, choice: choice)
     }
 
     /// Stops the setups `facts` found running, in whichever open project runs each, and returns once they
@@ -212,199 +143,6 @@ extension ReviewStore {
             title: "\(workspace.name) \(outcome)",
             detail: "It is being merged or removed right now. Try again when that is done."
         )
-    }
-
-    /// Reads what the Delete dialog shows and the removal needs.
-    ///
-    /// - Parameters:
-    ///   - workspace: The worktree to delete.
-    ///   - mergedTip: A tip of the workspace branch known to be in the branch it was merged into, such as
-    ///     the one a squash merge took; at that tip the branch loses nothing and goes with `-D`.
-    /// - Returns: The dialog's facts with the removal's snapshot.
-    /// - Throws: `RemovalReadError` when git does not list the worktree, or git's error.
-    func deleteFacts(of workspace: WorkspaceModel, mergedTip: String?) async throws -> DeleteFacts {
-        guard let project else { throw CancellationError() }
-        // The dialog counts unsent notes, the ones kept from the last launch too.
-        await notesReady()
-        // Work is measured against where Merge goes: a workspace made from `develop` is merged once `develop`
-        // has it, whichever branch the main checkout is on.
-        let target = mergeTarget(of: workspace).branch
-        let facts = try await copyFacts(of: workspace, base: target)
-        var snapshot = try await removalSnapshot(of: workspace, base: target, mergedTip: mergedTip)
-        guard let removed = snapshot.targetMember else { throw RemovalReadError.notListed }
-        // The branch Drakkar's hook made for an agent's copy is no branch of the user's: once merged it goes
-        // with the copy (`-d`), whatever the setting for workspace branches says.
-        let ownsCopyBranch =
-            workspace.copyState != nil && project.agents.isCopyBranch(facts.branch ?? workspace.branch ?? "")
-        let settingsChoice = project.app?.settings.defaultBranchChoice ?? .ifMerged
-        let choice = RemovalChoice(deleteBranch: ownsCopyBranch ? .ifMerged : settingsChoice)
-        // At the squashed tip every change is in the target, as is a branch wholly merged into a target the
-        // main checkout is not on. `branch -d` checks the main checkout's branch: a branch whose commits that
-        // branch already has (a merge from a terminal) keeps `-d`, as git checks it then.
-        let verifiedTip = mergedTip ?? (target != mainBranch && removed.mergedIntoBase ? removed.head : nil)
-        if let verifiedTip, removed.head == verifiedTip, removed.uniqueCommits == 0,
-            let branch = facts.branch ?? workspace.branch
-        {
-            let root = project.project.root
-            let ahead = try await project.services.git.commitCount("\(mainBranch)..\(branch)", in: root)
-            snapshot.squashedAtTip = ahead > 0
-        }
-        let lostAgentFiles = await lostAgentFiles(in: snapshot, of: project)
-        let folder = PathKey.normalized(workspace.path)
-        let root = PathKey.normalized(project.project.root) + "/"
-        let tab = project.tab(for: workspace)
-        return DeleteFacts(
-            workspace: workspace,
-            branch: facts.branch ?? workspace.branch,
-            folder: folder.hasPrefix(root) ? String(folder.dropFirst(root.count)) : folder,
-            unsentNotes: notes(of: workspace).count,
-            uncommitted: removed.uncommitted,
-            unmergedCommits: facts.commits.count,
-            target: target,
-            agent: tab.map(\.primaryKind),
-            agentBusy: project.tabs(for: workspace).contains(where: \.isBusy),
-            isMerged: workspace.isMerged,
-            tip: facts.status.head,
-            removed: removed,
-            children: snapshot.members.filter { !snapshot.isTarget($0) },
-            teardown: snapshot.teardown,
-            defaultChoice: choice,
-            snapshot: snapshot,
-            lostAgentFiles: lostAgentFiles
-        )
-    }
-
-    /// The agent-file edits the removal `snapshot` reads loses, worktree by worktree in removal order:
-    /// the workspace's own, an agent's copy's, and those of the copies inside it.
-    ///
-    /// Merged edits are carried to their base first, as the removal itself does, the copies inside first
-    /// so that theirs reach the workspace before it is read: only those left go with the folders. Files
-    /// made from another base than the one it merges into now count too: no carry takes them anywhere.
-    ///
-    /// - Parameters:
-    ///   - snapshot: The worktrees the removal takes.
-    ///   - store: The project, whose models hold the copies.
-    /// - Returns: The edits, one entry per worktree that holds some.
-    private func lostAgentFiles(in snapshot: RemovalSnapshot, of store: ProjectStore) async -> [LostAgentFiles] {
-        var lost: [LostAgentFiles] = []
-        for member in snapshot.members {
-            let key = PathKey.normalized(member.path)
-            guard let copy = store.copies.first(where: { PathKey.normalized($0.path) == key }),
-                let base = store.agentFilesBaseName(of: copy)
-            else { continue }
-            // Edits made from a base it no longer merges into go nowhere else: they count too.
-            await store.syncAgentFiles(of: copy)
-            let edits = await store.uncarriedAgentFiles(of: copy)
-            guard edits.keepsCopy else { continue }
-            lost.append(
-                LostAgentFiles(
-                    worktree: copy.path,
-                    name: member.name,
-                    isTarget: snapshot.isTarget(member),
-                    edits: edits,
-                    base: base
-                )
-            )
-        }
-        return lost
-    }
-
-    /// Reads the worktrees a removal of `workspace` takes from a fresh worktree list, their work measured
-    /// against `base`.
-    private func removalSnapshot(of workspace: WorkspaceModel, base: String, mergedTip: String?) async throws
-        -> RemovalSnapshot
-    {
-        guard let project else { throw CancellationError() }
-        return try await removalSnapshot(
-            of: workspace.path,
-            in: RemovalContext(project: project, base: base),
-            mergedTip: mergedTip
-        )
-    }
-
-    /// Reads the worktrees a removal of the worktree at `path` takes from a fresh worktree list of the
-    /// repository `context` describes, open in Drakkar or not.
-    func removalSnapshot(of path: URL, in context: RemovalContext, mergedTip: String?) async throws -> RemovalSnapshot {
-        try await context.snapshot(of: path, mergedTip: mergedTip)
-    }
-
-    /// Takes the tabs of every worktree of the removal of an agent's copy or an external worktree, runs the steps and
-    /// tells what happened.
-    ///
-    /// The folders go to the trash under `batch`, where Undo finds them until the purge. A branch `choice`
-    /// deletes with `-D` only because its tip was verified merged goes at the purge only while its merge
-    /// target still holds it.
-    ///
-    /// Every agent of those tabs stays with its last screen, its process ended
-    /// (``ProjectStore/retireTabs(at:mergedInto:batch:)``). When a folder stays, its agents are stopped agents there
-    /// again.
-    ///
-    /// - Parameters:
-    ///   - steps: The removal plan.
-    ///   - workspace: The worktree removed.
-    ///   - snapshot: What the removal read.
-    ///   - choice: What the user confirmed and what happens to the branch.
-    ///   - batch: The trash batch Undo brings back.
-    /// - Returns: True when the target is gone.
-    @discardableResult
-    func executeRemoval(
-        _ steps: [RemovalStep],
-        of workspace: WorkspaceModel,
-        snapshot: RemovalSnapshot,
-        choice: RemovalChoice,
-        batch: UUID = UUID()
-    ) async -> Bool {
-        guard let project, isCurrent(workspace) else { return false }
-        // A merged workspace's agent files go to its base before the folder does; an unmerged one's go with
-        // it, like its code.
-        await project.syncAgentFiles(of: workspace)
-        // What agents left running there would run on in the trash.
-        await stopLeftBehind(in: snapshot)
-        // Re-check after await: the workspace may have gone meanwhile.
-        guard isCurrent(workspace) else { return false }
-        // Nor may a setup have started there (an agent's run_workspace_setup); from here to the removal
-        // nothing awaits, and the removal marks its folders busy before it starts.
-        if snapshot.members.contains(where: { project.runsCommand(at: $0.path) }) {
-            notice = .failure(
-                title: "\(workspace.name) not deleted",
-                detail: "Its setup is running. Try again once it ends."
-            )
-            return false
-        }
-        // Read before anything goes: the target is the parent's branch while the parent is listed, the base
-        // while git lists the workspace's marker.
-        let base = mergeTarget(of: workspace).branch
-        let verifiedIn = snapshot.forcesVerifiedTip(choice) ? base : nil
-        let wasMerged = workspace.isMerged
-        let keys = Set(snapshot.members.map { PathKey.normalized($0.path) })
-        // Agents must not keep running in folders that are about to disappear; their last screens stay.
-        project.retireTabs(at: keys, mergedInto: nil, batch: batch)
-        for copy in project.copies where keys.contains(PathKey.normalized(copy.path)) {
-            if target === copy { pick(project.main) }
-            forget(copyAt: copy.path)
-        }
-        let root = project.project.root
-        let preferences = project.app?.preferences(for: root) ?? ProjectPreferences(root: root)
-        let result = await project.removeWorktrees(
-            plan: steps,
-            preferences: preferences,
-            trash: TrashRequest(root: project.worktreeLayout?.root, batch: batch, mergedInto: verifiedIn)
-        )
-        project.app?.trash.keep(result.trashed, batch: batch)
-        await project.refreshGit()
-        let gone = report(
-            result,
-            name: workspace.name,
-            target: base,
-            undo: result.trashed.isEmpty ? nil : DeleteUndo(batch: batch, name: workspace.name)
-        )
-        if gone {
-            let undo = project.app?.trash.holds(batch) == true ? batch : nil
-            project.noteWorkspaceDeleted(at: PathKey.normalized(workspace.path), batch: undo, wasMerged: wasMerged)
-        }
-        // A folder that stayed keeps its agents, stopped.
-        await project.app?.restoreRetiredTabs(batch: batch, in: snapshot.members.map(\.path))
-        return gone
     }
 
     /// Stops the processes agents of this Drakkar left running in the worktrees `snapshot` removes, and

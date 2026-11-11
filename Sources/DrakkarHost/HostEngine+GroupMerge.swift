@@ -62,6 +62,10 @@ extension HostEngine {
         }
         var done = await mergeGroupClaimed(params, group: group, parts: parts)
         deletes.removing.remove(folder)
+        // What went in may make the targets' other children merged too.
+        if done.isMerged {
+            for member in group.members { scheduleMergedChildren(of: member.project) }
+        }
         guard params.deleteAfter, done.isMerged else { return done }
         done.deleted = await deleteAfterGroupMerge(params, merged: done.facts?.projects ?? [], origin: origin)
         return done
@@ -143,23 +147,28 @@ extension HostEngine {
         let kept = { (reason: String) in GroupDeleteDone(outcome: .kept(DeleteRefusal(reason: reason))) }
         guard let delete = await groupDelete(of: request) else { return kept(Self.groupGone(request)) }
         let folder = PathKey.normalized(delete.group.folder)
+        // Its end is told with its id, kept before it ran too: the client that asked forgets it then.
+        let ended = { (done: GroupDeleteDone) in
+            self.tellEnd(of: request, delete.group, done, delete: params.delete)
+            return done
+        }
         if !params.request.byUser, isOwn(folder, by: request.caller) {
-            return await groupDelete(deleteParams, origin: origin)
+            return ended(await groupDelete(deleteParams, origin: origin))
         }
         guard claimRemoval(of: folder) else {
-            return kept("It is being merged or removed right now. Try again when that is done.")
+            return ended(kept("It is being merged or removed right now. Try again when that is done."))
         }
         defer { deletes.removing.remove(folder) }
         let read: GroupRemovalRead
         switch await deleter.groupRead(delete, agents: deleteAgents) {
         case .success(let found): read = found
-        case .failure(let refusal): return GroupDeleteDone(outcome: .kept(refusal))
+        case .failure(let refusal): return ended(GroupDeleteDone(outcome: .kept(refusal)))
         }
         let choice = RemovalChoice(deleteBranch: request.told.branchChoice)
         switch read.outcome(choice) {
         case .ready: break
-        case .blocked(let reason): return kept(reason)
-        case .needsConfirmation: return kept("It holds work Delete would ask about. Delete it from Review.")
+        case .blocked(let reason): return ended(kept(reason))
+        case .needsConfirmation: return ended(kept("It holds work Delete would ask about. Delete it from Review."))
         }
         return await runGroupDelete(
             delete,

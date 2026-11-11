@@ -135,6 +135,16 @@ package struct HostWorkspaceDeletes: Sendable {
         return try await client.call(method, call)
     }
 
+    /// Asks the host to check whether the agents' child workspaces `request` names are merged, and to remove each that
+    /// may go.
+    ///
+    /// - Throws: `HostError` when the host cannot be asked or did not say how it went.
+    package func mergedChildren(_ request: MergedChildrenRequest) async throws(HostError) -> MergedChildrenAnswer {
+        let call = WorkspaceCall.mergedChildren(request: request)
+        let method = RPCMethod<WorkspaceCall, MergedChildrenAnswer>(call.method, changesState: call.changesState)
+        return try await client.call(method, call)
+    }
+
     /// Stops the merge `id` names up to right before git: this client no longer waits for it.
     ///
     /// A stop that does not reach the host stops nothing.

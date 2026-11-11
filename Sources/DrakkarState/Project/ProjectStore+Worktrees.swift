@@ -301,25 +301,12 @@ extension ProjectStore {
         in inventory: Inventory,
         workspaces: [WorkspaceModel]
     ) -> URL {
-        let mainKeys = Set(
-            [project.root, inventory.entries.first?.worktree.path].compactMap(\.self).map(PathKey.normalized)
-        )
-        if let root = entry.marker?.root.map({ PathKey.normalized(URL(filePath: $0, directoryHint: .isDirectory)) }) {
-            if mainKeys.contains(root) { return main.path }
-            if let workspace = workspaces.first(where: { PathKey.normalized($0.path) == root }) {
-                return workspace.path
-            }
+        let keys = Set(workspaces.map { PathKey.normalized($0.path) })
+        guard let parent = inventory.copyParent(of: entry, root: project.root, workspaces: keys) else {
+            return main.path
         }
-        var parent = entry.parent
-        // Bounded: the parents come from paths and markers, a loop must not hang the refresh.
-        for _ in 0..<inventory.entries.count {
-            guard let current = parent else { break }
-            let key = PathKey.normalized(current)
-            if mainKeys.contains(key) { return main.path }
-            if let workspace = workspaces.first(where: { PathKey.normalized($0.path) == key }) { return workspace.path }
-            parent = inventory.entries.first { PathKey.normalized($0.worktree.path) == key }?.parent
-        }
-        return main.path
+        let key = PathKey.normalized(parent)
+        return workspaces.first { PathKey.normalized($0.path) == key }?.path ?? main.path
     }
 
     /// Forgets the saved names of workspace folders that are gone, under the folders workspaces go to.

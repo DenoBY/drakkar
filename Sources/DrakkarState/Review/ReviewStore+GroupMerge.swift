@@ -581,6 +581,8 @@ extension ReviewStore {
         let retired = answered(id)
         switch deleted.outcome {
         case .deferred:
+            // Its end comes under no id, at the end of the turn.
+            askedInHost.remove(id)
             if let caller {
                 // What the window knew at the ask: the host asks before the folders go once the turn is over.
                 deferredInHost[caller] = DeferredInHost(

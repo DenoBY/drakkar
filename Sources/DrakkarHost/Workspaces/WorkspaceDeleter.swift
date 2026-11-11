@@ -572,7 +572,7 @@ struct WorkspaceDeleter: Sendable {
     }
 
     /// The paths of the worktrees nested in the workspace, relative to it: their files are not its own.
-    private func nestedCopies(of request: WorkspaceDeleteRequest) async throws -> [String] {
+    func nestedCopies(of request: WorkspaceDeleteRequest) async throws -> [String] {
         let listed = try await inventory.inventory(
             of: request.project,
             legacyFolder: request.layout.legacyFolder,

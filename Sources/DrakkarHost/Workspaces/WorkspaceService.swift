@@ -51,7 +51,7 @@ struct WorkspaceService: CallService {
             return try await script(request)
         case .remove, .restore, .purge, .trashed, .keepTrashed, .sweepTrash, .deleteAfterTurn, .delete, .deleteFacts,
             .groupDeleteFacts, .groupDelete, .deleteRetired, .dialogs, .mergeFacts, .merge, .mergeStop,
-            .groupMergeFacts, .groupMerge:
+            .groupMergeFacts, .groupMerge, .mergedChildren:
             return try await delete(request, call: call)
         case .provideRootFiles, .linkRootFiles, .refusedRootCopies, .unlinkRootFiles, .rootLinks, .groupFolderEntries,
             .unchangedRootCopies, .removeOwnRootCopies, .removeGroupFolderIfEmpty, .groupCopyProjects,
@@ -82,7 +82,7 @@ struct WorkspaceService: CallService {
             return .value(try await deletes.engine().groupDeleteFacts(asked))
         case .groupDelete(let params):
             return .value(try await deletes.engine().groupDelete(params, origin: call.origin))
-        case .mergeFacts, .merge, .mergeStop, .groupMergeFacts, .groupMerge:
+        case .mergeFacts, .merge, .mergeStop, .groupMergeFacts, .groupMerge, .mergedChildren:
             return try await merge(request, call: call)
         case .deleteRetired, .dialogs:
             // The engine answers them itself as their frames come (``HostEngine/answersDeleteWord(_:_:_:of:on:)``).
@@ -113,6 +113,8 @@ struct WorkspaceService: CallService {
             return .value(try await deletes.engine().groupMergeFacts(asked))
         case .groupMerge(let params):
             return .value(try await deletes.engine().groupMerge(params, origin: call.origin))
+        case .mergedChildren(let asked):
+            return .value(try await deletes.engine().mergedChildren(asked))
         default:
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "not a call of the Merge")
         }
@@ -433,7 +435,7 @@ struct WorkspaceService: CallService {
             .visibleToGit, .create, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript,
             .holdsCopiedDrakkarFolder, .removeCopiedDrakkarFolder, .runsLoad, .runsChange, .groupsLoad, .groupsChange,
             .remove, .deleteAfterTurn, .delete, .deleteFacts, .groupDeleteFacts, .groupDelete, .deleteRetired, .dialogs,
-            .mergeFacts, .merge, .mergeStop, .groupMergeFacts, .groupMerge,
+            .mergeFacts, .merge, .mergeStop, .groupMergeFacts, .groupMerge, .mergedChildren,
             .restore, .purge,
             .trashed, .keepTrashed, .sweepTrash, .unlinkRootFiles,
             .rootLinks, .provideRootFiles, .linkRootFiles, .refusedRootCopies, .groupFolderEntries,
@@ -453,7 +455,9 @@ struct WorkspaceService: CallService {
             }
             if isRepository {
                 await lists.laidOut(project, as: layout)
-                (try? deletes.engine())?.sweepTrash(of: project, layout: layout)
+                let engine = try? deletes.engine()
+                engine?.sweepTrash(of: project, layout: layout)
+                await engine?.scheduleMergedChildren(of: project)
             } else {
                 scopes.laidOut(folder: project, as: layout)
             }

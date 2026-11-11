@@ -191,8 +191,8 @@ package final class ProjectStore: Identifiable {
     /// Agents' child workspaces to check for a merge into their parent, by normalized path.
     @ObservationIgnored var pendingMergeChecks: Set<String> = []
     @ObservationIgnored var mergeCheckTask: Task<Void, Never>?
-    /// Merged children being removed, by normalized path, so two checks never remove one twice.
-    @ObservationIgnored var removingMergedChildren: Set<String> = []
+    /// Merged children this Mac's host is removing once the window retired their tabs, by normalized path.
+    @ObservationIgnored var removingMerged: [String: RemovingMerged] = [:]
     /// Worktrees a removal plan tears down, removes or drops while it is under way, by normalized path.
     @ObservationIgnored var removingWorktrees: Set<String> = []
     /// True while Clean up moves clean agents' copies to the trash, so two never run at once.

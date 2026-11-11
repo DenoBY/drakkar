@@ -39,7 +39,9 @@ extension WorkspaceDeleter {
         let marker = own.marker
         let main = entries.first { $0.kind == .main }
         let mainBranch = main?.worktree.branch
-        let parent = Self.listedParent(of: own, in: entries)
+        // An agent's copy or an external worktree merges where the main checkout is, as the window counts its work.
+        let isWorkspace = own.kind.isWorkspace
+        let parent = isWorkspace ? Self.listedParent(of: own, in: entries) : nil
         var parentFacts: MergeTargetFacts.Parent?
         if let parent, !parent.worktree.isPrunable {
             parentFacts = MergeTargetFacts.Parent(
@@ -49,7 +51,7 @@ extension WorkspaceDeleter {
         }
         var mainWorkingBranch: String?
         if let main { mainWorkingBranch = try await workingBranch(of: main.worktree) }
-        let recordedBase = marker?.parent == nil ? marker?.base : nil
+        let recordedBase = isWorkspace && marker?.parent == nil ? marker?.base : nil
         var localBranches: Set<String>?
         // Only a base checked out nowhere is merged into without a folder: read the branches only then.
         if let recordedBase, recordedBase != mainBranch, recordedBase != mainWorkingBranch {
@@ -73,11 +75,31 @@ extension WorkspaceDeleter {
         }
         let target = MergeTarget.of(facts) { base in held.first { $0.branch == base }?.place }
         guard !own.worktree.isPrunable else { return Destination(target: target, agentFilesBase: nil) }
+        guard isWorkspace else {
+            return Destination(
+                target: target,
+                agentFilesBase: Self.copyBase(of: own, in: entries, root: request.project)
+            )
+        }
         var gone: URL?
         if parentFacts == nil, !Self.listsParent(of: own, in: entries) {
             gone = await goneParent(of: own)
         }
         return Destination(target: target, agentFilesBase: target.agentFilesBase(replacing: gone))
+    }
+
+    /// Where the synced agent files of an agent's copy go back to: the workspace it was made from, or the main
+    /// checkout, at its branch; `nil` for an external worktree, whose files go nowhere.
+    static func copyBase(of entry: ClassifiedWorktree, in entries: [ClassifiedWorktree], root: URL) -> AgentFilesBase? {
+        guard case .agent = entry.kind else { return nil }
+        let inventory = Inventory(entries: entries)
+        let workspaces = Set(entries.filter(\.kind.isWorkspace).map { PathKey.normalized($0.worktree.path) })
+        let parent = inventory.copyParent(of: entry, root: root, workspaces: workspaces)
+        let key = parent.map(PathKey.normalized)
+        let made = entries.first { key == nil ? $0.kind == .main : PathKey.normalized($0.worktree.path) == key }
+        guard let made else { return nil }
+        let ref = made.worktree.branch ?? made.worktree.head ?? "HEAD"
+        return AgentFilesBase(folder: made.worktree.path, ref: ref)
     }
 
     /// The branch checked out in `worktree`, or the one a rebase stopped there replays; `nil` on a detached HEAD.

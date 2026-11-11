@@ -149,7 +149,8 @@ extension ReviewStore {
         if isGroup(workspace) {
             return refuse(&report, "\(workspace.name) holds several projects: they merge together, by project.")
         }
-        if let reason = detachedParentRefusal(of: workspace, into: into) { return refuse(&report, reason) }
+        // The host refuses a parent on a detached HEAD. The window's own dialogs are as they are now, while what it told
+        // the host may be a moment old; its tabs know an agent typed into a shell, which the host's places do not yet.
         if let reason = occupiedRefusal(of: workspace, besides: caller) { return refuse(&report, reason) }
         guard !isRunning else {
             return refuse(&report, "Review is running another merge, push or delete. Try again when it is done.")
@@ -164,15 +165,6 @@ extension ReviewStore {
             project.finishingByUser.remove(key)
         }
         return await mergeClaimed(workspace, deleteAfter: deleteAfter, title: title, caller: caller, report: report)
-    }
-
-    /// Returns why `merge_workspace` leaves a child alone while its parent is on a detached HEAD, `nil`
-    /// otherwise: Merge would go into `into`, the main checkout, in the parent's place.
-    private func detachedParentRefusal(of workspace: WorkspaceModel, into: MergeTarget) -> String? {
-        guard !into.isParent, project?.mergeParent(of: workspace) != nil else { return nil }
-        // Not named: on a detached HEAD its name is its ws-N folder, which agents are never shown.
-        return "\(workspace.name)'s parent workspace has no branch checked out, so the merge would go into "
-            + "\(into.name) instead. Try again once the parent is back on its branch."
     }
 
     /// Returns why an agent's merge or delete leaves `workspace` alone: open in a Review dialog, or agents other

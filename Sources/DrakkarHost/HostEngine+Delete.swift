@@ -186,7 +186,12 @@ extension HostEngine {
     {
         let request = params.request
         let key = PathKey.normalized(request.workspace)
-        let refused = { (reason: String) in DeleteDone(outcome: .kept(DeleteRefusal(reason: reason))) }
+        // Its end is told with its id, kept before it ran too: the client that asked forgets it then.
+        let refused = { (reason: String) in
+            let done = DeleteDone(outcome: .kept(DeleteRefusal(reason: reason)))
+            self.tellEnd(of: request, done.outcome, carried: nil, target: nil, delete: params.id)
+            return done
+        }
         // Deleting its own folder now would end the call: that Delete waits for the end of its turn.
         if let own = places.workspace(of: request.caller).map({ PathKey.normalized(URL(filePath: $0.folder)) }),
             own == key || own.hasPrefix(key + "/")

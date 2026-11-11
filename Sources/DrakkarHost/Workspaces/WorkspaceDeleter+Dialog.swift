@@ -70,6 +70,12 @@ extension WorkspaceDeleter {
         } catch {
             return .failure(DeleteRefusal(reason: Self.removalMessage(error)))
         }
+        // The branch Drakkar's hook made for an agent's copy is no branch of the user's: once merged it goes with the
+        // copy (`-d`), whatever the setting for workspace branches says.
+        var branchChoice = told.branchChoice
+        if case .agent? = snapshot.targetMember?.kind, self.agents.isCopyBranch(status.branch ?? "") {
+            branchChoice = .ifMerged
+        }
         let facts = DeleteDialogFacts(
             snapshot: snapshot,
             branch: status.branch,
@@ -77,7 +83,7 @@ extension WorkspaceDeleter {
             unmergedCommits: commits,
             target: target,
             lostAgentFiles: await lostAgentFiles(in: snapshot, to: destination, told: told),
-            defaultChoice: RemovalChoice(deleteBranch: told.branchChoice)
+            defaultChoice: RemovalChoice(deleteBranch: branchChoice)
         )
         return .success((facts, destination))
     }

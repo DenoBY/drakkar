@@ -872,6 +872,8 @@ struct AgentWorkspaceToolsTests {
         #expect(title == "form not deleted")
         #expect(disk.exists(child.path))
         #expect(project.finishingByUser.contains(key))
+        // A Review dialog open about it keeps it from the host's removal too.
+        review.closeDialog()
 
         // The user's Merge or Delete holds it: the merge check leaves it.
         try await commitAndMerge(child, into: fixture)

@@ -5,8 +5,8 @@ import Foundation
 // The user's Delete of a workspace reads and runs on this Mac's host: the dialog shows what the host reads, adding
 // what only the window knows, and the Delete the user confirms runs only while what it removes got no riskier since
 // the dialog showed it. The window retires the tabs when the host asks before the folders go
-// (``AppStore/listenForHostDeletes()``) and shows how it ended, with Undo. An agent's copy and an external worktree
-// still go by the window's own read (``beginDelete(_:)``).
+// (``AppStore/listenForHostDeletes()``) and shows how it ended, with Undo. An agent's copy and an external worktree go
+// the same way.
 extension ReviewStore {
     /// Why the window keeps a workspace from a Delete the user confirmed whose dialog closed before the host asked.
     ///

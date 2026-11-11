@@ -135,7 +135,8 @@ extension HostEngine {
         choice: RemovalChoice,
         params: GroupDeleteParams?,
         origin: String?,
-        byAgent: Bool
+        byAgent: Bool,
+        mergedInto: MergeTarget? = nil
     ) async -> GroupDeleteDone {
         let keptBranch = read.removals.first.flatMap { first in
             first.snapshot.effective(choice).deleteBranch == .keep ? first.snapshot.targetMember?.branch : nil
@@ -166,7 +167,8 @@ extension HostEngine {
                 folders: folders,
                 batch: batch,
                 delete: params?.id,
-                group: group.id
+                group: group.id,
+                mergedInto: mergedInto
             )
             if let kept = await self.askToRetire(retiring) { return kept }
             // Re-check after await: an agent may have started there, or a dialog opened about it, while the clients
@@ -192,7 +194,7 @@ extension HostEngine {
             )
             done = GroupDeleteDone(outcome: .removed(removal), keptBranch: keptBranch)
         }
-        tellEnd(of: request, group, done, delete: params?.id)
+        tellEnd(of: request, group, done, delete: params?.id, mergedInto: mergedInto)
         return done
     }
 
@@ -325,7 +327,13 @@ extension HostEngine {
     }
 
     /// Tells the clients how the Delete of the workspace of several repositories `group` ended.
-    func tellEnd(of request: GroupDeleteRequest, _ group: WorkspaceGroup, _ done: GroupDeleteDone, delete: UUID?) {
+    func tellEnd(
+        of request: GroupDeleteRequest,
+        _ group: WorkspaceGroup,
+        _ done: GroupDeleteDone,
+        delete: UUID?,
+        mergedInto: MergeTarget? = nil
+    ) {
         let outcome: DeleteEnded.Outcome
         var removal: GroupRemoval?
         var folders: [URL] = []
@@ -348,7 +356,8 @@ extension HostEngine {
             folders: folders,
             outcome: outcome,
             delete: delete,
-            group: removal
+            group: removal,
+            mergedInto: mergedInto
         )
         publish(DeleteNews.ended(ended), about: group.folder)
     }

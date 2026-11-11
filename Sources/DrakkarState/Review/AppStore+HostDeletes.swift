@@ -119,6 +119,7 @@ extension AppStore {
     /// Answers the host before the folders of a Delete go: retires their tabs, or keeps the workspace for what only
     /// the window knows.
     func answer(_ retiring: DeleteRetiring) async {
+        if let into = retiring.mergedInto { return await answerMergedChild(retiring, into: into) }
         if let id = retiring.delete, let review = review(thatAsked: id) {
             // The window's own Delete, wherever its Review is: one that is over keeps the workspace, as its answer
             // went or failed and nothing stands for its tabs any more.
@@ -423,6 +424,7 @@ extension AppStore {
     /// The end of a Delete the window asked to run now shows through its answer: only one whose answer was lost shows
     /// here.
     func take(_ ended: DeleteEnded) async {
+        if ended.mergedInto != nil { return await takeMerged(ended) }
         if await takeOwn(ended) { return }
         guard let project = projectOrMember(at: ended.project), let review = project.review else { return }
         let asked = endDeferred(ended, in: project, review: review)

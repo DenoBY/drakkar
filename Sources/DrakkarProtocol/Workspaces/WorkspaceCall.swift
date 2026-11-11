@@ -110,6 +110,9 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
     /// A Merge of a workspace of several repositories, every project or none, as the user confirmed it in the Merge
     /// dialog or as an agent asks for it, with the Delete after it; the answer is a ``GroupMergeDone``.
     case groupMerge(params: GroupMergeParams)
+    /// Checks whether the agents' child workspaces the client names are merged into their parents and removes each
+    /// that nothing there can be lost with, as Delete would, with Undo; the answer is a ``MergedChildrenAnswer``.
+    case mergedChildren(request: MergedChildrenRequest)
     /// The workspaces the client's Review dialogs are open about, in place of those it told before; the answer is
     /// `Empty`.
     case dialogs(params: WorkspaceDialogsParams)
@@ -237,6 +240,7 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
         case .groupMergeFacts: "workspace.groupMerge.facts"
         case .groupMerge: "workspace.groupMerge"
         case .dialogs: "workspace.dialogs"
+        case .mergedChildren: "workspace.mergedChildren"
         case .restore: "workspace.trash.restore"
         case .purge: "workspace.trash.purge"
         case .trashed: "workspace.trash.list"
@@ -281,7 +285,8 @@ package enum WorkspaceCall: Codable, Hashable, Sendable {
             .provideRootFiles,
             .linkRootFiles, .runScript, .readyTeardown, .runReadiedTeardown, .stopScript, .removeCopiedDrakkarFolder,
             .runsChange, .groupsChange,
-            .remove, .deleteAfterTurn, .delete, .deleteFacts, .groupDelete, .merge, .groupMerge, .restore, .purge,
+            .remove, .deleteAfterTurn, .delete, .deleteFacts, .groupDelete, .merge, .groupMerge, .mergedChildren,
+            .restore, .purge,
             .keepTrashed,
             .unlinkRootFiles,
             .removeOwnRootCopies,

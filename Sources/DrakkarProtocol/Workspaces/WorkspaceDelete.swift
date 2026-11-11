@@ -315,6 +315,10 @@ package struct DeleteRetiring: Codable, Hashable, Sendable {
     /// The record of the workspace of several repositories the Delete takes, whose folder is `workspace` and whose
     /// root is `project`; `nil` for any other workspace.
     package var group: UUID?
+    /// Where the merge went that the host removes the agent's child workspace for, as merged: the client keeps it
+    /// unless its tabs there hold only agents that neither work nor wait, and the strips name the target; `nil` for
+    /// any other Delete.
+    package var mergedInto: MergeTarget?
 
     package init(
         id: UUID,
@@ -324,7 +328,8 @@ package struct DeleteRetiring: Codable, Hashable, Sendable {
         folders: [URL],
         batch: UUID,
         delete: UUID? = nil,
-        group: UUID? = nil
+        group: UUID? = nil,
+        mergedInto: MergeTarget? = nil
     ) {
         self.id = id
         self.project = project
@@ -334,6 +339,7 @@ package struct DeleteRetiring: Codable, Hashable, Sendable {
         self.batch = batch
         self.delete = delete
         self.group = group
+        self.mergedInto = mergedInto
     }
 }
 
@@ -371,6 +377,12 @@ package struct DeleteEnded: Codable, Hashable, Sendable {
     /// What the Delete of a workspace of several repositories did, project by project, whose steps `outcome` holds
     /// as one; `nil` for any other workspace, and for one that stayed.
     package var group: GroupRemoval?
+    /// Where the merge went that the host removed the agent's child workspace for (``DeleteRetiring/mergedInto``);
+    /// `nil` for any other Delete.
+    package var mergedInto: MergeTarget?
+    /// What the host could not bring back of a removal of a merged child that stopped part way; `nil` when it brought
+    /// everything back, or for any other Delete.
+    package var notRestored: [RestoreFailure]?
 
     package init(
         project: URL,
@@ -382,8 +394,12 @@ package struct DeleteEnded: Codable, Hashable, Sendable {
         carried: CarriedAgentFiles? = nil,
         target: String? = nil,
         delete: UUID? = nil,
-        group: GroupRemoval? = nil
+        group: GroupRemoval? = nil,
+        mergedInto: MergeTarget? = nil,
+        notRestored: [RestoreFailure]? = nil
     ) {
+        self.mergedInto = mergedInto
+        self.notRestored = notRestored
         self.project = project
         self.workspace = workspace
         self.name = name

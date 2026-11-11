@@ -51,6 +51,8 @@ extension HostEngine {
         let ran = await merger.run(params, agents: mergeAgents) { stops.isStopped(params.id) }
         mergeStops.end(params.id)
         deletes.removing.remove(key)
+        // What went in may make the target's other children merged too.
+        if ran.mergedTip != nil { scheduleMergedChildren(of: request.project) }
         guard let after = ran.deleteAfter else { return ran.done }
         var done = ran.done
         var delete = request.delete
