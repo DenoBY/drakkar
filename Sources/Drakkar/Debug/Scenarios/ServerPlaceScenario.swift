@@ -108,8 +108,10 @@ enum ServerPlaceScenario {
     {
         let rows = UIProbe.subtree(window.contentView ?? NSView()).compactMap { $0 as? WorkspaceRowView }
         let row = rows.first { row in
-            let texts = UIProbe.subtree(row).compactMap { ($0 as? NSTextField)?.stringValue }
-            return UIProbe.isOnScreen(row) && texts.contains("main") && texts.contains(machine)
+            let views = UIProbe.subtree(row)
+            let texts = views.compactMap { ($0 as? NSTextField)?.stringValue }
+            let labels = views.compactMap { $0 as? MachineLabelView }.filter { !$0.isHidden }.map(\.name)
+            return UIProbe.isOnScreen(row) && texts.contains("main") && labels.contains(machine)
         }
         guard let row else {
             throw ScenarioCheckFailure(expected: "a row of main labelled \(machine)", actual: "none on screen")
