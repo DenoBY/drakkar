@@ -43,7 +43,7 @@ package struct StoreServices: Sendable {
     package var occupancy: any WorktreeOccupancy
     /// The flows on disk; `nil` runs the agents without flows.
     package var flowStore: (any FlowStore)?
-    /// Builds the flows into plugins and the projects' plugin folders; `nil` passes no `--plugin-dir`.
+    /// Where this Mac's host builds the flows' plugins and the projects' plugin folders; `nil` passes no `--plugin-dir`.
     package var flowPlugins: (any FlowPlugins)?
     /// Imports plugins, agents and skills into flows and exports flows; `nil` offers neither.
     package var flowImports: (any FlowPluginImports)?

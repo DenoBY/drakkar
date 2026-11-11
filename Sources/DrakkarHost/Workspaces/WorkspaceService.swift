@@ -461,6 +461,8 @@ struct WorkspaceService: CallService {
             } else {
                 scopes.laidOut(folder: project, as: layout)
             }
+            // Its agents load the plugins of its flow with or without a client.
+            await (try? deletes.engine())?.linkFlowPlugins(ofProject: project)
             return .value(layout)
         case .nextFreeName(let project, let layout, let excluding):
             return .value(

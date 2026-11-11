@@ -183,6 +183,14 @@ package struct FlowSkillFile: Sendable, Hashable, Codable {
         self.digest = digest
         self.executable = executable
     }
+
+    /// Whether `path` stays inside the skill's folder and is not hidden.
+    package static func isSafe(_ path: String) -> Bool {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        return !path.hasPrefix("/") && !parts.isEmpty
+            && parts.allSatisfy { !$0.isEmpty && !$0.hasPrefix(".") }
+            && path != FlowFile.skillFileName
+    }
 }
 
 /// A subagent the main agent hands work to; its name is the line's id.

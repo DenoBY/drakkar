@@ -32,7 +32,13 @@ struct FollowedFlowsHost {
 extension FlowsStore {
     /// The flows as the hosts keep them.
     var copy: FlowsCopy {
-        FlowsCopy(flows: flows, awaiting: awaitingApproval, defaultFlow: app?.settings.defaultFlow)
+        FlowsCopy(
+            flows: flows,
+            awaiting: awaitingApproval,
+            defaultFlow: app?.settings.defaultFlow,
+            // This Mac's imported plugins: a host links only those it has itself.
+            plugins: Dictionary(flows.map { ($0.slug, pluginLinks(of: $0)) }) { first, _ in first }
+        )
     }
 
     /// Follows this Mac's host and every server of the machine list, as long as it is listed.

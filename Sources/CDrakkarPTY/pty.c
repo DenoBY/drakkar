@@ -153,3 +153,15 @@ int drakkar_birth_time(const char *path, long long *seconds, unsigned int *nanos
   *nanoseconds = info.stx_btime.tv_nsec;
   return 0;
 }
+
+int drakkar_rename_exchange(const char *first, const char *second) {
+#ifdef SYS_renameat2
+  // RENAME_EXCHANGE of <linux/fs.h>, which neither libc's headers bring in.
+  if (syscall(SYS_renameat2, AT_FDCWD, first, AT_FDCWD, second, 1 << 1) != 0) return errno;
+  return 0;
+#else
+  (void)first;
+  (void)second;
+  return ENOSYS;
+#endif
+}

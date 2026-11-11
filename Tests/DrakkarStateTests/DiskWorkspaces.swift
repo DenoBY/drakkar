@@ -88,10 +88,10 @@ final class DiskWorkspaces {
     let occupancy = OccupancySpy()
     private nonisolated(unsafe) var processes: [Int32] = []
 
-    /// Flows in memory and the plugins made of them.
+    /// Flows in memory and the plugins this Mac's host makes of them in `<base>/support`.
     struct Flows {
         let store: any FlowStore
-        let plugins: any FlowPlugins
+        let plugins: TestFlowPlugins
     }
 
     /// The app's flows; `nil` when the harness runs without them.
@@ -112,8 +112,6 @@ final class DiskWorkspaces {
     ///   - portProbe: Tells which ports are in use; the real sockets by default.
     ///   - portAllocator: The range and size of the workspaces' blocks of ports.
     ///   - flows: The app's flows, kept in memory; `nil` runs without.
-    ///   - flowPlugins: Makes the plugins of `flows` from the support folder `<base>/support`; plugin
-    ///     folders kept in memory by default.
     ///   - flowsOnDisk: Keeps the flows as files in `<base>/support/flows`, starting with the empty
     ///     `Default`, instead of `flows` in memory.
     ///   - hasInbox: Gives the app an Inbox over `<base>/support`.
@@ -136,7 +134,6 @@ final class DiskWorkspaces {
         portProbe: any PortProbe = SocketPortProbe(),
         portAllocator: PortBlockAllocator = .standard,
         flows: [Flow]? = nil,
-        flowPlugins: (AppSupportFolder) -> any FlowPlugins = { _ in FakeFlowPlugins() },
         flowsOnDisk: Bool = false,
         hasInbox: Bool = false,
         gitThroughHost: Bool = false,
@@ -160,10 +157,10 @@ final class DiskWorkspaces {
         if flowsOnDisk {
             self.flows = Flows(
                 store: FileFlowStore(folder: support, watcher: FakeWatcher()),
-                plugins: flowPlugins(support)
+                plugins: TestFlowPlugins(in: support.url)
             )
         } else {
-            self.flows = flows.map { Flows(store: FakeFlowStore($0), plugins: flowPlugins(support)) }
+            self.flows = flows.map { Flows(store: FakeFlowStore($0), plugins: TestFlowPlugins(in: support.url)) }
         }
         client = CLIGitClient(runner: runner)
         claudeHome = ClaudeHome(root: base.appending(path: "claude", directoryHint: .isDirectory))
@@ -196,7 +193,8 @@ final class DiskWorkspaces {
                 liveSessions: registry,
                 watchesFolders: hostWatchesFolders,
                 deleteParts: Self.deleteParts(removals, occupancy, leftBehind),
-                flowCommands: self.serviceRunner
+                flowCommands: self.serviceRunner,
+                flowPlugins: self.flows?.plugins
             )
             : .inProcess(
                 hooks: played,
@@ -204,7 +202,8 @@ final class DiskWorkspaces {
                 liveSessions: registry,
                 watchesFolders: hostWatchesFolders,
                 deleteParts: Self.deleteParts(removals, occupancy, leftBehind),
-                flowCommands: self.serviceRunner
+                flowCommands: self.serviceRunner,
+                flowPlugins: self.flows?.plugins
             )
         let thisMac =
             transport.map { wrap in
@@ -380,14 +379,16 @@ final class DiskWorkspaces {
                 turnTimings: turns,
                 liveSessions: registry,
                 deleteParts: Self.deleteParts(removals, occupancy, leftBehind),
-                flowCommands: self.serviceRunner
+                flowCommands: self.serviceRunner,
+                flowPlugins: self.flows?.plugins
             )
             : .inProcess(
                 hooks: played,
                 turnTimings: turns,
                 liveSessions: registry,
                 deleteParts: Self.deleteParts(removals, occupancy, leftBehind),
-                flowCommands: self.serviceRunner
+                flowCommands: self.serviceRunner,
+                flowPlugins: self.flows?.plugins
             )
         app = AppStore(
             services: Self.services(

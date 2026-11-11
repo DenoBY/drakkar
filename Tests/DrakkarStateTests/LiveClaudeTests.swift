@@ -215,8 +215,6 @@ struct LiveClaudeTests {
             serviceRunner: serviceRunner,
             fileWatcher: fileWatcher,
             flows: flows,
-            // The real plugins: claude reads them.
-            flowPlugins: { FlowPluginWriter(folder: $0) },
             flowsOnDisk: flowsOnDisk,
             hooks: hooks.relay
         )
@@ -781,7 +779,7 @@ struct LiveClaudeTests {
             ]
         )
         let fixture = try await fixture(flows: [flow])
-        let plugins = try #require(fixture.disk.flows?.plugins as? FlowPluginWriter)
+        let plugins = try #require(fixture.disk.flows?.plugins)
         let folder = try #require(
             await fixture.disk.app.flows.preparePluginFolder(forProject: fixture.project.project.root)
         )
@@ -828,7 +826,7 @@ struct LiveClaudeTests {
             sets: [FlowSet(id: "on", name: "On"), FlowSet(id: "off", name: "Off", enabled: false)]
         )
         let fixture = try await fixture(flows: [flow])
-        let plugins = try #require(fixture.disk.flows?.plugins as? FlowPluginWriter)
+        let plugins = try #require(fixture.disk.flows?.plugins)
         let folder = try #require(
             await fixture.disk.app.flows.preparePluginFolder(forProject: fixture.project.project.root)
         )
@@ -1273,7 +1271,6 @@ struct LiveClaudeTests {
             repositories: ["ivroshe/api", "ivroshe/web", "ivroshe/docs"],
             hookServer: hooks,
             serviceRunner: runner,
-            flowPlugins: { FlowPluginWriter(folder: $0) },
             hooks: hooks.relay
         )
         await disk.app.start(launchDirectory: nil)

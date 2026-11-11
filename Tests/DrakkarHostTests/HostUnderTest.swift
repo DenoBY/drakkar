@@ -74,7 +74,14 @@ enum HostKind: Hashable, Sendable, CustomStringConvertible {
         case .inProcess:
             let claude = try LocalDisk().makeFolder(named: "drakkar-host-claude")
             defer { try? FileManager.default.removeItem(at: claude) }
-            try await body(InProcessHost(claude: ClaudeFolders(root: claude)), claude)
+            // Its flows' plugins in a folder of its own, as a server's in its `support/`.
+            let support = try LocalDisk().makeFolder(named: "drakkar-host-support")
+            defer { try? FileManager.default.removeItem(at: support) }
+            let host = InProcessHost(
+                claude: ClaudeFolders(root: claude),
+                flowPlugins: ClaudeFlowPlugin.root(in: support)
+            )
+            try await body(host, claude)
         case .linuxStdio(let name):
             // A Delete waits for the test's answer as long as the test's reads of a machine under load may take.
             let home = FreshHome(on: try LinuxMachines.require(name))
@@ -142,6 +149,8 @@ struct FreshLinuxHost: HostUnderTest {
 /// The engine on this system's platform, reached in memory.
 struct InProcessHost: HostUnderTest {
     let engine: HostEngine
+    /// The root of the flow plugins the engine builds, `nil` for none.
+    let flowPlugins: URL?
 
     init(
         platform: any HostPlatform = Self.systemPlatform,
@@ -150,8 +159,10 @@ struct InProcessHost: HostUnderTest {
         agents: AgentRegistry = AgentRegistry([]),
         connections: ConnectionStore? = nil,
         turnTimings: AgentTurnTimings = AgentTurnTimings(),
-        liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil
+        liveSessions: (@Sendable () -> AsyncStream<[AgentPresence]>)? = nil,
+        flowPlugins: URL? = nil
     ) {
+        self.flowPlugins = flowPlugins
         engine = HostEngine(
             identity: HostEngine.Identity(hostId: HostID(rawValue: UUID().uuidString), build: "test-build"),
             platform: platform,
@@ -160,6 +171,7 @@ struct InProcessHost: HostUnderTest {
             agents: agents,
             languageServers: .plain(environment: TestProcesses.environment),
             connections: connections,
+            flowPlugins: flowPlugins.map { FlowPluginSetup(root: $0) },
             turnTimings: turnTimings,
             liveSessions: liveSessions
         )
@@ -217,6 +229,11 @@ final class RecordingPlatform: HostPlatform {
     #if canImport(DrakkarHostLinux)
         /// The server probe of a Linux host, which reads this machine's `/proc`.
         var serverProbe: (any ServerProbe)? { LinuxServerProbe() }
+
+        /// Swaps as a Linux host does.
+        func exchange(_ first: String, _ second: String) -> Int32? {
+            LinuxPlatform.exchange(first, second)
+        }
     #endif
 
     /// The errors logged so far.

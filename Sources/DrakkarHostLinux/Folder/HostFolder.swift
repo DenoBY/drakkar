@@ -114,6 +114,17 @@ package struct HostFolder: Sendable {
         return folder
     }
 
+    /// This machine's `support/`, the files its agents start with; created here.
+    ///
+    /// They name its hook port, so each machine of a shared home has its own.
+    ///
+    /// - Throws: `HostFolderError.unwritable` when it cannot be created or is not the user's own.
+    package func machineSupportFolder() throws(HostFolderError) -> String {
+        let support = try machineFolder() + "/support"
+        try Self.makeDirectory(support)
+        return support
+    }
+
     /// This machine's `state/`, for what changes with its daemon, such as the hook endpoint; created here.
     ///
     /// - Throws: `HostFolderError.unwritable` when it cannot be created or is not the user's own.

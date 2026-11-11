@@ -87,6 +87,86 @@ extension HostSuites.HostConformanceTests {
     }
 
     @Test(arguments: HostKind.allCases)
+    func pluginWithNoClientIsBuiltFromTheLastFlowsSent(kind: HostKind) async throws {
+        try await kind.withFreshHost { host, _ in
+            // This Mac's host learns its hooks' address from the app; a server's daemon gives its own.
+            if let local = host as? InProcessHost { await local.engine.useFlowHookURL("http://127.0.0.1:4711/hook") }
+            let skill = { (name: String) in
+                FlowLine(
+                    id: name,
+                    title: name,
+                    kind: .skill(FlowSkill(name: name, when: "Always", body: "Do \(name)."))
+                )
+            }
+            let client = client(of: host)
+            try await client.connect(over: try await host.connect())
+            let fixture = try await repository(with: HostGitClient(client: client), on: host)
+            let project = fixture.repository
+            _ = try await HostWorkspaceMaker(client: client).layout(
+                for: project,
+                root: fixture.root.appending(path: "workspaces", directoryHint: .isDirectory),
+                legacyFolder: ".worktrees",
+                isRepository: true
+            )
+            let flows = HostFlows(client: client)
+            try await flows.sync(Self.copy([skill("first")]))
+            try await flows.sync(Self.copy([skill("second"), Self.guardLine("second")]))
+            await client.disconnect()
+
+            // With no client, the folder of the project laid out points at the plugin of the last copy.
+            let folder = try await pluginFolder(of: project, on: host)
+            let skillFile = folder.appending(path: "drakkar/skills/second/SKILL.md")
+            #expect(await eventually { (try? await host.disk.read(skillFile)) != nil })
+            #expect(String(bytes: try await host.disk.read(skillFile), encoding: .utf8)?.contains("Do second.") == true)
+            #expect((try? await host.disk.read(folder.appending(path: "drakkar/skills/first/SKILL.md"))) == nil)
+            // Its checks post to this machine's hooks.
+            let hooks =
+                String(
+                    bytes: try await host.disk.read(folder.appending(path: "drakkar/hooks/hooks.json")),
+                    encoding: .utf8
+                ) ?? ""
+            #expect(hooks.contains("127.0.0.1:\(try await hookPort(of: host))/flow?line=guard&"), "\(hooks)")
+
+            // An agent's start takes that folder for `--plugin-dir`.
+            let later = self.client(of: host)
+            try await later.connect(over: try await host.connect())
+            let path = project.path(percentEncoded: false)
+            #expect(
+                try await HostFlows(client: later).plugins(roots: [path]) == [path: folder.path(percentEncoded: false)]
+            )
+            await later.disconnect()
+        }
+    }
+
+    /// The plugin folder the host's agents in `project` load: in this Mac's data folder, or this server's `support/`.
+    private func pluginFolder(of project: URL, on host: any HostUnderTest) async throws -> URL {
+        let key = ClaudeFlowPlugin.projectKey(
+            for: URL(filePath: PathKey.normalized(project), directoryHint: .isDirectory)
+        )
+        switch host {
+        case let local as InProcessHost:
+            let root = try #require(local.flowPlugins)
+            return root.appending(path: "projects/\(key)", directoryHint: .isDirectory)
+        case let linux as FreshLinuxHost:
+            let support = try await linux.home.run("printf '%s' \(linux.home.machineFolder)/support").output
+            return ClaudeFlowPlugin.root(in: URL(filePath: support, directoryHint: .isDirectory))
+                .appending(path: "projects/\(key)", directoryHint: .isDirectory)
+        default:
+            throw FixtureError(description: "No plugins on \(host)")
+        }
+    }
+
+    /// The port of the hooks of the host's agents.
+    private func hookPort(of host: any HostUnderTest) async throws -> Int {
+        guard let linux = host as? FreshLinuxHost else { return 4711 }
+        let home = linux.home
+        return try JSONDecoder().decode(
+            HostSuites.HostDaemonTests.Endpoint.self,
+            from: Data(try await home.run("cat \(home.hooksFile)").output.utf8)
+        ).port
+    }
+
+    @Test(arguments: HostKind.allCases)
     func agentsChangeOfTheFlowsWaitsForTheMac(kind: HostKind) async throws {
         try await kind.withFreshHost { host, _ in
             let line = Self.guardLine("proposed")

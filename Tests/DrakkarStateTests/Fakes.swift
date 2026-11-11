@@ -1099,7 +1099,7 @@ struct Harness {
     ///   - root: A real folder to open instead of a made-up one.
     ///   - client: Git to use instead of the fake, such as the real one on `root`.
     ///   - flowStore: The flows; none by default.
-    ///   - flowPlugins: Builds the flow plugins; none by default, so claude gets no `--plugin-dir`.
+    ///   - flowPlugins: The flow plugins this Mac's host builds; none by default, so claude gets no `--plugin-dir`.
     ///   - flowCommands: Runs the commands of flow checks on this Mac's host.
     ///   - hostPreferences: Keeps the projects' preferences on this Mac's host, as the app does, in place of
     ///     ``preferences``: the host then reads them, such as the flow each project follows.
@@ -1121,7 +1121,7 @@ struct Harness {
         root: URL? = nil,
         client: (any GitClient)? = nil,
         flowStore: (any FlowStore)? = nil,
-        flowPlugins: (any FlowPlugins)? = nil,
+        flowPlugins: TestFlowPlugins? = nil,
         flowCommands: any ProcessRunner = SystemProcessRunner(environment: TestEnvironment.inherited),
         hostPreferences: Bool = false,
         fileWatcher: any FileWatcher = FakeWatcher(),
@@ -1160,7 +1160,8 @@ struct Harness {
             liveSessions: { registry.updates() },
             // The host's lists are the fake repository's too, with the markers its creations wrote.
             listInventory: MarkedInventory(inventory),
-            flowCommands: flowCommands
+            flowCommands: flowCommands,
+            flowPlugins: flowPlugins
         )
         thisMac =
             transport.map { wrap in

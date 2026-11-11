@@ -384,6 +384,7 @@ extension HostEngine {
     /// `listInventory` of its own, whose repositories its git cannot read.
     package func layOut(_ project: URL, as layout: WorktreeLayout) async {
         await lists.laidOut(project, as: layout)
+        linkFlowPlugins(ofProject: project)
     }
 
     /// Follows the lists of `projects` and lets go of those no agent is placed in any more: a followed list is read
