@@ -30,6 +30,17 @@ package struct MachineCache: Codable, Sendable, Hashable {
         self.inbox = inbox
     }
 
+    /// This cache as read, with what `newer` holds over it: its places by their roots, the place in the notices and the
+    /// Inbox when it has them.
+    package func overlaid(with newer: MachineCache) -> MachineCache {
+        var merged = self
+        let roots = Set(newer.places.map(\.root))
+        merged.places = newer.places + places.filter { !roots.contains($0.root) }
+        merged.notices = newer.notices ?? notices
+        merged.inbox = newer.inbox ?? inbox
+        return merged
+    }
+
     private enum CodingKeys: String, CodingKey {
         case version, places, notices, inbox
     }
@@ -167,7 +178,10 @@ package actor FileMachineCache: MachineCacheStoring {
         do {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]
-            let data = try encoder.encode(cache)
+            // Written in this Drakkar's layout, whichever one it was read in.
+            var current = cache
+            current.version = MachineCache.currentVersion
+            let data = try encoder.encode(current)
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(),
                 withIntermediateDirectories: true

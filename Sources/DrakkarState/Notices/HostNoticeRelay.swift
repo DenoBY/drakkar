@@ -38,6 +38,8 @@ package final class HostNoticeRelay {
     /// Agents' notices waiting for their panes, by pane.
     private var held: [String: Held] = [:]
     private var isStopped = false
+    /// True once the servers' caches were read: a server's feed starts from the place its cache keeps.
+    private var serversReady = false
 
     /// The most host notices whose window notice is remembered: the history keeps fewer.
     static let shownLimit = 512
@@ -69,6 +71,12 @@ package final class HostNoticeRelay {
         held = [:]
     }
 
+    /// The servers' caches were read: their feeds may start.
+    func serversLoaded() {
+        serversReady = true
+        sync()
+    }
+
     /// Lists every machine's notices now, and waits until the window took what changed.
     package func caughtUp() async {
         for feed in Array(feeds.values) { await feed.listed() }
@@ -78,7 +86,7 @@ package final class HostNoticeRelay {
     func sync() {
         guard let app, !isStopped else { return }
         var wanted: [HostID: HostClient] = [app.services.thisMacId: app.machines.thisMac.client]
-        for server in app.machines.servers {
+        for server in app.machines.servers where serversReady {
             guard let id = server.hostId.map(HostID.init(rawValue:)), let link = app.machines.link(of: server.name)
             else { continue }
             wanted[id] = link.client

@@ -21,18 +21,20 @@ extension AppStore {
             self?.syncInboxMachines()
         }
         machines.onSyncConnectionsChange = { [weak self] name in self?.connectionsSync?.consentChanged(name) }
-        guard let cache = services.machineCache else { return }
+        let cache = services.machineCache
         tasks.append(
             Task { [weak self] in
                 guard let self else { return }
                 await machines.serversLoaded()
                 let servers = machines.servers.compactMap { $0.hostId.map(HostID.init(rawValue:)) }
                 for id in servers {
-                    guard let kept = await cache.load(id), machines.caches[id] == nil else { continue }
-                    machines.caches[id] = kept
+                    guard let kept = await cache?.load(id) else { continue }
+                    // Re-check after await: what was kept meanwhile is newer than the file.
+                    machines.caches[id] = machines.caches[id].map { kept.overlaid(with: $0) } ?? kept
                 }
                 syncAllPlaces()
-                hostNotices.sync()
+                // The servers' notices are read from the place their caches keep.
+                hostNotices.serversLoaded()
                 syncInboxMachines()
             }
         )

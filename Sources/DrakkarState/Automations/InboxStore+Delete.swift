@@ -131,17 +131,23 @@ extension InboxStore {
     /// - Throws: `InboxActionError.refused` when the Trash no longer holds the file.
     package func undoDelete(_ deletion: InboxDeletion) async throws(InboxActionError) {
         let id = deletion.item
-        let host = trashedMachines[id] ?? nil
-        let target = host.map { serverInboxes[$0]?.client.map(HostInbox.init(client:)) } ?? hostInbox
-        guard let hostInbox = target else { throw .refused(reason: "The Inbox is not here.") }
         let gone = InboxActionError.refused(reason: "The Trash no longer holds “\(deletion.title)”.")
         await writesEnded()
+        // Read after await: a server's client may have changed meanwhile, as it connected again.
+        let host = trashedMachines[id] ?? nil
+        let target = host.map { serverInboxes[$0]?.client.map(HostInbox.init(client:)) } ?? hostInbox
+        guard let hostInbox = target else {
+            let machine = host == nil ? "The Inbox is not here." : "The item's machine does not answer; try again."
+            throw .refused(reason: machine)
+        }
         guard case .some(let trashed?) = trashedItems[id] else { throw gone }
         trashedItems[id] = nil
         expectBack(id)
         do throws(AutomationStoreError) {
             try await hostInbox.restore(id, from: trashed)
         } catch {
+            // Still in the Trash of its machine, as far as this Mac knows: Undo may try again.
+            if host != nil { trashedItems[id] = .some(trashed) }
             throw gone
         }
         guard let restored = await hostInbox.item(id) else { throw gone }

@@ -93,6 +93,7 @@ enum Scenarios {
         ("server-offline", ServerOfflineScenario.scenario),
         ("server-connections-sync", ServerConnectionsSyncScenario.scenario),
         ("server-backlog-sync", ServerBacklogSyncScenario.scenario),
+        ("server-inbox", ServerInboxScenario.scenario),
     ])
 
     /// Code every scenario goes through: a change here runs them all on `--changed`.
