@@ -98,7 +98,11 @@ extension ServerMachines {
     func continueSetup(_ name: String, resumed: SetupResume? = nil) {
         guard connecting == nil, setup == nil, let session = sessions[name], let remote = remotes[name],
             let saved = store.server(named: name)
-        else { return }
+        else {
+            Self.log.notice("Setup of \(name, privacy: .private) did not open: another card is up or no link")
+            return
+        }
+        Self.log.notice("Setup of \(name, privacy: .private): signing in to continue it")
         let target = ConnectTarget(
             name: saved.name,
             address: saved.address,
@@ -114,6 +118,7 @@ extension ServerMachines {
                 await remote.reconnectNow()
                 return
             }
+            Self.log.notice("Setup of \(name, privacy: .private): signed in and looked at, opening")
             let server = ConnectedServer(target: target, session: session, check: check, keyFile: saved.keyFile)
             await openSetup(server, remote: remote, resumed: resumed)
         }
@@ -151,6 +156,7 @@ extension ServerMachines {
         )
         // Re-check after await: a card may have opened, or the server gone.
         guard setup == nil, connecting == nil, remotes[name] === remote else {
+            Self.log.notice("Setup of \(name, privacy: .private) did not open: another card is up or the server went")
             // A server added without its setup still gets its host: the link installs it when it finds none.
             if remotes[name] === remote { Task { await remote.start() } }
             return

@@ -349,8 +349,23 @@ enum ServerPlaceScenario {
         } expect: {
             _ = try s.ui.menuItem("Close other tabs", in: window)
         }
+        // The server's shell is a program its surface runs on this Mac: Close asks about it as about a running one.
+        let question = "Close 1 tab with a running program?"
+        var asked = false
         try await s.step("Click Close other tabs", within: .seconds(30)) {
             try s.user.press(try s.ui.menuItem("Close other tabs", in: window))
+        } expect: {
+            let place = try s.found(project.placeStores.first, "the place")
+            asked = (try? s.ui.requireDialog(question, in: window)) != nil
+            try s.check(asked || place.openTabs.isEmpty, "the server's tab closed or asked about", got: "neither")
+        }
+        if asked {
+            try await s.step("Click Close", within: .seconds(30)) {
+                let dialog = try s.ui.requireDialog(question, in: window)
+                try s.user.press(try s.ui.button("Close", in: window, inside: dialog))
+            } expect: {}
+        }
+        try await s.step("Look at the tab strip", within: .seconds(30)) {
         } expect: {
             let place = try s.found(project.placeStores.first, "the place")
             try s.check(place.openTabs.isEmpty, "the server's tab closed", got: "\(place.openTabs.count) open")
