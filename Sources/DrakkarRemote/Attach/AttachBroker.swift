@@ -47,7 +47,8 @@ package actor AttachBroker {
     private var attached: Set<String> = []
     /// Those who wait for a pane to attach, each with its own id.
     private var attachWaiters: [String: [UUID: CheckedContinuation<Bool, Never>]] = [:]
-    /// The panes whose session was gone when the machine answered again, with when the connection dropped.
+    /// The panes whose session was gone when the machine answered again with a host started anew, with when the
+    /// connection dropped.
     private var endedWithMachine: [String: Date] = [:]
     private var listener: DispatchSourceRead?
     private static let log = Logger(subsystem: "dev.drakkar", category: "terminal")
@@ -152,7 +153,7 @@ package actor AttachBroker {
     }
 
     /// When the connection to the machine of `pane` dropped, for a pane whose session was gone once the machine
-    /// answered again, as after the machine restarted; `nil` for any other pane.
+    /// answered again with a host started anew, as after the machine restarted; `nil` for any other pane.
     package func endedWithMachine(_ pane: String) -> Date? {
         endedWithMachine[pane]
     }
@@ -234,14 +235,18 @@ package actor AttachBroker {
     /// A helper that leaves detaches the session's stream: the host would go on sending to nobody, and its terminal
     /// would leave the program's queries unanswered.
     private func relay(_ pane: String, to helper: FrameConnection, on stream: UInt32, input: HostInput) async {
-        // When the connection under the last attachment dropped; `nil` until one did.
-        var dropped: Date?
+        // When the connection under the last attachment dropped, and the run of the host it was attached to; `nil`
+        // until one did.
+        var dropped: (date: Date, run: UUID)?
+        // The run of the host the pane attaches to now.
+        var run: UUID?
         while !Task.isCancelled, let registered = panes[pane] {
             let client = registered.pane.client
-            guard case .connected = await client.state else {
+            guard case .connected(let host, _) = await client.state else {
                 try? await Task.sleep(for: Self.reconnectLook)
                 continue
             }
+            run = host.runId
             let params = TerminalAttachParams(
                 sessionId: registered.pane.session,
                 resume: registered.position,
@@ -261,7 +266,9 @@ package actor AttachBroker {
             case .failure(let error):
                 // The session ended while the machine was away, or the host refuses it: the pane's stream ends.
                 if error != .notFound { Self.log.error("A pane's attach failed: \(String(describing: error))") }
-                if error == .notFound, let dropped { endedWithMachine[pane] = dropped }
+                // Gone with a host that started anew since the drop: the machine, or its host, restarted. An agent
+                // that ended by itself meanwhile leaves the same run.
+                if error == .notFound, let dropped, run != dropped.run { endedWithMachine[pane] = dropped.date }
                 try? helper.send(DataChunk(stream: stream, offset: 0, flags: .end, bytes: []))
                 return
             }
@@ -282,7 +289,7 @@ package actor AttachBroker {
                 Task { _ = try? await client.call(.terminalDetach, detach) }
                 return
             }
-            dropped = Date()
+            if let run { dropped = (Date(), run) }
         }
     }
 

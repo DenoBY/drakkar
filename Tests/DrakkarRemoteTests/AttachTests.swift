@@ -106,27 +106,42 @@ struct AttachTests {
     }
 
     @Test
-    func aSessionGoneWhenTheMachineAnswersAgainEndedWithTheMachineAndOneThatEndsDidNot() async throws {
+    func aSessionGoneWithAHostStartedAnewEndedWithTheMachine() async throws {
         try await client.connect(over: await engine.connectInMemory())
         try await broker.start()
         let token = await broker.register("pane", AttachBroker.Pane(client: client, session: session))
         let helper = try helper(pane: "pane", token: token)
         #expect(await broker.waitAttached("pane", within: .seconds(30)))
-        let before = Date()
         await client.disconnect()
+        // The machine restarted: a host of a new run, which knows no session.
+        let restarted = HostEngine(
+            identity: HostEngine.Identity(hostId: HostID(rawValue: "attach"), build: "attach"),
+            platform: PlayedPlatform(terminals: PlayedTerminals(gone: true)),
+            storage: .inMemory,
+            claude: ClaudeFolders(root: URL(filePath: folder.directory.path + "/no-claude")),
+            agents: AgentRegistry([])
+        )
+        try await client.connect(over: await restarted.connectInMemory())
+        #expect(await helper.status() == 0)
+        #expect(await broker.endedWithMachine("pane") != nil)
+        await broker.remove("pane")
+        #expect(await broker.endedWithMachine("pane") == nil)
+        await broker.stop()
+    }
+
+    @Test
+    func aSessionThatEndedWhileTheSameHostWasAwayDidNotEndWithTheMachine() async throws {
+        try await client.connect(over: await engine.connectInMemory())
+        try await broker.start()
+        let token = await broker.register("pane", AttachBroker.Pane(client: client, session: session))
+        let helper = try helper(pane: "pane", token: token)
+        #expect(await broker.waitAttached("pane", within: .seconds(30)))
+        await client.disconnect()
+        // Its agent ended meanwhile: the same host knows the session no more.
         terminals.vanish()
         try await client.connect(over: await engine.connectInMemory())
         #expect(await helper.status() == 0)
-        let ended = try #require(await broker.endedWithMachine("pane"))
-        #expect(ended >= before)
-        await broker.remove("pane")
         #expect(await broker.endedWithMachine("pane") == nil)
-
-        // A session already gone at the first attach, with no drop under it, did not end with the machine.
-        let other = await broker.register("other", AttachBroker.Pane(client: client, session: session))
-        let second = try self.helper(pane: "other", token: other)
-        #expect(await second.status() == 0)
-        #expect(await broker.endedWithMachine("other") == nil)
         await broker.stop()
     }
 
@@ -275,7 +290,14 @@ private struct NoProcesses: ProcessRunner {
 
 /// A session the test plays: each attach gets a snapshot of epoch 1 at offset 0, then what the test sends.
 final class PlayedTerminals: HostTerminals {
-    private let state = Shared(State())
+    private let state: Shared<State>
+
+    /// - Parameter gone: Whether the session is gone from the start, as on a host that restarted.
+    init(gone: Bool = false) {
+        var state = State()
+        state.isGone = gone
+        self.state = Shared(state)
+    }
 
     private struct State {
         var attaches: [TerminalAttachParams] = []

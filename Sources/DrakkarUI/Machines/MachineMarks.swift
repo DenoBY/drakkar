@@ -154,8 +154,11 @@ package final class MachineMarks {
     package var places: [MarkedThing: String] = [:]
     /// How the pane of each workspace reaches its agent, by the workspace's path; a plain link has no entry.
     package var links: [String: PaneLink] = [:]
-    /// The machines whose things are still on their way, by the list that shows them: `Loading sessions from dev-1…`.
+    /// The machines whose things are still on their way, by the list that shows them: `Loading dev-1's items…`.
     package var loading: [MachineFilterKey: Set<String>] = [:]
+    /// The servers' places whose sessions are still on their way, by their ``MarkedThing/branch(_:)``: each project
+    /// lists its own.
+    package var loadingSessions: Set<MarkedThing> = []
     /// Workspaces moving to another machine, by path.
     package var moves: [String: MoveMark] = [:]
     /// The machine each list is filtered by, by name; a list without one shows every machine.
@@ -187,6 +190,16 @@ package final class MachineMarks {
     package func offline(place root: String) -> OfflineMachine? {
         guard let machine = machine(of: .branch(root)), case .offline(let since) = machine.health else { return nil }
         return OfflineMachine(name: machine.name, since: since)
+    }
+
+    /// The servers of the places at `roots` whose sessions are still on their way, by name: `Loading sessions from
+    /// dev-1…`.
+    package func sessionsLoading(atPlaces roots: [String]) -> Set<String> {
+        Set(
+            roots.compactMap { root in
+                loadingSessions.contains(.branch(root)) ? machine(of: .branch(root))?.name : nil
+            }
+        )
     }
 
     /// The link of the workspace at `path`, `nil` when it is plain.

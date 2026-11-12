@@ -89,7 +89,9 @@ final class SessionListScreen: Panel {
             )
         }
         list.show(groups, selectedID: selected?.id, renamingID: store.renamingID, query: store.filter.query)
-        let loadingNames = (machines?.loading[.sessions] ?? []).filter { picked == nil || picked == $0 }.sorted()
+        let roots = store.project.placeGroup.map(\.project.root.path)
+        let loadingNames = (machines?.sessionsLoading(atPlaces: roots) ?? []).filter { picked == nil || picked == $0 }
+            .sorted()
         let loading = picked.map { loadingNames.contains($0) } ?? false
         let isEmpty = store.isLoaded && rows.isEmpty
         let line = isEmpty ? nil : loadingNames.first.map { "Loading sessions from \($0)…" }

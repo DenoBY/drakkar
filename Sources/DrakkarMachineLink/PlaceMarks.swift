@@ -25,7 +25,10 @@ package final class PlaceMarks {
         } onChange: {
             Task { @MainActor [weak self] in self?.start() }
         }
-        if let marks = machines?.marks, marks.loading != loading { marks.loading = loading }
+        if let marks = machines?.marks {
+            if marks.loading != loading.lists { marks.loading = loading.lists }
+            if marks.loadingSessions != loading.sessions { marks.loadingSessions = loading.sessions }
+        }
         apply(wanted)
         machines?.projects = projects
         machines?.knownPlaces = places
@@ -78,21 +81,18 @@ package final class PlaceMarks {
         }
     }
 
-    /// The servers that answer while their sessions or Inbox items are still on their way, by the list that shows
-    /// them.
-    private func collectLoading() -> [MachineFilterKey: Set<String>] {
-        guard let app else { return [:] }
-        var sessions: Set<String> = []
+    /// What servers that answer still send: the places whose sessions are on their way, and the servers whose Inbox
+    /// items are, by the list that shows them.
+    private func collectLoading() -> (sessions: Set<MarkedThing>, lists: [MachineFilterKey: Set<String>]) {
+        guard let app else { return ([], [:]) }
+        var sessions: Set<MarkedThing> = []
         for store in app.placeStores where !store.sessionsListed {
             guard let name = app.machines.serverName(of: store.place.hostId), app.machines.reached[name] != nil
             else { continue }
-            sessions.insert(name)
+            sessions.insert(.branch(store.project.root.path))
         }
         let inbox = Set(app.inbox.loadingServers.compactMap(app.machines.serverName(of:)))
-        var loading: [MachineFilterKey: Set<String>] = [:]
-        if !sessions.isEmpty { loading[.sessions] = sessions }
-        if !inbox.isEmpty { loading[.inbox] = inbox }
-        return loading
+        return (sessions, inbox.isEmpty ? [:] : [.inbox: inbox])
     }
 
     /// `path` with `~` for `home`, as a server's folders are shown.

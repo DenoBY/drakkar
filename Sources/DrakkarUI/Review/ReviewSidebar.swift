@@ -171,7 +171,10 @@ package final class ReviewTargetChip: Surface {
     }
 
     func show(name: String, dot style: DotStyle, machine: MachineSummary? = nil) {
-        machineLabel.isHidden = machine == nil
+        if machineLabel.isHidden != (machine == nil) {
+            machineLabel.isHidden = machine == nil
+            needsLayout = true
+        }
         if let machine, machineLabel.name != machine.name || machineLabel.tone != machine.health.tone {
             machineLabel.name = machine.name
             machineLabel.tone = machine.health.tone

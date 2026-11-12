@@ -86,7 +86,7 @@ package nonisolated protocol ServerTerminals: Sendable {
     func waitAttached(pane: UUID, within limit: Duration) async -> Bool
 
     /// Returns when the connection to the machine of `pane` dropped, for a pane whose session was gone once the
-    /// machine answered again, as after the machine restarted; `nil` for any other pane.
+    /// machine answered again with a host started anew, as after the machine restarted; `nil` for any other pane.
     func endedWithMachine(pane: UUID) async -> Date?
 }
 

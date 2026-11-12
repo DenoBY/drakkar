@@ -88,16 +88,20 @@ final class RemoteScreensHarness {
     }
 
     /// Sessions of all machines: two of the sample sessions on dev-1, two on home-server, offline;
-    /// remote-sessions-filter lists home-server's, remote-sessions-loading dev-3's while they load.
+    /// remote-sessions-filter lists home-server's, remote-sessions-loading dev-1's while they load (none listed yet),
+    /// remote-sessions-loading-all every machine's while dev-1's load.
     func showSessions(of project: ProjectStore) {
-        for index in [1, 2] { marks.places[.session("\(index)")] = "dev-1" }
+        let isLoadingAlone = state == "remote-sessions-loading"
+        for index in [1, 2] where !isLoadingAlone { marks.places[.session("\(index)")] = "dev-1" }
         for index in [4, 5] { marks.places[.session("\(index)")] = "home-server" }
+        // The project's place is dev-1's in these states.
+        let place = MarkedThing.branch(project.project.root.path)
         switch state {
         case "remote-sessions-filter": marks.filters[.sessions] = "home-server"
         case "remote-sessions-loading":
-            marks.filters[.sessions] = "dev-3"
-            marks.loading = [.sessions: ["dev-3"]]
-        case "remote-sessions-loading-all": marks.loading = [.sessions: ["dev-1"]]
+            marks.filters[.sessions] = "dev-1"
+            marks.loadingSessions = [place]
+        case "remote-sessions-loading-all": marks.loadingSessions = [place]
         default: break
         }
         project.show(.sessions)

@@ -37,6 +37,16 @@ struct MachineMarksTests {
         #expect(marks.offline(place: "/nowhere") == nil)
     }
 
+    @Test func aProjectSaysLoadingOnlyForItsOwnPlacesWhoseSessionsAreOnTheirWay() {
+        let marks = marks()
+        marks.places[.branch("/srv/drakkar")] = "dev-1"
+        marks.places[.branch("/srv/sundial")] = "dev-1"
+        marks.loadingSessions = [.branch("/srv/sundial")]
+        // Another project's place on the same server loads: this one's listed already.
+        #expect(marks.sessionsLoading(atPlaces: ["/Users/me/drakkar", "/srv/drakkar"]).isEmpty)
+        #expect(marks.sessionsLoading(atPlaces: ["/Users/me/sundial", "/srv/sundial"]) == ["dev-1"])
+    }
+
     @Test func aLinkShowsOnlyForAServersWorkspace() {
         let marks = marks()
         marks.links["/w/ring"] = .reconnecting
