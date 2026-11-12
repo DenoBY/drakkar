@@ -55,12 +55,12 @@ struct AutomationService: CallService {
         case .export(let slug):
             return .streamed(AutomationExport(package: try await store.export(slug)))
         case .import(let package):
-            let imported = try await store.importPackage(package)
+            let imported = try await store.importPackage(package, log: parts.log)
             call.changed(.automations, key: "")
             if !package.runs.isEmpty { call.changed(.runs, key: "") }
             return .value(imported)
         case .delete(let slug, let exported?):
-            let deletion = try await store.deleteMoved(slug, exported: exported)
+            let deletion = try await store.deleteMoved(slug, exported: exported, log: parts.log)
             trashed.keep(deletion.trashed, as: "automations/\(slug)")
             call.changed(.automations, key: "")
             return .value(deletion)

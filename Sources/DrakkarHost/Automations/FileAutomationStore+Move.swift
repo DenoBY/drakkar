@@ -42,19 +42,18 @@ extension FileAutomationStore {
     /// Ends a move: moves the folder to the trash while it still holds what was exported, and takes its tick and
     /// Allow away first, so nothing of it starts here again and an Undo brings back a copy that waits for Allow.
     ///
+    /// - Parameters:
+    ///   - slug: The folder.
+    ///   - key: The key of the export.
+    ///   - log: Where a tick or Allow that could not be put back goes.
+    /// - Returns: Where the trash holds the folder.
     /// - Throws: `HostError.automationMove(.changed)` when it changed since, `.running` when a run started.
-    func deleteMoved(_ slug: String, exported key: String) throws(HostError) -> AutomationDeletion {
+    func deleteMoved(_ slug: String, exported key: String, log: any HostLog) throws(HostError) -> AutomationDeletion {
         let (row, automation) = try movable(slug)
         let id = automation.id
         try refuseWhileBusy(id)
         guard try package(of: row, automation: automation).key == key else { throw .automationMove(.changed) }
-        let ticks = places.ticks.read()
-        let allowed = places.approvals.read()[id]
-        let restore = { [places, now] in
-            try? places.approvals.update { $0[id] = allowed }
-            guard ticks.contains(id) else { return }
-            try? places.ticks.update { $0.set(true, for: id, at: ticks.moment(of: id) ?? now()) }
-        }
+        let restore = keep(id, log: log)
         do throws(AutomationStoreError) {
             try places.approvals.update { $0[id] = nil }
             try places.ticks.update { $0.set(false, for: id, at: now()) }
@@ -77,9 +76,14 @@ extension FileAutomationStore {
     ///
     /// Everything else is in place before the folder is: a scheduler that sees it sees it whole.
     ///
+    /// - Parameters:
+    ///   - package: What the other machine exported.
+    ///   - log: Where what a failure left, and a request the scheduler did not get, go.
+    /// - Returns: The folder it went to, the package's key and whether Allow came with it.
     /// - Throws: `HostError.automationMove(.exists)` when the name or the id is taken here, `.invalidPackage` for
-    ///   what is not a package of this build's format; `HostError.automation` when the disk fails.
-    func importPackage(_ package: AutomationPackage) throws(HostError) -> AutomationImport {
+    ///   what is not a package of this build's format; `HostError.automation` when the disk fails, after taking
+    ///   back what it wrote.
+    func importPackage(_ package: AutomationPackage, log: any HostLog) throws(HostError) -> AutomationImport {
         let automation = try AutomationPackageCheck.check(package)
         let slug = package.slug
         let taken = reader.folderNames().first { $0.lowercased() == slug.lowercased() }
@@ -98,7 +102,9 @@ extension FileAutomationStore {
         }
         let hash = (try? contents.hashParts()).map { SHA256Digest.hex(of: Data($0.approvalText.utf8)) }
         let allowed = package.allowed != nil && hash == package.allowed
-        try mapped { () throws(AutomationStoreError) in
+        let restore = keep(automation.id, log: log)
+        var runs: [URL] = []
+        do throws(AutomationStoreError) {
             if allowed {
                 try recordPermission(for: contents, in: slug)
             } else {
@@ -110,8 +116,12 @@ extension FileAutomationStore {
                 guard package.enabled else { return }
                 ticks.set(true, for: automation.id, at: package.enabledAt.map(Self.date) ?? now())
             }
-            try layRuns(package.runs, of: automation.id)
+            try layRuns(package.runs, of: automation.id, into: &runs)
             try moveIn(staging, as: slug)
+        } catch {
+            restore()
+            for run in runs { try? FileManager.default.removeItem(at: run) }
+            throw .automation(error)
         }
         if package.schedule.lastRun != nil || package.schedule.since != nil {
             // The scheduler's own file: it takes the times on its next look.
@@ -120,12 +130,37 @@ extension FileAutomationStore {
                 lastRun: package.schedule.lastRun.map(Self.date),
                 since: package.schedule.since.map(Self.date)
             )
-            _ = try? AutomationRequestFolder(places: places, log: SilentLog()).submit(action, now: now())
+            do throws(AutomationStoreError) {
+                try AutomationRequestFolder(places: places, log: log).submit(action, now: now())
+            } catch {
+                // The move stands: the schedule counts from the moment the scheduler first sees it.
+                log.error("A moved automation's schedule times were not passed on", detail: error.description)
+            }
         }
         return AutomationImport(slug: slug, key: package.key, allowed: allowed)
     }
 
     // MARK: - The parts
+
+    /// Remembers the Allow and the tick of `id` as they are now.
+    ///
+    /// - Returns: What puts them back; a failure goes to `log`, as the caller has an error of its own to tell.
+    private func keep(_ id: UUID, log: any HostLog) -> () -> Void {
+        let ticks = places.ticks.read()
+        let allowed = places.approvals.read()[id]
+        return { [places, now] in
+            do throws(AutomationStoreError) {
+                try places.approvals.update { $0[id] = allowed }
+                try places.ticks.update { current in
+                    current.set(false, for: id, at: now())
+                    guard ticks.contains(id) else { return }
+                    current.set(true, for: id, at: ticks.moment(of: id) ?? now())
+                }
+            } catch {
+                log.error("An automation's Allow or tick was not put back", detail: error.description)
+            }
+        }
+    }
 
     /// The row of `slug` and its automation, when it is one that can move: readable, and the only one with its id.
     private func movable(_ slug: String) throws(HostError) -> (AutomationRow, Automation) {
@@ -270,7 +305,17 @@ extension FileAutomationStore {
     }
 
     /// Writes the records of runs this machine does not have yet, each whole before it is listed.
-    private func layRuns(_ runs: [AutomationPackage.Run], of id: UUID) throws(AutomationStoreError) {
+    ///
+    /// - Parameters:
+    ///   - runs: The records.
+    ///   - id: Their automation.
+    ///   - written: Takes each record written, for a failure after it to take back.
+    /// - Throws: `AutomationStoreError.writeFailed`.
+    private func layRuns(
+        _ runs: [AutomationPackage.Run],
+        of id: UUID,
+        into written: inout [URL]
+    ) throws(AutomationStoreError) {
         let root = places.runs.appending(path: id.uuidString.lowercased(), directoryHint: .isDirectory)
         for run in runs {
             let target = root.appending(path: run.id.uuidString.lowercased(), directoryHint: .isDirectory)
@@ -284,6 +329,7 @@ extension FileAutomationStore {
             do throws(AutomationStoreError) {
                 try Self.lay(run.files, in: staging, mode: 0o600)
                 try Self.rename(staging, to: target)
+                written.append(target)
             } catch {
                 try? FileManager.default.removeItem(at: staging)
                 throw error
