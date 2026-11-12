@@ -183,6 +183,14 @@ actor WorkspaceLists {
         return read
     }
 
+    /// Reads the list of `project` again now, while clients follow it: what the host itself just added or took away is
+    /// in the list before the call that did it answers, not only once its watches tell of it.
+    func readAgain(_ project: URL) async {
+        let key = Self.key(project)
+        guard let known = projects[key], !known.followers.isEmpty, known.listed != nil else { return }
+        await reread(key)
+    }
+
     /// Reads a project's list again after its folders changed; a read that fails leaves the list as it was.
     private func reread(_ key: String) async {
         do {
@@ -223,7 +231,9 @@ actor WorkspaceLists {
             watch.task.cancel()
             projects[key]?.watches[folder] = nil
         }
+        var started = false
         for (folder, depth) in wanted where projects[key]?.watches[folder] == nil {
+            started = true
             let stream = watcher.changes(
                 under: URL(filePath: folder, directoryHint: .isDirectory),
                 latency: Self.latency,
@@ -237,6 +247,9 @@ actor WorkspaceLists {
             }
             projects[key]?.watches[folder] = Watch(depth: depth, task: task)
         }
+        // A change that landed after the read and before a new watch began, such as a first worktree in the folder
+        // that made git's worktrees folder, reaches no stream: the list is read once more, after this read's turn.
+        if started { Task { await self.reread(key) } }
     }
 
     /// The folders of a list to follow, by their real paths, which the filter compares with: inotify tells paths as

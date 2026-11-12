@@ -21,6 +21,9 @@ struct WorkspaceGroupToolTests {
         let answer = await server.create(Self.task)
         #expect(!answer.isError, "\(answer.text)")
         #expect(answer.text.contains(#""branch":"feature/endpoint""#), "\(answer.text)")
+        // Its record is kept before the answer, while its copies may go on: the agent's next call finds it.
+        let status = await server.call(DrakkarMCPTools.workspaceStatus, #"{"workspace":"endpoint"}"#)
+        #expect(!status.isError, "\(status.text)")
         let started = try #require(await eventuallyRead { await server.engine.childStarts.started.values.first })
         let group = try #require(await server.engine.groups.load().first)
         #expect(group.members.map(\.project.lastPathComponent) == ["api"])

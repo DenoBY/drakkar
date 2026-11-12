@@ -39,8 +39,13 @@ struct WorkspaceCreateToolTests {
             .agentTool,
             AgentToolParams(agentID: "main", tool: BacklogMCPTools.backlogAdd, arguments: ["title": "Login"])
         )
+        // Followed, as a window that shows the project does: the list is kept until its watches tell a change.
+        _ = try await server.engine.lists.list(server.repository, origin: "window")
         let answer = await server.create(Self.task)
         #expect(!answer.isError, "\(answer.text)")
+        // The agent's next call finds the child at once, whenever the watches tell of it.
+        let status = await server.call(DrakkarMCPTools.workspaceStatus, #"{"workspace":"login-form"}"#)
+        #expect(!status.isError, "\(status.text)")
         #expect(answer.text.contains(#""workspace":"login-form""#), "\(answer.text)")
         #expect(answer.text.contains(#""branch":"feature/login-form""#), "\(answer.text)")
         #expect(answer.text.contains(#""status":"setting_up""#), "\(answer.text)")

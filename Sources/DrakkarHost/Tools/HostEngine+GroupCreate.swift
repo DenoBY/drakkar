@@ -316,6 +316,10 @@ extension HostEngine {
         options.sessionID = creation.session
         let waits = await groupSetupWaits(options.projects.filter { PathKey.normalized($0.project) != rootKey })
         let made = MadeFolders(scopes: editScopes)
+        let listed = ListedAnswer()
+        let groupRecord: @Sendable (URL) -> WorkspaceGroup = { [options] folder in
+            Self.groupRecord(of: plan, options, folder: folder, creation)
+        }
         let tell: @Sendable (GroupCreationEvent) -> Void = { [weak self] event in
             guard case .added(let folder) = event else { return }
             // Known as a child of the agent that asked before the answer reaches it, and so before its end of turn.
@@ -332,39 +336,31 @@ extension HostEngine {
             )
             // It holds its creator until its agent starts, or a setup fails.
             self?.queueWork(ToldWork(change: .setup(workspace: folder.path(percentEncoded: false), .preparing)) {})
-            added(ChildEntry.added(name: plan.name, branch: plan.branch, path: folder, waits: waits))
+            let entry = ChildEntry.added(name: plan.name, branch: plan.branch, path: folder, waits: waits)
+            // The record is the workspace in the engine's list: kept before the answer, while its copies go on.
+            let group = groupRecord(folder.resolvingSymlinksInPath())
+            let engine = self
+            listed.tell(after: { await engine?.keepGroup(group) }, then: { added(entry) })
         }
         let prepared: PreparedGroup
         do throws(GroupCreationError) {
             prepared = try await maker.createGroup(options, events: tell)
         } catch {
             made.end()
+            await listed.wait()
             let message =
                 if case .git(let failure) = error.error { failure.sentence } else { String(describing: error.error) }
             added(ChildEntry.failed(CreationFailureWords(error, root: project.root, message: message).sentence))
             return
         }
-        let folder = prepared.folder.resolvingSymlinksInPath()
-        let group = WorkspaceGroup(
-            id: options.id,
-            name: prepared.name,
-            branch: prepared.branch,
-            root: project.root,
-            folder: folder,
-            // Resolved as git prints worktrees, so the projects' lists find them.
-            members: options.orderedProjects.map { option in
-                WorkspaceGroup.Member(
-                    project: option.project,
-                    worktree: WorkspaceGroup.memberFolder(of: option.project, root: project.root, in: folder),
-                    base: option.base
-                )
-            },
-            parent: creation.parent,
-            task: plan.task,
-            createdBy: .agent
-        )
-        await groups.apply(WorkspaceGroupsChange(put: [group]))
-        publish(.workspaces, key: group.id.uuidString, kind: Self.groupsChangeKind)
+        // The maker resolved the folder as git prints worktrees, so the projects' lists find them.
+        let folder = prepared.folder
+        let group = groupRecord(folder)
+        if listed.isTold {
+            await listed.wait()
+        } else {
+            await keepGroup(group)
+        }
         childStarts.made[rootKey + "\n" + plan.name.lowercased()] = folder.path(percentEncoded: false)
         made.end()
         let key = PathKey.normalized(folder)
@@ -398,6 +394,39 @@ extension HostEngine {
             )
         )
         await setUp(start)
+    }
+
+    /// The record of the workspace `plan` makes with `options` at `folder`, spelled as git prints worktrees.
+    private static func groupRecord(
+        of plan: GroupChildPlan,
+        _ options: GroupWorkspaceOptions,
+        folder: URL,
+        _ creation: GroupChildCreation
+    ) -> WorkspaceGroup {
+        let root = creation.project.root
+        return WorkspaceGroup(
+            id: options.id,
+            name: options.name ?? plan.name,
+            branch: options.branch ?? plan.branch,
+            root: root,
+            folder: folder,
+            members: options.orderedProjects.map { option in
+                WorkspaceGroup.Member(
+                    project: option.project,
+                    worktree: WorkspaceGroup.memberFolder(of: option.project, root: root, in: folder),
+                    base: option.base
+                )
+            },
+            parent: creation.parent,
+            task: plan.task,
+            createdBy: .agent
+        )
+    }
+
+    /// Keeps the record of a workspace the engine made and tells the clients.
+    private func keepGroup(_ group: WorkspaceGroup) async {
+        await groups.apply(WorkspaceGroupsChange(put: [group]))
+        publish(.workspaces, key: group.id.uuidString, kind: Self.groupsChangeKind)
     }
 
     /// True when a new workspace's setup of one of `projects` will wait for "Run this setup?".

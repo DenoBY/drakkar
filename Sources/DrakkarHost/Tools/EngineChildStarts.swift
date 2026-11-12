@@ -201,3 +201,28 @@ struct EngineChildStarts {
         )
     }
 }
+
+/// The answer of a child whose worktrees are added, told once the engine's own lists have the workspace: the agent's
+/// next call finds it, however late the watches tell of it.
+final class ListedAnswer: Sendable {
+    private let told = Mutex<Task<Void, Never>?>(nil)
+
+    /// Runs `listing`, then `answer`; once.
+    func tell(after listing: @escaping @Sendable () async -> Void, then answer: @escaping @Sendable () -> Void) {
+        told.withLock { told in
+            guard told == nil else { return }
+            told = Task {
+                await listing()
+                answer()
+            }
+        }
+    }
+
+    /// True once ``tell(after:then:)`` was called.
+    var isTold: Bool { told.withLock { $0 != nil } }
+
+    /// Waits until the answer is told, when it is under way.
+    func wait() async {
+        await told.withLock { $0 }?.value
+    }
+}
