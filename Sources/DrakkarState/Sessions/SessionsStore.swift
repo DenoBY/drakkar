@@ -17,10 +17,10 @@ package final class SessionsStore {
     package private(set) var summaries: [SessionSummary] = []
     /// Running agent processes of every machine.
     package private(set) var liveSessions: [AgentPresence] = []
-    /// Each place's sessions as last listed, by its store.
-    private var listedByPlace: [ObjectIdentifier: [SessionSummary]] = [:]
-    /// Each place's running agent processes, by its store.
-    private var liveByPlace: [ObjectIdentifier: [AgentPresence]] = [:]
+    /// Each place's sessions as last listed, by its machine: a project has one place on each.
+    private var listedByPlace: [HostID: [SessionSummary]] = [:]
+    /// Each place's running agent processes, by its machine.
+    private var liveByPlace: [HostID: [AgentPresence]] = [:]
     /// False until the first list arrived.
     package private(set) var isLoaded = false
     /// True while the filters give way to a session asked for: the user's choice of Favourites stays saved.
@@ -54,10 +54,11 @@ package final class SessionsStore {
 
     @ObservationIgnored package let project: ProjectStore
     @ObservationIgnored private var listingTask: Task<Void, Never>?
-    /// What the list follows of each place, by its store.
-    @ObservationIgnored private var follows: [ObjectIdentifier: PlaceFollow] = [:]
-    /// The store of the place each listed session ran in.
-    @ObservationIgnored private var owners: [String: ProjectStore] = [:]
+    /// What the list follows of each place, by its machine.
+    @ObservationIgnored private var follows: [HostID: PlaceFollow] = [:]
+    /// The machine of the place each listed session ran in: its store is looked up in the project's places when asked,
+    /// so a place that closed is not held.
+    @ObservationIgnored private var owners: [String: HostID] = [:]
     @ObservationIgnored private var isFollowing = false
     /// Changes on every resume and pause, so observations of an earlier round stop.
     @ObservationIgnored private var followGeneration = 0
@@ -181,15 +182,15 @@ package final class SessionsStore {
         } onChange: { [weak self] in
             Task { @MainActor in self?.followSummaries(generation: generation) }
         }
-        let wanted = Set(places.map { ObjectIdentifier($0.0) })
-        for (key, follow) in follows where !wanted.contains(key) {
-            follow.cancel()
-            follows[key] = nil
+        let wanted = Set(places.map { $0.0.place.hostId })
+        // A place gone while the list was off screen is let go of too.
+        for key in Set(follows.keys).union(listedByPlace.keys).union(liveByPlace.keys) where !wanted.contains(key) {
+            follows.removeValue(forKey: key)?.cancel()
             listedByPlace[key] = nil
             liveByPlace[key] = nil
         }
         for (store, scope) in places {
-            let key = ObjectIdentifier(store)
+            let key = store.place.hostId
             if let follow = follows[key], follow.scope == scope { continue }
             follows[key]?.cancel()
             // Until a server answers, its place lists what it last told.
@@ -207,7 +208,7 @@ package final class SessionsStore {
         let live = sessions.liveSessionUpdates()
         return PlaceFollow(
             scope: scope,
-            listedScope: follows[ObjectIdentifier(store)]?.listedScope,
+            listedScope: follows[store.place.hostId]?.listedScope,
             summaries: Task { [weak self, weak store] in
                 for await summaries in updates {
                     guard let self, let store else { return }
@@ -217,7 +218,7 @@ package final class SessionsStore {
             live: Task { [weak self, weak store] in
                 for await presences in live {
                     guard let self, let store else { return }
-                    let key = ObjectIdentifier(store)
+                    let key = store.place.hostId
                     if self.liveByPlace[key] != presences {
                         self.liveByPlace[key] = presences
                         self.merge()
@@ -228,17 +229,18 @@ package final class SessionsStore {
     }
 
     private func received(_ list: [SessionSummary], of store: ProjectStore, in scope: SessionScope) {
-        let key = ObjectIdentifier(store)
+        let key = store.place.hostId
         // The list is there once this Mac's place listed: a server's may take its time.
         if store === project.tabStore { isLoaded = true }
-        if follows[key]?.listedScope == scope {
-            pruneFavourites(gone: listedByPlace[key] ?? [], keeping: list)
-        }
+        let sameScope = follows[key]?.listedScope == scope
         follows[key]?.listedScope = scope
         if store.isServerPlace { store.noteListedSessions(list) }
         guard list != listedByPlace[key] else { return }
+        let before = summaries
         listedByPlace[key] = list
         merge()
+        // A session gone from one machine and listed by another, as a moved one, keeps its star.
+        if sameScope { pruneFavourites(gone: before, keeping: summaries) }
         if let viewer, let fresh = summaries.first(where: { $0.id == viewer.summary.id }) {
             viewer.update(fresh)
         }
@@ -249,12 +251,12 @@ package final class SessionsStore {
     /// session is listed twice.
     private func merge() {
         var merged: [SessionSummary] = []
-        var owners: [String: ProjectStore] = [:]
+        var owners: [String: HostID] = [:]
         var live: [AgentPresence] = []
         for store in project.placeGroup {
-            let key = ObjectIdentifier(store)
+            let key = store.place.hostId
             for summary in listedByPlace[key] ?? [] where owners[summary.id] == nil {
-                owners[summary.id] = store
+                owners[summary.id] = key
                 merged.append(summary)
             }
             live += liveByPlace[key] ?? []
@@ -269,7 +271,8 @@ package final class SessionsStore {
 
     /// The store of the place session `id` ran in, on its machine: this store's for one it does not list.
     package func store(ofSession id: String) -> ProjectStore {
-        owners[id] ?? project
+        guard let host = owners[id] else { return project }
+        return project.placeGroup.first { $0.place.hostId == host } ?? project
     }
 
     /// True when session `id` ran on a server that does not answer now: its row shows what the server last told, and
@@ -320,10 +323,10 @@ package final class SessionsStore {
 
     /// Every session with where it ran and whether it runs, without the time column, each on its own machine.
     func untimedRows() -> [SessionRow] {
-        var places: [ObjectIdentifier: SessionPlaces] = [:]
+        var places: [HostID: SessionPlaces] = [:]
         return summaries.map { summary in
             let store = store(ofSession: summary.id)
-            let key = ObjectIdentifier(store)
+            let key = store.place.hostId
             var resolver = places[key] ?? SessionPlaces(project: store)
             let place = resolver.place(of: summary.cwd)
             places[key] = resolver
@@ -496,7 +499,7 @@ package final class SessionsStore {
     /// The row of a session: where it ran, whether it runs, its time.
     package func row(of session: SessionSummary, now: Date = Date(), calendar: Calendar = .current) -> SessionRow {
         let store = store(ofSession: session.id)
-        let liveness = store.liveness(of: session.id, live: liveByPlace[ObjectIdentifier(store)] ?? [])
+        let liveness = store.liveness(of: session.id, live: liveByPlace[store.place.hostId] ?? [])
         let isBusy = liveness.status?.isBusy ?? false
         return SessionRow(
             summary: session,

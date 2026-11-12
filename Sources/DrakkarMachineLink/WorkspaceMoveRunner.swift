@@ -47,6 +47,8 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     private var hasArrived = false
     /// A machine stayed away: both journals keep the move for Retry, with the same id.
     private var waitsForMachine = false
+    /// The look at the target's sign-in under way.
+    private var signInCheck: Task<Void, Never>?
     /// Told once the move ended, however it did.
     var ended: () -> Void = {}
 
@@ -104,7 +106,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         switch blocker {
         case .offline: machines.model.perform(.reconnect(route.to))
         case .signedOut: machines.model.perform(.signIn(route.to))
-        case .signedOutHere: Task { await checkSignIn() }
+        case .signedOutHere: startSignInCheck()
         case .noSpace:
             openTerminalOnTarget()
         }
@@ -120,13 +122,21 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
     /// The command that signs this Mac's Claude Code in, as the blocker of a move here shows it.
     static let signInHere = "claude /login"
 
+    /// Starts the look at the target's sign-in again, in place of the one under way.
+    func startSignInCheck() {
+        signInCheck?.cancel()
+        signInCheck = Task { [weak self] in await self?.checkSignIn() }
+    }
+
     /// Asks the target's Claude Code whether it is signed in, and tells the sheet.
     ///
     /// An agent moved where it is not could not go on. While it is not, it asks again until the sheet goes or the move
     /// starts.
-    func checkSignIn() async {
+    private func checkSignIn() async {
         guard let claude = targetClaude else { return }
-        while let model, model.stage == .review, places?.moves[route.workspace.path]?.runner === self {
+        while let model, model.stage == .review, places?.moves[route.workspace.path]?.runner === self,
+            !Task.isCancelled
+        {
             let signedIn: Bool
             do {
                 signedIn = try await claude.isSignedIn()
@@ -135,8 +145,8 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
                 Self.log.error("A move's sign-in check failed: \(MachineWords.of(error), privacy: .private)")
                 return
             }
-            // Re-check after await: the move may have started, or the sheet gone.
-            guard let model = self.model, model.stage == .review else { return }
+            // Re-check after await: the move may have started, the sheet gone, or a Retry asked again.
+            guard let model = self.model, model.stage == .review, !Task.isCancelled else { return }
             var facts = model.facts
             if !signedIn {
                 facts.blocker = route.targetIsServer ? .signedOut : .signedOutHere(command: Self.signInHere)

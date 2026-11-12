@@ -215,11 +215,11 @@ package final class ScratchStore {
         var answered: Set<HostID?> = []
         for (machine, records) in Dictionary(grouping: sessions, by: \.machine) {
             guard let store = sessionStore(of: machine) else { continue }
-            answered.insert(machine)
             let folders = Array(Set(records.map(\.folder)))
-            for summary in await store.sessions(in: SessionScope(directories: folders)) where byID[summary.id] == nil {
-                byID[summary.id] = summary
-            }
+            let listed = await store.sessions(in: SessionScope(directories: folders))
+            // A server whose list failed answers none: its sessions show as it last told them.
+            if machine == nil || !listed.isEmpty { answered.insert(machine) }
+            for summary in listed where byID[summary.id] == nil { byID[summary.id] = summary }
         }
         // Read after the awaits: the sessions and the current one may have changed meanwhile.
         rememberTitles(byID)

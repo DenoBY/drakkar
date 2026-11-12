@@ -26,6 +26,7 @@ enum ServerScratchScenario {
         needsServer: true
     ) { s in
         let server = try await s.prepare("Find the run's server") { try ScenarioServer.ofThisRun() }
+        s.ui.exposeSwiftUIAccessibility()
         switch s.launch {
         case 1: try await ServerConnectScenario.connect(server, s: s)
         case 2: try await pickServer(server, s: s)
