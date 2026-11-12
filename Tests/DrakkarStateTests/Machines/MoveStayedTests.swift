@@ -70,4 +70,3 @@ struct MoveStayedTests {
         #expect(relaunch.store.machines.caches[sameMac]?.toldStayedMoves == nil)
     }
 }
-

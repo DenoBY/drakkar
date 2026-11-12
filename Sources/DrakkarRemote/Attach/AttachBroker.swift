@@ -265,10 +265,7 @@ package actor AttachBroker {
                 continue
             case .failure(let error):
                 // The session ended while the machine was away, or the host refuses it: the pane's stream ends.
-                if error != .notFound { Self.log.error("A pane's attach failed: \(String(describing: error))") }
-                // Gone with a host that started anew since the drop: the machine, or its host, restarted. An agent
-                // that ended by itself meanwhile leaves the same run.
-                if error == .notFound, let dropped, run != dropped.run { endedWithMachine[pane] = dropped.date }
+                noteRefused(pane, error, run: run, dropped: dropped)
                 try? helper.send(DataChunk(stream: stream, offset: 0, flags: .end, bytes: []))
                 return
             }
@@ -291,6 +288,17 @@ package actor AttachBroker {
             }
             if let run { dropped = (Date(), run) }
         }
+    }
+
+    /// Notes why the host refused the attach of `pane` on its run `run`: a session gone with a host that started anew
+    /// since the connection dropped ended with the machine, or its host, as after a restart; an agent that ended by
+    /// itself meanwhile leaves the same run.
+    private func noteRefused(_ pane: String, _ error: HostError, run: UUID?, dropped: (date: Date, run: UUID)?) {
+        guard error == .notFound else {
+            Self.log.error("A pane's attach failed: \(String(describing: error))")
+            return
+        }
+        if let dropped, run != dropped.run { endedWithMachine[pane] = dropped.date }
     }
 
     /// Attaches to a session with `params`, its input on a stream of the client's.

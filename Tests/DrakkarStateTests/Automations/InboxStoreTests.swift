@@ -885,7 +885,8 @@ struct InboxStoreTests {
 
         let report = try fixture.item(.report(plan: [], startedTasks: []))
         await fixture.inbox.reload()
-        #expect(fixture.inbox.railDot == InboxRailDot(status: .done, isUnseen: true))
+        // A read the host's own word on the new file started meanwhile may land after this one: wait for the item.
+        #expect(await eventually { fixture.inbox.railDot == InboxRailDot(status: .done, isUnseen: true) })
         fixture.inbox.markSeen(report.id)
         #expect(fixture.inbox.railDot == nil)
 
@@ -896,11 +897,11 @@ struct InboxStoreTests {
         let entry = try #require(fixture.automations.entries.first)
         let question = try fixture.question(of: entry)
         await fixture.inbox.reload()
-        #expect(fixture.inbox.railDot == InboxRailDot(status: .needsYou, isUnseen: true))
+        #expect(await eventually { fixture.inbox.railDot == InboxRailDot(status: .needsYou, isUnseen: true) })
 
         let failure = try fixture.item(.failure(reason: "No result", lastOutput: nil))
         await fixture.inbox.reload()
-        #expect(fixture.inbox.railDot == InboxRailDot(status: .error, isUnseen: true))
+        #expect(await eventually { fixture.inbox.railDot == InboxRailDot(status: .error, isUnseen: true) })
         fixture.inbox.markSeen(failure.id)
         #expect(fixture.inbox.railDot == InboxRailDot(status: .needsYou, isUnseen: true))
         fixture.inbox.markSeen(question.id)
