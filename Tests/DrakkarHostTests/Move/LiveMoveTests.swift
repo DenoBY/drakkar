@@ -210,7 +210,7 @@ struct LiveMoveTests {
         .run(
             MovePlan(
                 id: UUID(),
-                workspace: result.arrival.workspace,
+                workspace: result.arrival.workspace.path,
                 copy: MoveWorkspace.copy,
                 project: moving.project,
                 layout: moving.layout,

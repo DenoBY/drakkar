@@ -750,7 +750,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // A move to or from this Mac checks and updates the claude its agents start, in their environment.
         let agentEnvironment = services.environment
         services.thisMacClaude = { path in
-            LocalClaude(locator: claudeLocator, configuredPath: path, runner: runner, environment: agentEnvironment)
+            LocalClaude(
+                ClaudeInstallation(
+                    locator: claudeLocator,
+                    configuredPath: path,
+                    runner: runner,
+                    environment: agentEnvironment
+                )
+            )
         }
         return services
     }

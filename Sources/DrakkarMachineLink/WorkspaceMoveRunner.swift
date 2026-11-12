@@ -26,7 +26,8 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         /// The machine the workspace goes to, and its host.
         var target: HostID
         var targetClient: HostClient
-        /// True when the machine it goes to is a server, whose Claude Code the move checks.
+        /// True when the machine it goes to is a server: the move checks its host's Claude Code, else the one this Mac's
+        /// agents start.
         var targetIsServer: Bool
         var sourceIsServer: Bool
     }

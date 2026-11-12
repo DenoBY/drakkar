@@ -1,12 +1,14 @@
 import DrakkarModel
 import DrakkarProtocol
+import DrakkarServices
 import Foundation
 import Synchronization
 import Testing
 
 @testable import DrakkarState
 
-/// This Mac's Claude Code as a move reaches it: its version, its sign-in, and its update.
+/// This Mac's Claude Code as a move reaches it (``LocalClaude`` over ``ClaudeInstallation``): its version, its sign-in,
+/// and its update, in the move's words.
 ///
 /// Only a claude of the native installer gets the update from Drakkar. No claude runs: a scripted runner answers.
 @Suite("This Mac's Claude Code in a move")
@@ -71,11 +73,13 @@ struct LocalClaudeTests {
 
     private static func local(_ claude: Claude, found: Bool = true, realPath: String? = nil) -> LocalClaude {
         LocalClaude(
-            locator: Locator(found: found),
-            configuredPath: nil,
-            runner: claude,
-            environment: ["HOME": "/Users/dev"]
-        ) { realPath ?? $0.path(percentEncoded: false) }
+            ClaudeInstallation(
+                locator: Locator(found: found),
+                configuredPath: nil,
+                runner: claude,
+                environment: ["HOME": "/Users/dev"]
+            ) { realPath ?? $0.path(percentEncoded: false) }
+        )
     }
 
     private static func wanted() throws -> ClaudeVersion {

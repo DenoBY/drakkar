@@ -45,6 +45,7 @@ enum WorkspaceMoveScenario {
         }
     }
 
+    /// The workspace's branch.
     private static let name = "notes"
     private static let thisMac = "This Mac"
 
@@ -116,7 +117,7 @@ enum WorkspaceMoveScenario {
         try await s.prepare("\(server.name) cannot lay a workspace out: its folder of workspaces is read-only") {
             _ = try await server.run("mkdir -p '\(workspaces)' && chmod 555 '\(workspaces)'")
         }
-        try await openMove(name, to: server.name, in: window, s: s)
+        try await openMove(workspace.name, to: server.name, in: window, s: s)
         await s.shot("move-sheet", of: window)
         try await s.step("Click Move to \(server.name)", within: .seconds(120)) {
             try s.user.press(try s.ui.accessibleButton("Move to \(server.name)", in: window))
@@ -124,7 +125,7 @@ enum WorkspaceMoveScenario {
             _ = try s.ui.accessibleButton("Retry", in: window)
             let texts = s.ui.accessibleElements(in: window).map(\.name).joined(separator: " | ")
             try s.check(
-                texts.contains("Nothing moved: \(name) stays on \(thisMac), its tabs reopen here."),
+                texts.contains("Nothing moved: \(workspace.name) stays on \(thisMac), its tabs reopen here."),
                 "the move taken back",
                 got: texts
             )
@@ -150,7 +151,7 @@ enum WorkspaceMoveScenario {
         var moved: WorkspaceModel?
         try await s.step("Look at both machines", within: .seconds(30)) {
         } expect: {
-            moved = try s.found(place.workspaces.first { $0.name == name }, "\(name) listed on \(server.name)")
+            moved = try s.found(place.workspaces.first { $0.branch == name }, "\(name) listed on \(server.name)")
             try s.check(!s.disk.exists(workspace.path), "the folder on this Mac gone", got: "still there")
             try requireSplitTab(of: try s.found(moved?.path, "its folder there"), in: place, s: s)
             let left = sessionFiles(kept.session, s: s).map { $0.path(percentEncoded: false) }
@@ -194,7 +195,7 @@ enum WorkspaceMoveScenario {
             let dialog = try s.ui.requireDialog(question, in: window)
             try s.user.press(try s.ui.button("Nothing to set up", in: window, inside: dialog))
         } expect: {
-            let workspace = try s.found(project.workspaces.first { $0.name == name }, "the new workspace")
+            let workspace = try s.found(project.workspaces.first { $0.branch == name }, "the new workspace")
             try s.check(!project.isPreparing(workspace), "it set up", got: "still preparing")
             made = workspace
         }
@@ -244,7 +245,7 @@ enum WorkspaceMoveScenario {
         } expect: {
             let project = try s.found(store.projects.first, "sundial open again")
             let place = try s.found(project.placeStores.first, "the store of the place on \(server.name)")
-            let workspace = try s.found(place.workspaces.first { $0.name == name }, "\(name) on \(server.name)")
+            let workspace = try s.found(place.workspaces.first { $0.branch == name }, "\(name) on \(server.name)")
             try requireSplitTab(of: workspace.path, in: place, s: s)
             found = (place, workspace)
         }
@@ -252,7 +253,7 @@ enum WorkspaceMoveScenario {
         let project = place.tabStore
         let window = try s.ui.projectWindow(of: project.project.root)
         let there = workspace.path.path(percentEncoded: false)
-        try await openMove(name, to: thisMac, in: window, s: s)
+        try await openMove(workspace.name, to: thisMac, in: window, s: s)
         await s.shot("move-back-sheet", of: window)
         try await s.step("Click Move to \(thisMac)", within: .seconds(120)) {
             try s.user.press(try s.ui.accessibleButton("Move to \(thisMac)", in: window))
@@ -263,7 +264,7 @@ enum WorkspaceMoveScenario {
         var back: WorkspaceModel?
         try await s.step("Look at both machines", within: .seconds(30)) {
         } expect: {
-            back = try s.found(project.workspaces.first { $0.name == name }, "\(name) listed on this Mac")
+            back = try s.found(project.workspaces.first { $0.branch == name }, "\(name) listed on this Mac")
             let path = try s.found(back?.path, "its folder here")
             try requireSplitTab(of: path, in: project, s: s)
             try await requireSame(kept.fingerprint, at: path, s: s)
@@ -283,7 +284,7 @@ enum WorkspaceMoveScenario {
                 "test -e '\(there)' && echo folder; find ~/.drakkar-host/claude/config/projects -name '\(kept.session)*'"
             )
             try s.check(gone.isEmpty, "nothing of it left on \(server.name)", got: gone)
-            try s.check(!place.workspaces.contains { $0.name == name }, "not listed there", got: "still listed")
+            try s.check(!place.workspaces.contains { $0.branch == name }, "not listed there", got: "still listed")
         }
         try await s.step("Click Close") {
             try s.user.press(try s.ui.accessibleButton("Close", in: window))
@@ -314,7 +315,7 @@ enum WorkspaceMoveScenario {
             let listed = try await HostWorkspaceMove(client: store.machines.thisMac.client).list()
             try s.check(listed.isEmpty, "the move taken back", got: "\(listed.count) in this Mac's journals")
             let project = try s.found(store.projects.first, "sundial open again")
-            let workspace = try s.found(project.workspaces.first { $0.name == name }, "\(name) on this Mac")
+            let workspace = try s.found(project.workspaces.first { $0.branch == name }, "\(name) on this Mac")
             try await requireSame(kept.fingerprint, at: workspace.path, s: s)
         }
     }
