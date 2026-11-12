@@ -130,6 +130,12 @@ package final class MoveAutomationModel: MoveSheetModel {
                     sheet.blocker = .init(text: "\(facts.to) is offline since \(since).", link: "Reconnect")
                 case .signedOut:
                     sheet.blocker = .init(text: "Claude's sign-in on \(facts.to) expired.", link: "Sign in again…")
+                case .signedOutHere(let command):
+                    sheet.blocker = .init(
+                        text: "Claude isn't signed in on \(facts.to).",
+                        link: "Retry",
+                        command: command
+                    )
                 }
             }
             if let project = facts.cloneProject {

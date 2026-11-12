@@ -202,6 +202,24 @@ extension InboxStore {
         }
     }
 
+    /// The workspace at `old` moved to another machine of the project, where it is at `new` in the project's place at
+    /// `root`: the points its agent took follow it there.
+    func workspaceMoved(from old: URL, to new: URL, projectRoot root: URL) {
+        let key = PathKey.normalized(old)
+        for item in items {
+            for (index, point) in item.planPoints.enumerated() {
+                guard let taken = point.taken, let path = taken.workspacePath, Self.pathKey(path) == key else {
+                    continue
+                }
+                let moved = taken.moved(
+                    to: new.path(percentEncoded: false),
+                    projectPath: root.path(percentEncoded: false)
+                )
+                setTaken(moved, point: index, of: item.id)
+            }
+        }
+    }
+
     /// Applies the events that came before the items were read.
     func applyWaitingEvents() {
         let events = waitingEvents

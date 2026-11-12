@@ -320,6 +320,7 @@ package final class AppStore {
         inboxPanes.app = self
         hostLogs.app = self
         hostNotices.app = self
+        moveCleanup.stayed = { [weak self] move in self?.noteStayed(move) }
         trash.onPurge = { [weak self] result in self?.notePurge(result) }
         trash.onBatchGone = { [weak self] batch in
             self?.noteBatchPurgedInBacklogs(batch)

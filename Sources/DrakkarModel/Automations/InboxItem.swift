@@ -156,6 +156,17 @@ package struct InboxPlanPoint: Sendable, Hashable, Codable {
         func followsSession(pane: UUID, from old: String?) -> Bool {
             paneID == pane || (old != nil && sessionID == old)
         }
+
+        /// The point after its workspace moved to another machine of the project, to its folder in the place there.
+        ///
+        /// Its pane opens anew there, and its session goes on under the same id.
+        package func moved(to workspacePath: String, projectPath: String) -> Taken {
+            var moved = self
+            moved.workspacePath = workspacePath
+            moved.projectPath = projectPath
+            moved.paneID = nil
+            return moved
+        }
     }
 
     /// What the Delete of a point's workspace freed, while that Delete can be undone.

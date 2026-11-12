@@ -81,6 +81,37 @@ struct MachineSheetsTests {
         #expect(recorder.asked == ["resolve"])
     }
 
+    @Test func aTargetNotSignedInBlocksTheMoveWithItsWayIn() {
+        let recorder = Recorder()
+        let server = MoveWorkspaceModel(facts: facts { $0.blocker = .signedOut }, mover: recorder)
+        #expect(
+            server.sheet.blocker
+                == MoveSheet.Blocker(
+                    text: "Claude isn't signed in on dev-1: the agent can't go on there.",
+                    link: "Sign in again…"
+                )
+        )
+        #expect(server.sheet.primary?.isEnabled == false)
+        let here = MoveWorkspaceModel(
+            facts: facts {
+                $0.to = "This Mac"
+                $0.blocker = .signedOutHere(command: "claude /login")
+            },
+            mover: recorder
+        )
+        #expect(
+            here.sheet.blocker
+                == MoveSheet.Blocker(
+                    text: "Claude isn't signed in on This Mac: the agent can't go on there.",
+                    link: "Retry",
+                    command: "claude /login"
+                )
+        )
+        #expect(here.sheet.primary?.isEnabled == false)
+        here.press(.blockerLink)
+        #expect(recorder.asked == ["resolve"])
+    }
+
     @Test func theStepsGoInOrderAndOnlyThoseItNeeds() {
         let recorder = Recorder()
         let model = MoveWorkspaceModel(

@@ -13,7 +13,10 @@ extension InboxStore {
         )
         var present: [String: Bool] = [:]
         for root in roots {
-            present[root] = await app.services.files.isFolder(URL(filePath: root, directoryHint: .isDirectory))
+            let url = URL(filePath: root, directoryHint: .isDirectory)
+            // A point whose workspace moved to a server is in the project's place there: that machine tells.
+            let files = takenStore(at: url, app: app)?.services.files ?? app.services.files
+            present[root] = await files.isFolder(url)
         }
         // Re-check after await: the items may have changed meanwhile; each point is followed as it is now.
         for item in items {
@@ -44,7 +47,7 @@ extension InboxStore {
         // Its end tells of itself, and Undo may bring it all back.
         if let folder, isBeingDeleted(folder, root: root, app: app) { return taken }
         var followed = taken
-        guard let root, let project = app.project(at: root), !project.isClosed,
+        guard let root, let project = takenStore(at: root, app: app), !project.isClosed,
             taken.status == .finished || taken.projectPath.flatMap({ present[$0] }) != false
         else {
             followed.status = taken.status.stopped
@@ -79,8 +82,8 @@ extension InboxStore {
 
     /// The pane that has the agent of `taken` now, `nil` when none does or its project is not open.
     func livePane(of taken: InboxPlanPoint.Taken) -> PaneModel? {
-        guard let path = taken.projectPath,
-            let project = app?.project(at: URL(filePath: path, directoryHint: .isDirectory)), !project.isClosed
+        guard let path = taken.projectPath, let app,
+            let project = takenStore(at: URL(filePath: path, directoryHint: .isDirectory), app: app), !project.isClosed
         else { return nil }
         let workspace = taken.workspacePath.flatMap {
             project.workspaceOrCopy(at: URL(filePath: $0, directoryHint: .isDirectory))
@@ -100,6 +103,14 @@ extension InboxStore {
             : project.pane(id: taken.paneID, session: taken.sessionID)
         // Open shell here took its place.
         return pane?.kind.isAgent == true ? pane : nil
+    }
+
+    /// The open store of the project at `root`: its tab's, or that of its place on a server, where a point's workspace
+    /// goes when it moves there.
+    private func takenStore(at root: URL, app: AppStore) -> ProjectStore? {
+        if let project = app.project(at: root) { return project }
+        let key = PathKey.normalized(root)
+        return app.placeStores.first { PathKey.normalized($0.project.root) == key }
     }
 
     /// What `taken` becomes while no pane has its agent.
