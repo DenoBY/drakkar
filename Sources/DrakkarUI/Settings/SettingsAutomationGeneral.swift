@@ -185,8 +185,10 @@ struct AutomationGeneralFields: View {
                 }
             }
             .disabled(machines.isReadOnly(slug))
+            if let problem = machines.problem(of: slug) { ProblemBox(reason: problem.reason, detail: problem.whatToDo) }
             AutomationHint(text: machines.runsNote(of: slug))
         }
+        .onDisappear { machines.leave(slug) }
     }
 
     /// Over the fields: the machine that does not answer, or cannot run commands without a sandbox.

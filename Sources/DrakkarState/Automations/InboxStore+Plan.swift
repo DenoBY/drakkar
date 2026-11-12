@@ -5,10 +5,36 @@ import Foundation
 
 extension InboxStore {
     /// The project a point goes to: the one the user chose, else the item's own.
+    /// The root on this Mac of the project the agent of a point of `item` works in: the one chosen, or the item's own,
+    /// which a server's item names by its place there.
     private func root(for item: InboxItem, chosen: URL?) throws(InboxActionError) -> URL {
         if let chosen { return chosen }
         guard let path = item.projectPath else { throw .needsProject }
-        return URL(filePath: path, directoryHint: .isDirectory)
+        guard let host = itemMachines[item.id] else { return URL(filePath: path, directoryHint: .isDirectory) }
+        guard let root = app?.projectRoot(ofPlaceAt: path, on: host) else {
+            throw .refused(reason: "\((path as NSString).lastPathComponent) isn't a project Drakkar knows here.")
+        }
+        return root
+    }
+
+    /// How long a point's agent waits for the project's place on the item's server to open in the window.
+    private static let placeWait: Duration = .seconds(15)
+
+    /// The store the agent of a point of item `id` starts in: the project's own for this Mac's item, its place on the
+    /// item's server for a server's, once the window opened it.
+    private func store(for id: UUID, in project: ProjectStore) async throws(InboxActionError) -> ProjectStore {
+        guard let host = itemMachines[id] else { return project }
+        let machine = app?.machines.serverName(of: host) ?? "the server"
+        guard app?.placePath(ofProjectAt: project.project.root, on: host) != nil else {
+            throw .refused(reason: "\(project.project.name) isn't on \(machine).")
+        }
+        let clock = ContinuousClock()
+        let deadline = clock.now + Self.placeWait
+        while clock.now < deadline {
+            if let place = project.placeStore(on: host), place.isPlaceLive, place.workspaceLayout != nil { return place }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        throw .refused(reason: Self.offlineBlock.reason)
     }
 
     private func point(_ index: Int, of item: InboxItem) throws(InboxActionError) -> InboxPlanPoint {
@@ -106,13 +132,16 @@ extension InboxStore {
         in place: InboxStartPlace
     ) async throws(InboxActionError) {
         guard let item = item(id), let app else { throw .noSuchPoint }
-        if let block = serverBlock(of: id) { throw .refused(reason: block.reason) }
+        if isOffline(id) { throw .refused(reason: Self.offlineBlock.reason) }
         let point = try point(index, of: item)
         guard point.taken == nil else { return }
         let root = try root(for: item, chosen: project)
         try await takingPoint(index, of: id) { () async throws(InboxActionError) in
-            let store = await app.open(root, focus: false)
+            let opened = await app.open(root, focus: false)
             // Re-check after await: the project may have closed while it loaded.
+            guard !opened.isClosed else { return }
+            // A server's item has its agent on that server.
+            let store = try await store(for: id, in: opened)
             guard !store.isClosed else { return }
             let prompt = [point.title, point.detail].compactMap(\.self).joined(separator: "\n\n")
             let started: StartedAgent =

@@ -228,6 +228,10 @@ extension AppStore {
             }
             byHost[host, default: (client, [])].placements += placements
         }
+        // The Inbox's sessions on servers belong to no project.
+        for (pane, host, client) in inboxPanes.serverPanes {
+            byHost[host, default: (client, [])].placements.append(AgentPlacement(agentID: pane.agentID, workspace: nil))
+        }
         for (host, told) in byHost { serverPlacements(of: host, client: told.client).update(told.placements) }
         // A server whose places hold no pane any more forgets the ones it was told of.
         for (host, told) in serverPlacements where byHost[host] == nil { told.placements.update([]) }

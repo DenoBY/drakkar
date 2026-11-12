@@ -234,6 +234,30 @@ struct MachineMappingTests {
         relay.report(.sending(part: .workspace, sent: 3_500_000, total: 3_500_000))
         #expect(model.facts.size.replacing(",", with: ".") == "3.5 MB")
     }
+
+    @Test func aSandboxThatDoesNotStartNamesItsFirstCauseAndYellowsTheMachine() {
+        let missing = SandboxCheck(bwrap: false, socat: false, userNamespaces: .deniedByAppArmor)
+        #expect(SandboxWords.reason(missing) == "bubblewrap and socat are missing")
+        #expect(SandboxWords.isFixable(missing))
+        #expect(SandboxWords.why(missing, on: "dev-4").hasSuffix("Without them automations with commands don't start; agents work."))
+        let profile = SandboxCheck(bwrap: true, socat: true, userNamespaces: .deniedByAppArmor)
+        #expect(SandboxWords.reason(profile) == "AppArmor blocks bubblewrap")
+        #expect(SandboxWords.why(profile, on: "dev-4").contains("this one is for bwrap alone. Without it"))
+        let sysctl = SandboxCheck(bwrap: true, socat: true, userNamespaces: .deniedBySysctl)
+        #expect(SandboxWords.reason(sysctl) == "user namespaces are off")
+        #expect(!SandboxWords.isFixable(sysctl))
+        #expect(SandboxWords.note(sysctl, on: "dev-1").hasPrefix("Turned off by the server's owner (sysctl)."))
+        let denied = SandboxCheck(bwrap: true, socat: true, userNamespaces: .denied)
+        #expect(SandboxWords.reason(denied) == "bubblewrap can't start here")
+        #expect(SandboxWords.note(denied, on: "dev-1").hasPrefix("bubblewrap fails on dev-1 for a reason"))
+        #expect(SandboxWords.reason(SandboxCheck(bwrap: true, socat: true, userNamespaces: .allowed)) == nil)
+
+        let concerns = MachineConcerns(sandbox: profile)
+        #expect(
+            health(Self.online, concerns) == .attention(.noSandbox(reason: "AppArmor blocks bubblewrap"))
+        )
+        #expect(health(Self.online, concerns).word == "Sandbox for commands: AppArmor blocks bubblewrap")
+    }
 }
 
 @MainActor

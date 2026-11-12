@@ -14,17 +14,22 @@ package struct MachineConcerns: Hashable, Sendable {
     package var tokenSince: Date?
     /// The setup went to its end.
     package var setupFinished: Bool
+    /// Whether automations' commands can run in Claude Code's sandbox there, as `host.check` told; `nil` before it
+    /// told, or on a machine that needs nothing for it.
+    package var sandbox: SandboxCheck?
 
     package init(
         troubles: Set<MachineTrouble> = [],
         claude: ClaudeAuthStatus? = nil,
         tokenSince: Date? = nil,
-        setupFinished: Bool = true
+        setupFinished: Bool = true,
+        sandbox: SandboxCheck? = nil
     ) {
         self.troubles = troubles
         self.claude = claude
         self.tokenSince = tokenSince
         self.setupFinished = setupFinished
+        self.sandbox = sandbox
     }
 
     /// The troubles of `notices`: those of the host's `machine` notices.
@@ -85,6 +90,7 @@ package enum MachineState {
         }
         if concerns.troubles.contains(.gitAccess) { return .attention(.noGitAccess) }
         if concerns.troubles.contains(.diskSpace) { return .attention(.lowDisk) }
+        if let reason = concerns.sandbox.flatMap(SandboxWords.reason) { return .attention(.noSandbox(reason: reason)) }
         return .online
     }
 

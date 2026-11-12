@@ -31,6 +31,8 @@ package struct MachineDetail: Hashable, Sendable {
     package var sync: SyncFacts?
     /// The server has no systemd: the host runs by itself and does not outlive the logout.
     package var noSystemd = false
+    /// Why automations' commands can't run in a sandbox there; `nil` while they can.
+    package var sandbox: SandboxFacts?
     /// The step its setup was closed at, for a setup not finished.
     package var setupStep: SetupStep?
 
@@ -38,6 +40,22 @@ package struct MachineDetail: Hashable, Sendable {
 }
 
 /// The update of a host under way.
+/// What keeps automations' commands from Claude Code's sandbox on a server, as its panel says it.
+package struct SandboxFacts: Hashable, Sendable {
+    /// The first cause, such as `AppArmor blocks bubblewrap`.
+    package var reason: String
+    /// What it means there, or why nothing here fixes it.
+    package var note: String
+    /// True when one command fixes it: `Fix on <machine>…`.
+    package var isFixable: Bool
+
+    package init(reason: String, note: String, isFixable: Bool) {
+        self.reason = reason
+        self.note = note
+        self.isFixable = isFixable
+    }
+}
+
 package struct HostUpdate: Hashable, Sendable {
     package var from: String
     package var to: String
@@ -298,6 +316,15 @@ extension MachineSummary {
             rows.append(signInRow(signIn))
         }
         if let git = detail.git { rows.append(gitRow(git)) }
+        if let sandbox = detail.sandbox, !failed {
+            rows.append(
+                MachineFactRow(
+                    "Sandbox for commands",
+                    lines: [[.init("! \(sandbox.reason)", .attention)], [.init(sandbox.note, .muted)]],
+                    links: sandbox.isFixable ? [.init("Fix on \(name)…", .fixSandbox(name))] : []
+                )
+            )
+        }
         if let commits = detail.commits, !failed {
             rows.append(
                 MachineFactRow(

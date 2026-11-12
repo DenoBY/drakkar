@@ -50,6 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Why this Mac is kept awake now, for Settings › General.
     private var settingsAwake: SettingsAwake?
     private var connectionsSync: SettingsConnectionsSync?
+    private var automationMachines: SettingsAutomationMachines?
     /// Set by a scenario that launches the app again: a quit saves and stops everything as ever, then runs this
     /// instead of ending the process, which the scenario ends itself once its report is written.
     var quitFinished: (@MainActor () -> Void)?
@@ -338,6 +339,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             )
             connectionsSync.start()
             self.connectionsSync = connectionsSync
+        }
+        if let machines {
+            let automationMachines = SettingsAutomationMachines(
+                app: store,
+                machines: machines,
+                settings: screens.settingsModel
+            )
+            automationMachines.start()
+            self.automationMachines = automationMachines
         }
         coordinator.welcome?.onWorkspaceSettings = { [weak welcome, weak coordinator] root in
             Task {

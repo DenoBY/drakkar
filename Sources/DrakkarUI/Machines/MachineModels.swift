@@ -55,6 +55,8 @@ package enum MachineAttention: Hashable, Sendable {
     case lowDisk
     /// The setup was closed before its end.
     case setupUnfinished
+    /// Automations' commands can't run in a sandbox there, for this reason: agents work.
+    case noSandbox(reason: String)
 
     /// The reason in a few words, such as `setup-token expires in 3 days`.
     package var word: String {
@@ -64,6 +66,7 @@ package enum MachineAttention: Hashable, Sendable {
         case .noGitAccess: "no git access"
         case .lowDisk: "low on disk space"
         case .setupUnfinished: "setup not finished"
+        case .noSandbox(let reason): "Sandbox for commands: \(reason)"
         }
     }
 }

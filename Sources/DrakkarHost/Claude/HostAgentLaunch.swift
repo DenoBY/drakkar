@@ -44,6 +44,8 @@ enum HostAgentLaunch {
         var environment: [String: String]
         /// True when the session to resume lies in the folder named after the workspace's id, where a move put it.
         var sessionByWorkspaceID: Bool
+        /// What a session of an automation goes on with, for ``AgentRunProfile/automationSession(item:)``.
+        var automationSession: AutomationSessionLaunch?
     }
 
     /// The terminal that runs the agent of `params`.
@@ -57,6 +59,9 @@ enum HostAgentLaunch {
     ///   - parts: What the host adds: for a clean start, its settings among the files.
     /// - Returns: The terminal.
     static func terminal(for params: AgentRunParams, parts: Parts) -> TerminalOpenParams {
+        if let session = parts.automationSession, let settings = parts.files.cleanSettings {
+            return terminal(for: params, session: session, settings: settings, parts: parts)
+        }
         var cleanMode: AgentPermissionMode?
         if case .clean(let mode) = params.profile { cleanMode = mode }
         let added = cleanMode == nil ? params.placement.workspace?.addedFolders ?? [] : []
@@ -101,6 +106,38 @@ enum HostAgentLaunch {
         )
     }
 
+    /// The terminal of a session of an automation: its run's tools, servers, skills and model, the project to read,
+    /// the settings that only report its status, and no sandbox: the user approves its commands. Its folder's
+    /// instructions are not the agent's to follow, so the project's `CLAUDE.md` stays out too.
+    private static func terminal(
+        for params: AgentRunParams,
+        session: AutomationSessionLaunch,
+        settings: URL,
+        parts: Parts
+    ) -> TerminalOpenParams {
+        var arguments = ClaudeCommandLine.sessionArguments(for: params.session)
+        if let project = session.project { arguments += [ClaudeCommandLine.addDirOption, project] }
+        arguments += ClaudeHeadlessCommand.sessionArguments(
+            tools: session.tools,
+            files: session.files,
+            model: session.model
+        )
+        arguments += ["--settings", settings.path(percentEncoded: false)]
+        var environment = parts.environment
+        environment[DrakkarEnvironment.agentID] = params.placement.agentID
+        environment[DrakkarEnvironment.token] = parts.files.token
+        environment[DrakkarEnvironment.hookURL] = parts.files.hookURL
+        let command = [parts.program.path(percentEncoded: false)] + arguments
+        return TerminalOpenParams(
+            cwd: session.folder,
+            command: command,
+            commandLine: command.map(ShellQuote.word).joined(separator: " "),
+            environment: environment,
+            size: params.size,
+            placement: params.placement
+        )
+    }
+
     /// Names the folder of the agent's sessions in its config folder, instead of its working folder's path.
     static let projectFolderVariable = "CLAUDE_CODE_PROJECT_DIR_NAME"
 
@@ -127,6 +164,26 @@ extension HostEngine {
             throw .refused(.notOnThisMachine)
         }
         guard let program = claudeSetup.installer.current() else { throw .claude(.notInstalled) }
+        if case .automationSession(let item) = params.profile {
+            // Its settings only report its status: without them it would get the regular ones.
+            guard files.cleanSettings != nil else { throw .internal }
+            let session = try await automationSession(
+                item: item,
+                start: params.session,
+                agentID: params.placement.agentID
+            )
+            return HostAgentLaunch.terminal(
+                for: params,
+                parts: HostAgentLaunch.Parts(
+                    program: program,
+                    files: files,
+                    pluginFolder: nil,
+                    environment: claudeSetup.agentEnvironment(),
+                    sessionByWorkspaceID: false,
+                    automationSession: session
+                )
+            )
+        }
         var pluginFolder: String?
         if case .clean = params.profile {
             guard files.cleanSettings != nil else { throw .internal }

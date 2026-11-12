@@ -1,0 +1,216 @@
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarState
+import DrakkarUI
+import Foundation
+import os
+
+/// Runs the move of one automation for its sheet with ``AutomationMove``: clones its project first when the machine it
+/// goes to lacks it, tells the sheet each step, and reads both machines' automations again once it ended.
+@MainActor
+final class AutomationMoveRunner: AutomationMoving {
+    /// The two machines of a move and what the window knows of them.
+    struct Route {
+        /// The automation's row in Settings › Automations.
+        var row: String
+        /// Its folder's name on the machine it leaves.
+        var slug: String
+        var automation: Automation
+        /// The machines as the user names them.
+        var from: String
+        var to: String
+        /// The machines' servers, `nil` for this Mac.
+        var source: HostID?
+        var target: HostID?
+        var sourceClient: HostClient
+        var targetClient: HostClient
+        /// The project's root on this Mac, `nil` for an automation of no project.
+        var project: URL?
+    }
+
+    weak var model: MoveAutomationModel?
+    private let route: Route
+    private weak var app: AppStore?
+    private weak var machines: AutomationMachines?
+    private let perform: (MachineAction) -> Void
+    private var run: Task<Void, Never>?
+    /// The step running now, which a failure names.
+    private var current: AutomationMoveStep?
+
+    private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
+
+    init(route: Route, app: AppStore, machines: AutomationMachines, perform: @escaping (MachineAction) -> Void) {
+        self.route = route
+        self.app = app
+        self.machines = machines
+        self.perform = perform
+    }
+
+    // MARK: - AutomationMoving
+
+    func move() {
+        start()
+    }
+
+    func retry() {
+        start()
+    }
+
+    func cancel() {
+        run?.cancel()
+    }
+
+    func resolve(_ blocker: MoveBlocker) {
+        switch blocker {
+        case .offline: perform(.reconnect(route.to))
+        case .signedOut: perform(.signIn(route.to))
+        case .noSpace:
+            // The sheet offers no other way to free room yet.
+            Self.log.notice("Open terminal on a machine of an automation's move does nothing yet")
+        }
+    }
+
+    func addOtherWays() {
+        guard let project = route.project else { return }
+        model?.onClose()
+        perform(.addTo(project: project, machine: route.to))
+    }
+
+    // MARK: - The move
+
+    private func start() {
+        guard run == nil, let app else { return }
+        current = nil
+        machines?.moving[route.row] = route.to
+        let plan = makePlan(app)
+        let move = AutomationMove(
+            source: HostAutomations(client: route.sourceClient),
+            target: HostAutomations(client: route.targetClient)
+        )
+        let tell: @Sendable (AutomationMoveProgress) -> Void = { [weak self] progress in
+            Task { @MainActor in self?.report(progress) }
+        }
+        run = Task { [weak self] in
+            let outcome: Result<AutomationImport, AutomationMoveFailure>
+            do throws(AutomationMoveFailure) {
+                outcome = .success(try await move.run(plan, progress: tell))
+            } catch {
+                outcome = .failure(error)
+            }
+            await self?.ended(outcome)
+        }
+    }
+
+    /// What goes: the project's place on the machine it goes to, or its clone when it has none.
+    private func makePlan(_ app: AppStore) -> AutomationMovePlan {
+        var plan = AutomationMovePlan(slug: route.slug)
+        guard let project = route.project else { return plan }
+        if let path = app.placePath(ofProjectAt: project, on: route.target) {
+            plan.projectPath = path
+            return plan
+        }
+        let client = route.targetClient
+        let target = route.target
+        let projectId = app.projectId(ofProjectAt: project)
+        let addPlace: @MainActor @Sendable (String) -> Void = { [weak app] path in
+            guard let target else { return }
+            let place = ProjectPlace(hostId: target, path: URL(filePath: path, directoryHint: .isDirectory))
+            app?.addPlace(place, toProjectAt: project)
+        }
+        let origin: @MainActor @Sendable () async -> String? = { [weak app] in
+            await app?.origin(ofProjectAt: project)
+        }
+        plan.clone = { () async throws(HostError) -> String in
+            guard let origin = await origin() else { throw .refused(.invalidRemote) }
+            let place = try await HostPlaces(client: client).clone(
+                projectId,
+                origin: origin,
+                at: "~/projects/\(project.lastPathComponent)"
+            ) { _, _ in }
+            let path = place.path.path(percentEncoded: false)
+            await addPlace(path)
+            return path
+        }
+        return plan
+    }
+
+    private func report(_ progress: AutomationMoveProgress) {
+        guard let model, run != nil else { return }
+        let step: AutomationMoveStep
+        switch progress {
+        case .cloning: step = .clone
+        case .sending(let bytes):
+            step = .send
+            var facts = model.facts
+            facts.size = ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+            model.update(facts)
+        case .importing: step = .importing
+        case .deletingOnSource: step = .deleteOnSource
+        }
+        current = step
+        model.started(step)
+    }
+
+    private func ended(_ outcome: Result<AutomationImport, AutomationMoveFailure>) async {
+        run = nil
+        machines?.moving[route.row] = nil
+        await app?.reloadAutomations(on: route.source)
+        await app?.reloadAutomations(on: route.target)
+        switch outcome {
+        case .success:
+            model?.moved()
+        case .failure(.cancelled):
+            break
+        case .failure(let failure):
+            if let problem = problem(of: failure) {
+                // What the machines answered that the user fixes in Settings: the sheet goes, the box under Where to
+                // run says it.
+                machines?.problem = problem
+                model?.onClose()
+            } else {
+                model?.failed(reason(of: failure))
+            }
+        }
+    }
+
+    /// The box under Where to run of a refusal the user fixes there; `nil` for a failure the sheet tells.
+    func problem(of failure: AutomationMoveFailure) -> AutomationMoveProblem? {
+        let row = route.row
+        let name = route.automation.name
+        switch failure {
+        case .source(.automationMove(.running)): return .runsNow(row, name: name)
+        case .source(.automationMove(.waitsForAnswer)): return .waitsForAnswer(row, name: name)
+        case .source(.automationMove(.changed)): return .changed(row, name: name)
+        case .source(.automationMove(.tooLarge)), .target(.automationMove(.tooLarge)): return .tooLarge(row, name: name)
+        case .target(.automationMove(.exists)): return .exists(row, name: name, on: route.to)
+        default: return nil
+        }
+    }
+
+    /// Why the move did not happen, after `Couldn't move: `.
+    func reason(of failure: AutomationMoveFailure) -> String {
+        let name = route.automation.name
+        switch failure {
+        case .source(.offline): return "\(route.from) disconnected during \(stepName)."
+        case .target(.offline): return "\(route.to) disconnected during \(stepName)."
+        case .clone(let error):
+            return "\(route.to) couldn't clone \(route.project?.lastPathComponent ?? "the project"): "
+                + MachineWords.of(error)
+        case .keptOnBoth:
+            return "\(name) is on \(route.from) and on \(route.to) now: delete it on one of them."
+        case .source(let error), .target(let error): return MachineWords.of(error)
+        case .cancelled: return "Cancelled."
+        }
+    }
+
+    /// The running step as the sheet names it.
+    private var stepName: String {
+        switch current {
+        case .clone?: "Clone"
+        case .send?, nil: "Send"
+        case .importing?: "Import"
+        case .deleteOnSource?: "Delete"
+        }
+    }
+}
+

@@ -80,7 +80,7 @@ struct MachineCacheStoreTests {
         var places: [PlaceSnapshot]
     }
 
-    @Test func layoutTwoKeepsTheNoticesPlaceAndTheInboxAndBothLayoutsReadEachOther() async throws {
+    @Test func layoutThreeKeepsTheNoticesPlaceTheInboxAndTheAutomationsAndOlderLayoutsReadEachOther() async throws {
         let folder = try TempFolder()
         let store = FileMachineCache(folder: AppSupportFolder(url: folder.url))
         let host = HostID(rawValue: "6f1c")
@@ -93,15 +93,25 @@ struct MachineCacheStoreTests {
             kind: .digest
         )
         let place = PlaceSnapshot(root: "/home/dev/projects/sundial", home: "/home/dev", branch: "main")
+        let automation = AutomationEntry(
+            slug: "night-logs",
+            folder: URL(filePath: "/home/dev/.drakkar-host/automations/night-logs", directoryHint: .isDirectory),
+            automation: nil,
+            status: .broken(reason: "automation.json can't be read"),
+            hash: nil,
+            isEnabled: false,
+            lastRun: nil
+        )
         let cache = MachineCache(
             places: [place],
             notices: NoticePlace(journal: UUID(), seq: 42),
-            inbox: [item]
+            inbox: [item],
+            automations: [automation]
         )
         await store.save(cache, for: host)
         let read = try #require(await store.load(host))
         #expect(read == cache)
-        #expect(read.version == 2)
+        #expect(read.version == 3)
 
         // An older Drakkar reads the places and leaves the rest.
         let file = folder.url.appending(path: "machines/6f1c/cache.json")
@@ -119,5 +129,6 @@ struct MachineCacheStoreTests {
         #expect(old.places == [place])
         #expect(old.notices == nil)
         #expect(old.inbox == nil)
+        #expect(old.automations == nil)
     }
 }

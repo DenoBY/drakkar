@@ -8,8 +8,6 @@ package struct AutomationMoveFacts: Hashable, Sendable {
     package var to: String
     /// Its runs so far: their history moves too.
     package var runs = 0
-    /// A run under way and when it started: the move waits for its end.
-    package var runningSince: String?
     /// The project it reads has no place on the target: the move clones it first.
     package var cloneProject: String?
     /// The bytes it sends, as the user reads them.
@@ -25,7 +23,7 @@ package struct AutomationMoveFacts: Hashable, Sendable {
 
 /// A step of an automation's move, in its order.
 package enum AutomationMoveStep: Hashable, Sendable {
-    case waitForRun, clone, send, importing, deleteOnSource
+    case clone, send, importing, deleteOnSource
 }
 
 /// What moving an automation asks of the machines.
@@ -61,12 +59,14 @@ package final class MoveAutomationModel: MoveSheetModel {
         self.mover = mover
     }
 
-    /// The steps the move takes, waiting for a run and the clone only when they are needed.
+    /// The steps the move takes, the clone only when it is needed.
     package var steps: [AutomationMoveStep] {
-        var steps: [AutomationMoveStep] = []
-        if facts.runningSince != nil { steps.append(.waitForRun) }
-        if facts.cloneProject != nil { steps.append(.clone) }
-        return steps + [.send, .importing, .deleteOnSource]
+        (facts.cloneProject != nil ? [.clone] : []) + [.send, .importing, .deleteOnSource]
+    }
+
+    /// The machines told more of the move, such as its runs or its size.
+    package func update(_ facts: AutomationMoveFacts) {
+        self.facts = facts
     }
 
     /// A step began: the steps before it are done.
@@ -132,9 +132,6 @@ package final class MoveAutomationModel: MoveSheetModel {
                     sheet.blocker = .init(text: "Claude's sign-in on \(facts.to) expired.", link: "Sign in again…")
                 }
             }
-            if let since = facts.runningSince {
-                sheet.lines.append(.init("Wait for the run to end", icon: .play, detail: "started \(since)"))
-            }
             if let project = facts.cloneProject {
                 sheet.lines.append(.init("Clone \(project) to \(facts.to)", icon: .update, detail: "from origin"))
                 sheet.link = "Other ways to add \(project)…"
@@ -152,8 +149,7 @@ package final class MoveAutomationModel: MoveSheetModel {
             let primary =
                 stage != .review
                 ? "Try again"
-                : facts.cloneProject.map { "Add \($0) and move" }
-                    ?? (facts.runningSince != nil ? "Move when the run ends" : "Move to \(facts.to)")
+                : facts.cloneProject.map { "Add \($0) and move" } ?? "Move to \(facts.to)"
             sheet.hints = facts.cloneProject == nil ? [KeyHint("↵", "move"), KeyHint("Esc", "cancel")] : []
             sheet.buttons = [
                 .init(title: "Cancel", kind: .secondary, action: .cancel),
@@ -168,8 +164,6 @@ package final class MoveAutomationModel: MoveSheetModel {
             sheet.steps = steps.map { step in
                 var item: InstallItem =
                     switch step {
-                    case .waitForRun:
-                        InstallItem("Wait for the run to end", detail: facts.runningSince.map { "started \($0)" } ?? "")
                     case .clone: InstallItem("Clone \(facts.cloneProject ?? "") to \(facts.to)", detail: "from origin")
                     case .send: InstallItem("Send to \(facts.to)", detail: facts.size)
                     case .importing: InstallItem("Import on \(facts.to)")

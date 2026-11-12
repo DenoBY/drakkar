@@ -120,7 +120,10 @@ enum ServerConnectScenario {
                 "what Claude Code lacks",
                 got: "not there"
             )
-            try s.check(s.ui.showsText("bubblewrap is missing", in: welcome), "bubblewrap missing", got: "not there")
+            let sandbox = ["bubblewrap is missing", "bubblewrap and socat are missing"].contains {
+                s.ui.showsText("Sandbox for commands: \($0)", in: welcome)
+            }
+            try s.check(sandbox, "Sandbox for commands: bubblewrap missing", got: "not there")
             let install = try installButton(in: welcome, s: s)
             try s.check(install.isEnabled, "Install enabled: nothing blocks it", got: "disabled")
             let saved = try SavedMachines.read(in: s.root).servers

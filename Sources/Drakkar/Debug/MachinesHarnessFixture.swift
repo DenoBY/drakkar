@@ -286,13 +286,15 @@ enum MachinesHarnessFixture {
             ServerRequirement(
                 .sandbox,
                 .warning,
-                title: "bubblewrap is missing",
+                title: "Sandbox for commands: bubblewrap is missing",
                 detail: "automations with commands",
                 why: (
-                    "bubblewrap", "sandboxes automations that run commands. Without it they don't start; agents work."
+                    "Sandbox for commands.",
+                    "Automations run their commands in bubblewrap. Without it automations with commands don't start; "
+                        + "agents work."
                 ),
                 command: "sudo apt-get update && sudo apt-get install -y bubblewrap",
-                fixedTitle: "bubblewrap is there"
+                fixedTitle: "Sandbox for commands works"
             ),
         ]
         if blocking {

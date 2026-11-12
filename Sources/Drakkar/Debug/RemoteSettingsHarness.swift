@@ -4,9 +4,10 @@ import Foundation
 
 /// Settings with servers (`DRAKKAR_HARNESS=app`):
 /// settings-automations-where (Morning logs on dev-1), -where-menu (its Where to run open), -where-move (the move of
-/// Weekly prices to dev-1), -where-running (the same while it runs), -where-moving (the move under way),
-/// -where-moveerr (it failed), -where-noplace (to dev-2, which lacks the project), -where-offline (Chat requests on
-/// home-server, offline), -where-nosandbox (Morning logs on dev-1 without a sandbox);
+/// Weekly prices to dev-1), -where-running (it runs now: refused before the move), -where-moving (the move under way),
+/// -where-moveerr (it failed), -where-exists (dev-1 refused: the name is taken), -where-noplace (to dev-2, which lacks
+/// the project), -where-offline (Chat requests on home-server, offline), -where-nosandbox (Morning logs on dev-1
+/// without a sandbox);
 /// settings-connections-sync (synced to dev-1, dev-2 and home-server offline), -syncfail;
 /// settings-general-awake (2 agents keep this Mac awake), -awake-idle (3 agents work on dev-1 only), -awake-off (the
 /// switch off).
@@ -50,9 +51,12 @@ enum RemoteSettingsHarness {
             var facts = AutomationMoveFacts(automation: name, from: "This Mac", to: target)
             facts.runs = 14
             facts.size = "2.3 MB"
-            if state == "settings-automations-where-running" { facts.runningSince = "14:20" }
             if target == "dev-2" { facts.cloneProject = "drakkar" }
             return MoveAutomationModel(facts: facts, mover: QuietAutomations())
+        }
+        // A run under way is known before the move: the box under Where to run says it, and no sheet opens.
+        if state == "settings-automations-where-running" {
+            machinesOf.refusal = { slug, name in .runsNow(slug, name: name) }
         }
         let moves = [
             "settings-automations-where-move": "dev-1", "settings-automations-where-running": "dev-1",
@@ -71,6 +75,10 @@ enum RemoteSettingsHarness {
                 machinesOf.sheet?.failed("dev-1 disconnected during Import.")
             }
         }
+        // A refusal the machine answered: the sheet went, the box stays.
+        if state == "settings-automations-where-exists" {
+            machinesOf.problem = .exists(prices, name: "Weekly prices", on: "dev-1")
+        }
         return machinesOf
     }
 
@@ -80,7 +88,7 @@ enum RemoteSettingsHarness {
         case "settings-automations-where-offline": chats
         case _
         where state.hasPrefix("settings-automations-where-mov") || state.hasSuffix("noplace")
-            || state.hasSuffix("running"):
+            || state.hasSuffix("running") || state.hasSuffix("exists"):
             prices
         default: nil
         }

@@ -409,6 +409,7 @@ package actor HostEngine {
         Task { [weak self] in
             for await agentID in forgottenPanes {
                 self?.queueForget(agent: agentID)
+                self?.removeAutomationSessionFiles(ofAgent: agentID)
                 await self?.forgetStartedAgent(agentID)
             }
         }

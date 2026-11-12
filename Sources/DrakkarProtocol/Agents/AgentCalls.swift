@@ -1,5 +1,11 @@
 import DrakkarModel
 
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
 /// The workspace an agent runs in, as the client that placed it names it.
 package struct AgentWorkspace: Codable, Hashable, Sendable {
     /// The main checkout of the workspace's project.
@@ -187,6 +193,10 @@ package enum AgentRunProfile: Codable, Hashable, Sendable {
     /// What reports its status to Drakkar and Drakkar's tools, which for a pane outside every project hold no
     /// workspaces, in `permissionMode`: no flows and no folders besides its own, as Scratch's agent runs.
     case clean(permissionMode: AgentPermissionMode)
+    /// What the run of the Inbox item `item` had, as `Continue in terminal` goes on with its session in the
+    /// automation's folder: its tools, its connections, its model and its project to read, without a sandbox; the
+    /// host checks the item, the session and the automation first.
+    case automationSession(item: UUID)
 }
 
 /// The params of `agent.run`: an agent the host launches itself, with its own program, the files its agents start

@@ -106,7 +106,7 @@ package final class ServerSetter: MachineSetting {
 
     /// The card's model, its requirements from the first look and what comes from this Mac filled in.
     package func makeModel() -> MachineSetupModel {
-        let requirements = ServerRequirements(server.check)
+        let requirements = ServerRequirements(server.check, machine: server.target.name)
         let model = MachineSetupModel(
             machine: server.target.name,
             subtitle: requirements.subtitle(address: server.target.address),
