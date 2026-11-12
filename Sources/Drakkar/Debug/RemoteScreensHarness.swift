@@ -524,6 +524,6 @@ private final class QuietMachines: WorkspaceMoving, PlaceAdding, RemoteFolderBro
     func initializeGit() {}
     func list(_ path: String, on machine: String) {}
     func open(_ path: String, on machine: String, separately: Bool) {}
-    func addAsPlace(of project: String, _ path: String, on machine: String) {}
+    func addAsPlace(of match: OriginMatch, _ path: String, on machine: String) {}
     func reconnect(_ machine: String) {}
 }

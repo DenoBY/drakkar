@@ -40,11 +40,14 @@ package struct OriginMatch: Hashable, Sendable {
     package var origin: String
     /// The machine the project's main folder is on, `This Mac` for one of this Mac.
     package var machine: String
+    /// The project's root, which tells it from another of the same name; `nil` in samples.
+    package var root: URL?
 
-    package init(project: String, origin: String, machine: String = "This Mac") {
+    package init(project: String, origin: String, machine: String = "This Mac", root: URL? = nil) {
         self.project = project
         self.origin = origin
         self.machine = machine
+        self.root = root
     }
 
     /// `familiar is a project on this Mac`, `backend is a project on dev-2`.
@@ -65,7 +68,7 @@ package protocol RemoteFolderBrowsing: AnyObject {
     /// refusal instead; `separately` opens it as a project of its own whatever its origin.
     func open(_ path: String, on machine: String, separately: Bool)
     /// Adds the folder as the place of the project matched on the machine: one tab, both machines.
-    func addAsPlace(of project: String, _ path: String, on machine: String)
+    func addAsPlace(of match: OriginMatch, _ path: String, on machine: String)
     func reconnect(_ machine: String)
 }
 
@@ -283,7 +286,7 @@ package final class RemoteFolderModel {
         guard let match, !isOpening else { return }
         refusal = nil
         isOpening = true
-        browser.addAsPlace(of: match.project, target, on: machine)
+        browser.addAsPlace(of: match, target, on: machine)
     }
 
     /// Reconnect of a machine that does not answer.
@@ -452,6 +455,10 @@ struct RemoteFolderView: View {
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { model.pick(folder) }
         .onTapGesture { model.selected = folder.name }
+        // VoiceOver lights a row as a click does.
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isLit ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { model.selected = folder.name }
     }
 
     private func matchBox(_ match: OriginMatch) -> some View {

@@ -3,6 +3,7 @@ import DrakkarHost
 import DrakkarModel
 import DrakkarProtocol
 import Foundation
+import IOKit
 import os
 
 /// The engine's platform on macOS.
@@ -96,13 +97,27 @@ package struct DarwinPlatform: HostPlatform {
 }
 
 extension DarwinPlatform {
-    /// This Mac: `macOS 27`, its zone, and launchd rather than systemd.
+    /// This Mac: `macOS 27`, its zone, launchd rather than systemd, and what it is, such as `MacBook Pro`.
     package func machineFacts() async -> HostMachine {
         HostMachine(
             system: "macOS \(ProcessInfo.processInfo.operatingSystemVersion.majorVersion)",
             systemd: nil,
-            timeZone: TimeZone.current.identifier
+            timeZone: TimeZone.current.identifier,
+            model: Self.model
         )
+    }
+
+    /// What this Mac is: the product name of its device tree without the size and year, `MacBook Pro` of
+    /// `MacBook Pro (14-inch, Nov 2023)`; `nil` on a Mac without one.
+    static var model: String? {
+        let entry = IORegistryEntryFromPath(kIOMainPortDefault, "IODeviceTree:/product")
+        guard entry != 0 else { return nil }
+        defer { IOObjectRelease(entry) }
+        let property = IORegistryEntryCreateCFProperty(entry, "product-name" as CFString, kCFAllocatorDefault, 0)
+        guard let data = property?.takeRetainedValue() as? Data else { return nil }
+        let name = String(decoding: data.prefix { $0 != 0 }, as: UTF8.self)
+        let plain = name.split(separator: " (", maxSplits: 1).first.map(String.init) ?? name
+        return plain.isEmpty ? nil : plain
     }
 
     /// The host's log in the system log, for a part of the app built before its platform too.

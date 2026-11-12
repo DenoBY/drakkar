@@ -107,12 +107,14 @@ struct ServerWiring {
         kit.placedOrigins = { [weak store] host in await store?.placedOrigins(on: host) ?? [] }
         let machines = ServerMachines(
             store: store.machines,
-            thisMac: MachineSummary(name: "This Mac", address: ThisMacFacts.listLine, kind: .thisMac),
+            thisMac: MachineSummary(name: "This Mac", address: ThisMacFacts.listLine(model: nil), kind: .thisMac),
             kit: kit
         )
+        let thisMacHost = store.machines.thisMac.client
         Task { [weak machines] in
-            let detail = await ThisMacFacts.detail(facts)
+            let (detail, model) = await ThisMacFacts.detail(facts, host: thisMacHost)
             machines?.thisMacFacts = detail
+            machines?.model.thisMac.address = ThisMacFacts.listLine(model: model)
         }
         machines.bell.onRowBegan = { [weak store] row in store.flatMap { MachineNews.tell(row, in: $0) } }
         machines.bell.onRowGone = { [weak store] id in store?.withdrawMachineNotice(id) }

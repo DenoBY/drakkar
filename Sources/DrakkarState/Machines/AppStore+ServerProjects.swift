@@ -102,17 +102,21 @@ extension AppStore {
         return store
     }
 
-    /// Opens the tabs of projects that live only on a server, as the last run left them, once the servers are known:
-    /// each that its server answers or this Mac kept something of comes back in its window; the others wait on Welcome.
+    /// Opens the tabs of projects that live only on a server, as the last run left them, once the windows are restored
+    /// and the servers' caches read, whichever comes last: each that its server answers or this Mac kept something of
+    /// comes back in its window; the others wait on Welcome, where their layouts are kept meanwhile.
     func restoreServerTabs() {
+        guard serverCachesRead, !restoring else { return }
         let waiting = serverTabsToRestore
         serverTabsToRestore = []
         var made: [Int: WindowModel] = [:]
         for tab in waiting {
+            // The layout kept on Welcome meanwhile, else the saved one; a project opened since keeps its own.
+            let layout = takeSavedLayout(for: tab.layout.root) ?? tab.layout
             guard serverOnlyHost(ofProjectAt: tab.layout.root) != nil, let known = knownProject(at: tab.layout.root),
-                project(at: tab.layout.root) == nil, let store = makeServerTab(known, layout: tab.layout)
+                project(at: tab.layout.root) == nil, let store = makeServerTab(known, layout: layout)
             else {
-                keepLayouts([tab.layout])
+                keepLayouts([layout])
                 continue
             }
             let window: WindowModel
@@ -123,9 +127,11 @@ extension AppStore {
                 made[tab.windowIndex] = window
             }
             window.projects.insert(store, at: min(tab.index, window.projects.count))
-            if tab.wasSelected || window.selectedProjectID == nil { window.selectedProjectID = store.id }
+            if tab.wasSelected || window.selectedProject == nil { window.selectedProjectID = store.id }
             syncPlaces(of: store)
         }
+        // A window whose shown project did not come back shows its first.
+        for window in windows where window.selectedProject == nil { window.selectedProjectID = window.projects.first?.id }
         if !waiting.isEmpty { scheduleSave() }
     }
 

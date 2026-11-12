@@ -37,7 +37,8 @@ extension AppStore {
                     machines.caches[id] = machines.caches[id].map { kept.overlaid(with: $0) } ?? kept
                 }
                 // The projects that live only on a server come back in their windows, from what their server tells
-                // or this Mac kept of it.
+                // or this Mac kept of it, once the windows are restored too.
+                serverCachesRead = true
                 restoreServerTabs()
                 syncAllPlaces()
                 // The servers' notices are read from the place their caches keep.

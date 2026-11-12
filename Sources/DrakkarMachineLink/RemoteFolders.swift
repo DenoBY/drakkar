@@ -74,6 +74,7 @@ final class RemoteFolders: RemoteFolderBrowsing {
         }
         let folder = Self.resolved(path, home: reach.home)
         looking = Task { [weak self] in
+            // Only a hint: a folder its server does not tell of gets no box, and Open asks again.
             let facts = try? await HostPlaces(client: link.client).info(folder.path(percentEncoded: false))
             // A folder already a place opens its project: no box.
             guard !Task.isCancelled, facts?.project == nil, Self.place(at: folder, on: reach.hostId, in: app) == nil,
@@ -98,17 +99,24 @@ final class RemoteFolders: RemoteFolderBrowsing {
         let host = reach.hostId
         Task { [weak self] in
             let places = HostPlaces(client: link.client)
-            let facts = try? await places.info(folder.path(percentEncoded: false))
+            let facts: PlaceFacts
+            do {
+                facts = try await places.info(folder.path(percentEncoded: false))
+            } catch {
+                // Without the server's word the folder could open with an id its server does not keep.
+                self?.model?.refused("Can't read \(path): \(Self.reason(error))")
+                return
+            }
             // Re-check after await: the card may have gone.
             guard let self, let model = self.model else { return }
-            if let root = Self.place(at: folder, on: host, in: app) ?? facts?.project.flatMap({ id in
+            if let root = Self.place(at: folder, on: host, in: app) ?? facts.project.flatMap({ id in
                 app.knownProjects.first { $0.projectId == id }?.root
             }) {
                 await Self.show(root, on: host, in: app)
                 model.opened()
                 return
             }
-            if !separately, let origin = facts?.repository?.origin, let match = await Self.match(origin, on: host, in: app) {
+            if !separately, let origin = facts.repository?.origin, let match = await Self.match(origin, on: host, in: app) {
                 model.matched(match)
                 return
             }
@@ -117,8 +125,8 @@ final class RemoteFolders: RemoteFolderBrowsing {
                 return
             }
             // The server keeps the folder as the place of its project, so its agents and other clients know it.
-            let id = facts?.project ?? ProjectID()
-            if facts?.repository != nil {
+            let id = facts.project ?? ProjectID()
+            if facts.repository != nil {
                 do {
                     _ = try await places.open(id, at: folder.path(percentEncoded: false))
                 } catch {
@@ -132,9 +140,9 @@ final class RemoteFolders: RemoteFolderBrowsing {
         }
     }
 
-    func addAsPlace(of project: String, _ path: String, on machine: String) {
+    func addAsPlace(of match: OriginMatch, _ path: String, on machine: String) {
         guard let app, let reach = app.machines.reached[machine], let link = app.machines.link(of: machine),
-            let known = app.knownProjects.first(where: { $0.name == project })
+            let root = match.root, let known = app.knownProject(at: root)
         else {
             model?.refused("\(machine) does not answer.")
             return
@@ -148,7 +156,7 @@ final class RemoteFolders: RemoteFolderBrowsing {
                 await Self.show(known.root, on: host, in: app)
                 self?.model?.opened()
             } catch {
-                self?.model?.refused("Couldn't add \(path) to \(project): \(MachineWords.of(error))")
+                self?.model?.refused("Couldn't add \(path) to \(match.project): \(MachineWords.of(error))")
             }
         }
     }
@@ -220,7 +228,7 @@ final class RemoteFolders: RemoteFolderBrowsing {
             }
             guard let theirs, PlaceAdder.shown(origin: theirs) == wanted else { continue }
             let machine = project.rootHost.flatMap(app.machines.serverName(of:)) ?? "This Mac"
-            return OriginMatch(project: project.name, origin: wanted, machine: machine)
+            return OriginMatch(project: project.name, origin: wanted, machine: machine, root: project.root)
         }
         return nil
     }

@@ -188,6 +188,9 @@ package final class AppStore {
     @ObservationIgnored var placeRemovalUndo = TrashKeeper.undoWindow
     /// The tabs of projects that live only on a server, waiting at launch for what is known of their servers.
     @ObservationIgnored var serverTabsToRestore: [ServerTabToRestore] = []
+    /// True once the servers and what this Mac kept of them are read: the tabs of projects that live only on a server
+    /// can open.
+    @ObservationIgnored var serverCachesRead = false
     /// The panes whose sessions ended with their server lately, by host, gathered into one notice
     /// (``sessionEndedWithMachine(_:of:at:)``).
     @ObservationIgnored var endedSessions: [HostID: EndedSessions] = [:]
@@ -222,7 +225,7 @@ package final class AppStore {
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     /// The last write of the state; the next one waits for it, so the newest state lands last.
     @ObservationIgnored private(set) var stateWrite: Task<Void, Never>?
-    @ObservationIgnored private var restoring = false
+    @ObservationIgnored var restoring = false
     /// Processes of agents whose panes Drakkar closed, with the session each ran, while the registry still lists
     /// them: a pid that comes back on another session is another process.
     @ObservationIgnored var stoppedAgents: [Int32: String] = [:]
@@ -1546,6 +1549,8 @@ package final class AppStore {
             for projectLayout in windowLayout.projects {
                 // A project that lives only on a server opens once its server is known (``restoreServerTabs()``).
                 if serverOnlyHost(ofProjectAt: projectLayout.root) != nil {
+                    // Its tabs wait on Welcome until then: a save meanwhile keeps them.
+                    keepLayouts([projectLayout])
                     serverTabsToRestore.append(
                         ServerTabToRestore(
                             window: window,
@@ -1574,6 +1579,9 @@ package final class AppStore {
             window.selectedProjectID = windowLayout.selectedProject ?? window.projects.first?.id
             if window.projects.isEmpty { windows.removeAll { $0 === window } }
         }
+        // The servers' caches may be read already: the tabs waiting for them open now.
+        restoring = false
+        restoreServerTabs()
     }
 }
 

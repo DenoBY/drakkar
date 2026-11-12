@@ -23,8 +23,8 @@ private final class Recorder: WorkspaceMoving, AutomationMoving, PlaceAdding, Re
     func open(_ path: String, on machine: String, separately: Bool) {
         asked.append("open \(path) on \(machine)" + (separately ? " separately" : ""))
     }
-    func addAsPlace(of project: String, _ path: String, on machine: String) {
-        asked.append("place \(project) \(path) on \(machine)")
+    func addAsPlace(of match: OriginMatch, _ path: String, on machine: String) {
+        asked.append("place \(match.project) \(path) on \(machine)")
     }
     func reconnect(_ machine: String) { asked.append("reconnect \(machine)") }
 }

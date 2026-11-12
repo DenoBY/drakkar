@@ -25,11 +25,14 @@ package struct HostMachine: Codable, Hashable, Sendable {
     package var systemd: Bool?
     /// The name of the machine's own time zone, such as `Etc/UTC` or `Europe/Berlin`; `nil` when it does not tell.
     package var timeZone: String?
+    /// What the machine is, such as `MacBook Pro`; `nil` when it does not tell, as a server.
+    package var model: String?
 
-    package init(system: String? = nil, systemd: Bool? = nil, timeZone: String? = nil) {
+    package init(system: String? = nil, systemd: Bool? = nil, timeZone: String? = nil, model: String? = nil) {
         self.system = system
         self.systemd = systemd
         self.timeZone = timeZone
+        self.model = model
     }
 }
 

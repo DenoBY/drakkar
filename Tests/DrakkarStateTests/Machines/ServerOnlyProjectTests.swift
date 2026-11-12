@@ -85,6 +85,7 @@ struct ServerOnlyProjectTests {
         relaunch.store.serverTabsToRestore = [
             ServerTabToRestore(window: nil, windowIndex: 0, frame: nil, index: 0, layout: layout, wasSelected: true)
         ]
+        relaunch.store.serverCachesRead = true
         relaunch.store.restoreServerTabs()
         let reopened = try #require(relaunch.store.project(at: server.root))
         #expect(reopened.isServerPlace)
