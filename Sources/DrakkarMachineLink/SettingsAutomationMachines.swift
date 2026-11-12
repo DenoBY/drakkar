@@ -32,6 +32,11 @@ package final class SettingsAutomationMachines {
         let model = AutomationMachines(machines: machines.model)
         model.makeMove = { [weak self] row, name, target in self?.makeMove(row, named: name, to: target) }
         model.refusal = { [weak self] row, name in self?.refusal(of: row, named: name) }
+        model.setKey = { [weak settings] connection, machine in
+            settings?.page = .connections
+            settings?.connectionsPage.select(connection)
+            settings?.connectionsPage.dialog = .machineKey(connection: connection, machine: machine)
+        }
         self.model = model
         settings?.automationMachines = model
         loop = ObservationLoop { [weak self] in self?.tell() }
@@ -44,6 +49,8 @@ package final class SettingsAutomationMachines {
             if let name = app.machines.serverName(of: host) { places[row] = name }
         }
         if model.places != places { model.places = places }
+        let keyless = Self.keyless(app)
+        if model.keyless != keyless { model.keyless = keyless }
         // The machines' health follows what their hosts tell of their sandboxes.
         _ = machines?.model.servers
         let lacking = machines?.noSandbox ?? []
@@ -89,6 +96,29 @@ package final class SettingsAutomationMachines {
             sheet.update(told)
         }
         return sheet
+    }
+
+    /// The first SSH connection each automation on a server takes, as a tool or for its scripts, that has no key on
+    /// that server, by the automation's row.
+    static func keyless(_ app: AppStore) -> [String: String] {
+        let snapshot = app.connections.snapshot
+        var held: [String: String] = [:]
+        for (row, host) in app.automations.rowMachines {
+            guard let automation = app.automations.entry(slug: row)?.automation else { continue }
+            var names = automation.tools.compactMap { name -> String? in
+                guard case .mcp(let server, _)? = AgentHeadlessTool(name: name, folders: snapshot.folderNames) else {
+                    return nil
+                }
+                return server
+            }
+            if let secret = automation.secretFrom { names.append(secret) }
+            let missing = names.first { name in
+                guard case .ssh(let server)? = snapshot.entry(named: name)?.allowed?.kind else { return false }
+                return server.machineKeys[host.rawValue] == nil
+            }
+            if let missing { held[row] = missing }
+        }
+        return held
     }
 
     /// Why the automation in `row` can't move now, known before a move: a run of it goes on, or a question of it waits

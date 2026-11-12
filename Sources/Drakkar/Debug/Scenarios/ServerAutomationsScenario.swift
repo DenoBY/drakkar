@@ -1,0 +1,200 @@
+import AppKit
+import DrakkarCore
+import DrakkarModel
+import DrakkarProtocol
+import DrakkarState
+import DrakkarUI
+import Foundation
+
+/// The automations of this Mac and a server of the run's own: Where to run moves one there and back, and one on the
+/// server fires with this Mac away, its failure in the Inbox once the server answers again.
+enum ServerAutomationsScenario {
+    static let moved = "Disk watch"
+    static let away = "Night check"
+    /// The time between launches: what the server ran while the app could not reach it is older.
+    private static let awayFile = "server-automations-away.txt"
+
+    static let scenario = Scenario(
+        block: .machines,
+        covers: ScenarioPaths(
+            "Sources/DrakkarState/Automations/AutomationsStore+Machines.swift",
+            "Sources/DrakkarMachineLink/SettingsAutomationMachines.swift",
+            "Sources/DrakkarMachineLink/AutomationMoveRunner.swift",
+            "Sources/DrakkarProtocol/Move/AutomationMove.swift",
+            "Sources/DrakkarUI/Machines/AutomationMachines.swift",
+            "Sources/DrakkarUI/Machines/MoveAutomationModel.swift",
+            "Sources/DrakkarUI/Settings/SettingsAutomationGeneral.swift",
+        ),
+        summary:
+            "Automations of this Mac and a Docker server: Where to run moves one to the server and back through its "
+            + "sheet; one on the server fires every minute while the server refuses the app, and its failure shows "
+            + "in ⌘8 once the server answers again",
+        launches: 3,
+        needsServer: true
+    ) { s in
+        let server = try await s.prepare("Find the run's server") { try ScenarioServer.ofThisRun() }
+        s.ui.exposeSwiftUIAccessibility()
+        switch s.launch {
+        case 1: try await ServerConnectScenario.connect(server, s: s)
+        case 2: try await moveThereAndBack(server, s: s)
+        default: try await firedWhileAway(server, s: s)
+        }
+    }
+
+    // MARK: - Second launch: there and back
+
+    private static func moveThereAndBack(_ server: ScenarioServer, s: ScenarioContext) async throws {
+        let store = s.app.store
+        var hostId: HostID?
+        try await s.step("Wait for \(server.name) to answer", within: .seconds(60)) {
+        } expect: {
+            hostId = try s.found(store.machines.reached[server.name], "\(server.name) answering").hostId
+        }
+        let host = try s.found(hostId, "the host id of \(server.name)")
+        let client = try s.found(store.machines.link(of: server.name)?.client, "the client of \(server.name)")
+        let entry = try await s.prepare("\(moved) on this Mac") {
+            try await store.automations.create(Automation(id: UUID(), name: moved), prompt: "Look at the disk.")
+        }
+        let id = try s.found(entry.automation?.id, "the id of \(moved)")
+        let settings = try await openAutomations(s)
+        try await s.step("Click \(moved)") {
+            try s.user.press(try s.ui.accessibleButton(moved, in: settings))
+        } expect: {
+            _ = try s.ui.accessibleButton("Where to run", in: settings)
+        }
+        try await move(to: server.name, settings: settings, s: s) {
+            store.automations.machine(ofAutomation: id) == host
+        }
+        try await s.step("\(moved) is on \(server.name) alone", within: .seconds(30)) {
+        } expect: {
+            let there = await HostAutomations(client: client).list().contains { $0.automation?.id == id }
+            try s.check(there, "\(moved) in \(server.name)'s automations", got: "not there")
+            let here = store.automations.entry(id: id).map { store.automations.machine(ofRow: $0.slug) == nil }
+            try s.check(here == false, "\(moved) gone from this Mac", got: "still here")
+        }
+        await s.shot("server-automations-there", of: settings)
+        try await move(to: "This Mac", settings: settings, s: s) {
+            store.automations.machine(ofAutomation: id) == nil && store.automations.entry(id: id) != nil
+        }
+        try await s.step("\(moved) is back on this Mac alone", within: .seconds(30)) {
+        } expect: {
+            let there = await HostAutomations(client: client).list().contains { $0.automation?.id == id }
+            try s.check(!there, "\(moved) gone from \(server.name)", got: "still there")
+        }
+
+        _ = try await s.prepare("\(away) on \(server.name): every minute, its Run first fails") {
+            let automations = HostAutomations(client: client)
+            var automation = Automation(id: UUID(), name: away)
+            automation.schedule = .custom(try AutomationCron(parsing: "* * * * *"))
+            automation.showInInbox = .always
+            let made = try await automations.create(automation, prompt: "Check the night.")
+            automation = try s.found(made.automation, "\(away)'s settings")
+            automation.runFirst = "check.sh"
+            let edited = try await automations.edit(
+                made.slug,
+                shown: made.hash,
+                edits: [
+                    .write(path: "check.sh", data: Data("#!/bin/sh\nexit 3\n".utf8), executable: true),
+                    .settings(automation),
+                ]
+            )
+            try await automations.setEnabled(true, for: automation.id)
+            return edited
+        }
+        try await s.prepare("\(server.name) stops answering the app, as with this Mac off") {
+            try await server.goOffline()
+            try Data("\(Date().timeIntervalSince1970)".utf8).write(to: s.root.url.appending(path: awayFile))
+        }
+        let until = Date().addingTimeInterval(130)
+        try await s.step("Wait two minutes away from \(server.name)", within: .seconds(160)) {
+        } expect: {
+            try s.check(Date() > until, "two minutes gone", got: "not yet")
+        }
+    }
+
+    /// Picks `machine` in Where to run and confirms the sheet's move; `arrived` tells when the store shows it there.
+    private static func move(
+        to machine: String,
+        settings: NSWindow,
+        s: ScenarioContext,
+        arrived: @escaping @MainActor () -> Bool
+    ) async throws {
+        try await s.step("Open Where to run") {
+            try s.user.press(try s.ui.accessibleButton("Where to run", in: settings))
+        } expect: {
+            _ = try s.ui.accessibleButton(machine, in: settings)
+        }
+        try await s.step("Choose \(machine): the move's sheet") {
+            try s.user.press(try s.ui.accessibleButton(machine, in: settings))
+        } expect: {
+            try s.check(s.ui.showsText("Move \(moved)", in: settings), "the sheet Move \(moved)", got: "no sheet")
+        }
+        await s.shot("server-automations-sheet-\(machine == "This Mac" ? "back" : "there")", of: settings)
+        try await s.step("Press Move to \(machine)", within: .seconds(90)) {
+            try s.user.press(try s.ui.accessibleButton("Move to \(machine)", in: settings))
+        } expect: {
+            try s.check(arrived(), "\(moved) on \(machine)", got: "not yet")
+            try s.check(!s.ui.showsText("Move \(moved)", in: settings), "the sheet gone", got: "still up")
+        }
+    }
+
+    private static func openAutomations(_ s: ScenarioContext) async throws -> NSWindow {
+        var start: NSWindow?
+        try await s.step("Look at the Welcome window") {
+        } expect: {
+            start = try s.found(
+                NSApp.windows.first { $0.isVisible && $0.windowController is WelcomeWindowController },
+                "the Welcome window"
+            )
+        }
+        let welcome = try s.found(start, "the Welcome window")
+        var shown: NSWindow?
+        try await s.step("Press ⌘, (Settings…)") {
+            try s.user.press(",", .command, in: welcome)
+        } expect: {
+            shown = try s.found(
+                NSApp.windows.first { $0.isVisible && $0.windowController is SettingsWindowController },
+                "the Settings window"
+            )
+        }
+        let settings = try s.found(shown, "the Settings window")
+        try await s.step("Click Automations") {
+            try s.user.press(try s.ui.accessibleButton("Automations", in: settings))
+        } expect: {
+            _ = try s.ui.accessibleButton("Run automations", in: settings)
+        }
+        return settings
+    }
+
+    // MARK: - Third launch: what the server did meanwhile
+
+    private static func firedWhileAway(_ server: ScenarioServer, s: ScenarioContext) async throws {
+        let store = s.app.store
+        let left = try await s.prepare("When the app lost \(server.name)") {
+            let text = try String(contentsOf: s.root.url.appending(path: awayFile), encoding: .utf8)
+            return Date(timeIntervalSince1970: TimeInterval(text) ?? 0)
+        }
+        let back = Date()
+        try await s.prepare("\(server.name) lets the app's key in again") {
+            try await server.comeBack()
+        }
+        var item: InboxItem?
+        try await s.step("Its failure comes to the Inbox once \(server.name) answers", within: .seconds(120)) {
+        } expect: {
+            try s.check(store.machines.reached[server.name] != nil, "\(server.name) answering", got: "not yet")
+            item = try s.found(
+                store.inbox.items.first { $0.automationName == away },
+                "\(away)'s item"
+            )
+        }
+        let found = try s.found(item, "\(away)'s item")
+        try await s.step("It ran while the app was away, and it is \(server.name)'s") {
+        } expect: {
+            try s.check(found.createdAt > left && found.createdAt < back, "made while away", got: "\(found.createdAt)")
+            try s.check(store.inbox.machine(of: found.id) != nil, "the item of \(server.name)", got: "this Mac's")
+            var failed = false
+            if case .failure = found.kind { failed = true }
+            try s.check(failed, "a failure: its Run first exits 3", got: "\(found.kind)")
+        }
+    }
+}

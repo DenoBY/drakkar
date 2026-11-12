@@ -107,6 +107,18 @@ package struct SSHKnownHosts: Sendable {
     }
 
     private func confirmedLines(of server: SSHServer) -> [String] {
+        Self.confirmedLines(of: server, inFile: file)
+    }
+
+    /// The lines of the host of `server` the user confirmed, in the `known_hosts` of the data folder `folder`.
+    package static func confirmedLines(of server: SSHServer, in folder: AppSupportFolder) -> [String] {
+        confirmedLines(
+            of: server,
+            inFile: MacAutomationFiles(folder: folder).ssh.appending(path: "known_hosts", directoryHint: .notDirectory)
+        )
+    }
+
+    private static func confirmedLines(of server: SSHServer, inFile file: URL) -> [String] {
         let field = Self.hostField(of: server)
         let data = try? Data(contentsOf: file)
         let lines = data?.lossyUTF8.split(separator: "\n") ?? []
@@ -250,12 +262,7 @@ struct SSHAskpass {
 /// Runs one command on an SSH connection's host, with a key and a passphrase the agent never sees.
 package struct SSHConnectionRunner: Sendable {
     /// The time a command may take when the agent gives it none.
-    package static let commandLimit = Duration.seconds(600)
-    /// The time kept between a command's limit and the agent's: `exec` is silent until the command ends, and the agent
-    /// drops a silent call at its limit, so ssh must stop and the agent hear why before that.
-    private static let stopMargin = Duration.seconds(60)
-    /// The most of a command's output an agent gets back, its end.
-    private static let outputLimit = 1 << 20
+    package static let commandLimit = SSHExecTool.commandLimit
 
     private let places: MacAutomationFiles
     private let connections: ConnectionsConfig
@@ -443,18 +450,12 @@ package struct SSHConnectionRunner: Sendable {
 
     /// The text an agent gets from a command: its output, cut to the end when long, and its status when not 0.
     static func answer(to result: ProcessResult) -> MCPToolResult {
-        var output = (result.stdout + result.stderr)
-        if output.count > outputLimit { output = Data(output.suffix(outputLimit)) }
-        let text = output.lossyUTF8
-        guard result.succeeded else {
-            return .error(text.isEmpty ? "Exit status \(result.status)." : "\(text)\nExit status \(result.status).")
-        }
-        return MCPToolResult(text: text)
+        SSHExecTool.answer(to: result)
     }
 
     /// Returns the most time an agent may give a command, when it drops a tool call silent for `agentIdleLimit`.
     static func maxCommandLimit(agentIdleLimit: Duration) -> Duration {
-        agentIdleLimit - stopMargin
+        SSHExecTool.maxCommandLimit(agentIdleLimit: agentIdleLimit)
     }
 
     /// Returns the MCP server of one connection, `Drakkar mcp:ssh <connection>`: one tool, `exec`.
@@ -469,51 +470,17 @@ package struct SSHConnectionRunner: Sendable {
         serverVersion: String,
         agentIdleLimit: Duration
     ) -> MCPStdioResponder {
-        let standard = Self.commandLimit.components.seconds
-        let most = Int(Self.maxCommandLimit(agentIdleLimit: agentIdleLimit).components.seconds)
-        let tool = MCPTool(
-            name: "exec",
-            description: "Run a command on \(connection) over SSH and get what it prints.",
-            inputSchema: [
-                "type": "object",
-                "properties": [
-                    "command": ["type": "string", "description": "The command for the remote shell."],
-                    "timeout_seconds": [
-                        "type": "integer",
-                        "minimum": 1,
-                        "maximum": .number(Double(most)),
-                        "description": .string(
-                            "Seconds before the command is stopped: \(standard) by default, at most \(most). "
-                                + "Give more only to a command known to take long, such as a search in large logs."
-                        ),
-                    ],
-                ],
-                "required": ["command"],
-            ]
-        )
-        return MCPStdioResponder(
-            knownTools: [tool.name],
+        SSHExecTool.responder(
+            connection: connection,
             serverVersion: serverVersion,
-            tools: { [tool] },
-            instructions: { nil },
-            call: { _, arguments in
-                guard let command = arguments["command"]?.stringValue, !command.isEmpty else {
-                    return .error("command is required.")
-                }
-                var timeout = Self.commandLimit
-                if let value = arguments["timeout_seconds"], !value.isNull {
-                    guard let seconds = value.intValue, (1...most).contains(seconds) else {
-                        return .error("timeout_seconds must be a whole number of seconds, from 1 to \(most).")
-                    }
-                    timeout = .seconds(seconds)
-                }
-                do throws(SSHExecError) {
-                    return Self.answer(to: try await exec(connection: connection, command: command, timeout: timeout))
-                } catch {
-                    return .error(error.description)
-                }
+            agentIdleLimit: agentIdleLimit
+        ) { command, timeout in
+            do throws(SSHExecError) {
+                return .success(try await exec(connection: connection, command: command, timeout: timeout))
+            } catch {
+                return .failure(SSHExecFailure(error.description))
             }
-        )
+        }
     }
 }
 

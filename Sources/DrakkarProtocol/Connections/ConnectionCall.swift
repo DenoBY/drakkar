@@ -25,6 +25,8 @@ package enum ConnectionCall: Codable, Hashable, Sendable {
     case secretPut(key: SecretKey, value: String, stamp: String)
     /// Removes secrets' values; one the host does not keep is no failure.
     case secretDelete(keys: [SecretKey])
+    /// Looks at the file at `path` on the host, `~/` its home, as an SSH connection's key there: ``SSHKeyCheck``.
+    case checkKey(path: String)
 
     /// The method's name.
     package var method: String {
@@ -35,19 +37,31 @@ package enum ConnectionCall: Codable, Hashable, Sendable {
         case .secretList: "connection.secret.list"
         case .secretPut: "connection.secret.put"
         case .secretDelete: "connection.secret.delete"
+        case .checkKey: "connection.checkKey"
         }
     }
 
     /// True for a call that changes what the host keeps: it carries a `requestKey`.
     package var changesState: Bool {
         switch self {
-        case .list, .secretList: false
+        case .list, .secretList, .checkKey: false
         case .put, .delete, .secretPut, .secretDelete: true
         }
     }
 }
 
 extension ConnectionCall: NamedCall {}
+
+/// What a host found at the path of an SSH connection's key there; it reads nothing of the key's bytes.
+package enum SSHKeyCheck: String, Codable, Hashable, Sendable {
+    /// A file only its owner reads.
+    case ok
+    case missing
+    /// Something that is not a plain file, such as a folder.
+    case notAFile
+    /// Its group or other users may read it: `ssh` refuses such a key.
+    case readableByOthers
+}
 
 /// A secret a host keeps, without its value.
 package struct StoredSecret: Codable, Hashable, Sendable {
@@ -111,6 +125,11 @@ package struct HostConnections: Sendable {
     /// The secrets the host keeps, without their values.
     package func secrets() async throws(HostError) -> [StoredSecret] {
         try await call(.secretList, as: [StoredSecret].self)
+    }
+
+    /// Looks at the file at `path` on the host as an SSH connection's key there.
+    package func checkKey(_ path: String) async throws(HostError) -> SSHKeyCheck {
+        try await call(.checkKey(path: path), as: SSHKeyCheck.self)
     }
 
     /// Keeps a secret's value, stamped (``SecretStamp``).

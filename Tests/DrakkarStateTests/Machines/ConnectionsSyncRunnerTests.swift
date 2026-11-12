@@ -154,6 +154,36 @@ struct ConnectionsSyncRunnerTests {
         #expect(source.reads == [false])
     }
 
+    @Test func anSSHConnectionGoesWithThisServersKeyPathAloneAndNothingOfTheMacsKey() async throws {
+        let server = try await SyncServer(adding: machines)
+        let other = "6f1c0b7e-another-server"
+        let definition: JSONValue = .object([
+            "name": "prod-logs", "kind": "ssh", "host": "logs.example.com", "port": 22, "user": "deploy",
+            "key_file": "/Users/me/.ssh/prod_ed25519",
+            "machine_keys": .object([server.hostId.rawValue: "~/.ssh/prod_ed25519", other: "~/keys/prod"]),
+        ])
+        var ssh = SyncedConnection(name: "prod-logs", definition: definition)
+        ssh.knownHosts = ["logs.example.com ssh-ed25519 AAAAC3Nza"]
+        source.allowed = AllowedConnections(connections: [ssh])
+        let runner = runner()
+        runner.start()
+        server.answer(machines)
+        #expect(await eventually { runner.outcomes[server.name] == .synced(1) })
+        let kept = try #require(try await server.kept().first)
+        #expect(kept.keyPath == "~/.ssh/prod_ed25519")
+        #expect(kept.machine == server.name)
+        #expect(kept.knownHosts == ssh.knownHosts)
+        // Neither the Mac's key file nor another server's path goes there.
+        #expect(kept.definition["key_file"] == nil && kept.definition["machine_keys"] == nil)
+        let sent = String(decoding: try JSONEncoder().encode(kept), as: UTF8.self)
+        #expect(!sent.contains("~/keys/prod") && !sent.contains("/Users/me/.ssh"))
+        #expect(try await server.secrets().isEmpty)
+
+        // A server with no path of its own gets the connection without one: its runs say why they don't start.
+        let alone = ssh.forMachine(other + "-not", named: "dev-3")
+        #expect(alone.keyPath == nil && alone.machine == "dev-3")
+    }
+
     @Test func aConnectionOfAProjectWithoutAPlaceThereStaysOffItWithItsValues() async throws {
         source.allowed = AllowedConnections(
             connections: [Self.logs, Self.landing],

@@ -89,6 +89,10 @@ enum DrakkarHostCommand {
         case ServerAutomationConnections.launchCommand:
             guard arguments.count == 2 else { return nil }
             return await launch(arguments[1])
+        case ServerAutomationConnections.sshCommand:
+            if arguments.count == 2 { return await ssh(arguments[1], exec: nil) }
+            guard arguments.count == 4, arguments[2] == "--exec" else { return nil }
+            return await ssh(arguments[1], exec: arguments[3])
         default:
             return nil
         }
@@ -106,6 +110,9 @@ enum DrakkarHostCommand {
                           systemd answers (an id is 1 to 36 of a-z, 0-9 and -)
           automation-run --run <id>
                           run an automation's run the daemon started, in a process of its own
+          mcp-ssh <connection> [--exec <command>]
+                          serve an SSH connection's MCP server on stdin and stdout, or run one
+                          command of a script on its host, with this server's key for it
           mcp-run --run <id>
                           serve the MCP server of an automation's run on stdin and stdout
           mcp-launch <connection>
@@ -315,6 +322,49 @@ enum DrakkarHostCommand {
             Output.write("drakkar-host: \(connection): \(error)\n", to: STDERR_FILENO)
         }
         return 1
+    }
+
+    /// `drakkar-host mcp-ssh <connection> [--exec <command>]`: the MCP server of an SSH connection on stdio, or one
+    /// command of a script, with the key at this server's path for it.
+    private static func ssh(_ connection: String, exec command: String?) async -> Int32 {
+        guard let setup = CommandSetup() else {
+            Output.write("drakkar-host: no data folder\n", to: STDERR_FILENO)
+            return 1
+        }
+        let connections = ServerAutomationConnections(
+            store: setup.connections,
+            program: Spawn.ownProgram ?? CommandLine.arguments[0],
+            log: setup.platform.log
+        )
+        let processes = setup.platform.processes
+        let home = ProcessInfo.processInfo.environment["HOME"] ?? "/"
+        guard let command else {
+            let responder = SSHExecTool.responder(
+                connection: connection,
+                serverVersion: hostBuild,
+                agentIdleLimit: MCPConfig.toolIdleLimit
+            ) { command, timeout in
+                await connections.exec(connection, command: command, timeout: timeout, processes: processes, home: home)
+            }
+            await MCPStdio.serve(responder, input: StandardInput.chunks()) { POSIX.writeAll(STDOUT_FILENO, $0) }
+            return 0
+        }
+        let ran = await connections.exec(
+            connection,
+            command: command,
+            timeout: SSHExecTool.commandLimit,
+            processes: processes,
+            home: home
+        )
+        switch ran {
+        case .success(let result):
+            _ = POSIX.writeAll(STDOUT_FILENO, [UInt8](result.stdout))
+            _ = POSIX.writeAll(STDERR_FILENO, [UInt8](result.stderr))
+            return result.status
+        case .failure(let failure):
+            Output.write("drakkar-host: \(failure)\n", to: STDERR_FILENO)
+            return 255
+        }
     }
 
     /// Where the agents' flow plugins are built: this machine's `support/`, as their hooks name its port.

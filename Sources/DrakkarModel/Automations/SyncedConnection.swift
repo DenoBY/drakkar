@@ -15,11 +15,55 @@ package struct SyncedConnection: Codable, Hashable, Sendable {
     package var definition: JSONValue
     /// The root, on the machine, of the project the connection's folder is bound to; `nil` for every project.
     package var project: String?
+    /// The path, on the machine, of the key of an SSH connection that reaches its host from there; `nil` when the
+    /// machine has none, and then nothing there reaches it.
+    package var keyPath: String?
+    /// The machine's name as the Mac shows it, which the reason of a run refused for want of a key names.
+    package var machine: String?
+    /// The lines of `known_hosts` the user confirmed on the Mac for an SSH connection's host: public, and what makes
+    /// the machine's `ssh` trust only that host.
+    package var knownHosts: [String]?
 
-    package init(name: String, definition: JSONValue, project: String? = nil) {
+    package init(
+        name: String,
+        definition: JSONValue,
+        project: String? = nil,
+        keyPath: String? = nil,
+        machine: String? = nil,
+        knownHosts: [String]? = nil
+    ) {
         self.name = name
         self.definition = definition
         self.project = project
+        self.keyPath = keyPath
+        self.machine = machine
+        self.knownHosts = knownHosts
+    }
+
+    /// The fields of a definition that only the Mac reads: the Mac's key file and each machine's key path.
+    package static let macOnlyFields = ["key_file", "machine_keys"]
+
+    /// True for an SSH connection.
+    package var isSSH: Bool {
+        definition["kind"]?.stringValue == "ssh"
+    }
+
+    /// This connection as the machine `host` gets it: the path of its own key there and nothing of the Mac's key or of
+    /// another machine's.
+    ///
+    /// - Parameters:
+    ///   - host: The machine's host id.
+    ///   - name: The machine's name as the Mac shows it.
+    /// - Returns: The connection to send there.
+    package func forMachine(_ host: String, named name: String) -> SyncedConnection {
+        guard isSSH, case .object(var fields) = definition else { return self }
+        let path = fields["machine_keys"]?[host]?.stringValue
+        for field in Self.macOnlyFields { fields[field] = nil }
+        var sent = self
+        sent.definition = .object(fields)
+        sent.keyPath = path
+        sent.machine = name
+        return sent
     }
 
     /// Whether `name` can be a connection's name on a machine: letters, digits, `-` and `_` in parts joined by dots,

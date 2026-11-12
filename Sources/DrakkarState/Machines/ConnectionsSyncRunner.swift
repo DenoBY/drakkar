@@ -200,7 +200,7 @@ package final class ConnectionsSyncRunner {
         let target: ConnectionsSource
         if syncs {
             do throws(ConnectionsSourceError) {
-                target = source(for: try await source.read(asking: asking), on: hostId)
+                target = source(for: try await source.read(asking: asking), on: hostId, named: name)
             } catch .renaming {
                 // The rename's end changes the connections again, and that sync takes the new names.
                 return
@@ -248,10 +248,12 @@ package final class ConnectionsSyncRunner {
     }
 
     /// What the machine `hostId` gets of `allowed`: a connection of a bound folder bound to the project's place
-    /// there, and none of a project without a place there, which no agent there could take alone.
-    private func source(for allowed: AllowedConnections, on hostId: HostID) -> ConnectionsSource {
+    /// there, and none of a project without a place there, which no agent there could take alone; an SSH connection
+    /// with the path of the machine's own key there and nothing of the Mac's key or of another machine's.
+    private func source(for allowed: AllowedConnections, on hostId: HostID, named name: String) -> ConnectionsSource {
         var connections: [SyncedConnection] = []
-        for var connection in allowed.connections {
+        for allowedConnection in allowed.connections {
+            var connection = allowedConnection.forMachine(hostId.rawValue, named: name)
             if let root = connection.project {
                 guard let place = placeRoot(root, hostId) else { continue }
                 connection.project = place

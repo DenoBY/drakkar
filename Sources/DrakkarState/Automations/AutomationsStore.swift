@@ -116,9 +116,11 @@ package final class AutomationsStore {
 
     // MARK: - Reading
 
-    /// Why the automation stands though it can run, `nil` when nothing holds it.
+    /// Why the automation stands though it can run, `nil` when nothing holds it; a server's is its server's to tell,
+    /// and its SSH key the strip over its fields.
     package func stopReason(of entry: AutomationEntry) -> String? {
-        entry.automation.flatMap { app?.connections.stopReason(of: $0) }
+        guard rowMachines[entry.slug] == nil else { return nil }
+        return entry.automation.flatMap { app?.connections.stopReason(of: $0) }
     }
 
     /// The row of `slug`.

@@ -1,0 +1,104 @@
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// The MCP server of one SSH connection, `exec` its one tool, as every machine serves it: the Mac with its key in
+/// Keychain or a file, a server with the key at the path it has there. The key stays with the machine that runs `ssh`:
+/// the agent gets what the command printed.
+package enum SSHExecTool {
+    /// The time a command may take when the agent gives it none.
+    package static let commandLimit = Duration.seconds(600)
+    /// The time kept between a command's limit and the agent's: `exec` is silent until the command ends, and the agent
+    /// drops a silent call at its limit, so ssh must stop and the agent hear why before that.
+    private static let stopMargin = Duration.seconds(60)
+    /// The most of a command's output an agent gets back, its end.
+    private static let outputLimit = 1 << 20
+
+    /// The text an agent gets from a command: its output, cut to the end when long, and its status when not 0.
+    package static func answer(to result: ProcessResult) -> MCPToolResult {
+        var output = (result.stdout + result.stderr)
+        if output.count > outputLimit { output = Data(output.suffix(outputLimit)) }
+        let text = output.lossyUTF8
+        guard result.succeeded else {
+            return .error(text.isEmpty ? "Exit status \(result.status)." : "\(text)\nExit status \(result.status).")
+        }
+        return MCPToolResult(text: text)
+    }
+
+    /// Returns the most time an agent may give a command, when it drops a tool call silent for `agentIdleLimit`.
+    package static func maxCommandLimit(agentIdleLimit: Duration) -> Duration {
+        agentIdleLimit - stopMargin
+    }
+
+    /// Returns the MCP server of one connection: one tool, `exec`.
+    ///
+    /// - Parameters:
+    ///   - connection: The connection's name.
+    ///   - serverVersion: Drakkar's version.
+    ///   - agentIdleLimit: How long the agent waits on a tool call that sends nothing before it drops the call.
+    ///   - exec: Runs a command on the connection's host within a time, and gives what it printed or why it did not
+    ///     run.
+    /// - Returns: The responder to serve.
+    package static func responder(
+        connection: String,
+        serverVersion: String,
+        agentIdleLimit: Duration,
+        exec: @escaping @Sendable (_ command: String, _ timeout: Duration) async -> Result<ProcessResult, SSHExecFailure>
+    ) -> MCPStdioResponder {
+        let standard = commandLimit.components.seconds
+        let most = Int(maxCommandLimit(agentIdleLimit: agentIdleLimit).components.seconds)
+        let tool = MCPTool(
+            name: "exec",
+            description: "Run a command on \(connection) over SSH and get what it prints.",
+            inputSchema: [
+                "type": "object",
+                "properties": [
+                    "command": ["type": "string", "description": "The command for the remote shell."],
+                    "timeout_seconds": [
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": .number(Double(most)),
+                        "description": .string(
+                            "Seconds before the command is stopped: \(standard) by default, at most \(most). "
+                                + "Give more only to a command known to take long, such as a search in large logs."
+                        ),
+                    ],
+                ],
+                "required": ["command"],
+            ]
+        )
+        return MCPStdioResponder(
+            knownTools: [tool.name],
+            serverVersion: serverVersion,
+            tools: { [tool] },
+            instructions: { nil },
+            call: { _, arguments in
+                guard let command = arguments["command"]?.stringValue, !command.isEmpty else {
+                    return .error("command is required.")
+                }
+                var timeout = commandLimit
+                if let value = arguments["timeout_seconds"], !value.isNull {
+                    guard let seconds = value.intValue, (1...most).contains(seconds) else {
+                        return .error("timeout_seconds must be a whole number of seconds, from 1 to \(most).")
+                    }
+                    timeout = .seconds(seconds)
+                }
+                switch await exec(command, timeout) {
+                case .success(let result): return answer(to: result)
+                case .failure(let failure): return .error(failure.description)
+                }
+            }
+        )
+    }
+}
+
+/// Why a command did not run on an SSH connection's host, in words for the agent and the user.
+package struct SSHExecFailure: Error, Sendable, Hashable, CustomStringConvertible {
+    package var description: String
+
+    package init(_ description: String) {
+        self.description = description
+    }
+}

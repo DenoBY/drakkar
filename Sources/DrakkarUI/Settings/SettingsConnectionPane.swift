@@ -341,7 +341,57 @@ private struct ConnectionSSHBody: View {
         }
         .padding(.horizontal, ConnectionsMetrics.sideInset)
         .padding(.bottom, ConnectionsMetrics.propsBottom)
+        if let targets = model.connectionsSync?.targets, !targets.isEmpty { serverKeys(targets) }
         ConnectionHintLine(text: ConnectionsPage.sshHint)
+    }
+
+    /// On servers: a `Key on <machine>` row for each server that syncs connections, with the path of the key there.
+    private func serverKeys(_ targets: [ConnectionsSyncFacts.Target]) -> some View {
+        VStack(alignment: .leading, spacing: ConnectionsMetrics.propsRowGap) {
+            Text("On servers").font(fonts.field).foregroundStyle(Theme.Color.textMuted.color)
+            Grid(
+                alignment: .leading,
+                horizontalSpacing: ConnectionsMetrics.propsColumnGap,
+                verticalSpacing: ConnectionsMetrics.propsRowGap
+            ) {
+                ForEach(targets, id: \.machine) { target in
+                    GridRow {
+                        Text("Key on \(target.machine)")
+                            .font(fonts.field)
+                            .foregroundStyle((target.offlineSince == nil ? Theme.Color.textMuted : Theme.Color.textFaint).color)
+                            .lineLimit(1)
+                        serverKeyLine(target)
+                    }
+                }
+            }
+            Text(ConnectionsPage.serverKeysHint(entry.name))
+                .font(fonts.font(DesignTokens.Text.caption, size: ConnectionsMetrics.hintSize))
+                .foregroundStyle(Theme.Color.textMuted.color)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, ConnectionsMetrics.sideInset)
+        .padding(.bottom, ConnectionsMetrics.propsBottom)
+    }
+
+    private func serverKeyLine(_ target: ConnectionsSyncFacts.Target) -> some View {
+        let path = target.hostId.flatMap { server.machineKeys[$0] }
+        return HStack(spacing: ConnectionsMetrics.pairGap) {
+            Text(path.map { ConnectionsPage.midCut($0, to: ConnectionsMetrics.keyCut) } ?? "not set")
+                .font(path == nil ? fonts.field : fonts.mono)
+                // Offline: the path last known, grey; changes wait for the server.
+                .foregroundStyle(
+                    (target.offlineSince != nil ? Theme.Color.textFaint
+                        : path == nil ? Theme.Color.textMuted : Theme.Color.textBody).color
+                )
+                .lineLimit(1)
+                .help(path ?? "")
+            Spacer(minLength: 0)
+            if entry.change == nil, target.hostId != nil, target.offlineSince == nil {
+                SettingsLink(title: path == nil ? "Set…" : "Change", font: fonts.field) {
+                    state.dialog = .machineKey(connection: entry.name, machine: target.machine)
+                }
+            }
+        }
     }
 
     /// A host that could not be reached shows in the field; a key question has no fault in the fields.
@@ -419,7 +469,8 @@ private struct ConnectionSSHBody: View {
                 host: edited.host,
                 port: edited.port,
                 user: edited.user,
-                key: edited.key
+                key: edited.key,
+                machineKeys: edited.machineKeys
             )
             connection.name = name
             let replacing = current

@@ -11,13 +11,15 @@ import DrakkarProtocol
 /// secrets' values the Mac sent.
 ///
 /// A run's stdio server starts as `drakkar-host mcp-launch <connection>`, which takes its own values, and an HTTP
-/// server gets them in its headers, as on the Mac. SSH connections reach their hosts from the Mac alone: a run that
-/// takes one on a server is refused.
+/// server gets them in its headers, as on the Mac. An SSH connection reaches its host from here with the key at the
+/// path this server has for it (`drakkar-host mcp-ssh <connection>`); without one, a run that takes it is refused.
 package struct ServerAutomationConnections: AutomationConnectionSource {
     /// The subcommand that starts a connection's stdio server with its values.
     package static let launchCommand = "mcp-launch"
     /// The subcommand of a run's own server.
     package static let runCommand = "mcp-run"
+    /// The subcommand of an SSH connection's server, and with `--exec` of one command of a script.
+    package static let sshCommand = "mcp-ssh"
 
     private let store: ConnectionStore
     private let program: String
@@ -43,7 +45,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         enum Kind {
             case stdio(MCPStdioServer)
             case http(MCPHTTPServer)
-            case ssh
+            case ssh(SSHTarget)
             case secret
         }
 
@@ -87,6 +89,22 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
             name = synced.name
             project = synced.project
             let definition = synced.definition
+            if definition["kind"]?.stringValue == "ssh" {
+                guard let host = definition["host"]?.stringValue, let user = definition["user"]?.stringValue else {
+                    return nil
+                }
+                kind = .ssh(
+                    SSHTarget(
+                        host: host,
+                        port: definition["port"]?.intValue ?? 22,
+                        user: user,
+                        keyPath: synced.keyPath,
+                        machine: synced.machine,
+                        knownHosts: synced.knownHosts ?? []
+                    )
+                )
+                return
+            }
             switch definition["kind"]?.stringValue {
             case "mcp":
                 guard let server = definition["server"] else { return nil }
@@ -98,7 +116,6 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
                 } else {
                     return nil
                 }
-            case "ssh": kind = .ssh
             case "secret": kind = .secret
             default: return nil
             }
@@ -138,7 +155,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
     }
 
     /// The first connection the automation names that it cannot have: gone, of a folder bound to another project, or
-    /// SSH, which only the Mac reaches.
+    /// SSH without a key on this server.
     private func refusal(of automation: Automation, in kept: [String: Kept]) -> AutomationConnectionRefusal? {
         var names = Self.serverNames(of: automation, folders: Self.folders(of: kept))
         if let secret = automation.secretFrom { names.append(secret) }
@@ -149,7 +166,7 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
             guard connection.reaches(automation.projectPath) else {
                 return AutomationConnectionRefusal("\(name) is bound to another project")
             }
-            if case .ssh = connection.kind { return Self.sshOnTheMac(name) }
+            if case .ssh(let target) = connection.kind, target.keyPath == nil { return Self.noKey(name, target) }
         }
         return nil
     }
@@ -192,8 +209,10 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
                     headers: server.headers.mapValues { SecretReference.substituting(in: $0, values: values) }
                 )
                 servers.append(AgentMCPServer(name: name, transport: .http(filled)))
-            case .ssh:
-                throw Self.sshOnTheMac(name)
+            case .ssh(let target):
+                guard target.keyPath != nil else { throw Self.noKey(name, target) }
+                let ssh = MCPStdioServer(command: program, args: [Self.sshCommand, name])
+                servers.append(AgentMCPServer(name: name, transport: .stdio(ssh)))
             case .secret:
                 throw AutomationConnectionRefusal("\(name) is a plain secret, not a server.")
             }
@@ -219,7 +238,11 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         guard let connection = kept[name] else {
             throw AutomationConnectionRefusal("There is no connection \(name). Add it in Settings > Connections.")
         }
-        if case .ssh = connection.kind { throw Self.sshOnTheMac(name) }
+        if case .ssh(let target) = connection.kind {
+            guard target.keyPath != nil else { throw Self.noKey(name, target) }
+            // The key stays with `drakkar-host`: the `ssh` in the script's PATH reaches the host through it.
+            return AutomationScriptSecrets(variables: [:], hidden: [], sshName: name)
+        }
         var values = try await values(of: connection)
         // A plain secret in a folder reaches scripts under its folder's env name, not its own.
         if case .secret = connection.kind, let folder = connection.folder, let value = values[connection.shortName] {
@@ -252,13 +275,80 @@ package struct ServerAutomationConnections: AutomationConnectionSource {
         return values
     }
 
-    private static func sshOnTheMac(_ name: String) -> AutomationConnectionRefusal {
-        AutomationConnectionRefusal("\(name) is an SSH connection, which Drakkar reaches only from the Mac.")
+    /// Why an SSH connection does not reach its host from here: this server has no path of a key for it.
+    private static func noKey(_ name: String, _ target: SSHTarget) -> AutomationConnectionRefusal {
+        AutomationConnectionRefusal("\(name) is an SSH connection with no key on \(target.machine ?? "this server").")
     }
 
-    package func sshNames(of automation: Automation) async -> [String] { [] }
+    package func sshNames(of automation: Automation) async -> [String] {
+        let kept = (try? await kept()) ?? [:]
+        return Self.serverNames(of: automation, folders: Self.folders(of: kept)).filter { name in
+            guard case .ssh(let target) = kept[name]?.kind else { return false }
+            return target.keyPath != nil
+        }
+    }
 
-    package func writeSSHCommand(for names: [String], in folder: URL) throws {}
+    package func writeSSHCommand(for names: [String], in folder: URL) throws {
+        try SSHTarget.writeScriptCommand(for: names, program: program, in: folder)
+    }
+
+    /// Runs `command` on the host of the SSH connection `name`, with the key at this server's path for it.
+    ///
+    /// - Parameters:
+    ///   - name: The connection.
+    ///   - command: The command, as one text for the remote shell.
+    ///   - timeout: The time it may take.
+    ///   - processes: Runs `ssh`.
+    ///   - home: The home folder a key's `~/` names.
+    /// - Returns: What it printed and its status, or why it did not run.
+    package func exec(
+        _ name: String,
+        command: String,
+        timeout: Duration,
+        processes: any ProcessRunner,
+        home: String
+    ) async -> Result<ProcessResult, SSHExecFailure> {
+        let kept: [String: Kept]
+        do throws(AutomationConnectionRefusal) {
+            kept = try await self.kept()
+        } catch {
+            return .failure(SSHExecFailure(error.description))
+        }
+        guard case .ssh(let target) = kept[name]?.kind else {
+            return .failure(SSHExecFailure("There is no SSH connection \(name)."))
+        }
+        guard let keyPath = target.keyPath else { return .failure(SSHExecFailure(Self.noKey(name, target).description)) }
+        guard !target.knownHosts.isEmpty else {
+            return .failure(SSHExecFailure("\(name)'s host key isn't trusted yet. Check it in Settings > Connections."))
+        }
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: "drakkar-ssh-\(UUID().uuidString.lowercased())", directoryHint: .isDirectory)
+        let hosts = folder.appending(path: "known_hosts", directoryHint: .notDirectory)
+        do {
+            try FileManager.default.createDirectory(
+                at: folder,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
+            )
+            try StoredFile.write(Data(target.knownHosts.joined(separator: "\n").utf8 + [0x0A]), to: hosts, mode: 0o600)
+        } catch {
+            return .failure(SSHExecFailure("The host's key could not be written for this call."))
+        }
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let request = target.request(
+            key: SSHKeyPath.expanded(keyPath, home: home),
+            knownHosts: hosts.path(percentEncoded: false),
+            command: command,
+            timeout: timeout
+        )
+        do {
+            return .success(try await processes.run(request))
+        } catch ProcessError.timedOut {
+            return .failure(SSHExecFailure("The command took longer than \(timeout.components.seconds) seconds."))
+        } catch {
+            return .failure(SSHExecFailure("ssh could not run: \(error)"))
+        }
+    }
 
     package func removeLeftovers(olderThan moment: Date) {}
 

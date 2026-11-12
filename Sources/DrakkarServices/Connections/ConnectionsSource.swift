@@ -4,7 +4,8 @@ import Foundation
 
 /// The connections this Mac allowed, as the machines that sync connections get them.
 package struct AllowedConnections: Sendable, Hashable {
-    /// Each allowed connection; its `project` is the root on this Mac of the project its folder is bound to.
+    /// Each allowed connection; its `project` is the root on this Mac of the project its folder is bound to. An SSH
+    /// connection carries the path of the key on each machine, which the sync gives each machine its own of alone.
     package var connections: [SyncedConnection]
     /// The values of their secrets, by key; an SSH key and its passphrase are never among them.
     package var secrets: [SecretKey: String]
@@ -70,6 +71,7 @@ extension ConnectionsConfig {
     ///   - allowed: The allowed copy's connections.
     ///   - allowedProjects: The projects the copy binds folders to, by folder.
     ///   - liveFolders: The folders of `connections.json`, with the projects it binds them to.
+    ///   - knownHosts: The lines of `known_hosts` the user confirmed for an SSH connection's host.
     ///   - values: Reads the values Keychain holds of the secrets named of a connection.
     /// - Returns: The connections and their values.
     /// - Throws: `ConnectionsSourceError.keychain`.
@@ -77,6 +79,7 @@ extension ConnectionsConfig {
         allowed: [Connection],
         allowedProjects: [String: String],
         liveFolders: [ConnectionFolder],
+        knownHosts: (SSHServer) -> [String] = { _ in [] },
         values: (Connection, [String]) async throws(KeychainError) -> [String: String]
     ) async throws(ConnectionsSourceError) -> AllowedConnections {
         var source = AllowedConnections()
@@ -88,7 +91,8 @@ extension ConnectionsConfig {
                 guard bound.count <= 1 else { continue }
                 project = bound.first
             }
-            guard let synced = try? connection.synced(project: project) else { continue }
+            guard var synced = try? connection.synced(project: project) else { continue }
+            if case .ssh(let server) = connection.kind { synced.knownHosts = knownHosts(server) }
             let names = connection.secretNames.filter { !Self.unsyncedSecrets.contains($0) }
             let found: [String: String]
             do throws(KeychainError) {

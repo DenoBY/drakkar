@@ -15,6 +15,11 @@ package final class AutomationMachines {
     package var moving: [String: String] = [:]
     /// Machines where commands cannot run without a sandbox: `bwrap` missing, or namespaces refused.
     package var noSandbox: Set<String> = []
+    /// The SSH connection each automation on a server takes that has no key on that server, by its slug: it is held
+    /// there until one is set.
+    package var keyless: [String: String] = [:]
+    /// Set key… of an automation held for want of a key: Key on <machine> of the connection in Settings › Connections.
+    @ObservationIgnored package var setKey: (_ connection: String, _ machine: String) -> Void = { _, _ in }
     /// The move sheet open over Settings.
     package var sheet: MoveAutomationModel?
     /// Why the last move asked of an automation did not happen, under its Where to run.
@@ -72,6 +77,14 @@ package final class AutomationMachines {
         let machine = machine(of: slug)
         guard noSandbox.contains(machine.name) else { return nil }
         return "Commands can't run on \(machine.name) without a sandbox."
+    }
+
+    /// The sentence over the fields of an automation held on its server for want of an SSH key there, `nil` when it
+    /// is not.
+    package func keyProblem(of slug: String) -> (connection: String, sentence: String)? {
+        let machine = machine(of: slug)
+        guard machine.kind == .server, let connection = keyless[slug] else { return nil }
+        return (connection, "\(connection) is an SSH connection with no key on \(machine.name).")
     }
 
     /// The status line's addition while it moves: `moving to dev-1 · read-only until it's there`.
