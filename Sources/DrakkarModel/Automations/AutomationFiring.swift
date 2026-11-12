@@ -32,14 +32,15 @@ extension AutomationSchedule {
     ///   - now: The current moment.
     ///   - window: How long after a firing it may still run, in real time.
     ///   - calendar: A Gregorian calendar, as cron's fields assume.
-    ///   - timeZone: The zone whose clock the schedule reads.
+    ///   - timeZone: The zone whose clock the schedule reads: a system zone, or a table of offsets a server keeps of
+    ///     the Mac's.
     /// - Returns: What to do now.
     package func firing(
         since: Date,
         now: Date,
         within window: Duration,
         calendar: Calendar,
-        timeZone: TimeZone
+        timeZone: any FiringZone
     ) -> AutomationFiring {
         guard let cron else { return .wait(next: nil) }
         let clock = FiringClock(cron: cron, calendar: calendar, timeZone: timeZone)
@@ -51,7 +52,7 @@ extension AutomationSchedule {
     }
 
     /// Returns the first moment it fires after `date`, `nil` when it never does.
-    package func nextFiring(after date: Date, calendar: Calendar, timeZone: TimeZone) -> Date? {
+    package func nextFiring(after date: Date, calendar: Calendar, timeZone: any FiringZone) -> Date? {
         guard let cron else { return nil }
         return FiringClock(cron: cron, calendar: calendar, timeZone: timeZone).next(after: date)
     }
@@ -70,21 +71,19 @@ private struct FiringClock {
     private static let beforeAnyChange: TimeInterval = 4 * 3600
 
     private let cron: AutomationCron
-    private let calendar: Calendar
-    private let timeZone: TimeZone
+    private let days: FiringDays
+    private let timeZone: any FiringZone
 
-    init(cron: AutomationCron, calendar: Calendar, timeZone: TimeZone) {
+    init(cron: AutomationCron, calendar: Calendar, timeZone: any FiringZone) {
         self.cron = cron
         self.timeZone = timeZone
-        var calendar = calendar
-        calendar.timeZone = timeZone
-        self.calendar = calendar
+        days = FiringDays(calendar: calendar, zone: timeZone)
     }
 
     func latest(after since: Date, upTo now: Date) -> Date? {
         var moment = wholeMinute(of: now)
         for _ in 0..<Self.searchedDays {
-            let dayStart = calendar.startOfDay(for: moment)
+            let dayStart = days.start(of: moment)
             if matchesDay(of: dayStart) {
                 while moment >= dayStart, moment > since {
                     if fires(at: moment) { return moment }
@@ -100,9 +99,8 @@ private struct FiringClock {
     func next(after date: Date) -> Date? {
         var moment = wholeMinute(of: date) + Self.minute
         for _ in 0..<Self.searchedDays {
-            let dayStart = calendar.startOfDay(for: moment)
-            guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: dayStart) else { return nil }
-            let dayEnd = calendar.startOfDay(for: tomorrow)
+            let dayStart = days.start(of: moment)
+            guard let dayEnd = days.start(after: dayStart) else { return nil }
             if matchesDay(of: dayStart) {
                 while moment < dayEnd {
                     if fires(at: moment) { return moment }
@@ -119,9 +117,8 @@ private struct FiringClock {
     }
 
     private func matchesDay(of date: Date) -> Bool {
-        let parts = calendar.dateComponents([.month, .day, .weekday], from: date)
-        guard let month = parts.month, let day = parts.day, let weekday = parts.weekday else { return false }
-        return cron.matchesDay(month: month, day: day, weekday: weekday - 1)
+        guard let parts = days.parts(of: date) else { return false }
+        return cron.matchesDay(month: parts.month, day: parts.day, weekday: parts.weekday - 1)
     }
 
     private func fires(at moment: Date) -> Bool {
@@ -145,5 +142,56 @@ private struct FiringClock {
 
     private func wrapped(_ minute: Int) -> Int {
         ((minute % Self.minutesInDay) + Self.minutesInDay) % Self.minutesInDay
+    }
+}
+
+/// The days of a zone's clock: where each starts, and its month, day and weekday.
+///
+/// A system zone's calendar knows them; a table of offsets has no calendar of its own, so its days are GMT days
+/// shifted by the offset of the moment.
+private struct FiringDays {
+    private static let hour: TimeInterval = 3600
+    private let calendar: Calendar
+    /// The table, `nil` for a system zone, whose calendar is `calendar`.
+    private let table: (any FiringZone)?
+
+    init(calendar: Calendar, zone: any FiringZone) {
+        var calendar = calendar
+        if let system = zone as? TimeZone {
+            calendar.timeZone = system
+            table = nil
+        } else {
+            calendar.timeZone = .gmt
+            table = zone
+        }
+        self.calendar = calendar
+    }
+
+    /// The first moment of the day of `moment`.
+    func start(of moment: Date) -> Date {
+        guard let table else { return calendar.startOfDay(for: moment) }
+        let offset = TimeInterval(table.secondsFromGMT(for: moment))
+        let wallStart = calendar.startOfDay(for: moment + offset)
+        // The offset at midnight may differ from the one at `moment`: a clock change between them.
+        let guess = wallStart - offset
+        return wallStart - TimeInterval(table.secondsFromGMT(for: guess))
+    }
+
+    /// The first moment of the day after the one starting at `dayStart`.
+    func start(after dayStart: Date) -> Date? {
+        guard table != nil else {
+            return calendar.date(byAdding: .day, value: 1, to: dayStart).map(calendar.startOfDay(for:))
+        }
+        // A day has 23 to 25 hours: 26 hours on is in the next one.
+        return start(of: dayStart + 26 * Self.hour)
+    }
+
+    /// The month, day and weekday (1 for Sunday) of the day starting at `dayStart`.
+    func parts(of dayStart: Date) -> (month: Int, day: Int, weekday: Int)? {
+        // Noon is on the day whatever the clock did at its start.
+        let moment = table.map { dayStart + 12 * Self.hour + TimeInterval($0.secondsFromGMT(for: dayStart)) }
+        let parts = calendar.dateComponents([.month, .day, .weekday], from: moment ?? dayStart)
+        guard let month = parts.month, let day = parts.day, let weekday = parts.weekday else { return nil }
+        return (month, day, weekday)
     }
 }

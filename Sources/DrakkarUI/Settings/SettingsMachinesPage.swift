@@ -84,6 +84,8 @@ struct SettingsMachinesPage: View {
                     ForEach(machines.all) { machine in
                         MachineListRow(
                             machine: machine,
+                            tooltip: machine.kind == .server
+                                ? machine.tooltip(machines.details[machine.name] ?? MachineDetail()) : "",
                             isSelected: machine.name == machines.shown.name
                                 && (machines.hasServers || machines.selected == machine.name)
                         ) {
@@ -136,6 +138,8 @@ struct SettingsMachinesPage: View {
 /// A machine of the list: its icon, name and address, the status dot in the column at the right edge.
 private struct MachineListRow: View {
     var machine: MachineSummary
+    /// The status in a sentence, over the row and its dot: `Offline since 14:02`.
+    var tooltip: String
     var isSelected: Bool
     var pick: () -> Void
     @Environment(\.settingsFonts) private var fonts
@@ -167,7 +171,7 @@ private struct MachineListRow: View {
             .contentShape(Rectangle())
         }
         .settingsButtonStyle()
-        .help(machine.kind == .server ? "\(machine.name) · \(machine.health.word)" : "")
+        .help(tooltip)
         .accessibilityLabel(machine.name)
         .accessibilityValue(machine.health.word)
         .accessibilityAddTraits(isSelected ? .isSelected : [])

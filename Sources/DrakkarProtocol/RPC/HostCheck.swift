@@ -1,11 +1,35 @@
-/// What `host.check` finds on the host's machine now: what the automations of the machine need from it.
+/// What `host.check` finds on the host's machine now: what the automations of the machine need from it, and what
+/// Settings › Machines tells of the machine.
 package struct HostCheck: Codable, Hashable, Sendable {
     /// Whether the commands of automations can run, `nil` on a machine whose sandbox needs nothing it may lack, as
     /// a Mac.
     package var sandbox: SandboxCheck?
+    /// The machine's system, its clock and how the host is kept there; `nil` from a host that does not tell.
+    package var machine: HostMachine?
+    /// When this host started; `nil` from a host that does not tell.
+    package var startedAt: Timestamp?
 
-    package init(sandbox: SandboxCheck?) {
+    package init(sandbox: SandboxCheck?, machine: HostMachine? = nil, startedAt: Timestamp? = nil) {
         self.sandbox = sandbox
+        self.machine = machine
+        self.startedAt = startedAt
+    }
+}
+
+/// The machine a host runs on, as Settings › Machines and the automations' When tell it.
+package struct HostMachine: Codable, Hashable, Sendable {
+    /// The system's own name, such as `PRETTY_NAME` of `/etc/os-release` (`Ubuntu 24.04.1 LTS`) or `macOS 27`; `nil`
+    /// when the machine does not tell.
+    package var system: String?
+    /// Whether systemd runs the system, so a user unit keeps the host after logout; `nil` on a Mac, where launchd does.
+    package var systemd: Bool?
+    /// The name of the machine's own time zone, such as `Etc/UTC` or `Europe/Berlin`; `nil` when it does not tell.
+    package var timeZone: String?
+
+    package init(system: String? = nil, systemd: Bool? = nil, timeZone: String? = nil) {
+        self.system = system
+        self.systemd = systemd
+        self.timeZone = timeZone
     }
 }
 

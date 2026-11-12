@@ -123,6 +123,9 @@ package struct AutomationScheduleTimes: Codable, Sendable {
 package struct AutomationModeContents: Codable, Sendable {
     package var version = 1
     package var mode = AutomationRunMode.always
+    /// The Mac's clock a server's schedules read their times of day in; `nil` on a Mac, and on a server no Mac told
+    /// yet, whose schedules read its own.
+    package var timeZone: AutomationTimeZone?
 
     package init() {}
 }

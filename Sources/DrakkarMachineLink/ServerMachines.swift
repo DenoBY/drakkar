@@ -41,6 +41,10 @@ package struct ServerKit {
     package var origins: () async -> [String] = { [] }
     /// The version of this Mac's Claude Code, which Settings › Machines compares a server's with; `nil` unknown.
     package var macClaudeVersion: () async -> ClaudeVersion? = { nil }
+    /// The origins of the projects with a place on the server of the host id, whose access its git is checked for.
+    package var placedOrigins: (HostID) async -> [String] = { _ in [] }
+    /// This Mac's time zone, which servers' schedules read their times of day in.
+    package var timeZone: () -> TimeZone = { .autoupdatingCurrent }
 
     package init(
         build: String,
@@ -87,6 +91,24 @@ package final class ServerMachines {
     var statuses: [String: RemoteHostClient.Status] = [:]
     private var concerns: [String: MachineConcerns] = [:]
     private var facts: [String: MachineDetail] = [:]
+    /// What each server's host told of its machine and its start on its last check, by name.
+    private var checks: [String: HostCheck] = [:]
+    /// When this Mac connected to each server that answers, by name.
+    private var connectedAt: [String: Date] = [:]
+    /// The agents at work on each server that answers, as its host tells each change, by name.
+    private var working: [String: Int] = [:]
+    private var powerWatches: [String: Task<Void, Never>] = [:]
+    /// The build each server's host ran before the update under way, by name.
+    private var updatingFrom: [String: String] = [:]
+    /// When each server's notice of its Claude Code signed out was posted, by name.
+    private var signedOutAt: [String: Date] = [:]
+    /// The origins of projects placed on each server that its git does not reach, by name, in their order.
+    var deniedOrigins: [String: [String]] = [:]
+    /// The version of Claude Code each server is being brought up to, by name.
+    var claudeUpdates: [String: ClaudeVersion] = [:]
+    /// The version each server was last brought up to this run, by name: a failed update is not tried again for it.
+    var claudeUpdatesTried: [String: ClaudeVersion] = [:]
+    private var zoneChanges: (any NSObjectProtocol)?
     private var away: [Away] = []
     private var gathering: Task<Void, Never>?
     /// When each server was last seen before it answered this time, by name: what it did since is what this Mac
@@ -168,6 +190,13 @@ package final class ServerMachines {
         marks = MachineMarks(machines: model)
         bell = MachineBell(machines: model)
         model.perform = { [weak self] action in self?.perform(action) }
+        zoneChanges = NotificationCenter.default.addObserver(
+            forName: .NSSystemTimeZoneDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tellClockToAll() }
+        }
         Task { [weak self, store] in
             await store.serversLoaded()
             self?.refresh()
@@ -276,6 +305,7 @@ package final class ServerMachines {
         for notice in dismissed { known[notice.id] = nil }
         for notice in posted where notice.kind == .machine {
             if let trouble = notice.trouble { known[notice.id] = trouble }
+            if notice.trouble == .claudeLogin { signedOutAt[name] = notice.at.date }
         }
         keepTroubles(known, of: name)
     }
@@ -337,6 +367,15 @@ package final class ServerMachines {
         watches.removeValue(forKey: name)?.cancel()
         troubleNotices[name] = nil
         awaySince[name] = nil
+        powerWatches.removeValue(forKey: name)?.cancel()
+        checks[name] = nil
+        connectedAt[name] = nil
+        working[name] = nil
+        updatingFrom[name] = nil
+        signedOutAt[name] = nil
+        deniedOrigins[name] = nil
+        claudeUpdates[name] = nil
+        claudeUpdatesTried[name] = nil
         remotes[name] = nil
         sessions[name] = nil
         statuses[name] = nil
@@ -377,8 +416,19 @@ package final class ServerMachines {
         } else {
             store.noteUnreached(name)
             if let before, Self.isOnline(before) { store.update(name) { $0.lastSeen = Date() } }
+            connectedAt[name] = nil
+            working[name] = nil
+            powerWatches.removeValue(forKey: name)?.cancel()
+            if case .updating = status, updatingFrom[name] == nil {
+                updatingFrom[name] = facts[name]?.hostVersion.map(Self.version(ofBuild:))
+            }
         }
         refresh()
+    }
+
+    /// `0.1.0` of the build `0.1.0 (1842)`, as the update's banner names it.
+    static func version(ofBuild build: String) -> String {
+        build.split(separator: " ").first.map(String.init) ?? build
     }
 
     static func isOnline(_ status: RemoteHostClient.Status) -> Bool {
@@ -400,6 +450,10 @@ package final class ServerMachines {
         detail.architecture = result.arch
         detail.hostVersion = result.build
         facts[name] = detail
+        connectedAt[name] = Date()
+        updatingFrom[name] = nil
+        tellClock(to: name, remote: remote)
+        followWork(of: name, remote: remote)
         let claude = try? await HostClaudeSetup(client: remote.client).authStatus()
         let check = try? await remote.client.call(.hostCheck, Empty())
         // The notices last: what the feed tells after this read comes after it, with no wait between.
@@ -407,14 +461,52 @@ package final class ServerMachines {
         // Re-check after await: the server may have been removed or gone again.
         guard remotes[name] === remote, store.server(named: name) != nil else { return }
         concerns[name] = MachineConcerns(claude: claude, sandbox: check?.sandbox)
+        checks[name] = check
         // Every notice standing: the feed tells only of what comes after the place this Mac read up to.
         var known: [UUID: MachineTrouble] = [:]
         for notice in standing?.notices ?? [] where notice.kind == .machine {
             if let trouble = notice.trouble { known[notice.id] = trouble }
+            if notice.trouble == .claudeLogin { signedOutAt[name] = notice.at.date }
         }
         keepTroubles(known, of: name)
         lookAtGit(name)
         lookAtClaudeVersion(name)
+        checkPlacedOrigins(name, host: result.hostId)
+    }
+
+    /// Follows how many agents work on the server named `name` while it answers.
+    private func followWork(of name: String, remote: RemoteHostClient) {
+        powerWatches[name]?.cancel()
+        let statuses = HostPower(client: remote.client).statuses()
+        powerWatches[name] = Task { [weak self] in
+            for await status in statuses {
+                // Re-check after await: the server may have gone.
+                guard let self, self.remotes[name] === remote else { return }
+                if self.working[name] != status.agents {
+                    self.working[name] = status.agents
+                    self.refresh()
+                }
+            }
+        }
+    }
+
+    /// Gives the server's scheduler this Mac's clock: its automations fire by this Mac's time of day.
+    private func tellClock(to name: String, remote: RemoteHostClient) {
+        let zone = AutomationTimeZone(kit.timeZone(), from: Date())
+        Task {
+            do throws(AutomationStoreError) {
+                try await HostAutomations(client: remote.client).setTimeZone(zone)
+            } catch {
+                Self.log.error("A server did not take this Mac's time zone: \(String(describing: error), privacy: .public)")
+            }
+        }
+    }
+
+    /// This Mac's time zone changed: every server that answers takes the new one.
+    private func tellClockToAll() {
+        for (name, remote) in remotes where statuses[name].map(Self.isOnline) == true {
+            tellClock(to: name, remote: remote)
+        }
     }
 
     /// Takes what the server with the host id `host` posted while this Mac was not connected: the servers that come
@@ -459,6 +551,7 @@ package final class ServerMachines {
                 ClaudeFacts(version: "\(version)", sameAsThisMac: mac == version)
             }
             refresh()
+            if let current, let mac, current < mac { bringClaudeUp(name, to: mac, remote: remote) }
         }
     }
 
@@ -487,9 +580,11 @@ package final class ServerMachines {
                 synced: syncedCount(of: server),
                 instructions: server.syncInstructions
             )
+            let shown = health(of: server)
             if let method = server.signInMethod.flatMap(ClaudeSignInMethod.init(rawValue:)) {
-                detail.signIn = SignInFacts(method: method, account: concerns[server.name]?.claude?.email)
+                detail.signIn = signInFacts(of: server, method: method, health: shown)
             }
+            fillMachine(of: server, health: shown, into: &detail)
             fillGit(of: server, into: &detail)
             detail.sandbox = concerns[server.name]?.sandbox.flatMap { sandbox in
                 SandboxWords.reason(sandbox).map { reason in
@@ -521,6 +616,59 @@ package final class ServerMachines {
         }
     }
 
+    /// What the server's host told of its machine, and of its own run and update, as the panel and the list tell it.
+    private func fillMachine(of server: SavedServer, health: MachineHealth, into detail: inout MachineDetail) {
+        let name = server.name
+        let now = Date()
+        if let machine = checks[name]?.machine {
+            detail.system = machine.system
+            detail.noSystemd = machine.systemd == false
+            detail.timeZone = machine.timeZone
+        }
+        switch health {
+        case .offline(let since):
+            detail.asOf = since
+            detail.uptime = nil
+            detail.workingAgents = 0
+        case .connecting:
+            detail.uptime = nil
+        default:
+            detail.asOf = nil
+            detail.uptime = checks[name]?.startedAt.map { MachineTime.span(from: $0.date, to: now) }
+            detail.workingAgents = working[name] ?? 0
+        }
+        detail.connectedFor = connectedAt[name].map { MachineTime.span(from: $0, to: now) }
+        if case .updating = health {
+            let from = updatingFrom[name] ?? detail.hostVersion.map(Self.version(ofBuild:)) ?? ""
+            detail.updating = HostUpdate(from: from, to: Self.version(ofBuild: kit.build), share: nil)
+        } else {
+            detail.updating = nil
+        }
+        if let to = claudeUpdates[name], var claude = detail.claude {
+            claude.updatingTo = "\(to)"
+            detail.claude = claude
+        }
+    }
+
+    /// The server's sign-in as its panel tells it: a setup-token's end, or how many days it has left near it; the day
+    /// a sign-in expired.
+    private func signInFacts(of server: SavedServer, method: ClaudeSignInMethod, health: MachineHealth) -> SignInFacts
+    {
+        let claude = concerns[server.name]?.claude
+        var facts = SignInFacts(method: method, account: claude?.email)
+        let tokenEnd = method == .token ? server.tokenSince?.addingTimeInterval(MachineState.tokenLifetime) : nil
+        switch health {
+        case .failed(.signInExpired):
+            let ended = [tokenEnd, claude?.expiresAt].compactMap(\.self).filter { $0 <= Date() }.min()
+            facts.expiredOn = (ended ?? signedOutAt[server.name]).map { MachineTime.day($0) }
+        case .attention(.signInExpiring(let days, _)) where method == .token:
+            facts.daysLeft = days
+        default:
+            facts.until = tokenEnd.map { MachineTime.longDay($0) }
+        }
+        return facts
+    }
+
     /// How many connections the server holds as of its last sync this run; `nil` before one, or with its sync off.
     private func syncedCount(of server: SavedServer) -> Int? {
         guard server.syncConnections, case .synced(let count) = connectionsSync?.outcomes[server.name] else {
@@ -541,6 +689,8 @@ package final class ServerMachines {
         var concerns = concerns[server.name] ?? MachineConcerns()
         concerns.tokenSince = server.tokenSince
         concerns.setupFinished = server.setupFinished
+        // A project there whose origin its git does not reach: agents work, push and clone do not.
+        if deniedOrigins[server.name]?.isEmpty == false { concerns.troubles.insert(.gitAccess) }
         return concerns
     }
 

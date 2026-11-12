@@ -1,4 +1,5 @@
 import DrakkarCore
+import DrakkarModel
 import DrakkarProtocol
 import DrakkarRemote
 import DrakkarState
@@ -198,10 +199,66 @@ extension ServerMachines {
         }
     }
 
-    /// Takes what a Check access found of a hosting from the server named `name`.
+    /// Takes what a Check access found of a hosting from the server named `name`: a hosting it now reaches takes the
+    /// projects there off `no access to origin`.
     func noteAccess(_ name: String, _ hosting: String, _ access: GitHosting.Access) {
         hostingAccess[name, default: [:]][hosting] = access
+        if case .fetchAndPush = access { deniedOrigins[name]?.removeAll { GitHostings.host(of: $0) == hosting } }
         refresh()
+    }
+
+    /// Checks, quietly, whether the server's git reaches the origin of each project with a place there: one it is
+    /// refused is `no access to origin` in its panel and yellow on its label until a Check access finds it reached.
+    func checkPlacedOrigins(_ name: String, host: HostID) {
+        guard let remote = remotes[name] else { return }
+        Task {
+            let origins = await kit.placedOrigins(host)
+            let git = HostGitAccess(client: remote.client)
+            var found: [(origin: String, access: GitRemoteAccess)] = []
+            for origin in origins {
+                guard let access = try? await git.status(checking: origin).remote else { continue }
+                found.append((origin, access))
+            }
+            // Re-check after await: the server may have gone.
+            guard remotes[name] === remote else { return }
+            for (origin, access) in found {
+                if let hosting = GitHostings.host(of: origin) {
+                    hostingAccess[name, default: [:]][hosting] = GitHostings.access(access)
+                }
+            }
+            // Only a refusal: a hosting out of reach for a moment is not the key's fault.
+            deniedOrigins[name] = found.compactMap { item in
+                if case .denied = item.access { return item.origin }
+                return nil
+            }
+            refresh()
+        }
+    }
+
+    // MARK: - Claude Code
+
+    /// Brings the server's Claude Code up to this Mac's version in the background, once a run for each version: the
+    /// panel says `updating to …` meanwhile.
+    func bringClaudeUp(_ name: String, to version: ClaudeVersion, remote: RemoteHostClient) {
+        guard claudeUpdates[name] == nil, claudeUpdatesTried[name] != version else { return }
+        claudeUpdatesTried[name] = version
+        claudeUpdates[name] = version
+        refresh()
+        let lines = HostClaudeSetup(client: remote.client).install(version)
+        Task {
+            var failure: ClaudeSetupFailure?
+            for await line in lines {
+                if case .failed(let failed) = line { failure = failed }
+            }
+            // Re-check after await: the server may have gone.
+            guard remotes[name] === remote else { return }
+            claudeUpdates[name] = nil
+            if let failure {
+                Self.log.error("Claude Code of a server not brought up: \(MachineWords.of(failure), privacy: .private)")
+            }
+            refresh()
+            lookAtClaudeVersion(name)
+        }
     }
 
     /// Takes the commits' name and email the server named `name` has after the setup set them.
@@ -228,7 +285,8 @@ extension ServerMachines {
                     var hosting = hosting
                     hosting.access = checked[hosting.host] ?? .unchecked
                     return hosting
-                }
+                },
+                unreachableOrigin: deniedOrigins[server.name]?.first.map(GitHostings.shown(origin:))
             )
         }
         if let name = status.identity.name, let email = status.identity.email {
