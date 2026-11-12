@@ -135,6 +135,9 @@ enum ServerScratchScenario {
         s: ScenarioContext
     ) async throws -> PaneModel {
         let store = s.app.store
+        try await s.prepare("The agent tells of the prompt it took, as its hooks would: its session has a transcript") {
+            store.handle(ClaudeHookEvent(name: .userPromptSubmit, sessionID: session, agentID: agent.agentID))
+        }
         try await s.prepare("\(server.name) restarts: drakkar-host and the agent's session end there") {
             try await server.restartHost()
         }

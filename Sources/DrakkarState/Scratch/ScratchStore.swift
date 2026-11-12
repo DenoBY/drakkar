@@ -655,7 +655,8 @@ package final class ScratchStore {
     }
 
     private func noteExit(of pane: PaneModel, code: Int32) {
-        let didNotStart = pane.isStarting
+        // A session that ended with its server was attached and ran before, whatever its agent reported.
+        let didNotStart = pane.isStarting && endedWithMachine == nil
         app?.endSubagentSessions(of: [pane])
         let before = pane.displayStatus
         if let app { app.agentExited(pane, code: code) } else { pane.noteExit(code: code) }
