@@ -524,7 +524,12 @@ struct RemoveMachineView: View {
 
     private var intro: String {
         let projects = detail.projects.map(\.name)
-        let who = projects.isEmpty ? "Drakkar stops" : "\(projects.joined(separator: " and ")) stop"
+        // `drakkar, backend and sundial`.
+        let named =
+            projects.count > 1
+            ? projects.dropLast().joined(separator: ", ") + " and " + projects[projects.count - 1]
+            : projects.first ?? ""
+        let who = projects.isEmpty ? "Drakkar stops" : "\(named) stop"
         return "\(who) showing \(name)'s workspaces, sessions and automations. On \(name) nothing is deleted unless "
             + "you tick it:"
     }
