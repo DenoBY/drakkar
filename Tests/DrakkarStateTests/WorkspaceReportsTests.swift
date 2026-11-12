@@ -659,10 +659,12 @@ struct WorkspaceReportsTests {
     func promptThatNeverComes() async throws {
         let creator = try await creator(turns: .harness(promptGrace: .milliseconds(100)))
         let agent = try await spawn("form", by: creator.pane, of: creator)
+        // The hold is this Mac's host's word, which comes after the workspace: before it, a count of zero tells nothing.
+        #expect(await eventually { creator.pane.holdingWorkspaces == 1 })
         creator.send(.sessionStart, source: "startup", to: agent)
         #expect(creator.pane.holdingWorkspaces == 1)
         #expect(await eventually { creator.pane.holdingWorkspaces == 0 })
-        #expect(!agent.isStarting)
+        #expect(await eventually { !agent.isStarting })
     }
 
     @Test("A child that waits for the user has not finished: nothing is delivered until it does")
