@@ -64,15 +64,20 @@ enum MachinesHarnessFixture {
             "settings-machines-remove-offline":
             model.selected = dev1.name
             model.askToRemove(dev1.name)
-            switch state {
-            case "settings-machines-remove-stopping": model.removal = .stopping
-            case "settings-machines-remove-failed": model.removal = .stopFailed(.dropped)
-            case "settings-machines-remove-offline": model.removal = .stopFailed(.stayedOffline(seconds: 20))
-            default: break
-            }
+            model.removal = removal(for: state)
         default: model.selected = servers.isEmpty ? nil : dev1.name
         }
         return model
+    }
+
+    /// How Remove machine of dev-1 goes in `state`: stopping its host, or it did not stop.
+    private static func removal(for state: String) -> MachineRemoval? {
+        switch state {
+        case "settings-machines-remove-stopping": .stopping
+        case "settings-machines-remove-failed": .stopFailed(.dropped)
+        case "settings-machines-remove-offline": .stopFailed(.stayedOffline(seconds: 20))
+        default: nil
+        }
     }
 
     private static let logger = Logger(subsystem: "dev.drakkar", category: "app")
