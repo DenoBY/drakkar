@@ -405,8 +405,10 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         return ran
     }
 
-    /// Tells the move's end in a notice, unless the sheet is up and still says something: a setup that waits for its
-    /// answer, did not run or failed there, folders left behind. A sheet with nothing more to say goes.
+    /// Tells the move's end in a notice, unless the sheet is up and still says something.
+    ///
+    /// A sheet still says a setup that waits for its answer, did not run or failed there, and folders left behind; a
+    /// sheet with nothing more to say goes.
     ///
     /// - Parameters:
     ///   - setup: How the setup on the target ended; `nil` when none ran.

@@ -600,7 +600,11 @@ extension ProjectStore {
         let before = pane.displayStatus
         // A session that ended with its machine is no exit of its agent: the host that started anew knows nothing of
         // it, and the restart's one notice tells it, not a notice of each agent.
-        if let app, pane.endedWithMachine == nil { app.agentExited(pane, code: code) } else { pane.noteExit(code: code) }
+        if let app, pane.endedWithMachine == nil {
+            app.agentExited(pane, code: code)
+        } else {
+            pane.noteExit(code: code)
+        }
         if let tab = tab(of: pane) { app?.statusChanged(of: pane, in: tab, of: self, from: before) }
         app?.scheduleSave()
     }

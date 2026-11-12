@@ -186,7 +186,9 @@ final class RemoteScreensHarness {
         )
     }
 
-    /// The notice the state shows: a server agent's change of a flow, or a place taken off dev-1 with Undo.
+    /// The notice the state shows.
+    ///
+    /// A server agent's change of a flow, a place taken off dev-1 with Undo, or a machine's news.
     /// The bell of remote-bell: what happened without this Mac, dev-2's expired sign-in, dev-3's setup-token two hours
     /// from its end and dev-1 refused by github.com five hours ago.
     private func fillBell() {

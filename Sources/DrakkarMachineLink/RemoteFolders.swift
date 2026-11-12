@@ -5,9 +5,10 @@ import DrakkarUI
 import Foundation
 import os
 
-/// The folders of a server for the picker of Open folder on a server: its `files.entries`, which of them are
-/// repositories (`files.nestedRepositories`), which are places of projects this Mac knows; for a picker of a file, its
-/// files and hidden entries too. Open opens the folder picked: the tab of the project it is a place of, a match box
+/// The folders of a server for the picker of Open folder on a server.
+///
+/// Its `files.entries`, which of them are repositories (`files.nestedRepositories`), which are places of projects this
+/// Mac knows; for a picker of a file, its files and hidden entries too. Open opens the folder picked: the tab of the project it is a place of, a match box
 /// for a folder with the origin of a project that has no place on the machine, else a project of its own there.
 @MainActor
 final class RemoteFolders: RemoteFolderBrowsing {
@@ -109,14 +110,18 @@ final class RemoteFolders: RemoteFolderBrowsing {
             }
             // Re-check after await: the card may have gone.
             guard let self, let model = self.model else { return }
-            if let root = Self.place(at: folder, on: host, in: app) ?? facts.project.flatMap({ id in
-                app.knownProjects.first { $0.projectId == id }?.root
-            }) {
+            if let root = Self.place(at: folder, on: host, in: app)
+                ?? facts.project.flatMap({ id in
+                    app.knownProjects.first { $0.projectId == id }?.root
+                })
+            {
                 await Self.show(root, on: host, in: app)
                 model.opened()
                 return
             }
-            if !separately, let origin = facts.repository?.origin, let match = await Self.match(origin, on: host, in: app) {
+            if !separately, let origin = facts.repository?.origin,
+                let match = await Self.match(origin, on: host, in: app)
+            {
                 model.matched(match)
                 return
             }
@@ -151,7 +156,10 @@ final class RemoteFolders: RemoteFolderBrowsing {
         let host = reach.hostId
         Task { [weak self] in
             do {
-                let place = try await HostPlaces(client: link.client).open(known.projectId, at: folder.path(percentEncoded: false))
+                let place = try await HostPlaces(client: link.client).open(
+                    known.projectId,
+                    at: folder.path(percentEncoded: false)
+                )
                 app.addPlace(ProjectPlace(hostId: host, path: place.path), toProjectAt: known.root)
                 await Self.show(known.root, on: host, in: app)
                 self?.model?.opened()
@@ -192,7 +200,9 @@ final class RemoteFolders: RemoteFolderBrowsing {
     private static func place(at folder: URL, on hostId: HostID, in app: AppStore) -> URL? {
         let wanted = key(folder)
         return app.knownProjects.first { project in
-            project.allPlaces(thisMac: app.machines.thisMac.id).contains { $0.hostId == hostId && key($0.path) == wanted }
+            project.allPlaces(thisMac: app.machines.thisMac.id).contains {
+                $0.hostId == hostId && key($0.path) == wanted
+            }
         }?.root
     }
 

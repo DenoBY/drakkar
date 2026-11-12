@@ -29,14 +29,16 @@ package enum MachineNotice: Sendable, Hashable {
         }
     }
 
-    /// `2 sessions ended at 03:12. Resume them from their panes or Sessions.`
+    /// The detail of a restart, such as `2 sessions ended at 03:12. Resume them from their panes or Sessions.`.
     package static func ended(_ sessions: Int, at: String) -> String {
         sessions == 1
             ? "1 session ended at \(at). Resume it from its pane or Sessions."
             : "\(sessions) sessions ended at \(at). Resume them from their panes or Sessions."
     }
 
-    /// `The sign-in expired. ring-buffer and 1 more agent wait.`; with no agent open here, `Its agents wait.`
+    /// The detail of an expired sign-in, such as `The sign-in expired. ring-buffer and 1 more agent wait.`.
+    ///
+    /// With no agent open here: `The sign-in expired. Its agents wait.`
     package static func waiting(_ agents: [String]) -> String {
         guard let first = agents.first else { return "The sign-in expired. Its agents wait." }
         let more = agents.count - 1

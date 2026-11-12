@@ -96,7 +96,8 @@ extension AppStore {
     /// The store of the tab of `project`, which lives only on its root's server: live when the server answers, else
     /// from what this Mac last knew of the folder there; `nil` when it knew nothing.
     private func makeServerTab(_ project: Project, layout: ProjectLayout?) -> ProjectStore? {
-        guard let host = project.rootHost, let server = serverServices(for: ProjectPlace(hostId: host, path: project.root))
+        guard let host = project.rootHost,
+            let server = serverServices(for: ProjectPlace(hostId: host, path: project.root))
         else { return nil }
         let store = ProjectStore(project: project, services: server.services, app: self)
         store.layoutToRestore = layout
@@ -140,7 +141,9 @@ extension AppStore {
             syncPlaces(of: store)
         }
         // A window whose shown project did not come back shows its first.
-        for window in windows where window.selectedProject == nil { window.selectedProjectID = window.projects.first?.id }
+        for window in windows where window.selectedProject == nil {
+            window.selectedProjectID = window.projects.first?.id
+        }
         if !waiting.isEmpty { scheduleSave() }
     }
 

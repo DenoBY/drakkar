@@ -139,9 +139,10 @@ package final class MachineBell {
         switch attention {
         case .noGitAccess:
             // The hostings its git is refused by, as Check access or the look at the places' origins found.
-            let refused = detail?.git?.hostings.compactMap { hosting -> String? in
-                if case .denied = hosting.access { hosting.host } else { nil }
-            } ?? []
+            let refused =
+                detail?.git?.hostings.compactMap { hosting -> String? in
+                    if case .denied = hosting.access { hosting.host } else { nil }
+                } ?? []
             let origin = detail?.git?.unreachableOrigin.map { [$0] } ?? []
             let what = (refused.isEmpty ? origin : refused).joined(separator: ", ")
             return Row(
@@ -192,9 +193,10 @@ package final class MachineBell {
         seenRows.formUnion(rows.filter { $0.kind == .attention }.map(\.key))
     }
 
-    /// Notes the rows that began and went since the last look: one that began gets its time and is told in the
-    /// stack once, one that went has its notice taken back. The machines' owner calls it whenever their health
-    /// changes.
+    /// Notes the rows that began and went since the last look.
+    ///
+    /// One that began gets its time and is told in the stack once, one that went has its notice taken back. The
+    /// machines' owner calls it whenever their health changes.
     ///
     /// - Parameter now: When it looks.
     package func noteRows(now: Date = Date()) {

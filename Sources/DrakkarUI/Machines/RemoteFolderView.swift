@@ -186,7 +186,8 @@ package final class RemoteFolderModel {
     private func selectionChanged() {
         match = nil
         refusal = nil
-        guard choose == nil, let selected, selected != "..", folders.first(where: { $0.name == selected })?.isGit == true
+        guard choose == nil, let selected, selected != "..",
+            folders.first(where: { $0.name == selected })?.isGit == true
         else { return }
         browser.inspect(target, on: machine)
     }
@@ -236,8 +237,10 @@ package final class RemoteFolderModel {
         return (path.hasSuffix("/") ? path : path + "/") + selected
     }
 
-    /// Open is on: the machine answers and the folder was read; a picker of a file needs a file lit. A folder of the
-    /// same origin as a project is opened by the buttons of its box instead.
+    /// Whether Open is on.
+    ///
+    /// The machine answers and the folder was read; a picker of a file needs a file lit. A folder of the same origin
+    /// as a project is opened by the buttons of its box instead, and nothing opens twice at once.
     package var canOpen: Bool {
         guard shown?.health.isReachable == true, case .folders = listing, match == nil, !isOpening else { return false }
         return !picksFile || selected.map(isFile) == true

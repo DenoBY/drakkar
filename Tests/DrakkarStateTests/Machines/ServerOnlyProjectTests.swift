@@ -1,6 +1,6 @@
+import DrakkarCore
 import DrakkarModel
 import DrakkarProtocol
-import DrakkarCore
 import Foundation
 import Testing
 
@@ -101,7 +101,10 @@ struct ServerOnlyProjectTests {
 
     @Test func aProjectOfAServerKeepsItsServerInTheFile() throws {
         let host = HostID(rawValue: "6b1f3c1e-0000-4000-8000-000000000001")
-        let project = Project(root: URL(filePath: "/home/dev/srv/backend/", directoryHint: .isDirectory), rootHost: host)
+        let project = Project(
+            root: URL(filePath: "/home/dev/srv/backend/", directoryHint: .isDirectory),
+            rootHost: host
+        )
         let data = try JSONEncoder().encode(project)
         let read = try JSONDecoder().decode(Project.self, from: data)
         #expect(read.rootHost == host)
