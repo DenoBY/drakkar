@@ -1,0 +1,155 @@
+import DrakkarRemote
+import DrakkarUI
+import Foundation
+
+/// The sign-in of a server of the list whose ssh asks a question, as Reconnect, Continue setup… and Sign in again…
+/// run it: Connect a server with only Connect over ssh comes up at ssh's first question, and goes once signed in.
+///
+/// Without a jump host the password is asked once: Drakkar gives it to each password question of this sign-in that
+/// follows another question, as a code that was wrong brings the password back, and forgets it with the card. Through a
+/// jump host Drakkar cannot tell whose question it is, so it shows each as ssh asks it and fills nothing in.
+///
+/// It holds the card's model, which holds it weakly: whoever asked for the sign-in holds it.
+@MainActor
+final class ServerReconnector: ServerConnecting {
+    /// The card it tells what happens, once a question brought it up.
+    private(set) var model: ConnectServerModel?
+    private let target: ConnectTarget
+    private let session: any ServerSession
+    /// Shows the card over the window the user works in.
+    private let show: (MachineCard) -> Void
+    private var card: MachineCard?
+    private var jump: String?
+    private var pending: CheckedContinuation<AskpassAnswer, Never>?
+    /// Try again (true) or Cancel (false) of a sign-in that failed after the card came up.
+    private var retry: CheckedContinuation<Bool, Never>?
+    /// The password typed, given to the password questions of this sign-in that come after another question.
+    private var password: String?
+    /// Whether the last question answered was a password: one asked right after means it was not taken.
+    private var answeredPassword = false
+    /// The question waiting for its answer, by kind.
+    private var asked: AskpassPrompt?
+    private var cancelled = false
+
+    init(target: ConnectTarget, session: any ServerSession, show: @escaping (MachineCard) -> Void) {
+        self.target = target
+        self.session = session
+        self.show = show
+    }
+
+    /// Signs in to the server, asking the user what ssh asks; a failure after the card came up offers Try again.
+    ///
+    /// - Returns: Whether it is signed in; false when the user cancelled or ssh failed with no card up.
+    func signIn() async -> Bool {
+        jump = await session.proxyJump()
+        defer { close() }
+        while !cancelled {
+            do throws(SSHFailure) {
+                try await session.ensureSignedIn()
+                return true
+            } catch {
+                guard error != .cancelled, !cancelled, let model else { return false }
+                model.unreachable(error.words)
+                let again = await withCheckedContinuation { retry = $0 }
+                guard again else { return false }
+                model.reached(.ssh)
+            }
+        }
+        return false
+    }
+
+    /// Answers a question of ssh: the card shows it, or the password typed goes again.
+    func ask(_ prompt: AskpassPrompt) async -> AskpassAnswer {
+        guard !cancelled else { return .cancel }
+        if prompt.kind == .notice { return .text("") }
+        let isPassword =
+            prompt.kind == .password || (prompt.kind == .verificationCode && prompt.text.contains("assword"))
+        var refusal: String?
+        if isPassword, jump == nil {
+            if answeredPassword {
+                // The same question right after its answer: ssh did not take it.
+                password = nil
+                refusal = "Permission denied: \(target.address) did not take the password."
+            } else if let password {
+                answeredPassword = true
+                return .text(password)
+            }
+        }
+        let model = model ?? bringUp()
+        answerPending(.cancel)
+        asked = prompt
+        switch prompt.kind {
+        case .hostKey:
+            let (type, fingerprint) = ServerConnector.hostKey(in: prompt.text)
+            model.asksHostKey(type: type, fingerprint: fingerprint)
+        default:
+            model.asks(prompt.text, note: note(isPassword: isPassword), refusal: refusal)
+        }
+        return await withCheckedContinuation { pending = $0 }
+    }
+
+    private func note(isPassword: Bool) -> String {
+        if let jump {
+            return
+                "\(target.name) is reached through \(jump), so Drakkar shows each question of ssh as ssh asks it and "
+                + "fills nothing in itself."
+        }
+        guard isPassword else { return ConnectServerModel.passOnce }
+        return "Asked once: Drakkar gives it to ssh whenever this connection asks for it, then forgets it."
+    }
+
+    private func bringUp() -> ConnectServerModel {
+        let model = ConnectServerModel(reconnecting: target, jump: jump, connector: self)
+        model.onClose = { [weak self] in self?.close() }
+        self.model = model
+        let card = MachineCard.connectServer(model)
+        self.card = card
+        show(card)
+        return model
+    }
+
+    private func close() {
+        card?.close()
+        card = nil
+        password = nil
+        answerPending(.cancel)
+        retry?.resume(returning: false)
+        retry = nil
+    }
+
+    // MARK: - ServerConnecting
+
+    /// Try again of a sign-in that failed.
+    func connect(to target: ConnectTarget) {
+        retry?.resume(returning: true)
+        retry = nil
+    }
+
+    func trustHostKey() {
+        answerPending(.text("yes"))
+    }
+
+    func answer(_ secret: String) {
+        let isPassword =
+            asked.map { $0.kind == .password || ($0.kind == .verificationCode && $0.text.contains("assword")) } ?? false
+        if isPassword, jump == nil { password = secret }
+        answeredPassword = isPassword
+        answerPending(.text(secret))
+    }
+
+    // Adding a key and another key file belong to a new server's card.
+    func addKey(password: String) {}
+    func useAnotherKey() {}
+    func checkPublicKey() {}
+
+    func cancel() {
+        cancelled = true
+        close()
+    }
+
+    private func answerPending(_ answer: AskpassAnswer) {
+        asked = nil
+        pending?.resume(returning: answer)
+        pending = nil
+    }
+}

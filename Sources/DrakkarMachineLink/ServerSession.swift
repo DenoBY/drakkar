@@ -9,11 +9,22 @@ package protocol ServerSession: RemoteShell, RemoteLink {
     ///
     /// - Throws: `SSHFailure` when the server cannot be reached or signed in to.
     func ensureSignedIn() async throws(SSHFailure)
+
+    /// The jump host ssh goes through to the server, as `ssh -G` resolves it; `nil` for none.
+    func proxyJump() async -> String?
+}
+
+extension ServerSession {
+    package func proxyJump() async -> String? { nil }
 }
 
 extension SSHConnection: ServerSession {
     package func ensureSignedIn() async throws(SSHFailure) {
         _ = try await signIn(interactive: true)
+    }
+
+    package func proxyJump() async -> String? {
+        try? await resolve().proxyJump
     }
 }
 
