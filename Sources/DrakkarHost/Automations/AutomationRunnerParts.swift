@@ -54,7 +54,11 @@ package struct AutomationRunnerParts: Sendable {
     package var program: String
     package var now: @Sendable () -> Date
     package var calendar: Calendar
+    /// The zone the schedules read when no Mac's clock is kept: the machine's own.
     package var timeZone: TimeZone
+    /// True on a server: its schedules read the clock of the Mac (`automation.setTimeZone`), its own only until a Mac
+    /// told it.
+    package var readsMacClock = false
     package var log: any HostLog
 
     package init(

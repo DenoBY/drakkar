@@ -58,6 +58,8 @@ package enum AutomationCall: Codable, Hashable, Sendable {
     case mode
     /// Changes when the scheduler runs automations.
     case setMode(AutomationRunMode)
+    /// Gives a server's scheduler the Mac's clock, which its schedules read their times of day in.
+    case setTimeZone(AutomationTimeZone)
     /// Reads an automation to move it to another machine, on a stream: `AutomationExport`. Refused while it runs or
     /// its Inbox asks a question (`HostError.automationMove`).
     case export(slug: String)
@@ -108,6 +110,7 @@ package enum AutomationCall: Codable, Hashable, Sendable {
         case .result: "automation.result"
         case .mode: "automation.mode"
         case .setMode: "automation.setMode"
+        case .setTimeZone: "automation.setTimeZone"
         case .request: "automation.request"
         case .requests: "automation.requests"
         case .take: "automation.take"
@@ -124,8 +127,8 @@ package enum AutomationCall: Codable, Hashable, Sendable {
         case .list, .check, .files, .read, .runs, .running, .find, .output, .follow, .stopFollowing, .result, .mode,
             .requests, .sessionInUse, .export, .authors, .told:
             false
-        case .create, .propose, .edit, .allow, .setEnabled, .writeData, .delete, .restore, .setMode, .request, .take,
-            .import, .noteTold:
+        case .create, .propose, .edit, .allow, .setEnabled, .writeData, .delete, .restore, .setMode, .setTimeZone,
+            .request, .take, .import, .noteTold:
             true
         }
     }

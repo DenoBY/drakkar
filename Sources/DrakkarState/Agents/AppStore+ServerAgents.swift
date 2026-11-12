@@ -170,7 +170,7 @@ extension AppStore {
         // The Scratch agent of a server ends with the app, as this Mac's does: the next launch resumes its session.
         let scratchSession = scratch.server != nil ? scratch.pane?.serverSession : nil
         let sessions =
-            (placeStores.flatMap { $0.tabs.flatMap(\.orderedPanes) } + hostLogs.allPanes)
+            (placeStores.flatMap { $0.tabs.flatMap(\.orderedPanes) } + hostLogs.allPanes + hostShells.allPanes)
             .filter { !$0.kind.isAgent || $0.persistedState.serverSession == nil }
             .compactMap(\.serverSession) + (scratchSession.map { [$0] } ?? [])
         guard !sessions.isEmpty else { return }

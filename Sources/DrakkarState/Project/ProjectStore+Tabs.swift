@@ -582,12 +582,14 @@ extension ProjectStore {
             noteExit(of: pane, code: code)
             return
         }
-        // A server's session may have ended with its machine, as after it restarted: the window tells it.
+        // A server's session may have ended with its machine: the pane tells Lost rather than an exit, and one
+        // notice tells the restart for all its panes.
         let (generation, id) = (pane.generation, pane.id)
         Task { [weak self, weak pane] in
             let ended = await terminals.endedWithMachine(pane: id)
             // Re-check after await: the pane may have closed or started again meanwhile.
             guard let self, let pane, pane.generation == generation, pane.exit == nil else { return }
+            pane.endedWithMachine = ended
             if let ended { self.app?.sessionEndedWithMachine(pane, of: self, at: ended) }
             self.noteExit(of: pane, code: code)
         }
@@ -596,7 +598,9 @@ extension ProjectStore {
     private func noteExit(of pane: PaneModel, code: Int32) {
         app?.endSubagentSessions(of: [pane])
         let before = pane.displayStatus
-        if let app { app.agentExited(pane, code: code) } else { pane.noteExit(code: code) }
+        // A session that ended with its machine is no exit of its agent: the host that started anew knows nothing of
+        // it, and the restart's one notice tells it, not a notice of each agent.
+        if let app, pane.endedWithMachine == nil { app.agentExited(pane, code: code) } else { pane.noteExit(code: code) }
         if let tab = tab(of: pane) { app?.statusChanged(of: pane, in: tab, of: self, from: before) }
         app?.scheduleSave()
     }

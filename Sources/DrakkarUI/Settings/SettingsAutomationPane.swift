@@ -288,7 +288,8 @@ private struct AutomationEntryPane: View {
             return nil
         }
         let now = Date()
-        if run != nil, let firing = automation.schedule.nextFiring(after: now, calendar: .current, timeZone: .current),
+        if run != nil,
+            let firing = automation.schedule.nextFiring(after: now, calendar: .current, timeZone: TimeZone.current),
             firing.timeIntervalSince(now) < AutomationsPage.runLimit
         {
             return "after this run"

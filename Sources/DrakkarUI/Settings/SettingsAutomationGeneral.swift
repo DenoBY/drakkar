@@ -127,12 +127,14 @@ struct AutomationGeneralFields: View {
         listWidth: CGFloat? = nil,
         monoLabels: Bool = false,
         opensAbove: Bool = false,
+        fieldNote: String? = nil,
         pick: @escaping (String) -> Void
     ) -> some View {
         let id = "automations.select.\(label)"
         return SettingsSelect(
             options: options,
             selected: selected,
+            fieldNote: fieldNote,
             width: width,
             listWidth: listWidth,
             compact: true,
@@ -243,8 +245,25 @@ struct AutomationGeneralFields: View {
         if model.app.project(at: root)?.repository.isMultiRepo == true {
             return "A folder, one project in Drakkar. The agent reads all its repositories."
         }
+        // With servers, the project has a place on each machine: the automation reads the one on its own.
+        if let machines = model.automationMachines, machines.showsWhere {
+            let machine = machines.machine(of: slug)
+            return "Reads the project's place on \(machine.kind == .thisMac ? "this Mac" : machine.name)."
+        }
         let name = projectOptions.first { $0.id == path }?.label ?? AutomationsPage.fallbackProjectName(path)
         return "Reads \(name) in its main folder, read only. Tasks go to its backlog."
+    }
+
+    /// The folder of the project's place on the server the automation runs on, `~` for its home: `~/projects/drakkar`;
+    /// `nil` on this Mac.
+    private var serverProjectFolder: String? {
+        guard let path = automation.projectPath, let machine = model.automationMachines?.label(of: slug) else {
+            return nil
+        }
+        guard var home = model.app.machines.reached[machine.name]?.home.path(percentEncoded: false) else { return path }
+        if home.hasSuffix("/") { home.removeLast() }
+        if path == home { return "~" }
+        return path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
     }
 
     private var projectRow: some View {
@@ -254,7 +273,8 @@ struct AutomationGeneralFields: View {
                 options: projectOptions,
                 selected: automation.projectPath ?? Self.noProject,
                 width: AutomationsMetrics.projectWidth,
-                listWidth: FlowsSettingsMetrics.choiceListWidth
+                listWidth: FlowsSettingsMetrics.choiceListWidth,
+                fieldNote: serverProjectFolder
             ) { id in
                 ui.change(slug) { $0.projectPath = id == Self.noProject ? nil : id }
             }
@@ -335,8 +355,25 @@ struct AutomationGeneralFields: View {
             if case .custom(let cron) = automation.schedule { return AutomationsPage.cronWords(cron) ?? "Cron format" }
             return nil
         }
-        let next = AutomationsPage.nextRun(of: automation, now: Date())
-        let ending = entry.isEnabled ? ". If the Mac slept, it runs once on wake." : "."
+        let now = Date()
+        let server = model.automationMachines?.label(of: slug)
+        var next = AutomationsPage.nextRun(of: automation, now: now)
+        if let server, let shown = next {
+            next =
+                shown
+                + AutomationsPage.serverClock(
+                    of: automation,
+                    now: now,
+                    machine: server.name,
+                    zone: model.automationMachines?.machines.details[server.name]?.timeZone
+                )
+        }
+        let ending =
+            switch (entry.isEnabled, server) {
+            case (false, _): "."
+            case (true, nil): ". If the Mac slept, it runs once on wake."
+            case (true, let server?): ". If \(server.name) was down, it runs once when it's back."
+            }
         if case .custom(let cron) = automation.schedule {
             let words = AutomationsPage.cronWords(cron) ?? "Cron format"
             let lowered = next.map { $0.prefix(1).lowercased() + $0.dropFirst() } ?? "none"

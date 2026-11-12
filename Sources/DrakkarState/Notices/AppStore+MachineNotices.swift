@@ -38,21 +38,21 @@ extension AppStore {
     /// restarted: the panes of a server that end together make one notice.
     package func sessionEndedWithMachine(_ pane: PaneModel, of store: ProjectStore, at date: Date) {
         let host = store.place.hostId
-        var gathered = endedWithMachine[host] ?? EndedSessions(at: date)
+        var gathered = endedSessions[host] ?? EndedSessions(at: date)
         gathered.panes.append((store, pane.id))
         guard gathered.telling == nil else {
-            endedWithMachine[host] = gathered
+            endedSessions[host] = gathered
             return
         }
         gathered.telling = Task { [weak self] in
             try? await Task.sleep(for: Self.endedSessionsGathering)
             self?.tellEndedSessions(of: host)
         }
-        endedWithMachine[host] = gathered
+        endedSessions[host] = gathered
     }
 
     private func tellEndedSessions(of host: HostID) {
-        guard let gathered = endedWithMachine.removeValue(forKey: host) else { return }
+        guard let gathered = endedSessions.removeValue(forKey: host) else { return }
         // Re-check after the wait: a pane closed meanwhile is not told.
         let panes = gathered.panes.compactMap { ended -> (store: ProjectStore, tab: TabModel)? in
             let store = ended.store

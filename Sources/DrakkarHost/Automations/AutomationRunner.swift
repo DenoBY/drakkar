@@ -57,6 +57,8 @@ package actor AutomationRunner {
     /// The ticks under way, and who waits for them to end.
     private var ticks = 0
     private var tickWaiters: [CheckedContinuation<Void, Never>] = []
+    /// The log told once that no Mac's clock is kept.
+    private var toldNoClock = false
 
     /// Creates the runner; nothing runs until asked.
     ///
@@ -303,9 +305,32 @@ package actor AutomationRunner {
         stopOverdueRuns()
         guard !isDraining else { return }
         guard scheduleApplies() else { return }
+        let clock = clock()
         for entry in await catalog.list() where entry.isEnabled {
-            await consider(entry)
+            await consider(entry, clock: clock)
         }
+    }
+
+    /// The clock the schedules read now; the log tells once that a server has no Mac's clock yet.
+    private func clock() -> any FiringZone {
+        let kept = parts.readsMacClock ? modes.timeZone() : nil
+        if parts.readsMacClock, kept == nil, !toldNoClock {
+            toldNoClock = true
+            parts.log.error("No Mac told its time zone yet: the schedules read this machine's own")
+        }
+        return Self.clock(readsMacClock: parts.readsMacClock, kept: kept, own: parts.timeZone)
+    }
+
+    /// The clock the schedules read: on a server the Mac's, as it last told; else, and until then, the machine's.
+    ///
+    /// - Parameters:
+    ///   - readsMacClock: Whether the scheduler is a server's.
+    ///   - kept: The Mac's clock the server keeps, `nil` before a Mac told it.
+    ///   - own: The machine's own zone.
+    /// - Returns: The clock.
+    package static func clock(readsMacClock: Bool, kept: AutomationTimeZone?, own: TimeZone) -> any FiringZone {
+        guard readsMacClock, let kept else { return own }
+        return kept
     }
 
     /// `Off` runs nothing by a schedule; `While Drakkar is open` only while it is.
@@ -317,7 +342,7 @@ package actor AutomationRunner {
         }
     }
 
-    private func consider(_ entry: AutomationEntry) async {
+    private func consider(_ entry: AutomationEntry, clock: any FiringZone) async {
         guard let automation = entry.automation else { return }
         if case .waitsForAllow(let request) = entry.status {
             await tellOfChange(automation, hash: request.hash)
@@ -331,7 +356,7 @@ package actor AutomationRunner {
                 since: max(since, entry.enabledAt ?? since),
                 now: now,
                 calendar: parts.calendar,
-                timeZone: parts.timeZone
+                timeZone: clock
             )
         } catch {
             parts.log.error("The schedule's file failed", detail: error.description)

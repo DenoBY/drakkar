@@ -104,6 +104,8 @@ package protocol HostPlatform: Sendable {
     /// Whether the commands of the machine's automations can run in Claude Code's sandbox, looked at now; `nil` for a
     /// machine whose sandbox needs nothing it may lack, as a Mac.
     func sandboxCheck() async -> SandboxCheck?
+    /// The machine's system, its time zone and whether systemd keeps the host there, looked at now.
+    func machineFacts() async -> HostMachine
 }
 
 extension HostPlatform {
@@ -156,6 +158,11 @@ extension HostPlatform {
     package var serverProbe: (any ServerProbe)? { nil }
     /// A Mac's sandbox is the system's own.
     package func sandboxCheck() async -> SandboxCheck? { nil }
+
+    /// Only the zone the process reads: each platform tells its system itself.
+    package func machineFacts() async -> HostMachine {
+        HostMachine(timeZone: TimeZone.current.identifier)
+    }
 }
 
 /// Keeps a machine from sleeping on its own: its display may still turn off and its screen lock.

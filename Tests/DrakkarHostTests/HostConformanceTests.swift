@@ -78,6 +78,32 @@ extension HostSuites {
             }
         }
 
+        /// Settings › Machines tells the machine's system, whether systemd keeps the host there, its time zone, and
+        /// how long the host is up: a Mac has launchd, the machines of the tests' Linux no systemd.
+        @Test(arguments: HostKind.allCases)
+        func checkTellsTheMachineAndTheHostsStart(kind: HostKind) async throws {
+            let host = try kind.start()
+            let client = client(of: host)
+            try await client.connect(over: try await host.connect())
+            let check = try await client.call(.hostCheck, Empty())
+            // The host's own start: the same at each look while it runs.
+            let started = try #require(check.startedAt)
+            #expect(try await client.call(.hostCheck, Empty()).startedAt == started, "\(kind)")
+            let machine = try #require(check.machine)
+            switch kind {
+            case .inProcess:
+                // On macOS the app's own platform; on Linux the tests' platform, which tells only its zone.
+                #if os(macOS)
+                    #expect(machine.system?.hasPrefix("macOS ") == true)
+                #endif
+                #expect(machine.systemd == nil)
+                #expect(machine.timeZone == TimeZone.current.identifier)
+            case .linuxStdio:
+                #expect(machine.system?.isEmpty == false, "\(kind)")
+                #expect(machine.systemd == false, "\(kind)")
+            }
+        }
+
         @Test(arguments: HostKind.allCases)
         func hostAnswersPings(kind: HostKind) async throws {
             let host = try kind.start()

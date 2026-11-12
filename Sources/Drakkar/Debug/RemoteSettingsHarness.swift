@@ -53,7 +53,10 @@ enum RemoteSettingsHarness {
                 leftOut: leftOut
             )
         }
-        if state.hasPrefix("settings-automations-where") { model.automationMachines = automations(state, machines) }
+        // Connections name the server each automation that uses them runs on.
+        if state.hasPrefix("settings-automations-where") || state.hasPrefix("settings-connections-sync") {
+            model.automationMachines = automations(state, machines)
+        }
     }
 
     private static func automations(_ state: String, _ machines: MachinesModel) -> AutomationMachines {

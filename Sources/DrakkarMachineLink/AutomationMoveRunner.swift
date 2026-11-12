@@ -38,6 +38,8 @@ final class AutomationMoveRunner: AutomationMoving {
     private var current: AutomationMoveStep?
     /// Told once the move ended, however it did, with the automation's row on the machine it went to when it moved.
     var onEnded: (_ arrived: String?) -> Void = { _ in }
+    /// Opens a shell on the machine named, in the project's place there when it has one; false when nothing opened.
+    var openShell: (_ machine: String, _ project: URL?) -> Bool = { _, _ in false }
 
     private static let log = Logger(subsystem: "dev.drakkar", category: "machines")
 
@@ -69,8 +71,12 @@ final class AutomationMoveRunner: AutomationMoving {
         // An automation's move does not look at this Mac's sign-in: its runs start the agent this Mac's way.
         case .signedOutHere: break
         case .noSpace:
-            // The sheet offers no other way to free room yet.
-            Self.log.notice("Open terminal on a machine of an automation's move does nothing yet")
+            // Open terminal on <machine>: the sheet goes once a shell opened there to free room in.
+            guard openShell(route.to, route.project) else {
+                Self.log.notice("Open terminal on the target of an automation's move: nothing opened")
+                return
+            }
+            model?.onClose()
         }
     }
 

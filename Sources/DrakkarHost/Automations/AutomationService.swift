@@ -115,6 +115,7 @@ struct AutomationService: CallService {
         case .result(let run): return .streamed(runs.result(of: run))
         case .mode: return .value(AutomationModeStore(places: places).read())
         case .setMode(let mode): try AutomationModeStore(places: places).write(mode)
+        case .setTimeZone(let zone): try AutomationModeStore(places: places).write(zone)
         case .request(let action):
             return .value(try AutomationRequestFolder(places: places, log: parts.log).submit(action, now: parts.now()))
         case .requests: return .streamed(AutomationRequestFolder(places: places, log: parts.log).pending())

@@ -191,6 +191,8 @@ extension ServerMachines {
         setter.onIdentitySet = { [weak self] identity in self?.noteIdentity(name, identity) }
         let model = setter.makeModel()
         model.onClose = { [weak self] in self?.closeSetup() }
+        model.onOpenInTab = { [weak self] command in self?.onOpenInTab?(command) }
+        model.onPickAnother = { [weak self] in self?.onShowWelcome?() }
         if let resumed {
             await setter.resume(at: resumed.step, fixing: resumed.fixing, checkingAccess: resumed.checkingAccess)
             // Re-check after await: a card may have opened, or the server gone.

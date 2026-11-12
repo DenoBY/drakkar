@@ -190,7 +190,7 @@ final class InboxScreen: FlippedView, InboxCardActions {
         let now = Date()
         let next = store.automations.entries.compactMap { entry -> (String, Date)? in
             guard entry.isEnabled, let automation = entry.automation,
-                let date = automation.schedule.nextFiring(after: now, calendar: .current, timeZone: .current)
+                let date = automation.schedule.nextFiring(after: now, calendar: .current, timeZone: TimeZone.current)
             else { return nil }
             return (automation.name, date)
         }

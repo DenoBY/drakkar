@@ -35,6 +35,10 @@ package struct MachineDetail: Hashable, Sendable {
     package var sandbox: SandboxFacts?
     /// The step its setup was closed at, for a setup not finished.
     package var setupStep: SetupStep?
+    /// How long this Mac has been connected to it, such as `3 days`; `nil` while it is not.
+    package var connectedFor: String?
+    /// The name of the machine's own time zone, such as `Etc/UTC`; `nil` when it did not tell.
+    package var timeZone: String?
 
     package init() {}
 }
@@ -59,10 +63,10 @@ package struct SandboxFacts: Hashable, Sendable {
 package struct HostUpdate: Hashable, Sendable {
     package var from: String
     package var to: String
-    /// The share done, 0 to 1.
-    package var share: Double
+    /// The share done, 0 to 1; `nil` while the update does not tell it.
+    package var share: Double?
 
-    package init(from: String, to: String, share: Double) {
+    package init(from: String, to: String, share: Double? = nil) {
         self.from = from
         self.to = to
         self.share = share
@@ -247,6 +251,25 @@ extension MachineSummary {
         return parts.joined(separator: " · ")
     }
 
+    /// The tooltip of the machine's row and dot in the list: its status in a sentence, as the panel tells it.
+    package func tooltip(_ detail: MachineDetail) -> String {
+        switch health {
+        case .online:
+            return detail.connectedFor.map { "Online · connected \($0) ago" } ?? "Online"
+        case .connecting:
+            return "Connecting…"
+        case .offline(let since):
+            return "Offline since \(since)"
+        case .updating:
+            return detail.updating.map { "Updating drakkar-host to \($0.to)" } ?? "Updating drakkar-host"
+        case .failed(.signInExpired):
+            return detail.signIn?.expiredOn.map { "Claude sign-in expired on \($0)" } ?? "Claude sign-in expired"
+        case .attention, .failed:
+            let word = health.word
+            return word.prefix(1).uppercased() + word.dropFirst()
+        }
+    }
+
     /// The box over the panel, if the machine's state needs one.
     package func banner(_ detail: MachineDetail) -> MachineBanner? {
         switch health {
@@ -260,10 +283,9 @@ extension MachineSummary {
                 action: .init("Reconnect", .reconnect(name))
             )
         case .failed(.signInExpired):
-            guard let expired = detail.signIn?.expiredOn else { return nil }
             return MachineBanner(
                 look: .error,
-                title: "Claude sign-in expired on \(expired)",
+                title: detail.signIn?.expiredOn.map { "Claude sign-in expired on \($0)" } ?? "Claude sign-in expired",
                 text: "Agents on \(name) wait until you sign in again; their sessions are kept.",
                 action: .init("Sign in again…", .signIn(name))
             )

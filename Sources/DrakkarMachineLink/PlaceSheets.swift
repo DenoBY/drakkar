@@ -68,6 +68,39 @@ package final class PlaceSheets {
         return true
     }
 
+    /// Open terminal on <machine> of a move: a shell on the machine named `machine`.
+    ///
+    /// It opens in the main checkout of the place there of the project at `root`, else of the project shown, else of
+    /// the first open one; on a server without an open place, in a window of its own in its home
+    /// (``WindowHooks/openHostShell``). The window holding it comes to the front.
+    ///
+    /// - Returns: False when nothing opened: the server does not answer, or this Mac has no open project.
+    @discardableResult
+    package func openShell(on machine: String, project root: URL?) -> Bool {
+        guard let app else { return false }
+        let stores: [ProjectStore]
+        if let server = app.machines.server(named: machine) {
+            // A server not seen yet has no place of a project: only its own window.
+            guard let hostId = server.hostId else { return hooks?.openHostShell?(machine) ?? false }
+            stores = app.placeStores.filter { $0.place.hostId == HostID(rawValue: hostId) }
+        } else {
+            stores = app.projects
+        }
+        let shown = Set(app.windows.compactMap(\.selectedProject).map(ObjectIdentifier.init))
+        let store =
+            stores.first { root != nil && $0.project.root.standardizedFileURL == root?.standardizedFileURL }
+            ?? stores.first { shown.contains(ObjectIdentifier($0.tabStore)) } ?? stores.first
+        guard let store, let main = store.workspaces.first(where: \.isMain) else {
+            guard app.machines.server(named: machine) != nil else { return false }
+            return hooks?.openHostShell?(machine) ?? false
+        }
+        let tab = store.tabStore
+        tab.showPlace(store)
+        app.select(tab)
+        store.openShell(in: main)
+        return true
+    }
+
     /// Shows Add <project> to <server> for the project the setup offered as `name`.
     private func addTo(offered name: String, on server: String) {
         guard let root = offered[name] else {

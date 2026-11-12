@@ -126,6 +126,18 @@ package struct AutomationModeStore: Sendable {
     package func write(_ mode: AutomationRunMode) throws(AutomationStoreError) {
         try file.update { $0.mode = mode }
     }
+
+    /// The Mac's clock the schedules read; `nil` before a Mac told it.
+    package func timeZone() -> AutomationTimeZone? {
+        file.read().timeZone
+    }
+
+    /// Keeps the Mac's clock for the schedules.
+    ///
+    /// - Throws: `AutomationStoreError.writeFailed`.
+    package func write(_ zone: AutomationTimeZone) throws(AutomationStoreError) {
+        try file.update { $0.timeZone = zone }
+    }
 }
 
 /// Which version of each automation the user was already told changed.
