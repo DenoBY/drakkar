@@ -15,6 +15,9 @@ import Foundation
 /// the place's tab again with a new shell there. The last launch opens Logs from Settings › Machines, a tab of the
 /// place that follows the host's log, then removes the machine with Stop drakkar-host and Delete ~/.drakkar-host.
 ///
+/// One strip holds the tabs of both places, this Mac's first: a click on a tab shows its place, and the next launch
+/// lines them up the same once the place's tab is back.
+///
 /// Remove from <server>… of the server's YOUR BRANCH row takes the place's folder to the server's Trash with a notice
 /// whose Undo brings it back; with tabs open on the place the card refuses until they are closed.
 enum ServerPlaceScenario {
@@ -28,6 +31,8 @@ enum ServerPlaceScenario {
             "Sources/DrakkarState/Agents/AppStore+ServerAgents.swift",
             "Sources/DrakkarState/Machines/ServerPlaceServices.swift",
             "Sources/DrakkarState/Project/ProjectStore+Places.swift",
+            "Sources/DrakkarState/Project/ProjectStore+PlaceStrip.swift",
+            "Sources/DrakkarUI/Tabs/TabStripView.swift",
             "Sources/DrakkarState/Project/ProjectStore+ServerTerminals.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Places.swift",
             "Sources/DrakkarUI/Workspaces/WorkspacesSidebar+Machines.swift",
@@ -49,7 +54,8 @@ enum ServerPlaceScenario {
             + "new shell, the old one ended at quit; Logs of Settings › Machines opens a tab there that follows the "
             + "host's log, and Remove machine with Stop and Delete stops the host and deletes ~/.drakkar-host; Remove "
             + "from dev-1… of main's row there takes the folder to the server's Trash, Undo of its notice brings it "
-            + "back, and with a tab open on the place the card refuses",
+            + "back, and with a tab open on the place the card refuses; one strip holds this Mac's tab and the "
+            + "server's, a click on either shows its place, and the next launch lines them up the same",
         launches: 4,
         needsServer: true
     ) { s in
@@ -106,6 +112,19 @@ enum ServerPlaceScenario {
         _ = try s.found(placeRow, "the row of main on \(server.name)")
         try await removeAndUndo(on: server, project: project, in: window, s: s)
 
+        try await s.step("Press ⌘T") {
+            try s.user.press("t", .command, in: window)
+        } expect: {
+            _ = try s.ui.menuItem("Shell", in: window)
+        }
+        try await s.step("Click Shell", within: .seconds(30)) {
+            try s.user.press(try s.ui.menuItem("Shell", in: window))
+        } expect: {
+            let tab = try s.found(project.openTabs.first, "a shell tab of this Mac")
+            try s.check(project.openTabs.count == 1, "one tab of this Mac", got: "\(project.openTabs.count)")
+            try requireStrip([tab], selected: 0, in: window, s: s)
+        }
+
         try await s.step("Click main on \(server.name)") {
             let row = try mainRow(on: server.name, in: window)
             let center = row.convert(NSPoint(x: row.bounds.midX, y: row.bounds.midY), to: nil)
@@ -128,7 +147,60 @@ enum ServerPlaceScenario {
             try s.check(pane.exit == nil, "the pane running", got: "\(String(describing: pane.exit))")
         }
         await s.shot("server-shell", of: window)
+        try await oneStrip(project: project, in: window, s: s)
         try await s.quitForNextLaunch(from: window)
+    }
+
+    /// This Mac's tab and the server's in one strip: a click on either shows its place with it in front.
+    private static func oneStrip(project: ProjectStore, in window: NSWindow, s: ScenarioContext) async throws {
+        let place = try s.found(project.placeStores.first, "the store of the place")
+        let macTab = try s.found(project.openTabs.first, "this Mac's tab")
+        let placeTab = try s.found(place.openTabs.first, "the place's tab")
+        try await s.step("Look at the tab strip") {
+        } expect: {
+            try requireStrip([macTab, placeTab], selected: 1, in: window, s: s)
+        }
+        await s.shot("one-strip", of: window)
+        try await s.step("Click this Mac's tab") {
+            try s.user.press(try s.ui.tabStrip(in: window).tabs[0])
+        } expect: {
+            try s.check(project.shownStore === project, "the tab shows this Mac's place", got: "the server's")
+            try s.check(project.activeTab === macTab, "this Mac's tab in front", got: "another")
+            try requireStrip([macTab, placeTab], selected: 0, in: window, s: s)
+        }
+        await s.shot("one-strip-mac", of: window)
+        try await s.step("Click the tab on the server") {
+            try s.user.press(try s.ui.tabStrip(in: window).tabs[1])
+        } expect: {
+            try s.check(project.shownStore === place, "the tab shows the server's place", got: "this Mac's")
+            try s.check(place.activeTab === placeTab, "the server's tab in front", got: "another")
+            try requireStrip([macTab, placeTab], selected: 1, in: window, s: s)
+        }
+    }
+
+    /// Checks that the strip on screen in `window` shows `tabs` in that order, each with its title, the one at
+    /// `selected` selected.
+    private static func requireStrip(
+        _ tabs: [TabModel],
+        selected: Int,
+        in window: NSWindow,
+        s: ScenarioContext
+    ) throws(ScenarioCheckFailure) {
+        let project = try s.found(s.app.store.projects.first, "the project")
+        let strip = project.strip.tabs
+        try ScenarioCheckFailure.requireEqual(
+            strip.map(\.tab.id),
+            tabs.map(\.id),
+            "the strip's order: this Mac's tab first"
+        )
+        let shown = try s.ui.tabStrip(in: window).tabs
+        try ScenarioCheckFailure.requireEqual(
+            shown.map { $0.accessibilityLabel() ?? "" },
+            strip.map { $0.store.title(of: $0.tab) },
+            "the tabs on screen"
+        )
+        let lit = shown.indices.filter { shown[$0].isAccessibilitySelected() }
+        try ScenarioCheckFailure.requireEqual(lit, [selected], "the selected tab")
     }
 
     // MARK: - Third launch
@@ -154,6 +226,14 @@ enum ServerPlaceScenario {
         }
         let project = try s.found(store.projects.first, "sundial")
         let window = try s.ui.projectWindow(of: project.project.root)
+        try await s.step("Look at the tab strip") {
+        } expect: {
+            let macTab = try s.found(project.openTabs.first, "this Mac's tab back")
+            let place = try s.found(project.placeStores.first, "the place")
+            let placeTab = try s.found(place.openTabs.first, "the place's tab back")
+            // This Mac's place is shown after a launch: its tab is the selected one.
+            try requireStrip([macTab, placeTab], selected: 0, in: window, s: s)
+        }
         await s.shot("place-tab-again", of: window)
         try await s.quitForNextLaunch(from: window)
     }

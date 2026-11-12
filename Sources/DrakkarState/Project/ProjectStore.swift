@@ -28,7 +28,7 @@ package final class ProjectStore: Identifiable {
     package internal(set) var placeStores: [ProjectStore] = []
     /// The store of the project's tab, which shows this store of a server's place; `nil` for that store itself.
     @ObservationIgnored package internal(set) weak var home: ProjectStore?
-    /// The store of a server's place the project's tab shows: the one of the row last picked in the sidebar;
+    /// The store of a server's place the project's tab shows: the one of the row or tab last picked;
     /// `nil` while the tab shows its own.
     package internal(set) var shownPlace: ProjectStore?
     /// True while this store of a server's place follows its machine: its host answers and it read the place since.

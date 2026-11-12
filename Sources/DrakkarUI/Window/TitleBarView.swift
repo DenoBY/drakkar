@@ -303,9 +303,11 @@ package final class TitleBarView: Surface {
         )
     }
 
-    /// The status a project's tab shows: the most important status of its tabs; idle while it has no tabs.
+    /// The status a project's tab shows: the most important status of the tabs of its places; idle while it has no
+    /// tabs.
     fileprivate static func status(of project: ProjectStore) -> AgentStatus {
-        project.tabs.isEmpty ? .idle : project.status
+        let tabs = project.placeGroup.flatMap(\.tabs)
+        return tabs.isEmpty ? .idle : AgentStatus.rollup(tabs.map(\.status))
     }
 
     /// The ▾ of project tabs that scroll: every project of the window in tab order, the selected
@@ -325,7 +327,7 @@ package final class TitleBarView: Surface {
             }
             let dot = Self.status(of: project).dotStyle
             item.makeLeading = { StatusDotView(dot, diameter: Metrics.dotLarge) }
-            let count = project.openTabs.count
+            let count = project.strip.tabs.count
             item.detail = count > 1 ? "\(count) tabs" : nil
             item.accessKey = key?.first
             item.isCurrent = project === model.selectedProject
@@ -684,7 +686,8 @@ private final class ProjectTabButton: Surface, NSDraggingSource {
             font: isSelected ? DesignTokens.Text.bodyStrong.nsFont : DesignTokens.Text.body.nsFont,
             color: isSelected ? Theme.Color.textPrimary : Theme.Color.textBody
         )
-        let tabCount = project.openTabs.count
+        // The tabs of its strip, every place's.
+        let tabCount = project.strip.tabs.count
         count = TextLabel(
             isSelected && tabCount > 1 ? "\(tabCount) tabs" : "",
             style: DesignTokens.Text.monoSmall,

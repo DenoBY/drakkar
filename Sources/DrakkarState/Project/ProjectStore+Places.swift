@@ -2,7 +2,7 @@ import DrakkarModel
 import Foundation
 
 /// The places of a project in its one tab: the store of the tab reads this Mac's checkout, a store per server's
-/// place reads that one, and the tab shows the one of the row picked in the sidebar.
+/// place reads that one, and the tab shows the one of the row picked in the sidebar or the tab picked in the strip.
 extension ProjectStore {
     /// The store of the project's tab: this one, or the one whose tab shows this server's place.
     package var tabStore: ProjectStore {

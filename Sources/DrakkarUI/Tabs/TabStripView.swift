@@ -65,6 +65,8 @@ package final class TabStripView: Surface {
     /// Tells × and Close tab what runs in the tabs' terminals.
     private let pool: TerminalPool
     private var tabButtons: [TabButton] = []
+    /// The tabs the buttons show, of every place of the project's tab.
+    private var strip = PlaceStrip(tabs: [])
     /// The tabs, scrolled sideways when they do not fit.
     private let scroller = TabScroller()
     private let overflowLine = Surface(background: Theme.Color.borderDivider)
@@ -107,23 +109,31 @@ package final class TabStripView: Surface {
 
     private func render() {
         guard let project else { return }
-        let open = project.openTabs
+        // The tabs of every place of the project's tab; those of this one act here, the others show their place.
+        strip = project.strip
         // The buttons are made again on every change, a status of any agent too: what the rename
         // field holds goes over to the new one, read before the old field leaves the window.
         let renamed = tabButtons.lazy.compactMap { button in button.renameDraft.map { (tab: button.tab, draft: $0) } }
             .first
         tabButtons.forEach { $0.removeFromSuperview() }
-        tabButtons = open.map { tab in
+        tabButtons = strip.tabs.map { entry in
+            let tab = entry.tab
+            let isOwn = entry.store === project
             let button = TabButton(
                 tab: tab,
-                project: project,
+                project: entry.store,
                 hooks: hooks,
+                isSelected: isOwn && project.activeTabID == tab.id,
                 renameDraft: renamed?.tab === tab ? renamed?.draft : nil
             )
-            button.onSelect = { [weak project] in project?.activate(tab) }
-            button.onMenu = { [weak self] point in self?.showTabMenu(for: tab, at: point) }
-            button.onClose = { [weak self] in self?.close(tab) }
-            button.onPress = { [weak self] event in self?.trackPress(on: tab, from: event) }
+            if isOwn {
+                button.onSelect = { [weak project] in project?.activate(tab) }
+                button.onMenu = { [weak self] point in self?.showTabMenu(for: tab, at: point) }
+                button.onClose = { [weak self] in self?.close(tab) }
+                button.onPress = { [weak self] event in self?.trackPress(on: tab, from: event) }
+            } else {
+                wireOtherPlace(button, store: entry.store)
+            }
             scroller.addSubview(button)
             return button
         }
@@ -216,7 +226,7 @@ package final class TabStripView: Surface {
     /// and keeps the tab under the mouse.
     private func followEdge(_ mouse: CGFloat) {
         // A tab alone in its group has nowhere to go: the strip stays.
-        guard let drag = tabDrag, let span = project?.stripSpan(of: drag.tab), span.count > 1
+        guard let drag = tabDrag, let span = strip.span(of: drag.tab), span.count > 1
         else { return }
         let visible = contentX(ofWindowX: mouse) - scroller.bounds.minX
         let zone = TabOverflowMetrics.edgeZone
@@ -244,7 +254,7 @@ package final class TabStripView: Surface {
     /// Moves the dragged tab under the mouse at `x`, within its group and stiffly past its edge, and
     /// slides the others aside when the place it would drop at changes.
     private func followTabDrag(to x: CGFloat) {
-        guard var drag = tabDrag, let span = project?.stripSpan(of: drag.tab), span.upperBound < tabButtons.count,
+        guard var drag = tabDrag, let span = strip.span(of: drag.tab), span.upperBound < tabButtons.count,
             let index = tabButtons.firstIndex(where: { $0.tab === drag.tab })
         else { return }
         let natural = naturalTabFrames()
@@ -287,7 +297,7 @@ package final class TabStripView: Surface {
             shown: Dictionary(uniqueKeysWithValues: tabButtons.map { ($0.tab.id, $0.frame.minX) })
         )
         tabDrag = nil
-        project?.moveTab(drag.tab, to: commit ? drag.target : drag.origin)
+        strip.move(drag.tab, to: commit ? drag.target : drag.origin)
         // The buttons in the new order and in their places now, not on the next turns.
         loop?.renderNow()
         layoutSubtreeIfNeeded()
@@ -652,14 +662,16 @@ package final class TabStripView: Surface {
     package func showAllTabsMenu() {
         guard let project, let window else { return }
         var entries: [MenuEntry] = [.header("TABS", trailing: project.project.name)]
-        for tab in project.openTabs {
-            let pick = { [weak self, weak project, weak tab] in
-                guard let project, let tab else { return }
-                project.activate(tab)
+        for entry in strip.tabs {
+            let tab = entry.tab
+            let pick = { [weak self, weak project, weak store = entry.store, weak tab] in
+                guard let project, let store, let tab else { return }
+                project.activate(PlaceTab(store: store, tab: tab))
                 // ↵ right away picks the active tab, which the wheel may have taken out of sight.
                 self?.revealActive()
             }
-            var item = Self.allTabsRow(project.title(of: tab), isCurrent: tab.id == project.activeTabID, pick: pick)
+            let isCurrent = entry.store === project && tab.id == project.activeTabID
+            var item = Self.allTabsRow(entry.store.title(of: tab), isCurrent: isCurrent, pick: pick)
             switch tab.content {
             case .custom(let content):
                 item.glyph = content.glyph
@@ -685,6 +697,69 @@ package final class TabStripView: Surface {
     /// × on a tab and Close tab: asks first when its agent is busy or programs run in it.
     private func close(_ tab: TabModel) {
         project?.requestClose(tab, foregrounds: pool.foregrounds(in: [tab]))
+    }
+
+    /// Wires the button of a tab of another place of the project's tab, `store`: a click shows that place with the
+    /// tab in front, a right click shows the place and opens the tab's menu there, × closes it where it is.
+    ///
+    /// A press does not drag it: the strip that drags it is that place's, on screen once the click showed it.
+    private func wireOtherPlace(_ button: TabButton, store: ProjectStore) {
+        let tab = button.tab
+        button.onSelect = { [weak project, weak store] in
+            guard let project, let store else { return }
+            project.activate(PlaceTab(store: store, tab: tab))
+        }
+        button.onMenu = { [weak self, weak store] point in
+            guard let self, let store else { return }
+            self.project?.showPlace(store)
+            self.whenShown(store) { [weak store] strip in
+                // The place may have closed the tab, or the user shown another place, while its view came up.
+                guard let store, store.tabStore.shownStore === store, store.openTabs.contains(where: { $0 === tab })
+                else { return }
+                strip.showTabMenu(for: tab, at: point)
+            }
+        }
+        button.onClose = { [weak self, weak store] in
+            guard let self, let store else { return }
+            store.requestClose(tab, foregrounds: pool.foregrounds(in: [tab]))
+            // The window asks the questions of the place it shows.
+            if store.dialog != nil { self.project?.showPlace(store) }
+        }
+    }
+
+    /// Hands the strip of `store`, another place of the project's tab, `action` once the window shows it.
+    private func whenShown(_ store: ProjectStore, then action: @escaping (TabStripView) -> Void) {
+        guard let root = window?.contentView else { return }
+        // The window shows the place's view as it lays out: at once when it can, else on one of its next passes.
+        root.layoutSubtreeIfNeeded()
+        if let strip = Self.shownStrip(of: store, in: root) {
+            action(strip)
+            return
+        }
+        Task { @MainActor [weak root, weak store] in
+            for _ in 0..<Self.placePasses {
+                try? await Task.sleep(for: .milliseconds(16))
+                guard let root, let store else { return }
+                if let strip = Self.shownStrip(of: store, in: root) {
+                    action(strip)
+                    return
+                }
+            }
+        }
+    }
+
+    /// How many passes of the window a right click on another place's tab waits for that place's strip.
+    private static let placePasses = 30
+
+    /// The strip of `store` under `view` once it is on screen.
+    private static func shownStrip(of store: ProjectStore, in view: NSView) -> TabStripView? {
+        if let strip = view as? TabStripView, strip.project === store {
+            return strip.isHiddenOrHasHiddenAncestor ? nil : strip
+        }
+        for subview in view.subviews {
+            if let found = shownStrip(of: store, in: subview) { return found }
+        }
+        return nil
     }
 
     private func showTabMenu(for tab: TabModel, at point: NSPoint) {
@@ -812,10 +887,11 @@ private final class TabButton: Surface {
         didSet { updateClose() }
     }
 
-    init(tab: TabModel, project: ProjectStore, hooks: WindowHooks, renameDraft draft: RenameDraft?) {
+    /// Creates the button of `tab`, open in `project`, the selected tab of the strip when `isSelected`.
+    init(tab: TabModel, project: ProjectStore, hooks: WindowHooks, isSelected: Bool, renameDraft draft: RenameDraft?) {
         self.tab = tab
         self.project = project
-        isSelected = project.activeTabID == tab.id
+        self.isSelected = isSelected
         let nameColor =
             isSelected
             ? Theme.Color.textPrimary : (tab.primaryKind == .shell ? Theme.Color.textMuted : Theme.Color.textBody)
@@ -843,14 +919,14 @@ private final class TabButton: Surface {
         showsPointingHand = true
         dividers = [.right]
         let unseen = project.unseenEvent(of: tab)
-        dot.style = tab.agentPane == nil ? .hidden : tab.status.dotStyle
+        dot.style = tab.agentPane == nil ? .hidden : Self.dot(of: tab, in: project, marks: hooks.machines)
         // The ring draws in the gap around the dot, so the tab keeps its width when it goes.
         dot.unseenRing = unseen?.dotStyle
         dot.toolTip =
             tab.retirement?.note ?? tab.statusPane?.statusWord
         close.iconSize = StripMetrics.closeIcon
         // Close pane's key closes this tab only when it is the one in front and has one pane.
-        let keyClosesTab = project.activeTab === tab && tab.orderedPanes.count == 1
+        let keyClosesTab = isSelected && tab.orderedPanes.count == 1
         let keymap = keyClosesTab ? project.app?.settings.keymap : nil
         close.toolTip = keymap.map { Keymap.tip("Close tab", command: "closep", in: $0) } ?? "Close tab"
         close.onPress = { [weak self] in self?.onClose?() }
@@ -864,6 +940,24 @@ private final class TabButton: Surface {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    /// The dot of an agent's tab: its status, grey while the machine of its copy does not answer, red once the
+    /// agent's session there is lost or its sign-in expired, as the copy's row in the sidebar.
+    private static func dot(of tab: TabModel, in project: ProjectStore, marks: MachineMarks?) -> DotStyle {
+        let status = tab.status.dotStyle
+        guard let marks, tab.content == .panes else { return status }
+        let path = tab.workspacePath
+        let isMain = path == project.main.path
+        if !isMain, let link = marks.link(ofWorkspace: path.path) {
+            switch link {
+            case .lost, .signInExpired: return .error
+            case .detached: return .quiet
+            case .reconnecting, .updating: return status
+            }
+        }
+        let thing: MarkedThing = isMain ? .branch(project.project.root.path) : .workspace(path.path)
+        return marks.isOffline(thing) ? .quiet : status
     }
 
     /// What the rename field holds, while the tab is renamed.
