@@ -1,4 +1,5 @@
 import DrakkarModel
+import DrakkarProtocol
 import DrakkarServices
 import Foundation
 
@@ -65,7 +66,8 @@ extension InboxStore {
     /// - Returns: Whether it went, or the UI has to ask.
     @discardableResult
     package func delete(_ id: UUID, confirmed: Bool = false) -> InboxDeleteOutcome {
-        guard let item = item(id), services != nil else { return .deleted }
+        // A server that does not answer takes no Delete: its item stays as it was read.
+        guard let item = item(id), services != nil, let target = inbox(of: id) else { return .deleted }
         let session = sessions?.state(ofItem: id) ?? .noSession
         var running: InboxStartedTask?
         if case .started(let task) = item.kind, task.holdsPlace { running = task }
@@ -92,9 +94,10 @@ extension InboxStore {
             wasSelected: selectedID == id,
             queuePlace: queuePlace
         )
+        trashedMachines[id] = machine(of: id)
         removeHere(id)
         trashedItems[id] = .some(nil)
-        afterWrites { [weak self] inbox in
+        afterWrites(on: target) { [weak self] inbox in
             do throws(AutomationStoreError) {
                 let trashed = try await inbox.trash(id)
                 guard let trashed else {
@@ -127,8 +130,10 @@ extension InboxStore {
     /// - Parameter deletion: What the Delete said.
     /// - Throws: `InboxActionError.refused` when the Trash no longer holds the file.
     package func undoDelete(_ deletion: InboxDeletion) async throws(InboxActionError) {
-        guard let hostInbox else { throw .refused(reason: "The Inbox is not here.") }
         let id = deletion.item
+        let host = trashedMachines[id] ?? nil
+        let target = host.map { serverInboxes[$0]?.client.map(HostInbox.init(client:)) } ?? hostInbox
+        guard let hostInbox = target else { throw .refused(reason: "The Inbox is not here.") }
         let gone = InboxActionError.refused(reason: "The Trash no longer holds “\(deletion.title)”.")
         await writesEnded()
         guard case .some(let trashed?) = trashedItems[id] else { throw gone }
@@ -140,7 +145,9 @@ extension InboxStore {
             throw gone
         }
         guard let restored = await hostInbox.item(id) else { throw gone }
+        trashedMachines[id] = nil
         // Re-check after await: a read may have listed it already.
+        if let host { putBack(restored, on: host) }
         putBack(restored, showingIn: deletion.wasSelected ? deletion.list : nil)
         if let place = deletion.queuePlace, !queue.contains(id), case .started(let task)? = item(id)?.kind,
             task.status == .queued

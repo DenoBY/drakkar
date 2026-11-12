@@ -87,6 +87,9 @@ package final class ServerMachines {
     private var facts: [String: MachineDetail] = [:]
     private var away: [Away] = []
     private var gathering: Task<Void, Never>?
+    /// When each server was last seen before it answered this time, by name: what it did since is what this Mac
+    /// missed.
+    private var awaySince: [String: Date] = [:]
     /// Connect a server while its card is up.
     var connecting: ConnectCard?
     /// The setup while its card is up.
@@ -275,6 +278,7 @@ package final class ServerMachines {
         if setup?.name == name { closeSetup(startingLink: false) }
         watches.removeValue(forKey: name)?.cancel()
         noticeWatches.removeValue(forKey: name)?.cancel()
+        awaySince[name] = nil
         remotes[name] = nil
         sessions[name] = nil
         statuses[name] = nil
@@ -323,12 +327,12 @@ package final class ServerMachines {
         return false
     }
 
-    /// What the host tells once it answers: its id the first time, its Claude sign-in, its troubles, and what
-    /// happened since this Mac last saw it.
+    /// What the host tells once it answers: its id the first time, its Claude sign-in and its troubles.
     private func cameOnline(_ name: String, _ result: InitializeResult, remote: RemoteHostClient, wasOnline: Bool)
         async
     {
         guard !wasOnline, let saved = store.server(named: name) else { return }
+        if let lastSeen = saved.lastSeen { awaySince[name] = lastSeen }
         store.update(name) { server in
             if server.hostId == nil { server.hostId = result.hostId.rawValue }
             server.lastSeen = Date()
@@ -338,10 +342,7 @@ package final class ServerMachines {
         detail.hostVersion = result.build
         facts[name] = detail
         let claude = try? await HostClaudeSetup(client: remote.client).authStatus()
-        let notices = HostNoticeList(client: remote.client)
-        let standing = try? await notices.standing(after: nil)
-        let seen = saved.noticeJournal.map { NoticePosition(journal: $0, seq: saved.noticeSeq ?? 0) }
-        let missed = seen == nil ? nil : try? await notices.standing(after: seen)
+        let standing = try? await HostNoticeList(client: remote.client).standing(after: nil)
         // Re-check after await: the server may have been removed or gone again.
         guard remotes[name] === remote, store.server(named: name) != nil else { return }
         concerns[name] = MachineConcerns(
@@ -349,15 +350,15 @@ package final class ServerMachines {
             claude: claude
         )
         lookAtGit(name)
-        if let position = (missed ?? standing)?.position {
-            store.update(name) { server in
-                server.noticeJournal = position.journal
-                server.noticeSeq = position.seq
-            }
+    }
+
+    /// Takes what the server with the host id `host` posted while this Mac was not connected: the servers that come
+    /// back together make one row of the bell and one notification.
+    package func cameBack(host: HostID, _ summary: NoticeSummary) {
+        guard summary.events > 0, let server = store.servers.first(where: { $0.hostId == host.rawValue }) else {
+            return
         }
-        if let missed, !missed.complete, missed.summary.events > 0 {
-            cameBack(name, missed.summary, since: saved.lastSeen ?? Date())
-        }
+        cameBack(server.name, summary, since: awaySince[server.name] ?? server.lastSeen ?? Date())
     }
 
     /// Gathers the summaries of the servers that come back together into one row of the bell and one notification.

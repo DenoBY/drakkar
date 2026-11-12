@@ -25,7 +25,8 @@ package struct SavedServer: Codable, Hashable, Sendable, Identifiable {
     package var setupFinished: Bool
     /// When its host last answered.
     package var lastSeen: Date?
-    /// The journal and place of its host's notices this Mac has seen up to.
+    /// The journal and place of its host's notices this Mac had seen up to, as a Drakkar before the machine's cache
+    /// kept it wrote it: read once, when the cache has no place yet.
     package var noticeJournal: UUID?
     package var noticeSeq: UInt64?
 

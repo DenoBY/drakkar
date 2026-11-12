@@ -124,10 +124,20 @@ final class InboxScreen: FlippedView, InboxCardActions {
                 links: links(of: item),
                 explanation: store.automations.failureExplanation(of: item),
                 output: store.automations.readableOutput(of: item),
-                queueWait: inbox.queueWait(of: item)
+                queueWait: inbox.queueWait(of: item),
+                machine: hooks.machines?.machine(of: .inboxItem(item.id.uuidString))?.name,
+                offline: offline(of: item)
             )
         )
         if hadTerminal { takeKeyboard() }
+    }
+
+    /// The server of `item` while it does not answer, `nil` for this Mac's item and one that answers.
+    private func offline(of item: InboxItem) -> OfflineMachine? {
+        guard let machine = hooks.machines?.machine(of: .inboxItem(item.id.uuidString)),
+            case .offline(let since) = machine.health
+        else { return nil }
+        return OfflineMachine(name: machine.name, since: since)
     }
 
     /// Where the links of the points of `item` lead now, read here so that the screen renders again as tabs close.

@@ -30,6 +30,8 @@ package final class NoticeCenter {
     @ObservationIgnored package weak var domain: (any NoticeDomain)?
     /// Gets the sounds to play and the banners to post.
     @ObservationIgnored package var onEffect: ((NoticeEffect) -> Void)?
+    /// Gets each notice the user answered: closed, acted on, or saw its tab, in the stack or the history.
+    @ObservationIgnored package var onAnswered: ((UUID) -> Void)?
 
     /// How a notice in a stack waits for its end.
     private enum Countdown {
@@ -356,6 +358,16 @@ package final class NoticeCenter {
             file(notice, unanswered: [.expired, .overflowed].contains(reason), at: clock.now())
         }
         reschedule()
+        if [.closed, .acted, .seen].contains(reason) { answered(notice) }
+    }
+
+    /// Tells ``onAnswered`` of `notice`, and of each notice a burst holds.
+    private func answered(_ notice: Notice) {
+        if case .burst(let burst) = notice.content {
+            burst.members.forEach(answered)
+        } else {
+            onAnswered?(notice.id)
+        }
     }
 
     /// Records that the user ran an action of notice `id`, in the stack or the history: a reaction, so it
@@ -373,6 +385,18 @@ package final class NoticeCenter {
             history[index].isMissed = false
             history[index].countsAsMissed = false
             if undone { history[index].isUndone = true }
+            answered(history[index])
+        }
+    }
+
+    /// Takes back notice `id`, whose news is over elsewhere, such as a question the agent's user answered on another
+    /// client: it leaves the stack for the history, and is missed there no more; ``onAnswered`` hears nothing of it.
+    package func withdraw(_ id: UUID) {
+        if locate(id) != nil {
+            dismiss(id, reason: .replaced)
+        } else if let index = history.firstIndex(where: { $0.id == id }) {
+            history[index].isMissed = false
+            history[index].countsAsMissed = false
         }
     }
 
@@ -447,6 +471,7 @@ package final class NoticeCenter {
         where history[index].source.tab == tab && !history[index].content.isBacklogDeletion {
             history[index].isMissed = false
             history[index].countsAsMissed = false
+            if history[index].content.goesWhenTabSeen { answered(history[index]) }
         }
     }
 

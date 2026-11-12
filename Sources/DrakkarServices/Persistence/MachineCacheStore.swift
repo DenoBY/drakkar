@@ -2,16 +2,55 @@ import DrakkarModel
 import Foundation
 import os
 
-/// What this Mac last knew of a server, for while it does not answer: the places of its projects with their
-/// workspaces, as the sidebar listed them, and the Review notes written meanwhile.
+/// What this Mac last knew of a machine, for while it does not answer: the places of its projects with their
+/// workspaces, as the sidebar listed them, the Review notes written meanwhile, its Inbox, and how far this Mac read
+/// its notices.
 ///
 /// Never taken for the truth: the server's own answer replaces it as soon as it answers. The notes are the one
 /// exception: they wait here for the server, which takes them when it answers.
+///
+/// Layout 2 adds the place in the notices and the Inbox; a Drakkar of layout 1 reads it and leaves both out, and a
+/// file of layout 1 reads here without them.
 package struct MachineCache: Codable, Sendable, Hashable {
-    package var places: [PlaceSnapshot]
+    /// The layout this Drakkar writes.
+    package static let currentVersion = 2
 
-    package init(places: [PlaceSnapshot] = []) {
+    /// The layout the file was written in; 1 for one written before it had one.
+    package var version: Int
+    package var places: [PlaceSnapshot]
+    /// The place in the machine's journal of notices this Mac read up to; `nil` before it read any.
+    package var notices: NoticePlace?
+    /// The machine's Inbox as last read, newest first; `nil` when it was never read.
+    package var inbox: [InboxItem]?
+
+    package init(places: [PlaceSnapshot] = [], notices: NoticePlace? = nil, inbox: [InboxItem]? = nil) {
+        version = Self.currentVersion
         self.places = places
+        self.notices = notices
+        self.inbox = inbox
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case version, places, notices, inbox
+    }
+
+    package init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decodeIfPresent(Int.self, forKey: .version) ?? 1
+        places = try container.decodeIfPresent([PlaceSnapshot].self, forKey: .places) ?? []
+        notices = try container.decodeIfPresent(NoticePlace.self, forKey: .notices)
+        inbox = try container.decodeIfPresent([InboxItem].self, forKey: .inbox)
+    }
+}
+
+/// A place in a machine's journal of notices: the journal, and the last place in it read.
+package struct NoticePlace: Codable, Sendable, Hashable {
+    package var journal: UUID
+    package var seq: UInt64
+
+    package init(journal: UUID, seq: UInt64) {
+        self.journal = journal
+        self.seq = seq
     }
 }
 
@@ -102,7 +141,7 @@ package protocol MachineCacheStoring: Sendable {
     func save(_ cache: MachineCache, for host: HostID) async
 }
 
-/// What this Mac last knew of each server, in `machines/<host id>/cache.json` of the data folder.
+/// What this Mac last knew of each machine, in `machines/<host id>/cache.json` of the data folder.
 package actor FileMachineCache: MachineCacheStoring {
     private let folder: URL
     private static let log = Logger(subsystem: "dev.drakkar", category: "machines")

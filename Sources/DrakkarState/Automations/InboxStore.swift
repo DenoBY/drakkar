@@ -168,8 +168,12 @@ package final class InboxStore {
     /// How long after it was made a click on a banner still counts, or a `Run again` still waits for its run.
     private static let showRequestLifetime: TimeInterval = 300
 
-    /// Every item, newest first.
+    /// Every item of every machine, newest first: each machine's in its own order, the machines' by time.
     package internal(set) var items: [InboxItem] = []
+    /// The server of each item from one, by item; this Mac's items have none.
+    package internal(set) var itemMachines: [UUID: HostID] = [:]
+    /// The servers' Inboxes, by host id.
+    @ObservationIgnored var serverInboxes: [HostID: ServerInbox] = [:]
     /// True once the folder is read.
     package private(set) var isLoaded = false
     /// The item the screen shows.
@@ -183,7 +187,7 @@ package final class InboxStore {
     /// What another part of the app wants the screen to show; the UI opens it and calls ``showHandled()``.
     package private(set) var itemToShow: UUID?
     /// The answers sent that the program has not taken up yet, by item.
-    package private(set) var pendingAnswers: [UUID: String] = [:]
+    package internal(set) var pendingAnswers: [UUID: String] = [:]
     /// The points on their way to an agent or the backlog, whose buttons take no second click.
     package internal(set) var pointsBeingTaken: Set<InboxPointRef> = []
     /// The failed items whose `Run again` was asked for, whose cards say a new item comes when the run ends.
@@ -221,6 +225,8 @@ package final class InboxStore {
     @ObservationIgnored var endingTasks: [UUID: EndingTask] = [:]
     /// Deleted items that Undo can bring back, by item: where the Trash holds each, `nil` while it goes there.
     @ObservationIgnored var trashedItems: [UUID: String?] = [:]
+    /// The server of each deleted item from one, by item, whose Undo goes there.
+    @ObservationIgnored var trashedMachines: [UUID: HostID?] = [:]
     @ObservationIgnored var followScheduled = false
     /// Events of workspaces that came before the items were read.
     @ObservationIgnored var waitingEvents: [BacklogEvent] = []
@@ -278,6 +284,7 @@ package final class InboxStore {
     func stop() {
         watching.forEach { $0.cancel() }
         watching = []
+        stopServers()
     }
 
     private func startWatching(_ services: AutomationServices) {
@@ -323,7 +330,8 @@ package final class InboxStore {
         let isFirst = !isLoaded
         let newItems = read.filter { !known.contains($0.id) }
         known = Set(read.map(\.id))
-        if read != items { items = read }
+        let merged = mergedWithServers(read)
+        if merged != items { items = merged }
         isLoaded = true
         replaceRerunFailures()
         if isFirst { applyWaitingEvents() }
@@ -332,14 +340,14 @@ package final class InboxStore {
         pickVisible()
     }
 
-    private nonisolated static func isNewer(_ first: InboxItem, than second: InboxItem) -> Bool {
+    nonisolated static func isNewer(_ first: InboxItem, than second: InboxItem) -> Bool {
         first.createdAt == second.createdAt
             ? first.id.uuidString < second.id.uuidString
             : first.createdAt > second.createdAt
     }
 
     /// Tells of an item that came while the app is open; with the app closed the program posts a banner instead.
-    private func tellOf(_ item: InboxItem) {
+    func tellOf(_ item: InboxItem) {
         guard item.archivedAt == nil, let app else { return }
         var category = NoticeCategory.finished
         var tone = NoticeMessage.Tone.done
@@ -637,9 +645,11 @@ package final class InboxStore {
 
     /// Changes an item here at once and in its file, under the folder's lock.
     func change(_ id: UUID, _ edit: @escaping @Sendable (inout InboxItem) -> Void) {
-        guard let index = items.firstIndex(where: { $0.id == id }), hostInbox != nil else { return }
+        // A server that does not answer takes no change: its item stays as it was read.
+        guard let index = items.firstIndex(where: { $0.id == id }), let target = inbox(of: id) else { return }
         edit(&items[index])
-        afterWrites { inbox in
+        changeServerCopy(id, edit)
+        afterWrites(on: target) { inbox in
             do throws(AutomationStoreError) {
                 try await inbox.update(id, edit)
             } catch {
@@ -649,14 +659,18 @@ package final class InboxStore {
     }
 
     /// Runs `write` on the files once the writes before it are done: a change made here, which a read would miss.
-    func afterWrites(_ write: @escaping (HostInbox) async -> Void) {
-        guard let hostInbox else { return }
+    ///
+    /// - Parameters:
+    ///   - target: The Inbox of the item's machine; this Mac's when `nil`.
+    ///   - write: The write.
+    func afterWrites(on target: HostInbox? = nil, _ write: @escaping (HostInbox) async -> Void) {
+        guard let inbox = target ?? hostInbox else { return }
         localChanges += 1
         writesUnderWay += 1
         let previous = lastWrite
         lastWrite = Task { [weak self] in
             await previous?.value
-            await write(hostInbox)
+            await write(inbox)
             self?.writesUnderWay -= 1
         }
     }
@@ -664,6 +678,7 @@ package final class InboxStore {
     /// Takes an item out of the list here, as Delete does; its file is the caller's.
     func removeHere(_ id: UUID) {
         localChanges += 1
+        removeServerCopy(id)
         items.removeAll { $0.id == id }
         rerunAsked[id] = nil
         rerunRuns[id] = nil
@@ -719,7 +734,7 @@ package final class InboxStore {
     /// - Returns: Whether it went, or the UI has to ask.
     @discardableResult
     package func archive(_ id: UUID, confirmed: Bool = false) -> InboxArchiveOutcome {
-        guard let item = item(id) else { return .archived }
+        guard let item = item(id), !isOffline(id) else { return .archived }
         switch sessions?.state(ofItem: id) ?? .noSession {
         case .busy where !confirmed, .needsYou where !confirmed:
             return .asksFirst
@@ -800,6 +815,7 @@ package final class InboxStore {
         else {
             return .blocked(InboxResumeBlock(reason: "This question can't be answered any more."))
         }
+        if let host = itemMachines[id] { return await answer(id, label: label, on: host) }
         switch await resumeCheck(of: item, services) {
         case .failure(let block):
             await app?.automations.refresh()
@@ -828,6 +844,7 @@ package final class InboxStore {
         guard let services, let item = item(id) else {
             return .blocked(InboxResumeBlock(reason: "This item is gone."))
         }
+        if let block = serverBlock(of: id) { return .blocked(block) }
         switch await resumeCheck(of: item, services) {
         case .failure(let block):
             await app?.automations.refresh()
@@ -919,6 +936,7 @@ package final class InboxStore {
         guard let item = item(id), let app else {
             return .blocked(InboxResumeBlock(reason: "This item is gone."))
         }
+        if let block = serverBlock(of: id) { return .blocked(block) }
         if item.taskRequest != nil { return retryTask(item) }
         do throws(AutomationActionError) {
             try await app.automations.runNow(item.automationID)

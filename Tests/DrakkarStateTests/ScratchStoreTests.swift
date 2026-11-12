@@ -568,6 +568,7 @@ struct ScratchStoreTests {
         let session = pane.sessionID
         try fixture.post(Hook.prompt(session))
         try fixture.post(Hook.stop(session, tasks: "[]"))
+        await fixture.harness.noticesTold()
         #expect(!stackHolds(fixture))
         #expect(scratch.unseenEvent == nil)
 
@@ -575,6 +576,7 @@ struct ScratchStoreTests {
         onDesktop = false
         try fixture.post(Hook.prompt(session))
         try fixture.post(Hook.stop(session, tasks: "[]"))
+        await fixture.harness.noticesTold()
         #expect(stackHolds(fixture))
         #expect(scratch.unseenEvent == .done)
 
@@ -602,6 +604,7 @@ struct ScratchStoreTests {
         scratch.desktopChanged()
         try fixture.post(Hook.prompt(session))
         try fixture.post(Hook.stop(session, tasks: "[]"))
+        await fixture.harness.noticesTold()
         #expect(stackHolds(fixture))
         #expect(scratch.unseenEvent == .done)
 
@@ -968,12 +971,14 @@ struct ScratchStoreTests {
         let session = pane.sessionID
         try fixture.post(Hook.prompt(session))
         try fixture.post(Hook.stop(session, tasks: "[]"))
+        await fixture.harness.noticesTold()
         #expect(!stackHolds(fixture))
         #expect(fixture.scratch.unseenEvent == nil)
 
         fixture.scratch.hide()
         try fixture.post(Hook.prompt(session))
         try fixture.post(Hook.stop(session, tasks: "[]"))
+        await fixture.harness.noticesTold()
         #expect(stackHolds(fixture))
         #expect(fixture.scratch.unseenEvent == .done)
         let notice = try #require(
@@ -1025,6 +1030,7 @@ struct ScratchStoreTests {
         fixture.scratch.hide()
         try fixture.post(Hook.prompt(session))
         try fixture.post(Hook.stop(session, tasks: "[]"))
+        await fixture.harness.noticesTold()
         let notice = try #require(
             fixture.app.noticeCenter.stack(in: .project(fixture.window.id)).first { $0.source.isScratch }
         )

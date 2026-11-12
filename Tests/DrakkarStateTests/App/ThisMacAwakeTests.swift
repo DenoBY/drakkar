@@ -128,6 +128,9 @@ struct ThisMacAwakeTests {
         #expect(harness.store.serverAgentsAtWork == [result.hostId: 1])
         #expect(await eventually { harness.store.thisMacAwake.status != nil })
         #expect(harness.store.thisMacAwake.status?.agents == 0)
+        // Keep awake is on, and the server's agents work: this Mac's host holds nothing for them.
+        #expect(harness.store.thisMacAwake.status?.enabled == true)
+        #expect(harness.store.thisMacAwake.status?.holding == false)
         #expect(!harness.sleepHold.isHeld)
         await server.client.disconnect()
     }

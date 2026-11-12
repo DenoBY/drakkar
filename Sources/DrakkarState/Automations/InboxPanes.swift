@@ -249,10 +249,12 @@ package final class InboxPanes: InboxSessions {
     }
 
     /// Tells the user that the agent of `pane` needs them, finished or failed, unless they look at its terminal.
-    func notify(_ kind: AgentStateNotice.Kind, pane: PaneModel) {
-        guard !pane.isQuietAfterRestore, let app, let id = item(of: pane), let item = app.inbox.item(id) else { return }
+    func notify(_ kind: AgentStateNotice.Kind, pane: PaneModel) -> UUID? {
+        guard !pane.isQuietAfterRestore, let app, let id = item(of: pane), let item = app.inbox.item(id) else {
+            return nil
+        }
         let inSight = app.isActive && app.inbox.isScreenOpen && app.inbox.selectedID == id && showsTerminal(ofItem: id)
-        guard !inSight else { return }
+        guard !inSight else { return nil }
         let tone: NoticeMessage.Tone =
             switch kind {
             case .needsYou: .waiting
@@ -260,7 +262,7 @@ package final class InboxPanes: InboxSessions {
             case .limit: .limit
             case .finished, .workspacesCreated: .done
             }
-        app.noticeCenter.post(
+        return app.noticeCenter.post(
             .automation(.inboxItem(item: id, automation: item.automationName, title: item.title, tone: tone)),
             category: kind.category,
             in: app.appNoticeWindow

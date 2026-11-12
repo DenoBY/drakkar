@@ -106,6 +106,7 @@ extension InboxStore {
         in place: InboxStartPlace
     ) async throws(InboxActionError) {
         guard let item = item(id), let app else { throw .noSuchPoint }
+        if let block = serverBlock(of: id) { throw .refused(reason: block.reason) }
         let point = try point(index, of: item)
         guard point.taken == nil else { return }
         let root = try root(for: item, chosen: project)

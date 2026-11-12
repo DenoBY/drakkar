@@ -112,7 +112,6 @@ struct ServerMachinesTests {
         store.start()
         #expect(await eventually { machines.model.servers.first?.health == .online })
         #expect(store.server(named: "dev-1")?.hostId == "server-1")
-        #expect(store.server(named: "dev-1")?.noticeJournal == Self.journal)
         #expect(machines.model.details["dev-1"]?.signIn?.method == .account)
         #expect(seen.notified.isEmpty)
         await store.stop()
@@ -121,17 +120,23 @@ struct ServerMachinesTests {
     }
 
     @Test func whatHappenedAwayReachesTheBellAndOneNotification() async throws {
-        try await host.answer("notices.list", with: Self.page(events: 3, waiting: 1, complete: false))
-        var saved = SavedServer(name: "dev-1", address: "me@dev-1", setupFinished: true)
-        saved.noticeJournal = Self.journal
-        saved.noticeSeq = 2
+        try await host.answer("notices.list", with: Self.page(events: 0, waiting: 0, complete: true))
+        var saved = SavedServer(name: "dev-1", address: "me@dev-1", hostId: "server-1", setupFinished: true)
         saved.lastSeen = Date(timeIntervalSinceNow: -3600)
         let (machines, store) = machines(MemoryList(MachineList(client: "mac-1", servers: [saved])))
         store.start()
+        #expect(await eventually { machines.model.servers.first?.health == .online })
+        // Two listings of what the host posted meanwhile, as its feed of notices tells them: one summary of both.
+        machines.cameBack(host: HostID(rawValue: "server-1"), NoticeSummary(events: 2, waiting: 1))
+        machines.cameBack(host: HostID(rawValue: "server-1"), NoticeSummary(events: 3, waiting: 1))
+        machines.cameBack(host: HostID(rawValue: "unknown"), NoticeSummary(events: 5, waiting: 0))
         #expect(await eventually { seen.notified.count == 1 })
         #expect(seen.notified.first?.events == 3)
         #expect(seen.notified.first?.waiting == 1)
         #expect(machines.bell.away?.machines == ["dev-1"])
+        // Since the server was last seen before it answered, not since it answered.
+        let since = MachineTime.words(saved.lastSeen ?? Date(), now: Date(), calendar: .current)
+        #expect(machines.bell.away?.since == since)
         await store.stop()
     }
 

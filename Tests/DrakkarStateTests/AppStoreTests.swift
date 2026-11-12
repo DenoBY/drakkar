@@ -208,6 +208,8 @@ struct ProjectStoreTests {
         let project = await harness.open()
         let tab = project.newTab(.claude)
         let pane = try #require(tab.agentPane)
+        // A real agent's hooks come once its program started: the host tells of them only then.
+        #expect(await eventually { pane.command != nil })
         harness.store.isActive = false
         harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: pane.hookSession, agentID: pane.agentID))
         #expect(pane.statusWord == "idle")
@@ -238,6 +240,8 @@ struct ProjectStoreTests {
         let project = await harness.open()
         let tab = project.newTab(.claude)
         let pane = try #require(tab.agentPane)
+        // A real agent's hooks come once its program started: the host tells of them only then.
+        #expect(await eventually { pane.command != nil })
         harness.store.isActive = false
         harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: pane.hookSession, agentID: pane.agentID))
         harness.store.handle(

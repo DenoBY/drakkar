@@ -47,6 +47,7 @@ struct AgentNoticeTests {
         let window = try #require(harness.store.window(of: project))
         harness.store.keyWindowID = window.id
         askPermission(harness, pane)
+        await harness.noticesTold()
         let notice = try #require(harness.store.notices.first)
         #expect(notice.tabID == tab.id)
         #expect(notice.windowID == window.id)
@@ -76,6 +77,7 @@ struct AgentNoticeTests {
         let agent = try #require(await hiddenAgent(harness))
         harness.store.keyWindowID = harness.store.window(of: agent.project)?.id
         askPermission(harness, agent.pane)
+        await harness.noticesTold()
         #expect(harness.store.notices.count == 1)
         harness.store.closeProject(agent.project)
         #expect(harness.store.notices.isEmpty)
@@ -89,12 +91,14 @@ struct AgentNoticeTests {
         let agent = try #require(await hiddenAgent(harness))
         harness.store.keyWindowID = harness.store.window(of: agent.project)?.id
         askPermission(harness, agent.pane)
+        await harness.noticesTold()
         harness.store.handle(
             ClaudeHookEvent(name: .postToolUse, sessionID: agent.pane.hookSession, agentID: agent.pane.agentID)
         )
         harness.store.handle(
             ClaudeHookEvent(name: .stop, sessionID: agent.pane.hookSession, agentID: agent.pane.agentID)
         )
+        await harness.noticesTold()
         #expect(harness.store.notices.map(\.kind) == [.finished])
         #expect(harness.store.noticeCenter.history.count == 1)
     }
@@ -117,6 +121,7 @@ struct AgentNoticeTests {
         let shell = try #require(project.activeTab)
         harness.store.keyWindowID = harness.store.window(of: project)?.id
         askPermission(harness, pane)
+        await harness.noticesTold()
         #expect(harness.store.notices.count == 1)
         project.activate(tab)
         #expect(harness.store.notices.isEmpty)
@@ -126,6 +131,7 @@ struct AgentNoticeTests {
             ClaudeHookEvent(name: .userPromptSubmit, sessionID: pane.hookSession, agentID: pane.agentID)
         )
         harness.store.handle(ClaudeHookEvent(name: .stop, sessionID: pane.hookSession, agentID: pane.agentID))
+        await harness.noticesTold()
         let notice = try #require(harness.store.notices.first)
         #expect(notice.body == "Finished")
         project.mode = .review
@@ -137,6 +143,7 @@ struct AgentNoticeTests {
 
         project.activate(shell)
         askPermission(harness, pane)
+        await harness.noticesTold()
         let other = try #require(harness.store.notices.first)
         harness.store.dismissNotice(id: other.id)
         #expect(harness.store.notices.isEmpty)
@@ -152,6 +159,7 @@ struct AgentNoticeTests {
         let other = UUID()
         harness.store.keyWindowID = other
         askPermission(harness, pane)
+        await harness.noticesTold()
         // The key window is not a project window: the project's own window shows it.
         #expect(harness.store.notices.first?.windowID == own.id)
     }
@@ -190,6 +198,7 @@ struct AgentNoticeTests {
             ClaudeHookEvent(name: .permissionRequest, sessionID: kept, agentID: agent.agentID, toolName: "Bash")
         )
         #expect(agent.status == .needsYou)
+        await again.noticesTold()
         try await Task.sleep(for: .milliseconds(50))
         #expect(again.notifier.posted.withLock { $0.isEmpty })
 
