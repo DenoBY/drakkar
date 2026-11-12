@@ -152,6 +152,21 @@ struct MachineSheetsTests {
         #expect(model.sheet.note?.contains("Setup ran") == false)
     }
 
+    @Test func aSetupThatWaitsForTheAnswerOnTheTargetShowsOnlyTheSteps() {
+        let model = MoveWorkspaceModel(facts: facts(), mover: Recorder())
+        model.press(.confirm)
+        model.moved()
+        model.setupWaits()
+        let sheet = model.sheet
+        #expect(sheet.steps.last?.title == "Setup waits for your answer on dev-1")
+        #expect(sheet.steps.last?.progress == .asking)
+        // The way on is the question in the window there; the moved note comes back with its answer.
+        #expect(sheet.note == nil)
+        #expect(sheet.buttons.map(\.title) == ["Close"])
+        model.setupPassed()
+        #expect(model.sheet.note?.hasSuffix("Setup ran: uv sync.") == true)
+    }
+
     @Test func aMoveWhoseSourceKeptItsCopySaysWhatIsOnlyThere() {
         var closed = false
         let model = MoveWorkspaceModel(facts: facts { $0.left = ["vendor/kitty"] }, mover: Recorder())

@@ -159,6 +159,8 @@ package final class AppStore {
     package let connectionsSync: ConnectionsSyncRunner?
     /// Brings the open projects' backlogs and shared settings on this Mac and on their servers together.
     package let replicas: ReplicaRunner
+    /// Ends the moves of workspaces left in the machines' journals.
+    package let moveCleanup: MoveCleanupRunner
     /// Tells this Mac's host where the agent of each pane works.
     let agentPlacements: AgentPlacements
     /// Tells each server's host where the agents of its places' panes work, by host.
@@ -305,6 +307,7 @@ package final class AppStore {
         inboxPanes = InboxPanes(services: services.automations, adapters: services.adapters)
         connectionsSync = services.connectionsSource.map { ConnectionsSyncRunner(machines: machines, source: $0) }
         replicas = ReplicaRunner(machines: machines)
+        moveCleanup = MoveCleanupRunner(machines: machines)
         inbox.sessions = inboxPanes
         flows.app = self
         scratch.app = self

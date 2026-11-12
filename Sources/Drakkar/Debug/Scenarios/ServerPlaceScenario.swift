@@ -363,7 +363,8 @@ enum ServerPlaceScenario {
             try await s.step("Click Close", within: .seconds(30)) {
                 let dialog = try s.ui.requireDialog(question, in: window)
                 try s.user.press(try s.ui.button("Close", in: window, inside: dialog))
-            } expect: {}
+            } expect: {
+            }
         }
         try await s.step("Look at the tab strip", within: .seconds(30)) {
         } expect: {

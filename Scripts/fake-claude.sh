@@ -38,6 +38,9 @@
 # `--version` prints FAKE_CLAUDE_VERSION, by default a version new enough for every flag; a set but
 # empty one prints nothing and fails, as a claude that cannot tell.
 #
+# `auth status --json` answers as claude does: signed in, or signed out with status 1 when
+# FAKE_CLAUDE_SIGNED_OUT is set.
+#
 # `-p` reads the prompt from stdin to its end and answers in stream-json, as claude does:
 # - FAKE_CLAUDE_RECORD=<folder> keeps what it got: `args` (one a line), `stdin`, `env`, `cwd`, and a copy
 #   of what lives only as long as the run: `mcp-config` with `mcp-config-mode`, `plugin-files`;
@@ -56,6 +59,14 @@ resume=
 mcp_config=
 plugin=
 esc=$(printf '\033')
+if [ "${1-}" = auth ] && [ "${2-}" = status ]; then
+    if [ -n "${FAKE_CLAUDE_SIGNED_OUT:-}" ]; then
+        printf '{"loggedIn":false,"authMethod":"none"}\n'
+        exit 1
+    fi
+    printf '{"loggedIn":true,"authMethod":"claude.ai"}\n'
+    exit 0
+fi
 for argument in "$@"; do
     [ "$previous" = --session-id ] && session=$argument
     [ "$previous" = --settings ] && settings=$argument

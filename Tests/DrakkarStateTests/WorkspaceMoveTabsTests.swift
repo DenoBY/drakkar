@@ -10,9 +10,7 @@ import Testing
 struct WorkspaceMoveTabsTests {
     private static let session = "6f1c7a3e-2b4d-4e8f-9a01-3c5d7e9f1a2b"
 
-    @Test(
-        "A move closes the workspace's tabs, and opens them again in their order: claude on its session, a shell anew"
-    )
+    @Test("A move closes the workspace's tabs and opens them again in their order, split as they were")
     func tabsCloseAndOpenAgainInOrder() async throws {
         let harness = Harness(repository: FakeRepository(workspaces: ["fix", "other"]))
         let project = await harness.open()
@@ -20,18 +18,31 @@ struct WorkspaceMoveTabsTests {
         let other = try #require(project.workspaces.first { $0.folderName == "other" })
         project.addTab(in: workspace.path, kind: .shell, start: nil)
         let claude = project.addTab(in: workspace.path, kind: .claude, start: .resume(sessionID: Self.session))
-        project.split(.sideBySide, kind: .shell, in: claude)
+        claude.rename("review")
+        let shell = try #require(project.split(.stacked, kind: .shell, in: claude))
+        shell.directory = workspace.path.appending(path: "src", directoryHint: .isDirectory)
         project.addTab(in: workspace.path, kind: .claude, start: nil)
         let kept = project.addTab(in: other.path, kind: .shell, start: nil)
 
         let moved = project.closeTabsForMove(of: workspace)
 
+        let folder = workspace.path
         #expect(
             moved == [
-                MovedTab(kind: .shell),
-                MovedTab(kind: .claude, sessionID: Self.session),
+                MovedTab(kind: .shell, workspace: folder),
+                MovedTab(
+                    title: "review",
+                    content: .split(
+                        SplitLayout(
+                            axis: .stacked,
+                            first: .pane(PaneState(kind: .claude, directory: folder, sessionID: Self.session)),
+                            second: .pane(PaneState(kind: .shell, directory: shell.directory))
+                        )
+                    ),
+                    workspace: folder
+                ),
                 // An agent that never wrote its transcript has no session to go on with.
-                MovedTab(kind: .claude),
+                MovedTab(kind: .claude, workspace: folder),
             ]
         )
         #expect(project.tabs(for: workspace).isEmpty)
@@ -39,8 +50,12 @@ struct WorkspaceMoveTabsTests {
 
         project.reopenMovedTabs(moved, at: other.path)
         let reopened = project.tabs(for: other).filter { $0 !== kept }
-        #expect(reopened.map { $0.orderedPanes.map(\.kind) } == [[.shell], [.claude], [.claude]])
+        #expect(reopened.map { $0.orderedPanes.map(\.kind) } == [[.shell], [.claude, .shell], [.claude]])
         #expect(reopened[1].agentPane?.sessionID == Self.session)
+        #expect(reopened[1].customTitle == "review")
+        #expect(
+            reopened[1].orderedPanes.last?.directory == other.path.appending(path: "src", directoryHint: .isDirectory)
+        )
         #expect(reopened[2].agentPane?.sessionID != Self.session)
         #expect(project.activeTab === reopened.first)
     }

@@ -20,6 +20,7 @@ extension AppStore {
             self?.hostNotices.sync()
             self?.syncInboxMachines()
             self?.syncAutomationMachines()
+            self?.moveCleanup.reachChanged()
         }
         machines.onSyncConnectionsChange = { [weak self] name in self?.connectionsSync?.consentChanged(name) }
         let cache = services.machineCache
@@ -38,6 +39,7 @@ extension AppStore {
                 hostNotices.serversLoaded()
                 syncInboxMachines()
                 syncAutomationMachines()
+                moveCleanup.reachChanged()
             }
         )
     }

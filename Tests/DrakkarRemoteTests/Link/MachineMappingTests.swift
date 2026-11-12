@@ -218,6 +218,39 @@ struct MachineMappingTests {
         #expect(other.stage == .failed(.send, reason: "dev-1 has 1 GB free; the move needs about 3 GB.", output: nil))
     }
 
+    @Test("Claude Code the move did not update tells why with its command; one the user updates gives the command")
+    func aClaudeNotUpdatedTellsTheCommand() throws {
+        let version = try #require(ClaudeVersion("2.1.96"))
+        let facts = MoveFacts(workspace: "feature", project: "drakkar", from: "dev-1", to: "This Mac", branch: "f")
+        let failed = MoveWorkspaceModel(facts: facts, mover: IdleMover())
+        MoveSheetRelay(model: failed, from: "dev-1", to: "This Mac").failed(
+            .claudeNotUpdated(
+                version,
+                MoveUpdateFailure(.claudeFailed("Error: download failed"), command: "claude install 2.1.96")
+            )
+        )
+        #expect(
+            failed.stage
+                == .failed(
+                    .updateClaude,
+                    reason: "Claude Code 2.1.96 could not be installed on This Mac.",
+                    output: "claude install 2.1.96\nError: download failed"
+                )
+        )
+        let theirs = MoveWorkspaceModel(facts: facts, mover: IdleMover())
+        MoveSheetRelay(model: theirs, from: "dev-1", to: "This Mac").failed(
+            .claudeNotUpdated(version, MoveUpdateFailure(nil, command: "brew upgrade --cask claude-code"))
+        )
+        #expect(
+            theirs.stage
+                == .failed(
+                    .updateClaude,
+                    reason: "Run this on This Mac to bring Claude Code to 2.1.96, then Retry.",
+                    output: "brew upgrade --cask claude-code"
+                )
+        )
+    }
+
     @Test("A move that updates the target's Claude shows the step with both versions, and Send its bytes")
     func theMovesFactsFollowItsProgress() throws {
         let facts = MoveFacts(workspace: "feature", project: "drakkar", from: "This Mac", to: "dev-1", branch: "f")

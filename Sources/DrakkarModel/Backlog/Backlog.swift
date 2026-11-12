@@ -43,6 +43,9 @@ package enum BacklogEvent: Sendable, Hashable {
     /// tasks follow it. A task linked to session `from` follows too, for a pane restored on launch under a new
     /// id; `nil` when another pane is still on that session.
     case sessionMoved(pane: UUID, from: String?, to: String)
+    /// The workspace at the normalized path moved to another machine of the project, where it is `to`: its tasks go on
+    /// there.
+    case moved(workspace: String, to: BacklogWorkspace)
 }
 
 /// A project's backlog: its tasks, in the order the list shows them, and the next task's number.
@@ -234,8 +237,9 @@ package struct Backlog: Sendable, Hashable {
             task.status = .done
             task.doneAt = now
             task.commit = commit
-        case .mergedIntoParent(let path, let parent) where task.isWorked(in: path):
-            task.link = .workspace(parent)
+        case .mergedIntoParent(let path, let workspace) where task.isWorked(in: path),
+            .moved(let path, let workspace) where task.isWorked(in: path):
+            task.link = .workspace(workspace)
         case .mergeUndone(let path) where task.status == .done && task.link?.workspace?.path == path:
             task.status = .inProgress
             task.doneAt = nil

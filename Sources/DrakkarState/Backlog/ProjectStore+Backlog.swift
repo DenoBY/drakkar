@@ -55,6 +55,13 @@ extension ProjectStore {
         recordWorkspaceEvent(.deleted(workspace: path, batch: batch))
     }
 
+    /// Tells the backlog the workspace at `old` moved to another machine of the project, where it is at `new`: its tasks
+    /// go on there, whose place lists it now.
+    package func noteWorkspaceMoved(from old: URL, to new: URL, branch: String?) {
+        let moved = BacklogWorkspace(path: PathKey.normalized(new), branch: branch)
+        rootBacklog?.record(.moved(workspace: PathKey.normalized(old), to: moved))
+    }
+
     /// Puts the backlog task a new workspace was made for in progress there.
     func linkBacklogTask(of request: NewWorkspaceRequest, to workspace: WorkspaceModel) {
         guard let number = request.backlogTask else { return }

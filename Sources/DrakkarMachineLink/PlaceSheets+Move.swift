@@ -7,41 +7,48 @@ import Foundation
 /// Move to <machine> as the window shows it: the machines a workspace can go to, and its sheet with what goes along,
 /// as the machines tell it.
 extension PlaceSheets {
-    /// The machines `workspace` of the project of `store` can move to: the project's servers but the one it is on,
-    /// a server without the project's place too (the move clones it first); none while there is no server.
-    ///
-    /// This Mac is no target yet: a session moved to it does not go on there until its agents start in the folder
-    /// named after the workspace's id.
+    /// How often the sheet reads the target's free room again while it lacks it: freed room lifts the blocker.
+    static let roomRecheck: Duration = .seconds(5)
+
+    /// The machines `workspace` of the project of `store` can move to: the project's other machines, this Mac first
+    /// for a workspace of a server, a server without the project's place too (the move clones it first); none while
+    /// there is no server.
     package func moveTargets(of workspace: WorkspaceModel, in store: ProjectStore) -> [MoveTarget] {
         guard let app, let machines, let source = movable(workspace, in: store) else { return [] }
         let servers = machines.model.servers
         guard !servers.isEmpty else { return [] }
         var places: [String: String] = [:]
-        for place in store.tabStore.placeGroup where place.isServerPlace {
-            guard let name = app.machines.serverName(of: place.place.hostId) else { continue }
-            places[name] = Self.shown(place.project.root, home: app.machines.reached[name]?.home)
+        for place in store.tabStore.placeGroup {
+            if place.isServerPlace {
+                guard let name = app.machines.serverName(of: place.place.hostId) else { continue }
+                places[name] = Self.shown(place.project.root, home: app.machines.reached[name]?.home)
+            } else {
+                places[machines.model.thisMac.name] = Self.shown(
+                    place.project.root,
+                    home: FileManager.default.homeDirectoryForCurrentUser
+                )
+            }
         }
         return MoveTarget.targets(
             of: store.tabStore.project.name,
             from: machineName(of: source),
-            machines: servers,
+            machines: [machines.model.thisMac] + servers,
             places: places
         )
     }
 
     /// The Move sheet of `workspace` to the machine named `machine`: the one of the move under way when there is
-    /// one; `nil` when the machine is not a server the project can move to.
+    /// one; `nil` when the machine is not one the project can move to now.
     package func moveSheet(of workspace: WorkspaceModel, in store: ProjectStore, to machine: String)
         -> MoveWorkspaceModel?
     {
         if let running = moves[workspace.path] { return running.model }
         guard let app, let machines, let source = movable(workspace, in: store),
-            machines.model.servers.contains(where: { $0.name == machine && $0.health.isReachable }),
-            let id = app.machines.server(named: machine)?.hostId, let link = app.machines.link(of: machine)
+            let (target, client) = Self.machine(named: machine, in: app, machines: machines)
         else { return nil }
         let tab = store.tabStore
-        let target = HostID(rawValue: id)
         let from = machineName(of: source)
+        guard from != machine else { return nil }
         var facts = MoveFacts(
             workspace: workspace.name,
             project: tab.project.name,
@@ -61,8 +68,8 @@ extension PlaceSheets {
                 from: from,
                 to: machine,
                 target: target,
-                targetClient: link.client,
-                targetIsServer: true,
+                targetClient: client,
+                targetIsServer: target != app.machines.thisMac.id,
                 sourceIsServer: source.isServerPlace
             ),
             places: self
@@ -77,9 +84,10 @@ extension PlaceSheets {
             if runner?.holdsMove != true { self?.moves[workspace.path] = nil }
         }
         moves[workspace.path] = (model, runner)
-        Task { [weak model] in
-            guard let model else { return }
+        Task { [weak model, weak runner] in
+            guard let model, let runner else { return }
             await Self.measure(workspace, in: source, into: model)
+            await runner.checkRoom()
         }
         return model
     }
@@ -89,13 +97,29 @@ extension PlaceSheets {
         moves[path]?.model
     }
 
+    /// The ids of the moves the window runs, which the cleanup of the machines' journals leaves alone.
+    var runningMoveIDs: Set<UUID> {
+        Set(moves.values.compactMap { $0.runner.holdsMove ? $0.runner.id : nil })
+    }
+
+    /// This Mac or a server that answers, with its host's client; `nil` for any other.
+    private static func machine(named name: String, in app: AppStore, machines: ServerMachines)
+        -> (HostID, HostClient)?
+    {
+        if name == machines.model.thisMac.name { return (app.machines.thisMac.id, app.machines.thisMac.client) }
+        guard machines.model.servers.contains(where: { $0.name == name && $0.health.isReachable }),
+            let id = app.machines.server(named: name)?.hostId, let link = app.machines.link(of: name)
+        else { return nil }
+        return (HostID(rawValue: id), link.client)
+    }
+
     /// The store that lists `workspace` when it is one a move can take: a workspace of one repository.
     private func movable(_ workspace: WorkspaceModel, in store: ProjectStore) -> ProjectStore? {
         guard workspace.isWorkspace, workspace.groupID == nil else { return nil }
         return store.tabStore.storeListing(workspace.path)
     }
 
-    private func machineName(of store: ProjectStore) -> String {
+    func machineName(of store: ProjectStore) -> String {
         guard store.isServerPlace, let name = app?.machines.serverName(of: store.place.hostId) else {
             return machines?.model.thisMac.name ?? "This Mac"
         }

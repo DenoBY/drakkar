@@ -66,11 +66,19 @@ package final class MoveSheetRelay {
             model.failed(step, reason: "\(from) stopped the move.", output: error.words)
         case .target(let error):
             model.failed(step, reason: "\(to) stopped the move.", output: error.words)
+        case .claudeNotUpdated(let version, let failure) where failure.failure == nil && failure.command != nil:
+            // An installer of the user's own keeps that Claude Code: the user runs its update, then Retry.
+            model.failed(
+                .updateClaude,
+                reason: "Run this on \(to) to bring Claude Code to \(version), then Retry.",
+                output: failure.command
+            )
         case .claudeNotUpdated(let version, let failure):
+            let said = [failure.command, failure.failure?.words].compactMap(\.self).joined(separator: "\n")
             model.failed(
                 .updateClaude,
                 reason: "Claude Code \(version) could not be installed on \(to).",
-                output: failure?.words
+                output: said.isEmpty ? nil : said
             )
         case .claudeSignedOut:
             model.failed(step, reason: "Claude isn't signed in on \(to): the agent can't go on there.")
