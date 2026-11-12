@@ -31,14 +31,14 @@ final class ScriptRuns: Sendable {
     /// Starts `body` as the run `id` names, which a stop then reaches.
     func start(_ id: UUID, _ body: @escaping @Sendable () async -> Void) {
         state.withLock { state in
+            let early = state.early.firstIndex(of: id)
+            if let early { state.early.remove(at: early) }
+            let isStopped = early != nil
             // Created under the lock: the run's end, which takes the lock, comes after it is registered.
             let task = Task {
+                if isStopped { Self.cancelCurrentTask() }
                 await body()
                 self.finished(id)
-            }
-            if let early = state.early.firstIndex(of: id) {
-                state.early.remove(at: early)
-                task.cancel()
             }
             state.running[id] = task
         }
@@ -63,16 +63,19 @@ final class ScriptRuns: Sendable {
     ///
     /// - Returns: What `body` returned.
     func part<Value: Sendable>(of id: UUID, _ body: @escaping @Sendable () async -> Value) async -> Value {
-        let task = Task { await body() }
-        let isStopped = state.withLock { state in
+        let task = state.withLock { state in
             if let early = state.early.firstIndex(of: id) {
                 state.early.remove(at: early)
                 state.stopped.insert(id)
             }
+            let isStopped = state.stopped.contains(id)
+            let task = Task {
+                if isStopped { Self.cancelCurrentTask() }
+                return await body()
+            }
             state.parts[id] = { task.cancel() }
-            return state.stopped.contains(id)
+            return task
         }
-        if isStopped { task.cancel() }
         let value = await task.value
         _ = state.withLock { $0.parts.removeValue(forKey: id) }
         return value
@@ -88,6 +91,11 @@ final class ScriptRuns: Sendable {
 
     /// True when no run or part goes on.
     var isEmpty: Bool { state.withLock { $0.running.isEmpty && $0.parts.isEmpty } }
+
+    /// Stops the task it runs in before its body starts: a cancel from outside could come after the body looked.
+    private static func cancelCurrentTask() {
+        withUnsafeCurrentTask { $0?.cancel() }
+    }
 
     private func finished(_ id: UUID) {
         _ = state.withLock { $0.running.removeValue(forKey: id) }
