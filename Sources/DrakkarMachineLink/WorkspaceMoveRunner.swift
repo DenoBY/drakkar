@@ -3,6 +3,7 @@ import DrakkarProtocol
 import DrakkarState
 import DrakkarUI
 import Foundation
+import Observation
 import os
 
 /// Runs the Move of one workspace for its sheet: stops its agent and closes its tabs, clones the project to the
@@ -268,7 +269,9 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         model?.started(.setup)
         let agent = moved.first(where: { $0.kind.isAgent })?.kind ?? .defaultAgent
         // The workspace moved whatever the setup does: its strip in the window tells the rest, as for any setup.
-        return await target.runMovedSetup(at: path, shown: setup, agent: agent)
+        let ran = await target.runMovedSetup(at: path, shown: setup, agent: agent)
+        if ran == .waits { follow(setupAt: path, in: target) }
+        return ran
     }
 
     /// Shows over the moved workspace's steps how its setup ended.
@@ -276,7 +279,32 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         switch setup {
         case .failed?: model?.setupFailed()
         case .notRun?: model?.setupNotRun()
+        case .waits?: model?.setupWaits()
         case .passed?, nil: break
+        }
+    }
+
+    /// Ticks the setup's step once "Run this setup?" of the workspace at `path` was answered in the window, while the
+    /// sheet is up: the move is over, so the runner may be gone by then.
+    private func follow(setupAt path: URL, in target: ProjectStore) {
+        Task { @MainActor [weak model = self.model, weak target] in
+            while let target, model != nil {
+                if let answered = target.answeredSetup(at: path) {
+                    switch answered {
+                    case .passed: model?.setupPassed()
+                    case .failed: model?.setupFailed()
+                    case .notRun, .waits: model?.setupNotRun()
+                    }
+                    return
+                }
+                await withCheckedContinuation { (changed: CheckedContinuation<Void, Never>) in
+                    withObservationTracking {
+                        _ = target.answeredSetup(at: path)
+                    } onChange: {
+                        changed.resume()
+                    }
+                }
+            }
         }
     }
 

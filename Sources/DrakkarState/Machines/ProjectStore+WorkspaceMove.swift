@@ -19,8 +19,10 @@ package struct MovedTab: Hashable, Sendable {
 package enum MovedSetup: Hashable, Sendable {
     case passed
     case failed
-    /// It did not run: the window asks "Run this setup?" first, or the setup is no longer what the sheet showed.
+    /// It did not run: the setup is no longer what the sheet showed, or the user skipped it.
     case notRun
+    /// The window asks "Run this setup?" first: ``ProjectStore/answeredSetup(at:)`` tells how the answer went.
+    case waits
 }
 
 /// What git says of a workspace a move takes along, on its machine.
@@ -169,7 +171,24 @@ extension ProjectStore {
         }
         guard markSetupRunning(at: path) else { return .notRun }
         guard let run = await runSetup(in: path, agent: agent, agentRuns: true) else { return .notRun }
-        return run.result == .succeeded ? .passed : .failed
+        switch run.result {
+        case .succeeded: return .passed
+        case .notApproved: return setupApprovals.contains { $0.asks(about: path) } ? .waits : .notRun
+        default: return .failed
+        }
+    }
+
+    /// How the setup of the workspace at `path` went once its "Run this setup?" was answered: `nil` while the question
+    /// is open or the setup runs; ``MovedSetup/notRun`` after Skip.
+    package func answeredSetup(at path: URL) -> MovedSetup? {
+        guard !setupApprovals.contains(where: { $0.asks(about: path) }), runningSetup(at: path) == nil else {
+            return nil
+        }
+        switch setupStatus(at: path) {
+        case nil, .sharedDatabase, .setupReady, .fullSetupFailed, .fullSetupStopped: return .passed
+        case .failed, .stopped: return .failed
+        case .skipped: return .notRun
+        }
     }
 
     /// True when the Move sheet's setup line is all `settings` would allow: no teardown, no full setup, no new text
