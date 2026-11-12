@@ -441,6 +441,15 @@ package actor AutomationRunner {
                 guard !isSessionInUse(ofItem: itemID) else { continue }
                 requests.remove(request)
                 await answer(itemID, label: label)
+            case .adoptSchedule(let automationID, let lastRun, let since):
+                requests.remove(request)
+                let age = parts.now().timeIntervalSince(request.createdAt)
+                guard age <= Self.requestLifetime else { continue }
+                do throws(AutomationStoreError) {
+                    try await schedule.adopt(automationID, lastRun: lastRun, since: since)
+                } catch {
+                    parts.log.error("The schedule's file failed", detail: error.description)
+                }
             default:
                 break
             }

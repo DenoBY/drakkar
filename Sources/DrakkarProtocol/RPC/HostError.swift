@@ -49,6 +49,8 @@ package enum HostError: Error, Hashable, Sendable {
     case automation(AutomationStoreError)
     /// A call about a project's place on the host was refused, as `PlaceRefusal` tells.
     case place(PlaceRefusal)
+    /// A step of moving an automation between machines was refused, as `AutomationMoveRefusal` tells.
+    case automationMove(AutomationMoveRefusal)
 
     /// The kind on the wire.
     package var kind: String {
@@ -75,6 +77,7 @@ package enum HostError: Error, Hashable, Sendable {
         case .move: "move"
         case .automation: "automation"
         case .place: "place"
+        case .automationMove: "automationMove"
         }
     }
 
@@ -103,6 +106,7 @@ package enum HostError: Error, Hashable, Sendable {
         case .move: -32019
         case .automation: -32020
         case .place: -32021
+        case .automationMove: -32022
         }
     }
 }
@@ -112,6 +116,7 @@ extension HostError: Codable {
         case kind, reason, git, files, rollback, sessions, workspaceFiles, worktree, agentFiles, claude, move
         case automation
         case place
+        case automationMove
     }
 
     package init(from decoder: any Decoder) throws {
@@ -152,6 +157,8 @@ extension HostError: Codable {
         case "move": .move(try container.decode(MoveRefusal.self, forKey: .move))
         case "automation": .automation(try container.decode(AutomationStoreError.self, forKey: .automation))
         case "place": .place(try container.decode(PlaceRefusal.self, forKey: .place))
+        case "automationMove":
+            .automationMove(try container.decode(AutomationMoveRefusal.self, forKey: .automationMove))
         default: nil
         }
     }
@@ -192,6 +199,7 @@ extension HostError: Codable {
         case .move(let refusal): try container.encode(refusal, forKey: .move)
         case .automation(let error): try container.encode(error, forKey: .automation)
         case .place(let refusal): try container.encode(refusal, forKey: .place)
+        case .automationMove(let refusal): try container.encode(refusal, forKey: .automationMove)
         default: break
         }
     }

@@ -23,7 +23,7 @@ package struct AutomationRunStore: Sendable {
     static let outputName = "output.log"
     /// The name of the result in a run's folder, which `Run after` gets.
     static let resultName = "result.md"
-    private static let reportMarkerName = "reported"
+    static let reportMarkerName = "reported"
 
     /// `automation-runs/`, for watching.
     let root: URL

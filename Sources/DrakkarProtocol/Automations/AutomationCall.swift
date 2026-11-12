@@ -33,7 +33,10 @@ package enum AutomationCall: Codable, Hashable, Sendable {
     /// Writes or, with no `data`, removes a file of the folder's `data/`.
     case writeData(slug: String, path: String, data: Data?)
     /// Moves a folder to the machine's trash: `AutomationDeletion`.
-    case delete(slug: String)
+    ///
+    /// With `exported`, the key of an `export`, it ends a move to another machine: only while the folder and what it
+    /// keeps are still what was exported, and without its tick and Allow, so an Undo brings back a copy that waits.
+    case delete(slug: String, exported: String? = nil)
     /// Puts a deleted folder back.
     case restore(AutomationDeletion)
     /// The runs of an automation, newest first: `[AutomationRun]`.
@@ -55,6 +58,11 @@ package enum AutomationCall: Codable, Hashable, Sendable {
     case mode
     /// Changes when the scheduler runs automations.
     case setMode(AutomationRunMode)
+    /// Reads an automation to move it to another machine, on a stream: `AutomationExport`. Refused while it runs or
+    /// its Inbox asks a question (`HostError.automationMove`).
+    case export(slug: String)
+    /// Writes an automation another machine exported, under its own folder name: `AutomationImport`.
+    case `import`(package: AutomationPackage)
     /// Asks the scheduler for one of `AutomationRequest.Action`: Run now, Stop, Stop all, an answer: `AutomationRequest`.
     case request(AutomationRequest.Action)
     /// The requests no one took yet, the scheduler's and the window's, on a stream: `[AutomationRequest]`.
@@ -78,6 +86,8 @@ package enum AutomationCall: Codable, Hashable, Sendable {
         case .read: "automation.read"
         case .writeData: "automation.writeData"
         case .delete: "automation.delete"
+        case .export: "automation.export"
+        case .import: "automation.import"
         case .restore: "automation.restore"
         case .runs: "automation.runs"
         case .running: "automation.running"
@@ -99,9 +109,10 @@ package enum AutomationCall: Codable, Hashable, Sendable {
     package var changesState: Bool {
         switch self {
         case .list, .check, .files, .read, .runs, .running, .find, .output, .follow, .stopFollowing, .result, .mode,
-            .requests, .sessionInUse:
+            .requests, .sessionInUse, .export:
             false
-        case .create, .propose, .edit, .allow, .setEnabled, .writeData, .delete, .restore, .setMode, .request, .take:
+        case .create, .propose, .edit, .allow, .setEnabled, .writeData, .delete, .restore, .setMode, .request, .take,
+            .import:
             true
         }
     }
@@ -110,9 +121,10 @@ package enum AutomationCall: Codable, Hashable, Sendable {
     package var slug: String? {
         switch self {
         case .check(_, let slug), .edit(let slug, _, _), .allow(let slug, _), .files(let slug), .read(let slug, _),
-            .writeData(let slug, _, _), .delete(let slug):
+            .writeData(let slug, _, _), .delete(let slug, _), .export(let slug):
             slug
         case .restore(let deletion): deletion.slug
+        case .import(let package): package.slug
         default: nil
         }
     }
@@ -120,7 +132,7 @@ package enum AutomationCall: Codable, Hashable, Sendable {
     /// True for a call answered on a stream: its answer can outgrow a frame.
     package var streamsAnswer: Bool {
         switch self {
-        case .list, .files, .read, .runs, .output, .result, .requests: true
+        case .list, .files, .read, .runs, .output, .result, .requests, .export: true
         default: false
         }
     }

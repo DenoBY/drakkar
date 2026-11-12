@@ -83,6 +83,40 @@ package struct HostAutomations: AutomationStore {
         _ = try await call(.restore(deletion), as: Empty.self)
     }
 
+    // MARK: - Moving to another machine
+
+    /// Reads the automation in `slug` to move it to another machine.
+    ///
+    /// - Throws: `HostError.automationMove` while it runs or asks in the Inbox, `HostError.automation` for a folder
+    ///   that cannot move.
+    package func export(_ slug: String) async throws(HostError) -> AutomationExport {
+        let call = AutomationCall.export(slug: slug)
+        let opened = try await client.open(
+            RPCMethod<AutomationCall, StreamedAnswer>(call.method, changesState: false),
+            call
+        )
+        return try await StreamedAnswer.read(AutomationExport.self, from: opened.stream)
+    }
+
+    /// Writes an automation another machine exported.
+    ///
+    /// - Throws: `HostError.automationMove(.exists)` when its name or id is taken here.
+    package func `import`(_ package: AutomationPackage) async throws(HostError) -> AutomationImport {
+        let call = AutomationCall.import(package: package)
+        return try await client.call(RPCMethod<AutomationCall, AutomationImport>(call.method, changesState: true), call)
+    }
+
+    /// Ends a move on the machine the automation left: deletes it while it still holds what `key` was exported from.
+    ///
+    /// - Throws: `HostError.automationMove(.changed)` when it changed since the export.
+    package func deleteMoved(_ slug: String, exported key: String) async throws(HostError) -> AutomationDeletion {
+        let call = AutomationCall.delete(slug: slug, exported: key)
+        return try await client.call(
+            RPCMethod<AutomationCall, AutomationDeletion>(call.method, changesState: true),
+            call
+        )
+    }
+
     // MARK: - Runs and the scheduler
 
     /// The runs of an automation, newest first; none when the host did not answer.

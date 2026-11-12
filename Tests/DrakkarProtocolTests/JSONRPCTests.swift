@@ -93,6 +93,8 @@ struct JSONRPCTests {
         .worktree(.nameTaken("ws-1")),
         .worktree(.git(.commandFailed(command: "worktree add", status: 128, message: "m"))),
         .agentFiles(.elsewhere(base: "/repo")), .agentFiles(.busy),
+        .automationMove(.exists(slug: "morning-logs")), .automationMove(.running),
+        .automationMove(.invalidPackage("data/../x isn't a path inside the folder.")),
     ]
 
     @Test(arguments: hostErrors)

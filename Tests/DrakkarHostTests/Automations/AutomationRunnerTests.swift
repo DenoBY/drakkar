@@ -51,7 +51,7 @@ private final class ScriptedAgent: AgentHeadlessRunning {
 }
 
 /// A machine whose automations reach no connection.
-private struct NoConnections: AutomationConnectionSource {
+struct NoConnections: AutomationConnectionSource {
     func stands(_ automation: Automation) async -> Bool { false }
     func checkReach(of automation: Automation) async throws(AutomationConnectionRefusal) {}
     func tools(of automation: Automation) async -> [AgentHeadlessTool] { AutomationInboxTools.always }

@@ -183,4 +183,8 @@ actor FileAutomationScheduleStore: AutomationScheduleStore {
     func recordMissed(of id: UUID, firing: Date) throws(AutomationStoreError) {
         try file.update { $0[id].since = firing }
     }
+
+    func adopt(_ id: UUID, lastRun: Date?, since: Date?) throws(AutomationStoreError) {
+        try file.update { $0[id] = AutomationScheduleTimes.Times(lastRun: lastRun, since: since) }
+    }
 }

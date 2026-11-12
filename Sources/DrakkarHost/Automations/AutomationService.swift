@@ -35,14 +35,37 @@ struct AutomationService: CallService {
         guard request.method == call.method else {
             throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "params of another method")
         }
+        // A slug is the client's word: it names one folder of `automations/`, nothing past it.
+        if let slug = request.slug, !Self.isFolderName(slug) {
+            throw HostError.automation(.refused(reason: "\(slug) isn't an automation's folder."))
+        }
+        if let reply = try await move(request, call: call) { return reply }
         do throws(AutomationStoreError) {
-            // A slug is the client's word: it names one folder of `automations/`, nothing past it.
-            if let slug = request.slug, !Self.isFolderName(slug) {
-                throw .refused(reason: "\(slug) isn't an automation's folder.")
-            }
             return try await answer(request)
         } catch {
             throw HostError.automation(error)
+        }
+    }
+
+    /// Answers the calls that move an automation to another machine; `nil` for any other.
+    ///
+    /// The folder watch tells of the change as well; the events go here too, for a host that watches nothing.
+    private func move(_ request: AutomationCall, call: HostCall) async throws(HostError) -> CallReply? {
+        switch request {
+        case .export(let slug):
+            return .streamed(AutomationExport(package: try await store.export(slug)))
+        case .import(let package):
+            let imported = try await store.importPackage(package)
+            call.changed(.automations, key: "")
+            if !package.runs.isEmpty { call.changed(.runs, key: "") }
+            return .value(imported)
+        case .delete(let slug, let exported?):
+            let deletion = try await store.deleteMoved(slug, exported: exported)
+            trashed.keep(deletion.trashed, as: "automations/\(slug)")
+            call.changed(.automations, key: "")
+            return .value(deletion)
+        default:
+            return nil
         }
     }
 
@@ -67,7 +90,7 @@ struct AutomationService: CallService {
         case .files(let slug): return .streamed(try await store.files(of: slug))
         case .read(let slug, let path): return .streamed(try await store.read(path, in: slug))
         case .writeData(let slug, let path, let data): try await store.writeData(data, path: path, in: slug)
-        case .delete(let slug):
+        case .delete(let slug, _):
             let deletion = try await store.delete(slug)
             trashed.keep(deletion.trashed, as: "automations/\(slug)")
             return .value(deletion)
@@ -104,6 +127,9 @@ struct AutomationService: CallService {
             return .value(requests.remove(request))
         case .sessionInUse(let run, let session):
             return .value(runs.holdsSession(run: run, session: session) && parts.schedulerIsAlive())
+        case .export, .import:
+            // `move(_:call:)` answers them.
+            break
         }
         return .value(Empty())
     }

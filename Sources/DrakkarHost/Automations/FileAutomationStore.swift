@@ -23,12 +23,12 @@ actor FileAutomationStore: AutomationStore {
     /// The most bytes a form opens of one file.
     private static let readableByteLimit = 8 << 20
 
-    private let places: AutomationPlaces
-    private let reader: AutomationFolderReader
+    let places: AutomationPlaces
+    let reader: AutomationFolderReader
     private let watcher: (any FolderWatcher)?
-    private let trash: AutomationTrash
+    let trash: AutomationTrash
     private let fold: @Sendable (String) -> String
-    private let now: @Sendable () -> Date
+    let now: @Sendable () -> Date
 
     /// Creates a store; nothing is read until asked.
     ///
@@ -231,7 +231,7 @@ actor FileAutomationStore: AutomationStore {
     }
 
     /// Writes the version `contents` as the one allowed for its `id`.
-    private func recordPermission(
+    func recordPermission(
         for contents: AutomationFolderContents,
         in slug: String
     ) throws(AutomationStoreError) {

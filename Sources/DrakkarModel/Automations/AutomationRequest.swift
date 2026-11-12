@@ -57,11 +57,15 @@ package struct AutomationRequest: Sendable, Hashable, Codable {
         case startTask(AutomationTaskRequest)
         /// The user clicked a banner the background program posted; the app shows the item.
         case showItem(UUID)
+        /// An automation moved here from another machine: its schedule counts from what it counted from there.
+        ///
+        /// The schedule's file has one writer, the background program, so the move asks it.
+        case adoptSchedule(automationID: UUID, lastRun: Date?, since: Date?)
 
         /// Whether the background program takes it; the app takes the rest.
         package var isForBackgroundProgram: Bool {
             switch self {
-            case .runNow, .stop, .stopAll, .answer: true
+            case .runNow, .stop, .stopAll, .answer, .adoptSchedule: true
             case .startTask, .showItem: false
             }
         }

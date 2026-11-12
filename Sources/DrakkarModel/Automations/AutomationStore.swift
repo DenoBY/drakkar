@@ -177,4 +177,9 @@ package protocol AutomationScheduleStore: Sendable {
     ///
     /// - Throws: `AutomationStoreError.writeFailed`.
     func recordMissed(of id: UUID, firing: Date) async throws(AutomationStoreError)
+
+    /// Takes the times of `id` from the machine it moved from, in place of any this machine kept of it.
+    ///
+    /// - Throws: `AutomationStoreError.writeFailed`.
+    func adopt(_ id: UUID, lastRun: Date?, since: Date?) async throws(AutomationStoreError)
 }
