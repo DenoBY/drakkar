@@ -577,6 +577,7 @@ enum AgentStatusScenario {
             try requireRings(0, in: window, s: s)
         }
         let soon = Date().addingTimeInterval(3)
+        let before = limitNotices(s).count
         try await s.prepare(
             "The status line shows the limit used up for 3 s more; tab 1's claude runs into it again (status line, "
                 + "StopFailure rate_limit)"
@@ -585,12 +586,13 @@ enum AgentStatusScenario {
             s.app.store.playUsage(usage, ofAgent: agent.agentID)
             send(.stopFailure, error: "rate_limit", from: agent, s: s)
         }
-        var told = 0
-        try await s.step("Look at tab 1 at the limit") {
+        var told: [String] = []
+        try await s.step("Look at tab 1 at the limit, and its one new notice") {
         } expect: {
             try ScenarioCheckFailure.requireEqual(agent.displayStatus, AgentStatus.limit(resetsAt: soon), "tab 1")
+            // The notice comes after the status, from the host: the count is read once it is in.
             told = limitNotices(s)
-            try s.check(told >= 1, "a notice of the limit", got: "none")
+            try ScenarioCheckFailure.requireEqual(told.count, before + 1, "the notices of the limit: \(told)")
         }
         try await s.step("Wait until the limit starts over: tab 1's dot is idle, with no notice of that") {
         } expect: {
@@ -609,14 +611,15 @@ enum AgentStatusScenario {
         }
     }
 
-    /// How many notices of the usage limit the stacks and the history hold.
+    /// The notices of the usage limit the stacks and the history hold, by what each says, sorted.
     @MainActor
-    private static func limitNotices(_ s: ScenarioContext) -> Int {
+    private static func limitNotices(_ s: ScenarioContext) -> [String] {
         let center = s.app.store.noticeCenter
-        return (Array(center.stacks.values.joined()) + center.history).count { notice in
-            if case .agent(let state) = notice.content { return state.kind == .limit }
-            return false
+        return (Array(center.stacks.values.joined()) + center.history).compactMap { notice in
+            guard case .agent(let state) = notice.content, state.kind == .limit else { return nil }
+            return "\(notice.id): \(state.body)"
         }
+        .sorted()
     }
 
     /// The labels on a tab's row reading `text`.
