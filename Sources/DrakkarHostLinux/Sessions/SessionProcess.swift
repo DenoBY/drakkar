@@ -243,8 +243,14 @@ private actor SessionAnswers {
             kill(-programPid, SIGHUP)
             return Empty()
         case RPCMethod.terminalSignal.name:
-            let number = Self.number(of: try params(TerminalSignalParams.self, message).signal)
-            if let front = pty.foregroundGroup, front != programPid { kill(-front, number) }
+            let signal = try params(TerminalSignalParams.self, message).signal
+            let number = Self.number(of: signal)
+            if let front = pty.foregroundGroup, front != programPid {
+                kill(-front, number)
+                // An interrupt is the terminal's ^C: the group in front alone. The program's own copy came after the
+                // shell had gone on past the job it stopped, and broke the command it ran next, such as a `read`.
+                if signal == .interrupt { return Empty() }
+            }
             kill(-programPid, number)
             return Empty()
         case RPCMethod.terminalForeground.name:

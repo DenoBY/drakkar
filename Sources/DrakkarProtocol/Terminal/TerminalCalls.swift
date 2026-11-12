@@ -283,7 +283,8 @@ extension RPCMethod where Params == Empty, Result == [TerminalSessionInfo] {
 }
 
 extension RPCMethod where Params == TerminalSignalParams, Result == Empty {
-    /// Sends a signal to the program in front of a session's terminal and to the session's own program.
+    /// Sends a signal to the program in front of a session's terminal and to the session's own program; an interrupt,
+    /// as ^C, only to the one in front.
     package static var terminalSignal: Self { Self("terminal.signal", changesState: true) }
 }
 
