@@ -712,7 +712,12 @@ package final class TabStripView: Surface {
         button.onMenu = { [weak self, weak store] point in
             guard let self, let store else { return }
             self.project?.showPlace(store)
-            self.whenShown(store) { $0.showTabMenu(for: tab, at: point) }
+            self.whenShown(store) { [weak store] strip in
+                // The place may have closed the tab, or the user shown another place, while its view came up.
+                guard let store, store.tabStore.shownStore === store, store.openTabs.contains(where: { $0 === tab })
+                else { return }
+                strip.showTabMenu(for: tab, at: point)
+            }
         }
         button.onClose = { [weak self, weak store] in
             guard let self, let store else { return }
