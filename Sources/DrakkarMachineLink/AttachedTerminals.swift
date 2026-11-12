@@ -68,6 +68,10 @@ package actor AttachedTerminals: ServerTerminals {
         return await broker.waitAttached(pane.uuidString.lowercased(), within: limit)
     }
 
+    package func endedWithMachine(pane: UUID) async -> Date? {
+        await broker?.endedWithMachine(pane.uuidString.lowercased())
+    }
+
     package func release(pane: UUID) async {
         await broker?.remove(pane.uuidString.lowercased())
     }

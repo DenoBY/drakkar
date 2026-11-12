@@ -23,6 +23,8 @@ final class ExitStrip: Surface {
         case serverSetUp
         /// The Scratch agent exited: New session and Resume.
         case scratchExited
+        /// The Scratch agent's session ended with its server: Resume.
+        case scratchLost
         /// A server's session ended with its machine: Resume and Open shell here.
         case linkLost
         /// Claude's sign-in on a server expired: Sign in….
@@ -37,7 +39,7 @@ final class ExitStrip: Surface {
             case .retired: "Its last answer is above."
             case .startFailed: nil
             // The words come with what the strip shows.
-            case .linkLost, .linkSignIn, .linkQuiet, .serverStartFailed, .serverSetUp: ""
+            case .linkLost, .linkSignIn, .linkQuiet, .scratchLost, .serverStartFailed, .serverSetUp: ""
             }
         }
 
@@ -45,7 +47,7 @@ final class ExitStrip: Surface {
         var key: KeyHint? {
             switch self {
             case .paneExited: KeyHint("↵", "restart")
-            case .retired, .linkLost: KeyHint("↵", "resume")
+            case .retired, .linkLost, .scratchLost: KeyHint("↵", "resume")
             case .startFailed, .serverStartFailed: KeyHint("↵", "retry")
             case .serverSetUp: KeyHint("↵", "set up")
             case .scratchExited: KeyHint("↵", "new session")
@@ -58,7 +60,7 @@ final class ExitStrip: Surface {
         var primary: String? {
             switch self {
             case .paneExited: "Restart"
-            case .retired, .linkLost: "Resume"
+            case .retired, .linkLost, .scratchLost: "Resume"
             case .startFailed, .serverStartFailed: "Retry"
             case .serverSetUp: "Set up…"
             case .scratchExited: ScratchStore.newSessionTitle
@@ -72,7 +74,7 @@ final class ExitStrip: Surface {
             switch self {
             case .paneExited, .linkLost: "Open shell here"
             case .retired: "Close tab"
-            case .startFailed, .linkSignIn, .linkQuiet, .serverStartFailed: nil
+            case .startFailed, .linkSignIn, .linkQuiet, .scratchLost, .serverStartFailed: nil
             case .serverSetUp: "Retry"
             case .scratchExited: "Resume"
             }
@@ -139,6 +141,19 @@ final class ExitStrip: Surface {
                 case .lost, .signInExpired: .dot(.error)
                 }
             return Shown(lead: lead, title: words.title, detail: "", note: words.note, isQuiet: link.isQuiet)
+        }
+
+        /// How the Scratch window reaches its `agent` on `machine`, when not plainly: as a pane's, but while the link
+        /// reconnects a grey dot leads and the agent is named, as the window has no other pane to tell it apart.
+        static func scratchLink(_ link: PaneLink, on machine: String, agent: AgentKind) -> Shown {
+            guard case .reconnecting = link else { return .link(link, on: machine) }
+            return Shown(
+                lead: .dot(.quiet),
+                title: "Reconnecting to \(machine)…",
+                detail: "",
+                note: "\(agent.name) keeps running there",
+                isQuiet: true
+            )
         }
 
         private static func time(_ date: Date) -> String {

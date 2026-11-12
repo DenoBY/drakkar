@@ -72,12 +72,21 @@ package final class ScratchMachines {
     /// Shows what the store and the machines tell now, and again whenever that changes.
     private func follow() {
         guard let app, let machines else { return }
-        let (machine, hosts, screen, servers) = withObservationTracking {
-            (app.scratch.machine, app.scratch.sessionMachines, app.scratch.screen, machines.model.servers)
+        let (machine, hosts, screen, servers, ended) = withObservationTracking {
+            (
+                app.scratch.machine, app.scratch.sessionMachines, app.scratch.screen, machines.model.servers,
+                app.scratch.endedWithMachine
+            )
         } onChange: {
             Task { @MainActor [weak self] in self?.follow() }
         }
         model.sessions = hosts.compactMapValues { app.machines.serverName(of: $0) }
+        let link = Self.link(
+            screen: screen,
+            endedWithMachine: ended,
+            health: machine.flatMap { host in servers.first { $0.name == name(of: host) }?.health }
+        )
+        if model.link != link { model.link = link }
         if followed != .some(machine) {
             followed = .some(machine)
             waitsForSignIn = nil
@@ -119,6 +128,23 @@ package final class ScratchMachines {
         guard shownRefusal != words else { return }
         shownRefusal = words
         model.failedToStart(words)
+    }
+
+    /// How the window reaches its agent on a server of `health`, `nil` for this Mac: while it runs, as the server
+    /// answers; once it ended, Lost when its session ended with the server.
+    package static func link(
+        screen: ScratchScreen,
+        endedWithMachine: Date?,
+        health: MachineHealth?,
+        now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> PaneLink? {
+        guard let health else { return nil }
+        switch screen {
+        case .running: return ScratchMachineModel.link(whileRunningOn: health)
+        case .ended: return endedWithMachine.map { .lost(at: MachineTime.words($0, now: now, calendar: calendar)) }
+        case .starting, .agentMissing, .didNotStart: return nil
+        }
     }
 
     /// The name of `machine` as the button shows it: this Mac's for `nil` and for a server gone from the list.

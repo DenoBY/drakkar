@@ -24,7 +24,8 @@ import Foundation
 /// - remote-inbox, remote-inbox-filter (dev-1's items while they load), remote-inbox-offline; remote-backlog;
 /// - remote-bell (the history with the machines' problems and what happened without this Mac);
 /// - remote-sessions, -sessions-filter, -sessions-loading (Sessions of all machines);
-/// - remote-scratch, -scratch-menu, -scratch-ask, -scratch-nosign (the Scratch window's machine).
+/// - remote-scratch, -scratch-menu, -scratch-ask, -scratch-nosign (the Scratch window's machine),
+///   -scratch-reconnecting, -scratch-lost (its agent on dev-1 while the link reconnects, after its session ended there).
 ///
 /// Sample machines: this Mac, dev-1, home-server offline since 14:02, dev-2 with its sign-in expired, dev-3.
 @MainActor
@@ -394,7 +395,27 @@ final class RemoteScreensHarness {
         case "remote-scratch-ask":
             model.isTalking = { true }
             model.pick("dev-1")
+        case "remote-scratch-reconnecting":
+            model.follow("dev-1")
+            model.link = .reconnecting
+        case "remote-scratch-lost":
+            model.follow("dev-1")
+            model.link = .lost(at: "03:12")
+            endScratchAgent(store)
         default: break
+        }
+    }
+
+    /// Ends the Scratch agent once it runs, as its session ending with its server does.
+    private func endScratchAgent(_ store: AppStore) {
+        Task {
+            for _ in 0..<50 {
+                if let pane = store.scratch.pane, pane.command != nil {
+                    store.scratch.paneExited(pane, code: 0)
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
         }
     }
 

@@ -79,6 +79,8 @@ struct AttachTests {
         #expect(await eventually { terminals.typed == "x" })
         await terminals.end()
         #expect(await helper.status() == 0)
+        // It ended with its agent, after the machine answered again.
+        #expect(await broker.endedWithMachine("pane") == nil)
         await broker.stop()
     }
 
@@ -100,6 +102,31 @@ struct AttachTests {
         #expect(await waiting.value)
         await terminals.end()
         #expect(await helper.status() == 0)
+        await broker.stop()
+    }
+
+    @Test
+    func aSessionGoneWhenTheMachineAnswersAgainEndedWithTheMachineAndOneThatEndsDidNot() async throws {
+        try await client.connect(over: await engine.connectInMemory())
+        try await broker.start()
+        let token = await broker.register("pane", AttachBroker.Pane(client: client, session: session))
+        let helper = try helper(pane: "pane", token: token)
+        #expect(await broker.waitAttached("pane", within: .seconds(30)))
+        let before = Date()
+        await client.disconnect()
+        terminals.vanish()
+        try await client.connect(over: await engine.connectInMemory())
+        #expect(await helper.status() == 0)
+        let ended = try #require(await broker.endedWithMachine("pane"))
+        #expect(ended >= before)
+        await broker.remove("pane")
+        #expect(await broker.endedWithMachine("pane") == nil)
+
+        // A session already gone at the first attach, with no drop under it, did not end with the machine.
+        let other = await broker.register("other", AttachBroker.Pane(client: client, session: session))
+        let second = try self.helper(pane: "other", token: other)
+        #expect(await second.status() == 0)
+        #expect(await broker.endedWithMachine("other") == nil)
         await broker.stop()
     }
 
@@ -256,6 +283,8 @@ final class PlayedTerminals: HostTerminals {
         var output: [UInt8] = []
         var feeds: [AsyncStream<DataChunk>.Continuation] = []
         var detaches = 0
+        /// The session is gone, as after its machine restarted: an attach finds nothing.
+        var isGone = false
     }
 
     var attaches: [TerminalAttachParams] { state.withLock { $0.attaches } }
@@ -267,6 +296,7 @@ final class PlayedTerminals: HostTerminals {
     }
 
     func attach(_ params: TerminalAttachParams, input: InboundStream) async throws(HostError) -> any TerminalFeed {
+        if state.withLock({ $0.isGone }) { throw .notFound }
         let (chunks, continuation) = AsyncStream.makeStream(of: DataChunk.self)
         let output = state.withLock { state in
             state.attaches.append(params)
@@ -301,6 +331,11 @@ final class PlayedTerminals: HostTerminals {
         for feed in feeds {
             feed.yield(DataChunk(stream: 0, epoch: 1, offset: UInt64(offset), bytes: bytes))
         }
+    }
+
+    /// Takes the session away without a word to those attached, as a machine that restarts.
+    func vanish() {
+        state.withLock { $0.isGone = true }
     }
 
     /// Ends the session.

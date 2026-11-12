@@ -15,6 +15,8 @@ final class ScratchWindowHeader: Surface {
         var word: String
         /// Draws the idle ring in place of the status's dot: nothing runs yet.
         var isStarting: Bool
+        /// How the agent on a server is reached, when not plainly: its word in place of the status's.
+        var link: PaneLink?
         var title: String
         var canStartNew: Bool
     }
@@ -55,12 +57,16 @@ final class ScratchWindowHeader: Surface {
     func show(_ content: Content) {
         mark.showMark(of: content.kind)
         let color = Self.wordColor(of: content.status)
-        if content.isStarting {
+        if let link = content.link {
+            // A link that comes back by itself is grey, as nothing runs here meanwhile; a session lost is red.
+            let style = link.isQuiet ? DotStyle.idle : DotStyle.error
+            status.show(style, word: link.word, color: link.isQuiet ? Theme.Color.textMuted : Theme.Color.statusError)
+        } else if content.isStarting {
             status.show(DotStyle.idle, word: content.word, color: Theme.Color.textMuted)
         } else {
             status.show(content.status, word: content.word, color: color)
         }
-        status.showsHalo = !content.isStarting && content.status == .working
+        status.showsHalo = !content.isStarting && content.link == nil && content.status == .working
         history.show(title: content.title)
         new.isEnabled = content.canStartNew
         needsLayout = true

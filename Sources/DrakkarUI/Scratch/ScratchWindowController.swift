@@ -48,6 +48,7 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         content.header.onMachine = { [weak self] in self?.showMachines() }
         content.body.exitStrip.onPrimary = { [weak store] in store?.scratch.new() }
         content.body.exitStrip.onSecondary = { [weak self] in self?.resumeEnded() }
+        content.body.lostStrip.onPrimary = { [weak self] in self?.resumeEnded() }
         window.takesKey = { [weak self] event in self?.takeKeyAfterExit(event) ?? false }
         store.scratch.holdsWindow = { [weak window] in
             guard let window else { return false }
@@ -198,6 +199,7 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
                 status: scratch.status,
                 word: scratch.statusWord,
                 isStarting: isStarting,
+                link: machine?.link,
                 title: currentTitle,
                 canStartNew: scratch.canStartNew
             )
@@ -254,7 +256,10 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
             content.body.show(.caret)
         case .running:
             guard let pane = scratch.pane, let terminal = pool.scratchTerminal(for: pane) else { return }
-            content.body.show(.terminal(terminal))
+            let link = machine.flatMap { machine in
+                machine.link.map { ExitStrip.Shown.scratchLink($0, on: machine.current, agent: pane.kind) }
+            }
+            content.body.show(.terminal(terminal, link: link))
         case .agentMissing(let missing):
             content.body.show(.message(id: scratch.screen) { self.notFoundMessage(missing) })
         case .didNotStart(let failure):
@@ -263,7 +268,11 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
             guard let pane = scratch.pane, let exit = pane.exit, let terminal = pool.scratchTerminal(for: pane) else {
                 return
             }
-            content.body.show(.ended(terminal, kind: pane.kind, exit: exit))
+            if let machine, let link = machine.link, case .lost = link {
+                content.body.show(.lost(terminal, .link(link, on: machine.current)))
+            } else {
+                content.body.show(.ended(terminal, kind: pane.kind, exit: exit))
+            }
         }
     }
 
@@ -314,8 +323,9 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         store.scratch.hide()
     }
 
-    /// Answers a key under the strip of the agent that exited: ↵ starts a new session, as the strip says, and the
-    /// others go nowhere, since the terminal of a program that ended takes any key as a wish to close.
+    /// Answers a key under the strip of the agent that exited: ↵ starts a new session, or resumes one that ended with
+    /// its server, as the strip says, and the others go nowhere, since the terminal of a program that ended takes any
+    /// key as a wish to close.
     ///
     /// - Returns: True when the key is dealt with here.
     private func takeKeyAfterExit(_ event: NSEvent) -> Bool {
@@ -324,7 +334,8 @@ package final class ScratchWindowController: NSWindowController, NSWindowDelegat
         }
         let isReturn = [ScratchWindowKeys.returnKey, ScratchWindowKeys.keypadEnter].contains(event.keyCode)
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
-        if isReturn, modifiers.isEmpty, !event.isARepeat { store.scratch.new() }
+        guard isReturn, modifiers.isEmpty, !event.isARepeat else { return true }
+        if case .lost? = machine?.link { resumeEnded() } else { store.scratch.new() }
         return true
     }
 

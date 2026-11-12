@@ -2,6 +2,7 @@ import DrakkarMachineLink
 import DrakkarModel
 import DrakkarProtocol
 import DrakkarRemote
+import DrakkarState
 import DrakkarUI
 import Foundation
 import Testing
@@ -294,6 +295,28 @@ struct MachineMappingTests {
             health(Self.online, concerns) == .attention(.noSandbox(reason: "AppArmor blocks bubblewrap"))
         )
         #expect(health(Self.online, concerns).word == "Sandbox for commands: AppArmor blocks bubblewrap")
+    }
+
+    @Test func theScratchWindowsLinkFollowsItsServerWhileItRunsAndIsLostWhenItsSessionEndedWithIt() {
+        let now = Self.now
+        let calendar = Self.calendar
+        let link = { (screen: ScratchScreen, ended: Date?, health: MachineHealth?) in
+            ScratchMachines.link(
+                screen: screen,
+                endedWithMachine: ended,
+                health: health,
+                now: now,
+                calendar: calendar
+            )
+        }
+        #expect(link(.running, nil, .connecting) == .reconnecting)
+        #expect(link(.running, nil, .online) == nil)
+        // This Mac's agent has no link.
+        #expect(link(.running, nil, nil) == nil)
+        #expect(link(.ended, now.addingTimeInterval(-60), .online) == .lost(at: "07:59"))
+        // An agent that ended by itself is an exit.
+        #expect(link(.ended, nil, .online) == nil)
+        #expect(link(.starting, nil, .connecting) == nil)
     }
 }
 

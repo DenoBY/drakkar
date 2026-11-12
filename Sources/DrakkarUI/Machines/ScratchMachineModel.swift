@@ -25,6 +25,9 @@ package final class ScratchMachineModel {
     package private(set) var startProblem: String?
     /// The machine of each history session, by its id; this Mac's need no entry.
     package var sessions: [String: String] = [:]
+    /// How the window reaches its agent on a server, when not plainly: the strip under its terminal and the word in
+    /// its header; `nil` on this Mac and while the server answers.
+    package var link: PaneLink?
     /// True while a conversation runs in the window.
     @ObservationIgnored package var isTalking: () -> Bool = { false }
     @ObservationIgnored package var perform: (ScratchMachineRequest) -> Void
@@ -96,6 +99,17 @@ package final class ScratchMachineModel {
     package func machine(ofSession id: String) -> MachineSummary? {
         guard let name = sessions[id], name != machines.thisMac.name else { return nil }
         return machines.machine(named: name)
+    }
+
+    /// How an agent that runs on a server of `health` is reached: reconnecting, detached while the server is offline,
+    /// updating; `nil` while the server answers.
+    package static func link(whileRunningOn health: MachineHealth) -> PaneLink? {
+        switch health {
+        case .connecting: .reconnecting
+        case .offline(let since): .detached(since: since)
+        case .updating: .updating
+        case .online, .attention, .failed: nil
+        }
     }
 
     /// The menu's note of a machine: `sign-in expired`, `offline since 14:02`; none while it is fine.

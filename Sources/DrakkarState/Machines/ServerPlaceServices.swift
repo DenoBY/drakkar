@@ -84,11 +84,18 @@ package nonisolated protocol ServerTerminals: Sendable {
     ///
     /// - Returns: False when it was not within `limit`.
     func waitAttached(pane: UUID, within limit: Duration) async -> Bool
+
+    /// Returns when the connection to the machine of `pane` dropped, for a pane whose session was gone once the
+    /// machine answered again, as after the machine restarted; `nil` for any other pane.
+    func endedWithMachine(pane: UUID) async -> Date?
 }
 
 extension ServerTerminals {
     /// Surfaces that attach as they start, as in tests: attached at once.
     package func waitAttached(pane: UUID, within limit: Duration) async -> Bool { true }
+
+    /// Sessions that end only with their agent, as in tests.
+    package func endedWithMachine(pane: UUID) async -> Date? { nil }
 }
 
 extension StoreServices {

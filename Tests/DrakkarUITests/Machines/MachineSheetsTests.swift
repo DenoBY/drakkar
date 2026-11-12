@@ -441,6 +441,12 @@ struct MachineSheetsTests {
         #expect(asked == [.start(on: "dev-1"), .signIn("dev-1"), .start(on: "This Mac")])
         #expect(ScratchMachineModel.note(of: home) == "offline since 14:02")
         #expect(ScratchMachineModel.note(of: dev1) == nil)
+        // The agent there while the server reconnects, is offline or updates; none while it answers.
+        #expect(ScratchMachineModel.link(whileRunningOn: .connecting) == .reconnecting)
+        #expect(ScratchMachineModel.link(whileRunningOn: .offline(since: "14:02")) == .detached(since: "14:02"))
+        #expect(ScratchMachineModel.link(whileRunningOn: .updating) == .updating)
+        #expect(ScratchMachineModel.link(whileRunningOn: .online) == nil)
+        #expect(ScratchMachineModel.link(whileRunningOn: .failed(.signInExpired)) == nil)
     }
 
     @Test func whereToRunMovesAnAutomationThroughItsSheet() {

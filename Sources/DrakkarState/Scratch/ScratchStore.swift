@@ -111,6 +111,9 @@ package final class ScratchStore {
     /// The machine the window's agent runs on, and new sessions start on: the one picked last, or the one of the
     /// session resumed; `nil` for this Mac.
     package private(set) var machine: HostID?
+    /// When the connection to its server dropped, for an agent whose session ended with that machine, as one that
+    /// restarted: the window offers Resume; `nil` for any other end.
+    package private(set) var endedWithMachine: Date?
     private var startFailure: ScratchStartFailure?
     private var sessions: [ScratchSessionRecord] = []
     /// The server the agent's pane runs on, with the client of its host; `nil` for this Mac.
@@ -397,6 +400,7 @@ package final class ScratchStore {
 
     /// Replaces the agent of the window: the terminal of its pane stops once the pane is gone.
     private func stopAgent() {
+        if endedWithMachine != nil { endedWithMachine = nil }
         guard let pane else { return }
         app?.agentsStopped([pane])
         if !pane.hasTranscript, let session = pane.sessionID { forget(session) }
@@ -636,6 +640,21 @@ package final class ScratchStore {
     /// session is over.
     package func paneExited(_ pane: PaneModel, code: Int32) {
         guard pane === self.pane, pane.kind.isAgent, pane.command != nil, pane.exit == nil else { return }
+        guard server != nil, let terminals = services.serverTerminals else {
+            noteExit(of: pane, code: code)
+            return
+        }
+        // A server's session may have ended with its machine: the window tells that rather than an exit.
+        Task { [weak self] in
+            let ended = await terminals.endedWithMachine(pane: pane.id)
+            // Re-check after await: another agent may have replaced this one meanwhile.
+            guard let self, pane === self.pane, pane.exit == nil else { return }
+            endedWithMachine = ended
+            noteExit(of: pane, code: code)
+        }
+    }
+
+    private func noteExit(of pane: PaneModel, code: Int32) {
         let didNotStart = pane.isStarting
         app?.endSubagentSessions(of: [pane])
         let before = pane.displayStatus
