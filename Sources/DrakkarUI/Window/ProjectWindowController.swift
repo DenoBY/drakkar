@@ -619,12 +619,14 @@ package final class ProjectWindowController: NSWindowController, NSWindowDelegat
         hooks.findInFiles?(project)
     }
 
+    /// Shows the tab `offset` places from the active one along the strip, which holds the tabs of every place of the
+    /// project's tab: one of another place shows that place.
     private func selectTab(by offset: Int) {
         guard let project else { return }
-        let open = project.openTabs
-        guard !open.isEmpty else { return }
-        let index = open.firstIndex { $0.id == project.activeTabID } ?? 0
-        project.activate(open[(index + offset + open.count) % open.count])
+        let tabs = project.strip.tabs
+        guard !tabs.isEmpty else { return }
+        let index = tabs.firstIndex { $0.store === project && $0.tab.id == project.activeTabID } ?? 0
+        project.activate(tabs[(index + offset + tabs.count) % tabs.count])
     }
 
     package func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
