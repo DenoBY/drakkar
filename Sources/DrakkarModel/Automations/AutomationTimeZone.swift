@@ -15,7 +15,8 @@ extension TimeZone: FiringZone {}
 /// This Mac's time zone as a server's host keeps it: the host fires the automations there by the Mac's clock.
 ///
 /// A host has no time zone database to resolve a name with, so the Mac sends the offsets themselves: the one now and
-/// each change of the next ``coveredDays`` days, again on each connect and when its zone changes.
+/// each change of the next ``coveredDays`` days, again on each connect and when its zone changes. The Mac makes it
+/// from its zone (`init(_:from:days:)`, in Core).
 package struct AutomationTimeZone: Codable, Hashable, Sendable, FiringZone {
     /// A change of the clock: from `at` on, the offset is `offset` seconds.
     package struct Change: Codable, Hashable, Sendable {
@@ -42,18 +43,6 @@ package struct AutomationTimeZone: Codable, Hashable, Sendable, FiringZone {
         self.identifier = identifier
         self.offset = offset
         self.changes = changes
-    }
-
-    /// The zone `zone` from `start` on: its offset then and each change in the next `days` days.
-    package init(_ zone: TimeZone, from start: Date, days: Int = coveredDays) {
-        let end = start.addingTimeInterval(TimeInterval(days) * 86_400)
-        var changes: [Change] = []
-        var moment = start
-        while let next = zone.nextDaylightSavingTimeTransition(after: moment), next < end, next > moment {
-            changes.append(Change(at: next, offset: zone.secondsFromGMT(for: next)))
-            moment = next
-        }
-        self.init(identifier: zone.identifier, offset: zone.secondsFromGMT(for: start), changes: changes)
     }
 
     package func secondsFromGMT(for date: Date) -> Int {

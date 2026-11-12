@@ -21,7 +21,9 @@ extension AppStore {
     package func placedOrigins(on host: HostID) async -> [String] {
         var origins: [String] = []
         for project in knownProjects where project.places.contains(where: { $0.hostId == host }) {
-            if let origin = try? await services.git.remoteURL(name: "origin", in: project.root), !origins.contains(origin) {
+            if let origin = try? await services.git.remoteURL(name: "origin", in: project.root),
+                !origins.contains(origin)
+            {
                 origins.append(origin)
             }
         }

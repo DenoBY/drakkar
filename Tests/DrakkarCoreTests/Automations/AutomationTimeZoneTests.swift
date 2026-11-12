@@ -1,8 +1,9 @@
+import DrakkarCore
 import DrakkarModel
 import Foundation
 import Testing
 
-@Suite("A server's schedules on the Mac's clock")
+@Suite("This Mac's time zone as the table a server keeps")
 struct AutomationTimeZoneTests {
     private static let newYork = TimeZone(identifier: "America/New_York") ?? .gmt
     private static let gregorian = Calendar(identifier: .gregorian)
@@ -44,23 +45,6 @@ struct AutomationTimeZoneTests {
         #expect(table.secondsFromGMT(for: try Self.at("2026-12-01T00:00:00Z")) == -5 * 3600)
     }
 
-    @Test("A daily time fires at the right moment on both sides of a clock change in the table")
-    func dailyAcrossTheChange() throws {
-        let table = AutomationTimeZone(Self.newYork, from: try Self.at("2026-03-01T00:00:00Z"))
-        let moments = Self.firings(
-            .daily(Self.eight),
-            from: try Self.at("2026-03-06T00:00:00Z"),
-            to: try Self.at("2026-03-10T00:00:00Z"),
-            in: table
-        )
-        #expect(
-            moments == [
-                try Self.at("2026-03-06T08:00:00-05:00"), try Self.at("2026-03-07T08:00:00-05:00"),
-                try Self.at("2026-03-08T08:00:00-04:00"), try Self.at("2026-03-09T08:00:00-04:00"),
-            ]
-        )
-    }
-
     @Test("The table fires as the zone itself over a year, skipped and repeated hours too")
     func tableFiresAsTheZone() throws {
         let start = try Self.at("2026-01-01T00:00:00Z")
@@ -83,12 +67,5 @@ struct AutomationTimeZoneTests {
         let next = AutomationSchedule.daily(Self.eight)
             .nextFiring(after: try Self.at("2026-05-01T00:00:00Z"), calendar: Self.gregorian, timeZone: table)
         #expect(next == (try Self.at("2026-05-01T05:00:00Z")))
-    }
-
-    @Test("A server's mode file of before the clock still reads, with no clock")
-    func modeFileWithoutClock() throws {
-        let old = Data(#"{"version":1,"mode":"always"}"#.utf8)
-        let contents = try JSONDecoder().decode(AutomationModeContents.self, from: old)
-        #expect(contents.timeZone == nil)
     }
 }

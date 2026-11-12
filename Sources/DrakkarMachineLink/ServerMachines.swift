@@ -501,7 +501,7 @@ package final class ServerMachines {
             do throws(AutomationStoreError) {
                 try await HostAutomations(client: remote.client).setTimeZone(zone)
             } catch {
-                Self.log.error("A server did not take this Mac's time zone: \(String(describing: error), privacy: .public)")
+                Self.log.error("A server did not take this Mac's time zone: \(String(describing: error))")
             }
         }
     }
@@ -656,8 +656,7 @@ package final class ServerMachines {
 
     /// The server's sign-in as its panel tells it: a setup-token's end, or how many days it has left near it; the day
     /// a sign-in expired.
-    private func signInFacts(of server: SavedServer, method: ClaudeSignInMethod, health: MachineHealth) -> SignInFacts
-    {
+    private func signInFacts(of server: SavedServer, method: ClaudeSignInMethod, health: MachineHealth) -> SignInFacts {
         let claude = concerns[server.name]?.claude
         var facts = SignInFacts(method: method, account: claude?.email)
         let tokenEnd = method == .token ? server.tokenSince?.addingTimeInterval(MachineState.tokenLifetime) : nil

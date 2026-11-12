@@ -68,17 +68,20 @@ package final class PlaceSheets {
         return true
     }
 
-    /// Open terminal on <machine> of a move: a shell on the machine named `machine`, in the main checkout of the place
-    /// there of the project at `root`, else of the project shown, else of the first open one; on a server without an
-    /// open place, a window of its own in its home (``WindowHooks/openHostShell``). The window holding it comes to the
-    /// front.
+    /// Open terminal on <machine> of a move: a shell on the machine named `machine`.
+    ///
+    /// It opens in the main checkout of the place there of the project at `root`, else of the project shown, else of
+    /// the first open one; on a server without an open place, in a window of its own in its home
+    /// (``WindowHooks/openHostShell``). The window holding it comes to the front.
     ///
     /// - Returns: False when nothing opened: the server does not answer, or this Mac has no open project.
     @discardableResult
     package func openShell(on machine: String, project root: URL?) -> Bool {
         guard let app else { return false }
         let stores: [ProjectStore]
-        if let hostId = app.machines.server(named: machine)?.hostId {
+        if let server = app.machines.server(named: machine) {
+            // A server not seen yet has no place of a project: only its own window.
+            guard let hostId = server.hostId else { return hooks?.openHostShell?(machine) ?? false }
             stores = app.placeStores.filter { $0.place.hostId == HostID(rawValue: hostId) }
         } else {
             stores = app.projects

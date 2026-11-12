@@ -351,6 +351,7 @@ package enum AutomationsPage {
     ///   - machine: The server's name.
     ///   - zone: The name of the server's own zone, `nil` when it did not tell.
     ///   - calendar: This Mac's calendar and zone.
+    /// - Returns: The words, each with its leading space.
     static func serverClock(
         of automation: Automation,
         now: Date,
@@ -369,7 +370,9 @@ package enum AutomationsPage {
 
     /// A zone as the When note names a server's: `UTC` for the names of UTC, the name otherwise.
     static func zoneName(_ identifier: String) -> String {
-        let utc = ["UTC", "Etc/UTC", "Etc/UCT", "UCT", "GMT", "Etc/GMT", "Etc/Universal", "Universal", "Etc/Zulu", "Zulu"]
+        let utc = [
+            "UTC", "Etc/UTC", "Etc/UCT", "UCT", "GMT", "Etc/GMT", "Etc/Universal", "Universal", "Etc/Zulu", "Zulu",
+        ]
         return utc.contains(identifier) ? "UTC" : identifier
     }
 

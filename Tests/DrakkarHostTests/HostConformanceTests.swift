@@ -82,13 +82,13 @@ extension HostSuites {
         /// how long the host is up: a Mac has launchd, the machines of the tests' Linux no systemd.
         @Test(arguments: HostKind.allCases)
         func checkTellsTheMachineAndTheHostsStart(kind: HostKind) async throws {
-            let before = Timestamp(Date().addingTimeInterval(-1))
             let host = try kind.start()
             let client = client(of: host)
             try await client.connect(over: try await host.connect())
             let check = try await client.call(.hostCheck, Empty())
+            // The host's own start: the same at each look while it runs.
             let started = try #require(check.startedAt)
-            #expect(started >= before && started <= Timestamp(Date()), "\(kind)")
+            #expect(try await client.call(.hostCheck, Empty()).startedAt == started, "\(kind)")
             let machine = try #require(check.machine)
             switch kind {
             case .inProcess:

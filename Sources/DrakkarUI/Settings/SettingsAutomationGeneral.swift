@@ -359,12 +359,14 @@ struct AutomationGeneralFields: View {
         let server = model.automationMachines?.label(of: slug)
         var next = AutomationsPage.nextRun(of: automation, now: now)
         if let server, let shown = next {
-            next = shown + AutomationsPage.serverClock(
-                of: automation,
-                now: now,
-                machine: server.name,
-                zone: model.automationMachines?.machines.details[server.name]?.timeZone
-            )
+            next =
+                shown
+                + AutomationsPage.serverClock(
+                    of: automation,
+                    now: now,
+                    machine: server.name,
+                    zone: model.automationMachines?.machines.details[server.name]?.timeZone
+                )
         }
         let ending =
             switch (entry.isEnabled, server) {

@@ -186,12 +186,19 @@ private struct FiringDays {
         return start(of: dayStart + 26 * Self.hour)
     }
 
-    /// The month, day and weekday (1 for Sunday) of the day starting at `dayStart`.
-    func parts(of dayStart: Date) -> (month: Int, day: Int, weekday: Int)? {
+    /// The month, day and weekday (1 for Sunday) of a day.
+    struct Parts {
+        var month: Int
+        var day: Int
+        var weekday: Int
+    }
+
+    /// The month, day and weekday of the day starting at `dayStart`.
+    func parts(of dayStart: Date) -> Parts? {
         // Noon is on the day whatever the clock did at its start.
         let moment = table.map { dayStart + 12 * Self.hour + TimeInterval($0.secondsFromGMT(for: dayStart)) }
         let parts = calendar.dateComponents([.month, .day, .weekday], from: moment ?? dayStart)
         guard let month = parts.month, let day = parts.day, let weekday = parts.weekday else { return nil }
-        return (month, day, weekday)
+        return Parts(month: month, day: day, weekday: weekday)
     }
 }

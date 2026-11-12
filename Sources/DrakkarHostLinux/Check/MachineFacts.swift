@@ -66,7 +66,7 @@ enum MachineFacts {
             return nil
         }
         let name = bytes[(start + marker.count)...]
-        return name.isEmpty ? nil : String(decoding: name, as: UTF8.self)
+        return name.isEmpty ? nil : String(validating: name, as: UTF8.self)
     }
 }
 

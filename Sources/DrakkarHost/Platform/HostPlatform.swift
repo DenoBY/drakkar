@@ -159,14 +159,9 @@ extension HostPlatform {
     /// A Mac's sandbox is the system's own.
     package func sandboxCheck() async -> SandboxCheck? { nil }
 
-    /// A Mac's: `macOS 27`, its zone, and launchd rather than systemd.
+    /// Only the zone the process reads: each platform tells its system itself.
     package func machineFacts() async -> HostMachine {
-        #if os(macOS)
-            let system = "macOS \(ProcessInfo.processInfo.operatingSystemVersion.majorVersion)"
-        #else
-            let system: String? = nil
-        #endif
-        return HostMachine(system: system, systemd: nil, timeZone: TimeZone.current.identifier)
+        HostMachine(timeZone: TimeZone.current.identifier)
     }
 }
 

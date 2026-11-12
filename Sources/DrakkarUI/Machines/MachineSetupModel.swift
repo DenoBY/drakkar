@@ -435,16 +435,21 @@ package final class MachineSetupModel {
         case .git:
             leaveGit(setting)
         case .project:
-            guard let pickedProject else { return }
-            guard pickedProject != Self.anotherProject else {
-                advance(to: .done)
-                onPickAnother?()
-                return
-            }
-            setting.addProject(pickedProject)
+            confirmProject(setting)
         case .done:
             setting.newWorkspace()
         }
+    }
+
+    /// Add <project>… on First project; Another project or folder… ends the setup and shows Welcome.
+    private func confirmProject(_ setting: any MachineSetting) {
+        guard let pickedProject else { return }
+        guard pickedProject != Self.anotherProject else {
+            advance(to: .done)
+            onPickAnother?()
+            return
+        }
+        setting.addProject(pickedProject)
     }
 
     /// Continue on Git access: the commits' name and email go to the server, when both are there.
