@@ -53,12 +53,7 @@ extension WorkspaceSettingsToolBroker {
             if let waiting = Self.waitingForAllow(of: settings, sync: sync, copy: copy) {
                 object["waiting_for_allow"] = .object(waiting)
             }
-            if root.isRoot {
-                object["note"] = .string(
-                    "the folder itself: its worktree is each workspace's folder, and its setup and teardown do not "
-                        + "run there"
-                )
-            }
+            if root.isRoot { object["note"] = .string(WorkspaceSettingsWords.folderItselfNote) }
             object["workspaces"] = .array(memberRuns(of: root.path, store: store, in: folder))
             projects.append(.object(object))
         }
@@ -68,10 +63,7 @@ extension WorkspaceSettingsToolBroker {
 
     /// Where the ports of the project at `place` in its folder lie in a workspace of several repositories.
     static func portsLine(place: Int) -> String {
-        let first = place * 10
-        let base = "$\(WorkspaceEnvironment.groupPortBase)"
-        return "\(base) + \(first) to \(base) + \(first + 9); its own setup gets them as $\(WorkspaceEnvironment.port) "
-            + "and $\(WorkspaceEnvironment.portBase)"
+        WorkspaceSettingsWords.portsLine(place: place)
     }
 
     /// The last setup of the worktree of the project at `root` in each workspace of the folder `folder` that
@@ -148,18 +140,24 @@ extension WorkspaceSettingsToolBroker {
         let inFile = settings.source == .repoFile
         let list = settings.copyList
         var object: [String: JSONValue] = [
-            "stored_in": .string(storedIn(inFile: inFile, sharing: sharing)),
+            "stored_in": .string(
+                WorkspaceSettingsWords.storedIn(inFile: inFile, sharing: sharing, ownSettings: "This Mac")
+            ),
             "setup": settings.setup.map(JSONValue.string) ?? .null,
             "full_setup": settings.fullSetup.map(JSONValue.string) ?? .null,
             "teardown": settings.teardown.map(JSONValue.string) ?? .null,
-            "copy": .array(list.rows.map { entry(of: $0, lines: lines) }),
+            "copy": .array(
+                list.rows.map { WorkspaceSettingsWords.copyEntry(of: $0, lines: lines, machine: "this Mac") }
+            ),
             "copy_read_from": .string(
                 inFile
                     ? WorkspaceConfig.relativePath
                     : settings.copyListFile ?? "this Mac"
             ),
             "presets": .array(presets(of: list)),
-            "brought_by_drakkar": .array(brought(folder: folder, inFile: inFile, sharing: sharing)),
+            "brought_by_drakkar": .array(
+                WorkspaceSettingsWords.brought(folder: folder, inFile: inFile, sharing: sharing)
+            ),
         ]
         let sync = settings.sync.filter { lines.awaitsAllow($0) }
         let copy = settings.copy.filter { lines.awaitsAllow(copyLine: $0) }
@@ -176,59 +174,17 @@ extension WorkspaceSettingsToolBroker {
         sync: [String],
         copy: [String]
     ) -> [String: JSONValue]? {
-        var object: [String: JSONValue] = [:]
-        if !sync.isEmpty { object["sync"] = .array(sync.map(JSONValue.string)) }
-        if !copy.isEmpty { object["copy"] = .array(copy.map(JSONValue.string)) }
-        guard let pending = settings.pending else { return object.isEmpty ? nil : object }
-        return object.merging(WorkspaceSettingsWords.waiting(pending, inFile: settings.source == .repoFile)) { $1 }
-    }
-
-    private static func storedIn(inFile: Bool, sharing: WorkspaceFileSharing) -> String {
-        guard inFile else { return "This Mac: in Drakkar's own settings, not in the repository" }
-        switch sharing {
-        case .committed: return "Project: \(WorkspaceConfig.relativePath), Committed (goes to git with the code)"
-        case .keptLocal:
-            return "Project: \(WorkspaceConfig.relativePath), Kept local (.drakkar/workspace/ is kept out of git)"
-        }
-    }
-
-    /// One line of the copy list: its path and mode, why a synced one is not synced, and what of a copied one
-    /// waits.
-    private static func entry(of row: CopyRow, lines: CopyListFacts) -> JSONValue {
-        var object: [String: JSONValue] = ["path": .string(row.path), "mode": .string(row.mode.rawValue)]
-        if row.mode == .copy, lines.awaitsAllow(copyLine: row.path) {
-            object["note"] = .string(waitingReason(copyFiles: lines.visiblePaths(copyLine: row.path)))
-        } else if row.mode == .sync, lines.awaitsAllow(row.path) {
-            object["note"] =
-                "waits for the user's Allow: git does not ignore it here, so new workspaces do not sync it yet"
-        } else if row.mode == .sync, !lines.canSync(row.path) {
-            object["note"] = "git does not ignore it here, so new workspaces do not sync it"
-        }
-        return .object(object)
+        WorkspaceSettingsWords.waitingForAllow(
+            sync: sync,
+            copy: copy,
+            commands: settings.pending,
+            inFile: settings.source == .repoFile
+        )
     }
 
     /// The presets synced without an entry, and those the user removed; a listed one is in "copy".
     private static func presets(of list: WorkspaceCopyList) -> [JSONValue] {
         WorkspaceSettingsWords.presets(of: list)
-    }
-
-    /// What reaches every workspace without the copy list: `.drakkar/workspace/`.
-    private static func brought(folder: DrakkarFolderFiles, inFile: Bool, sharing: WorkspaceFileSharing) -> [JSONValue]
-    {
-        var lines: [JSONValue] = []
-        let scripts = folder.scripts.joined(separator: ", ")
-        if folder.isCarried(inProjectFile: inFile, keptLocal: sharing == .keptLocal) {
-            lines.append(
-                .string(".drakkar/workspace/ (\(scripts)): kept out of git, copied into every workspace and agent copy")
-            )
-        } else if !folder.scripts.isEmpty {
-            lines.append(
-                .string(
-                    ".drakkar/workspace/ (\(scripts)): each setup and teardown runs with the main checkout's copy of it"
-                )
-            )
-        }
-        return lines
     }
 
     /// Whether the commands run, for the agent; a refusal says it after "the commands are".

@@ -61,7 +61,12 @@ struct WorkspaceSettingsToolTests {
         try await server.tell()
         let before = await server.call(WorkspaceSettingsMCPTools.workspaceSettings)
         #expect(!before.isError, "\(before.text)")
-        #expect(before.text.contains(#""stored_in":"Project: .drakkar/workspace/workspace.json""#), "\(before.text)")
+        #expect(
+            before.text.contains(
+                #""stored_in":"Project: .drakkar/workspace/workspace.json, Committed (goes to git with the code)""#
+            ),
+            "\(before.text)"
+        )
         #expect(before.text.contains(WorkspaceSettingsWords.Commands.notAllowedYet.text), "\(before.text)")
         try await Self.approve(on: server)
         _ = await server.create(#"[{"task":"Fix it.","name":"fix-it"}]"#)

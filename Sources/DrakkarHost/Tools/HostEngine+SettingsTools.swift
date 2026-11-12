@@ -24,9 +24,19 @@ struct EngineSettingsRuns {
     /// workspace: the Mac's window runs a server's setups there.
     var byClients: [String: RunningSetup] = [:]
     /// The trials running, or ended with no call told the outcome yet, by the normalized root of their project.
-    var trials: [String: Task<AgentToolAnswer, Never>] = [:]
+    var trials: [String: EngineTrial] = [:]
     /// The saves sent to the clients, by id, until one answers.
     var saves: [UUID: SettingsSaveAsk] = [:]
+}
+
+/// A trial of `try_workspace_setup` while it runs, or ended with no call told its outcome yet.
+struct EngineTrial: Sendable {
+    /// The trial, whose value is the answer.
+    let task: Task<AgentToolAnswer, Never>
+    /// The projects of a folder of several repositories it tries, in the folder's order; empty for one repository.
+    var projects: [String] = []
+    /// The project the call that started it named, `nil` for every project with a setup.
+    var named: String?
 }
 
 /// A setup or full setup the engine runs in a workspace.
@@ -64,10 +74,10 @@ struct SettingsSaveAsk {
 
 // The workspace settings tools of a server's agent (`/mcp`): the guide; the settings as the project's files and the
 // preferences the Mac last told make them (`agent.settings`), with each workspace's last runs; a setup or full setup the
-// user allowed, run by the engine in a workspace of one repository; a trial workspace's setup. The user keeps the
-// project's settings on the Mac, so a save goes to the Mac's window, which saves it as it saves its own agents'
-// (`agentStarts`, `settingsSave`): with no Mac connected it is refused. A folder of several repositories reads and
-// runs its settings only from the Mac.
+// user allowed, run by the engine in a workspace; a trial workspace's setup. In a folder of several repositories each
+// project's own settings, setups and trial (`+GroupSettingsTools`). The user keeps the project's settings on the Mac,
+// so a save goes to the Mac's window, which saves it as it saves its own agents' (`agentStarts`, `settingsSave`): with
+// no Mac connected it is refused.
 extension HostEngine {
     /// The workspace settings tools the engine answers.
     static let settingsToolNames = WorkspaceSettingsMCPTools.names
@@ -82,24 +92,45 @@ extension HostEngine {
         if params.tool == WorkspaceSettingsMCPTools.saveWorkspaceSettings {
             return await saveSettings(params, in: project)
         }
-        let preferences: ProjectPreferences
-        switch settingsPreferences(of: project, named: params.arguments["project"]) {
-        case .success(let found): preferences = found
+        let (preferences, named): (ProjectPreferences, String?)
+        switch Self.asked(params.arguments, of: project, told: flows.macSettings) {
+        case .success(let found): (preferences, named) = found
         case .failure(let refusal): return refuse(refusal.message)
         }
         let caller = project.workspace(holding: URL(filePath: place.folder, directoryHint: .isDirectory))
         switch params.tool {
         case WorkspaceSettingsMCPTools.workspaceSettings:
-            if let unknown = params.arguments.keys.sorted().first(where: { $0 != "project" }) {
-                return refuse("`\(unknown)` is not an argument: \(params.tool) takes only project.")
-            }
-            return AgentToolAnswer(text: BacklogToolAnswers.text(of: await settingsFacts(of: project, preferences)))
+            return await readSettings(params.arguments, named: named, in: project, preferences)
         case WorkspaceSettingsMCPTools.runWorkspaceSetup:
-            return await runSetup(params.arguments, from: caller, in: project, preferences)
+            return await runSetup(params.arguments, named: named, from: caller, in: project, preferences)
         case WorkspaceSettingsMCPTools.tryWorkspaceSetup:
-            return await trySetup(params.arguments, from: caller, in: project, preferences, agentID: params.agentID)
+            return await trySetup(
+                params.arguments,
+                named: named,
+                from: caller,
+                in: project,
+                preferences,
+                agentID: params.agentID
+            )
         default:
             return refuse("Drakkar has no tool \(params.tool).")
+        }
+    }
+
+    /// The preferences of `project` the Mac told and the project the call names; why the call is refused when the
+    /// Mac told none or `project` is no name.
+    private static func asked(
+        _ arguments: [String: JSONValue],
+        of project: ToolProject,
+        told: MacAgentSettings?
+    ) -> Result<(ProjectPreferences, String?), WorkspaceRefusal> {
+        guard let told else { return .failure(WorkspaceRefusal(message: WorkspaceCreationWords.settingsNotTold)) }
+        guard let preferences = told.preferences(of: project.root) else {
+            return .failure(WorkspaceRefusal(message: WorkspaceCreationWords.projectSettingsNotTold(project.name)))
+        }
+        switch WorkspaceSettingsArguments.project(arguments["project"]) {
+        case .success(let name): return .success((preferences, name))
+        case .failure(let error): return .failure(WorkspaceRefusal(message: error.message))
         }
     }
 
@@ -113,82 +144,88 @@ extension HostEngine {
         return AgentToolAnswer(text: guide)
     }
 
-    /// The preferences of `project` the Mac last told, for a call that names the project `named`; why the call is
-    /// refused when the Mac told none, the project holds several repositories or `named` is another project.
-    private func settingsPreferences(of project: ToolProject, named: JSONValue?) -> Result<
-        ProjectPreferences, WorkspaceRefusal
-    > {
-        guard let settings = flows.macSettings else {
-            return .failure(WorkspaceRefusal(message: WorkspaceCreationWords.settingsNotTold))
+    /// The project of the folder `project` the call names `named`, the folder's own without a name; why not, when
+    /// `project` has no such project or the Mac told nothing of it.
+    func settingsProject(
+        named: String?,
+        in project: ToolProject,
+        _ preferences: ProjectPreferences
+    ) -> Result<SettingsProject, WorkspaceRefusal> {
+        let own = SettingsProject(
+            root: project.root,
+            name: project.name,
+            preferences: preferences,
+            isPlain: project.rootProjects != nil && !project.rootIsRepository
+        )
+        guard let named else { return .success(own) }
+        guard let roots = project.rootProjects else {
+            guard named.lowercased() == project.name.lowercased() else {
+                return .failure(WorkspaceRefusal(message: WorkspaceSettingsWords.onlyForFolders(project.name)))
+            }
+            return .success(own)
         }
-        guard let preferences = settings.preferences(of: project.root) else {
-            return .failure(WorkspaceRefusal(message: WorkspaceCreationWords.projectSettingsNotTold(project.name)))
-        }
-        guard project.rootProjects == nil else {
-            return .failure(WorkspaceRefusal(message: Self.severalRepositories(project)))
-        }
-        switch WorkspaceSettingsArguments.project(named) {
-        case .failure(let error):
-            return .failure(WorkspaceRefusal(message: error.message))
-        case .success(let name?) where name.lowercased() != project.name.lowercased():
+        guard let found = roots.first(where: { $0.name.lowercased() == named.lowercased() }) else {
             return .failure(
                 WorkspaceRefusal(
-                    message: "`project` is only for a folder of several repositories; \(project.name) is one "
-                        + "repository: leave it out."
+                    message: WorkspaceSettingsWords.unknownProject(named, in: project.name, projects: roots.map(\.name))
                 )
             )
-        case .success:
-            return .success(preferences)
         }
-    }
-
-    /// Why the engine reads and runs no settings of a folder of several repositories.
-    private static func severalRepositories(_ project: ToolProject) -> String {
-        "\(project.name) holds several projects; Drakkar reads and runs their workspace settings only from the "
-            + "user's Mac. Ask the user to do it in Drakkar's Workspace settings."
+        if PathKey.normalized(found.path) == project.key { return .success(own) }
+        guard let member = flows.macSettings?.preferences(of: found.path) else {
+            return .failure(WorkspaceRefusal(message: WorkspaceCreationWords.projectSettingsNotTold(found.name)))
+        }
+        return .success(SettingsProject(root: found.path, name: found.name, preferences: member, isPlain: false))
     }
 
     // MARK: - Reading
 
-    /// `workspace_settings`: the project's settings as Drakkar applies them and the last runs of each workspace.
-    private func settingsFacts(of project: ToolProject, _ preferences: ProjectPreferences) async -> JSONValue {
-        let settings = await maker.settings(of: project.root, preferences: preferences)
-        let runs = await runLog.load()
-        let inFile = if case .repository = settings.commandSource { true } else { false }
-        let list = settings.copyList
-        var object: [String: JSONValue] = [
-            "stored_in": .string(
-                inFile
-                    ? "Project: \(WorkspaceConfig.relativePath)"
-                    : "The user's Mac: in Drakkar's own settings, not in the repository"
-            ),
-            "setup": settings.setup.map(JSONValue.string) ?? .null,
-            "full_setup": settings.fullSetup.map(JSONValue.string) ?? .null,
-            "teardown": settings.teardown.map(JSONValue.string) ?? .null,
-            "copy": .array(list.rows.map { ["path": .string($0.path), "mode": .string($0.mode.rawValue)] }),
-            "copy_read_from": .string(
-                inFile ? WorkspaceConfig.relativePath : settings.copyListFile ?? "the user's Mac"
-            ),
-            "presets": .array(WorkspaceSettingsWords.presets(of: list)),
-            "commands": .string(WorkspaceSettingsWords.Commands(settings: settings, preferences: preferences).text),
-        ]
-        var waiting: [String: JSONValue] = [:]
-        let marked = list.rows(marked: preferences.pendingLines)
-        let sync = marked.filter { $0.mode == .sync }.map { JSONValue.string($0.path) }
-        let copy = marked.filter { $0.mode == .copy }.map { JSONValue.string($0.path) }
-        if !sync.isEmpty { waiting["sync"] = .array(sync) }
-        if !copy.isEmpty { waiting["copy"] = .array(copy) }
-        if let pending = settings.awaiting {
-            waiting.merge(WorkspaceSettingsWords.waiting(pending, inFile: inFile)) { $1 }
+    /// `workspace_settings`: the settings of the project `named` names, the folder's summary of its projects without
+    /// one in a folder of several repositories.
+    private func readSettings(
+        _ arguments: [String: JSONValue],
+        named: String?,
+        in project: ToolProject,
+        _ preferences: ProjectPreferences
+    ) async -> AgentToolAnswer {
+        if let unknown = arguments.keys.sorted().first(where: { $0 != "project" }) {
+            let tool = WorkspaceSettingsMCPTools.workspaceSettings
+            return AgentToolAnswer(text: "`\(unknown)` is not an argument: \(tool) takes only project.", isError: true)
         }
-        if !waiting.isEmpty { object["waiting_for_allow"] = .object(waiting) }
+        if named == nil, project.rootProjects != nil {
+            return AgentToolAnswer(text: BacklogToolAnswers.text(of: await folderSummary(of: project, preferences)))
+        }
+        switch settingsProject(named: named, in: project, preferences) {
+        case .success(let target):
+            return AgentToolAnswer(text: BacklogToolAnswers.text(of: await settingsFacts(of: target, in: project)))
+        case .failure(let refusal):
+            return AgentToolAnswer(text: refusal.message, isError: true)
+        }
+    }
+
+    /// `workspace_settings` of `target`, the folder `project` or one of its projects: the settings as Drakkar applies
+    /// them and the last runs of each of its workspaces.
+    private func settingsFacts(of target: SettingsProject, in project: ToolProject) async -> JSONValue {
+        let object = await settingsObject(of: target)
+        // A project of a folder lists its own workspaces, as its window does.
+        let listed =
+            target.root == project.root
+            ? project
+            : await toolProject(
+                of: AgentWorkspace(
+                    project: target.root.path(percentEncoded: false),
+                    folder: target.root.path(percentEncoded: false),
+                    projectName: target.name
+                )
+            )
+        let runs = await runLog.load()
         var json: [String: JSONValue] = [
             "settings": .object(object),
             "workspaces": .array(
-                project.workspaces.filter { $0.group == nil }.map { lastRuns(of: $0, in: runs) }
+                listed.workspaces.filter { $0.group == nil }.map { lastRuns(of: $0, in: runs) }
             ),
         ]
-        if let removed = runs.removed[project.key] {
+        if let removed = runs.removed[listed.key] {
             var teardown = WorkspaceSettingsWords.run(removed.run)
             teardown["workspace"] = .string(removed.workspace)
             json["last_teardown_of_a_deleted_workspace"] = .object(teardown)
@@ -247,12 +284,14 @@ extension HostEngine {
         settingsRuns.byClients[key] = RunningSetup(isFull: request.script == .fullSetup, command: command)
     }
 
-    /// `run_workspace_setup`: the setup, or the full setup with `full: true`, of a workspace of one repository.
+    /// `run_workspace_setup`: the setup, or the full setup with `full: true`, of a workspace.
     ///
     /// An agent in a workspace runs its own, the main checkout's agent that of any workspace of the project. Only a
-    /// setup the user allowed runs; the answer comes when it ends, or after ``EngineSettingsRuns/answerLimit``.
+    /// setup the user allowed runs; the answer comes when it ends, or after ``EngineSettingsRuns/answerLimit``. A
+    /// workspace of several repositories runs those of its projects, or of the one `named` names.
     private func runSetup(
         _ arguments: [String: JSONValue],
+        named: String?,
         from caller: ToolWorkspace,
         in project: ToolProject,
         _ preferences: ProjectPreferences
@@ -268,7 +307,12 @@ extension HostEngine {
         case .success(let found): target = found
         case .failure(let refusal): return refuse(refusal.message)
         }
-        guard target.group == nil else { return refuse(Self.severalRepositories(project)) }
+        if let group = target.group {
+            return await runGroupSetup(group, in: target, only: named, full: full, of: project)
+        }
+        if case .failure(let refusal) = settingsProject(named: named, in: project, preferences) {
+            return refuse(refusal.message)
+        }
         let facts = SetupFacts(
             settings: await maker.settings(of: project.root, preferences: preferences),
             preferences: preferences,
@@ -338,7 +382,7 @@ extension HostEngine {
     }
 
     /// What decides whether a workspace's setup may run.
-    private struct SetupFacts {
+    struct SetupFacts {
         let settings: ProjectWorkspaceSettings
         let preferences: ProjectPreferences
         /// The workspace's last setup in the run log, which a full setup needs to have passed.
@@ -346,7 +390,7 @@ extension HostEngine {
     }
 
     /// The workspace `name` names, the caller's own without one, if the caller may run its setup.
-    private static func setupTarget(
+    static func setupTarget(
         _ name: String?,
         from caller: ToolWorkspace,
         in project: ToolProject
@@ -384,7 +428,7 @@ extension HostEngine {
 
     /// Why the setup, or the full setup with `full`, must not run in `workspace` of the project `project` names now,
     /// `nil` when it may.
-    private func setupRefusal(_ workspace: ToolWorkspace, of project: String, _ facts: SetupFacts, full: Bool)
+    func setupRefusal(_ workspace: ToolWorkspace, of project: String, _ facts: SetupFacts, full: Bool)
         -> String?
     {
         let id = workspace.name
@@ -433,7 +477,7 @@ extension HostEngine {
     }
 
     /// Runs `request` with the maker, when its workspace is there.
-    private nonisolated func runScript(_ request: ScriptRequest) async -> RanScript? {
+    nonisolated func runScript(_ request: ScriptRequest) async -> RanScript? {
         guard FileManager.default.fileExists(atPath: request.workspace.path(percentEncoded: false)) else { return nil }
         return await maker.run(request, started: { _ in })
     }
@@ -447,14 +491,14 @@ extension HostEngine {
     }
 
     /// How waiting for a setup ended.
-    private enum SetupWait<Value: Sendable>: Sendable {
+    enum SetupWait<Value: Sendable>: Sendable {
         /// The setup ended with this value.
         case ended(Value)
         case stillRunning
     }
 
     /// Waits for `setup` at most ``EngineSettingsRuns/answerLimit``; the setup goes on after that.
-    private func wait<Value: Sendable>(for setup: Task<Value, Never>) async -> SetupWait<Value> {
+    func wait<Value: Sendable>(for setup: Task<Value, Never>) async -> SetupWait<Value> {
         await Self.wait(for: setup, limit: settingsRuns.answerLimit)
     }
 
@@ -484,8 +528,9 @@ extension HostEngine {
     /// Makes a trial workspace `setup-trial-N` without an agent, runs its setup, deletes it as an agent's Delete does,
     /// and answers how the setup and the Delete went. One trial runs per project at a time: a call while one runs waits
     /// for that one.
-    private func trySetup(
+    private func trySetup(  // swiftlint:disable:this function_parameter_count
         _ arguments: [String: JSONValue],
+        named: String?,
         from caller: ToolWorkspace,
         in project: ToolProject,
         _ preferences: ProjectPreferences,
@@ -502,24 +547,30 @@ extension HostEngine {
                 WorkspaceSettingsWords.unlisted(caller.path, of: project.name, cannot: "try a workspace's setup")
             )
         }
-        if let running = settingsRuns.trials[project.key] { return await answer(running, key: project.key) }
+        if project.rootProjects != nil {
+            return await tryGroupSetup(named: named, in: project, preferences, agentID: agentID)
+        }
+        if case .failure(let refusal) = settingsProject(named: named, in: project, preferences) {
+            return refuse(refusal.message)
+        }
+        if let running = settingsRuns.trials[project.key] { return await answer(running.task, key: project.key) }
         guard let layout = project.layout else { return refuse(Self.notReadYet(project)) }
         let settings = await maker.settings(of: project.root, preferences: preferences)
         guard settings.setup != nil else { return refuse(WorkspaceSettingsWords.nothingToTry(project.name)) }
         let commands = WorkspaceSettingsWords.Commands(settings: settings, preferences: preferences)
         guard commands.runsWithoutAsking else { return refuse(WorkspaceSettingsWords.notTried(project.name, commands)) }
         // Re-check after await: a trial may have started meanwhile.
-        if let running = settingsRuns.trials[project.key] { return await answer(running, key: project.key) }
+        if let running = settingsRuns.trials[project.key] { return await answer(running.task, key: project.key) }
         let trial = Task { await self.runTrial(in: project, layout: layout, preferences, agentID: agentID) }
-        settingsRuns.trials[project.key] = trial
+        settingsRuns.trials[project.key] = EngineTrial(task: trial)
         return await answer(trial, key: project.key)
     }
 
     /// Waits for `trial` at most ``EngineSettingsRuns/answerLimit``; the outcome, once told, is forgotten.
-    private func answer(_ trial: Task<AgentToolAnswer, Never>, key: String) async -> AgentToolAnswer {
+    func answer(_ trial: Task<AgentToolAnswer, Never>, key: String) async -> AgentToolAnswer {
         switch await wait(for: trial) {
         case .ended(let answer):
-            if settingsRuns.trials[key] == trial { settingsRuns.trials[key] = nil }
+            if settingsRuns.trials[key]?.task == trial { settingsRuns.trials[key] = nil }
             return answer
         case .stillRunning:
             let seconds = Int(settingsRuns.answerLimit.components.seconds)
@@ -570,13 +621,14 @@ extension HostEngine {
         return AgentToolAnswer(text: BacklogToolAnswers.text(of: .object(object)))
     }
 
-    /// The first `setup-trial-N` no workspace of `project` goes by and whose branch the project does not have.
-    private func trialName(in project: ToolProject) async -> String {
-        let branches = Set(
-            ((try? await deleter.git.refs(in: project.root)) ?? []).filter { $0.kind == .local }.map {
-                $0.name.lowercased()
-            }
-        )
+    /// The first `setup-trial-N` no workspace of `project` goes by and whose branch none of `roots`, the project's own
+    /// repository without them, has.
+    func trialName(in project: ToolProject, roots: [URL]? = nil) async -> String {
+        var branches: Set<String> = []
+        for root in roots ?? [project.root] {
+            let refs = (try? await deleter.git.refs(in: root)) ?? []
+            branches.formUnion(refs.filter { $0.kind == .local }.map { $0.name.lowercased() })
+        }
         let names = Set(([project.main] + project.workspaces + project.others).map { $0.name.lowercased() })
         var number = 1
         while names.contains("\(Self.trialPrefix)\(number)")
@@ -592,7 +644,7 @@ extension HostEngine {
     /// The type of a trial's branch, `test/setup-trial-1`.
     static let trialBranchType = "test"
 
-    private static func notReadYet(_ project: ToolProject) -> String {
+    static func notReadYet(_ project: ToolProject) -> String {
         "Drakkar has not read the workspaces of \(project.name) since its host started. Try again in a moment."
     }
 

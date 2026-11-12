@@ -2,13 +2,6 @@ import DrakkarModel
 import DrakkarServices
 import Foundation
 
-/// Whether the repository's `.drakkar/workspace/workspace.json` goes to git: the Committed / Kept local choice.
-package enum WorkspaceFileSharing: String, Sendable, Hashable, CaseIterable {
-    case committed
-    /// `.drakkar/workspace/` is in `info/exclude`: the file stays on this Mac.
-    case keptLocal
-}
-
 extension ProjectStore {
     /// Reads whether `.drakkar/workspace/` is kept out of git.
     package func workspaceFileSharing() async -> WorkspaceFileSharing {

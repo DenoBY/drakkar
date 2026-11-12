@@ -178,12 +178,7 @@ final class WorkspaceSettingsToolBroker {
         let projects = place.repository.projects
         guard !projects.isEmpty else {
             if name.caseInsensitiveCompare(place.project.name) == .orderedSame { return .success(place) }
-            return .failure(
-                Refusal(
-                    message: "`project` is only for a folder of several repositories; \(place.project.name) is one "
-                        + "repository: leave it out."
-                )
-            )
+            return .failure(Refusal(message: WorkspaceSettingsWords.onlyForFolders(place.project.name)))
         }
         guard let found = projects.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
             return .failure(Refusal(message: unknownProject(name, in: place)))
@@ -197,9 +192,11 @@ final class WorkspaceSettingsToolBroker {
 
     /// The refusal of a project name the folder of several repositories `place` does not have.
     static func unknownProject(_ name: String, in place: ProjectStore) -> String {
-        let names = place.repository.projects.map(\.name)
-        return "\(name) is not a project of \(place.project.name): its projects are "
-            + "\(WorkspaceTaskArguments.list(names))."
+        WorkspaceSettingsWords.unknownProject(
+            name,
+            in: place.project.name,
+            projects: place.repository.projects.map(\.name)
+        )
     }
 
     private func save(_ arguments: WorkspaceSettingsArguments, app: AppStore, for caller: Caller) async
@@ -661,14 +658,7 @@ final class WorkspaceSettingsToolBroker {
 
     /// What happens to the files `files` git sees of a copied line the user has yet to allow.
     static func waitingReason(copyFiles files: [String]) -> String {
-        guard !files.isEmpty else {
-            return "Git could not tell which files of the entry it sees, so the entry waits for the user's Allow in "
-                + "Workspace settings. Until then new workspaces and agent copies do not get the files git sees of it."
-        }
-        let one = files.count == 1
-        return "Git sees \(WorkspaceTaskArguments.list(files)), so the entry waits for the user's Allow in Workspace "
-            + "settings: then \(one ? "it goes" : "they go") to .git/info/exclude on this Mac and \(one ? "is" : "are") "
-            + "copied into new workspaces. Until then new workspaces and agent copies do not get \(one ? "it" : "them")."
+        WorkspaceSettingsWords.waitingReason(copyFiles: files, on: "this Mac")
     }
 
     /// The command `change` leaves of `current`, both normalized.

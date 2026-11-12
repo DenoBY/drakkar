@@ -1,5 +1,8 @@
-import DrakkarModel
-import Foundation
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
 
 /// A preset as the project's main checkout has it, for the copy list of Workspace settings.
 package struct PresetFacts: Sendable, Hashable {

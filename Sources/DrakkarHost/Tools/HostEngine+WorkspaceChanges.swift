@@ -317,9 +317,26 @@ extension HostEngine {
         guard toolPlace(of: agentID) == place else {
             return AgentToolAnswer(text: Self.unknownPane(agentID), isError: true)
         }
+        let report = await deleteGroup(record, named: workspace.name, told: told, agentID: agentID)
+        let isError =
+            switch report.outcome {
+            case .deleted, .deletesAfterTurn: false
+            case .partly, .refused, .unknown: true
+            }
+        return AgentToolAnswer(text: report.answer(undo: EngineTrash.undoWindow), isError: isError)
+    }
+
+    /// The engine's Delete of the workspace of several repositories `record`, named `name` in the tools, as the agent
+    /// `agentID` asks for one; what came of it.
+    private func deleteGroup(
+        _ record: WorkspaceGroup,
+        named name: String,
+        told: GroupDeleteTold,
+        agentID: String
+    ) async -> AgentGroupDelete {
         let request = GroupDeleteRequest(group: record.id, caller: agentID, told: told)
         let done = await groupDelete(GroupDeleteParams(request: request, id: UUID()), origin: "")
-        var report = AgentGroupDelete(outcome: .refused(""), workspace: workspace.name)
+        var report = AgentGroupDelete(outcome: .refused(""), workspace: name)
         report.keptBranch = done.keptBranch
         switch done.outcome {
         case .deferred:
@@ -340,12 +357,17 @@ extension HostEngine {
                 report.outcome = .deleted
             }
         }
-        let isError =
-            switch report.outcome {
-            case .deleted, .deletesAfterTurn: false
-            case .partly, .refused, .unknown: true
-            }
-        return AgentToolAnswer(text: report.answer(undo: EngineTrash.undoWindow), isError: isError)
+        return report
+    }
+
+    /// Deletes the trial workspace of several repositories of `try_workspace_setup` as an agent's Delete of another
+    /// workspace does; what came of it, for the answer.
+    func deleteTrialGroup(_ record: WorkspaceGroup, named name: String, agentID: String) async -> String {
+        let told = await groupDeleteTold(of: record).group
+        let report = await deleteGroup(record, named: name, told: told, agentID: agentID)
+        let text = report.answer(undo: EngineTrash.undoWindow)
+        guard case .deleted = report.outcome else { return text }
+        return text + WorkspaceSettingsWords.trialTeardown
     }
 
     /// Why a workspace of several repositories stays after its removal ran: the step that stopped a project's, in its

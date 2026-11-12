@@ -136,7 +136,7 @@ struct WorkspaceFileCopier: Sendable {
     }
 
     /// Returns the paths of `matches` each of `lines` brings that git does not ignore, by the line as given.
-    private func visibleUntracked(_ lines: [String], among matches: [String], in project: URL) async throws
+    func visibleUntracked(_ lines: [String], among matches: [String], in project: URL) async throws
         -> [String: [String]]
     {
         var found: [String: [String]] = [:]

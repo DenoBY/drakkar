@@ -145,25 +145,10 @@ package struct LocalWorkspaceFileTools: WorkspaceFileTools {
             Self.log.error("Cannot list .drakkar/workspace: \(String(describing: error), privacy: .private)")
             return DrakkarFolderFiles(isTracked: nil)
         }
-        let prefix = DrakkarFolder.workspacePath + "/"
-        let scripts = files.filter { $0 != WorkspaceConfig.relativePath }.map { String($0.dropFirst(prefix.count)) }
-        var result = DrakkarFolderFiles(
-            scripts: scripts,
-            hasFiles: !files.isEmpty,
-            hasConfig: files.contains(WorkspaceConfig.relativePath)
-        )
-        // An empty folder hides nothing from git, whatever its index says.
-        guard result.hasFiles else { return result }
-        do {
-            let tracked = try await trackedFiles(in: [DrakkarFolder.workspacePath], of: project)
-            result.isTracked = !tracked.isEmpty
-            result.isConfigTracked = tracked.contains(WorkspaceConfig.relativePath)
-        } catch {
-            Self.log.error(
-                "Cannot tell whether git tracks .drakkar/workspace: \(String(describing: error), privacy: .private)"
-            )
-            result.isTracked = nil
+        let result = await DrakkarFolderFiles.read(files: files) {
+            try await trackedFiles(in: [DrakkarFolder.workspacePath], of: project)
         }
+        if result.isTracked == nil { Self.log.error("Cannot tell whether git tracks .drakkar/workspace") }
         return result
     }
 

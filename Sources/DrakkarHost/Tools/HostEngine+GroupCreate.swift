@@ -246,7 +246,7 @@ extension HostEngine {
     }
 
     /// Where the workspaces of the project at `root` of a folder live: as a client laid it out, else as the folder's.
-    private func memberLayout(of root: URL, folder: WorktreeLayout) async throws -> WorktreeLayout {
+    func memberLayout(of root: URL, folder: WorktreeLayout) async throws -> WorktreeLayout {
         if let known = await lists.layout(of: root) { return known }
         let layout = try await maker.layout(
             for: root,
@@ -266,7 +266,7 @@ extension HostEngine {
     }
 
     /// The branch of the main checkout of the project at `root`, `HEAD` when it is detached or cannot be read.
-    private func mainBranch(of root: URL) async -> String {
+    func mainBranch(of root: URL) async -> String {
         let listed = await lists.current(of: root)?.entries.first { $0.kind == .main }?.worktree.branch
         if let listed { return listed }
         return (try? await deleter.git.status(in: root))?.branch ?? "HEAD"
@@ -424,7 +424,7 @@ extension HostEngine {
     }
 
     /// Keeps the record of a workspace the engine made and tells the clients.
-    private func keepGroup(_ group: WorkspaceGroup) async {
+    func keepGroup(_ group: WorkspaceGroup) async {
         await groups.apply(WorkspaceGroupsChange(put: [group]))
         publish(.workspaces, key: group.id.uuidString, kind: Self.groupsChangeKind)
     }

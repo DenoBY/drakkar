@@ -138,13 +138,10 @@ extension WorkspaceSettingsToolBroker {
     /// One project's run of a workspace of several repositories, for the agent.
     private static func facts(of entry: GroupSetupRun, full: Bool) -> JSONValue {
         guard let run = entry.run else {
-            return ["project": .string(entry.project), "result": "did not run: its worktree went away"]
+            return WorkspaceSettingsWords.groupRunNotRun(entry.project, notAllowed: false)
         }
         if full, run.result == .notApproved {
-            return [
-                "project": .string(entry.project),
-                "result": "did not run: not allowed as they are; workspace_settings says how the user allows them",
-            ]
+            return WorkspaceSettingsWords.groupRunNotRun(entry.project, notAllowed: true)
         }
         var object = facts(ofSetup: run)
         object["project"] = .string(entry.project)
@@ -169,22 +166,22 @@ extension WorkspaceSettingsToolBroker {
                     $0.name.caseInsensitiveCompare(name) == .orderedSame
                 })
             else { return .failure(Refusal(message: unknownProject(name, in: folder))) }
+            let names = projects.map(\.name)
             if root.isRoot {
                 return .failure(
                     Refusal(
-                        message: "\(root.name) is the folder itself: its worktree is \(id)'s folder, where no "
-                            + "\(command) runs. Name one of \(id)'s projects: "
-                            + "\(WorkspaceTaskArguments.list(projects.map(\.name)))."
+                        message: WorkspaceSettingsWords.folderItselfRuns(
+                            root.name,
+                            in: id,
+                            command: command,
+                            projects: names
+                        )
                     )
                 )
             }
             guard group.member(of: root.path) != nil else {
                 return .failure(
-                    Refusal(
-                        message: "\(root.name) is not in \(id); its projects are "
-                            + "\(WorkspaceTaskArguments.list(projects.map(\.name))). "
-                            + "\(DrakkarMCPTools.addWorkspaceProject) adds it."
-                    )
+                    Refusal(message: WorkspaceSettingsWords.notInWorkspace(root.name, of: id, projects: names))
                 )
             }
             chosen = [root]
@@ -204,9 +201,7 @@ extension WorkspaceSettingsToolBroker {
             targets.append((GroupSetupTarget(name: root.name, store: store, worktree: member.worktree), model))
         }
         guard !targets.isEmpty else {
-            return .failure(
-                Refusal(message: "No project of \(id) has a \(command) command, so there is nothing to run.")
-            )
+            return .failure(Refusal(message: WorkspaceSettingsWords.nothingToRunInGroup(id, command: command)))
         }
         return .success(targets)
     }
