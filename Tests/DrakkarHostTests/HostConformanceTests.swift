@@ -92,7 +92,10 @@ extension HostSuites {
             let machine = try #require(check.machine)
             switch kind {
             case .inProcess:
-                #expect(machine.system?.hasPrefix("macOS ") == true)
+                // On macOS the app's own platform; on Linux the tests' platform, which tells only its zone.
+                #if os(macOS)
+                    #expect(machine.system?.hasPrefix("macOS ") == true)
+                #endif
                 #expect(machine.systemd == nil)
                 #expect(machine.timeZone == TimeZone.current.identifier)
             case .linuxStdio:
