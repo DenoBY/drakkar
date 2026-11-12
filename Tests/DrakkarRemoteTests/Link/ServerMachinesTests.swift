@@ -383,6 +383,64 @@ struct ServerMachinesTests {
         await store.stop()
     }
 
+    @Test func aHostThatDoesNotStopKeepsTheServerAndItsSheetSaysWhy() async throws {
+        let (machines, store) = try await onlineServer()
+        // host.shutdown is not answered: the host refuses it.
+        machines.model.askToRemove("dev-1")
+        machines.model.confirmRemove(RemoveMachineChoice(stopHost: true, deleteHostFolder: true))
+        #expect(machines.model.removal == .stopping)
+        #expect(await eventually { machines.model.removal != .stopping })
+        #expect(machines.model.removal == .stopFailed(.refused(HostError.notFound.words)))
+        #expect(store.servers.map(\.name) == ["dev-1"])
+        let session = try #require(seen.sessions.first)
+        #expect(await !session.runs.contains { $0.command.line.contains(HostCommands.removedLine) })
+        machines.model.removeWithoutStopping()
+        #expect(await eventually { store.servers.isEmpty })
+        #expect(machines.model.removing == nil)
+        await store.stop()
+    }
+
+    @Test func continueSetupThatCannotSignInSaysWhyAndTriesAgain() async throws {
+        try await host.answer("notices.list", with: Self.page(events: 0, waiting: 0, complete: true))
+        let saved = SavedServer(name: "dev-1", address: "me@dev-1")
+        let refused = "ssh: connect to host dev-1 port 22: Connection refused"
+        let (machines, store) = machines(
+            MemoryList(MachineList(client: "mac-1", servers: [saved])),
+            signIns: [.init(failure: .unreachable(refused))]
+        )
+        store.start()
+        await store.serversLoaded()
+        machines.perform(.continueSetup("dev-1"))
+        #expect(await eventually { machines.signingIn["dev-1"]?.model?.stage == .unreachable(refused) })
+        #expect(machines.setup == nil)
+        // Try again: the next sign-in goes through, and the setup opens.
+        machines.signingIn["dev-1"]?.connect(to: ConnectTarget(name: "dev-1", address: "me@dev-1"))
+        #expect(await eventually { machines.setup != nil })
+        #expect(machines.signingIn["dev-1"] == nil)
+        await store.stop()
+    }
+
+    @Test func continueSetupTriesAConnectionClosedUnderItOnceWithoutAWord() async throws {
+        try await host.answer("notices.list", with: Self.page(events: 0, waiting: 0, complete: true))
+        let saved = SavedServer(name: "dev-1", address: "me@dev-1")
+        let (machines, store) = machines(
+            MemoryList(MachineList(client: "mac-1", servers: [saved])),
+            signIns: [.init(failure: .cancelled)]
+        )
+        store.start()
+        await store.serversLoaded()
+        machines.perform(.continueSetup("dev-1"))
+        #expect(await eventually { machines.setup != nil })
+        // The setup's card alone: Connect a server never came up.
+        #expect(seen.cards.count == 1)
+        await store.stop()
+    }
+
+    @Test func aStopThatFailedSaysWhyInTheSheetsWords() {
+        #expect(ServerMachines.stopFailure(HostError.offline) == .dropped)
+        #expect(ServerMachines.stopFailure(HostError.notFound) == .refused(HostError.notFound.words))
+    }
+
     @Test func removeWithoutStopLeavesTheHostAlone() async throws {
         let (machines, store) = try await onlineServer()
         machines.perform(.remove("dev-1", RemoveMachineChoice()))

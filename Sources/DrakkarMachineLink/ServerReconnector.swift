@@ -67,6 +67,55 @@ final class ServerReconnector: ServerConnecting {
         return false
     }
 
+    /// Signs in to the server and looks at it, as Continue setup… asks: a failure of either brings the card up with
+    /// its reason and Try again, so the setup never fails to open without a word. A failure that comes of the
+    /// connection being closed or slow under the call is tried again once first.
+    ///
+    /// - Parameter check: Looks at the server over the signed-in ssh.
+    /// - Returns: What the server has and lacks; `nil` when the user cancelled.
+    func signInAndCheck(_ check: () async throws(HostInstallFailure) -> ServerCheck) async -> ServerCheck? {
+        do throws(SSHFailure) {
+            route = try await session.route()
+        } catch {
+            route = .proxyCommand
+        }
+        defer { close() }
+        var retriedQuietly = false
+        while !cancelled {
+            let reason: String
+            do throws(SSHFailure) {
+                try await session.ensureSignedIn()
+                model?.reached(.check)
+                do throws(HostInstallFailure) {
+                    return try await check()
+                } catch .ssh(let failure) where Self.passes(failure) && !retriedQuietly {
+                    retriedQuietly = true
+                    continue
+                } catch {
+                    reason = MachineWords.of(error)
+                }
+            } catch where Self.passes(error) && !retriedQuietly && !cancelled {
+                retriedQuietly = true
+                continue
+            } catch {
+                guard !cancelled else { return nil }
+                reason = error.words
+            }
+            guard !cancelled else { return nil }
+            let model = model ?? bringUp()
+            model.unreachable(reason)
+            let again = await withCheckedContinuation { retry = $0 }
+            guard again else { return nil }
+            model.reached(.ssh)
+        }
+        return nil
+    }
+
+    /// Whether `failure` may pass by itself: the connection was closed under the call, or answered too slowly.
+    private static func passes(_ failure: SSHFailure) -> Bool {
+        failure == .cancelled || failure == .timedOut
+    }
+
     /// Answers a question of ssh: the card shows it, or the password typed goes again.
     func ask(_ prompt: AskpassPrompt) async -> AskpassAnswer {
         guard !cancelled else { return .cancel }

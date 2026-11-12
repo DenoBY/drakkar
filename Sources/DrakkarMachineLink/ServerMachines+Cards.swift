@@ -106,17 +106,37 @@ extension ServerMachines {
             configHost: saved.configHost
         )
         Task {
-            do {
-                // ssh may ask a password or a code: Connect a server comes up for it.
-                guard await signIn(name) else { return }
-                let check = try await kit.makeInstaller(session).check()
-                let server = ConnectedServer(target: target, session: session, check: check, keyFile: saved.keyFile)
-                await openSetup(server, remote: remote, resumed: resumed)
-            } catch {
-                let reason = MachineWords.of(error)
-                Self.log.error("Setup of \(name, privacy: .private) did not open: \(reason, privacy: .private)")
+            // ssh may ask a password or a code, and the sign-in or the look at the server may fail: Connect a server
+            // comes up for either, with the question or the reason and Try again.
+            guard let check = await signInAndCheck(name, over: session) else {
+                Self.log.notice("Setup of \(name, privacy: .private) did not open: the user cancelled")
+                // A sign-in the user gave up leaves the link to connect on its own.
                 await remote.reconnectNow()
+                return
             }
+            let server = ConnectedServer(target: target, session: session, check: check, keyFile: saved.keyFile)
+            await openSetup(server, remote: remote, resumed: resumed)
+        }
+    }
+
+    /// Signs in to the server named `name` and looks at it, as Continue setup… asks: a question or a failure brings
+    /// Connect a server up.
+    ///
+    /// - Returns: What the server has and lacks; `nil` when the user cancelled, or another sign-in of it runs.
+    private func signInAndCheck(_ name: String, over session: any ServerSession) async -> ServerCheck? {
+        guard signingIn[name] == nil, let saved = store.server(named: name) else { return nil }
+        let target = ConnectTarget(
+            name: saved.name,
+            address: saved.address,
+            port: saved.port,
+            configHost: saved.configHost
+        )
+        let signing = ServerReconnector(target: target, session: session, show: kit.show)
+        signingIn[name] = signing
+        defer { if signingIn[name] === signing { signingIn[name] = nil } }
+        let installer = kit.makeInstaller(session)
+        return await signing.signInAndCheck { () async throws(HostInstallFailure) -> ServerCheck in
+            try await installer.check()
         }
     }
 
