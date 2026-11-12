@@ -59,6 +59,12 @@ package final class PlaceMarks {
     private func collectProjects() -> [String: [MachineProject]] {
         guard let app else { return [:] }
         var projects: [String: [MachineProject]] = [:]
+        // This Mac's: the projects Welcome lists with a folder here, which its panel counts.
+        if let mac = machines?.model.thisMac.name {
+            projects[mac] = app.knownProjects.map { known in
+                MachineProject(name: known.name, path: known.root.path(percentEncoded: false), workspaces: nil)
+            }
+        }
         for known in app.knownProjects {
             let open = app.project(at: known.root)
             for place in known.places {

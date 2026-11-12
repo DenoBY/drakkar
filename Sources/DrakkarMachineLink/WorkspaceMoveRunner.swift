@@ -276,6 +276,7 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
             let setup = await arrived(result, in: target)
             relay?.moved()
             show(setup)
+            tellMoved(setup, to: target, at: result.arrival.workspace.path)
             finish()
         case .failure(.notReleased(let result, let error)):
             let setup = await arrived(result, in: target)
@@ -408,6 +409,36 @@ final class WorkspaceMoveRunner: WorkspaceMoving {
         let ran = await target.runMovedSetup(at: path, shown: setup, agent: agent)
         if ran == .waits { follow(setupAt: path, in: target) }
         return ran
+    }
+
+    /// Tells the move's end in a notice, unless the sheet is up and still says something: a setup that waits for its
+    /// answer, did not run or failed there, folders left behind. A sheet with nothing more to say goes.
+    ///
+    /// - Parameters:
+    ///   - setup: How the setup on the target ended; `nil` when none ran.
+    ///   - target: The store of the project's place the workspace went to.
+    ///   - path: The workspace's folder there.
+    private func tellMoved(_ setup: MovedSetup?, to target: ProjectStore, at path: URL) {
+        guard let model, let app = target.app else { return }
+        if model.isShown {
+            let ranThrough = setup == nil || setup == .passed
+            guard ranThrough, model.facts.left.isEmpty else { return }
+            model.onClose()
+        }
+        let moved = MovedWorkspace(
+            workspace: model.facts.workspace,
+            machine: route.to,
+            claudeTabs: model.facts.claudeTabs,
+            setup: setup == .passed ? model.facts.setup : nil
+        )
+        // The target's path as its host spells it: this Mac's disk is not asked.
+        let spelled = { (url: URL) in
+            var spelled = url.standardizedFileURL.path(percentEncoded: false)
+            while spelled.count > 1, spelled.hasSuffix("/") { spelled.removeLast() }
+            return spelled
+        }
+        let tab = target.tabs.first { spelled($0.workspacePath) == spelled(path) }
+        app.post(.moved(moved), showing: tab, of: target)
     }
 
     /// Shows over the moved workspace's steps how its setup ended.

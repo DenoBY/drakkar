@@ -7,7 +7,6 @@ import DrakkarRemote
 import DrakkarServices
 import DrakkarState
 import DrakkarUI
-import SystemConfiguration
 import os
 
 /// The servers of the machine list as the app builds them: the system ssh with the app's private folder and
@@ -107,15 +106,19 @@ struct ServerWiring {
         kit.macClaudeVersion = { await facts.claudeVersion() }
         let machines = ServerMachines(
             store: store.machines,
-            thisMac: MachineSummary(
-                name: "This Mac",
-                // The name in Sharing settings, from the configuration store: `Host.current()` resolves the Mac's
-                // names and addresses too, which may wait on the network, on the main actor.
-                address: SCDynamicStoreCopyComputerName(nil, nil) as String? ?? "Mac",
-                kind: .thisMac
-            ),
+            thisMac: MachineSummary(name: "This Mac", address: ThisMacFacts.listLine, kind: .thisMac),
             kit: kit
         )
+        Task { [weak machines] in
+            let detail = await ThisMacFacts.detail(facts)
+            machines?.thisMacFacts = detail
+        }
+        machines.bell.onRowBegan = { [weak store] row in store.flatMap { MachineNews.tell(row, in: $0) } }
+        machines.bell.onRowGone = { [weak store] id in store?.withdrawMachineNotice(id) }
+        store.onSessionsEndedWithMachine = { [weak store] host, panes, at in
+            guard let store else { return }
+            MachineNews.tellRestart(of: host, panes: panes, at: at, in: store)
+        }
         places.attach(to: machines)
         places.frontNoticeWindow = {
             switch NSApp.keyWindow?.windowController {

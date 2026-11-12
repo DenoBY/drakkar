@@ -147,7 +147,7 @@ enum WorkspaceMoveScenario {
         try await s.step("Click Retry", within: .seconds(120)) {
             try s.user.press(try s.ui.accessibleButton("Retry", in: window))
         } expect: {
-            try requireMoved(in: window, s: s)
+            try requireMoved(workspace.name, to: server.name, in: window, s: s)
         }
         await s.shot("moved", of: window)
         var moved: WorkspaceModel?
@@ -171,11 +171,6 @@ enum WorkspaceMoveScenario {
                 "cat $(find ~/.drakkar-host/claude/config/projects -name '\(kept.session).jsonl')"
             )
             try ScenarioCheckFailure.requireEqual(session, kept.transcript, "its session there")
-        }
-        try await s.step("Click Close") {
-            try s.user.press(try s.ui.accessibleButton("Close", in: window))
-        } expect: {
-            try s.check(s.ui.accessibleButtons("Close", in: window).isEmpty, "the sheet closed", got: "still up")
         }
         try await s.step("Press ⌘2: the moved session lists with \(server.name)", within: .seconds(30)) {
             try s.user.press("2", .command, in: window)
@@ -278,7 +273,7 @@ enum WorkspaceMoveScenario {
         try await s.step("Click Move to \(thisMac)", within: .seconds(120)) {
             try s.user.press(try s.ui.accessibleButton("Move to \(thisMac)", in: window))
         } expect: {
-            try requireMoved(in: window, s: s)
+            try requireMoved(workspace.name, to: thisMac, in: window, s: s)
         }
         await s.shot("moved-back", of: window)
         var back: WorkspaceModel?
@@ -311,11 +306,6 @@ enum WorkspaceMoveScenario {
             )
             try s.check(gone.isEmpty, "nothing of it left on \(server.name)", got: gone)
             try s.check(!place.workspaces.contains { $0.branch == name }, "not listed there", got: "still listed")
-        }
-        try await s.step("Click Close") {
-            try s.user.press(try s.ui.accessibleButton("Close", in: window))
-        } expect: {
-            try s.check(s.ui.accessibleButtons("Close", in: window).isEmpty, "the sheet closed", got: "still up")
         }
         let path = try s.found(back?.path, "\(name) on this Mac")
         try await s.prepare("A window quits in the middle of moving \(name): its journal stays on this Mac") {
@@ -376,11 +366,15 @@ enum WorkspaceMoveScenario {
     }
 
     /// The sheet says the move is done: Close alone, no Retry.
-    private static func requireMoved(in window: NSWindow, s: ScenarioContext) throws {
+    private static func requireMoved(_ workspace: String, to machine: String, in window: NSWindow, s: ScenarioContext)
+        throws
+    {
         let texts = s.ui.accessibleElements(in: window).map(\.name).joined(separator: " | ")
         try s.check(s.ui.accessibleButtons("Retry", in: window).isEmpty, "no failure", got: texts)
-        _ = try s.ui.accessibleButton("Close", in: window)
-        try s.check(s.ui.accessibleButtons("Cancel", in: window).isEmpty, "the move done", got: texts)
+        // Done with nothing more to say: the sheet goes, a notice tells the move.
+        try s.check(s.ui.accessibleButtons("Cancel", in: window).isEmpty, "the sheet gone", got: texts)
+        try s.check(s.ui.accessibleButtons("Close", in: window).isEmpty, "the sheet gone", got: texts)
+        _ = try s.notice("\(workspace) moved to \(machine)", in: window)
     }
 
     /// The workspace at `path` has one tab of two shells side by side, each in the workspace's folder.

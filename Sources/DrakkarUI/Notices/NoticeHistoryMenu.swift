@@ -11,6 +11,9 @@ private enum HistoryMetrics {
     static let pinnedGap = DesignTokens.Space.s2
     static let lineHeight: CGFloat = 1
     static let lineInset = DesignTokens.Space.s8
+    /// The APP header over the machines' rows: `margin-top: 4px; padding: 6px 8px 4px`, caps 11.
+    static let headerTop = DesignTokens.Space.s4
+    static let headerHeight = Scale.length(24)
     static let emptyTop = DesignTokens.Space.s28
     static let emptySide = DesignTokens.Space.s16
     static let emptyGap = DesignTokens.Space.s4
@@ -48,6 +51,14 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
     /// The lines between rows, by the row under them.
     private var lines: [String: Surface] = [:]
     private var empty: EmptyHistoryView?
+    /// APP over the machines' rows.
+    private lazy var appHeader = MenuHeaderView(
+        title: "APP",
+        glyph: nil,
+        glyphColor: Theme.Color.textMuted,
+        icon: nil,
+        trailing: nil
+    )
     private var loop: ObservationLoop?
     private var ticker: Task<Void, Never>?
     private var onClose: (() -> Void)?
@@ -57,12 +68,14 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
     private enum Item {
         case row(key: String, view: NoticeView, isPinned: Bool)
         case line(Surface)
+        case header(MenuHeaderView)
         case empty(EmptyHistoryView)
 
         var view: NSView {
             switch self {
             case .row(_, let view, _): view
             case .line(let view): view
+            case .header(let view): view
             case .empty(let view): view
             }
         }
@@ -198,9 +211,11 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
         return face
     }
 
-    /// What happened without this Mac, then the machines that need attention: rows over the history.
+    /// What happened without this Mac, then the machines that need attention, each with the time it began: rows under
+    /// APP over the history.
     private func addMachineRows(to pass: inout Pass) -> Bool {
-        guard let bell else { return false }
+        guard let bell, bell.away != nil || bell.rows.contains(where: { $0.kind == .attention }) else { return false }
+        pass.items.append(.header(appHeader))
         var added = false
         if let away = bell.away {
             let face = NoticeFace(
@@ -214,7 +229,8 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
         }
         for row in bell.rows where row.kind == .attention {
             if added { addLine(above: "machine:\(row.machine)", to: &pass) }
-            let style = NoticeView.Style.historyRow(time: nil, isMissed: false, isPinned: false)
+            let time = bell.began[row.key].map { ShortAge.text(since: $0) }
+            let style = NoticeView.Style.historyRow(time: time, isMissed: false, isPinned: false)
             addRow("machine:\(row.machine)", face(of: row), style: style, isPinned: false, to: &pass)
             added = true
         }
@@ -224,7 +240,7 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
     /// The rows of the history, newest first, or the empty state.
     private func addHistory(to pass: inout Pass) {
         let center = store.noticeCenter
-        let history = center.history.sorted { $0.updatedAt > $1.updatedAt }
+        let history = presenter.historyRows(of: center.history.sorted { $0.updatedAt > $1.updatedAt })
         let hasMachineRows = addMachineRows(to: &pass)
         guard !history.isEmpty || hasMachineRows else {
             if empty == nil { pass.changed = true }
@@ -236,7 +252,7 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
         if empty != nil { pass.changed = true }
         empty = nil
         let now = center.now
-        for (index, row) in presenter.historyRows(of: history).enumerated() {
+        for (index, row) in history.enumerated() {
             if index > 0 || hasMachineRows { addLine(above: row.key, to: &pass) }
             let age = ShortAge.text(since: Date(timeIntervalSinceNow: -Self.seconds(now - row.updatedAt)))
             let style = NoticeView.Style.historyRow(time: age, isMissed: row.isMissed, isPinned: false)
@@ -290,6 +306,10 @@ final class NoticeHistoryMenu: Surface, OverlayMenu {
                 let height = view.fittingHeight(width: width)
                 view.frame = NSRect(x: 0, y: y, width: width, height: height)
                 y += height + (isPinned ? HistoryMetrics.pinnedGap : 0)
+            case .header(let view):
+                y += HistoryMetrics.headerTop
+                view.frame = NSRect(x: 0, y: y, width: width, height: HistoryMetrics.headerHeight)
+                y += HistoryMetrics.headerHeight
             case .line(let view):
                 let inset = HistoryMetrics.lineInset
                 view.frame = NSRect(x: inset, y: y, width: width - inset * 2, height: HistoryMetrics.lineHeight)

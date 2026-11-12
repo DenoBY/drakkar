@@ -134,11 +134,11 @@ enum ServerMoveScenario {
         try await s.step("Click Move to \(server.name)", within: .seconds(120)) {
             try s.user.press(try s.ui.accessibleButton("Move to \(server.name)", in: window))
         } expect: {
-            // Done leaves Close alone; a failure has Retry beside it.
+            // Done with nothing more to say: the sheet goes, a notice tells the move; a failure keeps Retry.
             let texts = s.ui.accessibleElements(in: window).map(\.name).joined(separator: " | ")
             try s.check(s.ui.accessibleButtons("Retry", in: window).isEmpty, "no failure", got: texts)
-            _ = try s.ui.accessibleButton("Close", in: window)
-            try s.check(s.ui.accessibleButtons("Cancel", in: window).isEmpty, "the move done", got: texts)
+            try s.check(s.ui.accessibleButtons("Cancel", in: window).isEmpty, "the sheet gone", got: texts)
+            _ = try s.notice("\(name) moved to \(server.name)", saying: "Setup ran: touch setup-ran.", in: window)
         }
         await s.shot("moved", of: window)
 
@@ -163,10 +163,14 @@ enum ServerMoveScenario {
             let ran = try await server.run("test -e '\(path)/setup-ran' && echo ran || echo no")
             try ScenarioCheckFailure.requireEqual(ran, "ran", "the setup of \(server.name) run there")
         }
-        try await s.step("Click Close") {
-            try s.user.press(try s.ui.accessibleButton("Close", in: window))
+        try await s.step("Click Show on the notice") {
+            let notice = try s.notice("\(name) moved to \(server.name)", in: window)
+            try s.user.press(try s.ui.button("Show", in: window, inside: notice))
         } expect: {
-            try s.check(s.ui.accessibleButtons("Close", in: window).isEmpty, "the sheet closed", got: "still up")
+            try s.check(project.shownStore === place, "the tab shows \(server.name)'s place", got: "this Mac's")
+            let active = try s.found(place.activeTab, "a tab shown on \(server.name)")
+            let shown = active.workspacePath.lastPathComponent
+            try s.check(active.workspacePath == moved?.path, "the moved workspace's tab", got: shown)
         }
         await s.shot("after-move", of: window)
     }

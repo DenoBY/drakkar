@@ -112,6 +112,10 @@ package final class ServerMachines {
     package var projects: [String: [MachineProject]] = [:] {
         didSet { if projects != oldValue { refresh() } }
     }
+    /// What Settings › Machines says of this Mac but its projects: its system, Drakkar's build, the user's claude.
+    package var thisMacFacts = MachineDetail() {
+        didSet { if thisMacFacts != oldValue { refresh() } }
+    }
     /// The servers' places of every known project, by its root on this Mac, as Welcome labels them.
     package var knownPlaces: [URL: [ServerPlaceName]] = [:] {
         didSet { if knownPlaces != oldValue { refresh() } }
@@ -476,7 +480,9 @@ package final class ServerMachines {
         model.servers = saved.map { server in
             MachineSummary(name: server.name, address: server.address, health: health(of: server))
         }
-        var details = model.details.filter { $0.key == model.thisMac.name }
+        var mac = thisMacFacts
+        mac.projects = projects[model.thisMac.name] ?? []
+        var details = [model.thisMac.name: mac]
         for server in saved {
             var detail = facts[server.name] ?? MachineDetail()
             detail.port = server.port
@@ -511,6 +517,8 @@ package final class ServerMachines {
             }
         }
         if model.places != places { model.places = places }
+        // The bell's rows that began are told, those that went are taken back.
+        bell.noteRows()
         for case (.workspace(let path), let machine) in marks.places {
             guard let server = saved.first(where: { $0.name == machine }) else { continue }
             marks.links[path] = MachineState.link(

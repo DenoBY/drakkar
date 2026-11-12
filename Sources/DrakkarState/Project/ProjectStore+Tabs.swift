@@ -578,6 +578,22 @@ extension ProjectStore {
         // The meter of an agent that is gone would only mislead.
         pane.usage = nil
         guard pane.kind.isAgent, pane.command != nil, pane.exit == nil else { return }
+        guard isServerPlace, let terminals = services.serverTerminals else {
+            noteExit(of: pane, code: code)
+            return
+        }
+        // A server's session may have ended with its machine, as after it restarted: the window tells it.
+        let (generation, id) = (pane.generation, pane.id)
+        Task { [weak self, weak pane] in
+            let ended = await terminals.endedWithMachine(pane: id)
+            // Re-check after await: the pane may have closed or started again meanwhile.
+            guard let self, let pane, pane.generation == generation, pane.exit == nil else { return }
+            if let ended { self.app?.sessionEndedWithMachine(pane, of: self, at: ended) }
+            self.noteExit(of: pane, code: code)
+        }
+    }
+
+    private func noteExit(of pane: PaneModel, code: Int32) {
         app?.endSubagentSessions(of: [pane])
         let before = pane.displayStatus
         if let app { app.agentExited(pane, code: code) } else { pane.noteExit(code: code) }

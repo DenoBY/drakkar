@@ -184,6 +184,13 @@ package final class AppStore {
     @ObservationIgnored var placePurges: [UUID: (client: HostClient, purge: Task<Void, Never>)] = [:]
     /// How long a place taken from a server can be put back.
     @ObservationIgnored var placeRemovalUndo = TrashKeeper.undoWindow
+    /// The panes whose sessions ended with their server lately, by host, gathered into one notice
+    /// (``sessionEndedWithMachine(_:of:at:)``).
+    @ObservationIgnored var endedWithMachine: [HostID: EndedSessions] = [:]
+    /// Tells that a server's host started anew under the sessions of the panes, the first one's at the time; the
+    /// connection sets it.
+    @ObservationIgnored package var onSessionsEndedWithMachine:
+        ((HostID, [(store: ProjectStore, tab: TabModel)], Date) -> Void)?
     /// The workspaces of several repositories this Mac's host keeps: ``workspaceGroups`` is what it last told.
     let groupRecords: HostWorkspaceGroups
 
@@ -1184,6 +1191,16 @@ package final class AppStore {
             select(project)
             project.closeInbox()
             project.activate(tab)
+            return
+        }
+        // A tab of a project's place on a server: its tab shows that place.
+        for place in placeStores {
+            guard let tab = place.tabs.first(where: { $0.id.uuidString == id }) else { continue }
+            let home = place.tabStore
+            select(home)
+            home.showPlace(place)
+            place.closeInbox()
+            place.activate(tab)
             return
         }
     }

@@ -146,6 +146,8 @@ package enum NoticeContent: Sendable, Hashable {
     case automation(AutomationNotice)
     /// Changes of one agent's tab folded into one notice.
     case burst(NoticeBurst)
+    /// News of a machine: a workspace moved there, its host restarted, its Claude sign-in, a concern there.
+    case machine(MachineNotice)
 
     /// True when leaving without a reaction makes the notice missed: it has an action, or it is an agent's
     /// state or a terminal's notification.
@@ -175,6 +177,9 @@ package enum NoticeContent: Sendable, Hashable {
         case .branchRenamed(let result): result.retry != nil
         case .welcome, .branchesRestored, .copied, .message, .languageServer: false
         case .automation(let notice): notice.awaitsReaction
+        // The bell's row of a concern stands for it until the concern is gone.
+        case .machine(let notice):
+            if case .attention = notice { false } else { true }
         }
     }
 

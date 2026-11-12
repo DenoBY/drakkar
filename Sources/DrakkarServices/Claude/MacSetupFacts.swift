@@ -34,4 +34,12 @@ package struct MacSetupFacts: Sendable {
         guard case .found(let program) = await locator.locate(configuredPath: nil) else { return nil }
         return await locator.version(of: program).flatMap(ClaudeVersion.init)
     }
+
+    /// The claude the user's shell finds: its version and the folder it is in; `nil` without one or a version.
+    package func claude() async -> (version: ClaudeVersion, folder: URL)? {
+        guard case .found(let program) = await locator.locate(configuredPath: nil),
+            let version = await locator.version(of: program).flatMap(ClaudeVersion.init)
+        else { return nil }
+        return (version, program.deletingLastPathComponent())
+    }
 }

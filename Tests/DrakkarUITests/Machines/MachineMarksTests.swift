@@ -143,10 +143,11 @@ struct MachineMarksTests {
         #expect(bell.problemTitles == ["Claude sign-in expired on dev-2"])
         #expect(bell.request(of: bell.rows[0]) == .signIn("dev-2"))
         #expect(bell.request(of: bell.rows[1]) == .showKey("dev-3"))
-        #expect(bell.missed == 0)
+        // The yellow row counts until the history shows it.
+        #expect(bell.missed == 1)
         let away = AwaySummary(since: "23:40", events: 12, waiting: 2, machines: ["dev-1", "dev-3"])
         bell.cameBack(away)
-        #expect(bell.missed == 1)
+        #expect(bell.missed == 2)
         bell.opened()
         #expect(bell.missed == 0)
         #expect(away.text == "12 events on dev-1, dev-3 since 23:40 · 2 agents wait for an answer")
@@ -182,6 +183,55 @@ struct MachineMarksTests {
         let marks = MachineMarks(machines: machines)
         marks.places = [.workspace("/w/d"): "d"]
         #expect(marks.banners(for: [.workspace("/w/d")]).isEmpty)
+    }
+
+    @Test func theBellTellsEachRowOnceAsItBeginsAndTakesItBackWhenItGoes() {
+        var dev3 = MachineSummary(name: "dev-3", address: "me@dev-3", health: .attention(.noGitAccess))
+        let unfinished = MachineSummary(name: "dev-4", address: "me@dev-4", health: .attention(.setupUnfinished))
+        let machines = MachinesModel(thisMac: Self.thisMac, servers: [dev3, Self.dev2, unfinished])
+        var detail = MachineDetail()
+        detail.git = GitFacts(hostings: [GitHosting(host: "github.com", projects: 1, access: .denied("refused"))])
+        machines.details["dev-3"] = detail
+        let bell = MachineBell(machines: machines)
+        var told: [String] = []
+        var gone: [UUID] = []
+        bell.onRowBegan = { row in
+            told.append(row.key)
+            return UUID()
+        }
+        bell.onRowGone = { gone.append($0) }
+        let start = Date(timeIntervalSince1970: 1_000)
+        bell.noteRows(now: start)
+        // A setup closed unfinished is a row, but no news.
+        #expect(Set(told) == ["dev-2:signIn", "dev-3:git"])
+        #expect(bell.rows.first { $0.machine == "dev-3" }?.text == "dev-3 · github.com: push and clone fail")
+        #expect(bell.began["dev-3:git"] == start)
+        bell.noteRows(now: start.addingTimeInterval(60))
+        #expect(told.count == 2)
+        // Out of touch for a while, its trouble is neither gone nor new once it is back.
+        dev3.health = .connecting
+        machines.servers = [dev3, Self.dev2, unfinished]
+        bell.noteRows(now: start.addingTimeInterval(120))
+        #expect(gone.isEmpty)
+        #expect(bell.began["dev-3:git"] == start)
+        dev3.health = .online
+        machines.servers = [dev3, Self.dev2, unfinished]
+        bell.noteRows(now: start.addingTimeInterval(180))
+        #expect(gone.count == 1)
+        #expect(bell.began["dev-3:git"] == nil)
+    }
+
+    @Test func theTokenRowSaysUntilWhen() {
+        let dev3 = MachineSummary(
+            name: "dev-3",
+            address: "me@dev-3",
+            health: .attention(.signInExpiring(days: 3, method: .token))
+        )
+        let machines = MachinesModel(thisMac: Self.thisMac, servers: [dev3])
+        var detail = MachineDetail()
+        detail.signIn = SignInFacts(method: .token, until: "11 Nov")
+        machines.details["dev-3"] = detail
+        #expect(MachineBell(machines: machines).rows.map(\.text) == ["dev-3 · setup-token, until 11 Nov"])
     }
 
     @Test func theAwakeLineSaysWhyThisMacIsKeptAwake() {

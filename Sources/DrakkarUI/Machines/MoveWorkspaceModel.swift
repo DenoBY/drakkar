@@ -136,6 +136,8 @@ package final class MoveWorkspaceModel: MoveSheetModel {
     package private(set) var lostAt: Int?
     /// Runs once the sheet should go: Cancel, Close.
     @ObservationIgnored package var onClose: () -> Void = {}
+    /// True while the sheet is up over a window: a move that ends with it closed tells its end in a notice.
+    @ObservationIgnored package var isShown = false
     @ObservationIgnored private let mover: any WorkspaceMoving
 
     package init(facts: MoveFacts, mover: any WorkspaceMoving) {

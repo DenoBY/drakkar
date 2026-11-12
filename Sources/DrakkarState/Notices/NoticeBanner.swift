@@ -58,6 +58,7 @@ extension NoticeContent {
             )
         case .message(let message): (message.title, message.detail)
         case .automation(let notice): notice.words
+        case .machine(let notice): notice.words
         case .burst(let burst):
             ("\(burst.members.last?.source.agent?.name ?? "The agent") made changes", nil)
         }

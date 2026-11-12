@@ -253,6 +253,20 @@ struct MachinesModelTests {
             Self.dev1.headline(detail) == "online · Ubuntu 24.04 · x86_64 · deploy@10.0.4.12:22 · from ~/.ssh/config"
         )
     }
+
+    @Test func thisMacIsAlwaysOnAndTellsItsClaudeAndProjects() {
+        var detail = MachineDetail()
+        detail.system = "macOS 27"
+        detail.architecture = "arm64"
+        detail.hostVersion = "0.1.0 (1842)"
+        detail.claude = ClaudeFacts(version: "2.1.89", ownPath: "~/.local/bin")
+        detail.projects = (1...6).map { MachineProject(name: "p\($0)", path: "", workspaces: nil) }
+        #expect(Self.thisMac.headline(detail) == "always on · macOS 27 · arm64")
+        let rows = Self.thisMac.rows(detail)
+        #expect(rows.map(\.label) == ["Drakkar", "Claude Code", "Projects"])
+        #expect(rows[1].lines.map { $0.map(\.text).joined() } == ["yours · 2.1.89 in ~/.local/bin"])
+        #expect(rows[2].lines.map { $0.map(\.text).joined() } == ["6 · Welcome lists them"])
+    }
 }
 
 @MainActor

@@ -47,7 +47,9 @@ package struct AwaySummary: Hashable, Sendable {
 /// The machines in the bell: their problems in the history and the summary of what happened without this Mac.
 ///
 /// A failed machine (the Claude sign-in expired) is a pinned problem: it turns the bell red until it is solved. A
-/// machine that needs attention (a setup-token running out, no git access) is a plain row.
+/// machine that needs attention (a setup-token running out, no git access) is a row under APP with the time it began,
+/// counted on the bell until the history is opened. Each row is told once in the stack as it begins
+/// (``onRowBegan``).
 @Observable
 @MainActor
 package final class MachineBell {
@@ -56,6 +58,16 @@ package final class MachineBell {
     package var away: AwaySummary?
     /// The summary was seen: it stays as a row, it no longer counts on the bell.
     package private(set) var awaySeen = false
+    /// When each row began as this run saw it, by its key.
+    package private(set) var began: [String: Date] = [:]
+    /// The yellow rows seen in the history since they began, by key: they no longer count on the bell.
+    private var seenRows: Set<String> = []
+    /// Tells a row that began in the stack; the notice's id comes back, to take it back once the row goes.
+    @ObservationIgnored package var onRowBegan: ((Row) -> UUID?)?
+    /// Takes back the notice of a row that went.
+    @ObservationIgnored package var onRowGone: ((UUID) -> Void)?
+    /// The notices told of the rows standing, by key.
+    @ObservationIgnored private var told: [String: UUID] = [:]
 
     package init(machines: MachinesModel) {
         self.machines = machines
@@ -78,17 +90,22 @@ package final class MachineBell {
         package var link: String
         /// What the link asks of the machine; `nil` opens Settings › Machines on it.
         package var request: MachineAction?
+        /// Stands for the row while the machine has the same trouble: its machine and what is wrong there.
+        package var key: String
+        /// Whether it is news the stack tells as it begins: a setup the user closed unfinished is not.
+        package var isNews = true
     }
 
     /// The servers' problems: failed ones first.
     package var rows: [Row] {
         let rows: [Row] = machines.servers.compactMap { server in
+            let detail = machines.details[server.name]
             switch server.health {
-            case .failed(let failure): Self.row(server.name, failure)
+            case .failed(let failure): return Self.row(server.name, failure)
             // A machine without a sandbox tells it on its panel and over its automations, not in the bell.
-            case .attention(.noSandbox): nil
-            case .attention(let attention): Self.row(server.name, attention)
-            case .online, .connecting, .offline, .updating: nil
+            case .attention(.noSandbox): return nil
+            case .attention(let attention): return Self.row(server.name, attention, detail: detail)
+            case .online, .connecting, .offline, .updating: return nil
             }
         }
         return rows.filter { $0.kind == .problem } + rows.filter { $0.kind == .attention }
@@ -103,7 +120,8 @@ package final class MachineBell {
                 title: "Claude sign-in expired on \(name)",
                 text: "\(name) · Agents and automations there wait.",
                 link: "Sign in again…",
-                request: .signIn(name)
+                request: .signIn(name),
+                key: "\(name):signIn"
             )
         case .host(let reason):
             Row(
@@ -111,38 +129,50 @@ package final class MachineBell {
                 kind: .problem,
                 title: "\(name): \(reason)",
                 text: "\(name) · Agents there don't work.",
-                link: "Open Settings › Machines"
+                link: "Open Settings › Machines",
+                key: "\(name):host"
             )
         }
     }
 
-    private static func row(_ name: String, _ attention: MachineAttention) -> Row {
+    private static func row(_ name: String, _ attention: MachineAttention, detail: MachineDetail?) -> Row {
         switch attention {
         case .noGitAccess:
-            Row(
+            // The hostings its git is refused by, as Check access or the look at the places' origins found.
+            let refused = detail?.git?.hostings.compactMap { hosting -> String? in
+                if case .denied = hosting.access { hosting.host } else { nil }
+            } ?? []
+            let origin = detail?.git?.unreachableOrigin.map { [$0] } ?? []
+            let what = (refused.isEmpty ? origin : refused).joined(separator: ", ")
+            return Row(
                 machine: name,
                 kind: .attention,
                 title: "No git access on \(name)",
-                text: "\(name) · \(attention.word)",
+                text: "\(name) · " + (what.isEmpty ? "push and clone fail" : "\(what): push and clone fail"),
                 link: "Set up git access…",
-                request: .showKey(name)
+                request: .showKey(name),
+                key: "\(name):git"
             )
         case .signInExpiring(let days, let method):
-            Row(
+            let until = detail?.signIn?.until.map { ", until \($0)" } ?? ""
+            return Row(
                 machine: name,
                 kind: .attention,
                 title: "Claude sign-in on \(name) expires in \(days) day\(days == 1 ? "" : "s")",
-                text: "\(name) · \(method == .token ? "setup-token" : method.title)",
+                text: "\(name) · \(method == .token ? "setup-token" : method.title)\(until)",
                 link: "Sign in again…",
-                request: .signIn(name)
+                request: .signIn(name),
+                key: "\(name):expiring"
             )
         case .lowDisk, .setupUnfinished, .noSandbox:
-            Row(
+            return Row(
                 machine: name,
                 kind: .attention,
                 title: "\(name): \(attention.word)",
                 text: name,
-                link: "Open Settings › Machines"
+                link: "Open Settings › Machines",
+                key: "\(name):\(attention.word)",
+                isNews: attention != .setupUnfinished
             )
         }
     }
@@ -150,12 +180,50 @@ package final class MachineBell {
     /// True while a machine's agents do not work: the bell is red.
     package var hasProblem: Bool { rows.contains { $0.kind == .problem } }
 
-    /// What the bell's count adds: the summary until it is seen.
-    package var missed: Int { away != nil && !awaySeen ? 1 : 0 }
+    /// What the bell's count adds: the summary and the yellow rows until the history shows them.
+    package var missed: Int {
+        let unseen = rows.filter { $0.kind == .attention && !seenRows.contains($0.key) }.count
+        return (away != nil && !awaySeen ? 1 : 0) + unseen
+    }
 
-    /// The history opened: the summary was seen.
+    /// The history opened: the summary and the yellow rows standing were seen.
     package func opened() {
         awaySeen = true
+        seenRows.formUnion(rows.filter { $0.kind == .attention }.map(\.key))
+    }
+
+    /// Notes the rows that began and went since the last look: one that began gets its time and is told in the
+    /// stack once, one that went has its notice taken back. The machines' owner calls it whenever their health
+    /// changes.
+    ///
+    /// - Parameter now: When it looks.
+    package func noteRows(now: Date = Date()) {
+        let standing = rows
+        let keys = Set(standing.map(\.key))
+        // A machine out of touch for a while tells nothing of its troubles: they are not gone, nor new once it is back.
+        let quiet = Set(machines.servers.filter { !Self.tells($0.health) }.map { "\($0.name):" })
+        for key in began.keys where !keys.contains(key) && !quiet.contains(where: key.hasPrefix) {
+            began[key] = nil
+            seenRows.remove(key)
+            if let id = told.removeValue(forKey: key) { onRowGone?(id) }
+        }
+        for row in standing where began[row.key] == nil {
+            began[row.key] = now
+            if row.isNews, let id = onRowBegan?(row) { told[row.key] = id }
+        }
+    }
+
+    /// Whether a machine of `health` tells its troubles now: it answers and is not being updated.
+    private static func tells(_ health: MachineHealth) -> Bool {
+        switch health {
+        case .online, .attention, .failed: true
+        case .connecting, .offline, .updating: false
+        }
+    }
+
+    /// Sets when the row `key` began, for a sample of the bell.
+    package func noteBegan(_ key: String, at date: Date) {
+        began[key] = date
     }
 
     /// The servers told what happened without this Mac: one row, and the notification the connection posts.

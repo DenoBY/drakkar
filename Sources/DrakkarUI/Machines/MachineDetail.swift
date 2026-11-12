@@ -236,7 +236,8 @@ package struct MachineBanner: Hashable, Sendable {
 extension MachineSummary {
     /// The line under the machine's name in its panel: status, system, address.
     package func headline(_ detail: MachineDetail) -> String {
-        var parts: [String] = [health.word]
+        // This Mac answers whenever Drakkar runs.
+        var parts: [String] = [kind == .thisMac ? "always on" : health.word]
         if let system = detail.system { parts.append(system) }
         if let architecture = detail.architecture { parts.append(architecture) }
         if kind == .server, !(health == .updating) {
@@ -298,8 +299,9 @@ extension MachineSummary {
         var rows: [MachineFactRow] = []
         if let version = detail.hostVersion { rows.append(MachineFactRow("Drakkar", lines: [[.init(version)]])) }
         if let claude = detail.claude {
-            let mine = claude.ownPath.map { " in \($0)" } ?? ""
-            rows.append(MachineFactRow("Claude Code", lines: [[.init("yours · \(claude.version)\(mine)")]]))
+            var line: [MachineFactRow.Span] = [.init("yours · \(claude.version)")]
+            if let path = claude.ownPath { line += [.init(" in "), .init(path, .mono)] }
+            rows.append(MachineFactRow("Claude Code", lines: [line]))
         }
         rows.append(
             MachineFactRow(
