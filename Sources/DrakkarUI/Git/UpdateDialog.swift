@@ -79,7 +79,7 @@ private final class UpdateBody: FlippedView, DialogBody {
         let upstream = store.upstream ?? "upstream"
         let counts =
             store.phase == .loading
-            ? "fetching…" : "↓\(store.behind) incoming · ↑\(store.ahead) yours"
+            ? "" : "↓\(store.behind) incoming · ↑\(store.ahead) yours" + (store.isFetching ? " · fetching…" : "")
         title.show(
             branch: branch,
             arrow: " ← ",
@@ -105,8 +105,9 @@ private final class UpdateBody: FlippedView, DialogBody {
             note.stringValue = error
             note.color = Theme.Color.statusError
         } else if store.uncommitted > 0 {
+            let files = GitText.count(store.uncommitted, "file")
             note.stringValue =
-                "Uncommitted changes in \(branch) (\(GitText.count(store.uncommitted, "file"))) are stashed first and put back after."
+                "Uncommitted changes in \(branch) (\(files)) are stashed first and put back after if the update touches them."
             note.color = Theme.Color.textMuted
         } else {
             note.stringValue = ""

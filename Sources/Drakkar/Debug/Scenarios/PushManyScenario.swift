@@ -362,7 +362,8 @@ enum PushManyScenario {
             try s.user.press("t", [.command, .option], in: window)
         } expect: {
             let dialog = try s.ui.requireDialog("Update project", in: window)
-            let note = "Uncommitted changes in \(branch) (1 file) are stashed first and put back after."
+            let note =
+                "Uncommitted changes in \(branch) (1 file) are stashed first and put back after if the update touches them."
             _ = try s.ui.label(note, in: window, inside: dialog)
             // The fetch from the local origin ends within the wait: the note is in before the dialog shows.
             try s.check(

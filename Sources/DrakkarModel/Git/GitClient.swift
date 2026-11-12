@@ -250,6 +250,23 @@ package protocol GitClient: Sendable {
     ///   `GitError.rebaseInProgress` when one was already going on, or another `GitError`.
     func pull(_ mode: PullMode, from source: UpstreamRef?, in repository: URL) async throws -> UncommittedRestore
 
+    /// Brings the already fetched `upstream` into the current branch, with no network: a merge, or a rebase that
+    /// moves a branch without commits of its own forward as a fast-forward.
+    ///
+    /// Uncommitted changes go into the stash only when they must: for a rebase that replays commits, any change
+    /// to a tracked file; otherwise staged changes or changed files the update changes too. Untracked files stay
+    /// where they are. The update's own merge or rebase that stops on conflicts is undone, changes put back, and
+    /// nothing changes.
+    /// - Parameters:
+    ///   - mode: Merge or rebase.
+    ///   - upstream: The remote-tracking branch, such as `origin/main`.
+    ///   - repository: The working copy.
+    /// - Returns: What became of the uncommitted changes, as for ``pull(_:from:in:)``.
+    /// - Throws: `GitError.updateConflicted` after an undone update, `GitError.mergeInProgress` or
+    ///   `GitError.rebaseInProgress` when one was already going on, or another `GitError`, such as git's refusal
+    ///   to overwrite an untracked file.
+    func update(_ mode: PullMode, onto upstream: String, in repository: URL) async throws -> UncommittedRestore
+
     /// Sends a branch to a remote.
     func push(_ request: PushRequest, in repository: URL) async throws
 

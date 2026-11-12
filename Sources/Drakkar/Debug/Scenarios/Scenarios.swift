@@ -62,6 +62,7 @@ enum Scenarios {
         ("tools-notice", ToolsNoticeScenario.scenario),
         ("edit-scope", EditScopeScenario.scenario),
         ("push-many", PushManyScenario.scenario),
+        ("update-project", UpdateProjectScenario.scenario),
         ("commit", CommitScenario.scenario),
         ("dialog-resize", DialogResizeScenario.scenario),
         ("merge-many", MergeManyScenario.scenario),

@@ -131,6 +131,8 @@ struct GitService: CallService {
             return .value(Empty())
         case .pull(let mode, let source, let repository):
             return .value(try await git.pull(mode, from: source, in: repository))
+        case .update(let mode, let upstream, let repository):
+            return .value(try await git.update(mode, onto: upstream, in: repository))
         case .push(let request, let repository):
             try await git.push(request, in: repository)
             return .value(Empty())

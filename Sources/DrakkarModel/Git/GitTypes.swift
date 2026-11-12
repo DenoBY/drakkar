@@ -90,6 +90,11 @@ package struct StatusSnapshot: Codable, Sendable, Hashable {
     package var existingUpstream: String? {
         isUpstreamGone ? nil : upstream
     }
+
+    /// The files an update may set aside in the stash: changes to tracked files; untracked ones stay put.
+    package var stashablePaths: Set<String> {
+        Set(changes.filter { $0.kind != .untracked }.map(\.path))
+    }
 }
 
 /// An unmerged path as `git status --porcelain=v2` prints it: a `u` record.
