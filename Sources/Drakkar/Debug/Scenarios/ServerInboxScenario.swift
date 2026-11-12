@@ -115,8 +115,7 @@ enum ServerInboxScenario {
         try await s.prepare("\(server.name) stops answering: its connections drop, the app's key is refused") {
             try await server.goOffline()
         }
-        try await s.step("Click the item once \(server.name) is offline: as it was, its actions wait", within: .seconds(60))
-        {
+        try await s.step("Click the item once \(server.name) is offline: its actions wait", within: .seconds(60)) {
             if store.inbox.selectedID != item.id { try s.user.press(try row(in: window, s: s)) }
         } expect: {
             try s.check(store.machines.reached[server.name] == nil, "\(server.name) not answering", got: "answering")
