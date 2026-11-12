@@ -136,6 +136,25 @@ final class WelcomeOpenButton: NSControl {
     }
 }
 
+/// The menu of Open folder ▾ while there are servers: this Mac's Finder panel, then each server's folder picker,
+/// an offline one with since when.
+@MainActor
+enum WelcomeOpenMenu {
+    static func entries(
+        servers: [MachineSummary],
+        onThisMac: @escaping () -> Void,
+        onServer: @escaping (String) -> Void
+    ) -> [MenuEntry] {
+        var entries: [MenuEntry] = [.item(MenuItem("This Mac…", icon: .mac, action: onThisMac))]
+        for server in servers {
+            var row = MenuItem("\(server.name)…", icon: .server) { onServer(server.name) }
+            if case .offline(let since) = server.health { row.note = "offline since \(since)" }
+            entries.append(.item(row))
+        }
+        return entries
+    }
+}
+
 /// A row that knows when the mouse is over it, to show buttons that appear on hover.
 package class WelcomeHoverRow: Surface {
     /// True while the mouse is over the row.

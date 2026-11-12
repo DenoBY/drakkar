@@ -19,7 +19,10 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
     /// Open folder on a server: the picker of the server named first; `nil` keeps Open folder on this Mac alone.
     package var onOpenOnServer: ((String?) -> RemoteFolderModel?)? {
         get { list.onOpenOnServer }
-        set { list.onOpenOnServer = newValue }
+        set {
+            list.onOpenOnServer = newValue
+            firstRun.onOpenOnServer = newValue
+        }
     }
 
     /// Opens the Workspace settings of the project rooted at the URL, from a project's menu.
@@ -47,6 +50,7 @@ package final class WelcomeWindowController: NSWindowController, NSWindowDelegat
         self.machines = machines
         sidebar = WelcomeSidebar(version: version)
         firstRun = FirstRunView(welcome: welcome)
+        firstRun.machines = machines
         list = WelcomeListView(welcome: welcome, machines: machines)
         let window = AppWindow.make(
             size: WelcomeMetrics.windowSize,

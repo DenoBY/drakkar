@@ -67,7 +67,11 @@ enum ServerOpenFolderScenario {
         }
         let welcome = try s.found(shown, "the Welcome window")
         try await s.step("Click Open folder: it asks for the machine") {
-            try s.user.press(try s.ui.accessibleButton("Open folder", in: welcome))
+            // Welcome without projects shows its first run, whose Open folder asks the same.
+            let open = s.ui.views(in: welcome).first { view in
+                view.accessibilityRole() == .button && view.accessibilityLabel()?.hasPrefix("Open folder") == true
+            }
+            try s.user.press(try s.found(open, "Open folder"))
         } expect: {
             _ = try s.ui.menuItem("This Mac…", in: welcome)
             _ = try s.ui.menuItem("\(server.name)…", in: welcome)

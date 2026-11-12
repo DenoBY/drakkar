@@ -219,14 +219,11 @@ package final class WelcomeListView: FlippedView, WelcomeRowActions {
             onOpenFolder?()
             return
         }
-        var entries: [MenuEntry] = [
-            .item(item("This Mac…", icon: .mac) { [weak self] in self?.onOpenFolder?() })
-        ]
-        for server in machines.servers {
-            var row = item("\(server.name)…", icon: .server) { [weak self] in self?.openOnServer(server.name) }
-            if case .offline(let since) = server.health { row.note = "offline since \(since)" }
-            entries.append(.item(row))
-        }
+        let entries = WelcomeOpenMenu.entries(
+            servers: machines.servers,
+            onThisMac: { [weak self] in self?.onOpenFolder?() },
+            onServer: { [weak self] name in self?.openOnServer(name) }
+        )
         show(PopupMenu(entries, width: WelcomeMetrics.menuWidth), in: window, at: nil, anchor: openButton)
     }
 
