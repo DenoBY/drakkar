@@ -109,15 +109,15 @@ package struct WorkspaceSettingsDisk: WorkspaceSettingsStore {
                 files.present.insert(path)
             }
         }
-        files.copyList =
-            copyListFiles.lazy.compactMap { file -> WorkspaceSettingsFiles.CopyListFile? in
-                guard
-                    let data = FileManager.default.contents(
-                        atPath: project.appending(path: file).path(percentEncoded: false)
-                    )
-                else { return nil }
-                return WorkspaceSettingsFiles.CopyListFile(file: file, text: data.lossyUTF8)
-            }.first
+        // Each file is read once: `first` of a lazy `compactMap` reads its match twice, and a file removed between the
+        // two reads stops the process.
+        for file in copyListFiles {
+            let path = project.appending(path: file).path(percentEncoded: false)
+            if let data = FileManager.default.contents(atPath: path) {
+                files.copyList = WorkspaceSettingsFiles.CopyListFile(file: file, text: data.lossyUTF8)
+                break
+            }
+        }
         files.databaseEnvFiles = SharedDatabaseWarning.databaseEnvFiles(envFiles(in: project))
         return files
     }
