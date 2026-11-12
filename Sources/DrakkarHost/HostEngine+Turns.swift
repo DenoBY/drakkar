@@ -119,6 +119,16 @@ extension HostEngine {
         }
     }
 
+    /// Drops the Delete that waited for the end of the turn of the pane `agentID` once `fact` tells its process ended
+    /// or started again.
+    private func followProcess(of agentID: String, after fact: AgentTurnFact) {
+        switch fact {
+        case .exited, .launched: dropDeferredDelete(of: agentID, tells: true)
+        case .retired: dropDeferredDelete(of: agentID, tells: false)
+        default: break
+        }
+    }
+
     /// True when a change `fact` makes of a turn may tell the user, as the window's status change of it did.
     static func tells(_ fact: AgentTurnFact) -> Bool {
         switch fact {
@@ -174,12 +184,7 @@ extension HostEngine {
         if launch || Self.changesCount(from: change.before, to: change.after) { scheduleCount() }
         if Self.goesIdle(from: change.before, to: change.after) { scheduleMergedChildren(after: agentID) }
         follow(step, ofDeferredDeleteOf: agentID)
-        // Its process ended or started again: a Delete waiting for the end of its turn waits no more.
-        switch fact {
-        case .exited, .launched: dropDeferredDelete(of: agentID, tells: true)
-        case .retired: dropDeferredDelete(of: agentID, tells: false)
-        default: break
-        }
+        followProcess(of: agentID, after: fact)
         // What the engine found, such as a wake that never came, ends a turn as an event would; what a client told it
         // saw itself, as its launch. The release by the workspaces the agent created is no news: each of them told of
         // its own end; nor is an idle that settled without an end of turn.

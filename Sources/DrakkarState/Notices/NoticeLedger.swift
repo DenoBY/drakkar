@@ -91,6 +91,7 @@ enum MachineMerge {
     /// - Parameters:
     ///   - sources: Each machine's items, newest first.
     ///   - time: When an item happened, by its machine's clock.
+    /// - Returns: Every item, newest first.
     static func newestFirst<Item>(_ sources: [Source<Item>], time: (Item) -> Date) -> [Item] {
         var heads = sources.map { _ in 0 }
         var merged: [Item] = []

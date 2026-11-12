@@ -49,6 +49,7 @@ enum AgentNotices {
     ///   - before: The status the agent showed before the change.
     ///   - after: The turn after it; its `reachedLimit` is taken, as the window takes its pane's.
     ///   - marks: What the turn carries; a turn's end takes them.
+    /// - Returns: What the change tells.
     static func told(from before: AgentStatus, to after: inout AgentTurn, marks: inout Marks) -> Told {
         let status = after.displayStatus
         // Only the agent's own limit is news: a limit its workspaces brought it was told by each of them.
@@ -72,24 +73,23 @@ enum AgentNotices {
         return status.isBusy ? .backAtWork : .nothing
     }
 
-    /// The notices of `told` for the agent in the pane `agentID`.
+    /// The notices of `told` for the agent in the pane `agent.id`.
     ///
     /// - Parameters:
     ///   - told: What the change of its turn told.
-    ///   - agentID: The pane.
-    ///   - kind: The agent.
+    ///   - agent: The pane and the agent in it.
     ///   - turn: Its turn after the change.
     ///   - event: The event that changed it, which gives the words; `nil` for a fact the engine found.
     ///   - now: The time of the notice.
+    /// - Returns: The notice to post, or the subject whose notice goes.
     static func outcome(
         of told: Told,
-        agentID: String,
-        kind: AgentKind,
+        agent: (id: String, kind: AgentKind),
         turn: AgentTurn,
         event: AgentEvent?,
         at now: Date
     ) -> Outcome {
-        let subject = HostNotice.subject(ofAgent: agentID)
+        let subject = HostNotice.subject(ofAgent: agent.id)
         switch told {
         case .nothing: return Outcome()
         case .backAtWork: return Outcome(dismissed: [subject])
@@ -98,8 +98,8 @@ enum AgentNotices {
                 at: Timestamp(now),
                 kind: noticeKind,
                 subject: subject,
-                agent: kind,
-                agentID: agentID,
+                agent: agent.kind,
+                agentID: agent.id,
                 sessionID: turn.sessionID ?? event?.sessionID,
                 folder: event?.cwd?.path(percentEncoded: false),
                 body: event.flatMap(words(of:)) ?? turn.statusDetail,

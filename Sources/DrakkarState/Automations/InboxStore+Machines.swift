@@ -132,9 +132,11 @@ extension InboxStore {
 
     /// Changes a server's item as it was read too, so a merge before the next read keeps the change.
     func changeServerCopy(_ id: UUID, _ edit: (inout InboxItem) -> Void) {
-        guard let host = itemMachines[id], let index = serverInboxes[host]?.items.firstIndex(where: { $0.id == id })
+        guard let host = itemMachines[id], var source = serverInboxes[host],
+            let index = source.items.firstIndex(where: { $0.id == id })
         else { return }
-        edit(&serverInboxes[host]!.items[index])
+        edit(&source.items[index])
+        serverInboxes[host] = source
     }
 
     /// Takes a server's item out of what was read of it, as Delete does here.
@@ -148,7 +150,8 @@ extension InboxStore {
         guard var source = serverInboxes[host] else { return }
         source.known.insert(item.id)
         if !source.items.contains(where: { $0.id == item.id }) {
-            source.items.insert(item, at: source.items.firstIndex { Self.isNewer(item, than: $0) } ?? source.items.endIndex)
+            let place = source.items.firstIndex { Self.isNewer(item, than: $0) } ?? source.items.endIndex
+            source.items.insert(item, at: place)
         }
         serverInboxes[host] = source
         itemMachines[item.id] = host
@@ -157,7 +160,8 @@ extension InboxStore {
     /// Answers a server's question on its host: the automation's run there goes on with it.
     func answer(_ id: UUID, label: String, on host: HostID) async -> InboxActionOutcome {
         guard let client = serverInboxes[host]?.client else {
-            return .blocked(InboxResumeBlock(reason: "This question's machine does not answer; try again once it does."))
+            let reason = "This question's machine does not answer; try again once it does."
+            return .blocked(InboxResumeBlock(reason: reason))
         }
         pendingAnswers[id] = label
         do throws(AutomationStoreError) {

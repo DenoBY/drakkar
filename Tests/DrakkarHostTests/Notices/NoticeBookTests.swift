@@ -145,7 +145,7 @@ struct AgentNoticesTests {
         #expect(told(.needsYou, .waiting(agents: 1)) == .backAtWork)
     }
 
-    @Test("A status told once is not told again; a done without a turn before it, or a limit not its own, tells nothing")
+    @Test("A status told once is not told again; a done with no turn before it, or a limit not its own, tells none")
     func onlyChanges() {
         #expect(told(.done, .done) == .nothing)
         #expect(told(.needsYou, .needsYou) == .nothing)
@@ -176,8 +176,7 @@ struct AgentNoticesTests {
             let event = AgentEvent(agent: .claude, paneID: "p", sessionID: "s", kind: kind)
             return AgentNotices.outcome(
                 of: .notice(told),
-                agentID: "p",
-                kind: .claude,
+                agent: ("p", .claude),
                 turn: turn(.done),
                 event: event,
                 at: now

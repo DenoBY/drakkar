@@ -50,7 +50,7 @@ struct NoticeLedgerTests {
         #expect(ledger.position == NoticePosition(journal: journal, seq: 4))
     }
 
-    @Test("A listing that ends before the place known came late and changes nothing; a dismissal of the unknown is none")
+    @Test("A listing ending before the place known came late and changes nothing; dismissing the unknown is none")
     func lateListing() throws {
         var ledger = NoticeLedger()
         _ = ledger.take(listing([notice(1), notice(3, "agent:b")], at: 3, complete: true))
@@ -166,8 +166,15 @@ struct HostNoticeRelayTests {
         return client
     }
 
+    /// An agent out of sight: its project, its tab and its pane.
+    private struct Hidden {
+        let project: ProjectStore
+        let tab: TabModel
+        let pane: PaneModel
+    }
+
     /// A claude tab whose agent started, behind a shell tab in front of it.
-    private func hiddenAgent(_ harness: Harness) async throws -> (ProjectStore, TabModel, PaneModel) {
+    private func hiddenAgent(_ harness: Harness) async throws -> Hidden {
         let project = await harness.open()
         let tab = project.newTab(.claude)
         let pane = try #require(tab.agentPane)
@@ -175,7 +182,7 @@ struct HostNoticeRelayTests {
         harness.store.handle(ClaudeHookEvent(name: .sessionStart, sessionID: pane.hookSession, agentID: pane.agentID))
         project.newTab(.shell)
         harness.store.keyWindowID = harness.store.window(of: project)?.id
-        return (project, tab, pane)
+        return Hidden(project: project, tab: tab, pane: pane)
     }
 
     private func ask(_ harness: Harness, _ pane: PaneModel) {
@@ -187,7 +194,7 @@ struct HostNoticeRelayTests {
     @Test("A notice dismissed on another client leaves this window, not missed")
     func dismissedElsewhere() async throws {
         let harness = Harness()
-        let (_, _, pane) = try await hiddenAgent(harness)
+        let pane = try await hiddenAgent(harness).pane
         ask(harness, pane)
         await harness.noticesTold()
         #expect(harness.store.notices.count == 1)
@@ -203,7 +210,10 @@ struct HostNoticeRelayTests {
     @Test("A notice closed here, or whose tab the user opened, is dismissed on every client")
     func answeredHere() async throws {
         let harness = Harness()
-        let (project, tab, pane) = try await hiddenAgent(harness)
+        let hidden = try await hiddenAgent(harness)
+        let project = hidden.project
+        let tab = hidden.tab
+        let pane = hidden.pane
         let other = try await otherClient(of: harness)
         ask(harness, pane)
         await harness.noticesTold()
@@ -223,7 +233,10 @@ struct HostNoticeRelayTests {
     @Test("A notice of an agent the user looks at is not shown, and goes on every client")
     func seenAtOnce() async throws {
         let harness = Harness()
-        let (project, tab, pane) = try await hiddenAgent(harness)
+        let hidden = try await hiddenAgent(harness)
+        let project = hidden.project
+        let tab = hidden.tab
+        let pane = hidden.pane
         let other = try await otherClient(of: harness)
         project.activate(tab)
         ask(harness, pane)
@@ -270,7 +283,7 @@ struct HostNoticeRelayTests {
     @Test("How far this Mac read a machine's notices is kept in its cache for the next run")
     func positionKept() async throws {
         let harness = Harness()
-        let (_, _, pane) = try await hiddenAgent(harness)
+        let pane = try await hiddenAgent(harness).pane
         ask(harness, pane)
         await harness.noticesTold()
         let id = harness.store.services.thisMacId

@@ -23,8 +23,9 @@ extension HostEngine {
         apply(AgentNotices.machineOutcome(of: event, at: Date()))
     }
 
-    /// Posts and dismisses the notice of the agent in the pane `agentID` after its turn changed, as the window tells
-    /// its pane's: an end of turn while workspaces the agent created hold it is no news, each of them tells of its own
+    /// Posts and dismisses the notice of the agent in the pane `agentID` after its turn changed.
+    ///
+    /// As the window tells its pane's: an end of turn while workspaces the agent created hold it is no news, each of them tells of its own
     /// end, and their release posts nothing either; nor is the end of a turn their reports woke, nor the usage limit
     /// they brought it. The answer to the user's prompt while they held it is; so is an end of turn a workspace that
     /// failed in it made an error, as a failure.
@@ -44,7 +45,7 @@ extension HostEngine {
         if !marks.answersUser { workWaits.answeringUser.remove(agentID) }
         if !marks.wokenByReports { workWaits.wokenByReports.remove(agentID) }
         guard let (told, kind, turn) = told else { return }
-        apply(AgentNotices.outcome(of: told, agentID: agentID, kind: kind, turn: turn, event: event, at: Date()))
+        apply(AgentNotices.outcome(of: told, agent: (agentID, kind), turn: turn, event: event, at: Date()))
     }
 
     private func apply(_ outcome: AgentNotices.Outcome) {

@@ -446,7 +446,9 @@ package actor HostEngine {
     /// Queues what a client played straight into its own store in place of an agent's hooks, as a test or a
     /// scenario's stand-in for an agent does, after every hook queued before it: the pane's turn and the machine's work
     /// take an event and the engine keeps a status line's usage, as for a hook it read, and tells neither: the client
-    /// has them already. The notice an event brings is told, as for a hook.
+    /// has them already.
+    ///
+    /// The notice an event brings is told, as for a hook.
     package nonisolated func queuePlayed(_ notice: AgentNotice) {
         _ = hookOrder.enqueue { await self.takePlayed(notice) }
     }
@@ -1000,13 +1002,7 @@ package actor HostEngine {
                 break
             }
             if let payload = try? JSONValue(encoding: notice) {
-                let key: String
-                switch notice {
-                case .event(let event): key = event.paneID ?? event.sessionID
-                case .usage(let agentID, let usage): key = agentID ?? usage.sessionID ?? ""
-                case .turn(let agentID, _, _): key = agentID
-                }
-                publish(.agents, key: key, kind: request.route.rawValue, payload: payload)
+                publish(.agents, key: Self.key(of: notice), kind: request.route.rawValue, payload: payload)
             }
             // After the event: a client's pane has taken it when its notice comes.
             if case .event(let event) = notice { notify(of: event, from: before) }
@@ -1015,6 +1011,15 @@ package actor HostEngine {
             if case .event(let event) = notice { event } else { nil }
         }
         return HookReceipt(answer: reading.answer, events: events, reply: reading.reply)
+    }
+
+    /// The key of an `agents` event: the agent's pane, else its session.
+    private static func key(of notice: AgentNotice) -> String {
+        switch notice {
+        case .event(let event): event.paneID ?? event.sessionID
+        case .usage(let agentID, let usage): agentID ?? usage.sessionID ?? ""
+        case .turn(let agentID, _, _): agentID
+        }
     }
 
     /// Forgets what the hooks told of the session `session`, whose process is gone without telling, such as one of
