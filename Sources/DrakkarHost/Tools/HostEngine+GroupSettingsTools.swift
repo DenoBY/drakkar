@@ -227,12 +227,16 @@ extension HostEngine {
 
     /// Why the setups of `targets` in the workspace of several repositories `workspace` must not run now, `nil` when
     /// they may.
+    ///
+    /// Every check comes after the one await: the caller starts the setups right after, so a call or a Delete alongside
+    /// finds the workspace running.
     private func groupRefusal(
         toRun targets: [GroupRunTarget],
         in workspace: ToolWorkspace,
         of group: WorkspaceGroup,
         full: Bool
     ) async -> String? {
+        let runs = await runLog.load()
         let id = workspace.name
         if deletes.removing.contains(workspace.key) { return "\(id) is being deleted, so its setup does not run." }
         if let running = runningSetups()[workspace.key] {
@@ -241,7 +245,6 @@ extension HostEngine {
         if group.members.contains(where: { childStarts.waiting[PathKey.normalized($0.worktree)] != nil }) {
             return WorkspaceSettingsWords.waitsForAnswer(id)
         }
-        let runs = await runLog.load()
         for target in targets {
             let member = ToolWorkspace(name: "\(target.name) in \(id)", path: target.worktree, isMain: false)
             let facts = SetupFacts(
@@ -265,7 +268,7 @@ extension HostEngine {
         projects: [String]
     ) -> Task<[(name: String, run: WorkspaceCommandRun?)], Never> {
         let command = { (target: GroupRunTarget) in (full ? target.settings.fullSetup : target.settings.setup) ?? "" }
-        // Running from the check on: a call alongside is refused, not started twice.
+        // Running from the check on, with no await between: a call or a Delete alongside is refused.
         markRunning(folder, RunningSetup(isFull: full, command: targets.first.map(command) ?? ""))
         return Task {
             defer { self.markRunning(folder, nil) }

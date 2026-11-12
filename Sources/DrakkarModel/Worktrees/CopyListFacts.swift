@@ -22,8 +22,8 @@ package struct PresetFacts: Sendable, Hashable {
     package var isAvailable: Bool { exists && isIgnored }
 }
 
-/// What the main checkout says about the lines of a copy list and the presets
-/// (``ProjectStore/copyListFacts(for:copied:)``).
+/// What the main checkout says about the lines of a copy list and the presets, as the Mac's window and a server's
+/// engine read them of a project on its machine's disk.
 package struct CopyListFacts: Sendable, Hashable {
     /// The lines asked about that may be synced, as given: one path (no glob, no `!`) git ignores.
     package var syncable: Set<String>
@@ -38,7 +38,7 @@ package struct CopyListFacts: Sendable, Hashable {
     /// The files git sees of each copied line, by the line as written: an agent may commit them.
     ///
     /// The untracked files and folders the line brings into new workspaces that git does not ignore
-    /// (``WorkspaceFileTools/visibleCopyPaths(_:in:)``). A line without such files is not here.
+    /// (as a workspace's copy finds them). A line without such files is not here.
     package var copyVisibleToGit: [String: [String]]
     /// Those of ``visibleToGit`` that are synced lines an agent saved
     /// (``WorkspaceSettingsSnapshot/pendingSync``): they wait for the user's Allow.

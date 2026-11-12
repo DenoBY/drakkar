@@ -224,23 +224,14 @@ package final class ServerMachines {
 
     /// Follows the host's `notices` while the server is kept: each change reads its troubles again.
     ///
-    /// The client subscribes again after each reconnect by itself; a subscription that fell behind starts over.
+    /// The client subscribes again after each reconnect, and after a failure or a lag, by itself; only a host without
+    /// events tells its troubles on each connect alone.
     private func followNotices(_ name: String, _ remote: RemoteHostClient) {
         noticeWatches[name]?.cancel()
-        let client = remote.client
+        let deliveries = remote.client.follow([.notices], afterLag: .fromSnapshots)
         noticeWatches[name] = Task { [weak self] in
-            while !Task.isCancelled {
-                do {
-                    for try await _ in await client.events([.notices]) {
-                        await self?.noticesChanged(name, remote: remote)
-                    }
-                    return
-                } catch is SubscriptionLagged {
-                    continue
-                } catch {
-                    // A host that refuses the topic tells its troubles on each connect only.
-                    return
-                }
+            for await _ in deliveries {
+                await self?.noticesChanged(name, remote: remote)
             }
         }
     }

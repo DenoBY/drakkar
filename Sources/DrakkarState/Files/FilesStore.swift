@@ -268,9 +268,14 @@ package final class FilesStore {
     }
 
     /// The open files and listed copies a batch of events touches.
-    @concurrent
     ///
-    /// - Parameter onThisMac: False for a server's place, whose paths this Mac's disk does not resolve.
+    /// - Parameters:
+    ///   - events: The batch.
+    ///   - documents: The open files, by id and path.
+    ///   - copies: The listed copies.
+    ///   - onThisMac: False for a server's place, whose paths this Mac's disk does not resolve.
+    /// - Returns: What to read again.
+    @concurrent
     nonisolated static func affected(
         by events: [FileEvent],
         documents: [(id: UUID, path: String)],

@@ -127,14 +127,11 @@ struct WorkspaceListsFollowingTests {
         try repository.write("README.md", "readme")
         _ = try await repository.commitAll("initial")
         let told = ToldNews()
-        let lists = await lists(
-            of: repository,
-            inventory: Self.inventory(home: repository.sibling("home")),
-            told: told
-        )
+        let inventory = ChangingAfterTheFirstRead(inner: Self.inventory(home: repository.sibling("home"))) {}
+        let lists = await lists(of: repository, inventory: inventory, told: told)
         _ = try await lists.list(repository.url, origin: "test")
         // The read the new watches start, which finds nothing new.
-        try await Task.sleep(for: .milliseconds(200))
+        #expect(await eventually { inventory.reads.withLock { $0 } == 2 })
         let workspace = repository.sibling("workspaces").appending(path: "ws-1")
         _ = try await repository.git("worktree", "add", "--quiet", "-b", "ws-1", workspace.path)
         #expect(await lists.current(of: repository.url)?.entries.count == 1)
@@ -151,6 +148,8 @@ struct WorkspaceListsFollowingTests {
 private final class ChangingAfterTheFirstRead: WorktreeInventory {
     private let inner: any WorktreeInventory
     private let change: Mutex<(@Sendable () async -> Void)?>
+    /// How many reads ended.
+    let reads = Mutex(0)
 
     init(inner: any WorktreeInventory, change: @escaping @Sendable () async -> Void) {
         self.inner = inner
@@ -160,6 +159,7 @@ private final class ChangingAfterTheFirstRead: WorktreeInventory {
     func inventory(of repository: URL, legacyFolder: String, drakkarRoot: URL?) async throws -> Inventory {
         let read = try await inner.inventory(of: repository, legacyFolder: legacyFolder, drakkarRoot: drakkarRoot)
         if let change = change.withLock({ $0.take() }) { await change() }
+        reads.withLock { $0 += 1 }
         return read
     }
 
