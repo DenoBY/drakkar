@@ -437,6 +437,8 @@ final class AutomationsPageUI {
 
     /// Shows the file or folder at `path` of the automation in Finder.
     func reveal(_ path: String, in entry: AutomationEntry) {
+        // A server's folder is not on this Mac: Finder has nothing to show.
+        guard model.app.automations.machine(ofRow: entry.slug) == nil else { return }
         model.reveal(path.isEmpty ? entry.folder : entry.folder.appending(path: path))
     }
 }

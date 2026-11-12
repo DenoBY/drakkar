@@ -104,6 +104,31 @@ struct NoticeLedgerTests {
         #expect(delivery.missed == [before])
         #expect(delivery.live == [after])
     }
+
+    @Test("After a drop shorter than a minute, what the host posted meanwhile comes as it comes, not missed")
+    func shortDrop() {
+        let first = Timestamp(rawValue: 1000)
+        let second = Timestamp(rawValue: 2000)
+        let third = Timestamp(rawValue: 3000)
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        var drops = DropWatch()
+        drops.saw(first, at: start)
+        #expect(!drops.isAfterShortDrop(first))
+        drops.saw(first, at: start.addingTimeInterval(30))
+        drops.saw(second, at: start.addingTimeInterval(70))
+        #expect(drops.isAfterShortDrop(second))
+        drops.saw(third, at: start.addingTimeInterval(200))
+        #expect(!drops.isAfterShortDrop(third))
+
+        let during = notice(1, at: 1500)
+        let delivery = NoticeFeed.delivery(
+            of: NoticeLedger.Change(posted: [during]),
+            connectedAt: second,
+            afterShortDrop: true
+        )
+        #expect(delivery.live == [during])
+        #expect(delivery.missed.isEmpty)
+    }
 }
 
 /// Lists of several machines in one: each machine's order kept, the machines' by time with their clocks' offsets.
@@ -244,6 +269,31 @@ struct HostNoticeRelayTests {
         #expect(harness.store.notices.isEmpty)
         #expect(await eventually { (try? await HostNotices(client: other).list(after: nil))?.notices.isEmpty == true })
         await other.disconnect()
+    }
+
+    @Test("A server's agent with no pane here is shown by its notice's words; its troubles go to the machines")
+    func agentWithoutPane() {
+        let harness = Harness()
+        let server = HostID(rawValue: "server-1")
+        var troubles: [HostNotice] = []
+        harness.store.hostNotices.onNotices = { _, posted, _ in troubles += posted }
+        var waiting = HostNotice(at: Timestamp(rawValue: 1), kind: .needsYou, subject: "agent:a")
+        waiting.agentID = UUID().uuidString
+        waiting.agent = .claude
+        waiting.title = "ring-buffer"
+        waiting.body = "Allow Bash?"
+        harness.store.hostNotices.take(NoticeFeed.Delivery(live: [waiting]), of: server)
+        let shown = harness.store.noticeCenter.firstNotice { content in
+            if case .agent(let state) = content { return state.kind == .needsYou && state.place == "ring-buffer" }
+            return false
+        }
+        #expect(shown != nil)
+        #expect(troubles == [waiting])
+        // This Mac's own agents always have their panes: an unknown one is not shown.
+        var own = waiting
+        own.id = UUID()
+        harness.store.hostNotices.take(NoticeFeed.Delivery(live: [own]), of: harness.store.services.thisMacId)
+        #expect(harness.store.noticeCenter.history.count { if case .agent = $0.content { true } else { false } } == 1)
     }
 
     @Test("What a server posted while this Mac was away is one summary; this Mac's own old news none")

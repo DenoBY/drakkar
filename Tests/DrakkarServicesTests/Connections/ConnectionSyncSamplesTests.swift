@@ -93,4 +93,23 @@ struct ConnectionSyncSamplesTests {
         let sent = try JSONDecoder().decode(SyncedConnection.self, from: JSONEncoder().encode(synced))
         #expect(try Connection(synced: sent) == connection)
     }
+
+    @Test func eachServersKeyPathLivesInTheFileAndAnAgentsVersionKeepsThem() throws {
+        let sample = """
+            {"host":"logs.example.com","kind":"ssh","machine_keys":{"6f1c":"~/.ssh/prod_ed25519"},\
+            "name":"prod-logs","port":22,"user":"deploy"}
+            """
+        let connection = try JSONDecoder().decode(Connection.self, from: Data(sample.utf8))
+        guard case .ssh(let server) = connection.kind else {
+            Issue.record("\(connection)")
+            return
+        }
+        #expect(server.machineKeys == ["6f1c": "~/.ssh/prod_ed25519"])
+        #expect(try JSONDecoder().decode(Connection.self, from: JSONEncoder().encode(connection)) == connection)
+        // A path that would be an option of ssh is refused.
+        let bad = sample.replacing("~/.ssh/prod_ed25519", with: "-oProxyCommand=x")
+        #expect(throws: (any Error).self) { try JSONDecoder().decode(Connection.self, from: Data(bad.utf8)) }
+        // A relative path would be read from another folder by each of its users.
+        #expect(!SSHServer.isKeyPath("keys/prod") && SSHServer.isKeyPath("/srv/keys/prod"))
+    }
 }

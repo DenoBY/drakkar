@@ -466,7 +466,8 @@ package final class InboxCardView: FlippedView {
             again.toolTip =
                 item.taskRequest != nil
                 ? "Starts the task again in a new workspace" : "Starts a new run with the same prompt and tools"
-            again.isEnabled = !content.isRerunning
+            // A server that does not answer takes no run: the line under the card says when it comes back.
+            again.isEnabled = !content.isRerunning && content.offline == nil
             buttons.append(again)
         }
         if let path = item.taskRequest?.setupNotAllowedIn {

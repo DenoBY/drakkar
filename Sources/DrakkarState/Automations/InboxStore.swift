@@ -104,8 +104,10 @@ package struct InboxContinuation: Sendable, Hashable {
     package var itemID: UUID
     package var sessionID: String
     package var automation: Automation
-    /// The automation's folder, where the session began.
+    /// The automation's folder, where the session began, on its machine.
     package var folder: URL
+    /// The server the session goes on on, `nil` for this Mac: its host starts the agent with what the run had there.
+    package var server: HostID?
 }
 
 /// What `Continue in terminal` said.
@@ -816,7 +818,7 @@ package final class InboxStore {
             return .blocked(InboxResumeBlock(reason: "This question can't be answered any more."))
         }
         if let host = itemMachines[id] { return await answer(id, label: label, on: host) }
-        switch await resumeCheck(of: item, services) {
+        switch await resumeCheck(of: item, store: services.store, host: services.host) {
         case .failure(let block):
             await app?.automations.refresh()
             return .blocked(block)
@@ -844,15 +846,16 @@ package final class InboxStore {
         guard let services, let item = item(id) else {
             return .blocked(InboxResumeBlock(reason: "This item is gone."))
         }
-        if let block = serverBlock(of: id) { return .blocked(block) }
-        switch await resumeCheck(of: item, services) {
+        guard let machine = machine(ofItem: id, services) else { return .blocked(Self.offlineBlock) }
+        switch await resumeCheck(of: item, store: machine.store, host: machine.host) {
         case .failure(let block):
-            await app?.automations.refresh()
+            await app?.reloadAutomations(on: machine.server)
             return .blocked(block)
         case .success(let ready):
             if ready.session.hasWaitingAnswer {
-                // A copy on its way out left it for the next one, and with no schedule nothing else starts one.
-                await services.background.startProgram()
+                // A copy on its way out left it for the next one, and with no schedule nothing else starts one; a
+                // server's daemon takes it itself.
+                if machine.server == nil { await services.background.startProgram() }
                 return .blocked(
                     InboxResumeBlock(reason: "Your answer is on its way to the agent, so it can't go on in a terminal.")
                 )
@@ -864,7 +867,13 @@ package final class InboxStore {
                 )
             }
             return .ready(
-                InboxContinuation(itemID: id, sessionID: session, automation: ready.automation, folder: ready.folder)
+                InboxContinuation(
+                    itemID: id,
+                    sessionID: session,
+                    automation: ready.automation,
+                    folder: ready.folder,
+                    server: machine.server
+                )
             )
         }
     }
@@ -890,19 +899,37 @@ package final class InboxStore {
         case failure(InboxResumeBlock)
     }
 
-    /// Checks on the disk, right before anything starts, that the agent of `item` may go on.
-    private func resumeCheck(of item: InboxItem, _ services: AutomationServices) async -> ResumeResult {
-        guard let session = await session(of: item, services) else {
+    /// Why nothing goes to the machine of an item that does not answer.
+    static let offlineBlock = InboxResumeBlock(reason: "The item's machine does not answer; try again.")
+
+    /// The automations of the machine of item `id`: its server's while it answers, this Mac's for its own items;
+    /// `nil` for a server's that does not answer.
+    private func machine(ofItem id: UUID, _ services: AutomationServices) -> AutomationHome? {
+        guard let host = itemMachines[id] else {
+            return AutomationHome(store: services.store, host: services.host, slug: "", server: nil)
+        }
+        guard let client = serverInboxes[host]?.client else { return nil }
+        let automations = HostAutomations(client: client)
+        return AutomationHome(store: automations, host: automations, slug: "", server: host)
+    }
+
+    /// Checks on the disk of the item's machine, right before anything starts, that the agent of `item` may go on.
+    private func resumeCheck(
+        of item: InboxItem,
+        store: any AutomationStore,
+        host: HostAutomations
+    ) async -> ResumeResult {
+        guard let session = await session(of: item, host) else {
             let reason = "Drakkar couldn't read the state of \(item.automationName)'s run."
             return .failure(InboxResumeBlock(reason: reason))
         }
         guard session.id != nil || session.isInUse else {
             return .failure(InboxResumeBlock(reason: "This run left no session to go on with."))
         }
-        guard let entry = await services.store.list().first(where: { $0.automation?.id == item.automationID }) else {
+        guard let entry = await store.list().first(where: { $0.automation?.id == item.automationID }) else {
             return .failure(InboxResumeBlock(reason: "\(item.automationName) is gone."))
         }
-        switch await services.store.check(item.automationID, inFolder: entry.slug) {
+        switch await store.check(item.automationID, inFolder: entry.slug) {
         case .ready(let automation, let folder, _):
             return .success(ReadyResume(session: session, automation: automation, folder: folder))
         case .waitsForAllow:
@@ -913,13 +940,13 @@ package final class InboxStore {
     }
 
     /// What the host says of the session; `nil` when it did not answer, which lets nothing go on.
-    private func session(of item: InboxItem, _ services: AutomationServices) async -> ResumeSession? {
+    private func session(of item: InboxItem, _ host: HostAutomations) async -> ResumeSession? {
         let itemID = item.id
         let runID = item.runID
         var session = item.sessionID
-        if session == nil, let runID { session = await services.host.find(runID)?.sessionID }
-        guard let pending = await services.host.pendingRequests(),
-            let isInUse = await services.host.sessionInUse(run: runID, session: session)
+        if session == nil, let runID { session = await host.find(runID)?.sessionID }
+        guard let pending = await host.pendingRequests(),
+            let isInUse = await host.sessionInUse(run: runID, session: session)
         else { return nil }
         let hasAnswer = pending.contains { request in
             if case .answer(itemID, _) = request.action { return true }
@@ -936,7 +963,7 @@ package final class InboxStore {
         guard let item = item(id), let app else {
             return .blocked(InboxResumeBlock(reason: "This item is gone."))
         }
-        if let block = serverBlock(of: id) { return .blocked(block) }
+        if isOffline(id) { return .blocked(Self.offlineBlock) }
         if item.taskRequest != nil { return retryTask(item) }
         do throws(AutomationActionError) {
             try await app.automations.runNow(item.automationID)

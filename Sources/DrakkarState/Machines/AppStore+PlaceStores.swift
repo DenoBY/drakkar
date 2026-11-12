@@ -19,6 +19,7 @@ extension AppStore {
             self?.replicas.refresh()
             self?.hostNotices.sync()
             self?.syncInboxMachines()
+            self?.syncAutomationMachines()
         }
         machines.onSyncConnectionsChange = { [weak self] name in self?.connectionsSync?.consentChanged(name) }
         let cache = services.machineCache
@@ -36,6 +37,7 @@ extension AppStore {
                 // The servers' notices are read from the place their caches keep.
                 hostNotices.serversLoaded()
                 syncInboxMachines()
+                syncAutomationMachines()
             }
         )
     }

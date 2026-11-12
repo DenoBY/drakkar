@@ -103,12 +103,84 @@ package struct FixCommand: Hashable, Sendable {
     }
 }
 
+/// Why the commands of automations can't run in Claude Code's sandbox on a machine, as Requirements and Settings ›
+/// Machines say it: the first cause, in the order fixes go — missing packages, AppArmor, user namespaces turned off,
+/// bubblewrap that fails.
+package enum SandboxWords {
+    /// The cause after `Sandbox for commands: `; `nil` when the sandbox starts.
+    package static func reason(_ sandbox: SandboxCheck) -> String? {
+        switch (sandbox.bwrap, sandbox.socat) {
+        case (false, false): return "bubblewrap and socat are missing"
+        case (false, true): return "bubblewrap is missing"
+        case (true, false): return "socat is missing"
+        case (true, true): break
+        }
+        switch sandbox.userNamespaces {
+        case .allowed: return nil
+        case .deniedByAppArmor: return "AppArmor blocks bubblewrap"
+        case .deniedBySysctl: return "user namespaces are off"
+        case .denied: return "bubblewrap can't start here"
+        }
+    }
+
+    /// True when a command fixes it: what is missing is packages and AppArmor's profile.
+    package static func isFixable(_ sandbox: SandboxCheck) -> Bool {
+        !sandbox.missingPackages.isEmpty || sandbox.userNamespaces == .deniedByAppArmor
+    }
+
+    /// What Requirements says of it after `Sandbox for commands.`.
+    ///
+    /// - Parameters:
+    ///   - sandbox: What the machine shows.
+    ///   - machine: The machine's name.
+    /// - Returns: The words.
+    package static func why(_ sandbox: SandboxCheck, on machine: String) -> String {
+        switch sandbox.userNamespaces {
+        case .deniedBySysctl where sandbox.missingPackages.isEmpty:
+            return "Turned off by the server's owner (sysctl). Agents' commands can't run in a sandbox there."
+        case .denied where sandbox.missingPackages.isEmpty:
+            return "bubblewrap fails on \(machine) for a reason its settings don't show, such as a container's "
+                + "limits. Agents' commands can't run in a sandbox there."
+        default: break
+        }
+        let profile = sandbox.userNamespaces == .deniedByAppArmor
+        let parts = [sandbox.bwrap ? nil : "bubblewrap", sandbox.socat ? nil : "socat", profile ? "profile" : nil]
+        let needs = parts.compactMap(\.self).count
+        var text = "Automations run their commands in bubblewrap"
+        switch (sandbox.socat, profile) {
+        case (false, true):
+            text +=
+                "; socat gives the sandbox its network, and Ubuntu lets bubblewrap make namespaces only with an "
+                + "AppArmor profile."
+        case (false, false): text += "; socat gives the sandbox its network."
+        case (true, true):
+            text += ". Ubuntu lets it make namespaces only with an AppArmor profile; this one is for bwrap alone."
+        case (true, false): text += "."
+        }
+        return text + " Without \(needs > 1 ? "them" : "it") automations with commands don't start; agents work."
+    }
+
+    /// What Settings › Machines says under the cause.
+    package static func note(_ sandbox: SandboxCheck, on machine: String) -> String {
+        guard sandbox.missingPackages.isEmpty else {
+            return "Automations with commands don't start on \(machine); agents work."
+        }
+        switch sandbox.userNamespaces {
+        case .deniedBySysctl, .denied: return why(sandbox, on: machine)
+        case .allowed, .deniedByAppArmor: return "Automations with commands don't start on \(machine); agents work."
+        }
+    }
+}
+
 /// The lines of the setup's Requirements from the first look at a server, each lacking one with its fix.
 package struct ServerRequirements: Sendable {
     package let check: ServerCheck
+    /// The server's name, as the lines name it.
+    package let machine: String
 
-    package init(_ check: ServerCheck) {
+    package init(_ check: ServerCheck, machine: String = "the server") {
         self.check = check
+        self.machine = machine
     }
 
     /// The lines: what the server has first, then what it lacks.
@@ -279,16 +351,17 @@ package struct ServerRequirements: Sendable {
         )
     }
 
+    /// One line for every cause: the first one after the colon, and one command that fixes all it can.
     private var sandbox: ServerRequirement? {
-        guard check.tools["bwrap"] == nil else { return nil }
+        guard let reason = SandboxWords.reason(check.sandbox) else { return nil }
         return ServerRequirement(
             .sandbox,
             .warning,
-            title: "bubblewrap is missing",
+            title: "Sandbox for commands: \(reason)",
             detail: "automations with commands",
-            why: ("bubblewrap", "sandboxes automations that run commands. Without it they don't start; agents work."),
+            why: ("Sandbox for commands.", SandboxWords.why(check.sandbox, on: machine)),
             command: fix(.sandbox)?.shown,
-            fixedTitle: "bubblewrap is there"
+            fixedTitle: "Sandbox for commands works"
         )
     }
 

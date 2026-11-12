@@ -15,10 +15,20 @@ package final class AutomationMachines {
     package var moving: [String: String] = [:]
     /// Machines where commands cannot run without a sandbox: `bwrap` missing, or namespaces refused.
     package var noSandbox: Set<String> = []
+    /// The SSH connection each automation on a server takes that has no key on that server, by its slug: it is held
+    /// there until one is set.
+    package var keyless: [String: String] = [:]
+    /// Set key… of an automation held for want of a key: Key on <machine> of the connection in Settings › Connections.
+    @ObservationIgnored package var setKey: (_ connection: String, _ machine: String) -> Void = { _, _ in }
     /// The move sheet open over Settings.
     package var sheet: MoveAutomationModel?
+    /// Why the last move asked of an automation did not happen, under its Where to run.
+    package var problem: AutomationMoveProblem?
     /// Makes the move of an automation (its slug and name) to a machine; `nil` while it cannot be measured.
     @ObservationIgnored package var makeMove: (String, String, String) -> MoveAutomationModel? = { _, _, _ in nil }
+    /// Why an automation (its slug and name) can't move now, known before a move: a run of it goes on, or its
+    /// question waits in the Inbox; `nil` when nothing stops it.
+    @ObservationIgnored package var refusal: (String, String) -> AutomationMoveProblem? = { _, _ in nil }
 
     package init(machines: MachinesModel) {
         self.machines = machines
@@ -53,10 +63,11 @@ package final class AutomationMachines {
             + "connects."
     }
 
-    /// The menu's note of a machine: `sign-in expired` in red, `offline since 14:02`; none while it is fine.
+    /// The menu's note of a machine: `sign-in expired` in red, `offline since 14:02`; none while it is fine, or
+    /// lacks only the sandbox, which the strip over the fields tells.
     package func note(of machine: MachineSummary) -> String? {
         switch machine.health {
-        case .online, .connecting, .updating: nil
+        case .online, .connecting, .updating, .attention(.noSandbox): nil
         case .offline, .attention, .failed: machine.health.word
         }
     }
@@ -68,16 +79,80 @@ package final class AutomationMachines {
         return "Commands can't run on \(machine.name) without a sandbox."
     }
 
+    /// The sentence over the fields of an automation held on its server for want of an SSH key there, `nil` when it
+    /// is not.
+    package func keyProblem(of slug: String) -> (connection: String, sentence: String)? {
+        let machine = machine(of: slug)
+        guard machine.kind == .server, let connection = keyless[slug] else { return nil }
+        return (connection, "\(connection) is an SSH connection with no key on \(machine.name).")
+    }
+
     /// The status line's addition while it moves: `moving to dev-1 · read-only until it's there`.
     package func movingNote(of slug: String) -> String? {
         moving[slug].map { "moving to \($0) · read-only until it's there" }
     }
 
-    /// Where to run picked another machine: the move sheet opens; nothing changes until it is done.
+    /// Where to run picked another machine: the move sheet opens, or the box under the field says why it can't move
+    /// now; nothing changes until the move is done.
     package func pick(_ name: String, for slug: String, named automation: String) {
+        problem = nil
         guard name != machine(of: slug).name, machines.machine(named: name) != nil else { return }
+        if let refused = refusal(slug, automation) {
+            problem = refused
+            return
+        }
         guard let move = makeMove(slug, automation, name) else { return }
         move.onClose = { [weak self] in self?.sheet = nil }
         sheet = move
+    }
+
+    /// The box under Where to run of `slug`, `nil` without one.
+    package func problem(of slug: String) -> AutomationMoveProblem? {
+        problem?.slug == slug ? problem : nil
+    }
+
+    /// Another automation opened: the box of the one before goes.
+    package func leave(_ slug: String) {
+        if problem?.slug == slug { problem = nil }
+    }
+}
+
+/// Why an automation did not move, in the red box under its Where to run: the reason, and what to do when there is
+/// something.
+package struct AutomationMoveProblem: Hashable, Sendable {
+    /// The automation's row.
+    package var slug: String
+    package var reason: String
+    package var whatToDo: String?
+
+    package init(slug: String, reason: String, whatToDo: String? = nil) {
+        self.slug = slug
+        self.reason = reason
+        self.whatToDo = whatToDo
+    }
+
+    /// The box of a run under way: `<name> runs now.` and `Move it when the run ends.`.
+    package static func runsNow(_ slug: String, name: String) -> Self {
+        .init(slug: slug, reason: "\(name) runs now.", whatToDo: "Move it when the run ends.")
+    }
+
+    /// The box of a question in the Inbox: `<name> waits for an answer in the Inbox.` and `Answer it, then move.`.
+    package static func waitsForAnswer(_ slug: String, name: String) -> Self {
+        .init(slug: slug, reason: "\(name) waits for an answer in the Inbox.", whatToDo: "Answer it, then move.")
+    }
+
+    /// The box of a name taken there: `dev-1 already has an automation named <name>.`.
+    package static func exists(_ slug: String, name: String, on machine: String) -> Self {
+        .init(slug: slug, reason: "\(machine) already has an automation named \(name).")
+    }
+
+    /// The box of a change on the way: `<name> changed while it moved.` and `Try again.`.
+    package static func changed(_ slug: String, name: String) -> Self {
+        .init(slug: slug, reason: "\(name) changed while it moved.", whatToDo: "Try again.")
+    }
+
+    /// The box of a package too large: `<name> is too large to move (over 64 MB of data).`.
+    package static func tooLarge(_ slug: String, name: String) -> Self {
+        .init(slug: slug, reason: "\(name) is too large to move (over 64 MB of data).")
     }
 }

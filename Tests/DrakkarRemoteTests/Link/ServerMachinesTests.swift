@@ -140,48 +140,25 @@ struct ServerMachinesTests {
         await store.stop()
     }
 
-    @Test func aTroubleTheHostPostsWhileConnectedShowsAtOnce() async throws {
+    @Test func aTroubleTheWindowsFeedBringsShowsAtOnceAndGoesWhenDismissed() async throws {
         try await host.answer("notices.list", with: Self.page(events: 0, waiting: 0, complete: true))
-        try await host.answer(
-            "events.subscribe",
-            with: EventsSubscribeResult(
-                hostId: HostID(rawValue: "server-1"),
-                head: 0,
-                snapshots: nil,
-                events: [],
-                runId: host.runId
-            )
-        )
         var saved = SavedServer(name: "dev-1", address: "me@dev-1", setupFinished: true)
         saved.signInMethod = "account"
         let (machines, store) = machines(MemoryList(MachineList(client: "mac-1", servers: [saved])))
         store.start()
         #expect(await eventually { machines.model.servers.first?.health == .online })
-        #expect(await eventually { await !host.params(of: "events.subscribe").isEmpty })
-        var page = Self.page(events: 0, waiting: 0, complete: true)
         let trouble = HostNotice(
             at: Timestamp(rawValue: 1),
             kind: .machine,
-            subject: "machine:git",
+            subject: "machine:" + "git",
             trouble: .gitAccess
         )
-        page.notices = [trouble]
-        try await host.answer("notices.list", with: page)
-
-        try await host.push(
-            HostEvent(
-                hostId: HostID(rawValue: "server-1"),
-                seq: 1,
-                topic: .notices,
-                key: trouble.subject,
-                kind: "posted",
-                payload: try JSONValue(encoding: NoticeChange.posted(trouble)),
-                at: Timestamp(rawValue: 1),
-                runId: host.runId
-            )
-        )
-
-        #expect(await eventually { machines.model.servers.first?.health != .online })
+        // The window's feed of the server's notices tells of it: the machines follow no subscription of their own.
+        let id = HostID(rawValue: try #require(store.servers.first?.hostId))
+        machines.noticesChanged(of: id, posted: [trouble], dismissed: [])
+        #expect(machines.model.servers.first?.health == .attention(.noGitAccess))
+        machines.noticesChanged(of: id, posted: [], dismissed: [trouble])
+        #expect(machines.model.servers.first?.health == .online)
         await store.stop()
     }
 

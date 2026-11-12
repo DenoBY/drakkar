@@ -185,8 +185,10 @@ struct AutomationGeneralFields: View {
                 }
             }
             .disabled(machines.isReadOnly(slug))
+            if let problem = machines.problem(of: slug) { ProblemBox(reason: problem.reason, detail: problem.whatToDo) }
             AutomationHint(text: machines.runsNote(of: slug))
         }
+        .onDisappear { machines.leave(slug) }
     }
 
     /// Over the fields: the machine that does not answer, or cannot run commands without a sandbox.
@@ -203,6 +205,10 @@ struct AutomationGeneralFields: View {
             } else if let problem = machines.sandboxProblem(of: slug) {
                 AutomationMachineStrip(dot: .error, text: problem, link: "Fix on \(machine.name)…") {
                     machines.machines.perform(.fixSandbox(machine.name))
+                }
+            } else if let held = machines.keyProblem(of: slug) {
+                AutomationMachineStrip(dot: .error, text: held.sentence, link: "Set key…") {
+                    machines.setKey(held.connection, machine.name)
                 }
             }
         }

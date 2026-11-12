@@ -396,6 +396,26 @@ package final class ConnectionsStore {
         return result
     }
 
+    /// Keeps the path of an SSH connection's key on a server, or takes it away: only that server gets it.
+    ///
+    /// - Parameters:
+    ///   - path: The key's path there; `nil` takes it away.
+    ///   - host: The server's host id.
+    ///   - name: The connection.
+    /// - Throws: `AutomationActionError`.
+    package func setMachineKey(_ path: String?, on host: String, of name: String) async throws(AutomationActionError) {
+        guard let shown = entry(named: name)?.current, case .ssh(var server) = shown.kind else {
+            throw .refused(reason: "\(name) isn't an SSH connection any more.")
+        }
+        if let path, !SSHServer.isKeyPath(path) {
+            throw .refused(reason: "This key file can't be used. Write its whole path there, from / or ~/.")
+        }
+        server.machineKeys[host] = path
+        var changed = shown
+        changed.kind = .ssh(server)
+        try await save(changed, replacing: shown)
+    }
+
     /// Saves what an agent proposes: only the file, so it waits for Allow and the last allowed config goes on working.
     ///
     /// - Parameters:

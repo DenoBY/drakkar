@@ -1,0 +1,161 @@
+import DrakkarModel
+import DrakkarProtocol
+
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+
+/// What `Continue in terminal` of an Inbox item of this machine goes on with: the session of the item's run, in the
+/// automation's folder, with what that run had.
+struct AutomationSessionLaunch: Sendable, Hashable {
+    /// The automation's folder, where the session ran.
+    var folder: String
+    /// The project the automation reads, `nil` for none.
+    var project: String?
+    var tools: [AgentHeadlessTool]
+    /// Its files: the MCP config of its servers and the plugin of its skills.
+    var files: AgentSessionFiles
+    var model: String?
+}
+
+extension AgentRunProfile {
+    /// True for a start that belongs to no project: a clean one, or a session of an automation.
+    package var isOutsideProjects: Bool {
+        switch self {
+        case .clean, .automationSession: true
+        case .regular: false
+        }
+    }
+}
+
+extension HostEngine {
+    /// The folder of the files of the session of an Inbox item, by the pane's agent: they go once the client forgets
+    /// it, and what they hold can be secret.
+    nonisolated static func automationSessionFiles(in parts: AutomationRunnerParts, agent: UUID) -> URL {
+        parts.folder.appending(path: "automation-sessions", directoryHint: .isDirectory)
+            .appending(path: agent.uuidString.lowercased(), directoryHint: .isDirectory)
+    }
+
+    /// What the session of the Inbox item `id` goes on with, checked right before it starts: the item is this machine's,
+    /// the session is its run's and no run holds it, the automation runs the version the user allowed.
+    ///
+    /// - Parameters:
+    ///   - id: The item.
+    ///   - start: What the client asked to start: the item's session, resumed.
+    ///   - agentID: The pane's agent, whose files they are.
+    /// - Returns: What the terminal starts with; its files are written.
+    /// - Throws: `refused(.notOnThisMachine)` on a host without automations, `notFound` for an item not here,
+    ///   `automation(.refused)` with the reason when it may not go on.
+    func automationSession(
+        item id: UUID,
+        start: AgentSessionStart,
+        agentID: String
+    ) async throws(HostError) -> AutomationSessionLaunch {
+        guard let parts = automationParts else { throw .refused(.notOnThisMachine) }
+        // The agent's id names a folder: only an id, never a path.
+        guard let agent = UUID(uuidString: agentID) else {
+            throw Self.sessionRefusal("This session can't be continued.")
+        }
+        let item = try Self.freeSession(of: id, start: start, parts: parts)
+        let store = parts.store()
+        guard let entry = await store.list().first(where: { $0.automation?.id == item.automationID }) else {
+            throw Self.sessionRefusal("\(item.automationName) is gone.")
+        }
+        let automation: Automation
+        let folder: URL
+        switch await store.check(item.automationID, inFolder: entry.slug) {
+        case .ready(let ready, let readyFolder, _):
+            automation = ready
+            folder = readyFolder
+        case .waitsForAllow:
+            throw Self.sessionRefusal("\(entry.displayName) changed and waits for Allow.")
+        case .refused(let reason):
+            throw Self.sessionRefusal(reason)
+        }
+        // A server's host launches Claude Code alone (`agent.run`).
+        guard automation.agent == .claude else {
+            throw Self.sessionRefusal("\(automation.agent.name) can't go on in a terminal on this machine.")
+        }
+        let servers: [AgentMCPServer]
+        do throws(AutomationConnectionRefusal) {
+            servers = try await parts.connections.servers(of: automation, run: item.runID ?? id)
+        } catch {
+            throw Self.sessionRefusal(error.description)
+        }
+        let written: ClaudeSessionFiles
+        do throws(AgentHeadlessRefusal) {
+            written = try ClaudeSessionFiles(
+                servers: servers,
+                automation: folder,
+                model: automation.model,
+                into: Self.automationSessionFiles(in: parts, agent: agent)
+            )
+        } catch {
+            throw Self.sessionRefusal(error.description)
+        }
+        return AutomationSessionLaunch(
+            folder: written.folder,
+            project: automation.projectPath,
+            tools: await parts.connections.tools(of: automation),
+            files: written.files,
+            model: automation.model
+        )
+    }
+
+    /// How long the files of a session of an Inbox item stay after a crash or a restart of the daemon left them: no
+    /// session started from them needs them after its start, and they can be secret.
+    static let automationSessionFilesLifetime: TimeInterval = 24 * 3600
+
+    /// Removes the files of sessions of Inbox items older than ``automationSessionFilesLifetime``: a daemon that
+    /// restarted no longer knows the panes whose `agent.forget` would remove them.
+    nonisolated func removeLeftAutomationSessionFiles(now: Date = Date()) {
+        guard let parts = automationParts else { return }
+        let root = parts.folder.appending(path: "automation-sessions", directoryHint: .isDirectory)
+        let manager = FileManager.default
+        for name in (try? manager.contentsOfDirectory(atPath: root.path(percentEncoded: false))) ?? [] {
+            let folder = root.appending(path: name, directoryHint: .isDirectory)
+            let date = try? manager.attributesOfItem(atPath: folder.path(percentEncoded: false))[.modificationDate]
+            guard let date = date as? Date, now.timeIntervalSince(date) > Self.automationSessionFilesLifetime else {
+                continue
+            }
+            try? manager.removeItem(at: folder)
+        }
+    }
+
+    /// Removes the files of the session of an Inbox item the pane of `agentID` had, once the client forgot it.
+    nonisolated func removeAutomationSessionFiles(ofAgent agentID: String) {
+        guard let parts = automationParts, let agent = UUID(uuidString: agentID) else { return }
+        try? FileManager.default.removeItem(at: Self.automationSessionFiles(in: parts, agent: agent))
+    }
+
+    /// The item `id` whose session `start` resumes, when nothing else holds that session: a run, or an answer on
+    /// its way to the agent.
+    private static func freeSession(
+        of id: UUID,
+        start: AgentSessionStart,
+        parts: AutomationRunnerParts
+    ) throws(HostError) -> InboxItem {
+        let places = parts.places
+        guard let item = InboxFolder(places: places).item(id) else { throw .notFound }
+        let runs = AutomationRunStore(places: places, log: parts.log)
+        let session = item.sessionID ?? item.runID.flatMap { runs.find($0)?.sessionID }
+        guard case .resume(let asked) = start, let session, asked == session else {
+            throw sessionRefusal("This run left no session to go on with.")
+        }
+        if runs.holdsSession(run: item.runID, session: session), parts.schedulerIsAlive() {
+            let name = item.automationName
+            throw sessionRefusal("\(name) is still running, so its agent can't go on in a terminal yet.")
+        }
+        let answers = AutomationRequestFolder(places: places, log: parts.log).pending()
+        if answers.contains(where: { if case .answer(id, _) = $0.action { true } else { false } }) {
+            throw sessionRefusal("Your answer is on its way to the agent, so it can't go on in a terminal.")
+        }
+        return item
+    }
+
+    private static func sessionRefusal(_ reason: String) -> HostError {
+        .automation(.refused(reason: reason))
+    }
+}

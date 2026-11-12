@@ -166,15 +166,13 @@ struct MachineSheetsTests {
         #expect(closed)
     }
 
-    @Test func anAutomationsMoveWaitsForItsRunAndClonesItsProjectFirst() {
+    @Test func anAutomationsMoveClonesItsProjectFirst() {
         var facts = AutomationMoveFacts(automation: "Nightly audit", from: "This Mac", to: "dev-1")
         facts.runs = 14
-        facts.runningSince = "14:20"
         let recorder = Recorder()
         let model = MoveAutomationModel(facts: facts, mover: recorder)
-        #expect(model.sheet.primary?.title == "Move when the run ends")
-        #expect(model.sheet.lines.map(\.title) == ["Wait for the run to end", "Nightly audit"])
-        facts.runningSince = nil
+        #expect(model.sheet.primary?.title == "Move to dev-1")
+        #expect(model.sheet.lines.map(\.title) == ["Nightly audit"])
         facts.cloneProject = "drakkar"
         let clone = MoveAutomationModel(facts: facts, mover: recorder)
         #expect(clone.sheet.primary?.title == "Add drakkar and move")
@@ -392,6 +390,15 @@ struct MachineSheetsTests {
         #expect(machines.sheet?.facts.to == "dev-1")
         machines.sheet?.press(.cancel)
         #expect(machines.sheet == nil)
+        // A run under way is known before the move: the box under the field says it, and no sheet opens.
+        machines.refusal = { slug, name in .runsNow(slug, name: name) }
+        machines.pick("dev-1", for: "morning", named: "Morning logs")
+        #expect(machines.sheet == nil)
+        #expect(machines.problem(of: "morning")?.reason == "Morning logs runs now.")
+        #expect(machines.problem(of: "morning")?.whatToDo == "Move it when the run ends.")
+        #expect(machines.problem(of: "chats") == nil)
+        machines.leave("morning")
+        #expect(machines.problem == nil)
         machines.noSandbox = ["dev-1"]
         machines.places["morning"] = "dev-1"
         #expect(machines.sandboxProblem(of: "morning") == "Commands can't run on dev-1 without a sandbox.")

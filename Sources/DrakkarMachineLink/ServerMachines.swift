@@ -81,9 +81,9 @@ package final class ServerMachines {
     var remotes: [String: RemoteHostClient] = [:]
     var sessions: [String: any ServerSession] = [:]
     private var watches: [String: Task<Void, Never>] = [:]
-    /// The subscriptions to each server's notices, by its name: a trouble the host posts or drops while connected
-    /// shows at once.
-    private var noticeWatches: [String: Task<Void, Never>] = [:]
+    /// The troubles of each server's standing notices, by its name and the notice: the window's feed of the server's
+    /// notices tells of each one posted or dismissed while connected (``noticesChanged(of:posted:dismissed:)``).
+    private var troubleNotices: [String: [UUID: MachineTrouble]] = [:]
     var statuses: [String: RemoteHostClient.Status] = [:]
     private var concerns: [String: MachineConcerns] = [:]
     private var facts: [String: MachineDetail] = [:]
@@ -261,31 +261,30 @@ package final class ServerMachines {
                 await self?.changed(name, to: status, remote: remote)
             }
         }
-        followNotices(name, remote)
     }
 
-    /// Follows the host's `notices` while the server is kept: each change reads its troubles again.
-    ///
-    /// The client subscribes again after each reconnect, and after a failure or a lag, by itself; only a host without
-    /// events tells its troubles on each connect alone.
-    private func followNotices(_ name: String, _ remote: RemoteHostClient) {
-        noticeWatches[name]?.cancel()
-        let deliveries = remote.client.follow([.notices], afterLag: .fromSnapshots)
-        noticeWatches[name] = Task { [weak self] in
-            for await _ in deliveries {
-                await self?.noticesChanged(name, remote: remote)
-            }
+    /// The servers whose automations' commands can't run in a sandbox, by name, as their hosts told.
+    package var noSandbox: Set<String> {
+        Set(concerns.filter { $0.value.sandbox.flatMap(SandboxWords.reason) != nil }.keys)
+    }
+
+    /// Takes what the window's feed of the server with the host id `host` brought: its troubles follow the `machine`
+    /// notices posted and dismissed, so one the host posts or drops while connected shows at once.
+    package func noticesChanged(of host: HostID, posted: [HostNotice], dismissed: [HostNotice]) {
+        guard let name = store.servers.first(where: { $0.hostId == host.rawValue })?.name else { return }
+        var known = troubleNotices[name] ?? [:]
+        for notice in dismissed { known[notice.id] = nil }
+        for notice in posted where notice.kind == .machine {
+            if let trouble = notice.trouble { known[notice.id] = trouble }
         }
+        keepTroubles(known, of: name)
     }
 
-    /// Reads the troubles of the server's notices again after they changed while it was connected.
-    private func noticesChanged(_ name: String, remote: RemoteHostClient) async {
-        guard remotes[name] === remote, statuses[name].map(Self.isOnline) ?? false else { return }
-        let standing = try? await HostNoticeList(client: remote.client).standing(after: nil)
-        // Re-check after await: the server may have been removed or gone meanwhile.
-        guard let standing, remotes[name] === remote, store.server(named: name) != nil else { return }
+    /// Notes the troubles of the server named `name` from its standing notices, by notice.
+    private func keepTroubles(_ notices: [UUID: MachineTrouble], of name: String) {
+        troubleNotices[name] = notices
         var concern = concerns[name] ?? MachineConcerns()
-        concern.troubles = MachineConcerns.troubles(of: standing.notices)
+        concern.troubles = Set(notices.values)
         guard concern != concerns[name] else { return }
         concerns[name] = concern
         refresh()
@@ -336,7 +335,7 @@ package final class ServerMachines {
         if setup?.name == name { closeSetup(startingLink: false) }
         signingIn[name]?.cancel()
         watches.removeValue(forKey: name)?.cancel()
-        noticeWatches.removeValue(forKey: name)?.cancel()
+        troubleNotices[name] = nil
         awaySince[name] = nil
         remotes[name] = nil
         sessions[name] = nil
@@ -401,13 +400,18 @@ package final class ServerMachines {
         detail.hostVersion = result.build
         facts[name] = detail
         let claude = try? await HostClaudeSetup(client: remote.client).authStatus()
+        let check = try? await remote.client.call(.hostCheck, Empty())
+        // The notices last: what the feed tells after this read comes after it, with no wait between.
         let standing = try? await HostNoticeList(client: remote.client).standing(after: nil)
         // Re-check after await: the server may have been removed or gone again.
         guard remotes[name] === remote, store.server(named: name) != nil else { return }
-        concerns[name] = MachineConcerns(
-            troubles: MachineConcerns.troubles(of: standing?.notices ?? []),
-            claude: claude
-        )
+        concerns[name] = MachineConcerns(claude: claude, sandbox: check?.sandbox)
+        // Every notice standing: the feed tells only of what comes after the place this Mac read up to.
+        var known: [UUID: MachineTrouble] = [:]
+        for notice in standing?.notices ?? [] where notice.kind == .machine {
+            if let trouble = notice.trouble { known[notice.id] = trouble }
+        }
+        keepTroubles(known, of: name)
         lookAtGit(name)
         lookAtClaudeVersion(name)
     }
@@ -486,6 +490,15 @@ package final class ServerMachines {
                 detail.signIn = SignInFacts(method: method, account: concerns[server.name]?.claude?.email)
             }
             fillGit(of: server, into: &detail)
+            detail.sandbox = concerns[server.name]?.sandbox.flatMap { sandbox in
+                SandboxWords.reason(sandbox).map { reason in
+                    SandboxFacts(
+                        reason: reason,
+                        note: SandboxWords.note(sandbox, on: server.name),
+                        isFixable: SandboxWords.isFixable(sandbox)
+                    )
+                }
+            }
             detail.projects = projects[server.name] ?? []
             detail.setupStep = server.setupFinished ? nil : server.setupStep.flatMap(SetupStep.init(key:))
             details[server.name] = detail

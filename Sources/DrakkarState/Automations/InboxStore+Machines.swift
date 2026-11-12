@@ -28,6 +28,11 @@ extension InboxStore {
         itemMachines[id]
     }
 
+    /// The client of the host of the server `host` while it answers.
+    func client(ofServer host: HostID) -> HostClient? {
+        serverInboxes[host]?.client
+    }
+
     /// The Inbox of the machine of item `id`: this Mac's for its own items and for an item it does not know.
     func inbox(of id: UUID) -> HostInbox? {
         guard let host = itemMachines[id] else { return hostInbox }
@@ -171,13 +176,6 @@ extension InboxStore {
             return .blocked(InboxResumeBlock(reason: "Your answer did not reach the agent: \(error)"))
         }
         return .sent
-    }
-
-    /// Why Drakkar can't go on from a server's item here, as it can from this Mac's: Continue in terminal, Run again
-    /// and the agents of a report's points run where the automation does; `nil` for this Mac's item.
-    func serverBlock(of id: UUID) -> InboxResumeBlock? {
-        guard itemMachines[id] != nil else { return nil }
-        return InboxResumeBlock(reason: "This item is from a server: going on from it comes with automations there.")
     }
 
     /// Stops following the servers' Inboxes.

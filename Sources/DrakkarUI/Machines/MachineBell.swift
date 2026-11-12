@@ -85,6 +85,8 @@ package final class MachineBell {
         let rows: [Row] = machines.servers.compactMap { server in
             switch server.health {
             case .failed(let failure): Self.row(server.name, failure)
+            // A machine without a sandbox tells it on its panel and over its automations, not in the bell.
+            case .attention(.noSandbox): nil
             case .attention(let attention): Self.row(server.name, attention)
             case .online, .connecting, .offline, .updating: nil
             }
@@ -134,7 +136,7 @@ package final class MachineBell {
                 link: "Sign in again…",
                 request: .signIn(name)
             )
-        case .lowDisk, .setupUnfinished:
+        case .lowDisk, .setupUnfinished, .noSandbox:
             Row(
                 machine: name,
                 kind: .attention,

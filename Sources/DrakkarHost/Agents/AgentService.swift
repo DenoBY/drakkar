@@ -66,8 +66,9 @@ struct AgentService: CallService {
             guard params.session.sessionIDs.allSatisfy({ UUID(uuidString: $0) != nil }) else {
                 throw RPCErrorObject(code: RPCErrorObject.invalidParams, message: "a session id is no UUID")
             }
-            // A clean start allows Drakkar's tools without asking: only for a pane outside every project.
-            if case .clean = params.profile, params.placement.workspace != nil {
+            // A clean start allows Drakkar's tools without asking, and a session of an automation has its own: only
+            // for a pane outside every project.
+            if params.profile?.isOutsideProjects == true, params.placement.workspace != nil {
                 throw RPCErrorObject(
                     code: RPCErrorObject.invalidParams,
                     message: "a clean start is placed in no workspace"

@@ -1,9 +1,24 @@
 import DrakkarModel
 import DrakkarProtocol
 
+#if canImport(FoundationEssentials)
+    import FoundationEssentials
+#else
+    import Foundation
+#endif
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#elseif canImport(Musl)
+    import Musl
+#endif
+
 /// The `connection.*` group: the copy of the Mac's connections a server keeps (``ConnectionStore``).
 struct ConnectionService: CallService {
     let store: ConnectionStore
+    /// The host's home folder, which a key's `~/` names, as `drakkar-host mcp-ssh` reads it.
+    var home: String = SSHKeyPath.home
 
     var group: String { "connection" }
 
@@ -25,7 +40,38 @@ struct ConnectionService: CallService {
             try await store.putSecret(key, value: value, stamp: stamp)
         case .secretDelete(let keys):
             try await store.deleteSecrets(keys)
+        case .checkKey(let path):
+            return .value(Self.checkKey(at: path, home: home))
         }
         return .value(Empty())
+    }
+
+    /// Looks at the file at `path`, `~/` being `home`, as `ssh` takes a key: a plain file its group and others don't
+    /// read; nothing of it is read.
+    static func checkKey(at path: String, home: String) -> SSHKeyCheck {
+        let full = SSHKeyPath.expanded(path, home: home)
+        var info = stat()
+        guard stat(full, &info) == 0 else { return .missing }
+        guard info.st_mode & S_IFMT == S_IFREG else { return .notAFile }
+        return info.st_mode & 0o077 == 0 ? .ok : .readableByOthers
+    }
+}
+
+/// The path of an SSH connection's key on a server, as the user wrote it there.
+package enum SSHKeyPath {
+    /// The home folder a key's `~/` names: `HOME`, as `ssh` itself reads it.
+    package static var home: String {
+        ProcessInfo.processInfo.environment["HOME"]
+            ?? FileManager.default.homeDirectoryForCurrentUser.path(
+                percentEncoded: false
+            )
+    }
+
+    /// `path` with a leading `~/` as `home`.
+    package static func expanded(_ path: String, home: String) -> String {
+        guard path == "~" || path.hasPrefix("~/") else { return path }
+        let rest = path.dropFirst(path == "~" ? 1 : 2)
+        let base = home.hasSuffix("/") ? String(home.dropLast()) : home
+        return rest.isEmpty ? base : "\(base)/\(rest)"
     }
 }

@@ -203,7 +203,9 @@ private struct MachinePane: View {
                     if let banner = machine.banner(detail) { bannerView(banner) }
                     VStack(spacing: 0) {
                         ForEach(machine.rows(detail)) { row in factRow(row) }
-                        if let sync = detail.sync, reachable { syncRow(sync) }
+                        // A setup not finished has the row too: turned on there, the connections go once the host
+                        // is up.
+                        if let sync = detail.sync, reachable || detail.setupStep != nil { syncRow(sync) }
                     }
                     if detail.noSystemd {
                         warning(

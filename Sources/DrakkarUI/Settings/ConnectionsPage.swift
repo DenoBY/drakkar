@@ -43,6 +43,12 @@ package enum ConnectionsPage {
     package static let secretInFolderHint =
         "The agent never sees this secret. A script you pick in an automation, like Run after, gets it as env under "
         + "the name above."
+    /// Under the servers' key rows of an SSH connection.
+    static func serverKeysHint(_ connection: String) -> String {
+        "Each server reaches \(connection) with a key that lives on it. This Mac's key never leaves this Mac, and a "
+            + "server's path goes only to that server."
+    }
+
     static let sshHint =
         "Drakkar runs the command with its key, so the agent never sees the key. What the agent may do is limited by "
         + "that server user, for example no sudo and access to logs only."

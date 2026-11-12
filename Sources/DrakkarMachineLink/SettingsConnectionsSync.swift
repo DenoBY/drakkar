@@ -34,7 +34,28 @@ package final class SettingsConnectionsSync {
 
     /// Tells Settings now, and again whenever a server, its consent or a sync changes.
     package func start() {
+        settings?.checkMachineKey = { [weak self] machine, path in await self?.checkKey(at: path, on: machine) }
         loop = ObservationLoop { [weak self] in self?.tell() }
+    }
+
+    /// Why the file at `path` on the server `machine` can't be an SSH connection's key there, `nil` when it can; its
+    /// host looks at it and reads nothing of it.
+    private func checkKey(at path: String, on machine: String) async -> String? {
+        guard let client = machines?.store.link(of: machine)?.client else { return Self.noAnswer(machine) }
+        do throws(HostError) {
+            switch try await HostConnections(client: client).checkKey(path) {
+            case .ok: return nil
+            case .missing: return "There's no file at \(path) on \(machine)."
+            case .notAFile: return "\(path) on \(machine) is not a file."
+            case .readableByOthers: return "Others can read \(path) on \(machine); ssh won't use it. chmod 600 it."
+            }
+        } catch {
+            return Self.noAnswer(machine)
+        }
+    }
+
+    private static func noAnswer(_ machine: String) -> String {
+        "\(machine) does not answer; try again once it does."
     }
 
     private func tell() {
@@ -81,9 +102,9 @@ package final class SettingsConnectionsSync {
         }
         let targets = servers.filter(\.syncConnections).map { server in
             if case .offline(let since)? = health[server.name] {
-                return ConnectionsSyncFacts.Target(server.name, offlineSince: since)
+                return ConnectionsSyncFacts.Target(server.name, offlineSince: since, hostId: server.hostId)
             }
-            return ConnectionsSyncFacts.Target(server.name)
+            return ConnectionsSyncFacts.Target(server.name, hostId: server.hostId)
         }
         let failures = servers.compactMap { server in
             if case .failed(let failure, let at)? = outcomes[server.name] {

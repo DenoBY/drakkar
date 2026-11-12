@@ -9,10 +9,13 @@ package struct ConnectionsSyncFacts: Hashable, Sendable {
         package var machine: String
         /// Offline since a time as the user reads it: it gets the changes when it connects.
         package var offlineSince: String?
+        /// Its host id, which an SSH connection's key path there goes by; `nil` before its host first answered.
+        package var hostId: String?
 
-        package init(_ machine: String, offlineSince: String? = nil) {
+        package init(_ machine: String, offlineSince: String? = nil, hostId: String? = nil) {
             self.machine = machine
             self.offlineSince = offlineSince
+            self.hostId = hostId
         }
     }
 

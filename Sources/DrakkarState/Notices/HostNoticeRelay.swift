@@ -27,6 +27,8 @@ package final class HostNoticeRelay {
     weak var app: AppStore?
     /// Gets what each server posted while this Mac was not connected, as one summary.
     package var onAway: ((HostID, NoticeSummary) -> Void)?
+    /// Gets each server's notices as they come and go, for its troubles: the notices posted, then those dismissed.
+    package var onNotices: ((HostID, [HostNotice], [HostNotice]) -> Void)?
     /// How long an agent's notice waits for its pane to show the status it tells: past it, it shows anyway.
     var holdLimit = Duration.seconds(1)
     private(set) var feeds: [HostID: NoticeFeed] = [:]
@@ -37,6 +39,10 @@ package final class HostNoticeRelay {
     private var shownOrder: [UUID] = []
     /// Agents' notices waiting for their panes, by pane.
     private var held: [String: Held] = [:]
+    /// The notices of servers' agents with no pane on this Mac, by the tab their notice stands for: Go to opens it.
+    private var unplaced: [UUID: Unplaced] = [:]
+    /// The tabs of ``unplaced``, oldest first: the history keeps no more of them than ``shownLimit``.
+    private var unplacedOrder: [UUID] = []
     private var isStopped = false
     /// True once the servers' caches were read: a server's feed starts from the place its cache keeps.
     private var serversReady = false
@@ -132,16 +138,20 @@ package final class HostNoticeRelay {
         guard let app else { return }
         for notice in delivery.dismissed { withdraw(Key(host: host, id: notice.id)) }
         for notice in delivery.live { present(notice, of: host) }
+        if host != app.services.thisMacId { onNotices?(host, delivery.live + delivery.missed, delivery.dismissed) }
         // What this Mac's own host kept from before the app started is old news: its agents ended with it.
         guard host != app.services.thisMacId, !delivery.complete, !delivery.missed.isEmpty else { return }
         onAway?(host, NoticeSummary(of: delivery.missed))
     }
 
-    /// Shows an agent's notice as the window shows its own, once the pane shows the status it tells.
+    /// Shows an agent's notice as the window shows its own, once the pane shows the status it tells; a server's agent
+    /// with no pane here is shown by what the notice says.
     private func present(_ notice: HostNotice, of host: HostID) {
-        guard let kind = Self.kind(of: notice.kind), let agentID = notice.agentID,
-            let pane = app?.runningAgent(agentID)?.pane
-        else { return }
+        guard let kind = Self.kind(of: notice.kind), let agentID = notice.agentID else { return }
+        guard let pane = app?.runningAgent(agentID)?.pane else {
+            if host != app?.services.thisMacId { presentUnplaced(notice, kind, of: host) }
+            return
+        }
         let key = Key(host: host, id: notice.id)
         held.removeValue(forKey: agentID)?.until.cancel()
         guard Self.shows(kind, pane) else {
@@ -177,6 +187,80 @@ package final class HostNoticeRelay {
             feeds[key.host]?.dismiss([key.id])
             return
         }
+        remember(local, for: key)
+    }
+
+    // MARK: - Agents with no pane here
+
+    /// A server's agent with no pane on this Mac whose notice shows: what Go to opens.
+    struct Unplaced {
+        var host: HostID
+        var agentID: String
+        /// The root on this Mac of its project, `nil` when no known project has its folder there.
+        var project: URL?
+    }
+
+    /// Shows the notice of a server's agent with no pane here, by its own words: its project and folder, what it said.
+    private func presentUnplaced(_ notice: HostNotice, _ kind: AgentStateNotice.Kind, of host: HostID) {
+        guard let app, let agentID = notice.agentID else { return }
+        let key = Key(host: host, id: notice.id)
+        guard shown[key] == nil else { return }
+        let project = notice.folder.flatMap { app.projectRoot(containing: $0, on: host) }
+        let projectName = project.flatMap { app.knownProject(at: $0)?.name }
+        let folder = notice.folder.map { ($0 as NSString).lastPathComponent }
+        let tab = UUID()
+        unplaced[tab] = Unplaced(host: host, agentID: agentID, project: project)
+        unplacedOrder.append(tab)
+        while unplacedOrder.count > Self.shownLimit { unplaced[unplacedOrder.removeFirst()] = nil }
+        let place = [projectName, notice.title ?? folder].compactMap(\.self).joined(separator: " · ")
+        let local = app.noticeCenter.post(
+            .agent(
+                AgentStateNotice(
+                    kind: kind,
+                    place: place.isEmpty ? (notice.agent ?? .defaultAgent).name : place,
+                    body: AppStore.notificationBody(kind, detail: notice.body)
+                )
+            ),
+            category: kind.category,
+            from: NoticeSource(
+                project: project,
+                projectName: projectName,
+                tab: tab,
+                tabTitle: notice.title ?? folder,
+                agent: notice.agent
+            ),
+            in: project.flatMap(app.project(at:)).flatMap(app.noticeWindow(for:)) ?? app.appNoticeWindow
+        )
+        remember(local, for: key)
+    }
+
+    /// Go to on the notice of a server's agent with no pane here: opens its project, whose place on the server shows
+    /// the agent's tab once it lists it.
+    ///
+    /// - Returns: False when `tab` stands for no such agent.
+    func goToUnplaced(_ tab: UUID) -> Bool {
+        guard let agent = unplaced[tab] else { return false }
+        guard let app, let root = agent.project else { return true }
+        Task { [weak app] in
+            guard let app else { return }
+            _ = await app.open(root, focus: true)
+            let clock = ContinuousClock()
+            let deadline = clock.now + Self.placeWait
+            while clock.now < deadline {
+                if let place = app.runningAgent(agent.agentID)?.place {
+                    app.showTab(id: place.tab.id.uuidString)
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+        }
+        return true
+    }
+
+    /// How long Go to waits for the agent's tab to show in its place on the server.
+    static let placeWait = Duration.seconds(15)
+
+    private func remember(_ local: UUID, for key: Key) {
         if let earlier = shownBack.removeValue(forKey: local) { shown[earlier] = nil }
         shown[key] = local
         shownBack[local] = key
