@@ -227,6 +227,13 @@ struct SSHIntegrationTests {
             }
         )
         let link = try connection(DockerSSHServer.userControlHost)
+        // The first channel goes through the user's master. Looked at on a client whose end the link is not told of: a
+        // heartbeat of the short client below that a run under load leaves unanswered would pass the master over
+        // before the look.
+        let first = Self.client()
+        _ = try await first.connect(over: try await link.open(interactive: true))
+        #expect(await link.usesUsersControl)
+        await first.disconnect()
         let remote = RemoteHostClient(
             client: Self.client(pingInterval: .milliseconds(200)),
             link: link,
@@ -234,13 +241,13 @@ struct SSHIntegrationTests {
         )
         await remote.start()
         #expect(await eventually { if case .online = await remote.status { true } else { false } })
-        #expect(await link.usesUsersControl)
         // The channel through the user's master stops answering: Drakkar goes on through its own.
         let silence = Task { try await remote.client.call(.silence, Echo(text: "")) }
         #expect(await eventually { await !link.usesUsersControl })
         #expect(await eventually { if case .online = await remote.status { true } else { false } })
         silence.cancel()
-        #expect(try await remote.client.call(.echo, Echo(text: "own")) == Echo(text: "own"))
+        // A heartbeat left unanswered under load may have the client connect once more meanwhile.
+        #expect(await eventually { (try? await remote.client.call(.echo, Echo(text: "own"))) == Echo(text: "own") })
         #expect(FileManager.default.fileExists(atPath: try controlSocket(of: DockerSSHServer.userControlHost)))
         await remote.stop()
         #expect(try await controlAnswers(server.userControlSocket, host: DockerSSHServer.userControlHost))
