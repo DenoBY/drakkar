@@ -77,6 +77,9 @@ package final class ServerMachines {
     var remotes: [String: RemoteHostClient] = [:]
     var sessions: [String: any ServerSession] = [:]
     private var watches: [String: Task<Void, Never>] = [:]
+    /// The subscriptions to each server's notices, by its name: a trouble the host posts or drops while connected
+    /// shows at once.
+    private var noticeWatches: [String: Task<Void, Never>] = [:]
     private var statuses: [String: RemoteHostClient.Status] = [:]
     private var concerns: [String: MachineConcerns] = [:]
     private var facts: [String: MachineDetail] = [:]
@@ -216,12 +219,50 @@ package final class ServerMachines {
                 await self?.changed(name, to: status, remote: remote)
             }
         }
+        followNotices(name, remote)
+    }
+
+    /// Follows the host's `notices` while the server is kept: each change reads its troubles again.
+    ///
+    /// The client subscribes again after each reconnect by itself; a subscription that fell behind starts over.
+    private func followNotices(_ name: String, _ remote: RemoteHostClient) {
+        noticeWatches[name]?.cancel()
+        let client = remote.client
+        noticeWatches[name] = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    for try await _ in await client.events([.notices]) {
+                        await self?.noticesChanged(name, remote: remote)
+                    }
+                    return
+                } catch is SubscriptionLagged {
+                    continue
+                } catch {
+                    // A host that refuses the topic tells its troubles on each connect only.
+                    return
+                }
+            }
+        }
+    }
+
+    /// Reads the troubles of the server's notices again after they changed while it was connected.
+    private func noticesChanged(_ name: String, remote: RemoteHostClient) async {
+        guard remotes[name] === remote, statuses[name].map(Self.isOnline) ?? false else { return }
+        let standing = try? await HostNoticeList(client: remote.client).standing(after: nil)
+        // Re-check after await: the server may have been removed or gone meanwhile.
+        guard let standing, remotes[name] === remote, store.server(named: name) != nil else { return }
+        var concern = concerns[name] ?? MachineConcerns()
+        concern.troubles = MachineConcerns.troubles(of: standing.notices)
+        guard concern != concerns[name] else { return }
+        concerns[name] = concern
+        refresh()
     }
 
     /// Forgets the server named `name`: its link stops, nothing on the server is touched.
     func forget(_ name: String) async {
         if setup?.name == name { closeSetup(startingLink: false) }
         watches.removeValue(forKey: name)?.cancel()
+        noticeWatches.removeValue(forKey: name)?.cancel()
         remotes[name] = nil
         sessions[name] = nil
         statuses[name] = nil

@@ -12,6 +12,8 @@ actor ScriptedHost {
     private var answers: [String: [JSONValue]] = [:]
     private(set) var calls: [(method: String, params: JSONValue?)] = []
     let runId = UUID()
+    /// The connections accepted, which ``push(_:)`` tells.
+    private var connections: [FrameConnection] = []
 
     func answer<Result: Encodable>(_ method: String, with results: Result...) throws {
         answers[method] = try results.map { try JSONValue(encoding: $0) }
@@ -25,11 +27,20 @@ actor ScriptedHost {
     func accept(_ transport: any HostTransport) async {
         let connection = FrameConnection(transport: transport, role: .host, configuration: .inMemory)
         await connection.start()
+        connections.append(connection)
         Task {
             for await message in connection.rpcMessages {
                 self.answer(message, on: connection)
             }
         }
+    }
+
+    /// Tells `event` to every connection, as a host tells its subscribers.
+    func push(_ event: HostEvent) throws {
+        let message = try RPCCoding.encode(
+            RPCNotification(method: RPCNotificationMethod<HostEvent>.event.name, params: event)
+        )
+        for connection in connections { try connection.sendRPC(message) }
     }
 
     private struct Request: Decodable {
