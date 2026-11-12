@@ -57,7 +57,19 @@ extension ProjectStore {
     ///   - model: The workspace's row; one without a record of its projects sets up nothing.
     ///   - request: What the workspace was made for: its agent and whether it is a trial.
     func setUpNewGroup(_ model: WorkspaceModel, request: NewWorkspaceRequest) async {
-        guard let group = workspaceGroup(of: model) else { return }
+        guard var group = workspaceGroup(of: model) else { return }
+        if !request.setupTrial {
+            // Asked of the settings files as they are now, not as last read: a `workspace.json` saved a moment ago
+            // changes the commands before its machine told the change. Meanwhile the row reads as setting up, so its
+            // creator does not take it, without an agent yet, for one whose agent stopped.
+            let key = PathKey.normalized(model.path)
+            runningSetups[key] = ""
+            for project in groupSetupProjects(of: group) { await project.store.reloadWorkspaceSettings() }
+            if runningSetups[key] == "" { runningSetups[key] = nil }
+            // Re-check after await: the workspace may have gone, or its record changed, meanwhile.
+            guard workspaces.contains(where: { $0 === model }), let fresh = workspaceGroup(of: model) else { return }
+            group = fresh
+        }
         let projects = groupSetupProjects(of: group)
         let asked = request.setupTrial ? [] : projects.compactMap { question(for: $0.project, of: $0.store) }
         guard asked.isEmpty else {

@@ -421,6 +421,22 @@ struct GroupWorkspaceTests {
         #expect(!disk.app.preferences(for: disk.repo("ivroshe/api")).approvedCommands.contains(shown))
     }
 
+    @Test("The folder's question asks of each project's settings files as they are now, not as last read")
+    func questionReadsTheFilesNow() async throws {
+        let (disk, root) = try await plainRoot()
+        let settings = disk.repo("ivroshe/api").appending(path: ".drakkar/workspace", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: settings, withIntermediateDirectories: true)
+        try Data(#"{"setup":"touch from-file"}"#.utf8).write(to: settings.appending(path: "workspace.json"))
+        var asked = request(disk, ["api"], in: "ivroshe")
+        asked.agent = .claude
+
+        await root.newWorkspace(asked)
+
+        let question = try #require(root.groupSetupApproval)
+        #expect(question.projects.map(\.name) == ["api"])
+        #expect(question.projects.first?.commands.setup == "touch from-file")
+    }
+
     @Test("A server's waiting projects join one question of the folder; the answer is kept and runs nothing here")
     func hostAskedQuestion() async throws {
         let (disk, root) = try await plainRoot()
