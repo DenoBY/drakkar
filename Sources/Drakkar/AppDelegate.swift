@@ -825,8 +825,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             home: home,
             languageServers: languageServers,
             automations: automations,
-            // The Mac shows its notices as they come: a journal kept on disk would be read by no one.
-            keepsNotices: false,
+            // The window lists what it has not seen of the journal yet at each launch, as of a server's.
+            keepsNotices: true,
             // The app sends its flows each launch, and takes its agents' changes of them at once.
             keepsFlows: false,
             // In the app's data folder, the projects' folders named by the app's FlowSlug, as its windows name them.

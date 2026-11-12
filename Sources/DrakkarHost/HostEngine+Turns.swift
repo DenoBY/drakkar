@@ -66,8 +66,11 @@ extension HostEngine {
     }
 
     /// Applies an agent's event to its pane's turn and starts the waits it calls for.
-    func followTurn(of event: AgentEvent) {
-        guard let agentID = event.paneID else { return }
+    ///
+    /// - Returns: The status the agent showed before the event, `nil` when the event changed no turn.
+    @discardableResult
+    func followTurn(of event: AgentEvent) -> AgentStatus? {
+        guard let agentID = event.paneID else { return nil }
         if event.subagentID == nil, let entry = turns[agentID], entry.turn.owns(event) {
             followAnswer(event, of: agentID, hold: entry.turn.hold)
         }
@@ -76,7 +79,7 @@ extension HostEngine {
         let wasBusy = turns[agentID]?.turn.displayStatus.isBusy == true
         // What the hook tells, such as when the usage limit it ran into starts over, is as of when it came: read later,
         // under load, a limit that started over meanwhile would have no time left to end on.
-        guard var change = turns.read(event, now: event.receivedAt ?? turnTimings.now()) else { return }
+        guard var change = turns.read(event, now: event.receivedAt ?? turnTimings.now()) else { return nil }
         // Done just now: in error or at the usage limit instead when its workspaces brought one in this turn.
         var outcome = TurnOutcome.goesOn
         if wasBusy, let ended = turns.endTurn(of: agentID, now: turnTimings.now()) {
@@ -87,6 +90,7 @@ extension HostEngine {
         if Self.changesCount(from: change.before, to: change.after) { scheduleCount() }
         if Self.goesIdle(from: change.before, to: change.after) { scheduleMergedChildren(after: agentID) }
         follow(change.after.deferredDeleteStep(after: event, outcome: outcome), ofDeferredDeleteOf: agentID)
+        return change.before.displayStatus
     }
 
     /// True when a change of a turn from `before` to `after` changes what a count of the workspaces that hold their
@@ -112,6 +116,14 @@ extension HostEngine {
         case .wakeLapsed, .tasksExpired: true
         case .serversFound: wasWaiting
         default: false
+        }
+    }
+
+    /// True when a change `fact` makes of a turn may tell the user, as the window's status change of it did.
+    static func tells(_ fact: AgentTurnFact) -> Bool {
+        switch fact {
+        case .children, .idleSettled: false
+        default: true
         }
     }
 
@@ -168,6 +180,10 @@ extension HostEngine {
         case .retired: dropDeferredDelete(of: agentID, tells: false)
         default: break
         }
+        // What the engine found, such as a wake that never came, ends a turn as an event would; what a client told it
+        // saw itself, as its launch. The release by the workspaces the agent created is no news: each of them told of
+        // its own end; nor is an idle that settled without an end of turn.
+        if origin == nil, Self.tells(fact) { notifyTurn(of: agentID, from: change.before.displayStatus, event: nil) }
         return true
     }
 

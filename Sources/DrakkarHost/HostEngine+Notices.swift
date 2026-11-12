@@ -9,30 +9,45 @@ import DrakkarProtocol
 
 // The host's notices for clients that were away.
 extension HostEngine {
-    /// Posts and dismisses the notices of an agent's event, after its turn took it.
+    /// Posts and dismisses the notices of an agent's event, after its turn took it and the subscribers of `agents`
+    /// heard it: a client's pane shows the status its notice tells.
     ///
-    /// An end of turn while workspaces the agent created hold it is no news: each of them tells of its own end, and
-    /// their release posts nothing either; nor is the end of a turn their reports woke, nor the usage limit they
-    /// brought it. The answer to the user's prompt while they held it is; so is an end of turn a workspace that failed
-    /// in it made an error, as a failure, as the window tells it.
-    func notify(of event: AgentEvent) {
-        var outcome = AgentNotices.outcome(of: event, at: Date())
-        // Its turn is over unless it waits for its own background work.
-        if let agentID = event.paneID, event.subagentID == nil, event.endsTurn, let turn = turns[agentID]?.turn,
-            turn.ownStatus == .done || turn.ownStatus == .error || turn.ownStatus.isLimit
-        {
-            let answersUser = workWaits.answeringUser.remove(agentID) != nil
-            let answersReports = workWaits.wokenByReports.remove(agentID) != nil
-            if case .turnEnded = event.kind, let done = outcome.posted.firstIndex(where: { $0.kind == .done }) {
-                if turn.ownStatus == .error {
-                    outcome.posted[done].kind = .failed
-                    outcome.posted[done].body = nil
-                } else if !answersUser, turn.displayStatus.isWaiting || answersReports || turn.ownStatus.isLimit {
-                    outcome.posted.remove(at: done)
-                    outcome.dismissed.append(HostNotice.subject(ofAgent: agentID))
-                }
-            }
+    /// - Parameters:
+    ///   - event: The event.
+    ///   - before: The status the agent showed before it, `nil` when it changed no turn.
+    func notify(of event: AgentEvent, from before: AgentStatus?) {
+        // A subagent's question changes its agent's status too, as the window shows it.
+        if let agentID = event.paneID, let before {
+            notifyTurn(of: agentID, from: before, event: event)
         }
+        apply(AgentNotices.machineOutcome(of: event, at: Date()))
+    }
+
+    /// Posts and dismisses the notice of the agent in the pane `agentID` after its turn changed, as the window tells
+    /// its pane's: an end of turn while workspaces the agent created hold it is no news, each of them tells of its own
+    /// end, and their release posts nothing either; nor is the end of a turn their reports woke, nor the usage limit
+    /// they brought it. The answer to the user's prompt while they held it is; so is an end of turn a workspace that
+    /// failed in it made an error, as a failure.
+    ///
+    /// - Parameters:
+    ///   - agentID: The pane.
+    ///   - before: The status the agent showed before the change.
+    ///   - event: The event that changed it, `nil` for a fact the engine found.
+    func notifyTurn(of agentID: String, from before: AgentStatus, event: AgentEvent?) {
+        var marks = AgentNotices.Marks(
+            answersUser: workWaits.answeringUser.contains(agentID),
+            wokenByReports: workWaits.wokenByReports.contains(agentID)
+        )
+        let told = turns.update(agentID) { entry in
+            (AgentNotices.told(from: before, to: &entry.turn, marks: &marks), entry.kind, entry.turn)
+        }
+        if !marks.answersUser { workWaits.answeringUser.remove(agentID) }
+        if !marks.wokenByReports { workWaits.wokenByReports.remove(agentID) }
+        guard let (told, kind, turn) = told else { return }
+        apply(AgentNotices.outcome(of: told, agentID: agentID, kind: kind, turn: turn, event: event, at: Date()))
+    }
+
+    private func apply(_ outcome: AgentNotices.Outcome) {
         for subject in outcome.dismissed {
             if let change = notices.dismiss(subject: subject) { publish(change) }
         }

@@ -144,8 +144,8 @@ package actor HostEngine {
     ///     `automations`, `runs`, `inbox` and `automationRequests` follow; `nil` for a host without them, as in a test
     ///     of something else.
     ///   - daemon: The daemon the engine runs in, `nil` inside the app.
-    ///   - keepsNotices: Whether the journal of notices goes to the data folder: not for this Mac's host, whose
-    ///     notices no client reads after a restart yet.
+    ///   - keepsNotices: Whether the journal of notices goes to the data folder: not for a host whose storage is in
+    ///     memory, such as the background program's, whose notices no client reads.
     ///   - keepsFlows: Whether the copy of the Mac's flows and the agents' proposals go to the data folder: not for
     ///     this Mac's host, whose flows the app sends each launch and whose proposals it takes at once.
     ///   - flowCommands: Runs the commands of the flows' checks in place of the platform's programs, such as a test's
@@ -446,7 +446,7 @@ package actor HostEngine {
     /// Queues what a client played straight into its own store in place of an agent's hooks, as a test or a
     /// scenario's stand-in for an agent does, after every hook queued before it: the pane's turn and the machine's work
     /// take an event and the engine keeps a status line's usage, as for a hook it read, and tells neither: the client
-    /// has them already.
+    /// has them already. The notice an event brings is told, as for a hook.
     package nonisolated func queuePlayed(_ notice: AgentNotice) {
         _ = hookOrder.enqueue { await self.takePlayed(notice) }
     }
@@ -461,7 +461,8 @@ package actor HostEngine {
         switch notice {
         case .event(let event):
             followWork(of: event)
-            followTurn(of: event)
+            // The client has the event, not its notice.
+            notify(of: event, from: followTurn(of: event))
         case .usage(let agentID, let usage): turns.noteUsage(usage, of: agentID)
         case .turn: break
         }
@@ -988,24 +989,27 @@ package actor HostEngine {
         let reading = agents.read(input, agentID: request.agentID, at: receivedAt)
         if let log = reading.log { platform.log.info(log.message, detail: log.detail) }
         for notice in reading.notices {
+            var before: AgentStatus?
             switch notice {
             case .event(let event):
                 followWork(of: event)
-                followTurn(of: event)
-                notify(of: event)
+                before = followTurn(of: event)
             case .usage(let agentID, let usage):
                 turns.noteUsage(usage, of: agentID)
             case .turn:
                 break
             }
-            guard let payload = try? JSONValue(encoding: notice) else { continue }
-            let key: String
-            switch notice {
-            case .event(let event): key = event.paneID ?? event.sessionID
-            case .usage(let agentID, let usage): key = agentID ?? usage.sessionID ?? ""
-            case .turn(let agentID, _, _): key = agentID
+            if let payload = try? JSONValue(encoding: notice) {
+                let key: String
+                switch notice {
+                case .event(let event): key = event.paneID ?? event.sessionID
+                case .usage(let agentID, let usage): key = agentID ?? usage.sessionID ?? ""
+                case .turn(let agentID, _, _): key = agentID
+                }
+                publish(.agents, key: key, kind: request.route.rawValue, payload: payload)
             }
-            publish(.agents, key: key, kind: request.route.rawValue, payload: payload)
+            // After the event: a client's pane has taken it when its notice comes.
+            if case .event(let event) = notice { notify(of: event, from: before) }
         }
         let events = reading.notices.compactMap { notice -> AgentEvent? in
             if case .event(let event) = notice { event } else { nil }
