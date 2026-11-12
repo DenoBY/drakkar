@@ -263,6 +263,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // behind it.
             let front = NSApp.orderedWindows.first { $0.isVisible && !($0 is NSPanel) }
             guard let window = NSApp.keyWindow ?? front ?? NSApp.mainWindow else { return }
+            if NSApp.keyWindow == nil {
+                Logger(subsystem: "dev.drakkar", category: "machines")
+                    .notice("A card of the machines goes over the front window: the app is behind")
+            }
             card.show(in: window)
         }
         self.servers = servers
