@@ -18,6 +18,8 @@ protocol FilesActions: AnyObject {
     func offline(_ project: ProjectStore) -> OfflineMachine?
     /// Reconnect of a server that does not answer.
     func reconnect(_ machine: String)
+    /// The server the copy at `copy` of the project lives on, for its label; `nil` for this Mac's.
+    func machine(of copy: URL, in project: ProjectStore) -> MachineSummary?
 }
 
 extension FilesActions {
@@ -28,6 +30,8 @@ extension FilesActions {
     func offline(_ project: ProjectStore) -> OfflineMachine? { nil }
 
     func reconnect(_ machine: String) {}
+
+    func machine(of copy: URL, in project: ProjectStore) -> MachineSummary? { nil }
 }
 
 /// The Files mode (⌘5) of every project window: tree, editor tabs, Open file and Find in files.
@@ -172,6 +176,12 @@ package final class FilesWorkAreaProvider: WorkAreaProvider, FilesActions {
 
     func reconnect(_ machine: String) {
         hooks?.machines?.machines.perform(.reconnect(machine))
+    }
+
+    func machine(of copy: URL, in project: ProjectStore) -> MachineSummary? {
+        let thing: MarkedThing =
+            copy == project.main.path ? .branch(project.project.root.path) : .workspace(copy.path)
+        return hooks?.machines?.machine(of: thing)
     }
 
     func openQuickly(_ project: ProjectStore) {

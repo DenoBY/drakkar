@@ -88,6 +88,7 @@ package final class FilesSidebarView: FlippedView, SidebarPaddedContent {
             pendingReveal = reveal
         }
         copyButton.title = store.name(of: store.copyPath)
+        copyButton.machine = store.project.flatMap { actions.machine(of: store.copyPath, in: $0) }
         copyButton.isHidden = store.copies.count < 2
         filter.selectedIndex = store.shownFilter == .project ? 0 : 1
         filter.setDisabledReason(store.isRepository ? nil : "Not a git repository: nothing to compare with", at: 1)
@@ -734,14 +735,28 @@ private final class CopyPickerButton: Surface {
     var isOn = false {
         didSet { background = isOn ? Theme.Color.surfaceSelected : nil }
     }
+    /// The server of a copy there, labelled after its name.
+    var machine: MachineSummary? {
+        didSet {
+            guard machine != oldValue else { return }
+            machineLabel.isHidden = machine == nil
+            if let machine {
+                machineLabel.name = machine.name
+                machineLabel.tone = machine.health.tone
+            }
+            needsLayout = true
+        }
+    }
     private let icon = IconView(.branch, size: FilesMetrics.pickerIcon, color: Theme.Color.statusRemote)
     private let label = TextLabel("", font: Typography.monoRow, color: Theme.Color.textPrimary)
+    private let machineLabel = MachineLabelView(name: "", tone: .normal)
     private let chevron = IconView(.chevronDown, size: FilesMetrics.pickerChevron, color: Theme.Color.textMuted)
 
     init() {
         super.init(cornerRadius: DesignTokens.Radius.sm)
         showsPointingHand = true
-        [icon, label, chevron].forEach(addSubview)
+        machineLabel.isHidden = true
+        [icon, label, machineLabel, chevron].forEach(addSubview)
     }
 
     @available(*, unavailable)
@@ -756,10 +771,19 @@ private final class CopyPickerButton: Surface {
         var x = DesignTokens.Space.s6
         icon.frame = NSRect(x: x, y: (height - Dims.pickerIcon) / 2, width: Dims.pickerIcon, height: Dims.pickerIcon)
         x += Dims.pickerIcon + DesignTokens.Space.s6
-        let available = bounds.width - x - Dims.pickerChevron - DesignTokens.Space.s6 * 2
+        let machineWidth = machineLabel.isHidden ? 0 : machineLabel.fittingWidth
+        let machineRoom = machineLabel.isHidden ? 0 : machineWidth + DesignTokens.Space.s6
+        let available = bounds.width - x - machineRoom - Dims.pickerChevron - DesignTokens.Space.s6 * 2
         let width = min(label.fittingWidth, available)
         place(label, x: x, height: height, width: width)
-        x += width + DesignTokens.Space.s2
+        x += width
+        if !machineLabel.isHidden {
+            x += DesignTokens.Space.s6
+            let side = MachineLabelView.height
+            machineLabel.frame = NSRect(x: x, y: (height - side) / 2, width: machineWidth, height: side)
+            x += machineWidth
+        }
+        x += DesignTokens.Space.s2
         chevron.frame = NSRect(
             x: x,
             y: (height - Dims.pickerChevron) / 2,

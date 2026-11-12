@@ -8,6 +8,8 @@ package final class ReviewCoordinator {
     private let center: ReviewCenter
     private let pool: TerminalPool
     private weak var hooks: WindowHooks?
+    /// What lives on which machine, for the labels of copies on servers.
+    var machines: MachineMarks? { hooks?.machines }
     private var presenters: [ObjectIdentifier: Presenter] = [:]
     /// The open Push branch dialog of a `ws-N` workspace; held here, as Review's store does not show it.
     private var pushDialog: PushBranchDialog?
@@ -277,7 +279,12 @@ private final class ReviewModeProvider: WorkAreaProvider {
         guard let coordinator else { return nil }
         let store = coordinator.store(for: project)
         store.resume()
-        return ReviewSidebarView(store: store, project: project, fileList: fileList(for: project))
+        return ReviewSidebarView(
+            store: store,
+            project: project,
+            fileList: fileList(for: project),
+            machines: { [weak coordinator] in coordinator?.machines }
+        )
     }
 
     func makeWorkArea(for project: ProjectStore) -> NSView {
