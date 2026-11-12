@@ -32,8 +32,9 @@ struct UIProbe {
     /// The visible project window that shows the project rooted at `root`.
     func projectWindow(of root: URL) throws(ScenarioCheckFailure) -> NSWindow {
         let project = try project(at: root)
+        // The window of the project's tab, whichever of its places it shows.
         let window = NSApp.windows.first { window in
-            window.isVisible && (window.windowController as? ProjectWindowController)?.project === project
+            window.isVisible && (window.windowController as? ProjectWindowController)?.project?.tabStore === project
         }
         guard let window else {
             let visible = NSApp.windows.filter(\.isVisible).map { $0.title.isEmpty ? "untitled" : $0.title }

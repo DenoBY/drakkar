@@ -182,7 +182,13 @@ extension ServerMachines {
     func lookAtGit(_ name: String) {
         guard let remote = remotes[name] else { return }
         Task {
-            let status = try? await HostGitAccess(client: remote.client).status()
+            let status: GitAccessStatus?
+            do {
+                status = try await HostGitAccess(client: remote.client).status()
+            } catch {
+                Self.log.error("Git access of \(name, privacy: .private) not read: \(error, privacy: .public)")
+                status = nil
+            }
             let origins = await kit.origins()
             // Re-check after await: the server may have gone.
             guard remotes[name] === remote else { return }
