@@ -1,3 +1,6 @@
+import DrakkarModel
+import DrakkarProtocol
+
 #if canImport(FoundationEssentials)
     import FoundationEssentials
 #else
@@ -27,6 +30,8 @@ package struct SystemReport: Encodable, Sendable {
         /// systemd runs the system but stops the user's daemon and sessions at logout: lingering is off, and
         /// turning it on needs `sudo loginctl enable-linger <user>`.
         case noLinger
+        /// Claude Code's sandbox cannot start: automations whose agent runs commands do not run.
+        case noSandbox
     }
 
     /// The memory Claude Code needs.
@@ -34,7 +39,7 @@ package struct SystemReport: Encodable, Sendable {
     /// The free space Claude Code, the host and a project need, as the Mac's check before the install asks.
     package static let minimumDiskBytes: UInt64 = 1024 * 1024 * 1024
     /// The programs looked up on `PATH`.
-    package static let tools = ["bash", "bwrap", "curl", "git", "rg", "ssh"]
+    package static let tools = ["bash", "bwrap", "curl", "git", "rg", "socat", "ssh"]
 
     package var os: String
     package var arch: String
@@ -50,13 +55,17 @@ package struct SystemReport: Encodable, Sendable {
     package var linger: Bool?
     /// Each program of ``tools`` found on `PATH`, with its path.
     package var tools: [String: String]
+    /// Whether the commands of automations can run.
+    package var sandbox: SandboxCheck
     package var problems: [Problem]
 
     /// Looks at this machine.
     ///
-    /// - Parameter folder: The host's folder, which the check creates if it can.
+    /// - Parameters:
+    ///   - folder: The host's folder, which the check creates if it can.
+    ///   - processes: Runs the try of the sandbox.
     /// - Returns: The report.
-    package static func current(folder: HostFolder) -> SystemReport {
+    package static func current(folder: HostFolder, processes: any ProcessRunner) async -> SystemReport {
         let uname = Uname.current
         let writable = (try? folder.subfolder("state")) != nil
         let found = Dictionary(
@@ -66,6 +75,7 @@ package struct SystemReport: Encodable, Sendable {
         let linger = systemd ? Linger.isEnabled : nil
         let memory = memoryBytes()
         let disk = freeBytes(folder.home)
+        let sandbox = await SandboxProbe.current(processes: processes)
         var problems: [Problem] = []
         if !writable { problems.append(.hostFolderUnwritable) }
         if let memory, memory < minimumMemoryBytes { problems.append(.tooLittleMemory) }
@@ -73,6 +83,7 @@ package struct SystemReport: Encodable, Sendable {
         if found["ssh"] == nil { problems.append(.noSSH) }
         if let disk, disk < minimumDiskBytes { problems.append(.notEnoughDisk) }
         if linger == false { problems.append(.noLinger) }
+        if !sandbox.isReady { problems.append(.noSandbox) }
         return SystemReport(
             os: "linux",
             arch: uname.machine,
@@ -84,6 +95,7 @@ package struct SystemReport: Encodable, Sendable {
             systemd: systemd,
             linger: linger,
             tools: found,
+            sandbox: sandbox,
             problems: problems
         )
     }

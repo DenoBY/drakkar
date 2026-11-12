@@ -1,3 +1,5 @@
+import DrakkarProtocol
+
 /// What a server has and lacks for Drakkar, found by shell commands before `drakkar-host` is there: the setup's
 /// first look at a machine.
 ///
@@ -46,7 +48,7 @@ package struct ServerCheck: Sendable, Hashable {
     /// The memory Claude Code needs.
     package static let minimumMemoryBytes: UInt64 = 4 << 30
     /// The programs looked up on the server's `PATH`.
-    package static let tools = ["bash", "bwrap", "curl", "git", "gzip", "rg", "sha256sum", "ssh"]
+    package static let tools = ["bash", "bwrap", "curl", "git", "gzip", "rg", "sha256sum", "socat", "ssh"]
 
     /// `uname -s`, such as `Linux`.
     package var os = ""
@@ -76,6 +78,10 @@ package struct ServerCheck: Sendable, Hashable {
     package var linger = false
     /// Each program of ``tools`` found, with its path.
     package var tools: [String: String] = [:]
+    /// The system's settings about user namespaces, as `/proc/sys` holds them.
+    package var userNamespaceSettings = SandboxCheck.Settings()
+    /// Whether `bwrap` started with the namespaces of Claude Code's sandbox; `nil` without `bwrap`.
+    package var bwrapRuns: Bool?
     /// The builds of the host in `bin/`.
     package var installedBuilds: [String] = []
     /// SHA-256 of this build's binary when it is there.
@@ -96,6 +102,16 @@ package struct ServerCheck: Sendable, Hashable {
         if let memoryBytes, memoryBytes < Self.minimumMemoryBytes { problems.append(.tooLittleMemory) }
         if systemd, !linger { problems.append(.noLinger) }
         return problems
+    }
+
+    /// Whether automations whose agent runs commands can run there: Claude Code's sandbox.
+    package var sandbox: SandboxCheck {
+        SandboxCheck(
+            bwrap: tools["bwrap"] != nil,
+            socat: tools["socat"] != nil,
+            bwrapRan: tools["bwrap"] == nil ? nil : bwrapRuns,
+            settings: userNamespaceSettings
+        )
     }
 
     package init() {}
@@ -136,6 +152,8 @@ package struct ServerCheck: Sendable, Hashable {
         [ -d /run/systemd/system ] && echo systemd=1
         [ -e "/var/lib/systemd/linger/$(id -un)" ] && echo linger=1
         for t in \(tools.joined(separator: " ")); do p=$(command -v "$t" 2>/dev/null) && echo "tool=$t:$p"; done
+        for s in \(SandboxCheck.Settings.files.joined(separator: " ")); do v=$(cat "/proc/sys/$s" 2>/dev/null) && echo "sysctl=$s:$v"; done
+        if command -v bwrap >/dev/null 2>&1; then if bwrap \(SandboxCheck.probeArguments.joined(separator: " ")) >/dev/null 2>&1 </dev/null; then echo bwrap-runs=1; else echo bwrap-runs=0; fi; fi
         for v in "$root"/bin/*/drakkar-host; do [ -f "$v" ] && echo "build=$(basename "$(dirname "$v")")"; done
         f=$root/bin/$b/drakkar-host
         [ -f "$f" ] && echo "digest=$(sha256sum "$f" 2>/dev/null | cut -d " " -f 1)"
@@ -193,6 +211,17 @@ package struct ServerCheck: Sendable, Hashable {
         case "build": installedBuilds.append(value)
         case "digest": installedDigest = value.isEmpty ? nil : value
         case "terminfo": installedTerminfoDigest = value.isEmpty ? nil : value
+        default: readSandbox(key: key, value: value)
+        }
+    }
+
+    /// Reads a fact about Claude Code's sandbox: a setting of `/proc/sys` or the try of `bwrap`.
+    private mutating func readSandbox(key: Substring, value: String) {
+        switch key {
+        case "sysctl":
+            guard let colon = value.firstIndex(of: ":") else { return }
+            userNamespaceSettings.set(value[..<colon], to: String(value[value.index(after: colon)...]))
+        case "bwrap-runs": bwrapRuns = value == "1"
         default: break
         }
     }

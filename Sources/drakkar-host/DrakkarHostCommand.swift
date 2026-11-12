@@ -58,7 +58,7 @@ enum DrakkarHostCommand {
         case ["version"]:
             status = printJSON(Version.current, pretty: false)
         case ["check"]:
-            status = check()
+            status = await check()
         case ["help"], ["--help"], ["-h"]:
             Output.write(usage, to: STDOUT_FILENO)
             status = 0
@@ -431,7 +431,7 @@ enum DrakkarHostCommand {
     }
 
     /// Prints the machine's report: 0 when it lacks nothing, 1 otherwise.
-    private static func check() -> Int32 {
+    private static func check() async -> Int32 {
         let folder: HostFolder
         do {
             folder = try HostFolder.ofCurrentUser()
@@ -439,7 +439,7 @@ enum DrakkarHostCommand {
             Output.write("drakkar-host: \(error)\n", to: STDERR_FILENO)
             return 1
         }
-        let report = SystemReport.current(folder: folder)
+        let report = await SystemReport.current(folder: folder, processes: SpawnRunner())
         guard printJSON(report, pretty: true) == 0 else { return 1 }
         return report.problems.isEmpty ? 0 : 1
     }

@@ -61,6 +61,23 @@ extension HostSuites {
             #expect(first.hostId == second.hostId)
         }
 
+        /// A Mac's sandbox is the system's; a server tells what Claude Code's lacks, here everything: the machines of
+        /// the tests have neither bubblewrap nor socat.
+        @Test(arguments: HostKind.allCases)
+        func checkTellsWhetherCommandsCanRun(kind: HostKind) async throws {
+            let host = try kind.start()
+            let client = client(of: host)
+            try await client.connect(over: try await host.connect())
+            let check = try await client.call(.hostCheck, Empty())
+            switch kind {
+            case .inProcess:
+                #expect(check.sandbox == nil)
+            case .linuxStdio:
+                let sandbox = try #require(check.sandbox)
+                #expect(!sandbox.bwrap && !sandbox.socat && !sandbox.isReady, "\(kind)")
+            }
+        }
+
         @Test(arguments: HostKind.allCases)
         func hostAnswersPings(kind: HostKind) async throws {
             let host = try kind.start()

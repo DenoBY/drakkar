@@ -1,3 +1,4 @@
+import DrakkarProtocol
 import DrakkarRemote
 import DrakkarUI
 import Foundation
@@ -24,8 +25,11 @@ package struct FixCommand: Hashable, Sendable {
 
     /// The command that runs it: sudo reads the password once from stdin, and the command itself gets no stdin, so
     /// the password never reaches it when sudo asks for none.
+    ///
+    /// The second sudo is a child of the same shell as the first, not the shell itself: with no terminal, sudo keeps
+    /// the password it read for the parent process only, and an `exec` would ask again.
     package var run: RemoteCommand {
-        RemoteCommand(["/bin/sh", "-c", "sudo -S -p '' -v && exec sudo -n \"$@\" </dev/null", "sh"] + runs)
+        RemoteCommand(["/bin/sh", "-c", "sudo -S -p '' -v && sudo -n \"$@\" </dev/null", "sh"] + runs)
     }
 
     /// Installs `packages` with the system's package manager: apk on musl (Alpine), apt on glibc; `nil` when the
@@ -50,6 +54,51 @@ package struct FixCommand: Hashable, Sendable {
         FixCommand(
             ["loginctl", "enable-linger", user],
             runs: ["/bin/sh", "-c", "exec loginctl enable-linger \"$SUDO_USER\""]
+        )
+    }
+
+    /// Where the profile of ``bwrapProfile`` goes.
+    package static let bwrapProfilePath = "/etc/apparmor.d/drakkar-bwrap"
+
+    /// Writes and loads an AppArmor profile that lets `bwrap` make user namespaces, which Ubuntu 23.10 and later
+    /// allow only to programs with a profile; everything else stays restricted.
+    ///
+    /// The server finds `bwrap` itself: no word of the check goes into the command. The script has no backslash,
+    /// which fish reads inside the quotes the line goes in.
+    package static var bwrapProfile: FixCommand {
+        FixCommand(
+            ["apparmor_parser", "-r", bwrapProfilePath],
+            runs: ["/bin/sh", "-c", bwrapProfileScript],
+            shown: "echo 'profile drakkar-bwrap /usr/bin/bwrap flags=(unconfined) { userns, }' | sudo tee "
+                + "\(bwrapProfilePath) && sudo apparmor_parser -r \(bwrapProfilePath)"
+        )
+    }
+
+    /// The script of ``bwrapProfile``, which ends with loading the profile.
+    package static var bwrapProfileScript: String {
+        let lines = [
+            "abi <abi/4.0>,", "include <tunables/global>",
+            "profile drakkar-bwrap \"'\"$b\"'\" flags=(unconfined) {", "  userns,",
+            "  include if exists <local/drakkar-bwrap>", "}",
+        ]
+        let echoes = lines.map { "echo '\($0)'" }.joined(separator: "; ")
+        return "b=$(command -v bwrap) && { \(echoes); } > \(bwrapProfilePath) && apparmor_parser -r \(bwrapProfilePath)"
+    }
+
+    /// What lets automations with commands run in Claude Code's sandbox: the missing packages, then the profile
+    /// AppArmor needs for `bwrap`, in one command; `nil` when nothing here helps, as when the system's settings turn
+    /// user namespaces off, or the C library is unknown and packages are missing.
+    package static func sandbox(_ sandbox: SandboxCheck, on library: ServerCheck.CLibrary?) -> FixCommand? {
+        let packages = sandbox.missingPackages
+        let needsProfile = sandbox.userNamespaces == .deniedByAppArmor
+        guard !packages.isEmpty else { return needsProfile ? bwrapProfile : nil }
+        guard let install = install(packages, on: library) else { return nil }
+        guard needsProfile else { return install }
+        let adds = library == .musl ? "apk add \"$@\"" : "apt-get update && apt-get install -y \"$@\""
+        return FixCommand(
+            install.words,
+            runs: ["/bin/sh", "-c", adds + " && " + bwrapProfileScript, "sh"] + packages,
+            shown: install.shown + " && " + bwrapProfile.shown
         )
     }
 }
@@ -78,7 +127,7 @@ package struct ServerRequirements: Sendable {
             return FixCommand.install(["gzip", "coreutils"], on: library)
         case .ssh: return FixCommand.install(["openssh-client"], on: library)
         case .git: return FixCommand.install(["git"], on: library)
-        case .sandbox: return FixCommand.install(["bubblewrap"], on: library)
+        case .sandbox: return FixCommand.sandbox(check.sandbox, on: library)
         case .linger: return FixCommand.linger(shownAs: check.user.isEmpty ? "$USER" : check.user)
         case .system, .disk, .memory, .home, .hostFolder: return nil
         }
