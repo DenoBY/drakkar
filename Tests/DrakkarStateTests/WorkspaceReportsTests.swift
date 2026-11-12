@@ -88,7 +88,14 @@ struct WorkspaceReportsTests {
         }
     }
 
+    /// A creator whose agents wake within the wake grace of `turns`, or within a minute when it has none.
+    ///
+    /// The test plays each wake as late as a loaded machine runs it, and Claude Code's own three seconds would lapse
+    /// first there, ending the woken agent's work with its last message. Only the tests of a wake that does not come
+    /// set a short one.
     private func creator(turns: AgentTurnTimings = .harness()) async throws -> Creator {
+        var turns = turns
+        if turns.wakeGrace == nil { turns.wakeGrace = .seconds(60) }
         let harness = Harness(turns: turns)
         let project = await harness.open()
         let tab = project.newTab(.claude)
