@@ -143,8 +143,7 @@ struct ConnectionsSyncRunnerTests {
         }
         runner.start()
         // Not answering: nothing to bring yet.
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(source.reads.isEmpty)
+        #expect(runner.isIdle)
 
         server.answer(machines)
         #expect(await eventually { runner.outcomes[server.name] == .synced(2) })
@@ -189,10 +188,9 @@ struct ConnectionsSyncRunnerTests {
         #expect(try await server.kept().isEmpty)
         #expect(try await server.secrets().isEmpty)
         // Changes no longer reach it.
-        let reads = source.reads.count
+        #expect(await eventually { runner.isIdle })
         runner.connectionsChanged()
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(source.reads.count == reads)
+        #expect(runner.isIdle)
 
         machines.update(server.name) { $0.syncConnections = true }
         #expect(await eventually { runner.outcomes[server.name] == .synced(1) })
@@ -211,7 +209,7 @@ struct ConnectionsSyncRunnerTests {
         machines.update(server.name) { $0.syncConnections = false }
         // Removed and changed while away: the connection that went comes off when it answers.
         source.allowed = AllowedConnections()
-        try await Task.sleep(for: .milliseconds(100))
+        #expect(await eventually { runner.isIdle })
         #expect(try await server.kept() == [Self.logs])
 
         server.answer(machines)
@@ -230,37 +228,56 @@ struct ConnectionsSyncRunnerTests {
 
         source.allowed = AllowedConnections(connections: [Self.logs, Self.landing.unbound])
         for _ in 0..<3 { runner.connectionsChanged() }
-        try await Task.sleep(for: .milliseconds(100))
         #expect(source.reads.count == 1)
 
         source.hold.release()
-        #expect(await eventually { runner.outcomes[server.name] == .synced(2) })
-        try await Task.sleep(for: .milliseconds(100))
+        #expect(await eventually { runner.outcomes[server.name] == .synced(2) && runner.isIdle })
         #expect(source.reads.count == 2)
     }
 
     @Test func changesCloseTogetherGoAsOne() async throws {
         let server = try await SyncServer(adding: machines)
-        let runner = runner(debounce: .milliseconds(300))
+        let gate = DebounceGate()
+        let runner = ConnectionsSyncRunner(machines: machines, source: source, debounce: .seconds(1)) { _ in
+            await gate.pass()
+        }
+        machines.onReachChange = { [weak runner] in runner?.reachChanged() }
         runner.start()
         server.answer(machines)
-        #expect(await eventually { runner.outcomes[server.name] == .synced(0) })
+        gate.open()
+        #expect(await eventually { runner.outcomes[server.name] == .synced(0) && runner.isIdle })
 
+        gate.close()
         source.allowed = AllowedConnections(connections: [Self.logs])
-        for _ in 0..<5 {
-            runner.connectionsChanged()
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        #expect(await eventually { runner.outcomes[server.name] == .synced(1) })
-        try await Task.sleep(for: .milliseconds(400))
+        for _ in 0..<5 { runner.connectionsChanged() }
+        #expect(source.reads.count == 1)
+        gate.open()
+        #expect(await eventually { runner.outcomes[server.name] == .synced(1) && runner.isIdle })
         #expect(source.reads.count == 2)
+    }
+
+    @Test func consentTakenBackDuringTheReadSendsNoValue() async throws {
+        source.allowed = AllowedConnections(connections: [Self.logs], secrets: [Self.token: "token-1"])
+        let server = try await SyncServer(adding: machines)
+        let runner = runner()
+        runner.start()
+        source.hold.holdNext()
+        server.answer(machines)
+        #expect(await eventually { source.hold.isHolding })
+
+        machines.update(server.name) { $0.syncConnections = false }
+        source.hold.release()
+        #expect(await eventually { runner.outcomes[server.name] == .synced(0) && runner.isIdle })
+        #expect(try await server.kept().isEmpty)
+        #expect(try await server.secrets().isEmpty)
+        #expect(source.reads.count == 1)
     }
 
     @Test func aFailedReadIsTheServersFailureAndRetryMayAskKeychain() async throws {
         source.failure = .keychain(.refusedByUser)
         let server = try await SyncServer(adding: machines)
         let at = Date(timeIntervalSince1970: 1_800_000_000)
-        let runner = ConnectionsSyncRunner(machines: machines, source: source, debounce: .zero) { at }
+        let runner = ConnectionsSyncRunner(machines: machines, source: source, debounce: .zero, now: { at })
         machines.onReachChange = { [weak runner] in runner?.reachChanged() }
         runner.start()
         server.answer(machines)
@@ -302,6 +319,20 @@ struct ConnectionsSyncRunnerTests {
         #expect(await eventually { runner.outcomes[server.name] == .synced(0) })
         await machines.remove(server.name)
         #expect(runner.outcomes.isEmpty)
+    }
+}
+
+/// Holds the debounces of a runner until the test opens it; a cancelled one goes at once.
+final class DebounceGate: Sendable {
+    private let isOpen = Mutex(false)
+
+    func open() { isOpen.withLock { $0 = true } }
+    func close() { isOpen.withLock { $0 = false } }
+
+    func pass() async {
+        while !isOpen.withLock({ $0 }), !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
     }
 }
 

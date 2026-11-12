@@ -91,6 +91,7 @@ enum Scenarios {
         ("server-place", ServerPlaceScenario.scenario),
         ("server-move", ServerMoveScenario.scenario),
         ("server-offline", ServerOfflineScenario.scenario),
+        ("server-connections-sync", ServerConnectionsSyncScenario.scenario),
     ])
 
     /// Code every scenario goes through: a change here runs them all on `--changed`.

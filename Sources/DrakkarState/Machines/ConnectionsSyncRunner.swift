@@ -39,6 +39,7 @@ package final class ConnectionsSyncRunner {
     /// The root on a machine of the place of the project at a root on this Mac; `nil` without one, the default.
     @ObservationIgnored package var placeRoot: (_ macRoot: String, _ machine: HostID) -> String? = { _, _ in nil }
     @ObservationIgnored private let debounce: Duration
+    @ObservationIgnored private let wait: @Sendable (Duration) async -> Void
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var lanes: [String: Lane] = [:]
     /// The servers that answered when last looked: one that answers anew catches up.
@@ -49,6 +50,8 @@ package final class ConnectionsSyncRunner {
     private struct Lane {
         var waiting: Task<Void, Never>?
         var running: Task<Void, Never>?
+        /// The sync ``running`` runs: one of a lane forgotten since must not end the next lane's.
+        var run: UUID?
         /// A change came while a sync ran: another follows it.
         var again = false
         /// The user asked for the next sync, so Keychain may ask them.
@@ -61,17 +64,25 @@ package final class ConnectionsSyncRunner {
     ///   - machines: The servers, their consent and their clients.
     ///   - source: Reads this Mac's allowed connections and their values.
     ///   - debounce: How long a change waits for the next before its sync starts.
+    ///   - wait: Waits out a debounce; returns early when its task is cancelled.
     ///   - now: The current moment, for when a sync failed.
     package init(
         machines: MachineStore,
         source: any ConnectionsSourceReading,
         debounce: Duration = .seconds(1),
+        wait: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) },
         now: @escaping () -> Date = Date.init
     ) {
         self.machines = machines
         self.source = source
         self.debounce = debounce
+        self.wait = wait
         self.now = now
+    }
+
+    /// True while no sync waits or runs.
+    var isIdle: Bool {
+        lanes.values.allSatisfy { $0.waiting == nil && $0.running == nil }
     }
 
     /// Starts syncing, once the connections' files are read and their names settled: every server that answers now
@@ -149,8 +160,8 @@ package final class ConnectionsSyncRunner {
         }
         lane.waiting?.cancel()
         let delay = delay ?? debounce
-        lane.waiting = Task { [weak self] in
-            if delay > .zero { try? await Task.sleep(for: delay) }
+        lane.waiting = Task { [weak self, wait] in
+            if delay > .zero { await wait(delay) }
             guard !Task.isCancelled else { return }
             self?.run(name)
         }
@@ -160,18 +171,21 @@ package final class ConnectionsSyncRunner {
     private func run(_ name: String) {
         guard var lane = lanes[name], lane.running == nil else { return }
         let asking = lane.asking
+        let run = UUID()
         lane.asking = false
         lane.waiting = nil
+        lane.run = run
         lane.running = Task { [weak self] in
             await self?.sync(name, asking: asking)
-            self?.ended(name)
+            self?.ended(name, run: run)
         }
         lanes[name] = lane
     }
 
-    private func ended(_ name: String) {
-        guard var lane = lanes[name] else { return }
+    private func ended(_ name: String, run: UUID) {
+        guard var lane = lanes[name], lane.run == run else { return }
         lane.running = nil
+        lane.run = nil
         let again = lane.again
         lane.again = false
         lanes[name] = lane
@@ -198,8 +212,11 @@ package final class ConnectionsSyncRunner {
         } else {
             target = .none
         }
-        // Re-check after await: the server may have gone, or another host answer at its address.
-        guard !Task.isCancelled, answering(name)?.hostId == hostId else { return }
+        // Re-check after await: the server may have gone, another host answer at its address, or the user take back
+        // the consent while the values were read; the sync that change asked for follows this one.
+        guard !Task.isCancelled, answering(name)?.hostId == hostId,
+            machines.server(named: name)?.syncConnections == syncs
+        else { return }
         do throws(HostError) {
             let report = try await ConnectionsSync.bring(HostConnections(client: client), to: target)
             guard !Task.isCancelled else { return }

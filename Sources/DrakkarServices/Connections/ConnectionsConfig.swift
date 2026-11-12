@@ -175,13 +175,16 @@ package actor ConnectionsConfig {
             throw .unreadable(error)
         }
         let secrets = secrets
-        return try await Self.source(
+        let source = try await Self.source(
             allowed: allowed,
             allowedProjects: allowedProjects(),
             liveFolders: storedLayout().folders
         ) { connection, names throws(KeychainError) in
             try await secrets.values(of: names, in: connection.name, asking: asking)
         }
+        // Values move in Keychain ahead of the files: a rename begun during the reads may have taken some.
+        guard !isMoving, movingRenames() == nil else { throw .renaming }
+        return source
     }
 
     /// Returns the last allowed config of `name`, whatever `connections.json` says now.

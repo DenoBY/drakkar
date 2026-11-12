@@ -77,6 +77,18 @@ struct MachineStoreServerTests {
         #expect(await link.stops == 1)
     }
 
+    @Test func aServerWhoseSetupNeverAskedSyncsNoConnections() async throws {
+        let unasked = SavedServer(name: "dev-1", address: "me@dev-1", syncConnections: true)
+        let asked = SavedServer(name: "dev-2", address: "me@dev-2", syncConnections: true, setupFinished: true)
+        let list = MemoryList(MachineList(client: "mac-1", servers: [unasked, asked]))
+        let machines = store(list, made: Made())
+        machines.start()
+        await machines.serversLoaded()
+        #expect(machines.servers.map(\.syncConnections) == [false, true])
+        await machines.stop()
+        #expect(await list.list.servers.map(\.syncConnections) == [false, true])
+    }
+
     @Test func aNewListKeepsAClientIdFromTheStart() async throws {
         let list = MemoryList(MachineList(client: "fresh"))
         let machines = store(list, made: Made())

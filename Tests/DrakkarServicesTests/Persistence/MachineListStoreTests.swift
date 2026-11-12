@@ -45,7 +45,7 @@ struct MachineListStoreTests {
         let list = await FileMachineList(folder: AppSupportFolder(url: folder.url)).load()
         #expect(list.servers.map(\.syncConnections) == [false, true])
         #expect(list.servers.map(\.syncInstructions) == [true, false])
-        // A server not set up yet has not been asked.
+        // A server added now has not been asked.
         #expect(!SavedServer(name: "dev-3", address: "me@dev-3").syncConnections)
     }
 
