@@ -442,14 +442,16 @@ package actor AutomationRunner {
                 requests.remove(request)
                 await answer(itemID, label: label)
             case .adoptSchedule(let automationID, let lastRun, let since):
-                requests.remove(request)
+                // The times are in the schedule before the request goes: an export reads one or the other.
                 let age = parts.now().timeIntervalSince(request.createdAt)
-                guard age <= Self.requestLifetime else { continue }
-                do throws(AutomationStoreError) {
-                    try await schedule.adopt(automationID, lastRun: lastRun, since: since)
-                } catch {
-                    parts.log.error("The schedule's file failed", detail: error.description)
+                if age <= Self.requestLifetime {
+                    do throws(AutomationStoreError) {
+                        try await schedule.adopt(automationID, lastRun: lastRun, since: since)
+                    } catch {
+                        parts.log.error("The schedule's file failed", detail: error.description)
+                    }
                 }
+                requests.remove(request)
             default:
                 break
             }

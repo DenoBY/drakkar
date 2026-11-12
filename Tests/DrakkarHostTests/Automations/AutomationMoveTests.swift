@@ -150,12 +150,18 @@ struct AutomationMoveTests {
                 )
             ]
         )
+        // Exported there before the scheduler took them, it carries the times all the same: the key of a move back
+        // holds once the scheduler took them.
+        let again = try await target.automations.export(entry.slug)
+        #expect(again.package.schedule.lastRun == export.package.schedule.lastRun)
+        #expect(again.package.schedule.since == export.package.schedule.since)
         let runner = AutomationRunner(
             parts: Machine.parts(folder: target.folder, trash: target.trash),
             news: AutomationRunnerNews(running: { _, _ in }, post: { _ in }, dismiss: { _ in })
         )
         await runner.tick()
         #expect(await target.entry(entry.slug)?.lastRun == Date(timeIntervalSince1970: 1_700_000_000))
+        #expect(try await target.automations.export(entry.slug).key == again.key)
 
         // Moved there, it is gone here, and an Undo would bring back a copy that waits and has no tick.
         let deletion = try await source.automations.deleteMoved(entry.slug, exported: export.key)
